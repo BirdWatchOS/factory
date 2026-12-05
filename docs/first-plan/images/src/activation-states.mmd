@@ -1,0 +1,56 @@
+stateDiagram-v2
+  direction TB
+
+  [*] --> Cold: session created
+  Cold --> Starting: message arrives
+
+  state "Activation" as Activation {
+    Starting --> Restoring: sandbox up
+    Restoring --> Ready: bundle restored
+    Ready --> Running: turn starts
+    Running --> Lost: sandbox died
+    Running --> Settling: turn ended
+    Settling --> Ready: bundle captured
+    Ready --> Stopping: idle for idleTtl
+  }
+
+  Lost --> Starting: retry from last bundle
+  Stopping --> Cold: sandbox stopped
+  Cold --> [*]: session archived
+
+  state "Cold<br/>no sandbox running" as Cold
+  state "Starting<br/>new sandbox from<br/>golden snapshot" as Starting
+  state "Restoring<br/>clone repo, apply bundle,<br/>untar harness files" as Restoring
+  state "Ready<br/>warm, waits for a turn" as Ready
+  state "Running<br/>harness turn in progress" as Running
+  state "Settling<br/>capture bundle to Blob" as Settling
+  state "Stopping<br/>check last bundle,<br/>stop sandbox" as Stopping
+  state "Lost<br/>sandbox died mid-turn" as Lost
+
+  note left of Cold
+    The session itself
+    persists across
+    activations in Postgres:
+    turns, events, members,
+    latest bundle id.
+    Each activation is one
+    sandbox, driven by one
+    Workflow run.
+  end note
+
+  note left of Lost
+    Not auto-retried:
+    a member presses Retry,
+    which queues a new turn
+    on a new activation.
+  end note
+
+  classDef cold fill:#f1f5f9,stroke:#64748b,color:#1e293b
+  classDef live fill:#dcfce7,stroke:#16a34a,color:#14532d
+  classDef busy fill:#bbf7d0,stroke:#15803d,color:#14532d
+  classDef bad fill:#fee2e2,stroke:#dc2626,color:#7f1d1d
+
+  class Cold cold
+  class Starting,Restoring,Ready,Settling,Stopping live
+  class Running busy
+  class Lost bad

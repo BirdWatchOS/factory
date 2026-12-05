@@ -1,0 +1,41 @@
+flowchart TB
+  subgraph T3["T3 Code · one long-running server on your machine"]
+    direction LR
+    T3C["<b>Web / desktop / mobile</b><br/>one client runtime"]
+    T3S["<b>T3 server process</b><br/>holds every socket<br/>and every harness"]
+    T3H["<b>Harness</b><br/>child process"]
+    T3C <==>|"one WebSocket /ws<br/>Effect RPC: calls + 34 streams"| T3S
+    T3S <-->|"stdio · SDK · ACP"| T3H
+  end
+
+  subgraph HT["Hatchery · serverless control plane, harness in a sandbox"]
+    direction LR
+    HC["<b>Web app</b><br/>later mobile, desktop"]
+    API["<b>apps/server</b><br/>any Function instance<br/>no long-lived state"]
+    PG[("<b>Postgres</b><br/>events by seq")]
+    RD(["<b>Redis</b><br/>doorbells, no data"])
+    RUN["<b>Runner</b><br/>in the sandbox"]
+    HH["<b>Harness</b><br/>child process"]
+    HC -->|"commands: POST"| API
+    API -.->|"live: SSE after seq"| HC
+    API <--> PG
+    API <-->|"ring · wake"| RD
+    RUN -->|"events: POST, batched"| API
+    RUN -->|"inbox: long-poll"| API
+    RUN <-->|"stdio · SDK · ACP"| HH
+  end
+
+  T3 ~~~ HT
+
+  classDef client fill:#e0f2fe,stroke:#0284c7,color:#0c1a2b,stroke-width:1.5px
+  classDef cp fill:#e0e7ff,stroke:#4f46e5,color:#1e1b4b,stroke-width:1.5px
+  classDef store fill:#fef3c7,stroke:#d97706,color:#3b2603,stroke-width:1.5px
+  classDef sandbox fill:#dcfce7,stroke:#16a34a,color:#052e16,stroke-width:1.5px
+  class T3C,HC client
+  class T3S,API cp
+  classDef signal fill:#fce7f3,stroke:#db2777,color:#500724,stroke-width:1.5px
+  class PG store
+  class RD signal
+  class T3H,RUN,HH sandbox
+  style T3 fill:#f8fafc,stroke:#94a3b8,color:#1e293b
+  style HT fill:#f8fafc,stroke:#94a3b8,color:#1e293b

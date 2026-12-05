@@ -1,0 +1,50 @@
+%%{init: {"flowchart": {"wrappingWidth": 600, "rankSpacing": 40, "subGraphTitleMargin": {"top": 6, "bottom": 10}}}}%%
+flowchart TB
+  subgraph People["People · any member, any device"]
+    direction LR
+    WEB["<b>Web app</b> · now<br/>pick a project + agent, give a task,<br/>watch live, approve, take the PR"]
+    LATER["<b>Mobile + desktop</b> · later<br/>same API"]
+  end
+
+  CP["<b>Hatchery control plane</b> · on Vercel<br/>API + durable workflows + Postgres record<br/>work goes on when nobody watches"]
+
+  subgraph Boxes[" "]
+    direction TB
+    SA["<b>Session A · Claude Code</b><br/>own sandbox<br/>agent CLI + repo checkout"]
+    SB["<b>Session B · Codex</b><br/>own sandbox<br/>agent CLI + repo checkout"]
+    SC["<b>Session C · Pi</b><br/>own sandbox<br/>agent CLI + repo checkout"]
+    NOTE["<b>One sandbox per session. Sandboxes come and go.</b><br/>Started on demand, stopped when idle. State is saved at every<br/>turn end, so a new sandbox picks up where the last one stopped."]
+    SA ~~~ NOTE
+    SB ~~~ NOTE
+    SC ~~~ NOTE
+  end
+
+  subgraph Outside["The user's own accounts"]
+    direction LR
+    PROV["<b>Provider accounts</b><br/>Anthropic · OpenAI · Google"]
+    GH["<b>GitHub</b><br/>repos, branches, PRs"]
+  end
+
+  WEB <-->|"tasks · live updates"| CP
+  LATER -.->|"same API"| CP
+  CP <-->|"start · events · saved state"| Boxes
+  Boxes -->|"model calls"| PROV
+  Boxes -->|"clone · push"| GH
+
+  classDef client fill:#e0f2fe,stroke:#0284c7,color:#0c1a2b,stroke-width:1.5px
+  classDef later fill:#f8fafc,stroke:#0284c7,color:#334155,stroke-width:1.5px,stroke-dasharray:6 4
+  classDef plane fill:#e0e7ff,stroke:#4f46e5,color:#1e1b4b,stroke-width:2px
+  classDef sandbox fill:#dcfce7,stroke:#16a34a,color:#052e16,stroke-width:1.5px
+  classDef note fill:#f0fdf4,stroke:#f0fdf4,color:#14532d
+  classDef ext fill:#f1f5f9,stroke:#64748b,color:#1e293b,stroke-width:1.5px
+
+  class WEB client
+  class LATER later
+  class CP plane
+  class SA,SB,SC sandbox
+  class NOTE note
+  class PROV,GH ext
+
+  style People fill:#f0f9ff,stroke:#7dd3fc,color:#0c4a6e
+  style Boxes fill:#f0fdf4,stroke:#86efac,color:#14532d
+  style Outside fill:#f8fafc,stroke:#cbd5e1,color:#334155

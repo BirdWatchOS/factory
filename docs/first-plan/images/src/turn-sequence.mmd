@@ -1,0 +1,63 @@
+sequenceDiagram
+  autonumber
+  box rgb(224,242,254) Client
+    actor U as User
+    participant W as Web app
+  end
+  box rgb(238,242,255) Control plane on Vercel
+    participant A as API
+    participant P as Postgres
+    participant R as Redis
+    participant F as Session workflow
+  end
+  box rgb(220,252,231) Vercel Sandbox - one per activation
+    participant S as Sandbox runner
+    participant H as Harness
+  end
+
+  U->>W: send message
+  W->>A: POST /messages (clientId)
+  A->>P: insert message + turn queued
+  Note over A,P: intent durable
+  A->>F: resumeHook wake, else start run
+  A-->>W: 202 turnId and seq
+  W->>A: open SSE after lastSeq
+
+  F->>P: acquire lease
+  F->>S: create sandbox from golden snapshot
+  F->>S: runner restore latest bundle
+  S->>A: session.ready
+  S->>A: long-poll inbox (waits)
+  F->>P: claim turn, message ready to deliver
+  F->>R: ring ses:id:inbox
+  R-->>A: bell wakes the long-poll
+  A-->>S: user message (read from Postgres)
+  Note over F: wait for turn end<br/>(hook + watchdog)
+  S->>H: resume native session + prompt
+
+  loop while the agent works
+    H-->>S: native events
+    S->>A: POST /runner/events (batched, runnerSeq)
+    A->>P: assign seq, append events, upsert items
+    A->>R: ring ses:id:events
+    R-->>A: bell wakes the viewer's stream
+    A-->>W: SSE item updates (read from Postgres)
+  end
+
+  Note over A,R: every append below rings ses:id:events too, as in steps 20-21
+  H-->>S: harness turn ends
+  S->>A: turn.ended (completed)
+  A->>P: append turn.ended
+  A->>F: resumeHook turn end
+  A-->>W: SSE turn completed
+  Note over W,H: completion - agent finished, result visible
+  Note over S,H: capture bundle<br/>harness files + git bundle, upload to Blob
+  S->>A: bundle.captured (manifest, diff stats)
+  A->>P: store bundle, point session at it, append turn.settled
+  A->>F: resumeHook turn settled
+  A-->>W: SSE turn settled
+  Note over W,H: settlement - bundle saved, safe to stop sandbox
+
+  Note over F: idle for idleTtl (10 min)
+  F->>S: stop sandbox
+  F->>P: release lease

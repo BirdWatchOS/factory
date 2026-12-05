@@ -1,0 +1,70 @@
+flowchart TB
+  subgraph Clients["Clients"]
+    WEB["<b>apps/webapp</b><br/>TanStack Start<br/>static on Vercel<br/>(later: mobile, desktop)"]
+  end
+
+  subgraph Vercel[" "]
+    VNOTE["<b>Control plane on Vercel</b><br/>keeps working with<br/>no browser open"]
+    API["<b>apps/server</b><br/>Vercel Functions<br/>HTTP API + SSE stream"]
+    WF["<b>Session workflow</b><br/>Vercel Workflow<br/>one run per activation"]
+    PG[("<b>Postgres (Neon)</b><br/>system of record,<br/>incl. encrypted keys")]
+    BLOB[("<b>Blob (private)</b><br/>session bundles,<br/>attachments, large outputs")]
+    REDIS[("<b>Redis</b><br/>doorbells, presence<br/>signals only, never the record")]
+  end
+
+  subgraph Box[" "]
+    RUN["<b>runner</b><br/>drives the harness,<br/>sends events out,<br/>captures bundles"]
+    H["<b>harness CLI</b><br/>Claude Code, Codex,<br/>Pi, Antigravity"]
+    WS[("<b>workspace</b><br/>/vercel/sandbox/workspace")]
+    NOTE["<b>Vercel Sandbox</b><br/>one per activation,<br/>no inbound ports"]
+  end
+
+  subgraph Ext["External services"]
+    MODEL["<b>Model APIs</b><br/>Anthropic, OpenAI,<br/>Google, AI Gateway"]
+    GIT["<b>GitHub</b><br/>repos, branches, PRs"]
+  end
+
+  KMS["<b>AWS KMS</b> · outside Vercel<br/>envelope encryption<br/>of provider keys"]
+
+  WEB -->|"commands (POST)"| API
+  API -->|"SSE events"| WEB
+  API <--> PG
+  API <-->|"doorbells:<br/>ring · wake"| REDIS
+  WF -->|"ring"| REDIS
+  API -->|"start / resume hook"| WF
+  WF <--> PG
+  BLOB <-->|"bundle upload, restore<br/>(scoped token)"| RUN
+  WF -->|"create, restore, stop<br/>(steps)"| RUN
+  WF -->|"decrypt key"| KMS
+  RUN -->|"events out, inbox poll<br/>(outbound HTTPS)"| API
+  RUN <-->|"drives"| H
+  H <--> WS
+  H -->|"model calls<br/>(key or login, see 13)"| MODEL
+  WS -->|"clone / push<br/>(firewall adds token)"| GIT
+  WS ~~~ MODEL
+  PG ~~~ RUN
+  BLOB ~~~ KMS
+  H ~~~ NOTE
+  WEB ~~~ VNOTE
+
+  classDef client fill:#e0f2fe,stroke:#0284c7,color:#0c1a2b,stroke-width:1.5px
+  classDef cp fill:#e0e7ff,stroke:#4f46e5,color:#1e1b4b,stroke-width:1.5px
+  classDef store fill:#fef3c7,stroke:#d97706,color:#3b2603,stroke-width:1.5px
+  classDef sandbox fill:#dcfce7,stroke:#16a34a,color:#052e16,stroke-width:1.5px
+  classDef ext fill:#f1f5f9,stroke:#64748b,color:#1e293b,stroke-width:1.5px
+  classDef note fill:#f0fdf4,stroke:#f0fdf4,color:#14532d
+  classDef vnote fill:#f5f7ff,stroke:#f5f7ff,color:#1e1b4b
+  class WEB client
+  class API,WF cp
+  classDef signal fill:#fce7f3,stroke:#db2777,color:#500724,stroke-width:1.5px
+  class PG,BLOB store
+  class REDIS signal
+  class RUN,H,WS sandbox
+  class GIT,MODEL,KMS ext
+  class NOTE note
+  class VNOTE vnote
+
+  style Clients fill:#f0f9ff,stroke:#7dd3fc,color:#0c4a6e
+  style Vercel fill:#f5f7ff,stroke:#a5b4fc,color:#1e1b4b
+  style Box fill:#f0fdf4,stroke:#86efac,color:#14532d
+  style Ext fill:#f8fafc,stroke:#cbd5e1,color:#334155
