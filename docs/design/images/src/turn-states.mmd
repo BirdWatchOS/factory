@@ -1,0 +1,74 @@
+stateDiagram-v2
+  direction LR
+
+  state "Turn status: has it ended, and how? (Decided, D25, D33)" as TurnTrack {
+    direction LR
+    [*] --> queued
+    queued --> cancelled: interrupt in database
+    queued --> starting: workflow or API direct start (Proposed, P25)
+    starting --> running: harness reports turn started
+    starting --> cancelled: interrupt, prompt dropped before send
+    starting --> interrupted: interrupt after prompt sent
+    starting --> t_failed: harness error
+    starting --> queued: recovery job, lease ended or expired, message not consumed
+    starting --> lost: recovery job, lease ended or expired, message consumed
+    running --> waiting_for_input: approval or question
+    waiting_for_input --> running: harness takes the answer
+    waiting_for_input --> interrupted: session editor or session owner interrupts
+    waiting_for_input --> lost: sandbox died
+    running --> completed: success
+    running --> interrupted: session editor or session owner interrupts
+    running --> t_failed: error
+    running --> lost: sandbox died
+  }
+
+  state "Saving: separate save_status on the same turn (Decided, D25)" as SaveTrack {
+    direction LR
+    [*] --> capturing: a turn that ran ends
+    [*] --> skipped: ended before reaching the harness, not lost
+    [*] --> s_failed: turn lost
+    capturing --> saved: API stored bundle (turn.saved)
+    capturing --> s_failed: capture failed
+  }
+
+  state "cancelled<br/>(prompt never reached the harness)" as cancelled
+  state "waiting_for_input<br/>approval or question" as waiting_for_input
+  state "failed<br/>(e.g. auth_invalid)" as t_failed
+  state "lost<br/>(activation lost or sandbox died)" as lost
+  state "capturing<br/>harness session files + git bundle<br/>uploaded to Blob after turn end" as capturing
+  state "skipped<br/>never ran, no bundle" as skipped
+  state "failed" as s_failed
+
+  note right of TurnTrack
+    Lost turns are never
+    auto-retried (P7).
+    A person presses Retry,
+    which creates a new turn
+    linked by retry_of. The
+    old turn is unchanged
+    (Decided, D22).
+  end note
+
+  note right of SaveTrack
+    In the same activation,
+    the next turn waits until
+    the last turn that ran
+    is saved (or skipped),
+    or until a session editor or session owner
+    chooses to continue
+    without it. A new
+    activation does not
+    wait (Proposed, P11).
+  end note
+
+  classDef wait fill:#f1f5f9,stroke:#64748b,color:#1e293b
+  classDef busy fill:#e0e7ff,stroke:#6366f1,color:#1e1b4b
+  classDef good fill:#dcfce7,stroke:#16a34a,color:#14532d
+  classDef bad fill:#fee2e2,stroke:#dc2626,color:#7f1d1d
+  classDef stop fill:#fef3c7,stroke:#d97706,color:#78350f
+
+  class queued,skipped wait
+  class starting,running,waiting_for_input,capturing busy
+  class completed,saved good
+  class t_failed,lost,s_failed bad
+  class interrupted,cancelled stop

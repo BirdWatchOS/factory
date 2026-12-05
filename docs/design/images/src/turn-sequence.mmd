@@ -1,0 +1,67 @@
+sequenceDiagram
+  autonumber
+  box rgb(224,242,254) Client
+    actor U as Session editor or session owner
+    participant W as Web app
+  end
+  box rgb(238,242,255) Control plane on Vercel
+    participant A as API
+    participant F as Session workflow
+  end
+  box rgb(254,243,199) Stores beside the control plane
+    participant P as Postgres
+    participant R as Upstash Redis
+  end
+  box rgb(220,252,231) Vercel Sandbox - at most one per activation
+    participant S as Sandbox runner
+    participant H as Harness
+  end
+
+  U->>W: send message
+  W->>A: POST /api/sessions/:id/messages (clientId)
+  A->>P: insert message + queued turn + outbox + command receipt (Proposed, P28)
+  Note over A,P: one transaction: intent durable<br/>a repeat with the same clientId returns the stored result (Proposed, P28)
+  A->>F: resumeHook wake, else start run
+  A-->>W: 202 turnId and seq
+  W->>A: open SSE after lastSeq
+
+  F->>P: acquire lease, insert activation row + activation.started (one transaction)
+  Note over F,P: a run that loses the lease writes no row (Decided, D23)<br/>an invalid credential stops the activation before a sandbox exists
+  F->>S: create sandbox from harness snapshot
+  F->>S: restore latest bundle, open harness with native resume (Decided, D24)
+  S->>A: session.ready
+  S->>A: long-poll for harness input (waits)
+  F->>P: claim turn, message ready to deliver
+  F->>R: publish change signal ses:42:harness-input (after commit, Decided D20)
+  R-->>A: change signal wakes the long-poll
+  A-->>S: user message (read from Postgres)
+  Note over F: waitForTurnEnd<br/>hook + runner health check (checkRunnerHealth)
+  Note over S,A: ack message consumed and wait for success before sending prompt (Decided, D33)
+  S->>H: prompt (harness already open, Decided D24)
+
+  loop while the agent works
+    H-->>S: native events
+    S->>A: POST /api/runner/events (batched, runnerSeq)
+    A->>P: assign seq, append events, upsert items
+    A->>R: publish change signal ses:42:events (lastSeq, no content)
+    R-->>A: change signal wakes the viewer's stream
+    A-->>W: SSE item updates (read from Postgres)
+  end
+
+  Note over A,R: every append below publishes a change signal on ses:42:events too, as in steps 20-21
+  H-->>S: harness turn ends
+  S->>A: turn.ended (completed)
+  A->>P: append turn.ended
+  A->>F: resumeHook turn end
+  A-->>W: SSE turn.ended (completed)
+  Note over W,H: ended - outcome completed, result visible (Decided, D25)
+  Note over S,H: quiesce harness session files, or close and reopen with native resume (Decided, D24)<br/>capture harness session files + git bundle, upload to Blob (Proposed, P1)
+  S->>A: bundle.captured (manifest, diff stats)
+  A->>P: store bundle + diff, point session at it, append turn.saved (one transaction)
+  A->>F: resumeHook turn saved
+  A-->>W: SSE turn.saved
+  Note over W,H: saved - bundle stored by API (Decided, D25)<br/>next turn waits for save or explicit continue (Proposed, P11)
+
+  Note over F: harness stays open during idle timeout (Decided, D24)<br/>idleTtl: 10 min default (Proposed, P4)
+  F->>S: stop sandbox
+  F->>P: release lease + close activation row (one transaction, Decided D23)

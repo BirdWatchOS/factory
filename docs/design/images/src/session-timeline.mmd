@@ -1,0 +1,29 @@
+%%{init: {"gantt": {"useWidth": 1500, "leftPadding": 210, "barHeight": 26, "barGap": 6, "fontSize": 14, "sectionFontSize": 14, "topPadding": 60, "gridLineStartPadding": 40}, "themeVariables": {"taskBkgColor": "#bbf7d0", "taskBorderColor": "#16a34a", "taskTextColor": "#14532d", "taskTextLightColor": "#14532d", "taskTextDarkColor": "#14532d", "taskTextOutsideColor": "#1e293b", "taskTextClickableColor": "#14532d", "activeTaskBkgColor": "#fde68a", "activeTaskBorderColor": "#d97706", "doneTaskBkgColor": "#e2e8f0", "doneTaskBorderColor": "#64748b", "critBkgColor": "#bfdbfe", "critBorderColor": "#2563eb", "sectionBkgColor": "#f8fafc", "altSectionBkgColor": "#ffffff", "sectionBkgColor2": "#f8fafc", "gridColor": "#e2e8f0", "titleColor": "#1e293b", "todayLineColor": "#ffffff"}, "themeCSS": ".tick text { font-size: 13px; fill: #334155; } .sectionTitle { font-weight: 600; }"}}%%
+gantt
+  title One session over two days - sandboxes come and go, the session stays
+  dateFormat YYYY-MM-DD HH:mm
+  axisFormat %a %H:%M
+  tickInterval 2hour
+  todayMarker off
+
+  section Session (always)
+    Session persists in Postgres + Blob (turns, events, bundles) : active, sess, 2026-12-07 20:00, 2026-12-08 08:00
+
+  section Day 1 - activation 1
+    User sends a task                           : crit, milestone, m0, 2026-12-07 20:00, 0m
+    Sandbox A from harness snapshot, harness opened : a0, 2026-12-07 20:00, 5m
+    Turn 1 - user watching live                 : t1, after a0, 25m
+    Bundle 1 saved                              : active, milestone, b1, after t1, 0m
+    Turn 2 - browser closed, keeps running      : t2, after t1, 30m
+    Bundle 2 saved                              : active, milestone, b2, after t2, 0m
+    Ready 10 min (idle timeout), then sandbox A stopped : i1, after t2, 10m
+
+  section Night - stopped
+    No sandbox, no compute cost - state waits in Postgres + Blob : done, night, after i1, 2026-12-08 07:00
+
+  section Day 2 - activation 2
+    User opens on phone, sends a message        : crit, milestone, m1, 2026-12-08 07:00, 0m
+    Sandbox B from harness snapshot + bundle 2, harness resumed : r1, 2026-12-08 07:00, 8m
+    Turn 3 - harness already open, remembers turns 1-2 : t3, after r1, 30m
+    Bundle 3 saved                              : active, milestone, b3, after t3, 0m
+    Ready 10 min (idle timeout), then sandbox B stopped : i2, after t3, 10m

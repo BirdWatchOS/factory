@@ -1,0 +1,53 @@
+flowchart TB
+  subgraph UP["_references/t3code: read-only upstream git history (Decided, D7)"]
+    direction LR
+    A["<b>commit A</b><br/>pinned: cba2f06"]
+    B["<b>commit B</b><br/>newer upstream"]
+    A -->|"upstream moves on"| B
+  end
+
+  BOOK["<b>vendor/t3code/</b> · Proposed (P18)<br/>manifest.jsonc: file sets<br/>ui-primitives, diff-viewer, ...<br/>lock.json: pinned commit,<br/>per-file upstreamBlob<br/>+ copiedHash"]
+
+  ADD["<b>1 · First copy</b> · Proposed (P18)<br/>sync.ts add &lt;file-set&gt;<br/>transform: import rewrite,<br/>license header, formatter<br/>writes lock.json"]
+
+  OURS[("<b>our files</b><br/>packages/ui/src/vendor/t3code/...<br/>may be edited")]
+
+  subgraph SYNC["2 · Later sync: sync.ts pull (Proposed, P18)"]
+    BASE["<b>base</b><br/>transform(A version)"]
+    THEIRS["<b>theirs</b><br/>transform(B version)"]
+    DEC{"per file:<br/>ours == base?"}
+    WRITE["<b>pristine</b><br/>write theirs"]
+    MERGE["<b>edited</b><br/>git merge-file<br/>ours base theirs<br/>clean, or conflict markers"]
+    UPD["<b>update lock.json</b><br/>new commit B,<br/>blob ids, hashes"]
+  end
+
+  REVIEW["<b>human</b><br/>reads the diff,<br/>fixes conflicts,<br/>commits the sync"]
+  CHECK{{"<b>brand check gate</b> · Proposed (P18)<br/>sync.ts check in CI<br/>no T3 names or logos<br/>headers + LICENSE present"}}
+
+  BOOK -->|"which files"| ADD
+  A --> ADD
+  ADD --> OURS
+  A --> BASE
+  B --> THEIRS
+  BASE -->|"base"| DEC
+  THEIRS -->|"theirs"| DEC
+  OURS -->|"ours"| DEC
+  DEC -->|"yes"| WRITE
+  DEC -->|"no"| MERGE
+  WRITE --> UPD
+  MERGE --> UPD
+  UPD --> REVIEW
+  REVIEW --> CHECK
+
+  classDef up fill:#f1f5f9,stroke:#64748b,color:#1e293b
+  classDef book fill:#fef3c7,stroke:#d97706,color:#3b2603
+  classDef step fill:#e0e7ff,stroke:#4f46e5,color:#1e1b4b
+  classDef ours fill:#dcfce7,stroke:#16a34a,color:#052e16
+  classDef gate fill:#fee2e2,stroke:#dc2626,color:#450a0a
+  class A,B up
+  class BOOK,UPD book
+  class ADD,BASE,THEIRS,DEC,WRITE,MERGE step
+  class OURS ours
+  class REVIEW,CHECK gate
+  style UP fill:#f8fafc,stroke:#94a3b8,color:#0f172a
+  style SYNC fill:#f5f3ff,stroke:#8b5cf6,color:#1e1b4b

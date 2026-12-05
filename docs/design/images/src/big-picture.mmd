@@ -1,0 +1,57 @@
+%%{init: {"flowchart": {"wrappingWidth": 600, "rankSpacing": 40, "subGraphTitleMargin": {"top": 6, "bottom": 10}}}}%%
+flowchart TB
+  subgraph People["People · any device · session roles govern access (Decided, D27)"]
+    direction LR
+    WEB["<b>Web app</b> · first (Decided, D2)<br/>pick a project + harness, give a task,<br/>watch live, approve, take the PR"]
+    LATER["<b>Mobile + desktop</b> · later (Decided, D2)<br/>same API"]
+  end
+
+  CP["<b>Hatchery control plane</b> · on Vercel<br/>API + durable workflows (Decided, D34)<br/>work goes on when nobody watches (Decided, D9)"]
+
+  PG[("<b>Postgres</b> · system of record (Decided, D10)")]
+  BLOB[("<b>Blob</b> · session bundles (Proposed, P1)")]
+
+  subgraph Boxes[" "]
+    direction TB
+    SA["<b>Session A · Claude Code</b><br/>own sandbox<br/>third-party harness + repo checkout"]
+    SB["<b>Session B · Codex</b><br/>own sandbox<br/>third-party harness + repo checkout"]
+    SC["<b>Session C · Pi (default, D40)</b><br/>own sandbox<br/>third-party harness + repo checkout"]
+    NOTE["<b>One sandbox per session. Sandboxes come and go.</b><br/>Decided (D5, D6): each session has at most one sandbox.<br/>Proposed (P1, P4): save every turn that ran; stop after the idle timeout.<br/>A new sandbox restores the latest saved bundle."]
+    SA ~~~ NOTE
+    SB ~~~ NOTE
+    SC ~~~ NOTE
+  end
+
+  subgraph Outside["External services"]
+    direction LR
+    PROV["<b>Model APIs</b><br/>Anthropic · OpenAI · Google"]
+    GH["<b>GitHub</b><br/>repos, branches, PRs"]
+  end
+
+  CP <--> PG
+  CP <--> BLOB
+  WEB <-->|"tasks · live updates (Decided, D21)"| CP
+  LATER -.->|"same API"| CP
+  CP <-->|"start · events · saved state<br/>(through the runner, Proposed P5)"| Boxes
+  Boxes -->|"model calls"| PROV
+  Boxes -->|"clone · push"| GH
+
+  classDef client fill:#e0f2fe,stroke:#0284c7,color:#0c1a2b,stroke-width:1.5px
+  classDef later fill:#f8fafc,stroke:#0284c7,color:#334155,stroke-width:1.5px,stroke-dasharray:6 4
+  classDef plane fill:#e0e7ff,stroke:#4f46e5,color:#1e1b4b,stroke-width:2px
+  classDef sandbox fill:#dcfce7,stroke:#16a34a,color:#052e16,stroke-width:1.5px
+  classDef note fill:#f0fdf4,stroke:#f0fdf4,color:#14532d
+  classDef store fill:#fef3c7,stroke:#d97706,color:#3b2603,stroke-width:1.5px
+  classDef ext fill:#f1f5f9,stroke:#64748b,color:#1e293b,stroke-width:1.5px
+
+  class WEB client
+  class LATER later
+  class CP plane
+  class SA,SB,SC sandbox
+  class NOTE note
+  class PROV,GH ext
+  class PG,BLOB store
+
+  style People fill:#f0f9ff,stroke:#7dd3fc,color:#0c4a6e
+  style Boxes fill:#f0fdf4,stroke:#86efac,color:#14532d
+  style Outside fill:#f8fafc,stroke:#cbd5e1,color:#334155
