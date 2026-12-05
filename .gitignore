@@ -18,6 +18,7 @@ coverage
 # env
 .env
 .env*.local
+.envs/
 
 # logs
 *.log
