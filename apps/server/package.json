@@ -1,0 +1,23 @@
+{
+  "name": "@hatchery/server",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev --port 3001",
+    "build": "next build",
+    "start": "next start --port 3001",
+    "lint": "eslint",
+    "typecheck": "next typegen && tsc --noEmit"
+  },
+  "dependencies": {
+    "next": "16.5.0"
+  },
+  "devDependencies": {
+    "@hatchery/typescript-config": "workspace:*",
+    "@types/node": "^20",
+    "@types/react": "^19",
+    "eslint": "^10",
+    "eslint-config-next": "16.5.0",
+    "typescript": "^5"
+  }
+}

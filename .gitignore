@@ -1,0 +1,23 @@
+_references
+.DS_Store
+
+# dependencies
+node_modules
+
+# turbo
+.turbo
+
+# build output
+dist
+build
+.next
+out
+coverage
+*.tsbuildinfo
+
+# env
+.env
+.env*.local
+
+# logs
+*.log
