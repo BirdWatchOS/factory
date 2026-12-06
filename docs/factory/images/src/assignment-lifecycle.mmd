@@ -1,0 +1,37 @@
+stateDiagram-v2
+  direction LR
+
+  state "in_progress" as in_progress
+  state "held" as held
+  state "close-out with a reason" as closeout
+  state reason <<choice>>
+  state "closed · done" as done
+  state "closed · handed_off" as handed_off
+  state "closed · declined (with a note)" as declined
+  state "closed · cancelled" as cancelled
+  state "closed · replaced" as replaced
+  state "closed · failed (a person looks)" as failed
+  state "next assignment: in_progress" as next
+
+  [*] --> in_progress : created, held by one session, work notice sent
+  in_progress --> held : hold on an ask, reminder or watch
+  held --> in_progress : released, work notice sent
+  in_progress --> closeout : task_close / task_handoff
+  held --> closeout : close-out while held
+  closeout --> reason
+  reason --> done
+  reason --> handed_off
+  reason --> declined
+  reason --> cancelled
+  reason --> replaced
+  reason --> failed
+  handed_off --> next : same transaction
+  replaced --> next : same transaction
+
+  note left of in_progress
+    Work notice: an ordinary message plus a queued turn on the holding session. Its text only points at the assignment. Never a steer.
+  end note
+
+  note right of next
+    One transaction: close the old assignment, create the next one, write the work notice message, its queued turn and an outbox row. Wake the session after commit.
+  end note

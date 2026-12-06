@@ -21,7 +21,7 @@ sequenceDiagram
   W->>A: POST /api/sessions/:id/messages (clientId)
   A->>P: insert message + queued turn + outbox + command receipt (Proposed, P28)
   Note over A,P: one transaction: intent durable<br/>a repeat with the same clientId returns the stored result (Proposed, P28)
-  A->>F: resumeHook wake, else start run
+  A->>F: start run, start hook ses:42:activation<br/>on conflict resumeHook (Proposed, P52)
   A-->>W: 202 turnId and seq
   W->>A: open SSE after lastSeq
 
@@ -65,3 +65,4 @@ sequenceDiagram
   Note over F: harness stays open during idle timeout (Decided, D24)<br/>idleTtl: 10 min default (Proposed, P4)
   F->>S: stop sandbox
   F->>P: release lease + close activation row (one transaction, Decided D23)
+  Note over F,P: then dispose the start hook and start the next activation<br/>if turns were queued meanwhile (Proposed, P52)

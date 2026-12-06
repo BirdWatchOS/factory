@@ -28,16 +28,16 @@ A running session sandbox is built from four layers. Each layer changes at a
 different speed.
 
 ![Four stacked layers: L0 base image, L1 harness snapshot, L2 project snapshot (phase 2), L3 session bundle, under the running session sandbox](images/sandbox-layers.png)
-*Figure: the lower three layers are Vercel images and snapshots that change
+_Figure: the lower three layers are Vercel images and snapshots that change
 rarely. The top layer, the session bundle, is ours: it lives in Blob and
-changes after each turn that ran.*
+changes after each turn that ran._
 
-| Layer               | Where it lives                       | Built by                          | Status                 |
-| ------------------- | ------------------------------------ | --------------------------------- | ---------------------- |
-| L0 base image       | Vercel registry                      | Vercel                            | Proposed (P3)          |
-| L1 harness snapshot  | Vercel snapshot, one per region      | our `buildHarnessSnapshot` workflow       | Decided (snapshot with harnesses, D5); Proposed (per region, build workflow, P3) |
-| L2 project snapshot | Vercel snapshot, one per project+ref | our `buildProjectSnapshot` workflow | Proposed (phase 2)     |
-| L3 session bundle   | Blob storage + a row in Postgres     | the runner, after each turn that ran | Proposed (P1) |
+| Layer               | Where it lives                       | Built by                             | Status                                                                           |
+| ------------------- | ------------------------------------ | ------------------------------------ | -------------------------------------------------------------------------------- |
+| L0 base image       | Vercel registry                      | Vercel                               | Proposed (P3)                                                                    |
+| L1 harness snapshot | Vercel snapshot, one per region      | our `buildHarnessSnapshot` workflow  | Decided (snapshot with harnesses, D5); Proposed (per region, build workflow, P3) |
+| L2 project snapshot | Vercel snapshot, one per project+ref | our `buildProjectSnapshot` workflow  | Proposed (phase 2)                                                               |
+| L3 session bundle   | Blob storage + a row in Postgres     | the runner, after each turn that ran | Proposed (P1)                                                                    |
 
 ### L1 · The harness snapshot
 
@@ -54,17 +54,31 @@ everything a session needs that does **not** depend on the project:
 - Fixed directories, created empty (see [fixed paths](#fixed-paths)).
 - No secrets. No auth files. No repo.
 
-How it is built (**Proposed**):
+**Today (Decided, D60):**
+[`infra/harness-snapshot/versions.json`](../../infra/harness-snapshot/versions.json)
+exists. Checked against the repo on 2026-12-06: Agent SDK 0.3.337 (bundled
+Claude Code 2.1.337), Codex 0.174.0, Pi 1.8.0 and Antigravity `agy` 1.5.16.
+`packages/runner` has protocol types, dependencies and a vendored diff helper;
+its runtime and the snapshot install script are still planned.
+See [harness snapshot guide](../server/harness-snapshot.md).
 
-1. A `buildHarnessSnapshot` workflow creates a sandbox from `vercel/sandbox/universal`
+**Proposed (P53):** pin the Vercel managed base image by digest and record it
+with the harness versions. The universal image ships coding agents updated
+nightly, so our pinned harnesses must come first on `PATH`.
+
+How it is built (**Proposed, P3, P53**):
+
+1. A `buildHarnessSnapshot` workflow creates a sandbox from `vercel/sandbox/universal` pinned by digest,
    with `persistent: false`.
-2. It runs an install script from this repo (`infra/harness-snapshot/install.sh`),
-   which installs pinned versions read from `infra/harness-snapshot/versions.json`.
-3. It runs a smoke test: each harness prints its version; the runner starts.
+2. It runs the planned `infra/harness-snapshot/install.sh`, which installs pins
+   from the existing `infra/harness-snapshot/versions.json`. Claude Code comes
+   only from the Agent SDK's bundled binary, with no separate CLI install (D56).
+3. It runs a smoke test: check which binary runs and its version for each harness,
+   then check that the runner starts.
 4. It calls `sandbox.snapshot({ expiration: 0 })` (never expires). The sandbox
    stops by itself.
-5. It writes a `harness_snapshots` row: `vercel_snapshot_id`, region, harness versions,
-   install script hash, created time.
+5. It writes a `harness_snapshots` row: `vercel_snapshot_id`, region, base-image digest,
+   harness versions, install script hash, created time.
 6. New activations use the newest `ready` harness snapshot in their region. Old
    harness snapshots stay until no session bundle points at them (see
    [harness upgrades](#harness-upgrades)).
@@ -96,17 +110,17 @@ A session file often contains absolute paths. Claude Code, for example, names
 its project folder after the working directory. If the workspace moves, the
 harness cannot find its own history. So **every sandbox uses the same paths**:
 
-| Path                              | Holds                                            | Captured?           |
-| --------------------------------- | ------------------------------------------------ | ------------------- |
-| `/vercel/sandbox/workspace`       | The repo checkout. The agent's `cwd`.            | As a git bundle     |
-| `/vercel/sandbox/home/claude`     | `CLAUDE_CONFIG_DIR` for Claude Code              | Allow-list only     |
-| `/vercel/sandbox/home/codex`      | `CODEX_HOME` for Codex                           | Allow-list only     |
-| `/vercel/sandbox/home/pi`         | `PI_CODING_AGENT_DIR`; Pi `--session-dir` below it | Allow-list only   |
-| `/vercel/sandbox/home/antigravity` | `GEMINI_HOME` (from T3 Code; verify in risk test) | Allow-list only |
-| `/vercel/sandbox/attachments`     | Files the user uploaded for this session         | No (already in Blob) |
-| `/vercel/sandbox/runner`          | Runner state: `runnerSeq` counter, harness input ids seen, logs | No; activation-local |
+| Path                               | Holds                                                           | Captured?            |
+| ---------------------------------- | --------------------------------------------------------------- | -------------------- |
+| `/vercel/sandbox/workspace`        | The repo checkout. The agent's `cwd`.                           | As a git bundle      |
+| `/vercel/sandbox/home/claude`      | `CLAUDE_CONFIG_DIR` for Claude Code                             | Allow-list only      |
+| `/vercel/sandbox/home/codex`       | `CODEX_HOME` for Codex                                          | Allow-list only      |
+| `/vercel/sandbox/home/pi`          | `PI_CODING_AGENT_DIR`; Pi `--session-dir` below it              | Allow-list only      |
+| `/vercel/sandbox/home/antigravity` | `GEMINI_HOME` (from T3 Code; verify in risk test)               | Allow-list only      |
+| `/vercel/sandbox/attachments`      | Files the user uploaded for this session                        | No (already in Blob) |
+| `/vercel/sandbox/runner`           | Runner state: `runnerSeq` counter, harness input ids seen, logs | No; activation-local |
 
-Sandcastle (see [14](./14-sandcastle-study.md)) shows what happens without
+Sandcastle (ideas only, Decided D57; see [14](./14-sandcastle-study.md)) shows what happens without
 fixed paths: it has to rewrite `cwd` fields inside Claude, Codex and Pi
 session files, and a Pi session placed under the wrong folder makes Pi ask
 "fork this session?", which hangs a headless run.
@@ -129,9 +143,9 @@ T3 Code already points each harness at its own home this way. It sets
 ## What we capture
 
 ![Capture in sandbox A (allow-listed harness session files to harness.tar.zst, git checkpoint to workspace.bundle, manifest.json) to Blob and Postgres, then restore steps a to e in a new sandbox B](images/capture-restore.png)
-*Figure: at the end of each turn that ran, the runner captures the harness's own session files and a
+_Figure: at the end of each turn that ran, the runner captures the harness's own session files and a
 git bundle of the workspace. A fresh sandbox unpacks them into the same fixed
-paths, and the harness resumes natively.*
+paths, and the harness resumes natively._
 
 **Proposed (P1):** at the end of every turn that ran, the runner writes one
 bundle with three parts. **Decided (D25), Proposed (P11):** turn end and saving are separate, and
@@ -143,12 +157,12 @@ the next turn normally waits for saving under the
 Only the files the harness needs to resume. Each adapter declares an
 **allow-list** and a **deny-list**. Auth files are always denied.
 
-| Harness     | Capture (allow-list)                                                                     | Never capture (deny-list)                                    |
-| ----------- | ---------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
-| Claude Code | `projects/<project-dir>/<session-id>.jsonl` and the folder `projects/<project-dir>/<session-id>/` (subagent transcripts in `subagents/agent-<task-id>.jsonl`). Possibly `todos/`, `plans/`, file history **(verify in risk test)** | `.credentials.json`, caches, logs, `shell-snapshots/`, lock files |
-| Codex       | `sessions/<yyyy>/<mm>/<dd>/rollout-*.jsonl[.zst]` (plus earlier rollouts a rewound thread points to), `archived_sessions/`, `session_index.jsonl`, the state SQLite (`state_5.sqlite` at T3 Code's pinned version) | `auth.json`, `auth.lock`, `models_cache*.json`, `cache/`, `logs/`, `thread-writer-locks/`, `mcp-oauth-locks/` |
-| Pi          | The session file whose **absolute path** is Pi's harness session id, and its fork/history siblings in the session dir | Any auth or token file (inventory unknown: verify against the pinned Pi version) |
-| Antigravity | Under `<profile>/antigravity-acp/`: `conversations/<id>.db` with its `-wal` / `-shm` / `-journal` files (quiesce first), `conversations/<id>.meta` (older versions), `brain/<id>/`, `annotations/<id>.pbtxt` | `acp_token.json`, keyring markers |
+| Harness     | Capture (allow-list)                                                                                                                                                                                                               | Never capture (deny-list)                                                                                     |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| Claude Code | `projects/<project-dir>/<session-id>.jsonl` and the folder `projects/<project-dir>/<session-id>/` (subagent transcripts in `subagents/agent-<task-id>.jsonl`). Possibly `todos/`, `plans/`, file history **(verify in risk test)** | `.credentials.json`, caches, logs, `shell-snapshots/`, lock files                                             |
+| Codex       | `sessions/<yyyy>/<mm>/<dd>/rollout-*.jsonl[.zst]` (plus earlier rollouts a rewound thread points to), `archived_sessions/`, `session_index.jsonl`, the state SQLite (`state_5.sqlite` at T3 Code's pinned version)                 | `auth.json`, `auth.lock`, `models_cache*.json`, `cache/`, `logs/`, `thread-writer-locks/`, `mcp-oauth-locks/` |
+| Pi          | The session file whose **absolute path** is Pi's harness session id, and its fork/history siblings in the session dir                                                                                                              | Any auth or token file (inventory unknown: verify against the pinned Pi version)                              |
+| Antigravity | Under `<profile>/antigravity-acp/`: `conversations/<id>.db` with its `-wal` / `-shm` / `-journal` files (quiesce first), `conversations/<id>.meta` (older versions), `brain/<id>/`, `annotations/<id>.pbtxt`                       | `acp_token.json`, keyring markers                                                                             |
 
 Evidence from T3 Code (paths relative to `_references/t3code`):
 
@@ -210,12 +224,21 @@ later. T3 Code captures a checkpoint the same way at each turn end
 {
   "sessionId": "ses_…",
   "turnId": "turn_…",
-  "ordinal": 12,                      // bundle number in this session
+  "ordinal": 12, // bundle number in this session
   "harness": { "kind": "claudeCode", "version": "x.y.z", "harnessSessionId": "…" },
-  "harnessSnapshotId": "hsnap_…",      // what the files were written with
+  "harnessSnapshotId": "hsnap_…", // what the files were written with
   "paths": { "workspace": "/vercel/sandbox/workspace", "home": "/vercel/sandbox/home/claude" },
-  "git": { "baseCommit": "…", "branch": "hatchery/ses_…", "head": "…", "checkpointRef": "refs/hatchery/checkpoints/turn_…", "indexRef": "refs/hatchery/index/turn_…" },
-  "files": { "harness.tar.zst": { "bytes": 0, "sha256": "…" }, "workspace.bundle": { "bytes": 0, "sha256": "…" } }
+  "git": {
+    "baseCommit": "…",
+    "branch": "hatchery/ses_…",
+    "head": "…",
+    "checkpointRef": "refs/hatchery/checkpoints/turn_…",
+    "indexRef": "refs/hatchery/index/turn_…",
+  },
+  "files": {
+    "harness.tar.zst": { "bytes": 0, "sha256": "…" },
+    "workspace.bundle": { "bytes": 0, "sha256": "…" },
+  },
 }
 ```
 
@@ -290,13 +313,13 @@ Notes:
 [lease lifecycle](./06-orchestration.md#steps-and-waits).
 
 ![State diagram: No sandbox, Starting, Restoring, Ready, Running, Saving, Stopping, and Lost; Starting can go straight to Stopping with no sandbox if the credential is invalid; the activation ends on lease release or expiry](images/activation-states.png)
-*Figure: the sandbox runs turns until the idle timeout; its activation
-follows the [lease lifecycle](./06-orchestration.md#steps-and-waits) (Decided, D23).*
+_Figure: the sandbox runs turns until the idle timeout; its activation
+follows the [lease lifecycle](./06-orchestration.md#steps-and-waits) (Decided, D23)._
 
 ![Gantt chart: activation 1 on Monday evening with turns 1 and 2 and two bundles saved, a night with no sandbox, activation 2 on Tuesday morning restoring bundle 2 and running turn 3](images/session-timeline.png)
-*Figure: one session over two days. Sandboxes come and go, at most one per activation;
+_Figure: one session over two days. Sandboxes come and go, at most one per activation;
 the session stays in Postgres and Blob, and turn 3 the next morning remembers
-turns 1 and 2.*
+turns 1 and 2._
 
 - **Idle timeout** (`idleTtl`; Proposed, P4: 10 minutes, set per project). A follow-up message in
   that window skips the restore under the
@@ -325,16 +348,17 @@ turns 1 and 2.*
 
 Vercel can do part of this for us. We looked at three designs.
 
-| Design                                       | How it works                                                                                                                  | For                                                                                                                         | Against                                                                                                                                                                                                                                    |
-| -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **A. Persistent sandbox per session**        | Name the sandbox after the session. Vercel snapshots the whole filesystem on stop and restores it on the next call (default). | No capture code. `node_modules` survives. Resume by name.                                                                    | Old sessions stay on the old harness snapshot, so harness upgrades never reach them. Snapshots are tied to one region and expire (30 days by default). We pay to store whole filesystems. We cannot read, move or hand off the state ourselves. |
-| **B. A Drive per session**                   | Mount a Vercel Drive at the workspace and harness homes. Drives outlive sandboxes. Only one sandbox can mount a Drive read-write at a time. | Works with a new harness snapshot. The one-writer rule is a free session lock. Vercel's `durable-harness` uses a Drive at `/workspace`. | A newer product (`@vercel/drives`). One region. Up to 4 mounts. Network-drive speed for `git` and `node_modules` is unknown. Still opaque to us.                                                                                            |
-| **C. Our own bundles (this doc)**            | Capture harness session files + a git bundle at the end of each turn that ran. Restore into a fresh sandbox from the newest harness snapshot. | Portable across regions and harness snapshot versions. Inspectable. A restore point per turn. Could hand a session to a desktop app later. | We write and test the capture and restore code. A fresh restore pays for clone and install. |
+| Design                                | How it works                                                                                                                                  | For                                                                                                                                        | Against                                                                                                                                                                                                                                         |
+| ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **A. Persistent sandbox per session** | Name the sandbox after the session. Vercel snapshots the whole filesystem on stop and restores it on the next call (default).                 | No capture code. `node_modules` survives. Resume by name.                                                                                  | Old sessions stay on the old harness snapshot, so harness upgrades never reach them. Snapshots are tied to one region and expire (30 days by default). We pay to store whole filesystems. We cannot read, move or hand off the state ourselves. |
+| **B. A Drive per session**            | Mount a Vercel Drive at the workspace and harness homes. Drives outlive sandboxes. Only one sandbox can mount a Drive read-write at a time.   | Works with a new harness snapshot. The one-writer rule is a free session lock. Vercel's `durable-harness` uses a Drive at `/workspace`.    | A newer product (`@vercel/drives`). One region. Up to 4 mounts. Network-drive speed for `git` and `node_modules` is unknown. Still opaque to us.                                                                                                |
+| **C. Our own bundles (this doc)**     | Capture harness session files + a git bundle at the end of each turn that ran. Restore into a fresh sandbox from the newest harness snapshot. | Portable across regions and harness snapshot versions. Inspectable. A restore point per turn. Could hand a session to a desktop app later. | We write and test the capture and restore code. A fresh restore pays for clone and install.                                                                                                                                                     |
 
 **Proposed:** C is the source of truth, because it is what the user asked for
 and it is the only design that keeps sessions portable and lets harness
 upgrades reach old sessions. Session sandboxes use `persistent: false`.
 
+**Proposed (P1):** no per-session Vercel Drive cache now.
 **Later, if restores are too slow:** add A or B as a **cache**, never as
 the source of truth. For example: if a session's persistent sandbox still
 exists and was built from the current harness snapshot, resume it by name; else
@@ -356,13 +380,13 @@ restore from the bundle. Measure first. Two restore paths double the testing.
 One 30-minute active turn on 2 vCPU / 4 GB at 10% CPU, plus a 10-minute idle
 tail:
 
-| Item                                                     | Cost      |
-| -------------------------------------------------------- | --------- |
-| Active CPU: 2 vCPU × 0.5 h × 10% × $0.128                | ≈ $0.013  |
-| Memory: 4 GB × 0.67 h × $0.0212                          | ≈ $0.057  |
-| Sandbox creation                                         | ≈ $0      |
-| Bundle storage: 50 MB × 20 bundles in Blob               | small     |
-| Model tokens                                             | **dominant**, paid to the model provider |
+| Item                                       | Cost                                     |
+| ------------------------------------------ | ---------------------------------------- |
+| Active CPU: 2 vCPU × 0.5 h × 10% × $0.128  | ≈ $0.013                                 |
+| Memory: 4 GB × 0.67 h × $0.0212            | ≈ $0.057                                 |
+| Sandbox creation                           | ≈ $0                                     |
+| Bundle storage: 50 MB × 20 bundles in Blob | small                                    |
+| Model tokens                               | **dominant**, paid to the model provider |
 
 The sandbox is cheap. Model usage dominates. Harness snapshot storage is
 $0.08/GB-month per region.

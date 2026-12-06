@@ -1,0 +1,29 @@
+flowchart TB
+  member["Member<br/>(web app)"]
+  subgraph cp["Control plane"]
+    api["API · apps/server<br/>commands · agent tools · attention list"]
+    act["sessionActivation<br/>(Vercel Workflow)"]
+    rec["Recovery job<br/>(cron workflow)"]
+  end
+  subgraph pg["Postgres · the record"]
+    fac["NEW: tasks · assignments<br/>asks · verdicts<br/>agent_templates"]
+    ses["today: sessions · turns<br/>harness_inputs · requests<br/>events · outbox"]
+  end
+  sbA["Build session sandbox<br/>runner + harness<br/>agent template<br/>in the harness home"]
+  sbB["Review session sandbox<br/>runner + harness<br/>agent template<br/>in the harness home"]
+  gh["GitHub<br/>hatchery/* branch · PR · CI"]
+  person["Member with merge rights<br/>(on GitHub)"]
+
+  member -->|"1 create task · answer ask"| api
+  api -->|"8 live stream · attention list"| member
+  api -->|"2 one transaction"| pg
+  rec -->|"re-wakes (as today)"| pg
+  api <-->|"5 harness input · events<br/>6 hand off · ask a person"| sbA
+  api -->|"3 start after commit"| act
+  act -->|"4 create · restore · stop"| sbA
+  act -->|"4 create · restore · stop"| sbB
+  api <-->|"5 harness input · events<br/>6 record verdict"| sbB
+  sbA -->|"7 push candidate commit"| gh
+  sbB -->|"7 fetch candidate commit"| gh
+  api -->|"8 read CI status"| gh
+  person -->|"9 merge the PR"| gh

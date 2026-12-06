@@ -27,9 +27,13 @@ before you break it.
   inside the session sandbox; Pi is the default (D40). "Provider" means the
   model provider, never the harness (Decided, D36, D37).
 
-## Current phase: design docs only
+## Current phase: design docs and code preparation
 
-- This phase is documentation only (D8). Nothing in the docs is built yet.
+- This phase is documentation only (D8), with two Decided exceptions: D51
+  (vendoring tooling) and D60 (code preparation). Prepared today: T3 Code
+  helpers, owned UI copies and libraries (D58), runner protocol types (D56),
+  the Codex type generator, harness pins, and server SDKs with Workflow wired
+  into Next.js. `packages/runner` has no runtime code yet.
 - `apps/webapp` and `apps/server` are `create-next-app` scaffolds with
   hello-world pages and routes. They are not the product.
 - Do not build features, add packages or add dependencies unless the user asks.
@@ -44,7 +48,7 @@ before you break it.
 - Decided stack so far: Vercel (Functions, Workflow, Sandbox), Postgres,
   Upstash Redis, Better Auth, TanStack Start for the web app. See
   `decisions.md` for the rest.
-- When the user asks for code, the first code is the phase 0 risk tests in
+- When the user asks for behavior code, the first code is the phase 0 risk tests in
   `risk-tests/` ([12-roadmap.md](docs/design/12-roadmap.md)).
 - The docs describe the target. The code describes today. When they disagree,
   say which one you mean.
@@ -59,62 +63,88 @@ What exists today:
 apps/webapp/                 Next.js 16.5 + React 19.3 + Tailwind 4 scaffold (port 3000).
                              Becomes the TanStack Start web app (static SPA: Proposed, P27).
 apps/server/                 Next.js 16.5 route handlers (port 3001). Becomes the HTTP API,
-                             the SSE stream and the Vercel Workflow definitions.
+                             the SSE stream and the Vercel Workflow definitions. Workflow,
+                             Sandbox, Redis and Better Auth SDKs installed; withWorkflow
+                             wraps next.config.ts (D60).
 packages/typescript-config/  Shared tsconfig: base.json (NodeNext, strict,
                              noUncheckedIndexedAccess) and nextjs.json.
+packages/ui/                 src/vendor/t3code/ holds 101 copied T3 Code files (see below).
+                             src/components/ holds owned shadcn/coss copies;
+                             src/styles/agent.css holds their CSS; src/lib/ holds stand-ins.
+                             UI libraries installed (D58). Not used by any app yet.
+packages/runner/             Typecheck-only package: four official harness protocol entry
+                             points (D56), generated Codex types and one T3 Code helper.
+                             No runtime code yet (D60).
+infra/harness-snapshot/versions.json  Harness version pins (D60); install script still planned.
+scripts/codex-types.ts       Generates Codex app-server types from the pinned CLI (D56).
+scripts/upstream/sync.ts     The sync script: copies and syncs upstream code (D51).
+vendor/t3code/               manifest.jsonc, lock.json, LICENSE, NOTES.md for T3 Code.
+.oxlintrc.json               oxlint 1.94.0 with T3 Code's lint rules (D54): lints the repo.
+.oxfmtrc.json                oxfmt 0.79.0 with T3 Code's settings (D54): formats the repo,
+                             Markdown too, and every copied file.
 docs/design/                 The design docs: 00-15, decisions.md, references.md,
+                             images/ (PNG diagrams, Mermaid sources in images/src/).
+docs/webapp/                 Guides to the prepared UI code (D60).
+docs/server/                 Guides to the prepared server and runner code (D60).
+docs/factory/                OpenRig study: factory methods and the Proposed factory layer;
                              images/ (PNG diagrams, Mermaid sources in images/src/).
 .agents/skills/              Agent skills (see "Skills" below). .claude/skills/ links here.
 _references/t3code/          Git-ignored, read-only clone of T3 Code at cba2f06.
 ```
 
+Code guides (D60): [docs/webapp](docs/webapp/README.md) and
+[docs/server](docs/server/README.md).
+
 Planned ([01-architecture.md](docs/design/01-architecture.md),
-[12-roadmap.md](docs/design/12-roadmap.md)). None of these exist yet:
+[12-roadmap.md](docs/design/12-roadmap.md)). These parts do not exist yet:
 
 ```text
 packages/contracts/     wire types: commands, events, items, capabilities
 packages/db/            Postgres schema, migrations, queries
-packages/runner/        runs inside the sandbox; drives the harness through adapters
-packages/ui/            UI primitives, some vendored from T3 Code
 packages/client-core/   client projections, cursors, reconnect
-infra/harness-snapshot/ harness snapshot install script + pinned harness versions
-vendor/t3code/          manifest.jsonc, lock.json, LICENSE, NOTES.md
-scripts/upstream/       sync.ts, the upstream copy and sync script
-risk-tests/                 phase 0 throwaway code; write-ups go in docs/risk-tests/
+infra/harness-snapshot/ harness snapshot install script (version pins exist)
+risk-tests/             phase 0 throwaway code; write-ups go in docs/risk-tests/
 ```
 
 Do not create a planned folder until the work that needs it starts.
 
 ## Read first
 
-| Area | Doc |
-| --- | --- |
-| Sandbox, snapshots, bundles, restore | [04](docs/design/04-sandbox-lifecycle.md) |
-| Runner and harness adapters | [05](docs/design/05-harness-adapters.md) |
-| Workflow, activations, turns | [06](docs/design/06-orchestration.md) |
-| Tables and state machines | [07](docs/design/07-data-model.md) |
-| API, SSE, contracts | [08](docs/design/08-api-and-streaming.md) |
-| Web app and clients | [09](docs/design/09-webapp.md) |
-| Auth, secrets, provider credentials | [10](docs/design/10-security.md), [13](docs/design/13-provider-credentials.md) |
-| Copying from T3 Code | [11](docs/design/11-upstream-vendoring.md) |
-| Realtime: why SSE, not T3 Code's WebSocket | [15](docs/design/15-realtime-transport.md) |
+| Area                                       | Doc                                                                            |
+| ------------------------------------------ | ------------------------------------------------------------------------------ |
+| Sandbox, snapshots, bundles, restore       | [04](docs/design/04-sandbox-lifecycle.md)                                      |
+| Runner and harness adapters                | [05](docs/design/05-harness-adapters.md)                                       |
+| Workflow, activations, turns               | [06](docs/design/06-orchestration.md)                                          |
+| Tables and state machines                  | [07](docs/design/07-data-model.md)                                             |
+| API, SSE, contracts                        | [08](docs/design/08-api-and-streaming.md)                                      |
+| Web app and clients                        | [09](docs/design/09-webapp.md)                                                 |
+| Auth, secrets, provider credentials        | [10](docs/design/10-security.md), [13](docs/design/13-provider-credentials.md) |
+| Copying from T3 Code                       | [11](docs/design/11-upstream-vendoring.md)                                     |
+| Realtime: why SSE, not T3 Code's WebSocket | [15](docs/design/15-realtime-transport.md)                                     |
+| Prepared web UI code                       | [docs/webapp](docs/webapp/README.md)                                           |
+| Prepared server and runner code            | [docs/server](docs/server/README.md)                                           |
 
 ## Commands
 
 pnpm 10.33.0 (`packageManager`), Node 24 or later (`engines`), Turborepo 2,
 TypeScript 5.9. Workspaces: `apps/*`, `packages/*`.
 
-| Command | What it does today |
-| --- | --- |
-| `pnpm install` | Install all workspaces. |
-| `pnpm dev` | `turbo run dev`: webapp on :3000, server on :3001. |
-| `pnpm build` | `next build` in both apps. |
-| `pnpm lint` | ESLint with `eslint-config-next` in both apps. |
-| `pnpm typecheck` | `next typegen && tsc --noEmit` in both apps. |
-| `pnpm test` | Turbo task only. No package has a `test` script yet. |
-| `pnpm clean` | No package has a `clean` script; removes root `node_modules` and `.turbo`. |
+| Command                   | What it does today                                                                                                                          |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm install`            | Install all workspaces.                                                                                                                     |
+| `pnpm dev`                | `turbo run dev`: webapp on :3000, server on :3001.                                                                                          |
+| `pnpm build`              | `next build` in both apps; server also emits Workflow flow and webhook routes under `/.well-known/workflow/v1/`.                            |
+| `pnpm lint`               | oxlint with T3 Code's rules over every file outside vendored folders, then over vendored folders without the unused-directive report (P32). |
+| `pnpm format`             | oxfmt: formats the whole repo, Markdown included (not `_references/`, `.agents/`, `.claude/`, `pnpm-lock.yaml`).                            |
+| `pnpm check`              | `oxfmt --check`, then `pnpm lint`. CI-safe, read-only.                                                                                      |
+| `pnpm typecheck`          | `next typegen && tsc --noEmit` in both apps, `tsc --noEmit` in `packages/ui` and `packages/runner`, then `tsc -p scripts`.                  |
+| `pnpm upstream <command>` | The sync script: `status`, `diff`, `deps`, `add`, `pull`, `check`, `drop`. See below.                                                       |
+| `pnpm codex-types`        | Regenerate checked-in Codex app-server types; `pnpm codex-types --check` fails if they differ.                                              |
+| `pnpm test`               | Turbo task only. No package has a `test` script yet.                                                                                        |
+| `pnpm clean`              | No package has a `clean` script; removes root `node_modules` and `.turbo`.                                                                  |
 
-Read from the `package.json` files on 2026-12-05, not run. Run one app with
+`lint`, `format`, `check`, `typecheck` and both app builds were run and passed
+on 2026-12-06. Other commands are read from the `package.json` files. Run one app with
 `pnpm --filter @hatchery/webapp <script>` or `pnpm --filter @hatchery/server <script>`.
 Docs work needs none of these. Do not start dev servers unless asked.
 Stop what you start by the PID you captured; never kill by name pattern.
@@ -146,11 +176,11 @@ Installed in `.agents/skills/` (Codex reads them there; `.claude/skills/`
 links to them for Claude Code). They are pinned in `skills-lock.json`; update
 with `npx skills@latest update`.
 
-| Skill | Use |
-| --- | --- |
+| Skill             | Use                                                                                                                                  |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
 | `grill-with-docs` | The user starts it (`/grill-with-docs`). A long interview that stress-tests a plan and writes the results down. Loads the two below. |
-| `grilling` | Asks the user rounds of numbered questions, each with a recommended answer. |
-| `domain-modeling` | Sharpens terms and records decisions while you talk. |
+| `grilling`        | Asks the user rounds of numbered questions, each with a recommended answer.                                                          |
+| `domain-modeling` | Sharpens terms and records decisions while you talk.                                                                                 |
 
 **Where these skills write in this repo** (this overrides the skills'
 defaults of a root `GLOSSARY.md` and `docs/adr/`):
@@ -212,7 +242,8 @@ be function-hosted (D39).
    gate enforces it before the tool runs (`native` or `harness-policy`), and
    the gate fails closed. Never show one mode while running another, and
    never auto-answer an approval outside the selected mode's declared
-   policy. See [05](docs/design/05-harness-adapters.md).
+   policy. Claude Code settings isolation is Proposed (P50). See
+   [05](docs/design/05-harness-adapters.md).
 10. **Intent is durable; side effects follow.** Accepting a command stores a
     row, plus a command receipt (P28). Sandbox lifecycle calls happen in
     retryable Workflow steps, each with an idempotency key. The runner drives
@@ -242,24 +273,36 @@ We rebuild its good parts. We do not port it (D1).
 - `_references/` is read-only and git-ignored. Never edit, build in, or
   import from it. To rebuild it:
   `git clone https://github.com/pingdotgg/t3code.git _references/t3code`.
-- Copy upstream code only with the sync script (D7, P18):
-  `node scripts/upstream/sync.ts <status|diff|add|pull|check|drop>`.
-  **Not built yet.** Until it exists, do not copy T3 Code files by hand.
-- The pinned commit lives in `vendor/t3code/lock.json` (it will start at
-  `cba2f06`). Only the script writes `lock.json`.
+- Copy upstream code only with the sync script (D7, D52):
+  `pnpm upstream <status|diff|deps|add|pull|check|drop>`. Never copy T3 Code
+  files by hand.
+- Each file set's pinned commit lives in `vendor/t3code/lock.json` (all start
+  at `cba2f06`). Only the script writes `lock.json`.
+- To take more: add files to a file set (or a new one) in
+  `vendor/t3code/manifest.jsonc`, run `deps <file-set>` until it reports no
+  gaps or missing packages, then `add`. An upstream module you do not want to
+  copy gets a stand-in in `packages/ui/src/lib/` and a `replacements` entry.
 - Copy small file sets of individual files. Prefer pristine copies: wrap a vendored file
   instead of editing it. If you must edit one, say why in
   `vendor/t3code/NOTES.md`.
 - Never copy T3 branding: names, logos, icons, wordmark or app copy. The MIT
   license covers code only. Keep `vendor/t3code/LICENSE` and the header in
-  each copied file.
+  each copied file. `pnpm upstream check` fails on brand words.
 - Read before you sync: `diff`, then the upstream commit messages, then
-  `pull`. The script never commits. Commit as
+  `pull`. If upstream's `vite-plus` changed, bump oxlint and oxfmt to the
+  versions it pins, in the same change
+  ([11](docs/design/11-upstream-vendoring.md#lint)). The script never commits. Commit as
   `chore(upstream): sync t3code <file-set> to <short-sha>`.
 - When you take an idea but write your own code, link the source in a
   comment: `// After t3code@cba2f06 <path>`.
-- Sandcastle (`mattpocock/sandcastle`) may become a second upstream (O8,
-  Open). The same rules apply if it does.
+- Sandcastle is ideas only (Decided, D57): no dependency or vendored copy.
+  Small helpers from other projects are rewritten with
+  `// After <repo>@<sha> <path>` links (Decided, D59). Only code we expect to
+  keep syncing becomes an upstream; today that is T3 Code only.
+- Owned shadcn/ui and coss ui copies (Decided, D58) use no sync script. Record
+  edits in `packages/ui/src/components/NOTES.md`.
+- Generate Codex types with `pnpm codex-types` (Decided, D56). Never hand-edit
+  `packages/runner/src/adapters/codex/generated/`.
 
 ## Safety
 

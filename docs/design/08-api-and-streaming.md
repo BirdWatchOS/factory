@@ -27,16 +27,16 @@ signed-in user. Access follows [security](./10-security.md#user-sign-in-and-acce
 
 ### Reads
 
-| Route | Returns |
-| --- | --- |
-| `GET /api/projects` | Projects the user can see. |
+| Route                                           | Returns                                                                                                                                                                                                                                                                                         |
+| ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/projects`                             | Projects the user can see.                                                                                                                                                                                                                                                                      |
 | `GET /api/sessions?project=…&status=…&cursor=…` | Session summaries for the sidebar: title, status, harness, last activity, unread, members. No transcripts. Phase 1 keeps the sidebar live by polling this every ~10 s with an `ETag`. Later: one stream of summary changes per organization, with its own counter (T3 Code's `subscribeShell`). |
-| `GET /api/sessions/:id` | **Session state**: session, members, turns, items (latest page), pending requests, `lastSeq`. |
-| `GET /api/sessions/:id/items?before=…` | Older history pages. A history cursor is not an event seq. |
-| `GET /api/sessions/:id/events?after=<seq>` | **Live stream** (SSE). See below. |
-| `GET /api/items/:id/output` | Full command output (from Blob), on demand. |
-| `GET /api/turns/:id/diff` | Diff for one turn, from its checkpoint (computed by the runner while saving and stored). |
-| `GET /api/sessions/:id/diff` | Diff of the whole session against its base commit. |
+| `GET /api/sessions/:id`                         | **Session state**: session, members, turns, items (latest page), pending requests, `lastSeq`.                                                                                                                                                                                                   |
+| `GET /api/sessions/:id/items?before=…`          | Older history pages. A history cursor is not an event seq.                                                                                                                                                                                                                                      |
+| `GET /api/sessions/:id/events?after=<seq>`      | **Live stream** (SSE). See below.                                                                                                                                                                                                                                                               |
+| `GET /api/items/:id/output`                     | Full command output (from Blob), on demand.                                                                                                                                                                                                                                                     |
+| `GET /api/turns/:id/diff`                       | Diff for one turn, from its checkpoint (computed by the runner while saving and stored).                                                                                                                                                                                                        |
+| `GET /api/sessions/:id/diff`                    | Diff of the whole session against its base commit.                                                                                                                                                                                                                                              |
 
 ### Commands
 
@@ -71,27 +71,27 @@ so open streams and the runner see it at once (Decided, D20).
 **Decided (D27):** command authorization follows the
 [session access rules](./10-security.md#user-sign-in-and-access).
 
-| Route | Does |
-| --- | --- |
-| `POST /api/sessions` | Create a session (project, harness (default `pi`, Decided, D40), model, offered permission mode, provider credential `credentialId`). Status `new`; no turn and no sandbox until the first message (Decided, D30). |
-| `POST /api/sessions/:id/messages` | Send a message, or **steer** with `mode: "steer"` under the [runner mechanics](./05-harness-adapters.md#the-runner), falling back to a normal message with no running turn (Decided, D22). |
-| `POST /api/sessions/:id/interrupt` | Stop the turn. `queued`: cancelled in the database with system `turn.ended`, outcome `cancelled`, and `save_status = skipped`; the runner is never involved. `starting`, `running` or `waiting_for_input`: an `interrupt` harness input row that names the turn and attempt, delivered first, with no workflow step in between. The [runner drops or interrupts](./05-harness-adapters.md#the-runner) according to whether the prompt was sent (Decided, D33). Pending requests of that turn are cancelled. |
-| `POST /api/requests/:id/answer` | Approve, deny, or answer a question. First valid answer wins. A retry of the winning command with the same `clientId` returns its receipt; a different answer gets `409` (Proposed, P28). |
-| `POST /api/turns/:id/retry` | Queue a new turn under the [retry rules](./06-orchestration.md#lost-turns), returning its id idempotently by `clientId` (Decided, D22; Proposed, P28). |
-| `POST /api/sessions/:id/members` | Share the session under the [session-role rules](./10-security.md#user-sign-in-and-access) (Decided, D27). |
-| `POST /api/sessions/:id/credential` | Switch provider credential (`credentialId`) for the next activation, as a session owner, under the [switching rules](./13-provider-credentials.md#choosing-a-credential-for-a-session) (Decided, D29). |
-| `POST /api/sessions/:id/archive` / `unarchive` | Every way in has a way out (a T3 Code rule). |
-| `POST /api/sessions/:id/stop` | Stop the sandbox now (state is already saved). The session becomes `stopped`. |
-| `POST /api/attachments` | Get a short-lived upload URL; file bytes go straight to private Blob (the D21 exception). A retry returns the same attachment id with a fresh upload token; receipts never store tokens (Proposed, P28). |
-| `POST /api/credentials` … | Add, test, rename, revoke provider credentials. Values are write-only. Receipts never hold the submitted secret (Proposed, P28). |
+| Route                                          | Does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /api/sessions`                           | Create a session (project, harness (default `pi`, Decided, D40), model, offered permission mode, provider credential `credentialId`). Status `new`; no turn and no sandbox until the first message (Decided, D30).                                                                                                                                                                                                                                                                                          |
+| `POST /api/sessions/:id/messages`              | Send a message, or **steer** with `mode: "steer"` under the [runner mechanics](./05-harness-adapters.md#the-runner), falling back to a normal message with no running turn (Decided, D22).                                                                                                                                                                                                                                                                                                                  |
+| `POST /api/sessions/:id/interrupt`             | Stop the turn. `queued`: cancelled in the database with system `turn.ended`, outcome `cancelled`, and `save_status = skipped`; the runner is never involved. `starting`, `running` or `waiting_for_input`: an `interrupt` harness input row that names the turn and attempt, delivered first, with no workflow step in between. The [runner drops or interrupts](./05-harness-adapters.md#the-runner) according to whether the prompt was sent (Decided, D33). Pending requests of that turn are cancelled. |
+| `POST /api/requests/:id/answer`                | Approve, deny, or answer a question. First valid answer wins. A retry of the winning command with the same `clientId` returns its receipt; a different answer gets `409` (Proposed, P28).                                                                                                                                                                                                                                                                                                                   |
+| `POST /api/turns/:id/retry`                    | Queue a new turn under the [retry rules](./06-orchestration.md#lost-turns), returning its id idempotently by `clientId` (Decided, D22; Proposed, P28).                                                                                                                                                                                                                                                                                                                                                      |
+| `POST /api/sessions/:id/members`               | Share the session under the [session-role rules](./10-security.md#user-sign-in-and-access) (Decided, D27).                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `POST /api/sessions/:id/credential`            | Switch provider credential (`credentialId`) for the next activation, as a session owner, under the [switching rules](./13-provider-credentials.md#choosing-a-credential-for-a-session) (Decided, D29).                                                                                                                                                                                                                                                                                                      |
+| `POST /api/sessions/:id/archive` / `unarchive` | Every way in has a way out (a T3 Code rule).                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `POST /api/sessions/:id/stop`                  | Stop the sandbox now (state is already saved). The session becomes `stopped`.                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `POST /api/attachments`                        | Get a short-lived upload URL; file bytes go straight to private Blob (the D21 exception). A retry returns the same attachment id with a fresh upload token; receipts never store tokens (Proposed, P28).                                                                                                                                                                                                                                                                                                    |
+| `POST /api/credentials` …                      | Add, test, rename, revoke provider credentials. Values are write-only. Receipts never hold the submitted secret (Proposed, P28).                                                                                                                                                                                                                                                                                                                                                                            |
 
 ## The event stream
 
 ![Several members and devices (session owner on laptop and phone, an editor, a viewer) reading one session through the API: session state, then SSE after lastSeq](images/collaboration.png)
-*Figure: every member with access, on any device, opens the same session:
+_Figure: every member with access, on any device, opens the same session:
 session state first, then live events after their last `seq`. The sandbox
 keeps working with nobody connected; roles follow
-[security](./10-security.md#user-sign-in-and-access) (Decided, D27).*
+[security](./10-security.md#user-sign-in-and-access) (Decided, D27)._
 
 ### Opening a session (and reopening it later)
 
@@ -130,18 +130,18 @@ sequenceDiagram
 
 ### Stream frames and housekeeping
 
-Each SSE message is one `StreamFrame` from `packages/contracts`
+Each SSE message is one `StreamFrame` from the planned `packages/contracts`
 ([15](./15-realtime-transport.md#keep-the-door-open)). Only `event` frames
 carry an SSE `id:` and move the cursor.
 
-| Frame | When |
-| --- | --- |
-| `event` | One stored `SessionEvent`. `id:` is its `seq`. |
-| `synchronized` | Replay has reached the newest `seq`. The UI switches from "catching up" to "live". |
-| `tail` | Live output of a running command: its newest ~4 KiB, which **replaces** the previous tail (`rev` counts up per item). A lossy preview: not stored as an event, no `seq`; the full output goes to Blob. After `synchronized`, the stream sends the current tail of every running command, then each change. |
-| `reconnect` | Sent just before the route ends on purpose, so the client does not count the close as a failure. |
-| `session-state-required` | The client is too far behind: more than 500 events or about 1 MiB to replay, or the events were compacted. It reloads the session state. |
-| `access-revoked` | The user lost access. The client stops. |
+| Frame                    | When                                                                                                                                                                                                                                                                                                       |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `event`                  | One stored `SessionEvent`. `id:` is its `seq`.                                                                                                                                                                                                                                                             |
+| `synchronized`           | Replay has reached the newest `seq`. The UI switches from "catching up" to "live".                                                                                                                                                                                                                         |
+| `tail`                   | Live output of a running command: its newest ~4 KiB, which **replaces** the previous tail (`rev` counts up per item). A lossy preview: not stored as an event, no `seq`; the full output goes to Blob. After `synchronized`, the stream sends the current tail of every running command, then each change. |
+| `reconnect`              | Sent just before the route ends on purpose, so the client does not count the close as a failure.                                                                                                                                                                                                           |
+| `session-state-required` | The client is too far behind: more than 500 events or about 1 MiB to replay, or the events were compacted. It reloads the session state.                                                                                                                                                                   |
+| `access-revoked`         | The user lost access. The client stops.                                                                                                                                                                                                                                                                    |
 
 Housekeeping (from T3 Code's stream, `apps/server/src/socketHeartbeat.ts`,
 `orchestration-v2/ThreadStream.ts`):
@@ -222,12 +222,12 @@ The data always comes from Postgres; Redis only says "new events" (D17, D20,
 
 ```ts
 interface SessionEvent<T extends string = string, P = unknown> {
-  v: 1;              // protocol version
+  v: 1; // protocol version
   sessionId: string;
-  seq: number;       // per session, gap-free, starts at 1
-  type: T;           // e.g. "item.upserted"
+  seq: number; // per session, gap-free, starts at 1
+  type: T; // e.g. "item.upserted"
   turnId?: string;
-  at: string;        // ISO time the API stored it
+  at: string; // ISO time the API stored it
   actor?: { kind: "agent" | "user" | "system"; userId?: string };
   payload: P;
 }
@@ -237,16 +237,16 @@ Event types are the shared Hatchery events every harness host emits (D38;
 see [harness adapters](./05-harness-adapters.md#hatchery-events-proposed)),
 plus ones the API and workflows create:
 
-| Type | From |
-| --- | --- |
-| `session.updated` (status, title, members, credential label) | API / workflow |
-| `turn.queued` | API |
-| `activation.started`, `activation.ready`, `activation.stopped` | Workflow, under the [lease lifecycle](./06-orchestration.md#steps-and-waits) (Decided, D23). |
-| `turn.ended` (queued cancellation or `lost`) | API / workflow, as system events (Decided, D25). |
-| `request.answered` (who answered, the answer; status stays `pending` until the harness takes it) | API |
-| `request.expired` (the sandbox or runner was lost), `request.cancelled` (stop or archive) | API / workflow, for every `pending` request (D45) |
-| `bundle.captured` | Runner via API |
-| `turn.saved` | API, under the [saved milestone](./07-data-model.md#turns-and-the-timeline) (Decided, D25). |
+| Type                                                                                             | From                                                                                         |
+| ------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------- |
+| `session.updated` (status, title, members, credential label)                                     | API / workflow                                                                               |
+| `turn.queued`                                                                                    | API                                                                                          |
+| `activation.started`, `activation.ready`, `activation.stopped`                                   | Workflow, under the [lease lifecycle](./06-orchestration.md#steps-and-waits) (Decided, D23). |
+| `turn.ended` (queued cancellation or `lost`)                                                     | API / workflow, as system events (Decided, D25).                                             |
+| `request.answered` (who answered, the answer; status stays `pending` until the harness takes it) | API                                                                                          |
+| `request.expired` (the sandbox or runner was lost), `request.cancelled` (stop or archive)        | API / workflow, for every `pending` request (D45)                                            |
+| `bundle.captured`                                                                                | Runner via API                                                                               |
+| `turn.saved`                                                                                     | API, under the [saved milestone](./07-data-model.md#turns-and-the-timeline) (Decided, D25).  |
 
 **Decided (D25), Proposed (P11):** turn end and saving are separate, and
 the next turn normally waits for saving under the
@@ -265,39 +265,49 @@ Called only from inside a sandbox. Authenticated by the **runner token** the
 firewall adds to requests for our domain (see [security](./10-security.md#the-runners-channel-to-our-api)).
 Every call carries the activation `generation`; old generations get `409`.
 
-| Route | Does |
-| --- | --- |
-| `POST /api/runner/events` | A batch of events, each with its `runnerSeq`. In one transaction: drop events already stored, assign session `seq`s, append events, upsert items/requests/turn rows, raise `acked_runner_seq` ([who assigns `seq`](#who-assigns-seq)). Then publishes the Redis change signal and, on `turn.ended`, resumes the `turn:<id>:end` hook. A late event cannot change a turn that already has an outcome (Decided, D33). |
-| `POST /api/runner/tail` | Newest output of a running command (about 4 KiB, at most once a second). Replaces the `command_output_tails` row and bumps its `rev`, only while the item is still running in the current generation. Publishes the session's events change signal; streams then send `tail` frames. Never stored as an event. |
-| `GET /api/runner/harness-input` | Long-poll (up to ~25 s) for harness input for this generation. The handler wakes on the Redis change signal `ses:<id>:harness-input` (plus a 2 s Postgres check as a safety net) and returns **every row that is deliverable and not yet acked**, interrupts first, then in the order they became deliverable. It selects by state, not by an id cursor, because a message can become deliverable after newer rows. A row returned twice is deduped by id in the runner. A row becomes `delivered` only when the runner acks it. |
-| `POST /api/runner/harness-input/:id/ack` | Mark delivered / consumed. Old generations or turns that already have an outcome get `409`; a terminal turn's message cannot become consumed, and the [runner waits for success before sending](./05-harness-adapters.md#the-runner) (Decided, D33). |
-| `POST /api/runner/heartbeat` | Turn id, the newest `runnerSeq` the runner has made (so the API can see a send backlog), a log tail. Not stored as an event. |
-| `POST /api/runner/bundles` | Get a scoped upload token for the next bundle; then report it uploaded. The API saves it under the [turn milestones](./07-data-model.md#turns-and-the-timeline) (Decided, D25). |
-| `GET /api/runner/restore` | Signed download URLs for the latest bundle and attachments. |
-| `POST /api/runner/token` | (Codex token broker) a fresh short-lived access token for the provider credential pinned to this activation. |
+| Route                                    | Does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /api/runner/events`                | A batch of events, each with its `runnerSeq`. In one transaction: drop events already stored, assign session `seq`s, append events, upsert items/requests/turn rows, raise `acked_runner_seq` ([who assigns `seq`](#who-assigns-seq)). Then publishes the Redis change signal and, on `turn.ended`, resumes the `turn:<id>:end` hook. A late event cannot change a turn that already has an outcome (Decided, D33).                                                                                                              |
+| `POST /api/runner/tail`                  | Newest output of a running command (about 4 KiB, at most once a second). Replaces the `command_output_tails` row and bumps its `rev`, only while the item is still running in the current generation. Publishes the session's events change signal; streams then send `tail` frames. Never stored as an event.                                                                                                                                                                                                                   |
+| `GET /api/runner/harness-input`          | Long-poll (up to ~25 s) for harness input for this generation. The handler wakes on the Redis change signal `ses:<id>:harness-input` (plus a 2 s Postgres check as a safety net) and returns **every row that is deliverable and not yet acked**, interrupts first, then in the order they became deliverable. It selects by state, not by an id cursor, because a message can become deliverable after newer rows. A row returned twice is deduped by id in the runner. A row becomes `delivered` only when the runner acks it. |
+| `POST /api/runner/harness-input/:id/ack` | Mark delivered / consumed. Old generations or turns that already have an outcome get `409`; a terminal turn's message cannot become consumed, and the [runner waits for success before sending](./05-harness-adapters.md#the-runner) (Decided, D33).                                                                                                                                                                                                                                                                             |
+| `POST /api/runner/heartbeat`             | Turn id, the newest `runnerSeq` the runner has made (so the API can see a send backlog), a log tail. Not stored as an event.                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `POST /api/runner/bundles`               | Get a scoped upload token for the next bundle; then report it uploaded. The API saves it under the [turn milestones](./07-data-model.md#turns-and-the-timeline) (Decided, D25).                                                                                                                                                                                                                                                                                                                                                  |
+| `GET /api/runner/restore`                | Signed download URLs for the latest bundle and attachments.                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `POST /api/runner/token`                 | (Codex token broker) a fresh short-lived access token for the provider credential pinned to this activation.                                                                                                                                                                                                                                                                                                                                                                                                                     |
 
 Runner → API is one-way traffic out of the sandbox. The sandbox exposes no
 ports in phase 1.
 
 ## Contracts package
 
-`packages/contracts` is the single source of wire types for the API, the
-runner, the web app, and later mobile and desktop.
+**Proposed:** `packages/contracts` (planned; not created yet) will be the
+single source of wire types for the API, the runner, the web app, and later
+mobile and desktop.
 
-| Contains | Does not contain |
-| --- | --- |
-| Branded ids (`SessionId`, `TurnId`, `ItemId`, `RequestId`, …) | Database code |
-| Command payloads and results | Harness-native types |
-| `SessionEvent` envelope and every event payload | React code |
+**Decided (D56):** adapters use each harness's official protocol types.
+They map those types to Hatchery's wire types; harness-native types never
+leak into contracts (rules 11 and 12). See the [prepared runner guide](../server/runner.md).
+
+| Contains                                                                                                                                                                 | Does not contain              |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------- |
+| Branded ids (`SessionId`, `TurnId`, `ItemId`, `RequestId`, …)                                                                                                            | Database code                 |
+| Command payloads and results                                                                                                                                             | Harness-native types          |
+| `SessionEvent` envelope and every event payload                                                                                                                          | React code                    |
 | Item union (`user_message`, `assistant_message`, `reasoning`, `tool_call`, `command`, `file_change`, `web_search`, `plan`, `todo_list`, `subagent`, `request`, `notice`) | Credentials, bundle manifests |
-| Harness capabilities, permission modes | |
-| Typed errors (`usage_limit` with reset time, `not_found`, `conflict`, …) | |
+| Harness capabilities, permission modes                                                                                                                                   |                               |
+| Typed errors (`usage_limit` with reset time, `not_found`, `conflict`, …)                                                                                                 |                               |
 
-**Open (O2), leaning:** TypeScript + Zod. **Proposed:** version envelopes
+**Proposed (P54):** request items and request event payloads preserve the
+harness's option ids and labels unchanged (Decided, D45). Options may carry
+`kind` (`allow_once`, `allow_always`, `reject_once`, `reject_always`) only
+when the harness states it. The UI draws approvals from this data, never
+from harness names (rule 8).
+
+**Open (O2), recommendation:** Zod; no Effect anywhere since D56. **Proposed:** version envelopes
 with `v`. Clients must ignore unknown event types and unknown fields, so old
 clients survive new servers (T3 Code decodes unknown events as
-`unknown-event` for the same reason). **Open (O2):** Effect Schema instead, which would make vendoring T3 Code's
-contract shapes easier but commits the whole stack to Effect.
+`unknown-event` for the same reason).
 
 ## Client state rules (taken from T3 Code)
 

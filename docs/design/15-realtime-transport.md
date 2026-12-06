@@ -11,25 +11,25 @@ and changelog ([references](./references.md#realtime-transport-read-2026-12-05))
 T3 Code paths are under `_references/t3code/` at `cba2f06`.
 
 ![T3 Code: client and server share one WebSocket, and the server runs the harness as a child process. Hatchery: the web app POSTs commands and reads SSE from apps/server, which reads Postgres; the runner in the sandbox POSTs events and long-polls for harness input](images/transport-compare.png)
-*Figure: T3 Code puts everything on one socket to one long-running process.
+_Figure: T3 Code puts everything on one socket to one long-running process.
 Hatchery splits the socket's jobs across plain HTTP calls, because API
-requests are short-lived and the harness runs on another machine.*
+requests are short-lived and the harness runs on another machine._
 
 ## What T3 Code's WebSocket does
 
-| Part | What T3 Code does | Where |
-| --- | --- | --- |
-| **One socket** | `GET /ws`, one socket per client per environment. All calls and streams share it. | `apps/server/src/ws.ts:4022`, `packages/client-runtime/src/rpc/session.ts:250` |
-| **Protocol** | Effect RPC with JSON messages. About 234 request/response methods and 34 server-push streams. Nothing streams from client to server (terminal keystrokes are many small calls). | `packages/contracts/src/rpc.ts`, `orchestrationV2.ts:4294` |
-| **Live session updates** | `subscribeThread`: a snapshot, **or** a replay of the events after the client's sequence number; then a `synchronized` marker (the client asks for it); then live events. A client too far behind (over 128 events or 1 MiB) gets a fresh snapshot instead of the replay. | `orchestrationV2.ts:4600-4670`, `ws.ts:1033-1183`, `orchestration-v2/ThreadStream.ts:18-23` |
-| **Sidebar** | `subscribeShell`: one stream with every project and thread summary. | `orchestrationV2.ts:2713-2752` |
-| **Live command output** | `subscribeCommandOutput`: never stored, `replace` / `append` frames. | `orchestration-v2/CommandOutputHub.ts` |
-| **Keep-alive** | The server sends a JSON `Pong` every 20 s. The client drops the socket after 15 s of silence. | `apps/server/src/socketHeartbeat.ts`, `client-runtime/src/rpc/protocol.ts:12` |
-| **Flow control** | Ack windows per stream (terminal: 8 chunks or 64 KiB). | `apps/server/src/terminal/OutputProtocol.ts` |
-| **Auth** | Checked once at the upgrade, with a 5-minute ticket. Each call is checked against scopes. Revoking the session closes the socket. | `ws.ts:4041,4067,4161-4175` |
-| **Version check** | A client on an old protocol gets HTTP 426 before the upgrade. | `ws.ts:4028-4037` |
-| **More sockets** | Browser preview (binary JPEG frames), a TCP tunnel, voice, device mirroring. | `apps/server/src/preview/`, `speech/stream.ts` |
-| **Server to harness** | **Not a WebSocket.** The harness is a child process: JSON-RPC over stdio (Codex app-server), Pi's own JSONL RPC over stdio, the Agent SDK (Claude), ACP (Antigravity). | `apps/server/src/orchestration-v2/Adapters/`, `packages/provider-pi/src/server/rpc.ts`, `apps/server/src/provider/` |
+| Part                     | What T3 Code does                                                                                                                                                                                                                                                         | Where                                                                                                               |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| **One socket**           | `GET /ws`, one socket per client per environment. All calls and streams share it.                                                                                                                                                                                         | `apps/server/src/ws.ts:4022`, `packages/client-runtime/src/rpc/session.ts:250`                                      |
+| **Protocol**             | Effect RPC with JSON messages. About 234 request/response methods and 34 server-push streams. Nothing streams from client to server (terminal keystrokes are many small calls).                                                                                           | `packages/contracts/src/rpc.ts`, `orchestrationV2.ts:4294`                                                          |
+| **Live session updates** | `subscribeThread`: a snapshot, **or** a replay of the events after the client's sequence number; then a `synchronized` marker (the client asks for it); then live events. A client too far behind (over 128 events or 1 MiB) gets a fresh snapshot instead of the replay. | `orchestrationV2.ts:4600-4670`, `ws.ts:1033-1183`, `orchestration-v2/ThreadStream.ts:18-23`                         |
+| **Sidebar**              | `subscribeShell`: one stream with every project and thread summary.                                                                                                                                                                                                       | `orchestrationV2.ts:2713-2752`                                                                                      |
+| **Live command output**  | `subscribeCommandOutput`: never stored, `replace` / `append` frames.                                                                                                                                                                                                      | `orchestration-v2/CommandOutputHub.ts`                                                                              |
+| **Keep-alive**           | The server sends a JSON `Pong` every 20 s. The client drops the socket after 15 s of silence.                                                                                                                                                                             | `apps/server/src/socketHeartbeat.ts`, `client-runtime/src/rpc/protocol.ts:12`                                       |
+| **Flow control**         | Ack windows per stream (terminal: 8 chunks or 64 KiB).                                                                                                                                                                                                                    | `apps/server/src/terminal/OutputProtocol.ts`                                                                        |
+| **Auth**                 | Checked once at the upgrade, with a 5-minute ticket. Each call is checked against scopes. Revoking the session closes the socket.                                                                                                                                         | `ws.ts:4041,4067,4161-4175`                                                                                         |
+| **Version check**        | A client on an old protocol gets HTTP 426 before the upgrade.                                                                                                                                                                                                             | `ws.ts:4028-4037`                                                                                                   |
+| **More sockets**         | Browser preview (binary JPEG frames), a TCP tunnel, voice, device mirroring.                                                                                                                                                                                              | `apps/server/src/preview/`, `speech/stream.ts`                                                                      |
+| **Server to harness**    | **Not a WebSocket.** The harness is a child process: JSON-RPC over stdio (Codex app-server), Pi's own JSONL RPC over stdio, the Agent SDK (Claude), ACP (Antigravity).                                                                                                    | `apps/server/src/orchestration-v2/Adapters/`, `packages/provider-pi/src/server/rpc.ts`, `apps/server/src/provider/` |
 
 This works because T3 Code's server is **one long-running process** on your
 machine. It holds every socket and every harness in memory, so pushing an event
@@ -41,15 +41,15 @@ Hatchery has no long-running server process. Each request lands on some Vercel
 Function instance, which may stop after the request. The harness runs on
 another machine, the sandbox. So we split the socket's jobs:
 
-| Job | T3 Code | Hatchery | Doc |
-| --- | --- | --- | --- |
-| Commands | RPC call on the socket | `POST` with a `clientId`; returns ids, plus the committed `seq` when it wrote session events; a repeat returns the stored result (Proposed, P28) | [08](./08-api-and-streaming.md#commands) |
-| Reads | RPC call | `GET` | [08](./08-api-and-streaming.md#reads) |
-| Live updates | server-push stream | **SSE** that tails the `events` table by `seq` | [08](./08-api-and-streaming.md#the-event-stream) |
-| Reconnect | replay after a sequence number | `Last-Event-ID` = last `seq` applied | [08](./08-api-and-streaming.md#the-event-stream) |
-| Many viewers | in-process pub/sub | each viewer reads Postgres when a Redis change signal arrives (Decided, D20) | [change signals](#redis-change-signals) |
-| Server ↔ harness | child-process stdio | the runner in the sandbox: events out by `POST`, harness input by long-poll. Outgoing HTTPS only. | [05](./05-harness-adapters.md#the-runner) |
-| Terminal, preview, voice | extra sockets | not in phase 1 ([00](./00-vision.md#non-goals-for-now)) | — |
+| Job                      | T3 Code                        | Hatchery                                                                                                                                         | Doc                                              |
+| ------------------------ | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------ |
+| Commands                 | RPC call on the socket         | `POST` with a `clientId`; returns ids, plus the committed `seq` when it wrote session events; a repeat returns the stored result (Proposed, P28) | [08](./08-api-and-streaming.md#commands)         |
+| Reads                    | RPC call                       | `GET`                                                                                                                                            | [08](./08-api-and-streaming.md#reads)            |
+| Live updates             | server-push stream             | **SSE** that tails the `events` table by `seq`                                                                                                   | [08](./08-api-and-streaming.md#the-event-stream) |
+| Reconnect                | replay after a sequence number | `Last-Event-ID` = last `seq` applied                                                                                                             | [08](./08-api-and-streaming.md#the-event-stream) |
+| Many viewers             | in-process pub/sub             | each viewer reads Postgres when a Redis change signal arrives (Decided, D20)                                                                     | [change signals](#redis-change-signals)          |
+| Server ↔ harness         | child-process stdio            | the runner in the sandbox: events out by `POST`, harness input by long-poll. Outgoing HTTPS only.                                                | [05](./05-harness-adapters.md#the-runner)        |
+| Terminal, preview, voice | extra sockets                  | not in phase 1 ([00](./00-vision.md#non-goals-for-now))                                                                                          | —                                                |
 
 **Decided (D21):** the web app uses `apps/server` under the
 [API boundary](./09-webapp.md#decided).
@@ -141,7 +141,7 @@ same thread items over a WebSocket and over SSE (guest view,
    Phase 1 implements it with a **fetch-based SSE reader**, not the browser's
    `EventSource`:
    - the cursor moves only after an event is applied (`EventSource` resends
-     the last event it *received*);
+     the last event it _received_);
    - one client loop controls retries (`EventSource` retries on its own);
    - mobile and desktop can send a bearer header (`EventSource` cannot);
    - it works in React Native.
@@ -162,8 +162,8 @@ loses a message, nothing is lost: the data is still in Postgres.
 Postgres. Redis carries no session content.
 
 ![A writer commits to Postgres, then publishes a hint on Upstash Redis; a reader on any Function instance wakes and reads the new rows from Postgres; a missed change signal is caught by a 2 s check](images/change-signal.png)
-*Figure: commit first, then publish a change signal. The reader always reads
-Postgres, so a missed change signal costs at most 2 s and loses nothing.*
+_Figure: commit first, then publish a change signal. The reader always reads
+Postgres, so a missed change signal costs at most 2 s and loses nothing._
 
 1. **Every write path publishes a change signal.** After any transaction
    that appends events (runner batches, member commands, workflow steps such
@@ -186,6 +186,7 @@ Postgres, so a missed change signal costs at most 2 s and loses nothing.*
 
    A reader never skips a read because a change signal's `lastSeq` looks old:
    a command-output tail update carries no new `seq`.
+
 3. **Subscribe, then read.** Every reader subscribes before its first read, so
    a change signal published between the two is not missed. Proposed: it
    waits at most about 500 ms for Redis to confirm the subscription; if Redis is slow or
@@ -259,23 +260,23 @@ secret.
 
 ## When we would add a WebSocket (Open: O14)
 
-| Need | Why HTTP + SSE is not enough | Options |
-| --- | --- | --- |
-| **Interactive terminal** (also preview, voice) | Each keystroke needs a round trip well under 100 ms, in both directions, as a byte stream. A change signal plus HTTP is not built for that. | **(a)** A WebSocket on `apps/server` for the browser **and** an outgoing WebSocket from the runner, joined by Redis pub/sub (D17 makes this first-party; both sockets reconnect at the Function's time limit). **(b)** A relay that both sides dial out to (Cloudflare Durable Objects, Ably, Rivet); a browser-to-relay socket would need an exception to D21. **(c)** A public sandbox port: ruled out for the browser by D21 (open URL, sockets may drop, a prompt-injected agent shares the VM). Compare (a) and (b) in a risk test when the feature comes. Terminal bytes never go into the `events` table. |
-| **Faster interrupts and approvals** | Solved without a WebSocket by the [Redis change signal](#redis-change-signals) on the harness input long-poll. | Only if R9 still shows a problem: the runner holds an outgoing WebSocket to `apps/server`, and Redis signals new harness input rows. |
-| **Many viewers per session** | Handled by the [Redis change signal](#redis-change-signals) (D20) with a 250 ms read window and one shared read per session on each instance (Proposed); R9 measures it. | — |
+| Need                                           | Why HTTP + SSE is not enough                                                                                                                                             | Options                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Interactive terminal** (also preview, voice) | Each keystroke needs a round trip well under 100 ms, in both directions, as a byte stream. A change signal plus HTTP is not built for that.                              | **(a)** A WebSocket on `apps/server` for the browser **and** an outgoing WebSocket from the runner, joined by Redis pub/sub (D17 makes this first-party; both sockets reconnect at the Function's time limit). **(b)** A relay that both sides dial out to (Cloudflare Durable Objects, Ably, Rivet); a browser-to-relay socket would need an exception to D21. **(c)** A public sandbox port: ruled out for the browser by D21 (open URL, sockets may drop, a prompt-injected agent shares the VM). Compare (a) and (b) in a risk test when the feature comes. Terminal bytes never go into the `events` table. |
+| **Faster interrupts and approvals**            | Solved without a WebSocket by the [Redis change signal](#redis-change-signals) on the harness input long-poll.                                                           | Only if R9 still shows a problem: the runner holds an outgoing WebSocket to `apps/server`, and Redis signals new harness input rows.                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| **Many viewers per session**                   | Handled by the [Redis change signal](#redis-change-signals) (D20) with a 250 ms read window and one shared read per session on each instance (Proposed); R9 measures it. | —                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 
 Measure first (risk test R9 in the [roadmap](./12-roadmap.md)). Add a WebSocket
 when a number says we need one; the Redis change signal should make that rare.
 
 ## Latency we expect (estimates, not measured)
 
-| Path | Hatchery (ready sandbox) | T3 Code (local) |
-| --- | --- | --- |
-| Message to harness | about 0.1–0.2 s with the Redis change signal: `POST`, one transaction, publish, long-poll wakes, runner (about 0.2–0.4 s polling every ~300 ms without it, the R9 comparison) | a few ms |
-| Interrupt reaches the harness | about 0.1–0.2 s with the change signal (0.2–0.4 s polling every ~300 ms without it, the R9 comparison) | tens of ms |
-| Text on screen | adds about 0.2–0.4 s (runner batch + `POST` + change signal); about 0.3–0.6 s with a 300 ms SSE poll | T3 already releases text on a ~400 ms rhythm on purpose, so the difference is small |
-| Stopped session, first message | adds 10–15 s for the sandbox, plus clone and install ([04](./04-sandbox-lifecycle.md#restore)) | — |
+| Path                           | Hatchery (ready sandbox)                                                                                                                                                      | T3 Code (local)                                                                     |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| Message to harness             | about 0.1–0.2 s with the Redis change signal: `POST`, one transaction, publish, long-poll wakes, runner (about 0.2–0.4 s polling every ~300 ms without it, the R9 comparison) | a few ms                                                                            |
+| Interrupt reaches the harness  | about 0.1–0.2 s with the change signal (0.2–0.4 s polling every ~300 ms without it, the R9 comparison)                                                                        | tens of ms                                                                          |
+| Text on screen                 | adds about 0.2–0.4 s (runner batch + `POST` + change signal); about 0.3–0.6 s with a 300 ms SSE poll                                                                          | T3 already releases text on a ~400 ms rhythm on purpose, so the difference is small |
+| Stopped session, first message | adds 10–15 s for the sandbox, plus clone and install ([04](./04-sandbox-lifecycle.md#restore))                                                                                | —                                                                                   |
 
 The message figure assumes the harness input row is deliverable as soon as it is
 stored, through Proposed direct start (P25). The exact guard is in

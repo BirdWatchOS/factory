@@ -4,12 +4,12 @@ Design details are **Proposed** unless marked **Decided** or **Open**.
 
 ## What we protect, and from whom
 
-| Asset | Threat |
-| --- | --- |
-| Users' provider credentials | Leak from our database; read by an agent and sent out (prompt injection); used by the wrong person. |
-| Source code and session transcripts | Read by someone outside the session; left in storage after deletion. |
-| Repo write access (GitHub) | An agent pushing where it should not. |
-| Our control plane | A sandbox forging events for another session; anyone resuming a workflow hook. |
+| Asset                               | Threat                                                                                              |
+| ----------------------------------- | --------------------------------------------------------------------------------------------------- |
+| Users' provider credentials         | Leak from our database; read by an agent and sent out (prompt injection); used by the wrong person. |
+| Source code and session transcripts | Read by someone outside the session; left in storage after deletion.                                |
+| Repo write access (GitHub)          | An agent pushing where it should not.                                                               |
+| Our control plane                   | A sandbox forging events for another session; anyone resuming a workflow hook.                      |
 
 **Our stance on the agent:** the harness runs code from the internet and reads
 untrusted text (issues, web pages, dependencies). Treat everything inside the
@@ -25,6 +25,21 @@ The gate fails closed: no answer means no tool call. The UI shows which kind
 ("<harness>'s own mode" or "Hatchery's harness policy", D48) and reports the effective mode or rejects the choice. Never offer a mode
 without a per-call gate, or auto-answer outside its declared policy. Neither
 kind is an OS boundary; the sandbox is.
+
+**Proposed (P50, enforcing D32):** cloned repo settings must not widen the
+selected permission mode. Claude Code runs with restrictive `managedSettings`
+(`allowManagedPermissionRulesOnly`, `allowManagedHooksOnly`) and
+`settingSources: []`. Omitting `settingSources` loads every settings file
+(Agent SDK `sdk.d.ts` 0.3.337, read 2026-12-06), so a repo's allow rules or an
+allowing hook could bypass `canUseTool`. `[]` also drops the repo's CLAUDE.md,
+which loads only with `'project'`. **Open (O26):** whether to load it with
+`['project']` once a risk test proves the managed locks hold.
+
+**Proposed, to enforce D32:** Antigravity's harness home starts with no allow rules,
+because existing rules can skip permission prompts (from the 2026-12-06
+harness review; re-check in R7). Equivalent controls for Codex project config, Pi project-local
+extensions and Antigravity workspace settings are **unverified**; check them
+in the harness risk tests before offering permission modes.
 
 ## User sign-in and access
 
@@ -68,11 +83,11 @@ Which providers allow which is in
 
 ### What a credential can be
 
-| Kind | Examples | How the harness uses it |
-| --- | --- | --- |
-| **API key** | Anthropic, OpenAI, Google (Gemini), keys for Pi's model providers | A header on each model request. |
+| Kind            | Examples                                                                   | How the harness uses it                                                     |
+| --------------- | -------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| **API key**     | Anthropic, OpenAI, Google (Gemini), keys for Pi's model providers          | A header on each model request.                                             |
 | **OAuth token** | Codex ChatGPT login held by our token broker (refresh token stays with us) | The sandbox gets a short-lived access token through Codex's `auth.command`. |
-| **Auth file** | Antigravity (`acp_token.json`), Pi provider logins (`auth.json`) | The harness reads the file and refreshes tokens itself. |
+| **Auth file**   | Antigravity (`acp_token.json`), Pi provider logins (`auth.json`)           | The harness reads the file and refreshes tokens itself.                     |
 
 Claude account logins (`CLAUDE_CODE_OAUTH_TOKEN`, `.credentials.json`) are
 **not** stored: Anthropic's terms do not allow it in a product like ours
@@ -146,23 +161,23 @@ placeholder:
 const key = await decryptCredentialSecret(activation.credentialId);
 await Sandbox.create({
   source: { type: "snapshot", snapshotId: harnessSnapshot.vercelSnapshotId },
-  env: { ANTHROPIC_API_KEY: "hatchery-injected" },     // placeholder only
+  env: { ANTHROPIC_API_KEY: "hatchery-injected" }, // placeholder only
   networkPolicy: {
     allow: {
       "api.anthropic.com": [{ transform: [{ headers: { "x-api-key": key } }] }],
-      "*": [],                                          // everything else: allowed, unchanged
+      "*": [], // everything else: allowed, unchanged
     },
   },
   // …
 });
 ```
 
-| Provider API | Header the firewall sets |
-| --- | --- |
-| `api.anthropic.com` | `x-api-key` |
-| `api.openai.com` | `Authorization: Bearer …` |
-| `generativelanguage.googleapis.com` | `x-goog-api-key` |
-| Vercel AI Gateway | `Authorization: Bearer …` |
+| Provider API                        | Header the firewall sets  |
+| ----------------------------------- | ------------------------- |
+| `api.anthropic.com`                 | `x-api-key`               |
+| `api.openai.com`                    | `Authorization: Bearer …` |
+| `generativelanguage.googleapis.com` | `x-goog-api-key`          |
+| Vercel AI Gateway                   | `Authorization: Bearer …` |
 
 The agent can still **use** the key (it is the agent), but cannot **read** it,
 so it cannot leak it. **Verify in risk test:** each CLI starts with a placeholder
@@ -268,13 +283,27 @@ its terms.
   endpoints, so it could write junk into **its own** session's timeline. It
   cannot touch other sessions.
 
+**Alternative considered, not taken (Proposed):** Vercel sandbox OIDC
+forwarding (`forwardURL` with `defineSandboxProxy`) would put every runner
+call through a TLS-terminating forward: 25 s long-polls, event batches and
+bundle tokens. Its long-poll behavior is **unverified**. Keep the
+firewall-injected runner token (reviewed 2026-12-06).
+
 ## Workflow hooks
 
-- Hook tokens (`ses:<id>:wake:<generation>`, `turn:<id>:end`,
-  `turn:<id>:saved`) are never sent to browsers or sandboxes. Only our API
-  calls `resumeHook`, after its own checks.
+- Hook tokens (`ses:<id>:activation`, the **Proposed (P52)** start-hook token,
+  `turn:<id>:end`, `turn:<id>:saved`) are never sent to browsers or sandboxes.
+  Only our API calls `resumeHook`, after its own checks.
 
 ## Data handling
+
+- Harness markdown is untrusted. **Decided (D58):** render it with hardened
+  Streamdown. Its defaults are open: in 2.8.1 the `harden` step allows every
+  image URL, link, protocol and `data:` image (read 2026-12-06).
+  **Proposed settings:** replace that step so images load only from our API
+  and Blob origins and `data:` images are blocked; keep the `raw` and
+  `sanitize` steps and link safety. A test fixture tries to leak data through
+  an image URL. Config: [docs/webapp/libraries.md](../webapp/libraries.md#streamdown-markdown).
 
 - Bundles hold code and transcripts. Transcripts can contain anything the
   agent read, including secrets in files. Store bundles in **private** Blob;
@@ -291,6 +320,6 @@ its terms.
 - [ ] Per-user spend limits or alerts on injected keys.
 - [ ] Provider terms rechecked for each account-login kind we enable ([13](./13-provider-credentials.md)).
 - [ ] Session roles enforced in every route, and removed with organization
-  membership (tests).
+      membership (tests).
 - [ ] Network policy hardening (`Host` pinning) on credential domains.
 - [ ] Data deletion tested end to end.

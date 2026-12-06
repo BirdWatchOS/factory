@@ -1,0 +1,22 @@
+flowchart TB
+  start(["Activation wins the lease (D23)"]) --> pre["Restore preconditions pass? (method 7)"]
+  pre -- no --> stop1["Stop the activation:<br/>stop_reason, no session.ready"]
+  pre -- yes --> held["Does the session have a saved bundle?"]
+  held -- no --> fresh["fresh"]
+  held -- yes --> hash["Does the latest ready bundle pass its hash check?"]
+  hash -- "no: use the previous ready bundle" --> files
+  hash -- yes --> files["Can this harness version load the harness session files?"]
+  files -- "incompatible (D24)" --> ho1["context_handoff<br/>reason: incompatible"]
+  files -- "missing from every kept bundle (O19)" --> ho2["context_handoff<br/>reason: files_missing"]
+  files -- yes --> proof["Does the harness report the requested harness session id?"]
+  proof -- yes --> resumed["resumed, or resumed_older_bundle<br/>when an older bundle was used"]
+  proof -- "no, or no report" --> stop2["Stop the activation:<br/>resume_mismatch or resume_unconfirmed"]
+
+  classDef ask fill:#eef2ff,stroke:#6366f1,color:#1e1b4b
+  classDef result fill:#dcfce7,stroke:#16a34a,color:#14532d
+  classDef handoff fill:#fef9c3,stroke:#ca8a04,color:#713f12
+  classDef halt fill:#fee2e2,stroke:#dc2626,color:#7f1d1d
+  class pre,held,hash,files,proof ask
+  class fresh,resumed result
+  class ho1,ho2 handoff
+  class stop1,stop2 halt

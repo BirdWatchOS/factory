@@ -6,23 +6,23 @@ flowchart TB
     A -->|"upstream moves on"| B
   end
 
-  BOOK["<b>vendor/t3code/</b> · Proposed (P18)<br/>manifest.jsonc: file sets<br/>ui-primitives, diff-viewer, ...<br/>lock.json: pinned commit,<br/>per-file upstreamBlob<br/>+ copiedHash"]
+  BOOK["<b>vendor/t3code/</b> · Decided (D52)<br/>manifest.jsonc: file sets<br/>ui-primitives, ui-helpers, diff-viewer<br/>lock.json: pinned commit per file set,<br/>per-file upstreamBlob<br/>+ copiedHash"]
 
-  ADD["<b>1 · First copy</b> · Proposed (P18)<br/>sync.ts add &lt;file-set&gt;<br/>transform: import rewrite,<br/>license header, formatter<br/>writes lock.json"]
+  ADD["<b>1 · First copy</b> · built (D51)<br/>sync.ts deps, then add &lt;file-set&gt;<br/>transform: import rewrite,<br/>license header, oxfmt format<br/>writes lock.json"]
 
   OURS[("<b>our files</b><br/>packages/ui/src/vendor/t3code/...<br/>may be edited")]
 
-  subgraph SYNC["2 · Later sync: sync.ts pull (Proposed, P18)"]
+  subgraph SYNC["2 · Later sync: sync.ts pull (Decided, D52)"]
     BASE["<b>base</b><br/>transform(A version)"]
     THEIRS["<b>theirs</b><br/>transform(B version)"]
-    DEC{"per file:<br/>ours == base?"}
+    DEC{"per file:<br/>pristine?<br/>hash matches or<br/>ours == base"}
     WRITE["<b>pristine</b><br/>write theirs"]
     MERGE["<b>edited</b><br/>git merge-file<br/>ours base theirs<br/>clean, or conflict markers"]
     UPD["<b>update lock.json</b><br/>new commit B,<br/>blob ids, hashes"]
   end
 
   REVIEW["<b>human</b><br/>reads the diff,<br/>fixes conflicts,<br/>commits the sync"]
-  CHECK{{"<b>brand check gate</b> · Proposed (P18)<br/>sync.ts check in CI<br/>no T3 names or logos<br/>headers + LICENSE present"}}
+  CHECK{{"<b>brand check gate</b> · built (D51)<br/>sync.ts check in CI<br/>no T3 brand words<br/>headers + LICENSE present"}}
 
   BOOK -->|"which files"| ADD
   A --> ADD

@@ -1,0 +1,234 @@
+// What we copy from T3 Code. Hand-written; the sync script reads it.
+// Design: docs/design/11-upstream-vendoring.md. Why each file set: NOTES.md.
+// Change a file set, then run `node scripts/upstream/sync.ts deps <file-set>`.
+{
+  "upstream": {
+    "name": "t3code",
+    "repo": "https://github.com/pingdotgg/t3code.git",
+    "checkout": "_references/t3code",
+    "license": "MIT",
+    "copyright": "Copyright (c) 2026 T3 Tools Inc.",
+  },
+
+  // Import aliases upstream uses, per upstream folder. Imports are resolved to upstream
+  // files, then rewritten to wherever we keep those files.
+  "aliases": {
+    "apps/web/": {
+      "~/": "apps/web/src/",
+      "@t3tools/client-runtime/clock": "packages/client-runtime/src/clock",
+      "@t3tools/client-runtime/delayed-status": "packages/client-runtime/src/delayedStatus",
+    },
+  },
+
+  // Packages we do not install. A value starting with "/" is a file in this repo.
+  "importMap": {
+    "gt-react": "/packages/ui/src/lib/i18n.ts",
+    "@t3tools/contracts": "/packages/ui/src/lib/contracts.ts",
+  },
+
+  // Upstream files we do not copy. Imports of them point at our stand-in instead.
+  "replacements": {
+    "apps/web/src/lib/utils.ts": "/packages/ui/src/lib/utils.ts",
+    "apps/web/src/lib/windowControlsOverlay.ts": "/packages/ui/src/lib/native-titlebar.ts",
+    "apps/web/src/env.ts": "/packages/ui/src/lib/env.ts",
+    "apps/web/src/types.ts": "/packages/ui/src/lib/turn-diff-types.ts",
+  },
+
+  // Formats each copied file (stdin to stdout) so formatting never causes a merge conflict.
+  // oxfmt at the version T3 Code pins, with its default settings, so copies match upstream's text.
+  "format": ["node_modules/.bin/oxfmt", "--stdin-filepath={file}"],
+
+  // Never vendor T3 branding. Case-insensitive substrings, outside the exact vendored header.
+  // "allow" entries are literal text cut out of a line before matching. This one lets upstream
+  // lint directives that name their lint plugin through; the rest of the line is still checked.
+  "brandCheck": {
+    "words": [
+      "T3 Code",
+      "t3code",
+      "t3-code",
+      "t3_code",
+      "T3 Chat",
+      "t3chat",
+      "t3-chat",
+      "t3_chat",
+      "T3 Connect",
+      "t3connect",
+      "t3-connect",
+      "t3_connect",
+      "T3 Tools",
+      "t3.codes",
+      "T3Wordmark",
+      "@t3tools",
+    ],
+    // The second entry lets ComposerBanner.tsx through for the copy step only. Its two
+    // selectors for T3 Chat's theme are then removed by hand (a recorded local edit, NOTES.md).
+    "allow": ["oxlint-disable-next-line t3code/", "data-theme-id=t3-chat"],
+  },
+
+  "fileSets": {
+    "ui-primitives": {
+      "from": "apps/web/src/components/ui",
+      "to": "packages/ui/src/vendor/t3code/components/ui",
+      "include": [
+        "alert-dialog.tsx",
+        "alert.tsx",
+        "autocomplete.tsx",
+        "badge.tsx",
+        "button.tsx",
+        "checkbox.tsx",
+        "closing-positioner.tsx",
+        "collapsible-section-header.tsx",
+        "collapsible.tsx",
+        "color-picker.tsx",
+        "combobox.tsx",
+        "command.tsx",
+        "dialog-styles.ts",
+        "dialog.tsx",
+        "discovery-list.tsx",
+        "draft-input.tsx",
+        "empty.tsx",
+        "group.tsx",
+        "input-group.tsx",
+        "input.tsx",
+        "kbd.tsx",
+        "label.tsx",
+        "menu.tsx",
+        "middle-truncate.tsx",
+        "number-field.tsx",
+        "open-popups.tsx",
+        "panel-tab-close-button.tsx",
+        "picker-row-content.tsx",
+        "popover.tsx",
+        "preview-card.tsx",
+        "radio-group.tsx",
+        "refresh-icon.tsx",
+        "scroll-area.tsx",
+        "select.tsx",
+        "separator.tsx",
+        "shared-tooltip.tsx",
+        "sheet.tsx",
+        "skeleton.tsx",
+        "spinner.tsx",
+        "switch.tsx",
+        "table.tsx",
+        "textarea.tsx",
+        "toggle-group.tsx",
+        "toggle.tsx",
+        "tooltip.tsx",
+        "wizard.tsx",
+      ],
+      "why": "Base UI primitives with variants: the look we start from. Only files free of app state, Effect, @t3tools packages and branding.",
+    },
+    "ui-helpers": {
+      "from": "apps/web/src",
+      "to": "packages/ui/src/vendor/t3code",
+      "include": [
+        "components/AnimatedHeight.tsx",
+        "hooks/useCommitOnBlur.ts",
+        "lib/color.ts",
+        "lib/observeResize.ts",
+        "lib/safePolygon.ts",
+        "lib/visibleAnimation.ts",
+      ],
+      "why": "Small app-free helpers the primitives import. Kept at their upstream paths so relative imports keep their shape.",
+    },
+    "timeline-helpers": {
+      "from": "apps/web/src",
+      "to": "packages/ui/src/vendor/t3code",
+      "include": [
+        "components/chat/ThreadStatusLine.tsx",
+        "components/chat/TimelineOverlays.tsx",
+        "components/chat/TimelineSystemDivider.tsx",
+        "components/chat/timelineScrollTarget.ts",
+        "hooks/useDeadline.ts",
+        "hooks/useDelayedStatus.ts",
+        "hooks/useNowMinute.ts",
+        "hooks/useNowSecond.ts",
+      ],
+      "why": "Timeline pieces with no app state: status line, turn divider, drop and scroll-to-end overlays, scroll gesture targeting, and the shared render clocks.",
+    },
+    "composer-helpers": {
+      "from": "apps/web/src",
+      "to": "packages/ui/src/vendor/t3code",
+      "include": [
+        "components/chat/ComposerBanner.tsx",
+        "components/chat/ComposerBannerStack.tsx",
+        "components/chat/ComposerControl.tsx",
+        "components/chat/ComposerPromptLengthValidation.tsx",
+        "components/chat/composerFocusRedirect.ts",
+        "components/chat/composerTypingGuard.ts",
+        "components/chat/pendingDraftWork.ts",
+        "components/chat/useComposerMenuState.ts",
+        "components/chat/useComposerTypingGuard.ts",
+        "lib/surfaceShortcutKey.ts",
+      ],
+      "why": "Composer pieces with no app state: the banner slot and stack (doc 09), control buttons, the length warning, the typing guard, type-to-focus, and the pending-work counter.",
+    },
+    "diff-helpers": {
+      "from": "apps/web/src",
+      "to": "packages/ui/src/vendor/t3code",
+      "include": [
+        "components/DiffPanelShell.tsx",
+        "components/chat/DiffStatLabel.tsx",
+        "components/diffs/DiffFileLoadingBoundary.tsx",
+        "components/diffs/diffHeaderClick.ts",
+        "components/diffs/useCodeViewFileReveal.ts",
+        "components/diffs/useCodeViewScrollRestore.ts",
+        "lib/diffCollapse.ts",
+        "lib/turnDiffTree.ts",
+      ],
+      "why": "Diff panel pieces around the viewer: the panel shell and lazy loading, the +N -M label, file reveal, scroll restore, header clicks, fold state and the per-turn file tree builder.",
+    },
+    "generic-helpers": {
+      "from": "apps/web/src",
+      "to": "packages/ui/src/vendor/t3code",
+      "include": [
+        "components/RenderErrorBoundary.tsx",
+        "components/StartTruncatedPath.tsx",
+        "components/chat/useTallEnoughToFold.ts",
+        "hooks/useLiveRegion.ts",
+        "hooks/useMediaQuery.ts",
+        "hooks/useResizeDrag.ts",
+        "hooks/useStableCallback.ts",
+        "lib/announce.ts",
+        "lib/documentActivity.ts",
+        "lib/editableFocus.ts",
+        "lib/lruCache.ts",
+        "lib/observeIntersection.ts",
+        "lib/preserveReadingPosition.ts",
+        "lib/sidebarTree.ts",
+      ],
+      "why": "App-free hooks and helpers: error boundary, path truncation, folding, live-region announcements, media queries, resize drag, intersection and reading position, sidebar keyboard navigation, a bounded cache.",
+    },
+    "client-runtime-helpers": {
+      "from": "packages/client-runtime/src",
+      "to": "packages/ui/src/vendor/t3code/client-runtime",
+      "include": [
+        "clock.ts",
+        "delayedStatus.ts",
+        "diffFileOrder.ts",
+        "state/pendingUserInput.ts",
+        "work-log/scrollAnchor.ts",
+      ],
+      "why": "Pure logic from T3's client runtime: render clocks, delayed status, review order for diff files, draft-answer rules for harness questions, and the measured row anchor.",
+    },
+    "shared-helpers": {
+      "from": "packages/shared/src",
+      "to": "packages/ui/src/vendor/t3code/shared",
+      "include": ["chatList.ts", "proposedPlanText.ts", "textDirection.ts"],
+      "why": "Pure helpers from T3's shared package: the initial chat anchor, plan-text interpretation and message text direction.",
+    },
+    "runner-helpers": {
+      "from": "apps/server/src",
+      "to": "packages/runner/src/vendor/t3code",
+      "include": ["checkpointing/Diffs.ts"],
+      "why": "Parses `git diff --numstat -z` into per-turn file stats. The only T3 server file worth copying (docs/server).",
+    },
+    "diff-viewer": {
+      "from": "apps/web/src/components/diffs",
+      "to": "packages/ui/src/vendor/t3code/components/diffs",
+      "include": ["DiffFileStatus.tsx"],
+      "why": "Diff file status button. The viewer and file tree wait for our own Pierre worker provider; see NOTES.md.",
+    },
+  },
+}

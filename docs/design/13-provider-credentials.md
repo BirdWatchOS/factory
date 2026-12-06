@@ -21,14 +21,14 @@ were read from vendor pages on 2026-12-05; see [references](./references.md).
 
 ## What we looked at
 
-| Option | Fits per-user keys? | Cost at 5,000 users × 3 credentials = 15,000 secrets | Notes |
-| --- | --- | --- | --- |
-| **Vercel environment variables** (incl. "sensitive") | **No** | — | Per project, set at deploy time. No per-user scope, no encrypt/decrypt API. Vercel has no per-end-user secret store. Good only for *our* platform secrets. |
-| **AWS Secrets Manager**, one secret per provider credential | Works, but poor fit | ≈ $6,000 / month ($0.40 per secret per month) + $0.05 per 10,000 calls | Write quota: 50 writes/s shared, and AWS advises at most one write per secret every 10 minutes. OAuth refresh tokens rotate often, so that hurts. 100 versions max per secret. Fine for a handful of platform secrets. |
-| **AWS KMS + envelope encryption in Postgres** | **Yes** | ≈ $1 / month for one key + $0.03 per 10,000 requests (20,000 requests/month free) | Standard pattern. Ciphertext lives in our own `provider_credentials` table. One KMS key protects every row; each row has its own data key. |
-| **Google Cloud KMS + envelope encryption** | Yes | ≈ $0.06 / month (software key) + $0.03 per 10,000 ops | Same pattern; only if we were on GCP. |
-| **WorkOS Vault** | Yes (made for it) | Pricing not public on the docs page | Managed envelope encryption with a key per secret, bring-your-own-key on AWS/GCP/Azure KMS. Worth a look if we do not want to run KMS code. |
-| **HashiCorp Vault, Infisical, Doppler** | Possible | Self-hosting or per-seat plans | Built mainly for team/infra secrets, not thousands of end-user secrets. More moving parts. |
+| Option                                                      | Fits per-user keys? | Cost at 5,000 users × 3 credentials = 15,000 secrets                              | Notes                                                                                                                                                                                                                  |
+| ----------------------------------------------------------- | ------------------- | --------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Vercel environment variables** (incl. "sensitive")        | **No**              | —                                                                                 | Per project, set at deploy time. No per-user scope, no encrypt/decrypt API. Vercel has no per-end-user secret store. Good only for _our_ platform secrets.                                                             |
+| **AWS Secrets Manager**, one secret per provider credential | Works, but poor fit | ≈ $6,000 / month ($0.40 per secret per month) + $0.05 per 10,000 calls            | Write quota: 50 writes/s shared, and AWS advises at most one write per secret every 10 minutes. OAuth refresh tokens rotate often, so that hurts. 100 versions max per secret. Fine for a handful of platform secrets. |
+| **AWS KMS + envelope encryption in Postgres**               | **Yes**             | ≈ $1 / month for one key + $0.03 per 10,000 requests (20,000 requests/month free) | Standard pattern. Ciphertext lives in our own `provider_credentials` table. One KMS key protects every row; each row has its own data key.                                                                             |
+| **Google Cloud KMS + envelope encryption**                  | Yes                 | ≈ $0.06 / month (software key) + $0.03 per 10,000 ops                             | Same pattern; only if we were on GCP.                                                                                                                                                                                  |
+| **WorkOS Vault**                                            | Yes (made for it)   | Pricing not public on the docs page                                               | Managed envelope encryption with a key per secret, bring-your-own-key on AWS/GCP/Azure KMS. Worth a look if we do not want to run KMS code.                                                                            |
+| **HashiCorp Vault, Infisical, Doppler**                     | Possible            | Self-hosting or per-seat plans                                                    | Built mainly for team/infra secrets, not thousands of end-user secrets. More moving parts.                                                                                                                             |
 
 ## Recommendation
 
@@ -52,6 +52,10 @@ Why:
 
 **Open (O6):** WorkOS Vault as a managed alternative if we would rather not
 own the crypto code; GCP KMS is another option. Same shape, different key store.
+
+**Proposed (P13), Open (O6):** implementation candidates are
+`@aws-sdk/client-kms` for direct KMS calls or `@aws-crypto/client-node` for
+an encryption library. Neither is installed; selection is still open.
 
 ### How envelope encryption works here
 
@@ -98,23 +102,23 @@ Expands the sketch in [data model](./07-data-model.md#provider-credentials-per-u
 
 ### `provider_credentials`
 
-| Column | Notes |
-| --- | --- |
-| `id` | |
-| `user_id` | Credential owner (`users.id`). A user has **any number** of rows. |
-| `harness` | `claudeCode` · `codex` · `pi` · `antigravity` |
-| `provider` | Who issued it: `anthropic`, `openai`, `google`, `ai_gateway`, or a Pi model provider. |
-| `kind` | `api_key` · `oauth_token` · `auth_file` |
-| `login_method` | `api_key` · `server_oauth` (Codex) · `login_sandbox` (Pi, Antigravity) |
-| `active_activation_id` | Login lease: the one activation using a copied login file right now (null for API keys and broker logins). |
-| `label` | User's name for it: "Work Anthropic", "Personal ChatGPT". |
-| `credential_hint` | What we can show safely: last 4 characters, or the account email the provider reports. |
-| `is_default` | At most one default per user per harness (partial unique index). |
-| `status` | `active` · `invalid` · `revoked` |
-| `invalid_reason` | `unauthorized`, `expired`, `refresh_failed`, `revoked_by_provider` … |
-| `ciphertext`, `iv`, `auth_tag`, `encrypted_data_key`, `kms_key_id` | Envelope encryption fields. |
-| `last_validated_at`, `last_used_at`, `rotated_at`, `expires_at` | |
-| `created_at`, `revoked_at` | |
+| Column                                                             | Notes                                                                                                      |
+| ------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------- |
+| `id`                                                               |                                                                                                            |
+| `user_id`                                                          | Credential owner (`users.id`). A user has **any number** of rows.                                          |
+| `harness`                                                          | `claudeCode` · `codex` · `pi` · `antigravity`                                                              |
+| `provider`                                                         | Who issued it: `anthropic`, `openai`, `google`, `ai_gateway`, or a Pi model provider.                      |
+| `kind`                                                             | `api_key` · `oauth_token` · `auth_file`                                                                    |
+| `login_method`                                                     | `api_key` · `server_oauth` (Codex) · `login_sandbox` (Pi, Antigravity)                                     |
+| `active_activation_id`                                             | Login lease: the one activation using a copied login file right now (null for API keys and broker logins). |
+| `label`                                                            | User's name for it: "Work Anthropic", "Personal ChatGPT".                                                  |
+| `credential_hint`                                                  | What we can show safely: last 4 characters, or the account email the provider reports.                     |
+| `is_default`                                                       | At most one default per user per harness (partial unique index).                                           |
+| `status`                                                           | `active` · `invalid` · `revoked`                                                                           |
+| `invalid_reason`                                                   | `unauthorized`, `expired`, `refresh_failed`, `revoked_by_provider` …                                       |
+| `ciphertext`, `iv`, `auth_tag`, `encrypted_data_key`, `kms_key_id` | Envelope encryption fields.                                                                                |
+| `last_validated_at`, `last_used_at`, `rotated_at`, `expires_at`    |                                                                                                            |
+| `created_at`, `revoked_at`                                         |                                                                                                            |
 
 `credential_usage_events` (credential_id, activation_id, session_id, at, outcome)
 keeps the audit trail: which sandbox used which credential, and how it went.
@@ -140,10 +144,10 @@ keeps the audit trail: which sandbox used which credential, and how it went.
 ## Connecting a credential
 
 ![Connecting a provider credential, encrypting its secret, using it in a sandbox, and recovering when it stops working](images/credential-flow.png)
-*Figure: account login where the provider allows it, API key otherwise. The
+_Figure: account login where the provider allows it, API key otherwise. The
 secret is encrypted in Postgres. API keys stay in the firewall, Codex gets
 short-lived tokens from our broker, and Pi and Antigravity use a copied login
-file (Proposed).*
+file (Proposed)._
 
 ### Which harnesses support account login (checked 2026-12-05)
 
@@ -158,17 +162,24 @@ the user signs in with the account; otherwise the user adds an API key.**
 
 All four CLIs pass the first test. The second test is what decides.
 
-| Harness | Account login exists | Allowed in Hatchery? | How we would do it | API-key fallback (injected) |
-| --- | --- | --- | --- | --- |
-| **Claude Code** | Yes: Pro, Max, Team, Enterprise via `claude auth login`, or a one-year token from `claude setup-token`. | **No, not without Anthropic's approval (Decided, D15; Open, O12).** Anthropic does not let third-party developers offer Claude.ai login or route plan credentials, and developers "may not collect, store, or intermediate" Claude.ai tokens. The Agent SDK page says the same "unless previously approved". | Not offered. If Anthropic approves us, revisit. Its terms do allow an end user to sign in to the **unmodified** Claude Code binary on a hosting platform, but that sign-in could not be stored by us, and our runner uses the Agent SDK. | Anthropic Console key → `x-api-key` on `api.anthropic.com`. Bedrock, Vertex and Foundry also work. |
-| **Codex** | Yes: ChatGPT sign-in (`codex login`, `--device-auth`), and "Sign in with ChatGPT" for third-party apps (PKCE OAuth). | **Yes (Decided, D15; client-ID question Open, O13).** OpenAI's docs describe token sharing for third-party apps and self-hosted VMs. They still call API keys "the recommended default for automation". | **Token broker** (see below and [security](./10-security.md#how-the-harness-uses-a-provider-credential)). The user signs in from our web app. We keep the refresh token encrypted, and the sandbox only gets short-lived access tokens through Codex's `auth.command`. | OpenAI key → `Authorization: Bearer` on `api.openai.com`. |
-| **Pi** | Yes, per model provider through `/login` (ChatGPT, Claude, Copilot, xAI, OpenRouter, …). | **Depends on the model provider (Decided, D15).** ChatGPT: yes. Claude through Pi: **no** (Anthropic's rule above). Others: check each before enabling. | **Login sandbox** with a pseudo-terminal running `pi` → `/login`, then capture `auth.json`. Copy the login file at activation. **One activation at a time per login**, because Pi's refresh tokens rotate. Write the refreshed file back. | Per-provider env key (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, …), injected per domain. |
-| **Antigravity** | Yes: Google account (personal or business). | **Yes (Decided, D15), only inside the official CLI.** Its terms allow running the unmodified harness headless and wrapping it with another UI over ACP. They forbid using its OAuth tokens outside the official runtime, and forbid "sharing, pooling, or reselling individual entitlements across multiple users". | **Login sandbox**: `agy acp --login` with file storage forced, user pastes the code, we capture `acp_token.json`. At activation we copy the login file back into the CLI's own `GEMINI_HOME`. No token broker and no firewall injection, since both would use the token outside the official runtime. **One activation at a time per login.** | Gemini API key. It needs `"modelProvider": "gemini"` in the CLI settings plus `GEMINI_API_KEY`; the variable alone does nothing. |
+**Pi version caveat:** the auth details here were checked on 0.83.0;
+re-check on 1.8.0 (unverified). The repo now pins 1.8.0 in
+[`infra/harness-snapshot/versions.json`](../../infra/harness-snapshot/versions.json)
+(checked 2026-12-06). This caveat covers the login flow, auth file and refresh
+behavior below; it does not change the Proposed design.
+
+| Harness         | Account login exists                                                                                                 | Allowed in Hatchery?                                                                                                                                                                                                                                                                                                | How we would do it                                                                                                                                                                                                                                                                                                                            | API-key fallback (injected)                                                                                                      |
+| --------------- | -------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| **Claude Code** | Yes: Pro, Max, Team, Enterprise via `claude auth login`, or a one-year token from `claude setup-token`.              | **No, not without Anthropic's approval (Decided, D15; Open, O12).** Anthropic does not let third-party developers offer Claude.ai login or route plan credentials, and developers "may not collect, store, or intermediate" Claude.ai tokens. The Agent SDK page says the same "unless previously approved".        | Not offered. If Anthropic approves us, revisit. Its terms do allow an end user to sign in to the **unmodified** Claude Code binary on a hosting platform, but that sign-in could not be stored by us, and our runner uses the Agent SDK.                                                                                                      | Anthropic Console key → `x-api-key` on `api.anthropic.com`. Bedrock, Vertex and Foundry also work.                               |
+| **Codex**       | Yes: ChatGPT sign-in (`codex login`, `--device-auth`), and "Sign in with ChatGPT" for third-party apps (PKCE OAuth). | **Yes (Decided, D15; client-ID question Open, O13).** OpenAI's docs describe token sharing for third-party apps and self-hosted VMs. They still call API keys "the recommended default for automation".                                                                                                             | **Token broker** (see below and [security](./10-security.md#how-the-harness-uses-a-provider-credential)). The user signs in from our web app. We keep the refresh token encrypted, and the sandbox only gets short-lived access tokens through Codex's `auth.command` or the app-server login `chatgptAuthTokens` (R7 decides).               | OpenAI key → `Authorization: Bearer` on `api.openai.com`.                                                                        |
+| **Pi**          | Yes, per model provider through `/login` (ChatGPT, Claude, Copilot, xAI, OpenRouter, …).                             | **Depends on the model provider (Decided, D15).** ChatGPT: yes. Claude through Pi: **no** (Anthropic's rule above). Others: check each before enabling.                                                                                                                                                             | **Login sandbox** with a pseudo-terminal running `pi` → `/login`, then capture `auth.json`. Copy the login file at activation. **One activation at a time per login**, because Pi's refresh tokens rotate. Write the refreshed file back.                                                                                                     | Per-provider env key (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, …), injected per domain.                          |
+| **Antigravity** | Yes: Google account (personal or business).                                                                          | **Yes (Decided, D15), only inside the official CLI.** Its terms allow running the unmodified harness headless and wrapping it with another UI over ACP. They forbid using its OAuth tokens outside the official runtime, and forbid "sharing, pooling, or reselling individual entitlements across multiple users". | **Login sandbox**: `agy acp --login` with file storage forced, user pastes the code, we capture `acp_token.json`. At activation we copy the login file back into the CLI's own `GEMINI_HOME`. No token broker and no firewall injection, since both would use the token outside the official runtime. **One activation at a time per login.** | Gemini API key. It needs `"modelProvider": "gemini"` in the CLI settings plus `GEMINI_API_KEY`; the variable alone does nothing. |
 
 Decided (D15), in practice:
 
 - **Claude Code: API key.** Anthropic does not allow Claude account login in a
-  product like ours (unless it approves).
+  product like ours (unless it approves). The Agent SDK choice (D56) does not
+  change this policy.
 - **Codex: ChatGPT account or API key.**
 - **Pi: account where the model provider allows it, API key otherwise.**
 - **Antigravity: Google account or Gemini API key.**
@@ -195,14 +206,31 @@ Codex [auth](https://learn.chatgpt.com/docs/auth),
 
 ### Connect flows
 
-| Kind | Flow |
-| --- | --- |
-| **API key** | User pastes it → we run one **passive** check (for example, list models; never a full agent session) → encrypt → `active`. |
-| **Account login, server-side (Codex)** | User clicks "Sign in with ChatGPT" → our API starts a PKCE OAuth flow → the user approves on OpenAI's site and pastes back the redirect URL if it does not return on its own → our API stores the refresh token, encrypted → `active`. No sandbox is needed. |
+| Kind                                               | Flow                                                                                                                                                                                                                                                                                                                                                                    |
+| -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **API key**                                        | User pastes it → we run one **passive** check (for example, list models; never a full agent session) → encrypt → `active`.                                                                                                                                                                                                                                              |
+| **Account login, server-side (Codex)**             | User clicks "Sign in with ChatGPT" → our API starts a PKCE OAuth flow → the user approves on OpenAI's site and pastes back the redirect URL if it does not return on its own → our API stores the refresh token, encrypted → `active`. No sandbox is needed.                                                                                                            |
 | **Account login, login sandbox (Pi, Antigravity)** | User clicks "Sign in with …" → we start a short **login sandbox** from the harness snapshot → the runner runs the harness's own login (a pseudo-terminal for Pi, `agy acp --login` for Antigravity) → we show the link and the code box → the user approves on the provider's site → the runner returns the auth file → we encrypt it → the login sandbox is destroyed. |
 
 **Risk test R7** confirms each of these flows before we build them
 ([roadmap](./12-roadmap.md)).
+
+### Codex token broker
+
+**Proposed; choose in R7:** compare `auth.command` with the app-server login
+type `chatgptAuthTokens` (`account/login/start`). In Codex 0.174.0 it is part
+of the stable generated types (read 2026-12-06): the client passes an access
+token and account id, and Codex asks for a new token with the server request
+`account/chatgptAuthTokens/refresh`, which the runner would answer from our
+broker. With it, the runner holds a short-lived access token in memory. Never
+log it or put it in an event. The refresh token stays in our API's encrypted
+store in either design.
+
+**Proposed:** `oauth4webapi` is a candidate for PKCE sign-in and refresh;
+it is not installed. Read T3 Code's
+`apps/server/src/provider/CodexManagedTokenBroker.ts` and link it from our broker
+as `// After t3code@cba2f06 apps/server/src/provider/CodexManagedTokenBroker.ts`
+(D59); never vendor it.
 
 ### One login, many sandboxes
 
@@ -246,7 +274,7 @@ How we notice:
    [activation lifecycle](./06-orchestration.md#steps-and-waits) (Decided, D23).
    The session goes to `failed` with the reason; it never returns to `new`
    (D30).
-3. **On refresh.** For token-broker logins (Codex auth command, see
+3. **On refresh.** For token-broker logins (Codex; R7 chooses the delivery path, see
    [security](./10-security.md#how-the-harness-uses-a-provider-credential)), our API refreshes
    the token; a failed refresh marks the credential `invalid` with an
    `invalid_reason` at once.
@@ -258,7 +286,7 @@ What the user sees:
 - The provider credential turns `invalid` in Settings → Providers, with its
   `invalid_reason`. Account logins ask for a fresh sign-in; API keys ask for
   a new key (Decided, D13).
-- Every session using it shows a banner: "Your *Work Anthropic* credential
+- Every session using it shows a banner: "Your _Work Anthropic_ credential
   stopped working." **Sign in again** (account login) or **Enter a new key**
   is shown to the credential owner. **Use another credential** is shown to
   session owners, listing only active credentials they own for this harness.

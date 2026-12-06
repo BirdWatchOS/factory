@@ -1,0 +1,110 @@
+// Lint rules, after t3code@cba2f06 vite.config.ts (the `lint` block, run there by vite-plus 1.8.0,
+// which pins oxlint 1.94.0). Same plugins, categories, rules and options, so code we copy passes
+// unchanged and code we write follows the same rules. Left out: T3 Code's own lint plugins (its
+// local plugin and @shadcn/lint), their rules, and import bans that name T3 Code's own modules.
+// Added: oxlint's Next.js plugin for apps/. Design: docs/design/11-upstream-vendoring.md.
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "ignorePatterns": ["**/next-env.d.ts", "packages/runner/src/adapters/codex/generated/**"],
+  "plugins": ["eslint", "oxc", "react", "unicorn", "typescript"],
+  "categories": {
+    "correctness": "warn",
+    "suspicious": "warn",
+    "perf": "warn"
+  },
+  "rules": {
+    "oxc/no-accumulating-spread": "error",
+    "eslint/no-control-regex": "off",
+    "typescript/no-this-alias": "off",
+    "unicorn/prefer-add-event-listener": "off",
+    "unicorn/prefer-string-starts-ends-with": "off",
+    "unicorn/prefer-set-has": "off",
+    "unicorn/prefer-array-find": "off",
+    "unicorn/no-new-array": "off",
+    "unicorn/no-array-reverse": "off",
+    "react/no-object-type-as-default-prop": "off",
+    "react/jsx-no-constructed-context-values": "off",
+    "react/memo-dependencies": "error",
+    "react/purity": "error",
+    "react/refs": "error",
+    "react/exhaustive-effect-dependencies": "error",
+    "react/set-state-in-effect": "error",
+    "react/immutability": "error",
+    "react/no-array-index-key": "error",
+    "react/no-unstable-nested-components": "error",
+    "react/static-components": "error",
+    "react/capitalized-calls": "error",
+    "typescript/no-extraneous-class": "error",
+    "eslint/no-empty-pattern": "error",
+    "eslint/no-new": "error",
+    "unicorn/no-useless-spread": "error",
+    "eslint/no-unused-vars": [
+      "error",
+      {
+        "argsIgnorePattern": "^_",
+        "varsIgnorePattern": "^_",
+        "caughtErrorsIgnorePattern": "^_"
+      }
+    ],
+    "eslint/no-unsafe-optional-chaining": "error",
+    "eslint/no-unneeded-ternary": "error",
+    "unicorn/no-useless-fallback-in-spread": "error",
+    "unicorn/require-module-specifiers": "error",
+    "unicorn/no-array-sort": "off",
+    "unicorn/consistent-function-scoping": "off",
+    "oxc/no-map-spread": "off",
+    "react-in-jsx-scope": "off",
+    "react-hooks/exhaustive-deps": "off",
+    "eslint/no-shadow": "off",
+    "eslint/no-await-in-loop": "off",
+    "eslint/no-underscore-dangle": "off",
+    "typescript/consistent-return": "off",
+    "typescript/no-base-to-string": "off",
+    "typescript/no-duplicate-type-constituents": "off",
+    "typescript/no-floating-promises": "off",
+    "typescript/no-implied-eval": "off",
+    "typescript/no-meaningless-void-operator": "off",
+    "typescript/no-redundant-type-constituents": "off",
+    "typescript/no-unnecessary-boolean-literal-compare": "off",
+    "typescript/no-unnecessary-type-conversion": "off",
+    "typescript/no-unnecessary-type-arguments": "off",
+    "typescript/no-unnecessary-type-assertion": "off",
+    "typescript/no-unnecessary-type-parameters": "off",
+    "typescript/no-unsafe-type-assertion": "off",
+    "typescript/await-thenable": "off",
+    "typescript/require-array-sort-compare": "off",
+    "typescript/restrict-template-expressions": "off",
+    "typescript/unbound-method": "off"
+  },
+  "overrides": [
+    // Upstream: apps/web/src/**/*.{ts,tsx}. React Compiler rules for our React code.
+    {
+      "files": ["apps/webapp/src/**/*.{ts,tsx}", "packages/ui/src/**/*.{ts,tsx}"],
+      "rules": {
+        "react/exhaustive-effect-dependencies": "error",
+        "react/globals": "error",
+        "react/hooks": "error",
+        "react/immutability": "error",
+        "react/jsx-no-constructed-context-values": "off",
+        "react/memo-dependencies": "error",
+        "react/preserve-manual-memoization": "error",
+        "react/purity": "error",
+        "react/refs": "error",
+        "react/set-state-in-effect": "error",
+        "react/set-state-in-render": "error",
+        "react/static-components": "error",
+        "react/unsupported-syntax": "error"
+      }
+    },
+    // Next.js rules while the apps are Next.js.
+    {
+      "files": ["apps/**"],
+      "plugins": ["nextjs"]
+    }
+  ],
+  "options": {
+    "reportUnusedDisableDirectives": "error",
+    "typeAware": false,
+    "typeCheck": false
+  }
+}

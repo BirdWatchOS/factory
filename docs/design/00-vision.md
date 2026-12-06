@@ -15,10 +15,10 @@ conversation and the files are as it left them.
 We store them securely, and the harness in the session's sandbox runs on them.
 
 ![People reach the Hatchery control plane on Vercel, which runs one sandbox per session (Claude Code, Codex, Pi) and calls model APIs and GitHub](images/big-picture.png)
-*Figure: one sandbox per session, started on demand and stopped when idle. The
+_Figure: one sandbox per session, started on demand and stopped when idle. The
 session's record lives in Postgres, beside the
 [control plane](./01-architecture.md#the-pieces) (Decided, D34),
-so agents keep working when nobody is watching.*
+so agents keep working when nobody is watching._
 
 ## Why not just use T3 Code?
 
@@ -29,14 +29,14 @@ is added on top with relays and tunnels.
 
 We want the opposite shape:
 
-| T3 Code                                     | Hatchery                                              |
-| ------------------------------------------- | ----------------------------------------------------- |
-| One server per machine, always on           | No always-on server. Serverless functions + workflows |
-| Many threads share one machine and checkout | One sandbox per session, fully isolated               |
-| State in local SQLite                       | State in Postgres + blob storage                      |
+| T3 Code                                      | Hatchery                                                                                               |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| One server per machine, always on            | No always-on server. Serverless functions + workflows                                                  |
+| Many threads share one machine and checkout  | One sandbox per session, fully isolated                                                                |
+| State in local SQLite                        | State in Postgres + blob storage                                                                       |
 | Harness processes live as long as the server | Harness processes follow the [activation lifetime](./05-harness-adapters.md#the-runner) (Decided, D24) |
-| Remote access needs relay / tunnel          | Cloud-first. Every client is remote                   |
-| Bring your own machine                      | Bring nothing. Sandboxes start from a snapshot        |
+| Remote access needs relay / tunnel           | Cloud-first. Every client is remote                                                                    |
+| Bring your own machine                       | Bring nothing. Sandboxes start from a snapshot                                                         |
 
 So we keep the ideas that do not depend on the local-server shape, and we
 rebuild the rest. See the [T3 Code study](./03-t3code-study.md).
