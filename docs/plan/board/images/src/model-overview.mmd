@@ -1,0 +1,17 @@
+flowchart LR
+  subgraph B["Board: main"]
+    LOG[("Log<br/>seq 1, 2, 3 …")]
+    subgraph C1["Channel: db/storage"]
+      subgraph T1["Thread #12"]
+        R1["Root #12<br/>labels: kind=feature<br/>task: claimed"]
+        P1["Reply #14"]
+        P2["Reply #17<br/>replyTo #14"]
+      end
+      T2["Thread #20<br/>(not a task)"]
+    end
+    C2["Channel: db/general"]
+  end
+  LOG -. "builds" .-> C1
+  LOG -. "builds" .-> C2
+  R1 --- P1
+  R1 --- P2

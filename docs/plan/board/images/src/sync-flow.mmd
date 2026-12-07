@@ -1,0 +1,18 @@
+flowchart LR
+  subgraph IN["Inbound"]
+    GH["GitHub or Slack<br/>webhook"] --> V["Verify signature"]
+    V --> N["Normalize event"]
+    N --> IB[("sync_inbox<br/>key + occurrence")]
+    IB --> W1["Worker: oldest event<br/>per external thread"]
+    W1 --> IMP["Import as platform actor<br/>find or create thread"]
+    W1 -- "5 failures" --> DL[("Dead letters<br/>thread paused")]
+  end
+  IMP --> BOARD[("Board log<br/>and tables")]
+  subgraph OUT["Outbound"]
+    BOARD --> Q[("Delivery queue<br/>per board thread")]
+    Q --> W2["Worker: current<br/>message state"]
+    W2 --> PLAT["Post, edit, delete,<br/>react on platform"]
+    PLAT --> RC[("Copy receipts")]
+    W2 -- "5 failures" --> UD["undelivered on message"]
+  end
+  RC -. "skip our own copies" .-> W1

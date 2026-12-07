@@ -160,4 +160,5 @@ The linter and formatter (D54), at the versions T3 Code pins. They replace Biome
 - OpenRig (`github.com/mvschwarz/openrig`, Apache-2.0, `@openrig/cli` on npm,
   studied at commit `448a0f3` (v0.7.29, 2026-12-05), read 2026-12-06): runs a
   team of coding agents on one machine, with a daemon, SQLite, a CLI, a TUI and
-  an MCP server, on tmux. See [docs/factory](../factory/README.md).
+  an MCP server, on tmux. See [docs/factory-deprecated](../factory-deprecated/README.md)
+  (deprecated, D63).

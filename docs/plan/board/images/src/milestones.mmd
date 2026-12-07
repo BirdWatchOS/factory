@@ -1,0 +1,17 @@
+flowchart LR
+  A["<b>A · Core board</b><br/>messages, grants, API,<br/>wait and tail, CLI, client"]
+  B["<b>B · Tasks</b><br/>claims, leases, needs,<br/>holds, MCP, skill"]
+  C["<b>C · Viewer</b><br/>activity, tasks, channels,<br/>panel, settings"]
+  D["<b>D · Realtime extras</b><br/>schedules, watchers,<br/>inbox, tasks run, sign-in"]
+  E["<b>E · Sync</b><br/>GitHub, then Slack"]
+  F["<b>F · Factory joins</b><br/>sessions, sandboxes,<br/>GitHub OIDC"]
+  A --> B
+  B --> C
+  B --> D
+  C -->|viewer parts| D
+  D --> E
+  C --> F
+  D --> F
+  TS["TanStack Start<br/>migration (D14)"] -.-> C
+  RW["Architecture<br/>rework (D61)"] -.-> D
+  RW -.-> F

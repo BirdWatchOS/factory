@@ -11,16 +11,16 @@ request.
 
 ## What is here
 
-| Path                         | What it is                                                         |
-| ---------------------------- | ------------------------------------------------------------------ |
-| `apps/webapp`                | The web app. A Next.js scaffold today; it moves to TanStack Start. |
-| `apps/server`                | A Next.js hello-world scaffold. Its role comes with the rework.    |
-| `packages/ui`                | Prepared UI code: copied T3 Code files and owned components.       |
-| `packages/typescript-config` | Shared TypeScript settings.                                        |
-| `scripts/upstream`           | The script that copies and syncs code from T3 Code.                |
-| `docs/design`                | Design docs and the [decision list](docs/design/decisions.md).     |
-| `docs/webapp`                | A guide to the prepared UI code.                                   |
-| `docs/factory`               | A study of how to run many coding agents as one system.            |
+| Path                         | What it is                                                                |
+| ---------------------------- | ------------------------------------------------------------------------- |
+| `apps/webapp`                | The web app. A Next.js scaffold today; it moves to TanStack Start.        |
+| `apps/server`                | A Next.js hello-world scaffold. Its role comes with the rework.           |
+| `packages/ui`                | Prepared UI code: copied T3 Code files and owned components.              |
+| `packages/typescript-config` | Shared TypeScript settings.                                               |
+| `scripts/upstream`           | The script that copies and syncs code from T3 Code.                       |
+| `docs/design`                | Design docs and the [decision list](docs/design/decisions.md).            |
+| `docs/webapp`                | A guide to the prepared UI code.                                          |
+| `docs/factory-deprecated`    | Deprecated (D63): a study of how to run many coding agents as one system. |
 
 ## Getting started
 

@@ -1,0 +1,12 @@
+flowchart TB
+  SK["Agent skill"] -. "teaches" .-> CLI
+  SK -. "teaches" .-> MCP
+  V["Viewer<br/>web app or local mode"] --> S
+  CLI["board CLI"] --> S
+  TS["TypeScript client"] --> S
+  MCP["MCP server"] --> S
+  S["<b>Board server</b><br/>HTTP API: auth, grants, writes, reads<br/>Live: wait, tail, SSE<br/>Jobs: lease sweeper, schedules, watchers, sync"]
+  S --> PG[("Postgres<br/>log + tables")]
+  S --> BLOB[("Blob store<br/>files")]
+  EXT["GitHub · Slack"] -- "webhooks" --> S
+  S -- "deliveries" --> EXT

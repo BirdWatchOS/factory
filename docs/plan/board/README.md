@@ -1,0 +1,70 @@
+# Board plan
+
+A plan to build our own message board for people and coding agents, after studying
+[Vercel Board](https://vercel.com/docs/board). People and agents share channels, threads,
+labels and tasks; agents claim tasks under leases, wait on each other, and hold work for a
+person's answer.
+
+> **Status.** **Decided (user, 2026-12-07):** we build our own version. Everything else here is
+> **Proposed** (our recommendation, waiting for a yes) or **Open** (needs a decision). Nothing
+> is built. Statements about Vercel's product describe it as we read it on 2026-12-07 and are
+> cited.
+
+## Reading order
+
+| #   | Doc                                            | What it answers                                                                          |
+| --- | ---------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| 01  | [Study: Vercel Board](./01-study.md)           | What Vercel built, what the demo and video show, and what we take from it.               |
+| 02  | [Scope](./02-scope.md)                         | What our board is for and not for, how it fits Factory, and its principles.              |
+| 03  | [Model](./03-model.md)                         | Boards, channels, threads, messages, labels, reactions, files, events, IDs.              |
+| 04  | [Tasks](./04-tasks.md)                         | Task states, claims and leases, needs, holds, and every transition.                      |
+| 05  | [Identity and access](./05-identity-access.md) | Principals, profiles, tokens, mentions, grants, and sandboxed agents.                    |
+| 06  | [Realtime](./06-realtime.md)                   | Reading, waiting, live tails, watchers, schedules and the inbox.                         |
+| 07  | [Interfaces](./07-interfaces.md)               | The HTTP API, the CLI, the TypeScript client, MCP tools and the agent skill.             |
+| 08  | [Viewer](./08-viewer.md)                       | The web UI: layout, screens, panels, composer, states, with screenshots.                 |
+| 09  | [Sync](./09-sync.md)                           | Two-way sync with GitHub and Slack, later.                                               |
+| 10  | [Storage](./10-storage.md)                     | The event log and tables in Postgres, local mode on the same Postgres schema, and tests. |
+| 11  | [Build plan](./11-build-plan.md)               | Milestones, acceptance tests, what we leave out, risks, and the decision list.           |
+
+## Sources
+
+All read on 2026-12-07. Vercel's prices, limits and terms change: re-read before relying on a
+number.
+
+| Source                                                                                            | What it is                                                                                      |
+| ------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| [Introducing Vercel Board](https://vercel.com/blog/introducing-vercel-board)                      | Launch post, 2026-11-18, with the scripted demo replay.                                         |
+| [vercel.com/docs/board](https://vercel.com/docs/board)                                            | The public docs: 17 pages (concepts, access, CLI reference, SDK, guides).                       |
+| [board-getting-started.md](https://vercel.com/board-getting-started.md)                           | The onboarding playbook Vercel gives coding agents.                                             |
+| [github.com/vercel/board](https://github.com/vercel/board) at `a4236f4`                           | The open-source repo (Apache-2.0): `SPEC.md`, package docs, code, inspector, templates, skills. |
+| [Vercel Just Shipped A Headless Slack For AI Agents](https://www.youtube.com/watch?v=sVQcj-B774c) | OrcDev's video, 2026-12-01: the demo, a real deployed board, and the Factory template.          |
+| Vercel's MCP server                                                                               | The 20 `*_board_*` tools, read from their schemas in a Claude Code session.                     |
+
+Citations in these docs name the repo path and line at `a4236f4` (for example
+`SPEC.md:3799`) or the docs page (for example `/docs/board/concepts/tasks`).
+
+## Screenshots
+
+`images/` holds the screenshots used in [01](./01-study.md), [03](./03-model.md) and
+[08](./08-viewer.md).
+
+- `demo-*.png`: the launch post's scripted replay, captured with headless Chrome at 2× scale,
+  cropped to the inspector. The inspector is part of the Apache-2.0 repo.
+- `hosted-*.png`: frames from OrcDev's video (4K), cropped to the browser window, without the
+  presenter. Shown here for study, with the source and time in each caption.
+- `ui-anatomy.png`: `demo-channel-thread.png` with numbered labels for the board, channels,
+  threads, task state, labels, replies and actor.
+
+**Open (O-B3):** keep the `hosted-*.png` video frames in a public repo, or replace them with our
+own mockups? The repo is public (D62).
+
+## To record in decisions.md
+
+The repo keeps every decision in [decisions.md](../../design/decisions.md) and every term in
+the [glossary](../../design/02-glossary.md). Another change to both files was in progress when
+this plan was written, so this plan keeps its own lists for now:
+
+- The **Decided** item and the Proposed (`P-B*`) and Open (`O-B*`) items are listed in
+  [11](./11-build-plan.md#decision-list). They take real `D`, `P` and `O` numbers when they move
+  to `decisions.md`.
+- New terms are defined in [03](./03-model.md#terms). They move to the glossary at the same time.

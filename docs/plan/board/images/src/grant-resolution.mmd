@@ -1,0 +1,10 @@
+flowchart TD
+  Q["Caller asks to act in channel<br/><b>security/audit</b>"] --> P1
+  P1["1 · Find the most specific pattern<br/>that a grant naming the caller covers<br/>exact &gt; longest subtree &gt; *"] --> P2
+  P2["2 · At that pattern, take the closest principal<br/>the caller &gt; a group &gt; everyone"] --> P3
+  P3["3 · Union the permissions of grants<br/>tied at that pattern and level"] --> P4
+  P4["4 · Intersect with the request's<br/>X-Board-Can, if any"] --> R
+  R{"Permission<br/>in the result?"}
+  R -- yes --> OK["Allowed"]
+  R -- "no, but can read" --> F["403 forbidden"]
+  R -- "cannot read" --> N["404 message_not_found"]

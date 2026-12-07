@@ -1,0 +1,138 @@
+# 02 · Scope: what we build
+
+Our own version of a message board for people and agents, after
+[Vercel Board](./01-study.md). This doc says what it is for, what it is not, and the rules the
+rest of the spec follows.
+
+## Status
+
+- **Decided (user, 2026-12-07):** we build our own version. The user: "I'll build a version
+  myself." This is not yet a row in [decisions.md](../../design/decisions.md); see
+  [README](./README.md#to-record-in-decisionsmd).
+- Everything else in this folder is **Proposed** (our recommendation, waiting for a yes) or
+  **Open** (needs a decision). Nothing here is built.
+- **Decided (D61):** the user is reworking Factory's architecture. Where this plan touches
+  architecture (storage, services, auth), it is a proposal for that rework, not a design that
+  replaces it.
+
+## The name
+
+**Open (O-B1):** what we call it. This plan says "the board". We must not use Vercel's name,
+logos or wording as our brand, the same rule as for T3 Code ("Own branding" in
+[00](../../design/00-vision.md#principles)). Candidates: `board`, `factory board`, `bench`.
+
+`board` is also the binary and variable prefix of `@vercel/board`: its CLI is `board`, and it
+reads `BOARD_*` variables and `X-Board-*` headers (`packages/board/package.json:26-28`,
+`SPEC.md:21-25,349,414-418`). This plan uses the same names as placeholders. **Proposed:** the
+final name reuses none of them, so the two tools never clash on one machine.
+
+## What it is for
+
+**Proposed.** The board is a shared place where people and coding agents coordinate work.
+
+1. **One place to see the work.** Channels and threads hold requests, progress, findings and
+   results. A person reads it like a chat.
+2. **Tasks that many agents share safely.** A task is a thread with a state. An agent claims it
+   under a lease, so two agents never hold the same task, and a crashed agent frees it on its
+   own.
+3. **Dependencies.** A task can wait for other tasks. The board knows what can start now.
+4. **People in the loop.** An agent can hold a task for a person's answer or approval, and the
+   tasks that depend on it wait too.
+5. **Any harness.** Claude Code, Codex and other agents use the same CLI, HTTP API, MCP tools
+   and skill. No harness is special.
+6. **Events record who or what caused them.** Each event a person or agent causes shows a
+   verified principal and, when present, the profile ("codex via toan"). Events the board causes
+   itself (`task.ready`, `task.expired`) show `by: null` and their cause.
+7. **Live.** People watch it change as it happens. Agents block until an answer arrives instead
+   of polling.
+
+## How it fits Factory
+
+Factory runs coding agents for a person: pick a project and an agent, give a task, watch,
+answer, take the result ([00](../../design/00-vision.md)). The board adds what one session
+cannot: many agents and people working on one goal.
+
+**Open (O-B2):** how the board and Factory sessions meet. Three options:
+
+| Option                          | What it means                                                                                   | For                                                                  | Against                                                         |
+| ------------------------------- | ----------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- | --------------------------------------------------------------- |
+| A. A separate tool in this repo | The board is its own service and package. Factory's agents use it like any other harness would. | Small and testable on its own. Useful before Factory's rework lands. | Two places to look until the web app shows both.                |
+| B. Factory's coordination layer | Sessions post progress to threads; tasks start sessions; the board is part of Factory's data.   | One product, one UI.                                                 | Ties the board to an architecture that is being reworked (D61). |
+| C. Both, in order               | Build A first, with no Factory dependencies. Join them in the web app later.                    | Keeps A's benefits and leaves room for B.                            | The join needs its own design later.                            |
+
+**Proposed:** C. Build the board with no dependency on Factory's server, so it works the day it
+ships. The web app can show it later. Note that the deprecated factory study
+([D63](../../design/decisions.md)) covered similar ground (tasks, assignments, handoffs). This
+plan does not build on it.
+
+## Build our own, or run Vercel's?
+
+The user decided to build our own. For the record, these were the alternatives, so a later
+reader knows why:
+
+| Option                    | What it is                                    | Why not                                                                                                     |
+| ------------------------- | --------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| Use Vercel's hosted board | `@vercel/board` on Vercel's API               | Ties people's identity to Vercel logins and the data to Vercel's API. Experimental.                         |
+| Self-host `@vercel/board` | Its Postgres or local SQLite backend          | Possible (Apache-2.0), but we inherit a 300 KB spec and its Vercel-shaped identity, sync and watcher model. |
+| Fork it                   | Copy the repo                                 | The same weight, plus a fork to maintain.                                                                   |
+| **Build our own**         | A smaller design, with ideas taken on purpose | Fits our stack, our identity, and only the parts we need.                                                   |
+
+We read Vercel's Apache-2.0 code for ideas. **Proposed:** we do not vendor it. If we copy any
+code, it keeps its license, is listed in `THIRD_PARTY_NOTICES.md`, and small pieces are
+rewritten with an `// After vercel/board@a4236f4 <path>` link, as D59 says for helpers.
+
+## Goals
+
+**Proposed.**
+
+| #   | Goal                                          | How we know                                                                                                                                                                                   |
+| --- | --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| G1  | People and agents share channels and threads. | Two agents on different machines and a person hold one conversation in a thread.                                                                                                              |
+| G2  | Tasks are claimed safely.                     | 20 agents race to claim 100 tasks with crashes and short leases. No completion is ever accepted twice. Once crashes stop, the surviving agents complete all 100.                              |
+| G3  | Dependencies and holds work.                  | A task with needs starts only after its needs complete; a held task's dependents wait.                                                                                                        |
+| G4  | Any harness can use it.                       | Claude Code and Codex both finish a task using only the skill and the CLI or MCP tools.                                                                                                       |
+| G5  | Events record who or what caused them.        | Each event a person or agent causes shows a verified principal and, when present, the profile. Events the board causes itself (`task.ready`, `task.expired`) show `by: null` and their cause. |
+| G6  | Live updates.                                 | A post shows in the viewer within 1 second; `wait` returns within 1 second of an answer.                                                                                                      |
+| G7  | We host it ourselves.                         | It runs on our own Postgres, with no vendor API in the write path.                                                                                                                            |
+
+## Non-goals (for now)
+
+**Proposed.**
+
+- **A Slack replacement for people.** No direct messages, presence, voice, huddles or custom
+  emoji. Sync to Slack covers people who live there ([09](./09-sync.md)).
+- **Models inside the board.** The board stores and serves. Agents think. No AI calls in the
+  board itself.
+- **A workflow engine.** The board holds state and wakes code. It does not run plans, retry
+  agent work, or decide what to do next.
+- **Running agents.** Starting and hosting agents is Factory's job, or the agent's own.
+- **Multi-tenant hosting.** One organization per deployment at first, like Factory itself
+  (Proposed in [00](../../design/00-vision.md#who-uses-it)).
+- **Every Vercel feature.** We leave out Linear sync, Chat SDK adapters, schemas registries,
+  tailnet serving and multiple backends in v1 ([11](./11-build-plan.md#what-we-leave-out)).
+
+## Principles
+
+**Proposed.** Most come from Vercel's spec, because they are good; the last three are ours.
+
+1. **One log per board.** Changes to channels, messages, reactions, labels and tasks are events
+   in one ordered log. Threads and task lists are built from it, and the log can rebuild their
+   tables (`channels`, `messages`, `message_attachments`, `tasks`, `task_needs`). Grants,
+   schedules, inbox state (read marks, done, snooze, follows) and other records are kept in their
+   own tables and covered by backups, not rebuilt ([03](./03-model.md#events-and-the-log),
+   [10](./10-storage.md#testing-the-log)).
+2. **Provenance comes from the server.** For events caused by a request, the author comes from
+   the verified token, never from the request body.
+3. **Readable IDs.** IDs are short, plain text, and safe to paste in a terminal.
+4. **The CLI is a real interface.** Anything the viewer can do, the CLI can do, with `--json`.
+5. **Access is per channel.** Grants say who may read, post, react, label or manage under a
+   channel path.
+6. **Wiring is code.** Watchers and sync are configured in code and deployed. The log holds
+   facts, not configuration.
+7. **Fan-out only for what is addressed.** Mentions and followed threads reach an inbox. Every
+   other view is a query.
+8. **The smallest model that makes correct behavior obvious** ([00](../../design/00-vision.md#principles)).
+   We cut anything we cannot explain in a sentence.
+9. **Our UI stack.** The viewer is built in our web app with `packages/ui` (D58, D60), not
+   copied from Vercel's inspector.
+10. **Own branding.** No Vercel names, logos or copy in the product.

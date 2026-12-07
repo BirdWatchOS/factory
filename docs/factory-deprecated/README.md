@@ -1,5 +1,10 @@
 # Factory know-how from OpenRig
 
+> **Deprecated (Decided, [D63](../design/decisions.md#d63)).** On 2026-12-07
+> the user moved this folder from `docs/factory/` to
+> `docs/factory-deprecated/`. It is kept for reference. Do not build on it,
+> cite it as current, or add to it unless the user asks.
+
 Factory is a software factory that uses coding agents, not a coding tool. It
 must run many sessions as one system. OpenRig shows how a team (OpenRig: rig)
 of coding agents is run as one system. We take its methods, not its machinery.
@@ -72,7 +77,7 @@ Short on time? Read this page and chapter [10](./10-factory-plan.md).
 ## Figures
 
 Mermaid sources are in [images/src/](./images/src/). Render them from
-`docs/factory/images` with the [design docs command](../design/README.md#diagrams).
+`docs/factory-deprecated/images` with the [design docs command](../design/README.md#diagrams).
 
 - [factory-layer.png](./images/factory-layer.png): new Postgres rows, a build session, a review session and one PR. In [10](./10-factory-plan.md#the-first-useful-factory).
 - [team-model.png](./images/team-model.png): a seat, the seat's current session (OpenRig: occupant), activations and harness sessions. In [02](./02-team-design.md), method 1.

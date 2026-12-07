@@ -1,0 +1,22 @@
+stateDiagram-v2
+  direction LR
+  [*] --> waiting: create with unfinished needs
+  [*] --> ready: create
+  state "open" as open {
+    waiting --> ready: last need completes
+    ready --> claimed: claim
+    claimed --> ready: release or lease ends
+    waiting --> blocked: block
+    ready --> blocked: block
+    claimed --> blocked: block or brief edited
+    blocked --> ready: unblock
+    blocked --> waiting: unblock, needs unfinished
+  }
+  claimed --> completed: complete
+  claimed --> failed: fail
+  failed --> ready: reopen
+  failed --> waiting: reopen, needs unfinished
+  open --> canceled: cancel
+  failed --> canceled
+  completed --> [*]
+  canceled --> [*]

@@ -1,0 +1,18 @@
+sequenceDiagram
+  autonumber
+  participant A as Agent A
+  participant B as Board
+  participant C as Agent C
+  A->>B: claim #35;7 (lease 900 s)
+  B-->>A: epoch 1, token, until 10:15
+  A->>B: post "Working on it" in #35;7
+  A->>B: renew #35;7 (epoch 1, token)
+  B-->>A: until 10:20
+  Note over A: Agent A stalls
+  Note over B: 10:20 lease ends<br/>sweeper writes task.expired
+  C->>B: claim #35;7
+  B-->>C: epoch 2, token, until 10:35
+  A->>B: complete #35;7 (epoch 1, token)
+  B-->>A: 409 claim_lost
+  C->>B: complete #35;7 (epoch 2, token, result)
+  B-->>C: completed, dependents ready

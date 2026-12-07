@@ -1,0 +1,10 @@
+flowchart LR
+  W["Any write<br/>(one transaction)"] --> E[("events")]
+  W --> I[("inbox_items")]
+  W --> N["pg_notify<br/>on commit"]
+  N --> L["LISTEN<br/>in each server process"]
+  L --> P["Long-polls<br/>wait, GET /events"]
+  L --> S["SSE streams<br/>tail, viewer"]
+  E --> R["Watcher runner<br/>one cursor per watcher"]
+  R -->|"writes as<br/>service:watchers+name"| W
+  C["Sweeper<br/>every second"] -->|"due schedules,<br/>expired claims"| W

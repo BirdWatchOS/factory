@@ -37,7 +37,9 @@ The numbers have gaps: 01, 04–08, 10 and 12–15 were the architecture docs
 removed by D61. A new doc still takes the next free number (`16-...md`).
 
 What we learned from OpenRig about running many agents as one system, and
-the Proposed factory layer, are in [docs/factory](../factory/README.md).
+the factory layer, are in
+[docs/factory-deprecated](../factory-deprecated/README.md). That study is
+deprecated (Decided, [D63](./decisions.md#d63)) and kept for reference only.
 
 ## Code guide
 

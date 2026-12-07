@@ -70,8 +70,9 @@ docs/design/                 The design docs: 00, 02, 03, 09, 11, decisions.md,
                              references.md, images/ (PNG diagrams, Mermaid sources in
                              images/src/). The architecture docs were removed (D61).
 docs/webapp/                 Guide to the prepared UI code (D60).
-docs/factory/                OpenRig study: factory methods and the Proposed factory layer;
-                             images/ (PNG diagrams, Mermaid sources in images/src/).
+docs/factory-deprecated/     Deprecated (D63). OpenRig study: factory methods and the factory
+                             layer; images/ (PNG diagrams, Mermaid sources in images/src/).
+                             Kept for reference; do not build on it unless the user asks.
 .agents/skills/              Agent skills (see "Skills" below). .claude/skills/ links here.
 _references/t3code/          Git-ignored, read-only clone of T3 Code at cba2f06.
 README.md, LICENSE           The public front page and the MIT license (D62).
