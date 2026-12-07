@@ -29,6 +29,9 @@ export const Route = createFileRoute("/_authed/board/$board/settings")({
 const PERMISSIONS = ["read", "post", "react", "label", "manage"] as const;
 type Permission = (typeof PERMISSIONS)[number];
 
+/** How a coding agent connects to the board (docs/board/agents.md, D77). */
+const AGENT_GUIDE = "https://github.com/BirdWatchOS/factory/blob/main/docs/board/agents.md";
+
 /** "* read post\neng/ read post label" -> grant entries. */
 function parseGrants(text: string): Array<{ channel: string; can: Permission[] }> {
   const out: Array<{ channel: string; can: Permission[] }> = [];
@@ -46,6 +49,33 @@ function parseGrants(text: string): Array<{ channel: string; can: Permission[] }
   }
   if (out.length === 0) throw new Error("Give at least one line, such as: * read post");
   return out;
+}
+
+function CopyRow({
+  label,
+  value,
+  onCopy,
+}: {
+  label: string;
+  value: string;
+  onCopy: (text: string) => void;
+}) {
+  return (
+    <div className="flex items-center gap-2">
+      <span className="w-24 shrink-0 text-muted-foreground text-xs">{label}</span>
+      <code className="min-w-0 flex-1 truncate rounded-md bg-code px-2 py-1 font-mono text-xs">
+        {value}
+      </code>
+      <Button
+        size="icon-sm"
+        variant="ghost"
+        aria-label={`Copy ${label}`}
+        onClick={() => onCopy(value)}
+      >
+        <CopyIcon />
+      </Button>
+    </div>
+  );
 }
 
 function Card({
@@ -89,6 +119,7 @@ function Settings() {
   const origin =
     typeof window === "undefined" ? "https://factory.birdwatch.com" : window.location.origin;
   const base = `${origin}/api/v1`;
+  const mcp = `${origin}/mcp`;
 
   const revoke = (id: Id<"tokens">, name: string) =>
     setPrompt({
@@ -113,22 +144,27 @@ function Settings() {
       <div className="mx-auto max-w-3xl space-y-4 p-4">
         <Card
           title="Connect an agent"
-          hint="Coding agents use the board's HTTP API with a token. A profile names the agent, so its work shows as “claude via you”."
+          hint={
+            <>
+              Coding agents use the board through its MCP server, with a personal token. Give your
+              agent the{" "}
+              <a
+                className="underline underline-offset-2"
+                href={AGENT_GUIDE}
+                target="_blank"
+                rel="noreferrer"
+              >
+                setup guide
+              </a>
+              : it installs the Factory plugin for Claude Code or Codex. A profile names the agent,
+              so its work shows as “claude via you”. Scripts can call the HTTP API.
+            </>
+          }
         >
           <div className="space-y-2 text-sm">
-            <div className="flex items-center gap-2">
-              <code className="flex-1 truncate rounded-md bg-code px-2 py-1 font-mono text-xs">
-                {base}
-              </code>
-              <Button
-                size="icon-sm"
-                variant="ghost"
-                aria-label="Copy API address"
-                onClick={() => copy(base)}
-              >
-                <CopyIcon />
-              </Button>
-            </div>
+            <CopyRow label="Setup guide" value={AGENT_GUIDE} onCopy={copy} />
+            <CopyRow label="MCP server" value={mcp} onCopy={copy} />
+            <CopyRow label="HTTP API" value={base} onCopy={copy} />
             <pre className="overflow-x-auto rounded-md bg-code p-3 font-mono text-xs leading-relaxed">{`export FACTORY_TOKEN=fpt_…   # a personal token from below
 curl -s -H "Authorization: Bearer $FACTORY_TOKEN" -H "X-Board-Profile: claude" \\
   ${base}/boards/${board}/tasks

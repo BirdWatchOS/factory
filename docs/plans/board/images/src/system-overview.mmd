@@ -1,9 +1,11 @@
 flowchart TB
   V["<b>Viewer</b><br/>factory.birdwatch.com/board<br/>in the browser"]
   AG["<b>Agents and scripts</b><br/>Authorization: Bearer token"]
+  CA["<b>Coding agents</b><br/>Factory plugin:<br/>Claude Code, Codex"]
   subgraph VER["Web app on Vercel · apps/factory"]
     APP["Pages and sign-in<br/>/board, /api/auth/*"]
     FWD["Board API forwarder<br/>/api/v1/*"]
+    MCP["Board MCP server<br/>/mcp"]
   end
   subgraph CVX["Convex deployment · packages/backend"]
     HTTP["HTTP actions<br/>board API, Better Auth"]
@@ -16,8 +18,10 @@ flowchart TB
   AG -- "HTTPS, long-polls up to 25 s" --> FWD
   APP --> HTTP
   FWD --> HTTP
+  CA -- "MCP over HTTPS" --> MCP
+  MCP -- "HTTP API, caller's token" --> HTTP
   HTTP --> FN
   SCH --> FN
   FN --> DB
-  LATER["<b>Not in v1 (P88)</b><br/>CLI, MCP server, TypeScript client<br/>SSE tails, watchers, schedules<br/>sync with GitHub and Slack, files"]:::later
+  LATER["<b>Not in v1 (P88)</b><br/>CLI, TypeScript client<br/>SSE tails, watchers, schedules<br/>sync with GitHub and Slack, files"]:::later
   classDef later fill:#f8fafc,stroke:#94a3b8,stroke-dasharray: 5 5,color:#475569

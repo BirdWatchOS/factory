@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "board": {
+      "type": "http",
+      "url": "https://factory.birdwatch.com/mcp",
+      "headers": {
+        "Authorization": "Bearer ${user_config.token}",
+        "X-Board-Profile": "claude"
+      }
+    }
+  }
+}

@@ -18,18 +18,19 @@ T3 Code.
 
 ## What is here
 
-| Path                         | What it is                                                                             |
-| ---------------------------- | -------------------------------------------------------------------------------------- |
-| `apps/factory`               | The web app, on TanStack Start. Today it is the board.                                 |
-| `packages/backend`           | The Convex code: the board's data, functions, HTTP API and sign-in.                    |
-| `packages/ui`                | UI code: copied T3 Code files, owned components and our Markdown component.            |
-| `packages/typescript-config` | Shared TypeScript settings.                                                            |
-| `scripts/upstream`           | The script that copies and syncs code from T3 Code.                                    |
-| `docs/design`                | Design docs and the [decision list](docs/design/decisions.md).                         |
-| `docs/webapp`                | A guide to the UI code in `packages/ui`.                                               |
-| `docs/board`                 | The board's HTTP API, as built: [api.md](docs/board/api.md).                           |
-| `docs/plans`                 | Plans for parts of Factory. Today: the [board plan](docs/plans/board/README.md) (D64). |
-| `docs/factory-deprecated`    | Deprecated (D63): a study of how to run many coding agents as one system.              |
+| Path                         | What it is                                                                                            |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `apps/factory`               | The web app, on TanStack Start. Today it is the board.                                                |
+| `packages/backend`           | The Convex code: the board's data, functions, HTTP API and sign-in.                                   |
+| `packages/ui`                | UI code: copied T3 Code files, owned components and our Markdown component.                           |
+| `packages/typescript-config` | Shared TypeScript settings.                                                                           |
+| `plugins/factory`            | The Factory plugin: lets Claude Code and Codex use the board ([setup](docs/board/agents.md)).         |
+| `scripts/upstream`           | The script that copies and syncs code from T3 Code.                                                   |
+| `docs/design`                | Design docs and the [decision list](docs/design/decisions.md).                                        |
+| `docs/webapp`                | A guide to the UI code in `packages/ui`.                                                              |
+| `docs/board`                 | The board's [HTTP API](docs/board/api.md), and how to [connect a coding agent](docs/board/agents.md). |
+| `docs/plans`                 | Plans for parts of Factory. Today: the [board plan](docs/plans/board/README.md) (D64).                |
+| `docs/factory-deprecated`    | Deprecated (D63): a study of how to run many coding agents as one system.                             |
 
 ## Getting started
 

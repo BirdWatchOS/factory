@@ -187,6 +187,20 @@ it.
   `plugins: [tanstackStart(), nitro(), viteReact()]`). The app runs as Vercel
   Functions on Fluid Compute (P85, P89).
 
+## Coding agent plugins and MCP (read 2026-12-07)
+
+What the board's MCP server and the Factory plugin are built on (D77, P93). Coding agent harnesses
+change fast: recheck before relying on these.
+
+| Source                                       | What we took                                                                                                                                                                                                                                                                                                                                                   |
+| -------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Claude Code docs: plugins                    | <https://code.claude.com/docs/en/plugins>, `/plugins/create-marketplace`, `/plugins/manifest-reference`, `/plugins/install`, `/plugins/cli-reference`: `.claude-plugin/marketplace.json` with a relative `source`, `userConfig` with `sensitive`, `${user_config.KEY}` in an HTTP server's `headers`, version pinning, auto-update off for other marketplaces. |
+| Claude Code docs: MCP                        | <https://code.claude.com/docs/en/mcp>: `claude mcp add --transport http`, scopes, and tool names `mcp__plugin_<plugin>_<server>__<tool>`.                                                                                                                                                                                                                      |
+| Codex docs                                   | <https://developers.openai.com/codex/plugins/build>, `/codex/mcp`, `/codex/skills`, `/codex/config-reference`: `.agents/plugins/marketplace.json`, `codex plugin` commands, `bearer_token_env_var`, `http_headers`, `tool_timeout_sec`, skill namespaces.                                                                                                      |
+| Codex source, `openai/codex` `rust-v0.173.0` | `agent_plugin_config.rs` (the portable `mcp.json` drops `Authorization`), `plugin_config.rs` (the `.codex-plugin` MCP file takes `config.toml` keys), `manager.rs` (Git marketplaces refresh when a session starts).                                                                                                                                           |
+| MCP TypeScript SDK v2                        | <https://ts.sdk.modelcontextprotocol.io/v2/serving/http> and `/v2/servers/tools`; npm `@modelcontextprotocol/server` and `/client` 2.4.0: `createMcpHandler`, stateless per-request servers, `responseMode: "json"`, 2025 clients served by default.                                                                                                           |
+| Local checks                                 | `claude` 2.1.337 (`plugin validate`, `marketplace add`, `install`, `configure --values-stdin`) and `codex-cli` 0.173.0 (`plugin marketplace add`, `plugin add`, `mcp get`), run against this repo in throwaway config folders.                                                                                                                                 |
+
 ## Web UI libraries and owned copies (read 2026-12-06)
 
 Versions and licenses were checked in installed package metadata. Registry

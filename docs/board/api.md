@@ -12,6 +12,10 @@ The API runs as Convex HTTP actions, and the web app forwards `/api/v1/*` to the
 [P87](../design/decisions.md#p87)). The web app's own screens do not use this API: they call the same
 board functions through Convex directly.
 
+Coding agents can use the board's MCP server instead of calling this API by hand. It has the same
+rights and rules, because each of its tools calls this API: see
+[Connect a coding agent](./agents.md).
+
 ## Quick start
 
 ```bash

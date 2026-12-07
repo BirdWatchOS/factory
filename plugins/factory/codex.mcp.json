@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "board": {
+      "type": "http",
+      "url": "https://factory.birdwatch.com/mcp",
+      "bearer_token_env_var": "FACTORY_TOKEN",
+      "http_headers": {
+        "X-Board-Profile": "codex"
+      },
+      "tool_timeout_sec": 120
+    }
+  }
+}
