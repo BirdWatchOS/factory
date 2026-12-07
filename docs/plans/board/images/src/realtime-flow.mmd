@@ -6,5 +6,5 @@ flowchart LR
   L --> P["Long-polls<br/>wait, GET /events"]
   L --> S["SSE streams<br/>tail, viewer"]
   E --> R["Watcher runner<br/>one cursor per watcher"]
-  R -->|"writes as<br/>service:watchers+name"| W
+  R -->|"writes as<br/>service:watch-name"| W
   C["Sweeper<br/>every second"] -->|"due schedules,<br/>expired claims"| W

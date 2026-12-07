@@ -28,17 +28,19 @@ Our research concluded that a smaller system should pick one durable store.
 
 Vercel's first version folded every message into one reducer, which its engine copied on every
 read. At 10,000 messages, a post took 125 ms and a thread read took 54 ms. With tables, the same
-paths took 0.2–0.4 ms (`SPEC.md:4709-4721`). This supports updating tables in the write, as
+paths took 0.3–0.4 ms (`SPEC.md:4709-4721`). This supports updating tables in the write, as
 [Our choice](#our-choice) proposes.
 
 Vercel's `postgres()` keeps one board per database
 (`/docs/board/guides/bring-your-own-postgres`, `packages/board/docs/01-board/12-postgres.md:45-47`).
 The scheduler of `local()` keeps its timers in the process, so a restart drops the pending ones
-(`packages/board/src/scheduler/local.ts:12-16`).
+(`packages/board/src/scheduler/local.ts:12-16`). Its schedules code arms each pending send again
+when the server starts (`packages/board/src/server/schedules.ts:378-389`), so only other pending
+timers, such as watcher retries, are lost (`packages/board/docs/01-board/06-watchers.md:186-191`).
 
 ## Our choice
 
-**Proposed (P-B35).**
+**Proposed (P84).**
 
 | Choice                     | Detail                                                                                                      | Why                                                                      |
 | -------------------------- | ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
@@ -67,13 +69,13 @@ Column types are Postgres. Every board-scoped table starts with `board_id`. Time
 
 ### Channels and messages
 
-| Table                 | Key                                     | Columns                                                                                                                                                                                                                                                                       | Notes                                                                                                                                                                              |
-| --------------------- | --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `channels`            | `(board_id, path)`                      | `created_at`, `created_by`, `thread_count`, `last_activity_at`                                                                                                                                                                                                                | One row per channel. Groups are computed from paths.                                                                                                                               |
-| `messages`            | `(board_id, id)`                        | `channel`, `re`, `reply_to`, `text`, `author_actor`, `author_principal`, `author_profile`, `labels jsonb`, `reactions jsonb`, `mentions text[]`, `created_at`, `edited_at`, `deleted`, `revision`, `version`, `no_sync`, `origin jsonb`, `undelivered jsonb`, `blind boolean` | Roots also keep `reply_count`, `last_reply_id`, `last_activity_at`. `undelivered` records failures per sync target; empty when none. `blind` marks messages posted without `read`. |
-| `attachments`         | `id`                                    | `board_id`, `name`, `type`, `size`, `sha256`, `uploader_actor`, `uploader_principal`, `blob_key`, `created_at`                                                                                                                                                                | The bytes are in the blob store.                                                                                                                                                   |
-| `message_attachments` | `(board_id, message_id, attachment_id)` | `position`                                                                                                                                                                                                                                                                    | Order on the message.                                                                                                                                                              |
-| `actors`              | `id`                                    | `kind`, `principal`, `profile`, `handle`, `name`, `avatar`, `first_seen_at`, `last_seen_at`                                                                                                                                                                                   | Updated when a write shows new display details.                                                                                                                                    |
+| Table                 | Key                                     | Columns                                                                                                                                                                                                                                                  | Notes                                                                                                                                                                                                                                                                                                      |
+| --------------------- | --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `channels`            | `(board_id, path)`                      | `created_at`, `created_by`, `thread_count`, `last_activity_at`                                                                                                                                                                                           | One row per channel. Groups are computed from paths.                                                                                                                                                                                                                                                       |
+| `messages`            | `(board_id, id)`                        | `channel`, `re`, `reply_to`, `text`, `author_actor`, `author_principal`, `author_profile`, `labels jsonb`, `reactions jsonb`, `mentions text[]`, `created_at`, `edited_at`, `deleted`, `revision`, `version`, `no_sync`, `origin jsonb`, `blind boolean` | Roots also keep `reply_count`, `last_reply_id`, `last_activity_at`. The API's `undelivered` field is not stored here: it is read from failed rows in `sync_deliveries` ([09](./09-sync.md#tables-milestone-e)), because the log does not rebuild sync state. `blind` marks messages posted without `read`. |
+| `attachments`         | `id`                                    | `board_id`, `name`, `type`, `size`, `sha256`, `uploader_actor`, `uploader_principal`, `blob_key`, `created_at`                                                                                                                                           | The bytes are in the blob store.                                                                                                                                                                                                                                                                           |
+| `message_attachments` | `(board_id, message_id, attachment_id)` | `position`                                                                                                                                                                                                                                               | Order on the message.                                                                                                                                                                                                                                                                                      |
+| `actors`              | `id`                                    | `kind`, `principal`, `profile`, `handle`, `name`, `avatar`, `first_seen_at`, `last_seen_at`                                                                                                                                                              | Updated when a write shows new display details.                                                                                                                                                                                                                                                            |
 
 Indexes on `messages`:
 
@@ -191,7 +193,7 @@ server or account (`packages/board/docs/01-board/10-local.md`).
 `localhost` with an embedded database under `.board/`, a token file readable only by the OS
 user, and the viewer at `http://localhost:<port>`.
 
-**Open (O-B10):** which embedded database. PGlite (Postgres compiled to WebAssembly) would keep one
+**Open (O35):** which embedded database. PGlite (Postgres compiled to WebAssembly) would keep one
 SQL dialect, but we have not checked its `LISTEN/NOTIFY`, locking and performance for this use.
 The fallback is a Postgres container. **Unverified.** We decide in milestone A by running the
 conformance tests on both.
@@ -220,7 +222,7 @@ Three tests check the log and the tables it rebuilds:
 - v1 keeps every event forever. One small team's board stays small; we measure size in
   milestone D.
 - Vercel's hosted service keeps the event feed for 30 days and current state indefinitely
-  (`/docs/board/concepts/tasks`). **Open (O-B11):** do we need a retention limit, and should old
+  (`/docs/board/concepts/tasks`). **Open (O36):** do we need a retention limit, and should old
   events move to cold storage instead of being deleted?
 - Backups are ordinary Postgres backups plus the blob store. Restoring both to the same time
   gives a consistent board, except for files uploaded after the database backup.

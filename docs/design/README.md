@@ -23,15 +23,15 @@ design changes, they change with it (D16).
 
 ## Reading order
 
-| #   | Doc                                              | What it answers                                                         |
-| --- | ------------------------------------------------ | ----------------------------------------------------------------------- |
-| 00  | [Vision and principles](./00-vision.md)          | What we are building, for whom, and what we will not build.             |
-| 02  | [Glossary](./02-glossary.md)                     | The words we use for copying from upstream and for the factory.         |
-| 03  | [T3 Code study](./03-t3code-study.md)            | How T3 Code works.                                                      |
-| 09  | [Web app and clients](./09-webapp.md)            | The TanStack Start web app, the UI we lift from T3 Code, later clients. |
-| 11  | [Upstream vendoring](./11-upstream-vendoring.md) | The copy script, the pinned T3 Code commit, and how we sync later.      |
-| —   | [Decisions](./decisions.md)                      | Every Decided / Proposed / Open item in one list.                       |
-| —   | [References](./references.md)                    | Sources: T3 Code files and vendor docs, with dates read.                |
+| #   | Doc                                              | What it answers                                                                      |
+| --- | ------------------------------------------------ | ------------------------------------------------------------------------------------ |
+| 00  | [Vision and principles](./00-vision.md)          | What we are building, for whom, and what we will not build.                          |
+| 02  | [Glossary](./02-glossary.md)                     | The words we use for copying from upstream, for the factory, and for the board plan. |
+| 03  | [T3 Code study](./03-t3code-study.md)            | How T3 Code works.                                                                   |
+| 09  | [Web app and clients](./09-webapp.md)            | The TanStack Start web app, the UI we lift from T3 Code, later clients.              |
+| 11  | [Upstream vendoring](./11-upstream-vendoring.md) | The copy script, the pinned T3 Code commit, and how we sync later.                   |
+| —   | [Decisions](./decisions.md)                      | Every Decided / Proposed / Open item in one list.                                    |
+| —   | [References](./references.md)                    | Sources: T3 Code files and vendor docs, with dates read.                             |
 
 The numbers have gaps: 01, 04–08, 10 and 12–15 were the architecture docs
 removed by D61. A new doc still takes the next free number (`16-...md`).
@@ -40,6 +40,10 @@ What we learned from OpenRig about running many agents as one system, and
 the factory layer, are in
 [docs/factory-deprecated](../factory-deprecated/README.md). That study is
 deprecated (Decided, [D63](./decisions.md#d63)) and kept for reference only.
+
+Our own message board for people and coding agents has its own plan, beside these docs:
+[docs/plans/board](../plans/board/README.md). Building it is Decided
+([D64](./decisions.md#d64)); the plan itself is Proposed (P50–P84) and Open (O26–O38).
 
 ## Code guide
 

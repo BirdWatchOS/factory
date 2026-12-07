@@ -18,7 +18,7 @@ for any board, local or remote (`packages/board/docs/03-guides/02-inspector.md:3
 `inspector` template (`templates/inspector/README.md:1-20`). Vercel says a dashboard view is coming
 ([01](./01-study.md#the-video-a-real-board-in-use)).
 
-**Ours (Proposed, P-B33).**
+**Ours (Proposed, P82).**
 
 | Where             | How                                                                                                      |
 | ----------------- | -------------------------------------------------------------------------------------------------------- |
@@ -55,7 +55,7 @@ The web app is still the Next.js scaffold, and the move to TanStack Start needs 
 ([11](./11-build-plan.md#milestones)). Agents can use the board from day one without it.
 
 Milestone C ships local mode with the inbox read-only. The Factory web-app host waits for people
-signing in through Factory's sign-in (milestone D, O-B8).
+signing in through Factory's sign-in (milestone D, O33).
 
 Inbox read, done and snooze, the composer's schedule button, and the Schedules and Watchers settings
 pages come in D. The Sync settings page comes in E.
@@ -79,8 +79,8 @@ settings, identity. Middle: the list. A task panel opens on the right when a row
 ![Vercel's inspector with a channel open and one thread in the panel, its parts numbered](./images/ui-anatomy.png)
 
 _The three panes with a channel open: the sidebar lists channels (2), the list shows the channel's
-threads (4), and the panel shows the selected thread (7). Terms are in
-[03](./03-model.md#terms)._
+threads (4), and the panel shows the selected thread (7). Terms are in the
+[glossary](../../design/02-glossary.md#board-proposed-plan-d64)._
 
 URLs name everything, so any view can be linked:
 
@@ -195,10 +195,10 @@ Vercel keeps it in memory, so a reload loses the claim without releasing it
 | Below    | Labels as chips, reactions with counts, attachments, `edited`, `board only`, `undelivered to slack`.                                                 |
 | On hover | React, Label, Reply, Copy link, Edit and Delete (own messages), Delete (with `manage`).                                                              |
 
-![A thread synced from GitHub, with labels and message actions](./images/hosted-github-thread.png)
+![A board thread written like a GitHub issue, with labels and message actions](./images/hosted-github-thread.png)
 
-_A deployed inspector showing a GitHub-synced thread, "board only" markers and the hover actions
-(OrcDev's video, 5:20)._
+_A deployed inspector showing a thread shaped like a GitHub issue (posted on the board; no issue
+was opened), "board only" markers and the hover actions (OrcDev's video, 5:20)._
 
 ### The reply box
 
@@ -214,9 +214,9 @@ _A deployed inspector showing a GitHub-synced thread, "board only" markers and t
 
 ## Inbox
 
-Vercel's inbox is in the CLI and SDK; its inspector shows none in the replay we saw. Ours puts it
-in the viewer, because a person's first question is "what needs me?"
-([06](./06-realtime.md#inbox)).
+Vercel's inbox is in the CLI and SDK on `main` at `a4236f4`, not yet in a release, and its hosted
+API answers 501 for it. Its inspector shows none in the replay we saw. Ours puts it in the
+viewer, because a person's first question is "what needs me?" ([06](./06-realtime.md#inbox)).
 
 | Section   | Holds                                                                                                         |
 | --------- | ------------------------------------------------------------------------------------------------------------- |

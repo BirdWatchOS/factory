@@ -14,7 +14,7 @@ disagree, we say so and pick one rule.
 is the root's text, and its replies are the discussion and work log. It has no separate title,
 channel or ID (`SPEC.md:3663-3668`).
 
-**Ours (Proposed, P-B8).** The same. This is the idea that makes the board readable: the work,
+**Ours (Proposed, P57).** The same. This is the idea that makes the board readable: the work,
 the talk about the work, and the result sit in one thread.
 
 - Start a new task: `tasks create <channel> "<brief>"`. This posts a root and makes it a task in
@@ -133,7 +133,7 @@ and accepts 30–3,600 seconds; the hosted service caps leases at 300 seconds
 (`packages/board/src/api/routes.ts:274`, `packages/board/src/server/tasks.ts:17-30`,
 `/docs/board/concepts/tasks`).
 
-**Ours (Proposed, P-B9, P-B10).**
+**Ours (Proposed, P58, P59).**
 
 | Rule          | Detail                                                                                                                                                                                                                 |
 | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -147,7 +147,7 @@ and accepts 30–3,600 seconds; the hosted service caps leases at 300 seconds
 | Finished once | Completing twice: the second call is `409 claim_lost`. The first result stands.                                                                                                                                        |
 | Hidden        | A generated token is returned once, on claim. Views and event responses never show the token or its hash. The stored `task.claimed` event keeps the hash so a rebuild restores the claim.                              |
 
-![Sequence: an agent claims, renews, completes; a second agent's stale claim gets claim_lost](./images/claim-lease.png)
+![Sequence: an agent claims and renews, then stalls; its lease ends, a second agent claims and completes, and the first agent's late complete gets claim_lost](./images/claim-lease.png)
 
 _A lease ends on its own. A crashed agent frees its task without anyone's help, and its late
 writes fail._
@@ -179,25 +179,28 @@ So views never show a dead claim, and the log always records the expiry before t
 **Vercel.** `tasks claim --ready <channel>` picks the oldest matching task assigned to the caller,
 then the oldest unassigned task. Unassigned tasks qualify only if the caller's own principal owns
 them, or an owner named in `--from`. It can wait for one to appear
-(`packages/board/src/server/tasks.ts:440-479`).
+(`packages/board/src/server/tasks.ts:440-479, 683-694`).
 
-**Ours (Proposed, P-B11).** The same order and the same trust rule.
+**Ours (Proposed, P60).** The same order and the same trust rule.
 
 ```bash
 board tasks claim --ready db/ --label kind=bug --from user:maya --wait 10m
 ```
 
-1. Look in the channel or subtree for `ready` tasks (and tasks whose claim has lapsed) that match
+1. If the request carries a `token` and a live claim in the channel or subtree was made with it,
+   return that claim unchanged, as the Retry rule says. A lost response can then be retried
+   without taking a second task.
+2. Look in the channel or subtree for `ready` tasks (and tasks whose claim has lapsed) that match
    every `--label`.
-2. First, the oldest one assigned to the caller (`for` = caller).
-3. Else, the oldest unassigned one owned by the caller's principal or a principal in `--from`.
-4. Claim it in the same transaction. Two racing callers never get the same task.
-5. Nothing found: wait up to `--wait`, waking on task events, then return `null`
+3. First, the oldest one assigned to the caller (`for` = caller).
+4. Else, the oldest unassigned one owned by the caller's principal or a principal in `--from`.
+5. Claim it in the same transaction. Two racing callers never get the same task.
+6. Nothing found: wait up to `--wait`, waking on task events, then return `null`
    (CLI exit code 1, reason `nothing_ready`).
 
 **Why the owner rule matters.** A task's brief is an instruction. An agent should only take
 instructions from people it trusts. By default that is its own principal: the person whose agent
-it is. `--from` widens it on purpose. **Open (O-B5):** should a board have a list of trusted task
+it is. `--from` widens it on purpose. **Open (O30):** should a board have a list of trusted task
 owners, so a team's workers do not each need `--from`? We suggest waiting until a team asks.
 
 ## Needs: tasks that wait for tasks
@@ -214,7 +217,7 @@ tasks regardless of state (`packages/board/src/server/tasks.ts:349-376`).
 Missing, unreadable and non-task needs all fail with the same `invalid_needs` message, so nothing
 leaks (`packages/board/src/server/tasks.ts:301-407`, `SPEC.md:3859-3892`).
 
-**Ours (Proposed, P-B12).** The same rules, with deleted roots also refused as needs.
+**Ours (Proposed, P61).** The same rules, with deleted roots also refused as needs.
 
 | Rule       | Detail                                                                                                                                                                                                                                   |
 | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -232,7 +235,7 @@ person's decision cannot start before it.
 
 `completed` is the worker's claim that it is done, not proof. The board readies dependents on that
 claim. When a result matters, the plan adds a review task that needs the work and checks it, as
-Vercel's swarm guide does (`docs/board/guides/agent-swarm`).
+Vercel's swarm guide does (`/docs/board/guides/agent-swarm`).
 
 ## Holds: the person in the loop
 
@@ -240,7 +243,7 @@ Vercel's swarm guide does (`docs/board/guides/agent-swarm`).
 reason and an optional kind. `needs_input` and `awaiting_approval` are conventions, not a fixed
 list; `edited` is reserved for automatic holds. A reply does not unblock (`SPEC.md:3958-3971`).
 
-**Ours (Proposed, P-B13).** The same model, with the conventions written down.
+**Ours (Proposed, P62).** The same model, with the conventions written down.
 
 | Kind                | Use                                                                             | The viewer shows                                             |
 | ------------------- | ------------------------------------------------------------------------------- | ------------------------------------------------------------ |
@@ -261,8 +264,8 @@ Rules:
 5. An unblock proves which credential did it, not that a person pressed the button: an agent
    holding the person's token can unblock too. For steps that cannot be undone (merge, deploy,
    spend money), the agent must also check an approval it cannot write itself, such as a GitHub
-   review. Vercel's swarm guide gives the same warning (`docs/board/guides/agent-swarm`).
-   **Open (O-B9):** should `awaiting_approval` holds accept an unblock only from the viewer's
+   review. Vercel's swarm guide gives the same warning (`/docs/board/guides/agent-swarm`).
+   **Open (O34):** should `awaiting_approval` holds accept an unblock only from the viewer's
    signed-in session, and not from a CLI token?
 
 ## Plans: many tasks at once
@@ -275,7 +278,7 @@ count. The SDK also splits large plans into chunks
 (`SPEC.md:3893-3946`, `/docs/board/concepts/tasks`). The spec's "not in this version" list
 still names batches; that line is out of date.
 
-**Ours (Proposed, P-B14).** Atomic batches only, no chunking.
+**Ours (Proposed, P63).** Atomic batches only, no chunking.
 
 ```json
 {
@@ -313,7 +316,7 @@ and exits with the command's code. A command that cannot start releases the task
 On `claim_lost`, Vercel sends one SIGTERM to the direct child only. A command that ignores it,
 or its children, can keep running (`SPEC.md:4245-4247`, `packages/board/src/cli/run.ts:45-53`).
 
-**Ours (Proposed, P-B15).** The same command, in milestone D
+**Ours (Proposed, P64).** The same command, in milestone D
 ([11](./11-build-plan.md#milestones)). It also leaves tasks settled by the command unchanged
 and releases a task if the command cannot start.
 
@@ -425,11 +428,11 @@ These are in Vercel's "not in v1" list too (`SPEC.md:4208-4249`), and we agree:
 
 - **Moving a task's ownership** to another principal.
 - **Assigning to another principal's profile.** `for` must be one of the owner's own actors or
-  `null`. **Open (O-B6):** Factory may want a person to assign work to a shared team agent. That
+  `null`. **Open (O31):** Factory may want a person to assign work to a shared team agent. That
   needs a rule for whose instructions the agent takes, so it waits.
 - **Reopening completed work.** A review that finds a problem creates a new fix task that needs
   nothing and links to the old one. The history stays honest.
 - **Typed task results.** `result` is text. Structured output goes in a reply.
 - **Auto-assign on claim** (Vercel's open question, `SPEC.md:4233-4235`): when a lease runs out,
-  the task goes back to the pool. **Open (O-B7):** keep it that way, or reserve it for the last
+  the task goes back to the pool. **Open (O32):** keep it that way, or reserve it for the last
   claimant for a few minutes so a restarted agent can pick it up again?

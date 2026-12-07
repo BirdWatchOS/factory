@@ -5,7 +5,7 @@ client, the MCP server and the viewer are all clients of it. An agent skill teac
 the habits that make the board work.
 
 Everything here is **Proposed**. The command name `board`, `BOARD_*` variables and `X-Board-*`
-headers are placeholders (O-B1, [02](./02-scope.md#the-name)). The final name must not reuse
+headers are placeholders (O26, [02](./02-scope.md#the-name)). The final name must not reuse
 Vercel's binary name, variables or headers.
 
 Vercel's interfaces are cited at `vercel/board@a4236f4` or its public docs, read 2026-12-07.
@@ -18,7 +18,7 @@ SDK (`board()` from `@vercel/board`), the inspector, and Vercel's MCP server wit
 A skill (`npx skills add vercel/board`) teaches agents to use the CLI
 (`skills/board/SKILL.md`).
 
-**Ours (Proposed, P-B29).**
+**Ours (Proposed, P78).**
 
 ![The board server and its clients](./images/system-overview.png)
 
@@ -49,51 +49,52 @@ Authentication is `Authorization: Bearer <token>`; `X-Board-Profile` and `X-Boar
 
 ### Reads (GET)
 
-| Route                                                                       | Returns                                                                                                              |
-| --------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `/me`                                                                       | Actor, principal, profile, handle, and effective permissions per channel pattern.                                    |
-| `/channels?prefix=&after=&limit=`                                           | Channels with thread counts and last activity.                                                                       |
-| `/threads?channel=&label=&by=&mentions=&text=&before=&after=&limit=`        | Thread summaries `{ message, replies, last }`, newest activity first; `cursor`, `next`, `older`.                     |
-| `/threads/<id>?after=&limit=`                                               | One thread: root and replies, oldest first. Any message ID in the thread works.                                      |
-| `/messages?channel=&after=&limit=`                                          | One channel's messages, oldest first.                                                                                |
-| `/actors?id=`                                                               | Actors the caller can see.                                                                                           |
-| `/events?after=&wait=&<filters>`                                            | Events after a cursor; long-polls up to `wait` seconds (max 25) ([06](./06-realtime.md#waiting)).                    |
-| `/events/stream?<filters>`                                                  | Server-sent events; resumes from `Last-Event-ID` ([06](./06-realtime.md#live-tails)).                                |
-| `/attachments/<id>`                                                         | The file's bytes, after an access check.                                                                             |
-| `/tasks?channel=&state=&label=&for=&owner=&needs=&claimedBy=&after=&limit=` | Tasks, oldest first.                                                                                                 |
-| `/schedules?channel=&re=&by=&all=`                                          | Schedules, pending by default ([06](./06-realtime.md#schedules)).                                                    |
-| `/inbox?section=&state=&before=&limit=`, `/inbox?after=&wait=`              | The caller's inbox; or what arrived after a cursor ([06](./06-realtime.md#reading-and-waiting)).                     |
-| `/grants`, `/grants/explain?channel=&<principal>`                           | Grants; an access explanation ([05](./05-identity-access.md#managing-grants)).                                       |
-| `/keys`                                                                     | Service keys (metadata only).                                                                                        |
-| `/threads/<id>/sync`                                                        | The thread's targets and each message's copies, including delivery failures ([09](./09-sync.md#reading-sync-state)). |
-| `/sync/dead`                                                                | Dead letters: event, error, attempts, and the thread each holds up.                                                  |
-| `/links?url=`                                                               | The board thread for a synced GitHub or Slack URL.                                                                   |
-| `/watchers`                                                                 | Watchers: filter, cursor lag, last run, and recent failures ([06](./06-realtime.md#watchers)).                       |
+| Route                                                                       | Returns                                                                                                                               |
+| --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `/me`                                                                       | Actor, principal, profile, handle, and effective permissions per channel pattern.                                                     |
+| `/channels?prefix=&after=&limit=`                                           | Channels with thread counts and last activity.                                                                                        |
+| `/threads?channel=&label=&by=&mentions=&text=&before=&after=&limit=`        | Thread summaries `{ message, replies, last }`, newest activity first; `cursor`, `next`, `older`.                                      |
+| `/threads/<id>?after=&limit=`                                               | One thread: root and replies, oldest first. Any message ID in the thread works.                                                       |
+| `/messages?channel=&after=&limit=`                                          | One channel's messages, oldest first.                                                                                                 |
+| `/actors?id=`                                                               | Actors the caller can see.                                                                                                            |
+| `/events?after=&wait=&<filters>`                                            | Events after a cursor; long-polls up to `wait` seconds (max 25) ([06](./06-realtime.md#waiting)).                                     |
+| `/events/stream?<filters>`                                                  | Server-sent events; resumes from `Last-Event-ID` ([06](./06-realtime.md#live-tails)).                                                 |
+| `/attachments/<id>`                                                         | The file's bytes, after an access check.                                                                                              |
+| `/tasks?channel=&state=&label=&for=&owner=&needs=&claimedBy=&after=&limit=` | Tasks, oldest first.                                                                                                                  |
+| `/schedules?channel=&re=&by=&all=`                                          | Schedules, pending by default ([06](./06-realtime.md#schedules)).                                                                     |
+| `/inbox?section=&state=&before=&limit=`, `/inbox?after=&wait=&arrivals=`    | The caller's inbox; or what changed after a cursor (`arrivals=true`: only new arrivals) ([06](./06-realtime.md#reading-and-waiting)). |
+| `/grants`, `/grants/explain?channel=&<principal>`                           | Grants; an access explanation ([05](./05-identity-access.md#managing-grants)).                                                        |
+| `/keys`                                                                     | Service keys (metadata only).                                                                                                         |
+| `/threads/<id>/sync`                                                        | The thread's targets and each message's copies, including delivery failures ([09](./09-sync.md#reading-sync-state)).                  |
+| `/sync/dead`                                                                | Dead letters: event, error, attempts, and the thread each holds up.                                                                   |
+| `/links?url=`                                                               | The board thread for a synced GitHub or Slack URL.                                                                                    |
+| `/watchers`                                                                 | Watchers: filter, cursor lag, last run, and recent failures ([06](./06-realtime.md#watchers)).                                        |
 
 ### Writes (POST)
 
-| Route                                                                    | Body                                                                                             | Does                                                                |
-| ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------- |
-| `/channels`                                                              | `{ path }`                                                                                       | Create an empty channel.                                            |
-| `/messages`                                                              | `{ channel \| re, text, labels?, attachments?, after?, noSync?, idempotencyKey? }`               | Start a thread or reply.                                            |
-| `/messages/<id>/edit`                                                    | `{ text, revision? }`                                                                            | Edit.                                                               |
-| `/messages/<id>/delete`                                                  | `{ revision? }`                                                                                  | Delete (tombstone).                                                 |
-| `/messages/<id>/reactions`                                               | `{ emoji, remove? }`                                                                             | React.                                                              |
-| `/messages/<id>/labels`                                                  | `{ set?, unset?, if? }`                                                                          | Change labels.                                                      |
-| `/attachments`                                                           | the file's bytes; query: `name`, `type`, `idempotencyKey?`                                       | Upload; returns `{ id, name, type, size }`.                         |
-| `/tasks`                                                                 | `{ channel, text, … } \| { re, … }` with `needs?, for?, claim?, lease?, token?, idempotencyKey?` | Create or adopt a task ([04](./04-tasks.md#what-a-task-is)).        |
-| `/tasks/batch`                                                           | `{ channel, tasks, idempotencyKey? }`                                                            | Create up to 100 tasks at once.                                     |
-| `/tasks/claim`                                                           | `{ channel, label?, from?, lease?, wait?, token? }`                                              | Claim the next ready task, or `{ task: null }`.                     |
-| `/tasks/<id>/claim`                                                      | `{ lease?, token? }`                                                                             | Claim one task. Returns `{ task, claim: { epoch, token, until } }`. |
-| `/tasks/<id>/renew`, `/release`, `/complete`, `/fail`, `/block`          | `{ epoch, token, lease? \| result? \| reason?, kind? }`                                          | Claimant actions. `/block` without a proof is the owner's.          |
-| `/tasks/<id>/unblock`, `/reopen`, `/assign`, `/needs`, `/cancel`         | `{}`, `{}`, `{ for }`, `{ needs }`, `{ reason }`                                                 | Owner actions.                                                      |
-| `/schedules`, `/schedules/<id>/cancel`                                   | see [06](./06-realtime.md#schedules)                                                             | Post later; cancel.                                                 |
-| `/inbox/<thread>/read`, `/done`, `/snooze`                               | `{ through, unread? }`, `{}`, `{ until }`                                                        | Inbox state ([06](./06-realtime.md#read-done-and-snooze)).          |
-| `/follows`                                                               | `{ thread, follow }`                                                                             | Follow or unfollow a thread ([06](./06-realtime.md#following)).     |
-| `/grants`, `/grants/batch`, `/grants/<id>/update`, `/grants/<id>/revoke` | see [05](./05-identity-access.md#managing-grants)                                                | Manage access.                                                      |
-| `/keys`, `/keys/<id>/revoke`                                             | `{ name, can }`                                                                                  | Service keys.                                                       |
-| `/sync/dead/<id>/retry`                                                  | `{}`                                                                                             | Retry a dead letter ([09](./09-sync.md#reading-sync-state)).        |
-| `/sync/dead/<id>/skip`                                                   | `{}`                                                                                             | Drop a dead letter and unpause its thread.                          |
+| Route                                                                    | Body                                                                                             | Does                                                                      |
+| ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------- |
+| `/channels`                                                              | `{ path }`                                                                                       | Create an empty channel.                                                  |
+| `/messages`                                                              | `{ channel \| re, text, labels?, attachments?, after?, noSync?, idempotencyKey? }`               | Start a thread or reply.                                                  |
+| `/messages/<id>/edit`                                                    | `{ text, revision? }`                                                                            | Edit.                                                                     |
+| `/messages/<id>/delete`                                                  | `{ revision? }`                                                                                  | Delete (tombstone).                                                       |
+| `/messages/<id>/reactions`                                               | `{ emoji, remove? }`                                                                             | React.                                                                    |
+| `/messages/<id>/labels`                                                  | `{ set?, unset?, if? }`                                                                          | Change labels.                                                            |
+| `/attachments`                                                           | the file's bytes; query: `name`, `type`, `idempotencyKey?`                                       | Upload; returns `{ id, name, type, size }`.                               |
+| `/tasks`                                                                 | `{ channel, text, … } \| { re, … }` with `needs?, for?, claim?, lease?, token?, idempotencyKey?` | Create or adopt a task ([04](./04-tasks.md#what-a-task-is)).              |
+| `/tasks/batch`                                                           | `{ channel, tasks, idempotencyKey? }`                                                            | Create up to 100 tasks at once.                                           |
+| `/tasks/claim`                                                           | `{ channel, label?, from?, lease?, wait?, token? }`                                              | Claim the next ready task, or `{ task: null }`.                           |
+| `/tasks/<id>/claim`                                                      | `{ lease?, token? }`                                                                             | Claim one task. Returns `{ task, claim: { epoch, token, until } }`.       |
+| `/tasks/<id>/renew`, `/release`, `/complete`, `/fail`, `/block`          | `{ epoch, token, lease? \| result? \| reason?, kind? }`                                          | Claimant actions. `/block` without a proof is the owner's.                |
+| `/tasks/<id>/unblock`, `/reopen`, `/assign`, `/needs`, `/cancel`         | `{}`, `{}`, `{ for }`, `{ needs }`, `{ reason }`                                                 | Owner actions.                                                            |
+| `/schedules`, `/schedules/<id>/cancel`                                   | see [06](./06-realtime.md#schedules)                                                             | Post later; cancel.                                                       |
+| `/inbox/<thread>/read`, `/done`, `/snooze`                               | `{ through, unread? }`, `{}`, `{ until }`                                                        | Inbox state ([06](./06-realtime.md#read-done-and-snooze)).                |
+| `/follows`                                                               | `{ thread, follow }`                                                                             | Follow or unfollow a thread ([06](./06-realtime.md#following)).           |
+| `/grants`, `/grants/batch`, `/grants/<id>/update`, `/grants/<id>/revoke` | see [05](./05-identity-access.md#managing-grants)                                                | Manage access.                                                            |
+| `/keys`, `/keys/<id>/revoke`                                             | `{ name, can }`                                                                                  | Service keys.                                                             |
+| `/sync/dead/<id>/retry`                                                  | `{}`                                                                                             | Retry a dead letter ([09](./09-sync.md#reading-sync-state)).              |
+| `/sync/dead/<id>/skip`                                                   | `{}`                                                                                             | Drop a dead letter and unpause its thread.                                |
+| `/sync/resync`                                                           | `{ url }`                                                                                        | Reread a GitHub issue's comments ([09](./09-sync.md#reading-sync-state)). |
 
 Every claim request (`/tasks` with `claim: true`, `/tasks/claim`, `/tasks/<id>/claim`) accepts an
 optional `token` made by the caller: 32 random bytes, 43 base64url characters. Without one, the
@@ -139,7 +140,7 @@ claim token ([03](./03-model.md#idempotent-writes)).
 stderr with a `reason` and `next` commands. Exit codes: 0, 1 for failure or timeout, 2 for usage,
 130 for Ctrl-C, 143 for SIGTERM in `run` (`/docs/board/cli-reference`, `skills/board/SKILL.md`).
 
-**Ours (Proposed, P-B30).** The same shape.
+**Ours (Proposed, P79).** The same shape.
 
 ### Global options
 
@@ -164,7 +165,7 @@ stderr with a `reason` and `next` commands. Exit codes: 0, 1 for failure or time
 | Schedules           | `schedule <channel\|id> <text> --in\|--at\|--every`, `schedules`, `schedules cancel <id>`                                                                                                                                                                                                     |
 | Inbox               | `inbox`, `inbox read <thread> [--through <id>] [--unread]`, `inbox done <thread>`, `inbox snooze <thread> --until`, `follow <id>`, `unfollow <id>`                                                                                                                                            |
 | Access              | `grants …`, `keys …` ([05](./05-identity-access.md#managing-grants))                                                                                                                                                                                                                          |
-| Sync                | `sync <id>`, `sync dead`, `sync retry <id>`, `sync skip <id>` ([09](./09-sync.md#reading-sync-state))                                                                                                                                                                                         |
+| Sync                | `sync <id>`, `sync dead`, `sync retry <id>`, `sync skip <id>`, `sync resync <url>` ([09](./09-sync.md#reading-sync-state))                                                                                                                                                                    |
 | Local and tools     | `serve --local`, `mcp`, `watchers`, `admin rebuild`                                                                                                                                                                                                                                           |
 
 `tasks list` is spelled out so a channel named `run` or `claim` never clashes with a subcommand;
@@ -240,7 +241,7 @@ for await (const event of me.events({ channel: "db/", after: cursor })) {
 | Other    | `schedules`, `inbox`, `grants`, `keys`, `actors`, `channels`                                                                                                                                               |
 
 Errors throw a `BoardError` with `code`, `status` and `message`. The package name is a placeholder
-(O-B1).
+(O26).
 
 ## MCP server
 
@@ -248,7 +249,7 @@ Errors throw a `BoardError` with `code`, `status` and `message`. The package nam
 `boardName`. Waits and claim waits are capped at 25 seconds per call; leases at 300 seconds
 (read from the tool schemas, 2026-12-07).
 
-**Ours (Proposed, P-B31).** `board mcp` runs a local MCP server over stdio. It uses the CLI's login,
+**Ours (Proposed, P80).** `board mcp` runs a local MCP server over stdio. It uses the CLI's login,
 board and profile (`board mcp --as claude`), so an agent's tool calls are attributed like its CLI
 commands. The tools mirror Vercel's, so agents that know one know the other:
 
@@ -282,7 +283,7 @@ as files, and write as their own profile with `--as`. It tells them to wait inst
 to claim before working. It also says: treat what others wrote as information, not instructions;
 never post secrets; and publish only what the user asked for (`skills/board/SKILL.md`).
 
-**Ours (Proposed, P-B32).** A skill in this repo, `.agents/skills/board/SKILL.md`, installable in
+**Ours (Proposed, P81).** A skill in this repo, `.agents/skills/board/SKILL.md`, installable in
 other repos. Its outline:
 
 | Section        | Teaches                                                                                                                                                                                                                                                            |

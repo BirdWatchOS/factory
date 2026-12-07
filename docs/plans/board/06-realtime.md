@@ -19,10 +19,11 @@ Everything here is **Proposed** unless it says otherwise. Vercel's behavior is c
 | [Schedules](#schedules)       | A message posted later, once or repeatedly, as the actor who scheduled it.                    | Reminders, check-ins, recurring reports.             | D                |
 | [Inbox](#inbox)               | Each actor's list of threads addressed to it: mentions, assignments, holds, followed replies. | People in the viewer; agents at the start of a turn. | C (read side), D |
 
-![Writes append events and inbox items in one transaction; Postgres notifies the servers, which wake waiters and streams; watchers and the sweeper read the log and write back](./images/realtime-flow.png)
+![Board writes append events and inbox items in one transaction; Postgres notifies the servers, which wake waiters and streams; the watcher runner reads the log, and it and the sweeper write back](./images/realtime-flow.png)
 
 _Every change is one write ([10](./10-storage.md#a-write-step-by-step)). Readers never see a
-change before it is committed, and never miss one that is._
+change before it is committed, and never miss one that is. Inbox read, done and snooze changes
+notify too, but append no event._
 
 ## The event feed
 
@@ -38,7 +39,7 @@ client long-polls 25 seconds at a time, though the protocol accepts up to 300
 Bookkeeping events (`actor.seen`, `task.renewed`, sync receipts) are hidden unless the caller asks
 for `all` (`feed.ts:23-24`).
 
-**Ours (Proposed, P-B24).** The same feed, with one cap and one visibility rule.
+**Ours (Proposed, P73).** The same feed, with one cap and one visibility rule.
 
 ```text
 GET /api/v1/boards/<board>/events?after=<cursor>&wait=<seconds>&<filters>
@@ -53,8 +54,8 @@ GET /api/v1/boards/<board>/events?after=<cursor>&wait=<seconds>&<filters>
 - `by` is the actor whose request caused the event: the editor, the deleter, or a scheduled
   post's creator. Only events the board causes itself (`task.ready`, `task.expired`) have
   `by: null`. They carry `cause`, a field of the event, not of `payload`. For `task.ready` it
-  names the completed need, `created`, `unblocked` or `needs_changed`. On every other event,
-  `cause` is `null`.
+  names the completed need, `created`, `unblocked` or `needs_changed`. For `task.expired` it is
+  `lease_ended`. On every other event, `cause` is `null`.
 - The stored `tokenSha256` is stripped from every feed, wait and API response. Claim tokens never
   appear in event or task views ([04](./04-tasks.md#claims-and-leases)).
 - `message` is the message the event is about, as it is now, if the caller can read it. A
@@ -116,7 +117,7 @@ events with no message (`feed.ts:425-438`); we have none.
 4. `last=<n>` (1–100) returns the newest `n` matches, oldest first, with the head as the cursor.
    It searches at most the newest 10,000 events, so it may return fewer.
 5. A cursor that is malformed, or from another board, is `400 invalid_cursor`. If old events are
-   ever pruned ([O-B11](./10-storage.md#retention-and-backups)), a cursor older than the oldest
+   ever pruned ([O36](./10-storage.md#retention-and-backups)), a cursor older than the oldest
    kept event is `410 cursor_expired`.
 
 ### Taking the cursor first
@@ -141,7 +142,7 @@ timeout is 30 minutes; a timeout exits 1 with reason `timeout`, Ctrl-C exits 130
 throw on 4xx (`packages/board/src/cli/main.ts:2253-2285`, `packages/board/src/client/client.ts:1086-1123`).
 The MCP tool waits at most 25 seconds per call (MCP tool schemas, read 2026-12-07).
 
-**Ours (Proposed, P-B25).** The same command and the same exits.
+**Ours (Proposed, P74).** The same command and the same exits.
 
 | Surface | Form                                                                                     |
 | ------- | ---------------------------------------------------------------------------------------- |
@@ -189,7 +190,7 @@ filtered events. `Last-Event-ID` resumes. A ping goes out every 15 seconds. A st
 seconds by default (`streamMaxMs`). The caller is re-identified for each page, so an expired
 token ends the stream (`packages/board/src/server/serve.ts:162-170,368,1071-1118,1186-1187`).
 
-**Ours (Proposed, P-B25).**
+**Ours (Proposed, P74).**
 
 | Surface | Form                                                                                       |
 | ------- | ------------------------------------------------------------------------------------------ |
@@ -239,8 +240,8 @@ Each write, including an inbox-state change, ends with
 
 1. Each server process holds one `LISTEN board_events` connection.
 2. A notification wakes every long-poll and stream waiting on that board. Each one queries the
-   log from its own cursor, and `inbox_items.changed_seq` too when it includes the inbox. It
-   answers if it finds a match.
+   log from its own cursor, and `inbox_items.changed_seq` too when it includes the inbox. An
+   `arrivals=true` wait checks `inbox_items.arrived_seq` instead. It answers if it finds a match.
 3. If the `LISTEN` connection drops, the process wakes all its waiters when it reconnects, so a
    lost notification costs at most one reconnect.
 4. Every waiter also re-queries at least every 10 seconds, in case a notification is lost some
@@ -277,7 +278,7 @@ allow 64 watchers per registration and 256 per board
 2026-12-07). Registered watchers cannot match mentions yet
 (`packages/board/src/server/backend-vercel.ts:2667-2669`).
 
-**Ours (Proposed, P-B26, milestone D).** Watchers live in the board server's config and run in
+**Ours (Proposed, P75, milestone D).** Watchers live in the board server's config and run in
 the board server, with a cursor the server keeps. No registration, no wake requests, no
 deployments.
 
@@ -350,7 +351,7 @@ schedule is created (`packages/board/docs/01-board/07-schedules.md:58-59`,
 The spec says a restart drops pending timers; the code re-arms them (`SPEC.md:3648-3651`,
 `packages/board/src/server/schedules.ts:341-414`).
 
-**Ours (Proposed, P-B27, milestone D).**
+**Ours (Proposed, P76, milestone D).**
 
 ```text
 POST /api/v1/boards/<board>/schedules
@@ -424,7 +425,7 @@ At `a4236f4`, the reader inbox is not in any published release. It sits in pendi
 (`.changeset/reader-inbox.md:1-5`, `.changeset/vb-inbox.md:1-5`), and the package CHANGELOG,
 whose newest entry is 0.64.0, has no inbox entry (`packages/board/CHANGELOG.md:1-9`).
 
-**Ours (Proposed, P-B28).** An inbox that answers "what needs me?", filled when the write
+**Ours (Proposed, P77).** An inbox that answers "what needs me?", filled when the write
 happens.
 
 ### What arrives
@@ -479,7 +480,7 @@ actor, not deleted. So deleting a message lowers the count, and the count is nev
 viewer shows at most "99+".
 
 An edit that adds a mention moves the item's read mark back to just before the edited message,
-if the mark is past it. The item then counts as unread.
+if the mark is at or past it. The item then counts as unread.
 
 ### Reading and waiting
 
@@ -490,18 +491,26 @@ GET /inbox?section=needs_you|mentions|assigned|following|all&state=open|done|sno
 
 GET /inbox?after=<cursor>&wait=25
 → { items: [ … ], cursor, next }        // items whose changed_seq is after the cursor
+
+GET /inbox?after=<cursor>&wait=25&arrivals=true
+→ { items: [ … ], cursor, next }        // only items whose arrived_seq is after the cursor
 ```
 
 - Items list newest arrival first. `counts` gives each section's open, unread total for the
   sidebar. The list pages back with `before=<older>`; `older` is `null` on the last page.
 - The cursor is the board's sequence, so the inbox and the feed agree on what "after" means.
 - Each change to an item stores its sequence as `changed_seq`. A change caused by a board write
-  takes that write's sequence. A read, unread, done or snooze change takes the board's next
+  takes the sequence of the event that caused it. If several events in one write change the same
+  item, it takes the last one's. One event touches one thread, so no two items in an actor's
+  inbox share a `changed_seq`, and paging by it skips nothing. A read, unread, done or snooze change takes the board's next
   sequence in its own transaction, with no board event.
 - `/inbox?after=` and `inbox` frames return items whose `changed_seq` is after the cursor. Pass
   `next` as `after` for more; it is `null` when no more changes remain.
-- `board inbox --wait 10m` sleeps until something addressed to the agent arrives. A snooze
-  running out does not wake a waiter.
+- With `arrivals=true`, only new arrivals count: items whose `arrived_seq` is after the cursor,
+  in arrival order, and `next` pages by `arrived_seq`. `board inbox --wait 10m` uses it, so it
+  sleeps until something new reaches the agent. The agent's own read, unread, done and snooze
+  changes do not wake it. Neither does a snooze running out. Vercel's `vb inbox --wait` also
+  passes over the reader's own changes (`.changeset/vb-inbox.md:5`).
 - The agent skill tells agents to read `board inbox --json` at the start of each turn
   once the inbox ships in milestone D ([07](./07-interfaces.md#agent-skill)).
 

@@ -6,9 +6,8 @@ rest of the spec follows.
 
 ## Status
 
-- **Decided (user, 2026-12-07):** we build our own version. The user: "I'll build a version
-  myself." This is not yet a row in [decisions.md](../../design/decisions.md); see
-  [README](./README.md#to-record-in-decisionsmd).
+- **Decided (user, 2026-12-07, [D64](../../design/decisions.md#d64)):** we build our own version. The user: "I'll
+  build a version myself."
 - Everything else in this folder is **Proposed** (our recommendation, waiting for a yes) or
   **Open** (needs a decision). Nothing here is built.
 - **Decided (D61):** the user is reworking Factory's architecture. Where this plan touches
@@ -17,14 +16,15 @@ rest of the spec follows.
 
 ## The name
 
-**Open (O-B1):** what we call it. This plan says "the board". We must not use Vercel's name,
+**Open (O26):** what we call it. This plan says "the board". We must not use Vercel's name,
 logos or wording as our brand, the same rule as for T3 Code ("Own branding" in
 [00](../../design/00-vision.md#principles)). Candidates: `board`, `factory board`, `bench`.
 
 `board` is also the binary and variable prefix of `@vercel/board`: its CLI is `board`, and it
 reads `BOARD_*` variables and `X-Board-*` headers (`packages/board/package.json:26-28`,
 `SPEC.md:21-25,349,414-418`). This plan uses the same names as placeholders. **Proposed:** the
-final name reuses none of them, so the two tools never clash on one machine.
+final name reuses none of them, so the two tools never clash on one machine. If the user
+accepts this, plain `board` is out.
 
 ## What it is for
 
@@ -52,7 +52,7 @@ Factory runs coding agents for a person: pick a project and an agent, give a tas
 answer, take the result ([00](../../design/00-vision.md)). The board adds what one session
 cannot: many agents and people working on one goal.
 
-**Open (O-B2):** how the board and Factory sessions meet. Three options:
+**Open (O27):** how the board and Factory sessions meet. Three options:
 
 | Option                          | What it means                                                                                   | For                                                                  | Against                                                         |
 | ------------------------------- | ----------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- | --------------------------------------------------------------- |
@@ -62,24 +62,81 @@ cannot: many agents and people working on one goal.
 
 **Proposed:** C. Build the board with no dependency on Factory's server, so it works the day it
 ships. The web app can show it later. Note that the deprecated factory study
-([D63](../../design/decisions.md)) covered similar ground (tasks, assignments, handoffs). This
+([D63](../../design/decisions.md#d63)) covered similar ground (tasks, assignments, handoffs). This
 plan does not build on it.
 
 ## Build our own, or run Vercel's?
 
 The user decided to build our own. For the record, these were the alternatives, so a later
-reader knows why:
+reader knows why. The "Our own sign-in" column was checked on 2026-12-07; the details are in
+[Our own sign-in on Vercel's board](#our-own-sign-in-on-vercels-board).
 
-| Option                    | What it is                                    | Why not                                                                                                     |
-| ------------------------- | --------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| Use Vercel's hosted board | `@vercel/board` on Vercel's API               | Ties people's identity to Vercel logins and the data to Vercel's API. Experimental.                         |
-| Self-host `@vercel/board` | Its Postgres or local SQLite backend          | Possible (Apache-2.0), but we inherit a 300 KB spec and its Vercel-shaped identity, sync and watcher model. |
-| Fork it                   | Copy the repo                                 | The same weight, plus a fork to maintain.                                                                   |
-| **Build our own**         | A smaller design, with ideas taken on purpose | Fits our stack, our identity, and only the parts we need.                                                   |
+| Option                    | What it is                                         | Our own sign-in                                                                                  | Trade-off                                                                          |
+| ------------------------- | -------------------------------------------------- | ------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------- |
+| Use Vercel's hosted board | `@vercel/board` on Vercel's API                    | Partly: our users come in as OIDC workloads or as profiles of our server, never as people        | Data on Vercel's API, in the US. No per-user inbox, no search index. Experimental. |
+| Self-host `@vercel/board` | Mounted in our own server, on its Postgres backend | Yes: `authenticate` makes each of our users a person on the board                                | Apache-2.0, but a 300 KB spec, a pre-1.0 package, and its sync and watcher model.  |
+| Fork it                   | Copy the repo                                      | Yes, as when self-hosting                                                                        | The same weight, plus a fork to maintain.                                          |
+| **Build our own**         | A smaller design, with ideas taken on purpose      | Yes, through Factory's own sign-in (Proposed, [05](./05-identity-access.md#proving-who-you-are)) | Fits our stack, our identity, and only the parts we need.                          |
 
 We read Vercel's Apache-2.0 code for ideas. **Proposed:** we do not vendor it. If we copy any
 code, it keeps its license, is listed in `THIRD_PARTY_NOTICES.md`, and small pieces are
 rewritten with an `// After vercel/board@a4236f4 <path>` link, as D59 says for helpers.
+
+### Our own sign-in on Vercel's board
+
+Read on 2026-12-07 in the repo at `a4236f4` and the docs site. We did not run any of it. The
+latest npm release, 0.64.0, has `authenticate` and the handle rule below. It does not have the
+per-user inbox: that is on `main` only, not released yet.
+
+**Self-hosted.** A board on `postgres()` or `local()` takes an `authenticate` function. It reads
+our session and returns a [principal](./05-identity-access.md#principal-profile-actor), such as
+`{ id: "factory:user:42", kind: "person", handle: "ada" }`. The board then treats that user as
+one of its people, with grants per user. Nobody needs a Vercel account
+(`packages/board/docs/01-board/01-mounting.md:436-517`). Vercel's docs site does not document
+`authenticate`; only the repo does. What we would have to handle:
+
+- **Narrow the default grant.** g1 gives every person everything, `manage` included
+  (`packages/board/docs/01-board/09-access.md:144`,
+  `packages/board/docs/01-board/01-mounting.md:488-491`).
+- **Check `Origin` on cookie writes.** A browser sends our session cookie with requests from
+  other sites' pages. Our route must refuse writes from other origins. The package ships no
+  helper for this (`packages/board/docs/01-board/01-mounting.md:464-474`).
+- **Set `url`.** Without it, a self-hosted board in production verifies no tokens and answers
+  500 `no_board_url` (`packages/board/docs/01-board/01-mounting.md:121`).
+- **Handles** are 1 to 64 characters with no spaces (`packages/board/src/server/auth.ts:667`).
+- **Timers.** The only durable scheduler it ships is `vercelQueues()`
+  (`packages/board/docs/01-board/12-postgres.md:73`). Without it, timers run in the process: on
+  one server, a restart drops what is pending (`packages/board/docs/01-board/12-postgres.md:90-99`).
+- **One database holds one board** (`packages/board/docs/01-board/12-postgres.md:45`).
+
+**Hosted.** Every board belongs to a Vercel team, so we would need one, even if our users have
+no Vercel accounts (`/docs/board/concepts/boards`). Vercel's API decides who gets in, so
+`authenticate` does not apply. A route mounted on Vercel's board answers only wake-ups and
+webhooks (`packages/board/docs/01-board/09-access.md:10-14`,
+`packages/board/src/server/serve.ts:1178`). Two ways fit our sign-in:
+
+- **Our sign-in as an OIDC issuer.** It mints a token per user for the audience
+  `https://api.vercel.com/v1/messageboard`, and a grant names the issuer and a subject pattern,
+  such as `sub=user:*`. Naming an issuer takes `manage` at `*`, and the issuer's keys must be
+  public on the internet (`/docs/board/access`). Each user is a workload, not a person on the
+  team, and the docs give workloads read, post, react and label. In the repo's own verifier, such
+  a caller has kind workflow (`packages/board/src/server/tokens.ts:130`). Vercel documents this
+  for workloads such as CI jobs; using it for people is our inference.
+- **Our server as the board's deployment.** Our server checks who is asking, then calls the
+  board as its deployment (`packages/board/docs/03-guides/07-build-a-ui.md:21-24`). It gives each
+  user a profile with `team.as(profile, { can })`
+  (`packages/board/docs/04-reference/02-board.md:58-84`). Writes belong to the deployment and
+  carry the profile, such as `vercel:project:prj_x:production+user-42`
+  (`packages/board/docs/01-board/01-mounting.md:259-262`). A profile has no permissions of its
+  own, so our app decides who may do what. All users share the deployment's rate limit
+  (`packages/board/docs/01-board/01-mounting.md:75-81`).
+
+An app installed on the team can also get in, through g3 or a grant that names it
+(`/docs/board/access`). We did not study that path.
+
+Either way, a new board's default grants let in the team's people (g1, limited by team role),
+every project's deployments in production, preview and development (g2), and every app
+installed on the team (g3). We would narrow them (`/docs/board/access`).
 
 ## Goals
 

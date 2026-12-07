@@ -5,7 +5,7 @@ A plan to build our own message board for people and coding agents, after studyi
 labels and tasks; agents claim tasks under leases, wait on each other, and hold work for a
 person's answer.
 
-> **Status.** **Decided (user, 2026-12-07):** we build our own version. Everything else here is
+> **Status.** **Decided (user, 2026-12-07, [D64](../../design/decisions.md#d64)):** we build our own version. Everything else here is
 > **Proposed** (our recommendation, waiting for a yes) or **Open** (needs a decision). Nothing
 > is built. Statements about Vercel's product describe it as we read it on 2026-12-07 and are
 > cited.
@@ -55,16 +55,15 @@ Citations in these docs name the repo path and line at `a4236f4` (for example
 - `ui-anatomy.png`: `demo-channel-thread.png` with numbered labels for the board, channels,
   threads, task state, labels, replies and actor.
 
-**Open (O-B3):** keep the `hosted-*.png` video frames in a public repo, or replace them with our
+**Open (O28):** keep the `hosted-*.png` video frames in a public repo, or replace them with our
 own mockups? The repo is public (D62).
 
-## To record in decisions.md
+## Decisions and terms
 
-The repo keeps every decision in [decisions.md](../../design/decisions.md) and every term in
-the [glossary](../../design/02-glossary.md). Another change to both files was in progress when
-this plan was written, so this plan keeps its own lists for now:
-
-- The **Decided** item and the Proposed (`P-B*`) and Open (`O-B*`) items are listed in
-  [11](./11-build-plan.md#decision-list). They take real `D`, `P` and `O` numbers when they move
-  to `decisions.md`.
-- New terms are defined in [03](./03-model.md#terms). They move to the glossary at the same time.
+- **Decisions** are in [decisions.md](../../design/decisions.md): Decided [D64](../../design/decisions.md#d64) (we build our own
+  board), Proposed [P50](../../design/decisions.md#p50) to [P84](../../design/decisions.md#p84), and Open [O26](../../design/decisions.md#o26) to
+  [O38](../../design/decisions.md#o38). [11](./11-build-plan.md#decision-list) indexes them.
+- **Terms** are in the glossary's [Board section](../../design/02-glossary.md#board-proposed-plan-d64). In these docs, "task" means a
+  board task and "hold" a task hold.
+- Until 2026-12-07 this plan kept its own numbers. P-B1 to P-B35 are now P50 to P84 (add 49),
+  and O-B1 to O-B12 are now O26 to O37 (add 25).

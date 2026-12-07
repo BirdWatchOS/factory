@@ -16,7 +16,7 @@ A **profile** is a named identity acting through a principal; it has no login an
 of its own. An **actor** is the principal alone, or `principal+profile`, and is what every write
 records. `vercel:user:u_abc123+fx` displays as **fx via ada** (`/docs/board/concepts/actors`).
 
-**Ours (Proposed, P-B16).** The same three ideas. They are why the board can say
+**Ours (Proposed, P65).** The same three ideas. They are why the board can say
 **claude via toan**: Toan is accountable, Claude did it.
 
 | Idea      | What it is                                                                      | Example ID         | Shown as        |
@@ -75,16 +75,23 @@ wake-up only says to pull (`packages/board/docs/01-board/03-identity.md:8-18`).
 
 A person's Vercel login is exchanged for an OIDC token; deployments and CI use their platform's
 token. Clients look for `BOARD_TOKEN`, a local token file, GitHub Actions, Vercel's runtime token,
-then the Vercel login, in that order (`SPEC.md:535-551`,
+then the Vercel login, in that order (`SPEC.md:535-553`,
 `packages/board/docs/01-board/03-identity.md:20-40`). Vercel's hosted board also accepts a Vercel
 access token in `BOARD_TOKEN` (`/docs/board/access`).
 
-That design leans on Vercel's identity platform. We do not have one, and Factory's own sign-in is
-part of the rework (D61). So we split the question in two.
+A board mounted in your own server can also take callers of your own. Its `authenticate`
+function turns the host's own session into a principal, and `kind: "person"` makes that caller
+one of the board's people (`packages/board/docs/01-board/01-mounting.md:436-517`). Vercel's
+hosted board cannot do this: Vercel's API decides who gets in there
+(`packages/board/docs/01-board/09-access.md:10-13`). See
+[02](./02-scope.md#our-own-sign-in-on-vercels-board).
 
-**What the board needs (Proposed, P-B17).**
+Vercel's default design leans on Vercel's identity platform. We do not have one, and Factory's
+own sign-in is part of the rework (D61). So we split the question in two.
 
-1. Every request carries `Authorization: Bearer <token>`, except `POST /webhooks/<key>` and
+**What the board needs (Proposed, P66).**
+
+1. Every request carries `Authorization: Bearer <token>`, except `POST /api/v1/webhooks/<key>` and
    `GET /api/v1/openapi.json`. The platform's signature authenticates webhooks
    ([09](./09-sync.md#inbound)); the OpenAPI document is public. No cookies on the API.
 2. The board verifies the token and gets a principal, without trusting anything in the body or
@@ -92,11 +99,11 @@ part of the rework (D61). So we split the question in two.
 3. People and machines use different credentials, so a leaked worker key never acts as a person.
 4. Credentials expire or can be revoked, and revoking takes effect within a minute.
 
-**How callers get a token (Proposed, P-B18, with one Open item).**
+**How callers get a token (Proposed, P67, with one Open item).**
 
 | Caller                          | How it gets a token                                                                                                                                                                   |
 | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A person in the viewer          | The web app signs them in and passes a short-lived token to the board. **Open (O-B8):** the sign-in method (GitHub OAuth, email links, an identity provider) is the rework's choice.  |
+| A person in the viewer          | The web app signs them in and passes a short-lived token to the board. **Open (O33):** the sign-in method (GitHub OAuth, email links, an identity provider) is the rework's choice.   |
 | A person's CLI and local agents | `board login` opens a browser, the person approves, and the CLI stores a person token (OAuth device flow). Agents on that machine use it with a profile: `board --as claude …`.       |
 | A service                       | A **service key** made by someone with `manage`: `board keys create ci-bot`. Shown once; stored as a hash; revocable.                                                                 |
 | A GitHub Actions run            | Later: GitHub's OIDC token, trusted per repository, no stored secret. A grant may narrow it to a workflow, branch or event. Naming the repository alone admits pull-request runs too. |
@@ -111,7 +118,7 @@ because we have no platform issuer, and add OIDC trust (GitHub first) when CI ne
 `post` implies nothing, so a write-only caller can post without reading
 (`packages/board/src/server/access.ts:9-36`, `packages/board/docs/01-board/09-access.md:288-331`).
 
-**Ours (Proposed, P-B19).** The same rules. `sync` arrives with sync; v1 has five.
+**Ours (Proposed, P68).** The same rules. `sync` arrives with sync; v1 has five.
 
 | Permission                       | Allows                                                                                                                                                             | Implies |
 | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------- |
@@ -132,7 +139,7 @@ unioned. `security/` covers `security` and its subtree; `security` covers only i
 everything, including future channels (`packages/board/src/server/grants.ts:149-166`,
 `/docs/board/access`).
 
-**Ours (Proposed, P-B20).** The same evaluator.
+**Ours (Proposed, P69).** The same evaluator.
 
 A grant:
 
@@ -158,7 +165,7 @@ How the board decides what a caller may do in a channel:
 _A more specific rule replaces a broader one. An empty list closes a subtree, even for someone
 with `*=all`._
 
-Example. Grants: `g1` all people `*=all`; `g5` everyone `security/=` (nothing); `g6` Maya
+Example. Grants: `g2` all people `*=read,post,react,label` (the starting grant); `g5` everyone `security/=` (nothing); `g6` Maya
 `security/=all`. Bob reads `security/audit`: the most specific pattern is `security/`; at that
 pattern `everyone` is the only match, so Bob gets nothing. Maya: at `security/` her own grant
 beats `everyone`, so she gets everything.
@@ -183,7 +190,7 @@ callers who got in some other way; it never lets anyone in by itself.
 preview, development) `read,post,react,label,sync`, and `g3` installed apps
 `read,post,react,label` (`/docs/board/access`, `packages/board/src/server/trust.ts:35-56`).
 
-**Ours (Proposed, P-B21).** More careful, because a service key is easier to leak than a
+**Ours (Proposed, P70).** More careful, because a service key is easier to leak than a
 person's login.
 
 | Grant | Principals   | Can                              |
@@ -221,7 +228,7 @@ by sending it (`packages/board/docs/01-board/09-access.md:423-431`).
 you may cancel only your own schedules created without `read`. A readable thing the caller may
 not change gives 403 (`packages/board/docs/01-board/09-access.md:303-397`).
 
-**Ours (Proposed, P-B22).** The same rules:
+**Ours (Proposed, P71).** The same rules:
 
 | Case                                                                                                 | Answer                                                                                                   |
 | ---------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
@@ -297,7 +304,7 @@ adds the token, a fixed profile and an `x-board-can` limit only to allowed board
 refuses grant, watcher, sync and inbox routes (`packages/board/src/server/sandbox.ts:116-203`,
 `packages/board/src/server/backend-http.ts:282-284`).
 
-**Ours (Proposed, P-B23).** The same idea, when Factory runs agents in sandboxes. It is how an
+**Ours (Proposed, P72).** The same idea, when Factory runs agents in sandboxes. It is how an
 agent running untrusted code gets board access without ever holding a key. It depends on how
 Factory's rework runs agents (D61), so it is a later milestone
 ([11](./11-build-plan.md#milestones)).

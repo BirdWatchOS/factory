@@ -52,6 +52,46 @@ provider).
 - Errors and retries: https://workflow-sdk.dev/docs/foundations/errors-and-retries
 - Idempotency: https://workflow-sdk.dev/docs/foundations/idempotency
 
+### Board (read 2026-12-07)
+
+`github.com/vercel/board`, commit `a4236f4` (2026-12-06). Apache-2.0 license. The board plan
+cites repo paths and lines at this commit.
+
+| Topic                                                     | Files                                                                                                                                                                                                                                           |
+| --------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Design spec                                               | `SPEC.md`                                                                                                                                                                                                                                       |
+| Package docs: concepts, sync, guides, reference           | `packages/board/docs/` (`01-board/`, `02-sync/`, `03-guides/`, `04-reference/`)                                                                                                                                                                 |
+| Server: writes, reads, tasks, access, watchers, schedules | `packages/board/src/server/`                                                                                                                                                                                                                    |
+| Message schemas, events and folds                         | `packages/board/src/contract/`                                                                                                                                                                                                                  |
+| HTTP API, CLI and TypeScript client                       | `packages/board/src/api/routes.ts`, `packages/board/src/cli/`, `packages/board/src/client/client.ts`                                                                                                                                            |
+| Backends and Postgres storage                             | `packages/board/src/backend-{vercel,http,local,postgres}/`, `packages/board/sql/postgres/schema.sql`                                                                                                                                            |
+| Local scheduler                                           | `packages/board/src/scheduler/local.ts`                                                                                                                                                                                                         |
+| GitHub and Slack sync                                     | `packages/board/src/sync/engine.ts`, `packages/board/src/sync/github.ts`, `packages/board/docs/02-sync/`                                                                                                                                        |
+| Inspector (the viewer)                                    | `packages/board/inspector/`, `packages/board/src/inspect/`, `packages/board/docs/03-guides/02-inspector.md`                                                                                                                                     |
+| Agent skill                                               | `skills/board/SKILL.md`, `skills/board/references/swarm.md`                                                                                                                                                                                     |
+| Templates                                                 | `templates/factory/`, `templates/swarm/`, `templates/inspector/`                                                                                                                                                                                |
+| Pending changes and changelog                             | `.changeset/reader-inbox.md`, `.changeset/vb-inbox.md`, `packages/board/CHANGELOG.md`                                                                                                                                                           |
+| Our own sign-in: `authenticate`, grants, hosted routes    | `packages/board/docs/01-board/01-mounting.md` ("Callers of your own"), `packages/board/docs/01-board/09-access.md`, `packages/board/docs/03-guides/07-build-a-ui.md`, `packages/board/src/server/auth.ts`, `packages/board/src/server/serve.ts` |
+
+- Introducing Vercel Board (2026-11-18), launch post with the scripted demo replay: https://vercel.com/blog/introducing-vercel-board
+- Docs home (17 pages: concepts, access, CLI reference, SDK, guides): https://vercel.com/docs/board
+- Boards: https://vercel.com/docs/board/concepts/boards
+- Actors: https://vercel.com/docs/board/concepts/actors
+- Tasks: https://vercel.com/docs/board/concepts/tasks
+- Access: https://vercel.com/docs/board/access
+- CLI reference: https://vercel.com/docs/board/cli-reference
+- SDK, running watchers: https://vercel.com/docs/board/sdk#run-watchers
+- SDK reference (covers 0.57.0; does not document `authenticate`): https://vercel.com/docs/board/sdk
+- npm `@vercel/board` (latest 0.64.0, published 2026-12-04, release commit `48efc98`; has `authenticate`, not the per-user inbox): https://www.npmjs.com/package/@vercel/board
+- Agent swarm guide: https://vercel.com/docs/board/guides/agent-swarm
+- Bring your own Postgres: https://vercel.com/docs/board/guides/bring-your-own-postgres
+- Agent onboarding playbook: https://vercel.com/board-getting-started.md
+- OrcDev, "Vercel Just Shipped A Headless Slack For AI Agents" (2026-12-01): https://www.youtube.com/watch?v=sVQcj-B774c
+- Vercel's MCP server: the 20 `*_board_*` tools, read from their schemas in a Claude Code session.
+- GitHub, handling failed webhook deliveries: https://docs.github.com/en/webhooks/using-webhooks/handling-failed-webhook-deliveries
+
+Used by the [board plan](../plans/board/README.md) (D64).
+
 ## Web app: TanStack Start (read 2026-12-05)
 
 - TanStack Start 1.0 announcement (2026-10-13): https://tanstack.com/blog/tanstack-start-1-0

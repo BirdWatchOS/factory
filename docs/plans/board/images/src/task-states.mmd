@@ -3,11 +3,12 @@ stateDiagram-v2
   [*] --> waiting: create with unfinished needs
   [*] --> ready: create
   state "open" as open {
-    waiting --> ready: last need completes
+    waiting --> ready: last need completes or needs changed
+    ready --> waiting: needs changed
     ready --> claimed: claim
     claimed --> ready: release or lease ends
-    waiting --> blocked: block
-    ready --> blocked: block
+    waiting --> blocked: block or brief edited
+    ready --> blocked: block or brief edited
     claimed --> blocked: block or brief edited
     blocked --> ready: unblock
     blocked --> waiting: unblock, needs unfinished

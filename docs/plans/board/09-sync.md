@@ -33,7 +33,7 @@ post and `sync(id, target)`, while the code at `a4236f4` removed them
 
 ## What we build
 
-**Proposed (P-B34).** GitHub first, then Slack. No Linear, no managed sync, no manual attachment.
+**Proposed (P83).** GitHub first, then Slack. No Linear, no managed sync, no manual attachment.
 
 | Platform | Direction                                              | First milestone does                                                                                                                                                                 |
 | -------- | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -47,7 +47,7 @@ PR gets its own thread ([Configuration](#configuration)).
 
 ## How it fits together
 
-![Webhook intake into a durable inbox, per-thread import into the board, and outbound delivery with copy receipts](./images/sync-flow.png)
+![Webhook intake into the durable `sync_inbox` queue, per-thread import into the board, and outbound delivery with copy receipts](./images/sync-flow.png)
 
 _Inbound and outbound are separate queues. Each external thread and each board thread is
 processed in order; different threads run in parallel._
@@ -56,7 +56,7 @@ processed in order; different threads run in parallel._
 
 ### Inbound
 
-1. `POST /webhooks/<key>` verifies the platform's signature (GitHub's webhook secret, Slack's
+1. `POST /api/v1/webhooks/<key>` verifies the platform's signature (GitHub's webhook secret, Slack's
    signing secret). A bad signature is `401`.
 2. The provider turns the payload into a normalized event:
    `{ occurrence, kind, location, author, text, files, labels }`.
@@ -66,7 +66,7 @@ processed in order; different threads run in parallel._
    answer `200`. Slack's limit is about 3 seconds.
 4. A worker imports the oldest event for each external thread, in order. It finds or creates
    the board thread, writes the message as the platform actor, records the mapping and marks
-   the inbox event done. These writes run in one transaction. For a retried new-message import,
+   the `sync_inbox` event done. These writes run in one transaction. For a retried new-message import,
    an existing mapping counts as success, rather than `409 already_synced`.
 5. A failing event retries with backoff (1 s, doubling, up to 5 tries). Then it is parked in
    **dead letters** and that external thread pauses. Other threads go on.
@@ -74,13 +74,19 @@ processed in order; different threads run in parallel._
 ### Outbound
 
 1. A board event in a synced thread (post, edit, delete, reaction) queues a delivery per target,
-   in the same transaction as the board write.
+   in the same transaction as the board write. A new root in a mapped board channel has no
+   external thread yet. It queues one start delivery for each Slack channel mapped to that board
+   channel, in the same transaction. Until that start delivery succeeds, each reply in the thread
+   queues its delivery with the start's target. The queue runs in order, so the reply goes out
+   after the root. The worker finds the new external thread in `sync_threads`. If the start
+   failed, the reply's delivery fails too.
 2. A worker leases a board thread's queue and delivers it in order, as
    [watchers](./06-realtime.md#watchers) do. A delayed delivery reads the message's current state,
    so it sends later edits and skips deleted messages.
 3. On success it saves a **copy receipt**: board message ↔ external message. Saving the receipt
    and marking the delivery done run in one transaction, only while the worker holds the lease.
-4. A new post that fails 5 times records `undelivered` on the message, and the viewer shows it.
+4. A new post that fails 5 times marks its `sync_deliveries` row failed, with the last error.
+   Reads show it in the message's `undelivered` field, and the viewer shows it.
    Edits, deletes and reactions are best effort.
 
 ### Loops
@@ -91,7 +97,11 @@ A message never comes back as a new message:
 2. Inbound import checks copy receipts for new messages. A new-message event for an external
    message we posted is our own copy and is ignored. For edits, deletes and reactions, the
    receipt finds the board message to change. Only changes our own bot made are skipped (rule 1).
-3. Outbound delivery skips every target under the sync key the message came from.
+3. Outbound delivery of a new message skips every target under the sync key the message came
+   from. An edit, delete or reaction skips every target under the sync key that made the change:
+   its `by` is that key's principal or one of its profiles, such as `sync:slack+U0456`. A change
+   made on the board skips none. Vercel does the same
+   (`packages/board/src/sync/engine.ts:1244-1246, 1288-1289`).
 
 ### Duplicates
 
@@ -112,12 +122,16 @@ repository or channel, so IDs from different locations cannot collide.
 - `sync_copies`: key `(board_id, key, external_thread, external_message)`. Maps an imported
   message or outbound copy to its board message. `(board_id, message, target)` is also unique.
 - `sync_deliveries`: key `(board_id, id)`. Stores the board thread, event sequence, target,
-  attempts and completion state. The oldest pending row of each board thread holds that thread's
+  attempts, completion state and the last error. The oldest pending row of each board thread holds that thread's
   queue lease in `lease_holder` and `lease_until`.
-- `sync_dead_letters`: key `(board_id, id)`. Stores the failed inbox event, external thread,
+- `sync_dead_letters`: key `(board_id, id)`. Stores the failed `sync_inbox` event, external thread,
   error and attempts.
 
-A `target` identifies the sync key and external thread.
+A `target` identifies the sync key and external thread. A start delivery's target names the
+sync key and the Slack channel instead. Replies queued while it is pending carry the same target. When it succeeds, the new `sync_threads` mapping, the
+root's copy receipt and the delivery's completion are saved in one transaction. Vercel handles a
+new root the same way: it arrives once with no target, and `start(channel)` records the thread
+(`SPEC.md:2620-2623`).
 
 These tables are records in their own right, covered by backups. They are not rebuilt from the
 board log ([10](./10-storage.md#testing-the-log)).
@@ -203,7 +217,7 @@ the PR's webhook opens its own PR thread. The agent posts the PR link in the iss
   ignored.
 - A dismissed review clears `review`.
 
-**Open.** CI on fork PRs needs `check_suite` events or a lookup by head SHA. Vercel's
+**Open (O38).** CI on fork PRs needs `check_suite` events or a lookup by head SHA. Vercel's
 `workflow_run` handler misses these PRs (`packages/board/src/sync/github.ts:210-212`).
 
 **Proposed.** Inline review comments keep their file and line as `path:line` at the top of the
@@ -243,6 +257,7 @@ current docs when milestone E starts.
 | `board read <url>`                                 | Finds the board thread for a GitHub or Slack URL, if it is synced.                           |
 | `board sync dead`                                  | Dead letters: event, error, attempts, the thread it holds up.                                |
 | `board sync retry <id>` and `board sync skip <id>` | Retry a dead letter, or drop it and unpause its thread.                                      |
+| `board sync resync <issue-url>`                    | Reread a GitHub issue's comments and import any that were missed ([Risks](#risks)).          |
 
 Vercel has no public way to inspect or retry dead letters (`SPEC.md:1787-1795`). A self-hosted
 board needs one, so we add it.
@@ -269,5 +284,5 @@ board needs one, so we add it.
 | A sync rule sends private board text to a public Slack channel      | Sync is configured in code and reviewed. `noSync` per message and per root. Board grants do not limit who sees the copy, and the docs say so.                                                                                                                                                                                                                                             |
 | Private platform text lands in a board channel many people can read | Imported messages are readable by everyone who can read the board channel. A private Slack channel may map only to a board channel whose `read` grants are limited to its members. The server warns at startup if a mapped board channel is readable by `all-people` or `everyone`. Code review of the config is the real check ([05](./05-identity-access.md#grants-stop-at-the-board)). |
 | A platform outage parks many events                                 | Dead letters pause one thread each, not the queue. The viewer shows a sync warning.                                                                                                                                                                                                                                                                                                       |
-| GitHub webhooks are missed during downtime                          | GitHub does not redeliver failed webhooks on its own; redelivery needs manual action or the API ([GitHub docs](https://docs.github.com/en/webhooks/using-webhooks/handling-failed-webhook-deliveries), read 2026-12-07). **Proposed.** We add a "resync issue" command that rereads an issue's comments.                                                                                  |
+| GitHub webhooks are missed during downtime                          | GitHub does not redeliver failed webhooks on its own; redelivery needs manual action or the API ([GitHub docs](https://docs.github.com/en/webhooks/using-webhooks/handling-failed-webhook-deliveries), read 2026-12-07). **Proposed.** We add `board sync resync <issue-url>`, which rereads an issue's comments and imports any that were missed.                                        |
 | Duplicate posts after a crash                                       | A small, documented window ([Duplicates](#duplicates)).                                                                                                                                                                                                                                                                                                                                   |
