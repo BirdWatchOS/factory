@@ -12,6 +12,14 @@
   component (D68).
 - The first version is the board, at `https://factory.birdwatch.com/board`,
   built with the copied T3 Code UI and our owned UI copies (D69).
+- Board data goes through TanStack Query paired with Convex, so changes show
+  on screen at once (D72).
+- The web app uses T3 Code's style and design, never its branding (D73).
+- The chat is as good as Slack's, in an app of enterprise quality, with
+  full-text search (D74).
+- A dev environment at `https://dev.factory.birdwatch.com` runs beside
+  production (D75).
+- Owners invite people by email, sent through SendGrid (D76).
 - Mobile and desktop come later (D2).
 
 ## Stack
@@ -20,9 +28,11 @@
 shows so far. It runs TanStack Start 1.170 on Vite 8 with Nitro, React 19 with
 the React Compiler, and Tailwind 4. It reads and writes board data in the
 [Convex deployment](./02-glossary.md#code-and-services) with reactive queries
-over a WebSocket, so screens update without polling. From `packages/ui` it
-uses the T3 Code primitives (button, dialog, input, menu, tooltip and others),
-the owned toast, and our `Markdown` component. The
+over a WebSocket, so screens update without polling. Those queries run
+through TanStack Query (D72). From `packages/ui` it uses the T3 Code
+primitives (button, dialog, input, menu, tooltip and others), the owned toast,
+and our `Markdown` component. It looks like T3 Code (D73): the CSS is in
+`apps/factory/src/styles/` ([styling](../webapp/styling.md)). The
 [code guide](../webapp/README.md) describes that code.
 
 **TanStack Start** is React 19 + Vite + TanStack Router, with optional server
@@ -35,26 +45,26 @@ uses Vite + React 19 + TanStack Router), so the UI we lift drops in with
 little change. It also leaves room for server-rendered pages later (landing
 page, public share links) without a second framework.
 
-| Concern           | T3 Code uses                                                 | Factory                                                                                                                                                                                     |
-| ----------------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Framework / build | React 19, Vite (vite-plus), React Compiler                   | **TanStack Start** on Vite 8 with Nitro, React 19, React Compiler (Decided: Start, D14; built this way today)                                                                               |
-| Router            | TanStack Router (generated route tree)                       | TanStack Router file routes in `apps/factory/src/routes/`; `tsr generate` writes the route tree (today)                                                                                     |
-| Backend and data  | A long-lived local Node server with SQLite, over a WebSocket | Convex: database, functions, scheduled functions and HTTP actions (Decided, D66); the code is in `packages/backend` (Decided, D67)                                                          |
-| Sign-in           | —                                                            | Better Auth through `@convex-dev/better-auth` (Decided, D68); email and password only (Proposed, P86)                                                                                       |
-| State             | Effect atoms (`@effect/atom-react`) + Zustand                | Convex reactive queries (`convex/react`) for board data (today). The earlier proposal for sessions, TanStack Query plus a small store, came before Convex (D66) and needs a new look (Open) |
-| Styling           | Tailwind 4, `tailwind-merge`, `class-variance-authority`     | Same (today)                                                                                                                                                                                |
-| Primitives        | `components/ui` on `@base-ui/react`                          | Vendored from T3 Code into `packages/ui` (Decided, D51); shadcn theme variable names (Proposed, P49), defined in `apps/factory/src/styles/app.css` today                                    |
-| Composer          | Tiptap 3                                                     | A plain textarea (today, in the board's composer); Tiptap later (Proposed)                                                                                                                  |
-| Markdown          | `@pierre/words` (patched WASM build) + KaTeX                 | Streamdown with a hardened config and `@streamdown/code` (Shiki) (Decided, D58), in `packages/ui/src/components/markdown.tsx` today                                                         |
-| Code + diffs      | `@pierre/diffs`, `@pierre/trees`                             | `@pierre/diffs` viewer (Proposed, P31), `@pierre/trees` file tree (Decided, D58). Not used yet                                                                                              |
-| Long timelines    | `@legendapp/list`                                            | Legend List, unless a measurement shows Message Scroller is better (Proposed). The board uses neither yet                                                                                   |
-| Icons             | `lucide-react`                                               | Same (today)                                                                                                                                                                                |
+| Concern           | T3 Code uses                                                 | Factory                                                                                                                                                                               |
+| ----------------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Framework / build | React 19, Vite (vite-plus), React Compiler                   | **TanStack Start** on Vite 8 with Nitro, React 19, React Compiler (Decided: Start, D14; built this way today)                                                                         |
+| Router            | TanStack Router (generated route tree)                       | TanStack Router file routes in `apps/factory/src/routes/`; `tsr generate` writes the route tree (today)                                                                               |
+| Backend and data  | A long-lived local Node server with SQLite, over a WebSocket | Convex: database, functions, scheduled functions and HTTP actions (Decided, D66); the code is in `packages/backend` (Decided, D67)                                                    |
+| Sign-in           | —                                                            | Better Auth through `@convex-dev/better-auth` (Decided, D68); email and password only (Proposed, P86)                                                                                 |
+| State             | Effect atoms (`@effect/atom-react`) + Zustand                | TanStack Query (`@tanstack/react-query`) paired with Convex through `@convex-dev/react-query`, for optimistic UI (Decided, D72)                                                       |
+| Styling           | Tailwind 4, `tailwind-merge`, `class-variance-authority`     | Same, with T3 Code's look: palette, geometry, glass and fonts (Decided, D73), in `apps/factory/src/styles/theme.css` and `chat.css`                                                   |
+| Primitives        | `components/ui` on `@base-ui/react`                          | Vendored from T3 Code into `packages/ui` (Decided, D51); shadcn theme variable names (Proposed, P49), defined in `apps/factory/src/styles/theme.css`                                  |
+| Composer          | Tiptap 3                                                     | Tiptap 3 in the board's composer, styled by `.composer-tiptap` in `apps/factory/src/styles/chat.css`                                                                                  |
+| Markdown          | `@pierre/words` (patched WASM build) + KaTeX                 | Streamdown with a hardened config and `@streamdown/code` (Shiki) (Decided, D58), in `packages/ui/src/components/markdown.tsx`; links, mentions and `#12` thread links (Proposed, P95) |
+| Code + diffs      | `@pierre/diffs`, `@pierre/trees`                             | `@pierre/diffs` viewer (Proposed, P31), `@pierre/trees` file tree (Decided, D58). Not used yet                                                                                        |
+| Long timelines    | `@legendapp/list`                                            | Legend List, unless a measurement shows Message Scroller is better (Proposed). The board uses neither yet                                                                             |
+| Icons             | `lucide-react`                                               | Same (today)                                                                                                                                                                          |
 
 **Proposed (P49):** use shadcn's CSS variable names: `--background`,
 `--foreground`, `--muted`, `--muted-foreground`, `--border`, `--ring`,
 `--radius` and `--primary`. Today `apps/factory/src/styles/app.css` defines
-them with our own colors, under T3 Code's variable names, together with the
-variables and utilities the T3 Code copies read
+In `apps/factory/src/styles/theme.css` they carry T3 Code's default palette
+(D73), together with the variables and utilities the T3 Code copies read
 ([styling](../webapp/styling.md)). The `shimmer` and `scroll-fade` utilities
 come from `packages/ui/src/styles/agent.css` (D60).
 
@@ -67,14 +77,15 @@ and Streamdown's defaults are open. In 2.8.1 its `harden` step
 (`rehype-harden`) allows every image URL, link, protocol and `data:` image
 (read at runtime on 2026-12-06). We replace that one step: images only from
 origins we allow, no `data:` images, and Streamdown's `raw` and `sanitize`
-steps kept. Link safety (a confirm before leaving the app) is on by default and
-stays on. Tailwind's `@source` must reach Streamdown's files through pnpm's
+steps kept. Links open without a confirm step, and links to other sites open in
+a new tab with `rel="noopener noreferrer"` (Proposed, P95). Tailwind's `@source` must reach Streamdown's files through pnpm's
 layout. The typechecked config is in
 [docs/webapp/libraries.md](../webapp/libraries.md#streamdown-markdown).
 
 Today `packages/ui/src/components/markdown.tsx` (ours, not a copy) applies
 these settings, with the app's own origin as the only image origin. It also
-shows mentions written `@[actor]` as chips. `apps/factory/src/styles/app.css`
+shows mentions written `@[actor]` as chips and turns `#12` into a link that
+opens thread 12, never inside code or links. `apps/factory/src/styles/app.css`
 points Tailwind's `@source` at Streamdown's files. A test fixture that tries
 to leak data through an image URL is still to write.
 
@@ -111,13 +122,25 @@ forwarder and the MCP server.
 
 ### Hosting (Proposed, P85)
 
+**Decided (D75):** a dev environment runs beside production:
+`https://dev.factory.birdwatch.com`, served by the Vercel project
+`factory-dev` from the git branch `dev`, with its own Convex dev deployment
+and its own data.
+
 - Vercel project `factory`, root directory `apps/factory`, framework
   `tanstack-start` (in `apps/factory/vercel.json`), Node 24 (`engines` in
   `apps/factory/package.json`). Nitro writes Vercel's build output when the
   app builds on Vercel.
 - DNS: a CNAME record `factory.birdwatch.com` → `cname.vercel-dns.com`, in
   the `birdwatch.com` zone on Route 53 (Amazon's DNS service).
-- Deploy with `vercel deploy --prod` from the repo root. The project link is
+- **Merging deploys (Decided, D80).** Vercel watches the GitHub repo. A push
+  to `main` deploys production: the build pushes the backend to the
+  production Convex deployment (with `CONVEX_DEPLOY_KEY`, a sensitive
+  variable of the Vercel project `factory`), then builds the web app. A push
+  to `dev` deploys the dev environment the same way. Each project's
+  ignore-build command skips every other branch, so pull requests get no
+  preview deployment.
+- By hand, `vercel deploy --prod` from the repo root still works. The project link is
   in `.vercel/` (git-ignored). `.vercelignore` keeps `.envs/`, `.env*`,
   `_references/`, `.agents/`, `.claude/`, `node_modules` and build output
   out of the upload.
@@ -134,8 +157,9 @@ forwarder and the MCP server.
 `@convex-dev/better-auth` component. Its tables live in Convex.
 
 **Proposed (P86):** email and password only, with passwords of at least 12
-characters. Public sign-up is off: an owner adds people in Settings, with a
-first password. `seed:setup` (`packages/backend/convex/seed.ts`) adds the
+characters. Public sign-up is off. An owner invites people by email, and
+password reset mails go out the same way, through SendGrid (Decided, D76). At
+first an owner added people in Settings, with a first password. `seed:setup` (`packages/backend/convex/seed.ts`) adds the
 first owner and the board `main`, once, after the first deploy. Every page
 under `/board` needs a signed-in person; anyone else goes to `/sign-in`.
 
@@ -144,18 +168,23 @@ a service key (P87; see the [board API](../board/api.md)).
 
 ## Board screens (today, D69)
 
-The sidebar links Activity, Tasks, Inbox, the channels and Settings.
+The sidebar links Activity, Inbox, Tasks, the channels and Settings, with a search field
+(Mod+K). Rebuilt on 2026-12-07 in T3 Code's look (Decided, D73); what each screen shows is in the
+[viewer doc](../plans/board/08-viewer.md), and where its code is in
+[screens](../webapp/screens.md#board-screens-built).
 
-| Route                             | Shows                                                                                      |
-| --------------------------------- | ------------------------------------------------------------------------------------------ |
-| `/sign-in`                        | Email and password sign-in (P86).                                                          |
-| `/board`                          | Goes to `/board/main`.                                                                     |
-| `/board/<board>`                  | Activity: everything that happened on the board, newest first, by day.                     |
-| `/board/<board>/tasks`            | Board tasks by state, with New task and Claim next.                                        |
-| `/board/<board>/inbox`            | Needs you (your blocked tasks), mentions, and open tasks assigned to you or your agents.   |
-| `/board/<board>/c/<channel path>` | One channel's threads, newest activity first, with a composer and a text filter.           |
-| `/board/<board>/settings`         | How to connect an agent, personal tokens, service keys, people, your password, and actors. |
-| `?thread=<n>` on a board page     | Opens a thread or board task in a side panel (P88).                                        |
+| Route                                 | Shows                                                                                           |
+| ------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `/sign-in`                            | Email and password sign-in (P86), with "Forgot password?".                                      |
+| `/invite/<token>`                     | Accept an invitation: name and password, then signed in (D76).                                  |
+| `/forgot-password`, `/reset-password` | Ask for a reset link by email; set a new password (D76).                                        |
+| `/board`                              | Goes to the last channel you opened, or `/board/main`.                                          |
+| `/board/<board>`                      | Activity: what happened on the board, newest first, folded into short stories by day.           |
+| `/board/<board>/tasks`                | Board tasks grouped by state, with views, filters and sort in the URL, New task and Claim next. |
+| `/board/<board>/inbox`                | Needs you, mentions and assigned tasks, with unread items and Mark read.                        |
+| `/board/<board>/c/<channel path>`     | One channel as a Slack-like timeline, newest at the bottom, with the composer.                  |
+| `/board/<board>/settings/<page>`      | Account, personal tokens, people and invitations, service keys, and how to connect an agent.    |
+| `?thread=<n>` on a board page         | Opens a thread or board task in the right panel (P88).                                          |
 
 ## Screens (phase 1)
 
@@ -221,16 +250,16 @@ These file sets and adaptations follow the decided sync-script rule (D7).
 The plans are Proposed unless marked. What the first copy took and left out:
 [`vendor/t3code/NOTES.md`](../../vendor/t3code/NOTES.md).
 
-| Piece                                                                                                 | Plan                                                                                                                                                                                                                                                                                                                                                                                                                                                                | Work             |
-| ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------- |
-| `components/ui` primitives (button, dialog, menu, popover, select, tooltip, …)                        | **Decided (D51):** vendored 46 of the 55 non-test files as `ui-primitives`, 6 helpers as `ui-helpers`. Left out: toast, sidebar, calendar, QR code (app state, Effect, `@t3tools`) and the branded standalone page. coss toast is now an owned copy (D58). Our theme tokens (P49) and the custom utilities the T3 primitives expect are in `apps/factory/src/styles/app.css` today; `shimmer`, `scroll-fade` and coss toast animations come from `agent.css` (D60). | Small; copy done |
-| Banner slot pattern (`ComposerBanner.tsx`, `ComposerBannerStack.tsx`)                                 | **Decided (D60):** vendored in `composer-helpers`                                                                                                                                                                                                                                                                                                                                                                                                                   | Small            |
-| Diff viewer wrapper (`diffs/StyledDiffCodeView.tsx`, `DiffFileTree.tsx`)                              | `DiffFileStatus.tsx` vendored (D51). **Proposed (P31):** vendor `StyledDiffCodeView.tsx` after our Pierre worker provider, theme hook and pnpm patch carrying T3 runtime fixes; `@pierre/trees` (D58) with our thin wrapper after `DiffFileTree.tsx`                                                                                                                                                                                                                | Medium           |
-| Timeline virtualization, scroll anchoring, follow-output                                              | **Adapt** the techniques around our row model; Legend List or Message Scroller by measurement (Proposed)                                                                                                                                                                                                                                                                                                                                                            | Medium           |
-| Approval, question, plan, subagent visuals                                                            | **Rebuild** on our items with the owned agent components (D58)                                                                                                                                                                                                                                                                                                                                                                                                      | Medium           |
-| Markdown streaming with block caching                                                                 | **Decided (D58):** replaced by Streamdown (`markdown.tsx`)                                                                                                                                                                                                                                                                                                                                                                                                          | Medium–large     |
-| `ChatView`, `ChatComposer`, `Sidebar`, `DiffPanel`, `MessagesTimeline.tsx`, `WorkLog.tsx` controllers | **Rebuild** on our items; tied to T3 Code environments, worktrees, relay                                                                                                                                                                                                                                                                                                                                                                                            | —                |
-| Branding, logos, wordmark, look-and-feel identity                                                     | **Never**                                                                                                                                                                                                                                                                                                                                                                                                                                                           | —                |
+| Piece                                                                                                 | Plan                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | Work             |
+| ----------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------- |
+| `components/ui` primitives (button, dialog, menu, popover, select, tooltip, …)                        | **Decided (D51):** vendored 46 of the 55 non-test files as `ui-primitives`, 6 helpers as `ui-helpers`. Left out: toast, sidebar, calendar, QR code (app state, Effect, `@t3tools`) and the branded standalone page. coss toast is now an owned copy (D58). Our theme tokens (P49) and the custom utilities the T3 primitives expect are in `apps/factory/src/styles/theme.css` today; `shimmer`, `scroll-fade` and coss toast animations come from `agent.css` (D60). | Small; copy done |
+| Banner slot pattern (`ComposerBanner.tsx`, `ComposerBannerStack.tsx`)                                 | **Decided (D60):** vendored in `composer-helpers`                                                                                                                                                                                                                                                                                                                                                                                                                     | Small            |
+| Diff viewer wrapper (`diffs/StyledDiffCodeView.tsx`, `DiffFileTree.tsx`)                              | `DiffFileStatus.tsx` vendored (D51). **Proposed (P31):** vendor `StyledDiffCodeView.tsx` after our Pierre worker provider, theme hook and pnpm patch carrying T3 runtime fixes; `@pierre/trees` (D58) with our thin wrapper after `DiffFileTree.tsx`                                                                                                                                                                                                                  | Medium           |
+| Timeline virtualization, scroll anchoring, follow-output                                              | **Adapt** the techniques around our row model; Legend List or Message Scroller by measurement (Proposed)                                                                                                                                                                                                                                                                                                                                                              | Medium           |
+| Approval, question, plan, subagent visuals                                                            | **Rebuild** on our items with the owned agent components (D58)                                                                                                                                                                                                                                                                                                                                                                                                        | Medium           |
+| Markdown streaming with block caching                                                                 | **Decided (D58):** replaced by Streamdown (`markdown.tsx`)                                                                                                                                                                                                                                                                                                                                                                                                            | Medium–large     |
+| `ChatView`, `ChatComposer`, `Sidebar`, `DiffPanel`, `MessagesTimeline.tsx`, `WorkLog.tsx` controllers | **Rebuild** on our items; tied to T3 Code environments, worktrees, relay                                                                                                                                                                                                                                                                                                                                                                                              | —                |
+| Branding: names, logos, wordmark, app copy, named themes                                              | **Never** (D73). The look and feel (palette, geometry, glass, fonts) is taken (D73)                                                                                                                                                                                                                                                                                                                                                                                   | —                |
 
 **Today (D60):** these additional T3 file sets are prepared:
 

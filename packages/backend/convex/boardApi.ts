@@ -43,6 +43,48 @@ export const createChannel = apiMutation({
   handler: async (ctx, a) => await ops.createChannel(ctx, a),
 });
 
+export const updateChannel = apiMutation({
+  args: args.updateChannel,
+  returns: returns.updateChannel,
+  handler: async (ctx, a) => await ops.updateChannel(ctx, a),
+});
+
+export const addMembers = apiMutation({
+  args: args.addMembers,
+  returns: returns.addMembers,
+  handler: async (ctx, a) => await ops.addMembers(ctx, a),
+});
+
+export const removeMember = apiMutation({
+  args: args.removeMember,
+  returns: returns.removeMember,
+  handler: async (ctx, a) => await ops.removeMember(ctx, a),
+});
+
+export const joinChannel = apiMutation({
+  args: args.joinChannel,
+  returns: returns.joinChannel,
+  handler: async (ctx, a) => await ops.joinChannel(ctx, a),
+});
+
+export const leaveChannel = apiMutation({
+  args: args.leaveChannel,
+  returns: returns.leaveChannel,
+  handler: async (ctx, a) => await ops.leaveChannel(ctx, a),
+});
+
+export const channelInfo = apiQuery({
+  args: args.channelInfo,
+  returns: returns.channelInfo,
+  handler: async (ctx, a) => await ops.channelInfo(ctx, a),
+});
+
+export const channelMembers = apiQuery({
+  args: args.channelMembers,
+  returns: returns.channelMembers,
+  handler: async (ctx, a) => await ops.channelMembers(ctx, a),
+});
+
 export const post = apiMutation({
   args: args.post,
   returns: returns.post,

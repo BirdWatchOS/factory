@@ -33,6 +33,9 @@ import {
   tasksListAfterChange,
   tasksListWithTask,
   type ThreadData,
+  threadMarkChanges,
+  threadReadThrough,
+  threadWithReadMark,
   toggleReaction,
 } from "~/data/optimistic";
 import { api } from "~/lib/api";
@@ -113,6 +116,7 @@ function thread(root: MessageView, replies: MessageView[] = []): ThreadData {
     dependents: [],
     rights: { post: true, react: true, label: true, manage: false, owner: false },
     cursor: "main:1",
+    readThrough: null,
   };
 }
 
@@ -546,6 +550,59 @@ describe("addReplyEverywhere", () => {
     expect(s.replies).toBe(3);
     expect(s.last?.id).toBe("pending:r1");
   });
+
+  it("appends to a thread opened by a reply's number, which holds the root's thread", () => {
+    const { store, set, get } = fakeStore();
+    const root = message("3");
+    const first = message("4", { re: "3" });
+    // ?thread=4 (the quick switcher, a link to a reply): the server answers with thread 3.
+    set(api.board.thread, { board: "main", id: "4" }, thread(root, [first]));
+    set(api.board.thread, { board: "main", id: "5" }, thread(message("5")));
+    set(api.board.thread, { board: "other", id: "4" }, thread(root, [first]));
+    const reply = pendingMessage(
+      { board: "main", channel: "general", re: "3", text: "yes", idempotencyKey: "r2" },
+      me,
+      NOW,
+    );
+    addReplyEverywhere(store, "main", "3", reply);
+    expect(
+      get<ThreadData>(api.board.thread, { board: "main", id: "4" }).replies.map((r) => r.id),
+    ).toEqual(["4", "pending:r2"]);
+    expect(get<ThreadData>(api.board.thread, { board: "main", id: "5" }).replies).toEqual([]);
+    expect(get<ThreadData>(api.board.thread, { board: "other", id: "4" }).replies).toHaveLength(1);
+  });
+});
+
+describe("thread read marks", () => {
+  const withMark = (readThrough: number | null) =>
+    ({ ...thread(message("3")), readThrough }) as ThreadData;
+
+  it("reads the mark only when the server sends it", () => {
+    expect(threadReadThrough(withMark(7))).toBe(7);
+    expect(threadReadThrough(withMark(null))).toBeNull();
+    expect(threadReadThrough({ root: message("3") })).toBeUndefined();
+    expect(threadReadThrough(undefined)).toBeUndefined();
+    expect(threadReadThrough(null)).toBeUndefined();
+  });
+
+  it("knows when a thread mark would move", () => {
+    expect(threadMarkChanges(withMark(7), 7)).toBe(false);
+    expect(threadMarkChanges(withMark(7), 8)).toBe(true);
+    expect(threadMarkChanges(withMark(null), 1)).toBe(true);
+    expect(threadMarkChanges(undefined, 1)).toBe(true);
+  });
+
+  it("moves forward on read, back to just before on unread, and leaves old shapes alone", () => {
+    const t = withMark(7);
+    expect(threadReadThrough(threadWithReadMark(t, 9, false))).toBe(9);
+    expect(threadWithReadMark(t, 5, false)).toBe(t);
+    expect(threadReadThrough(threadWithReadMark(t, 5, true))).toBe(4);
+    expect(threadReadThrough(threadWithReadMark(withMark(null), 3, false))).toBe(3);
+    // A server that does not send the mark.
+    const { readThrough: _mark, ...rest } = thread(message("3"));
+    const old = rest as ThreadData;
+    expect(threadWithReadMark(old, 9, false)).toBe(old);
+  });
 });
 
 describe("read state", () => {
@@ -553,8 +610,6 @@ describe("read state", () => {
     channels: [
       {
         path: "general",
-        threadCount: 3,
-        lastActivityAt: NOW,
         unread: true,
         mentions: 2,
         readThroughN: 4,
@@ -562,8 +617,6 @@ describe("read state", () => {
       },
       {
         path: "random",
-        threadCount: 1,
-        lastActivityAt: NOW,
         unread: false,
         mentions: 0,
         readThroughN: null,
@@ -654,8 +707,6 @@ describe("addPendingPost", () => {
       channels: [
         {
           path,
-          threadCount: 1,
-          lastActivityAt: NOW - 5000,
           unread: false,
           mentions: 0,
           readThroughN: 3,
@@ -688,7 +739,7 @@ describe("addPendingPost", () => {
       get<{ page: ChannelMessage[] }>(api.board.channelMessages, pageArgs).page.map((m) => m.id),
     ).toEqual(["pending:k", "3"]);
     const s = get<SidebarData>(api.board.sidebar, { board: "main" });
-    expect(s.channels[0]).toMatchObject({ threadCount: 2, lastActivityAt: NOW, unread: false });
+    expect(s.channels[0]).toMatchObject({ unread: false, readThroughN: 3 });
     expect(s.openTasks).toMatchObject({ ready: 1, open: 1 });
   });
 
@@ -711,9 +762,10 @@ describe("addPendingPost", () => {
 
   it("adds a new channel to the sidebar once, in path order", () => {
     const s = sidebarWith("ops");
-    const next = sidebarWithChannel(s, "eng/db", NOW);
+    const next = sidebarWithChannel(s, "eng/db");
     expect(next.channels.map((c) => c.path)).toEqual(["eng/db", "ops"]);
-    expect(sidebarWithChannel(next, "eng/db", NOW)).toBe(next);
+    expect(next.channels[0]).toMatchObject({ unread: false, mentions: 0, readThroughN: null });
+    expect(sidebarWithChannel(next, "eng/db")).toBe(next);
   });
 });
 

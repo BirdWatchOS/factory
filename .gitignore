@@ -29,3 +29,7 @@ coverage
 
 # Claude Code worktrees
 .claude/worktrees/
+
+# Any env file except the empty example
+.env.*
+!.env.example

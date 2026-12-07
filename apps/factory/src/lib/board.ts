@@ -48,26 +48,103 @@ export function dayLabel(at: number): string {
   return formatDay(at, browserTimeZone());
 }
 
-export function titleOf(text: string): string {
-  const line =
-    text
-      .split("\n")
-      .find((l) => l.trim().length > 0)
-      ?.trim() ?? "";
-  return line
-    .replace(/^#+\s*/, "")
-    .replace(/\*\*|`/g, "")
-    .replace(/@\[([^\]]+)\]/g, (_m, a: string) => `@${actorParts(a).name}`);
+// Markdown syntax that plain-text views (titles, previews, announcements) leave out. Regexes, not
+// a parser: no Markdown parser is an app dependency, and a title needs only the words.
+const FENCE_LINE = /^\s*(?:`{3,}|~{3,})/;
+const RULE_LINE = /^\s{0,3}(?:([-*_=])[ \t]*){3,}$|^\s{0,3}(?:=+|-+)[ \t]*$/;
+const TABLE_RULE = /^\s*\|?(?:\s*:?-+:?\s*\|)+\s*:?-*:?\s*\|?\s*$/;
+const LINE_MARKERS =
+  /^\s*(?:>\s?|#{1,6}(?:\s+|$)|[-*+]\s+(?:\[[ xX]\]\s+)?|\d{1,9}[.)]\s+(?:\[[ xX]\]\s+)?)/;
+const INLINE_RULES: [RegExp, string][] = [
+  // Images and links keep their text: ![alt](src), [text](url), [text][ref].
+  [/!\[([^\]]*)\]\([^)]*\)/g, "$1"],
+  [/(?<!@)\[([^\]]+)\]\([^)]*\)/g, "$1"],
+  [/(?<!@)\[([^\]]+)\]\[[^\]]*\]/g, "$1"],
+  // Autolinks keep the address; other HTML tags go.
+  [/<((?:https?|mailto):[^>\s]+)>/gi, "$1"],
+  [/<\/?[a-z][^>]*>/gi, ""],
+  // Bold, italic and strikethrough markers. Underscores inside words (snake_case) stay.
+  [/(\*\*|__)(?=\S)(.+?)(?<=\S)\1/g, "$2"],
+  [/\*(?=\S)(.+?)(?<=\S)\*/g, "$1"],
+  [/(?<![\p{L}\p{N}])_(?=\S)(.+?)(?<=\S)_(?![\p{L}\p{N}])/gu, "$1"],
+  [/~~?(?=\S)(.+?)(?<=\S)~~?/g, "$1"],
+];
+
+/** One line of Markdown as plain words: no block markers or inline syntax. */
+function plainLine(line: string): string {
+  if (FENCE_LINE.test(line) || RULE_LINE.test(line) || TABLE_RULE.test(line)) return "";
+  // A heading's closing hashes ("## Plan ##").
+  let out = /^\s{0,3}#{1,6}(?:\s|$)/.test(line) ? line.replace(/\s+#+\s*$/, "") : line;
+  for (let previous = ""; previous !== out;) {
+    previous = out;
+    out = out.replace(LINE_MARKERS, "");
+  }
+  // Inline code and escaped characters stay as written: set them aside while the rules run.
+  const kept: string[] = [];
+  const keep = (text: string) => {
+    kept.push(text);
+    return `\u0000${kept.length - 1}\u0000`;
+  };
+  out = out
+    .replace(/(`+)([^`]+?)\1/g, (_m, _ticks: string, inner: string) => keep(inner))
+    .replace(/\\([!-/:-@[-`{-~])/g, (_m, char: string) => keep(char));
+  for (const [pattern, replacement] of INLINE_RULES) out = out.replace(pattern, replacement);
+  out = out.replace(/\u0000(\d+)\u0000/g, (_m, index: string) => kept[Number(index)] ?? "");
+  if (/^\s*\|.*\|\s*$/.test(out)) out = out.trim().slice(1, -1).split("|").join("  ");
+  return out.replace(/\s+/g, " ").trim();
 }
 
-export function errorText(error: unknown): string {
-  if (error instanceof ConvexError) {
-    const data = error.data as { message?: string } | string;
-    return typeof data === "string" ? data : (data.message ?? "Something went wrong.");
+/** A stored mention ("@[user:toan+claude]") as the name people see ("@claude"). */
+function mentionNames(text: string): string {
+  return text.replace(/@\[([^\]\s]+)\]/g, (_m, a: string) => `@${actorParts(a).name}`);
+}
+
+/**
+ * A message's first line of words, for tab titles, row labels and announcements: Markdown syntax
+ * removed and mentions shown as @name.
+ */
+export function titleOf(text: string): string {
+  for (const line of text.split("\n")) {
+    const plain = plainLine(line);
+    if (plain) return mentionNames(plain);
   }
-  return error instanceof Error
-    ? error.message.replace(/^\[CONVEX [^\]]+\]\s*/, "").split("\n")[0]!
-    : String(error);
+  return "";
+}
+
+/**
+ * A whole message as one line of words, for clamped previews: Markdown syntax removed, lines
+ * joined with spaces. Mentions stay stored (@[actor]) so the preview can show them as chips.
+ */
+export function previewOf(text: string): string {
+  return text.split("\n").map(plainLine).filter(Boolean).join(" ");
+}
+
+const GENERIC_ERROR = "Something went wrong. Try again.";
+
+/**
+ * What to tell a person about an error. A ConvexError carries a message written for people;
+ * anything else (a server bug, a timeout, a network failure) gets a plain sentence, and the
+ * details go to errorReference and errorDetails.
+ */
+export function errorText(error: unknown, fallback: string = GENERIC_ERROR): string {
+  if (error instanceof ConvexError) {
+    const data = error.data as { message?: string } | string | null;
+    if (typeof data === "string") return data;
+    return data?.message ?? fallback;
+  }
+  return fallback;
+}
+
+/** The server's request ID in a Convex error ("[Request ID: 2f5c…]"), for support. */
+export function errorReference(error: unknown): string | null {
+  const message = error instanceof Error ? error.message : typeof error === "string" ? error : "";
+  return /\[Request ID: ([^\]\s]+)\]/.exec(message)?.[1] ?? null;
+}
+
+/** The raw error message, for an error screen's details. */
+export function errorDetails(error: unknown): string {
+  if (error instanceof Error) return error.message || error.name;
+  return String(error ?? "No details.");
 }
 
 export function errorCode(error: unknown): string | null {

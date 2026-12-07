@@ -2,7 +2,10 @@
 // channels); type to filter.
 // After t3code@cba2f06 apps/web/src/components/chat/ComposerCodeBlockLanguagePicker.tsx.
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
-import { Button, type ButtonSize } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/button";
+import {
+  Button,
+  type ButtonSize,
+} from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/button";
 import {
   Combobox,
   ComboboxEmpty,

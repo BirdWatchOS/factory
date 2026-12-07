@@ -101,6 +101,32 @@
         "react/static-components": "error",
         "react/unsupported-syntax": "error"
       }
+    },
+    // Reads and writes in the web app go through TanStack Query (D72), so the cache and the
+    // optimistic updates see every one. Convex's own React hooks would bypass both. Only the data
+    // layer, the bridge between the two, may use them. Decided: docs/design/decisions.md (D72).
+    {
+      "files": ["apps/factory/src/**/*.{ts,tsx}"],
+      "rules": {
+        "eslint/no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "convex/react",
+                "importNames": ["useQuery", "useMutation"],
+                "message": "Use convexQuery with TanStack Query (~/data/queries) or useBoardMutation (~/data/mutations)."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["apps/factory/src/data/**/*.{ts,tsx}"],
+      "rules": {
+        "eslint/no-restricted-imports": "off"
+      }
     }
   ],
   "options": {

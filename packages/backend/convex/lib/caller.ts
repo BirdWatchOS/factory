@@ -3,10 +3,12 @@
 //
 // Access in v1 follows the plan's starting grants (P70) without a grants editor:
 // owners may do everything, every person may read, post, react and label everywhere,
-// and a service key may do only what its key lists.
+// and a service key may do only what its key lists. On top of that, a private channel hides
+// itself and everything under it from everyone who is not its member (lib/access.ts).
 import type { GenericDatabaseReader, GenericDatabaseWriter } from "convex/server";
 
 import type { DataModel, Doc } from "../_generated/dataModel";
+import { type ChannelAccess, hiddenBy, loadAccess } from "./access";
 import { fail } from "./errors";
 import { sha256Hex } from "./hash";
 import { profileName } from "./validate";
@@ -26,6 +28,28 @@ export interface Caller {
   /** For services only: what the key may do. */
   grants: GrantEntry[];
   handle: string;
+  /** For people: when they joined (people.createdAt). With no read mark, older is read. */
+  since?: number;
+  /**
+   * The board's private channels and the caller's memberships in them. Loaded once per call
+   * after the board is found (withAccess); can() refuses to answer for a channel without it.
+   */
+  access?: ChannelAccess;
+}
+
+/** The caller with the board's channel access loaded. */
+export async function withAccess(
+  db: Reader,
+  board: Doc<"boards">,
+  caller: Caller,
+): Promise<Caller & { access: ChannelAccess }> {
+  return { ...caller, access: await loadAccess(db, board._id, caller.principal) };
+}
+
+/** Is this channel hidden from the caller by a private channel they are not in? */
+export function hidden(caller: Caller, channel: string): boolean {
+  if (!caller.access) throw new Error("Channel access was not loaded for this caller.");
+  return hiddenBy(caller.access, channel) !== null;
 }
 
 type Reader = GenericDatabaseReader<DataModel>;
@@ -56,6 +80,7 @@ export function personCaller(person: Doc<"people">, profile: string | null): Cal
     role: person.role,
     grants: [],
     handle: person.handle,
+    since: person.createdAt,
   };
 }
 
@@ -136,17 +161,26 @@ function implies(granted: Perm, wanted: Perm): boolean {
   return wanted === "read" && (granted === "react" || granted === "label");
 }
 
-/** May the caller do this on this channel? A null channel means "on every channel". */
-export function can(caller: Caller, channel: string | null, perm: Perm): boolean {
-  if (caller.kind === "person") {
-    if (caller.role === "owner") return true;
-    return perm !== "manage";
-  }
-  return caller.grants.some(
+/** Do these service grants allow this on this channel? A null channel means "every channel". */
+export function grantsAllow(grants: GrantEntry[], channel: string | null, perm: Perm): boolean {
+  return grants.some(
     (g) =>
       (channel === null ? g.channel === "*" : entryMatches(g.channel, channel)) &&
       g.can.some((p) => implies(p, perm)),
   );
+}
+
+/**
+ * May the caller do this on this channel? A null channel means "on every channel". A channel
+ * hidden by a private channel the caller is not in allows nothing, even for owners.
+ */
+export function can(caller: Caller, channel: string | null, perm: Perm): boolean {
+  if (channel !== null && hidden(caller, channel)) return false;
+  if (caller.kind === "person") {
+    if (caller.role === "owner") return true;
+    return perm !== "manage";
+  }
+  return grantsAllow(caller.grants, channel, perm);
 }
 
 /** Can the caller read anything at all under this channel prefix? Used to filter lists. */
@@ -154,13 +188,22 @@ export function canReadSomewhere(caller: Caller): boolean {
   return caller.kind === "person" || caller.grants.some((g) => g.can.length > 0);
 }
 
+/** Fails unless the caller may do this: channel_not_found when the channel is hidden, else forbidden. */
 export function need(caller: Caller, channel: string, perm: Perm): void {
   if (!can(caller, channel, perm)) {
+    if (hidden(caller, channel)) fail("channel_not_found", `No channel #${channel}.`);
     fail("forbidden", `You need ${perm} on ${channel}.`);
   }
 }
 
-/** Records that an actor acted. Updates lastSeenAt at most once a minute. */
+/** Most agent profiles one principal may have (user:toan+claude, user:toan+codex, ...). */
+export const PROFILES_PER_PRINCIPAL = 20;
+
+/**
+ * Records that an actor acted. Updates lastSeenAt at most once a minute. A new agent profile
+ * may not take a person's handle as its name (every @name would then be ambiguous), and one
+ * principal has at most PROFILES_PER_PRINCIPAL of them. Profiles that already exist stay.
+ */
 export async function touchActor(db: Writer, caller: Caller, now: number): Promise<void> {
   const existing = await db
     .query("actors")
@@ -169,6 +212,29 @@ export async function touchActor(db: Writer, caller: Caller, now: number): Promi
   if (existing) {
     if (now - existing.lastSeenAt > 60_000) await db.patch(existing._id, { lastSeenAt: now });
     return;
+  }
+  if (caller.profile !== null) {
+    const name = caller.profile.toLowerCase();
+    const person = await db
+      .query("people")
+      .withIndex("by_handle", (q) => q.eq("handle", name))
+      .unique();
+    if (person) {
+      fail(
+        "conflict",
+        `The profile name ${caller.profile} is a person's handle (@${person.handle}). Pick another profile name.`,
+      );
+    }
+    const rows = await db
+      .query("actors")
+      .withIndex("by_principal", (q) => q.eq("principal", caller.principal))
+      .take(PROFILES_PER_PRINCIPAL + 2);
+    if (rows.filter((a) => a.profile !== null).length >= PROFILES_PER_PRINCIPAL) {
+      fail(
+        "too_large",
+        `${caller.principal} already has ${PROFILES_PER_PRINCIPAL} agent profiles, the most allowed. Use one of them.`,
+      );
+    }
   }
   await db.insert("actors", {
     actor: caller.actor,

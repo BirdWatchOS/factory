@@ -3,6 +3,7 @@
 import type { GenericDatabaseReader } from "convex/server";
 
 import type { DataModel, Doc } from "../_generated/dataModel";
+import { hidesAnything } from "./access";
 import { can, type Caller } from "./caller";
 import { fail } from "./errors";
 import { plainText, titleOf } from "./reads";
@@ -61,7 +62,10 @@ export async function searchMessages(
       const base = s.search("text", words.join(" ")).eq("boardId", board._id).eq("deleted", false);
       return channel === null ? base : base.eq("channel", channel);
     })
-    .take(Math.min(limit * 4, 200));
+    // Hits in channels the caller cannot read are dropped below, so take more when some are hidden.
+    .take(
+      caller.kind === "service" || hidesAnything(caller.access!) ? 200 : Math.min(limit * 4, 200),
+    );
 
   const roots = new Map<number, Doc<"messages"> | null>();
   const rootOf = async (m: Doc<"messages">) => {

@@ -1,9 +1,12 @@
 // Validators for what the board's functions return. The viewer gets typed results from these.
 import { v } from "convex/values";
 
-import { author, taskState } from "../schema";
+import { author, taskState, visibility } from "../schema";
 
 const nullableString = v.union(v.string(), v.null());
+
+/** everyone: every person is a member, with no rows. members: only its member rows. */
+export const channelKindV = v.union(v.literal("everyone"), v.literal("members"));
 
 export const holdV = v.object({
   kind: nullableString,
@@ -94,19 +97,84 @@ export const rightsV = v.object({
   manage: v.boolean(),
 });
 
+/** What the caller may do in a channel: the four board rights, then the channel's own. */
+export const channelRightsV = v.object({
+  ...rightsV.fields,
+  /** Change the topic and description. */
+  edit: v.boolean(),
+  /** Join: a public members-only channel you are not in. */
+  join: v.boolean(),
+  /** Leave: false for an everyone channel, and for the last active member of a private one. */
+  leave: v.boolean(),
+  addMembers: v.boolean(),
+  /** Remove others: channel managers (the creator, board owners). */
+  removeMembers: v.boolean(),
+  /** Make it public or private. Making one with sub-channels private needs a board owner. */
+  changeVisibility: v.boolean(),
+  /** Turn an everyone channel into a members-only one: board owners. */
+  limitToMembers: v.boolean(),
+});
+
+export const channelMembershipV = v.object({
+  /** Every person is a member of an everyone channel. */
+  isMember: v.boolean(),
+  kind: channelKindV,
+  visibility,
+  /** Member rows; for an everyone channel, the people who are not disabled. */
+  memberCount: v.number(),
+  /** The nearest private channel above this one: only its members can see this one. */
+  openTo: nullableString,
+});
+
 export const channelInfoV = v.object({
   path: v.string(),
   threadCount: v.number(),
   createdAt: v.number(),
   createdBy: v.string(),
   lastActivityAt: v.number(),
-  rights: rightsV,
+  topic: nullableString,
+  description: nullableString,
+  updatedAt: v.union(v.number(), v.null()),
+  membership: channelMembershipV,
+  /** Channels under this one that you can see. */
+  subChannels: v.number(),
+  rights: channelRightsV,
 });
+
+export const channelMemberV = v.object({
+  principal: v.string(),
+  kind: v.union(v.literal("person"), v.literal("service")),
+  handle: v.string(),
+  name: v.string(),
+  /** A person's board role; null for services. */
+  role: v.union(v.literal("owner"), v.literal("member"), v.null()),
+  /** A disabled person (shown to board owners only), or a service with no live key. */
+  disabled: v.boolean(),
+  /** Made the channel. */
+  creator: v.boolean(),
+  /** Who added the row, and when; null for everyone channels. */
+  addedBy: nullableString,
+  addedAt: v.union(v.number(), v.null()),
+  /** A service whose key gives it no read on this channel, so membership alone does nothing. */
+  noAccess: v.boolean(),
+});
+
+export const channelMembersV = v.union(
+  v.null(),
+  v.object({
+    kind: channelKindV,
+    members: v.array(channelMemberV),
+    /** The list stopped at 1,000. */
+    more: v.boolean(),
+  }),
+);
 
 export const sidebarChannelV = v.object({
   path: v.string(),
-  threadCount: v.number(),
-  lastActivityAt: v.number(),
+  /** Always sent. Optional so the web app can build rows optimistically. */
+  kind: v.optional(channelKindV),
+  visibility: v.optional(visibility),
+  openTo: v.optional(nullableString),
   /** The newest thread is newer than your mark. */
   unread: v.boolean(),
   /** Unread mentions of you in new threads here, counted up to 100. */
@@ -151,7 +219,6 @@ export const mentionableV = v.object({
   kind: v.union(v.literal("person"), v.literal("agent"), v.literal("service")),
   /** A person's name; "claude via Toan Nguyen" for an agent; the service name for a service. */
   name: v.string(),
-  lastSeenAt: v.number(),
 });
 
 export const warningV = v.object({ handle: v.string(), candidates: v.array(v.string()) });
@@ -166,6 +233,8 @@ export const postResultV = v.object({
   message: messageViewV,
   warnings: v.array(warningV),
   replayed: v.optional(v.boolean()),
+  /** Mentioned actors who are not in this private channel: they got no inbox item. */
+  notInChannel: v.optional(v.array(v.string())),
 });
 
 export const taskResultV = v.object({
@@ -173,6 +242,7 @@ export const taskResultV = v.object({
   claim: v.optional(claimV),
   warnings: v.array(warningV),
   replayed: v.optional(v.boolean()),
+  notInChannel: v.optional(v.array(v.string())),
 });
 
 export const claimResultV = v.object({
@@ -219,6 +289,40 @@ export const channelV = v.object({
   threadCount: v.number(),
   lastActivityAt: v.number(),
   createdAt: v.number(),
+  /** Always sent; optional only for older clients' types. */
+  kind: v.optional(channelKindV),
+  visibility: v.optional(visibility),
+  topic: v.optional(nullableString),
+  description: v.optional(nullableString),
+});
+
+/** createChannel: the channel, and services added whose keys give them no read there. */
+export const createChannelV = v.object({
+  ...channelV.fields,
+  noAccess: v.optional(v.array(v.string())),
+});
+
+/** One row of the channel browser. */
+export const browseChannelV = v.object({
+  path: v.string(),
+  kind: channelKindV,
+  visibility,
+  openTo: nullableString,
+  topic: nullableString,
+  description: nullableString,
+  memberCount: v.number(),
+  isMember: v.boolean(),
+  threadCount: v.number(),
+  lastActivityAt: v.number(),
+  createdAt: v.number(),
+  createdBy: v.string(),
+});
+
+export const addMembersResultV = v.object({
+  added: v.array(v.string()),
+  already: v.array(v.string()),
+  /** Services added whose keys give them no read on this channel. */
+  noAccess: v.array(v.string()),
 });
 
 export const meV = v.object({

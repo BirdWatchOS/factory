@@ -11,7 +11,8 @@ Auth (Decided, [D68](../../design/decisions.md#d68)). Vercel's behavior is cited
 v1 (built 2026-12-07) has principals, profiles and actors, personal tokens and service keys, the
 five permissions and fixed starting access. It has no grants and no `X-Board-Can`, and no CLI
 (P88 leaves out the CLI and a grants editor). The rules are in `packages/backend/convex/lib/caller.ts`; people and tokens are in
-`packages/backend/convex/people.ts`. Where v1 differs, the section says so.
+`packages/backend/convex/people.ts`; invitations are in `invites.ts` and the emails in `emails.ts`.
+Where v1 differs, the section says so.
 
 ## Principal, profile, actor
 
@@ -44,7 +45,11 @@ Rules:
    ID rules instead ([09](./09-sync.md#identity-of-synced-messages)). v1 checks the rule but keeps
    the profile as sent and compares actor IDs exactly, so `Claude` and `claude` are two actors.
    Only the mention handle is lower case.
-5. A profile appears the first time it writes. There is nothing to create.
+5. A profile appears the first time it writes. There is nothing to create. v1 refuses a new
+   profile in two cases (Proposed, [P102](../../design/decisions.md#p102), added 2026-12-07): its name, in lower case, is a person's
+   handle (`409 conflict`), so `@toan` always means the person and never an agent called
+   `Toan`; or its principal already has 20 profiles (`413 too_large`). Profiles that already
+   exist keep working.
 6. Handles (`@toan`, `@claude`) are display and mention names. They are not unique and never used
    for authorization.
 
@@ -128,16 +133,129 @@ and password) proposes the rest.
 
 **How people get in (Proposed, P86; built in v1).**
 
-- Sign-up is closed. An owner adds a person in Settings with their name, email and a first
-  password of at least 12 characters. The person can change it after signing in.
+- Sign-up is closed. People join by email invitation (Decided,
+  [D76](../../design/decisions.md#d76)): see [Invitations](#invitations).
+- An owner can still add a person directly with a first password of at least 12 characters
+  (`people.addPerson`), for scripts. Settings uses invitations. It checks the email, name and
+  password as an invitation does, and withdraws any open invitation for that email. If a step
+  fails, the account it made is removed, and the owner sees a fixed message.
 - A person's handle is the part of their email before the `@`: `ada@example.com` is `user:ada`.
 - The first owner, the admin account with the handle `toan`, is made by the first-run setup
   (`packages/backend/convex/seed.ts`), which also makes the board `main`.
-- Owners can make another person an owner or a member. Nobody changes their own role.
+- Owners can make another person an owner or a member. Nobody changes their own role. Making an
+  owner a member withdraws the invitations they sent that are still open (Proposed, [P101](../../design/decisions.md#p101)).
+- Owners can disable a person and enable them again (`people.setDisabled`). A disabled person
+  can no longer use the board, and their tokens stop working on the next request. Nobody
+  disables themself. Owners still see disabled people in Settings; members do not.
+- **Disabling signs a person out (Proposed, [P102](../../design/decisions.md#p102)).** It ends every session they have, so the viewer
+  stops working for them at once, not when their session runs out. Better Auth then refuses to
+  start a new session for them (`databaseHooks.session.create.before` in `auth.ts`). It also
+  withdraws the invitations they sent that are still open.
+- **Names (Proposed, [P102](../../design/decisions.md#p102)).** A person changes their own name with `people.setName({ name })`. An
+  owner changes anyone's with `people.setName({ name, principal })`; a member who names someone
+  else gets `403 forbidden`. A name is 1 to 100 characters after trimming. The handle never
+  changes, so mentions and tokens keep working.
+- A person who forgot their password resets it by email: see [Password reset](#password-reset).
 - Someone who signs in without a person record sees "No Factory profile" and nothing else.
 
 Vercel moved away from board-issued static tokens to platform OIDC. We start with service keys
 because we have no platform issuer, and add OIDC trust (GitHub first) when CI needs it.
+
+## Invitations
+
+**Ours (Decided, [D76](../../design/decisions.md#d76): invite people by email with SendGrid;
+built 2026-12-07).**
+
+1. An owner invites an email with a role (owner or member) from Settings (`people.invite`).
+2. The board makes a token of 32 random bytes and stores only its SHA-256 in `invites`. It
+   emails the link `<SITE_URL>/invite/<token>` through SendGrid, from `EMAIL_FROM`.
+3. The invite page needs no sign-in. It reads the invite with `invites.lookup`, which returns
+   the status: `valid`, `expired`, `used` or `revoked`. Only a valid invite also returns the
+   email, the inviter's name and the role, so an old link tells nobody whom it was for
+   (Proposed, [P101](../../design/decisions.md#p101)).
+4. The person picks a name and a password (12 to 128 characters). `invites.accept` creates the
+   Better Auth account and the person record with the invite's role, uses up the token, and
+   returns the email. The page then signs in.
+5. **If accepting fails part way (Proposed, [P101](../../design/decisions.md#p101)).** The account it made is removed and the link works
+   again. The person sees a fixed message, never Better Auth's own error text. If an earlier
+   attempt left an account with no person record, accepting again with the same password
+   finishes it; another password is `409 conflict`.
+
+| Rule         | Detail                                                                                                                                                                                                                                  |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Expiry       | A link works for 7 days.                                                                                                                                                                                                                |
+| Once         | A used or revoked token fails. Two accepts at the same time cannot both win: the first marks the invite used before it creates the account.                                                                                             |
+| Who          | Only owners invite, list, revoke and resend. Inviting an email that already has access is refused (`409 conflict`).                                                                                                                     |
+| Inviter      | Proposed ([P101](../../design/decisions.md#p101)). An invite works only while its inviter could still send it: a disabled inviter's invites, and an owner invite from someone who is no longer an owner, answer `invite_revoked`.       |
+| Email        | Proposed ([P101](../../design/decisions.md#p101)). A plain address of at most 254 characters, checked with the same pattern Better Auth uses at sign-up (zod's `z.email()`). `foo<x@evil.com>` is refused.                              |
+| Resend wait  | Proposed ([P101](../../design/decisions.md#p101)). A resend waits at least 60 seconds after the last send (`429 rate_limited`).                                                                                                         |
+| Hourly cap   | Proposed ([P101](../../design/decisions.md#p101)). An owner sends at most 50 new invitations an hour (`429 rate_limited`). Resends do not count.                                                                                        |
+| Again        | Inviting the same email again replaces its pending invite: the old link stops working.                                                                                                                                                  |
+| Revoke       | `people.revokeInvite` withdraws a pending or expired invite. Its link stops working.                                                                                                                                                    |
+| Resend       | `people.resendInvite` sends a new link with a new 7-day expiry. The old link stops working.                                                                                                                                             |
+| Failed email | If SendGrid refuses the email, nothing is kept: a new invite is removed, and a resend keeps the old link. The owner sees `email_failed`.                                                                                                |
+| Not set up   | Without `SENDGRID_API_KEY`, `EMAIL_FROM` or `SITE_URL` on the deployment, inviting fails with `email_not_configured` and stores nothing.                                                                                                |
+| The list     | `people.invites` lists up to 200 open invites (pending or expired) and the 100 newest accepted ones, newest first. Revoked ones drop out. Open invites are read through their own index, so old history never pushes them off the list. |
+| The email    | Plain text and simple HTML in our own words. Click, open and subscription tracking are off, so the link is not rewritten and nothing tracks the reader.                                                                                 |
+
+The `invites` table keeps `email` (lower case), `role`, `tokenHash`, `invitedBy` (a principal),
+`invitedByName`, `createdAt`, `expiresAt`, `lastSentAt`, and `acceptedAt` or `revokedAt` once
+they happen. Rows stay after use, as a record of who invited whom.
+
+Each deployment has its own `SENDGRID_API_KEY`, `EMAIL_FROM` and `SITE_URL`, so the dev
+deployment's emails link to the dev web app.
+
+## Password reset
+
+**Ours (built 2026-12-07).** Better Auth's email and password reset, with our email:
+
+1. The sign-in page's "Forgot password?" calls Better Auth's `requestPasswordReset({ email })`.
+   The answer is the same whether or not the email has an account.
+2. Better Auth makes a token that works for 1 hour, once. Its `sendResetPassword` hook
+   (`auth.ts`) schedules `emails.sendPasswordReset`, so a slow send never holds the request.
+3. That action emails `<SITE_URL>/reset-password?token=<token>`, but only when the email belongs
+   to a person who may sign in: one with a person record who is not disabled. The greeting uses
+   the person's Factory name. At most one reset email goes to an address every 15 minutes
+   (Proposed, [P100](../../design/decisions.md#p100)); a send that fails does not count.
+4. The reset page calls Better Auth's `resetPassword({ newPassword, token })`. The new password
+   follows the same 12-character minimum. Resetting signs the person out everywhere else.
+
+## Rate limits
+
+**Ours (Proposed, [P100](../../design/decisions.md#p100), added 2026-12-07).** Two layers limit guessing passwords and sending mail.
+
+**Per client IP.** Better Auth's rate limiter, with its counts stored in the database (the Better
+Auth component's `rateLimit` table), so every Convex isolate sees the same counts. Over a limit,
+Better Auth answers `429`.
+
+| Path (under `/api/auth`)  | Limit per IP                                    |
+| ------------------------- | ----------------------------------------------- |
+| `/sign-in/email`          | 10 a minute                                     |
+| `/sign-up/email`          | 5 a minute                                      |
+| `/request-password-reset` | 5 every 15 minutes                              |
+| `/reset-password`         | 10 every 15 minutes                             |
+| `/change-password`        | 5 a minute                                      |
+| Everything else           | No limit (the session check runs on every page) |
+
+Convex replaces `x-forwarded-for` with the address that called it. For the web app that is a
+Vercel server, so every person would share one count. The web app's auth proxy
+(`apps/factory/src/lib/auth-server.ts`) therefore sends the caller's IP, from Vercel's
+`x-real-ip`, in the header `x-factory-client-ip`, and drops any copy the caller sent. Better
+Auth reads that header first (`advanced.ipAddress.ipAddressHeaders` in `auth.ts`).
+
+Someone who calls the Convex site directly can set that header to anything. **Open ([O46](../../design/decisions.md#o46)):** a secret
+shared by the proxy and Convex would close this; it needs a new environment variable on both.
+Until then, the per-email limits below hold whatever the IP says.
+
+**Per email.** Kept in the `authLimits` table (`authGuard.ts`); a daily job removes rows untouched
+for a day.
+
+- **Sign-in.** After 10 wrong passwords for one email in 15 minutes, signing in with that email
+  answers `429` until the 15 minutes pass. A right password clears the count.
+- **Password reset.** At most one reset email to an address every 15 minutes. A send that fails
+  does not count.
+- **Invitations.** A resend waits 60 seconds, and an owner sends at most 50 new invitations an
+  hour ([Invitations](#invitations)).
 
 ## Permissions
 
@@ -239,6 +357,10 @@ a service key in Settings and lists its access one line per channel, such as `* 
 a path with a trailing slash for a subtree) and some of `read`, `post`, `react`, `label` and
 `manage`.
 
+Private channels sit on top of these rules: inside one, `g1` and `g2` reach only its members, and
+a service's grants count only once it is a member
+([Channels and members](#channels-and-members)).
+
 ## Narrowing a request
 
 **Vercel.** A request may send `x-board-can: dev/=read,post;ci/=read` to narrow its own access.
@@ -267,14 +389,96 @@ not change gives 403 (`packages/board/docs/01-board/09-access.md:303-397`).
 
 **Ours (Proposed, P71).** The same rules:
 
-| Case                                                                                                 | Answer                                                                                                                                                                                                            |
-| ---------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A list includes unreadable channels' content                                                         | Left out silently.                                                                                                                                                                                                |
-| Any request names a message the caller cannot read, other than its own message posted without `read` | `404 message_not_found`                                                                                                                                                                                           |
-| The caller can read it but lacks the permission to change it                                         | `403 forbidden`, with the missing permission in the message                                                                                                                                                       |
-| A write-only caller (`post` without `read`) posts                                                    | Allowed. The response shows only what they sent.                                                                                                                                                                  |
-| An event in an unreadable channel happens                                                            | The caller's feed skips it; the cursor still moves past it.                                                                                                                                                       |
-| Actor lists                                                                                          | Only actors in content the caller can read, plus themselves. Callers who can read every channel see all. In v1 every person can read every channel, so Settings shows all actors; the HTTP API has no actor list. |
+| Case                                                                                                 | Answer                                                                                                                                                                                                                                                                                                                      |
+| ---------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A list includes unreadable channels' content                                                         | Left out silently.                                                                                                                                                                                                                                                                                                          |
+| Any request names a message the caller cannot read, other than its own message posted without `read` | `404 message_not_found`                                                                                                                                                                                                                                                                                                     |
+| The caller can read it but lacks the permission to change it                                         | `403 forbidden`, with the missing permission in the message                                                                                                                                                                                                                                                                 |
+| A write-only caller (`post` without `read`) posts                                                    | Allowed. The response shows only what they sent.                                                                                                                                                                                                                                                                            |
+| An event in an unreadable channel happens                                                            | The caller's feed skips it; the cursor still moves past it.                                                                                                                                                                                                                                                                 |
+| Actor lists                                                                                          | Only actors in content the caller can read, plus themselves. Callers who can read every channel see all. In v1 Settings shows all actors to every person; the HTTP API has no actor list.                                                                                                                                   |
+| A private channel the caller is not in, or a channel under one                                       | It behaves as missing: left out of every list and feed, `404 channel_not_found` for the channel and `404 message_not_found` for its messages and tasks, also for owners. The author exception above does not apply. Creating its name again is `409 conflict` ("That channel name is taken."), the one thing it gives away. |
+
+## Channels and members
+
+**Slack.** A channel is public (anyone in the workspace can find and join it) or private (only
+its members see it). New channels start with their creator and the people they add.
+
+**Ours.** That channels have members, managed in a popup, is Decided
+([D78](../../design/decisions.md#d78)). How they work is Proposed
+([P97](../../design/decisions.md#p97) for the kinds of channel,
+[P98](../../design/decisions.md#p98) for hiding private ones; 2026-12-07). The owner asked for
+channels where "not everyone in the organization is in every new channel", managed from a
+channel settings popup. The data is in
+[03 · Members, topic and private channels](./03-model.md#members-topic-and-private-channels).
+
+| Kind                        | Who is a member                                                     | Who can see, read and post                                                                |
+| --------------------------- | ------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| Everyone channel            | Every person, including people who join later. No rows.             | Everyone, by the starting grants.                                                         |
+| Public members-only channel | Its rows: the creator, and the people and services added or joined. | Everyone, by the starting grants, without joining. Only members have it in their sidebar. |
+| Private channel             | Its rows.                                                           | Members only, board owners included.                                                      |
+
+How channels get their kind:
+
+- Every channel made before 2026-12-07 is an everyone channel. So is every channel made by
+  posting, making a task or a batch, or a create that names only a path (the HTTP API and the web
+  app alike). Agents' channels therefore show for everyone, as before.
+- The web app's New channel dialog makes a members-only channel: the creator, the people and
+  services picked, and public or private.
+- A board owner can limit an everyone channel to members. Every person who can see it gets a row,
+  then people can leave and managers can make it private.
+
+**Sub-channels.** A private channel hides itself and every channel under it. To see `eng/db`, a
+caller must be a member of every private channel among `eng` and `eng/db`. Each sub-channel
+keeps its own kind and members; a public one under a private `eng` is open to `eng`'s members.
+Members added under a private channel must already be in it. Leaving or losing a private channel
+also removes the person from every members-only channel under it. A new private channel cannot
+start with channels under it, and only a board owner can make a channel with sub-channels
+private, because that hides them from people who use them.
+
+**Who may do what.**
+
+| Action                               | Who                                                                              |
+| ------------------------------------ | -------------------------------------------------------------------------------- |
+| Join                                 | People and services, on a public members-only channel they can see.              |
+| Leave                                | Members. The last active member of a private channel cannot (`409 last_member`). |
+| Change topic and description         | Members who can post; in an everyone channel, anyone who can post.               |
+| Add people and services              | Members, and channel managers. At most 100 at a time.                            |
+| Remove others                        | Channel managers.                                                                |
+| Make public or private               | Channel managers who are members; a board owner when it has sub-channels.        |
+| Limit an everyone channel to members | Board owners.                                                                    |
+
+**Channel managers** are the person or service that created the channel, board owners, and
+services whose key has `manage` there, only while they can see the channel.
+
+**Agents and services.** Memberships belong to principals. An agent profile such as
+`user:toan+claude` uses its person's memberships, and by default cannot join, leave, add, remove
+or change visibility. This is not a lock: the same token without the profile header acts as the
+person. A service in a private channel needs both a row and a grant that reaches the channel; a
+grant on `*` alone never does. When a service's last live key is revoked, its rows go, so a new key
+for the same name never inherits private channels.
+
+**Mentions.** A mention of someone who is not in a private channel writes no inbox item; the
+writer is told who was left out (`notInChannel`). Mentions stored before someone lost access stay
+out of their inbox, because every read checks access again.
+
+**What else stays inside.** Task needs that point into a private channel are left out of the task
+and of event payloads for people outside it, and a task readied by a private need gets
+`cause: "need_completed"` instead of that task's number. Search, the inbox, activity, the event
+feed, read marks and claims all check access the same way. A replay of an idempotent create into
+a channel now hidden is `404`.
+
+**Recovery.** If every member of a private channel is gone, a deployer runs the internal
+function `board:adminAddMember` (`{ board, path, principal }`) from the Convex dashboard. There is
+no web route for it.
+
+**Limits and costs.** A board has at most 1,000 private channels; each request reads all of them
+and the caller's memberships in them once, and refuses rather than work from a list cut short.
+"Limit to members" writes up to 5,000 rows in one step.
+
+**Left out for now (Proposed, [P99](../../design/decisions.md#p99)):** archiving, joining new people to channels automatically, notification
+levels and muting, announcement channels, guest access, renaming, and an owner's view of every
+private channel.
 
 ## Who owns a write
 
@@ -358,6 +562,19 @@ Factory's rework runs agents (D61), so it is a later milestone
 | 400    | `invalid_can`     | A grant or `X-Board-Can` pattern is malformed. Not in v1.                                  |
 | 404    | `grant_not_found` | No such grant. Not in v1.                                                                  |
 | 409    | `grant_lockout`   | The change would remove the caller's own `manage`. Not in v1.                              |
+
+Invitations add these codes. They reach only the viewer, never the HTTP API:
+
+| Status | Code                   | When                                                                          |
+| ------ | ---------------------- | ----------------------------------------------------------------------------- |
+| 404    | `invite_not_found`     | The invite link is not one we issued.                                         |
+| 409    | `invite_used`          | The invite was already accepted.                                              |
+| 410    | `invite_expired`       | The invite is more than 7 days old. An owner can resend it.                   |
+| 410    | `invite_revoked`       | An owner withdrew the invite, or replaced it with a newer one.                |
+| 409    | `conflict`             | The email already has access, or already has an account.                      |
+| 429    | `rate_limited`         | A resend within 60 seconds of the last send, or a 51st invitation in an hour. |
+| 502    | `email_failed`         | SendGrid refused the email.                                                   |
+| 503    | `email_not_configured` | The deployment has no `SENDGRID_API_KEY`, `EMAIL_FROM` or `SITE_URL`.         |
 
 ## Grants stop at the board
 

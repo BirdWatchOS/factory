@@ -20,7 +20,10 @@ export const EMOJIBASE_URL = "/emojibase";
 function CategoryHeader({ category, className, ...props }: EmojiPickerListCategoryHeaderProps) {
   return (
     <div
-      className={cn("bg-popover px-3 pt-3 pb-1.5 font-medium text-muted-foreground text-xs", className)}
+      className={cn(
+        "bg-popover px-3 pt-3 pb-1.5 font-medium text-muted-foreground text-xs",
+        className,
+      )}
       {...props}
     >
       {category.label}
@@ -89,7 +92,9 @@ export function EmojiPickerPanel({
             emoji ? (
               <>
                 <span className="font-emoji text-lg leading-none">{emoji.emoji}</span>
-                <span className="min-w-0 truncate text-muted-foreground text-xs">{emoji.label}</span>
+                <span className="min-w-0 truncate text-muted-foreground text-xs">
+                  {emoji.label}
+                </span>
               </>
             ) : (
               <span className="text-muted-foreground text-xs">Pick an emoji…</span>

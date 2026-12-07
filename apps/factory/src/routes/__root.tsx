@@ -20,6 +20,10 @@ import { loadSession, rememberSession } from "~/lib/session";
 import { serverThemeClass, THEME_SCRIPT } from "~/lib/theme";
 import { TimeZoneProvider } from "~/lib/time";
 import appCss from "~/styles/app.css?url";
+// Inter's Latin file, preloaded so Windows and Linux render text in Inter from the first paint
+// instead of swapping fonts after the stylesheet asks for it. The stylesheet's @font-face
+// (@fontsource-variable/inter) points at the same hashed file.
+import interLatin from "@fontsource-variable/inter/files/inter-latin-wght-normal.woff2?url";
 
 /**
  * What every route's context holds: the two clients from createRouter, then what root
@@ -39,6 +43,13 @@ export const Route = createRootRouteWithContext<RouterContext>()({
       { name: "description", content: "Factory: people and coding agents working on one board." },
     ],
     links: [
+      {
+        rel: "preload",
+        href: interLatin,
+        as: "font",
+        type: "font/woff2",
+        crossOrigin: "anonymous",
+      },
       { rel: "stylesheet", href: appCss },
       { rel: "icon", href: "/favicon.svg", type: "image/svg+xml" },
     ],
@@ -62,6 +73,14 @@ function RootComponent() {
   useEffect(() => {
     rememberSession({ token, ui });
   }, [token, ui]);
+  // router.tsx creates the Convex client with expectAuth, which holds every query, mutation and
+  // action until a token is set. Signed out, the auth provider never sets one, so the public
+  // pages (the invite page) would wait forever. An empty token lets them run without a session;
+  // signing in reloads the page, and the provider then sets the real token.
+  const signedOut = token === null;
+  useEffect(() => {
+    if (signedOut) convexQueryClient.convexClient.setAuth(async () => null);
+  }, [signedOut, convexQueryClient]);
   return (
     <ConvexBetterAuthProvider
       client={convexQueryClient.convexClient}

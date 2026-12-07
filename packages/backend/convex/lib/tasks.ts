@@ -9,9 +9,11 @@ import {
   liveClaim,
   messageView,
   type MessageView,
+  redactNeeds,
   SystemWrite,
   type TaskState,
 } from "./board";
+import { privateOnPath } from "./access";
 import { can, need } from "./caller";
 import { postMessage } from "./content";
 import { fail } from "./errors";
@@ -30,7 +32,8 @@ export interface ClaimResult {
 
 async function rootView(w: BoardWrite, task: Doc<"tasks">): Promise<MessageView> {
   const root = await findMessage(w.db, w.board, task.n);
-  return messageView(w.board, root, (await w.db.get(task._id))!, w.now);
+  const view = messageView(w.board, root, (await w.db.get(task._id))!, w.now);
+  return await redactNeeds(w.db, w.board, w.caller, view);
 }
 
 async function taskEvent(
@@ -164,17 +167,27 @@ async function writeNeedEdges(w: BoardWrite, task: number, needs: number[]) {
   for (const need of needs) await w.db.insert("taskNeeds", { boardId: w.board._id, task, need });
 }
 
-async function readyDependents(w: BoardWrite, completed: number): Promise<void> {
+/**
+ * Readies the waiting tasks whose last need just completed. The cause names the completed
+ * task, unless that task is in a private channel and the dependent is elsewhere: then it is
+ * "need_completed", so the dependent's readers never learn the private task's number.
+ */
+async function readyDependents(w: BoardWrite, completed: Doc<"tasks">): Promise<void> {
   const edges = await w.db
     .query("taskNeeds")
-    .withIndex("by_need", (q) => q.eq("boardId", w.board._id).eq("need", completed))
+    .withIndex("by_need", (q) => q.eq("boardId", w.board._id).eq("need", completed.n))
     .take(1000);
+  const completedIsPrivate = privateOnPath(w.caller.access!, completed.channel).length > 0;
   for (const edge of edges) {
     const dep = await findTask(w.db, w.board, edge.task);
     if (!dep || dep.state !== "waiting") continue;
     if (!(await needsComplete(w, dep.needs))) continue;
     const fresh = await patchTask(w, dep, { state: "ready" });
-    await taskEvent(w, fresh, "task.ready", {}, { cause: String(completed), system: true });
+    const cause =
+      completedIsPrivate && dep.channel !== completed.channel
+        ? "need_completed"
+        : String(completed.n);
+    await taskEvent(w, fresh, "task.ready", {}, { cause, system: true });
   }
 }
 
@@ -271,7 +284,8 @@ export async function claimNext(
       liveClaim(t, w.now) &&
       t.claim &&
       t.claim.tokenSha256 === hash &&
-      check.inScope(t.channel, scope)
+      check.inScope(t.channel, scope) &&
+      can(w.caller, t.channel, "read")
     ) {
       return {
         task: await rootView(w, t),
@@ -371,7 +385,7 @@ export async function completeTask(
   await cancelJob(w, task);
   const fresh = await patchTask(w, task, { state: "completed", claim: null, result });
   await taskEvent(w, fresh, "task.completed", { epoch: task.epoch, result });
-  await readyDependents(w, n);
+  await readyDependents(w, fresh);
   return await rootView(w, fresh);
 }
 
@@ -523,11 +537,17 @@ export interface CreateTaskInput {
 export async function createTask(
   w: BoardWrite,
   input: CreateTaskInput,
-): Promise<{ task: MessageView; claim?: ClaimResult["claim"]; warnings: unknown[] }> {
+): Promise<{
+  task: MessageView;
+  claim?: ClaimResult["claim"];
+  warnings: unknown[];
+  notInChannel: string[];
+}> {
   const labels = check.labelMap(input.labels);
   let n: number;
   let channel: string;
   let warnings: unknown[] = [];
+  let notInChannel: string[] = [];
   if (input.re !== undefined) {
     const root = await findMessage(w.db, w.board, input.re);
     if (!can(w.caller, root.channel, "read")) fail("message_not_found", `No message #${input.re}.`);
@@ -553,6 +573,7 @@ export async function createTask(
     });
     n = posted.message.n;
     warnings = posted.warnings;
+    notInChannel = posted.notInChannel;
   }
   const needs = await validateNeeds(w, input.needs, n);
   const forActor = assignee(w, input.for);
@@ -583,9 +604,9 @@ export async function createTask(
   if (input.claim) {
     if (!input.token) fail("invalid_request", "A claiming create needs a token.");
     const claimed = await doClaim(w, task, check.lease(input.lease), check.claimToken(input.token));
-    return { task: claimed.task, claim: claimed.claim, warnings };
+    return { task: claimed.task, claim: claimed.claim, warnings, notInChannel };
   }
-  return { task: await rootView(w, task), warnings };
+  return { task: await rootView(w, task), warnings, notInChannel };
 }
 
 export async function createBatch(

@@ -4,14 +4,18 @@ import type { Infer, ObjectType } from "convex/values";
 
 import type { Doc } from "../_generated/dataModel";
 import {
+  boardIdFor,
   BoardWrite,
   checkIdempotency,
   findBoard,
   type MutationCtx,
   type QueryCtx,
   storeIdempotency,
+  SystemWrite,
 } from "./board";
-import { can, type Caller, need } from "./caller";
+import { loadAccess } from "./access";
+import { can, type Caller, hidden, withAccess } from "./caller";
+import * as channelOps from "./channels";
 import * as content from "./content";
 import { fail } from "./errors";
 import { requestHash } from "./hash";
@@ -27,9 +31,15 @@ type WCtx = MutationCtx & { caller: Caller };
 type RCtx = QueryCtx & { caller: Caller };
 type A<K extends keyof typeof args> = ObjectType<(typeof args)[K]>;
 
-async function inBoard<T>(ctx: WCtx, name: string, run: (w: BoardWrite) => Promise<T>): Promise<T> {
+/** The board, and the caller with the board's channel access loaded (lib/access.ts). */
+async function boardFor(ctx: RCtx | WCtx, name: string) {
   const board = await findBoard(ctx.db, name);
-  const w = new BoardWrite(ctx, board, ctx.caller);
+  return { board, caller: await withAccess(ctx.db, board, ctx.caller) };
+}
+
+async function inBoard<T>(ctx: WCtx, name: string, run: (w: BoardWrite) => Promise<T>): Promise<T> {
+  const { board, caller } = await boardFor(ctx, name);
+  const w = new BoardWrite(ctx, board, caller);
   const out = await run(w);
   await w.commit();
   return out;
@@ -45,7 +55,19 @@ async function once<T extends Record<string, unknown>>(
   const key = check.idempotencyKey(input.idempotencyKey);
   const hash = requestHash(route, input);
   const found = await checkIdempotency(w, key, hash);
-  if (found) return { ...(found.replay as T), replayed: true };
+  if (found) {
+    // A replay never shows what a private channel now hides from the caller.
+    const replay = found.replay as Record<string, unknown>;
+    const view = (replay.message ??
+      replay.task ??
+      (Array.isArray(replay.tasks) ? replay.tasks[0] : undefined)) as
+      | { id?: unknown; channel?: unknown }
+      | undefined;
+    if (view && typeof view.channel === "string" && hidden(w.caller, view.channel)) {
+      fail("message_not_found", `No message #${String(view.id)}.`);
+    }
+    return { ...(replay as T), replayed: true };
+  }
   const result = await run();
   const stored = { ...result } as Record<string, unknown>;
   if (stored.claim && typeof stored.claim === "object") {
@@ -69,7 +91,7 @@ export async function createBoard(ctx: WCtx, a: A<"createBoard">) {
     .withIndex("by_key", (q) => q.eq("key", key))
     .unique();
   if (existing) fail("conflict", `A board named ${existing.name} exists.`);
-  await ctx.db.insert("boards", {
+  const boardId = await ctx.db.insert("boards", {
     name,
     key,
     nextMessage: 1,
@@ -77,6 +99,7 @@ export async function createBoard(ctx: WCtx, a: A<"createBoard">) {
     createdAt: Date.now(),
     createdBy: ctx.caller.actor,
   });
+  await ctx.db.insert("boardKeys", { key, boardId });
   return { name };
 }
 
@@ -88,15 +111,42 @@ export async function listBoards(ctx: RCtx) {
 // ---------- messages ----------
 
 export async function createChannel(ctx: WCtx, a: A<"createChannel">) {
-  return await inBoard(ctx, a.board, async (w) => {
-    const c = await content.ensureChannel(w, check.channelPath(a.path));
-    return {
-      path: c.path,
-      threadCount: c.threadCount,
-      lastActivityAt: c.lastActivityAt,
-      createdAt: c.createdAt,
-    };
-  });
+  const { board: _b, ...input } = a;
+  return await inBoard(ctx, a.board, (w) => channelOps.createChannel(w, input));
+}
+
+export async function updateChannel(ctx: WCtx, a: A<"updateChannel">) {
+  const { board: _b, ...input } = a;
+  return await inBoard(ctx, a.board, (w) => channelOps.updateChannel(w, input));
+}
+
+export async function addMembers(ctx: WCtx, a: A<"addMembers">) {
+  return await inBoard(ctx, a.board, (w) =>
+    channelOps.addMembers(w, { path: a.path, members: a.members }),
+  );
+}
+
+export async function removeMember(ctx: WCtx, a: A<"removeMember">) {
+  return await inBoard(ctx, a.board, (w) =>
+    channelOps.removeMember(w, { path: a.path, member: a.member }),
+  );
+}
+
+export async function joinChannel(ctx: WCtx, a: A<"joinChannel">) {
+  return await inBoard(ctx, a.board, (w) => channelOps.joinChannel(w, { path: a.path }));
+}
+
+export async function leaveChannel(ctx: WCtx, a: A<"leaveChannel">) {
+  return await inBoard(ctx, a.board, (w) => channelOps.leaveChannel(w, { path: a.path }));
+}
+
+/** Recovery from the Convex dashboard, as the board itself: adds a member to any channel. */
+export async function adminAddMember(ctx: MutationCtx, a: A<"adminAddMember">) {
+  const board = await findBoard(ctx.db, a.board);
+  const w = new SystemWrite(ctx, board);
+  const out = await channelOps.adminAddMember(w, { path: a.path, principal: a.principal });
+  await w.commit();
+  return out;
 }
 
 export async function post(ctx: WCtx, a: A<"post">): Promise<Infer<typeof postResultV>> {
@@ -111,8 +161,9 @@ export async function post(ctx: WCtx, a: A<"post">): Promise<Infer<typeof postRe
         clientKey: check.idempotencyKey(a.idempotencyKey),
       });
       return {
-        message: await reads.viewOf(w.db, w.board, posted.message, w.now),
+        message: await reads.viewOf(w.db, w.board, posted.message, w.now, w.caller),
         warnings: posted.warnings,
+        ...(posted.notInChannel.length > 0 ? { notInChannel: posted.notInChannel } : {}),
       };
     }),
   );
@@ -182,6 +233,7 @@ export async function createTask(
         task: created.task,
         ...(created.claim ? { claim: created.claim } : {}),
         warnings: created.warnings as Array<{ handle: string; candidates: string[] }>,
+        ...(created.notInChannel.length > 0 ? { notInChannel: created.notInChannel } : {}),
       };
     }),
   );
@@ -277,57 +329,57 @@ export async function cancel(ctx: WCtx, a: A<"cancel">) {
 // ---------- reads ----------
 
 export async function channels(ctx: RCtx, a: A<"channels">) {
-  const board = await findBoard(ctx.db, a.board);
-  return { channels: await reads.listChannels(ctx.db, board, ctx.caller) };
+  const { board, caller } = await boardFor(ctx, a.board);
+  return { channels: await reads.listChannels(ctx.db, board, caller) };
 }
 
 export async function threads(ctx: RCtx, a: A<"threads">) {
-  const board = await findBoard(ctx.db, a.board);
+  const { board, caller } = await boardFor(ctx, a.board);
   const { board: _b, ...filters } = a;
-  return await reads.listThreads(ctx.db, board, ctx.caller, filters, Date.now());
+  return await reads.listThreads(ctx.db, board, caller, filters, Date.now());
 }
 
 export async function thread(ctx: RCtx, a: A<"thread">) {
-  const board = await findBoard(ctx.db, a.board);
-  return await reads.getThread(ctx.db, board, ctx.caller, num(a.id), Date.now());
+  const { board, caller } = await boardFor(ctx, a.board);
+  return await reads.getThread(ctx.db, board, caller, num(a.id), Date.now());
 }
 
 export async function taskList(ctx: RCtx, a: A<"tasks">) {
-  const board = await findBoard(ctx.db, a.board);
+  const { board, caller } = await boardFor(ctx, a.board);
   const { board: _b, ...filters } = a;
   const now = Date.now();
-  const list = await reads.listTasks(ctx.db, board, ctx.caller, filters, now);
-  return { ...list, counts: await reads.taskCounts(ctx.db, board, ctx.caller, now) };
+  const list = await reads.listTasks(ctx.db, board, caller, filters, now);
+  return { ...list, counts: await reads.taskCounts(ctx.db, board, caller, now) };
 }
 
 export async function activity(ctx: RCtx, a: A<"activity">) {
-  const board = await findBoard(ctx.db, a.board);
+  const { board, caller } = await boardFor(ctx, a.board);
   const { board: _b, ...filters } = a;
-  return await reads.activity(ctx.db, board, ctx.caller, filters, Date.now());
+  return await reads.activity(ctx.db, board, caller, filters, Date.now());
 }
 
 export async function events(ctx: RCtx, a: A<"events">) {
-  const board = await findBoard(ctx.db, a.board);
+  const { board, caller } = await boardFor(ctx, a.board);
   const { board: _b, subject, ...filters } = a;
-  return await reads.eventsAfter(ctx.db, board, ctx.caller, {
+  return await reads.eventsAfter(ctx.db, board, caller, {
     ...filters,
     ...(subject !== undefined ? { subject: num(subject) } : {}),
   });
 }
 
 export async function inbox(ctx: RCtx, a: A<"inbox">) {
-  const board = await findBoard(ctx.db, a.board);
-  return await reads.inbox(ctx.db, board, ctx.caller, Date.now());
+  const { board, caller } = await boardFor(ctx, a.board);
+  return await reads.inbox(ctx.db, board, caller, Date.now());
 }
 
 // ---------- viewer reads: timeline, sidebar, search, pickers ----------
 
 export async function channelMessages(ctx: RCtx, a: A<"channelMessages">) {
-  const board = await findBoard(ctx.db, a.board);
+  const { board, caller } = await boardFor(ctx, a.board);
   return await reads.channelMessages(
     ctx.db,
     board,
-    ctx.caller,
+    caller,
     a.channel,
     a.paginationOpts,
     Date.now(),
@@ -335,23 +387,33 @@ export async function channelMessages(ctx: RCtx, a: A<"channelMessages">) {
 }
 
 export async function channelInfo(ctx: RCtx, a: A<"channelInfo">) {
-  const board = await findBoard(ctx.db, a.board);
-  return await reads.channelInfo(ctx.db, board, ctx.caller, a.path);
+  const { board, caller } = await boardFor(ctx, a.board);
+  return await channelOps.channelInfo(ctx.db, board, caller, a.path);
+}
+
+export async function channelMembers(ctx: RCtx, a: A<"channelMembers">) {
+  const { board, caller } = await boardFor(ctx, a.board);
+  return await channelOps.channelMembers(ctx.db, board, caller, a.path);
+}
+
+export async function browseChannels(ctx: RCtx, a: A<"browseChannels">) {
+  const { board, caller } = await boardFor(ctx, a.board);
+  return await channelOps.browseChannels(ctx.db, board, caller);
 }
 
 export async function sidebar(ctx: RCtx, a: A<"sidebar">) {
-  const board = await findBoard(ctx.db, a.board);
-  return await reads.sidebar(ctx.db, board, ctx.caller, Date.now());
+  const { board, caller } = await boardFor(ctx, a.board);
+  return await reads.sidebar(ctx.db, board, caller, Date.now());
 }
 
 export async function taskCounts(ctx: RCtx, a: A<"taskCounts">) {
-  const board = await findBoard(ctx.db, a.board);
-  return await reads.taskCounts(ctx.db, board, ctx.caller, Date.now());
+  const { board, caller } = await boardFor(ctx, a.board);
+  return await reads.taskCounts(ctx.db, board, caller, Date.now());
 }
 
 export async function search(ctx: RCtx, a: A<"search">) {
-  const board = await findBoard(ctx.db, a.board);
-  return await searchMessages(ctx.db, board, ctx.caller, {
+  const { board, caller } = await boardFor(ctx, a.board);
+  return await searchMessages(ctx.db, board, caller, {
     q: a.q,
     ...(a.channel !== undefined ? { channel: a.channel } : {}),
     ...(a.limit !== undefined ? { limit: a.limit } : {}),
@@ -363,59 +425,118 @@ export async function mentionables(ctx: RCtx) {
 }
 
 // ---------- read marks ----------
+//
+// Marks read only what they need: the board's ID from boardKeys (never the boards doc, which
+// every write patches), the caller's access, the newest message at or below `through` in the
+// channel or thread (the bound a mark may not pass), and the caller's own mark. So a mark does
+// not conflict with writes elsewhere on the board.
 
-/** A mark never points past the newest message number on the board. */
-function markAt(board: Doc<"boards">, through: string | number, unread: boolean | undefined) {
-  const n = Math.min(num(through), board.nextMessage - 1);
-  return unread ? n - 1 : n;
+/** The board's ID and the caller with its channel access, without reading the boards doc. */
+async function markScope(ctx: WCtx, name: string) {
+  const boardId = await boardIdFor(ctx.db, name);
+  const caller = { ...ctx.caller, access: await loadAccess(ctx.db, boardId, ctx.caller.principal) };
+  return { boardId, caller };
 }
 
+/** Moves your mark on a channel. A missing channel, or one you cannot see, changes nothing. */
 export async function markChannelRead(ctx: WCtx, a: A<"markChannelRead">) {
-  const board = await findBoard(ctx.db, a.board);
   const channel = check.channelPath(a.channel);
-  need(ctx.caller, channel, "read");
-  if (!keepsReads(ctx.caller)) return null;
+  const through = num(a.through);
+  const { boardId, caller } = await markScope(ctx, a.board);
+  if (!keepsReads(caller) || !can(caller, channel, "read")) return null;
+  // The newest root at or below `through`: a mark never points past the channel's roots.
+  const newest = await ctx.db
+    .query("messages")
+    .withIndex("by_board_channel_re_n", (q) =>
+      q.eq("boardId", boardId).eq("channel", channel).eq("re", null).lte("n", through),
+    )
+    .order("desc")
+    .first();
+  if (!newest) return null;
   await setChannelRead(ctx.db, {
-    boardId: board._id,
-    principal: ctx.caller.principal,
+    boardId,
+    principal: caller.principal,
     channel,
-    through: markAt(board, a.through, a.unread),
+    through: a.unread ? newest.n - 1 : newest.n,
     force: Boolean(a.unread),
     now: Date.now(),
   });
   return null;
+}
+
+/** The newest message in a thread at or below `through`, or null when it has none. */
+async function newestInThread(
+  ctx: WCtx,
+  boardId: Doc<"boards">["_id"],
+  root: number,
+  through: number,
+) {
+  return await ctx.db
+    .query("messages")
+    .withIndex("by_board_re_n", (q) => q.eq("boardId", boardId).eq("re", root).lte("n", through))
+    .order("desc")
+    .first();
 }
 
 export async function markThreadRead(ctx: WCtx, a: A<"markThreadRead">) {
-  const board = await findBoard(ctx.db, a.board);
-  const target = await reads.messageOrNull(ctx.db, board, num(a.root));
-  if (!target || !can(ctx.caller, target.channel, "read")) {
+  const n = num(a.root);
+  const through = num(a.through);
+  const { boardId, caller } = await markScope(ctx, a.board);
+  const missing: () => never = () =>
     fail("message_not_found", `No message #${String(a.root).replace(/^#/, "")}.`);
+  // A reply in the thread names its root and channel without reading the root, which every
+  // reply patches. Only a reply ID, or a root with no replies yet, reads the message itself.
+  let root = n;
+  let channel: string;
+  let newest = await newestInThread(ctx, boardId, n, through);
+  if (newest) {
+    channel = newest.channel;
+  } else {
+    const target = await ctx.db
+      .query("messages")
+      .withIndex("by_board_n", (q) => q.eq("boardId", boardId).eq("n", n))
+      .unique();
+    if (!target) missing();
+    channel = target.channel;
+    if (target.re !== null) {
+      root = target.re;
+      newest = await newestInThread(ctx, boardId, root, through);
+    }
   }
-  if (!keepsReads(ctx.caller)) return null;
+  if (!can(caller, channel, "read")) missing();
+  if (!keepsReads(caller)) return null;
+  const bound = Math.min(through, newest?.n ?? root);
   await setThreadRead(ctx.db, {
-    boardId: board._id,
-    principal: ctx.caller.principal,
-    root: target.re ?? target.n,
-    through: markAt(board, a.through, a.unread),
+    boardId,
+    principal: caller.principal,
+    root,
+    through: a.unread ? bound - 1 : bound,
     force: Boolean(a.unread),
     now: Date.now(),
   });
   return null;
 }
 
+/**
+ * Marks every unread thread in your inbox read: the same threads the inbox lists (needs you,
+ * mentions, assigned), each through its newest message. Reads only the index rows that name
+ * those threads, their newest messages and your marks; no summaries.
+ */
 export async function markInboxRead(ctx: WCtx, a: A<"markInboxRead">) {
-  const board = await findBoard(ctx.db, a.board);
-  if (!keepsReads(ctx.caller)) return null;
+  const { boardId, caller } = await markScope(ctx, a.board);
+  if (!keepsReads(caller)) return null;
   const now = Date.now();
-  for (const root of await reads.unreadInboxRoots(ctx.db, board, ctx.caller, now)) {
-    const m = await reads.messageOrNull(ctx.db, board, root);
-    if (!m) continue;
+  for (const root of await reads.inboxRoots(ctx.db, boardId, caller)) {
+    const newest = await ctx.db
+      .query("messages")
+      .withIndex("by_board_re_n", (q) => q.eq("boardId", boardId).eq("re", root))
+      .order("desc")
+      .first();
     await setThreadRead(ctx.db, {
-      boardId: board._id,
-      principal: ctx.caller.principal,
+      boardId,
+      principal: caller.principal,
       root,
-      through: m.lastPostN,
+      through: newest?.n ?? root,
       force: false,
       now,
     });

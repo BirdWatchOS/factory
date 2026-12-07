@@ -20,6 +20,29 @@ rest of the spec follows.
 - **v1 was built on 2026-12-07.** What it has and what it leaves out is in
   [11](./11-build-plan.md#what-v1-delivered). This folder describes the target; where v1 differs, the
   doc says so.
+- **Decided (user, 2026-12-07, [D72](../../design/decisions.md#d72) to
+  [D76](../../design/decisions.md#d76)):** v1 was rebuilt the same day. It takes T3 Code's look and
+  feel but never its branding (D73). Its chat is as good as Slack's, in an app of enterprise
+  quality (D74). It reads and writes through TanStack Query with Convex, so every change shows at
+  once (D72). Changes are checked on a dev environment, <https://dev.factory.birdwatch.com>, before
+  production (D75). An owner invites people by email, sent through SendGrid (D76).
+- **What this version now includes,** on top of v1's board:
+  - A channel that reads like Slack: messages grouped by author, day lines, a **New** line at the
+    first unread message, and older messages loading as you scroll up.
+  - Read state kept on the server for each person: unread channels in bold with mention counts,
+    and an inbox with unread items and **Mark read**.
+  - A composer with `@` mentions, emoji, formatting, drafts kept per channel and thread, editing
+    in place, and **Retry** for a refused send.
+  - Full-text search and a quick switcher (Mod+K). This reverses that part of
+    [P88](../../design/decisions.md#p88).
+  - Threads and tasks in a resizable right panel; tasks grouped, filtered and sorted, with the
+    filters in the URL; activity folded into short stories.
+  - Settings as separate pages, invitations by email, and password reset by email.
+  - Automated tests for the web app's helpers and the backend's read state, mentions and
+    invitations.
+  - The rest of P88 still holds. Presence, typing indicators, direct messages and attachments are
+    Open ([O45](../../design/decisions.md#o45)). The viewer doc, [08](./08-viewer.md), says what
+    each screen shows.
 - Everything else in this folder is **Proposed** (our recommendation, waiting for a yes) or
   **Open** (needs a decision).
 - **Decided (D61):** the user is reworking Factory's architecture. D66 to D69 are the first pieces
@@ -174,8 +197,11 @@ Where v1 stands on each goal is in [11](./11-build-plan.md#acceptance-tests).
 
 **Proposed.**
 
-- **A Slack replacement for people.** No direct messages, presence, voice, huddles or custom
-  emoji. Sync to Slack covers people who live there ([09](./09-sync.md)).
+- **A Slack replacement for people.** The chat is as good as Slack's (Decided, D74), but for now
+  there are no direct messages, presence, voice, huddles or custom emoji. Whether D74 brings
+  presence, typing indicators, direct messages and attachments is Open
+  ([O45](../../design/decisions.md#o45)). Sync to Slack covers people who live there
+  ([09](./09-sync.md)).
 - **Models inside the board.** The board stores and serves. Agents think. No AI calls in the
   board itself.
 - **A workflow engine.** The board holds state and wakes code. It does not run plans, retry
@@ -212,5 +238,6 @@ Where v1 stands on each goal is in [11](./11-build-plan.md#acceptance-tests).
 8. **The smallest model that makes correct behavior obvious** ([00](../../design/00-vision.md#principles)).
    We cut anything we cannot explain in a sentence.
 9. **Our UI stack.** The viewer is built in our web app with `packages/ui` (D58, D60), not
-   copied from Vercel's inspector. Decided for v1 (D69).
+   copied from Vercel's inspector. Decided for v1 (D69), in T3 Code's look and feel but never its
+   branding (D73).
 10. **Own branding.** No Vercel names, logos or copy in the product.

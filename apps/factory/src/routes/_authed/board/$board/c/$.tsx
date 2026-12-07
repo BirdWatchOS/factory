@@ -1,120 +1,126 @@
+// A channel: its threads' first messages as a Slack-like timeline, newest at the bottom, with the
+// composer under them. A row's replies open in the right panel (?thread=n); a linked message
+// (?message=n) scrolls into view and flashes.
+// After t3code@cba2f06 apps/web/src/components/ChatView.tsx (header, timeline and composer).
 import { Button } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/button";
-import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyTitle,
-} from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/empty";
-import { Input } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/input";
-import { Skeleton } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/skeleton";
-import { createFileRoute } from "@tanstack/react-router";
-import { useMutation, useQuery } from "convex/react";
-import { ListChecksIcon, MessageSquareIcon } from "lucide-react";
-import { useDeferredValue, useState } from "react";
+import { useSuspenseQuery } from "@tanstack/react-query";
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { PlusIcon } from "lucide-react";
+import { useState } from "react";
 
-import { Composer } from "~/components/board/composer";
-import { MoreButton, Page } from "~/components/board/page";
-import { ThreadCard } from "~/components/board/thread-card";
-import { api } from "~/lib/api";
-import { newKey } from "~/lib/board";
-import { useOpenThread } from "~/lib/navigation";
+import { NotFound } from "~/components/not-found";
+import { Page } from "~/components/page";
+import { type ChannelInfo, q, throwRouteError } from "~/data/queries";
+import { ChannelHeaderActions, useChannelCrumbs } from "~/features/chat/channel-header";
+import { ChannelTimeline } from "~/features/chat/timeline/channel-timeline";
+import { useShell } from "~/shell/shell-context";
+
+/** "eng/backend/" from the address becomes the channel path "eng/backend". */
+function channelOf(splat: string | undefined): string {
+  return (splat ?? "").replace(/^\/+|\/+$/g, "");
+}
+
+/** How long a channel's facts stay subscribed after the pointer only passed over its link. */
+const PRELOAD_GC_MS = 15_000;
 
 export const Route = createFileRoute("/_authed/board/$board/c/$")({
-  component: Channel,
+  loader: async ({ context: { queryClient }, params, cause }) => {
+    const info = q.channelInfo(params.board, channelOf(params._splat));
+    // Hovering a link preloads: warm the channel's facts without waiting, and let them go soon,
+    // since channelInfo is a live subscription that re-runs on every post to the channel. The
+    // board layout has already loaded the sidebar and you.
+    if (cause === "preload") {
+      void queryClient.prefetchQuery({ ...info, gcTime: PRELOAD_GC_MS });
+      return;
+    }
+    try {
+      await Promise.all([
+        queryClient.ensureQueryData(info),
+        queryClient.ensureQueryData(q.sidebar(params.board)),
+        queryClient.ensureQueryData(q.me()),
+      ]);
+    } catch (error) {
+      throwRouteError(error);
+    }
+  },
+  head: ({ params }) => ({
+    meta: [{ title: `# ${channelOf(params._splat)} · ${params.board} · Factory` }],
+  }),
+  component: ChannelPage,
 });
 
-function Channel() {
+function ChannelPage() {
   const { board, _splat } = Route.useParams();
-  const channel = (_splat ?? "").replace(/\/+$/, "");
-  const search = Route.useSearch();
-  const [text, setText] = useState("");
-  const query = useDeferredValue(text.trim());
-  const [limit, setLimit] = useState(50);
-  const [asTask, setAsTask] = useState(false);
-  const page = useQuery(api.board.threads, {
-    board,
-    channel,
-    limit,
-    ...(query ? { text: query } : {}),
-  });
-  const post = useMutation(api.board.post);
-  const createTask = useMutation(api.board.createTask);
-  const open = useOpenThread();
+  const channel = channelOf(_splat);
+  const { data: info } = useSuspenseQuery(q.channelInfo(board, channel));
+  // A fresh view per channel: its scroll position, "New" divider and read marks start over.
+  return <ChannelView board={board} channel={channel} info={info} key={`${board}/${channel}`} />;
+}
 
+function ChannelView({
+  board,
+  channel,
+  info,
+}: {
+  board: string;
+  channel: string;
+  info: ChannelInfo;
+}) {
+  const crumbs = useChannelCrumbs(board, channel);
+  const shell = useShell();
+  // Whether this view has shown the channel. When it then turns null (you were removed, or it
+  // was made private without you), say so instead of claiming it does not exist. Adjusted while
+  // rendering, so no frame shows the wrong message.
+  const [wasFound, setWasFound] = useState(info !== null);
+  if (info !== null && !wasFound) setWasFound(true);
+
+  const toBoard = (
+    <Button
+      render={<Link params={{ board }} replace to="/board/$board" />}
+      variant={wasFound ? "default" : "outline"}
+    >
+      Go to the board
+    </Button>
+  );
+
+  if (!info && wasFound) {
+    return (
+      <Page crumbs={crumbs}>
+        <NotFound
+          action={toBoard}
+          description="Someone removed you from it, or made it private. Ask a member to add you back."
+          title={`You no longer have access to # ${channel}`}
+        />
+      </Page>
+    );
+  }
+  if (!info) {
+    return (
+      <Page crumbs={crumbs}>
+        <NotFound
+          action={
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <Button onClick={() => shell.openCreateChannel("", channel)}>
+                <PlusIcon aria-hidden="true" />
+                Create # {channel}
+              </Button>
+              {toBoard}
+            </div>
+          }
+          description={`There is no # ${channel} on ${board}, or you can't read it. It may have been renamed.`}
+          title="Channel not found"
+        />
+      </Page>
+    );
+  }
   return (
     <Page
-      title={<span className="font-mono">{channel}</span>}
-      subtitle="Threads with the newest activity first."
-      actions={
-        <Input
-          type="search"
-          size="sm"
-          placeholder="Search this channel"
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          className="w-56"
-        />
-      }
+      actions={<ChannelHeaderActions board={board} channel={channel} />}
+      border={false}
+      crumbs={crumbs}
+      scroll={false}
     >
-      <div className="flex h-full min-h-0 flex-col">
-        <div className="min-h-0 flex-1 overflow-y-auto">
-          {page === undefined ? (
-            <div className="space-y-3 p-4">
-              {[0, 1, 2].map((i) => (
-                <Skeleton key={i} className="h-16 w-full" />
-              ))}
-            </div>
-          ) : page.threads.length === 0 ? (
-            <Empty>
-              <EmptyHeader>
-                <EmptyTitle>{query ? "No matches" : "No threads yet"}</EmptyTitle>
-                <EmptyDescription>
-                  {query ? "Try other words." : "Start one below."}
-                </EmptyDescription>
-              </EmptyHeader>
-            </Empty>
-          ) : (
-            <>
-              {page.threads.map((t) => (
-                <ThreadCard
-                  key={t.root.id}
-                  summary={t}
-                  selected={String(search.thread) === t.root.id}
-                  onOpen={() => open(t.root.id)}
-                />
-              ))}
-              <MoreButton
-                shown={page.threads.length}
-                limit={limit}
-                onMore={() => setLimit((l) => Math.min(200, l + 50))}
-              />
-            </>
-          )}
-        </div>
-        <div className="shrink-0 border-t p-3">
-          <Composer
-            placeholder={asTask ? `New task in ${channel}` : `Message ${channel}`}
-            submitLabel={asTask ? "Make task" : "Send"}
-            extra={
-              <Button
-                size="xs"
-                variant={asTask ? "secondary" : "ghost"}
-                onClick={() => setAsTask((v) => !v)}
-                aria-pressed={asTask}
-              >
-                {asTask ? <ListChecksIcon /> : <MessageSquareIcon />}
-                {asTask ? "As a task" : "As a message"}
-              </Button>
-            }
-            onSend={async (body) => {
-              const result = asTask
-                ? (await createTask({ board, channel, text: body, idempotencyKey: newKey() })).task
-                : (await post({ board, channel, text: body, idempotencyKey: newKey() })).message;
-              if (asTask) open(result.id);
-            }}
-          />
-        </div>
-      </div>
+      <ChannelTimeline board={board} channel={channel} info={info} />
     </Page>
   );
 }

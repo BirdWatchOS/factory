@@ -3,7 +3,10 @@
 // After t3code@cba2f06 apps/web/src/components/chat/MessageCopyButton.tsx and
 // apps/web/src/components/ui/anchoredCopyToast.ts.
 import { anchoredToastManager } from "@birdwatch/factory-ui/src/components/toast";
-import { Button, type ButtonSize } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/button";
+import {
+  Button,
+  type ButtonSize,
+} from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/button";
 import { SharedTooltipTrigger } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/shared-tooltip";
 import { CheckIcon, CopyIcon, type LucideIcon } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";

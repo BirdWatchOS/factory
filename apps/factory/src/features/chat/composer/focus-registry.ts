@@ -1,0 +1,100 @@
+// The mounted composers, so typing or pasting with nothing focused lands in one (the last one
+// used, else the first mounted), and Edit or a closed message editor can hand focus back.
+// After t3code@cba2f06 apps/web/src/components/chat/composerFocusRedirect.ts (its callers).
+import {
+  pasteTextToFocusComposer,
+  shouldTypeToFocusComposer,
+} from "@birdwatch/factory-ui/src/vendor/t3code/components/chat/composerFocusRedirect";
+import type { Editor } from "@tiptap/core";
+
+interface Entry {
+  editor: Editor;
+  draftKey: string;
+  /** Saves the draft now (the composer saves 300ms after typing stops). */
+  flush: () => void;
+}
+
+// Browser only: composers mount after hydration, so this never holds anything on the server.
+const mounted: Entry[] = [];
+let lastFocused: Entry | null = null;
+
+function usable(entry: Entry | null): entry is Entry {
+  return entry !== null && !entry.editor.isDestroyed && entry.editor.isEditable;
+}
+
+function currentTarget(): Entry | null {
+  if (usable(lastFocused) && mounted.includes(lastFocused)) return lastFocused;
+  return mounted.find(usable) ?? null;
+}
+
+function onKeyDown(event: KeyboardEvent) {
+  if (!shouldTypeToFocusComposer(event)) return;
+  const entry = currentTarget();
+  // Focus moves before the key's input, so the character lands in the composer.
+  entry?.editor.commands.focus("end");
+}
+
+function onPaste(event: ClipboardEvent) {
+  const text = pasteTextToFocusComposer(event);
+  if (text === null) return;
+  const entry = currentTarget();
+  if (!entry) return;
+  event.preventDefault();
+  entry.editor.commands.focus("end");
+  entry.editor.view.pasteText(text);
+}
+
+/** Adds a composer; the returned function removes it. */
+export function registerComposer(
+  editor: Editor,
+  draftKey: string,
+  flush: () => void = () => {},
+): () => void {
+  const entry: Entry = { editor, draftKey, flush };
+  mounted.push(entry);
+  if (mounted.length === 1) {
+    window.addEventListener("keydown", onKeyDown, true);
+    window.addEventListener("paste", onPaste);
+  }
+  return () => {
+    const index = mounted.indexOf(entry);
+    if (index !== -1) mounted.splice(index, 1);
+    if (lastFocused === entry) lastFocused = null;
+    if (mounted.length === 0) {
+      window.removeEventListener("keydown", onKeyDown, true);
+      window.removeEventListener("paste", onPaste);
+    }
+  };
+}
+
+/** Remembers the composer the person used last. */
+export function noteComposerFocus(editor: Editor): void {
+  lastFocused = mounted.find((entry) => entry.editor === editor) ?? lastFocused;
+}
+
+/** Saves what the open composers for `draftKey` hold, so the stored draft is current. */
+export function flushComposerDraft(draftKey: string): void {
+  for (const entry of mounted) {
+    if (entry.draftKey === draftKey && !entry.editor.isDestroyed) entry.flush();
+  }
+}
+
+/** Whether an open composer for `draftKey` holds text right now (saved or not). */
+export function composerHasText(draftKey: string): boolean {
+  return mounted.some(
+    (entry) => entry.draftKey === draftKey && !entry.editor.isDestroyed && !entry.editor.isEmpty,
+  );
+}
+
+/**
+ * Focuses the composer for `draftKey`, or the last one used. False when none is mounted.
+ */
+export function focusComposer(draftKey?: string): boolean {
+  const entry =
+    draftKey === undefined
+      ? currentTarget()
+      : (mounted.find((e) => e.draftKey === draftKey && usable(e)) ?? null);
+  if (!entry) return false;
+  entry.editor.commands.focus("end");
+  return true;
+}

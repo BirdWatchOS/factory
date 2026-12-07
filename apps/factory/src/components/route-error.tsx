@@ -14,6 +14,7 @@ import { type ErrorComponentProps, Link, useLocation, useRouter } from "@tanstac
 import { LockIcon, RefreshCwIcon, TriangleAlertIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
+import { ErrorDetails } from "~/components/error-state";
 import { NotFound } from "~/components/not-found";
 import { authClient } from "~/lib/auth-client";
 import { errorCode, errorText } from "~/lib/board";
@@ -96,7 +97,9 @@ export function RouteError({ error, reset }: ErrorComponentProps) {
           <TriangleAlertIcon />
         </EmptyMedia>
         <EmptyTitle>Something went wrong</EmptyTitle>
-        <EmptyDescription>{errorText(error) || "This page could not load."}</EmptyDescription>
+        <EmptyDescription>
+          {errorText(error, "This page could not load. Try again.")}
+        </EmptyDescription>
       </EmptyHeader>
       <EmptyContent>
         <div className="flex flex-wrap justify-center gap-2">
@@ -105,15 +108,7 @@ export function RouteError({ error, reset }: ErrorComponentProps) {
             Go to the main board
           </Button>
         </div>
-        <details className="w-full text-start">
-          <summary className="cursor-pointer text-muted-foreground text-xs">Error details</summary>
-          <pre
-            suppressHydrationWarning
-            className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap rounded-lg border bg-muted/40 px-3 py-2 font-mono text-xs"
-          >
-            {errorReport(error, pathname)}
-          </pre>
-        </details>
+        <ErrorDetails error={error} report={errorReport(error, pathname)} />
       </EmptyContent>
     </Frame>
   );

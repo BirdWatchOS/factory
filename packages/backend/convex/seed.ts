@@ -15,7 +15,7 @@ export const ensureMainBoard = internalMutation({
       .withIndex("by_key", (q) => q.eq("key", "main"))
       .unique();
     if (!existing) {
-      await ctx.db.insert("boards", {
+      const boardId = await ctx.db.insert("boards", {
         name: "main",
         key: "main",
         nextMessage: 1,
@@ -23,6 +23,7 @@ export const ensureMainBoard = internalMutation({
         createdAt: Date.now(),
         createdBy: a.by,
       });
+      await ctx.db.insert("boardKeys", { key: "main", boardId });
     }
     return null;
   },

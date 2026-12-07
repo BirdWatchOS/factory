@@ -30,6 +30,18 @@ export const LIMITS = {
   searchQuery: 200,
   searchLimitDefault: 20,
   searchLimitMax: 50,
+  /** A channel's topic: one line. */
+  topic: 250,
+  /** A channel's description. */
+  description: 1_000,
+  /** People and services added to a channel in one call. */
+  membersPerCall: 100,
+  /** Rows a members list returns. */
+  memberList: 1_000,
+  /** Private channels on one board. Access checks read them all, so they are capped. */
+  privateChannels: 1_000,
+  /** People one "Limit to members" may turn into member rows in one write. */
+  limitToMembers: 5_000,
 } as const;
 
 const SEGMENT = /^[a-z0-9][a-z0-9_-]*$/;
@@ -198,6 +210,55 @@ export function claimToken(value: unknown): string {
     fail("invalid_request", "A claim token is 32 random bytes as 43 base64url characters.");
   }
   return value;
+}
+
+/** A channel's topic: one line, at most 250 characters. Empty or only spaces means none. */
+export function channelTopic(value: unknown): string | null {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== "string") fail("invalid_request", "topic must be a string.");
+  const topic = value.trim();
+  if (topic.length === 0) return null;
+  if (topic.length > LIMITS.topic)
+    fail("too_large", `A topic is at most ${LIMITS.topic} characters.`);
+  if (CONTROL.test(topic))
+    fail("invalid_request", "A topic is one line, with no control characters.");
+  return topic;
+}
+
+/** A channel's description: plain text, at most 1,000 characters. Empty means none. */
+export function channelDescription(value: unknown): string | null {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== "string") fail("invalid_request", "description must be a string.");
+  const description = value.trim();
+  if (description.length === 0) return null;
+  if (description.length > LIMITS.description) {
+    fail(
+      "too_large",
+      `A description is at most ${LIMITS.description.toLocaleString("en-US")} characters.`,
+    );
+  }
+  if (description.includes("\u0000")) {
+    fail("invalid_request", "description contains a NUL character.");
+  }
+  return description;
+}
+
+/**
+ * Someone to add to a channel, as a principal: "user:ada" or "service:ci". An actor ID such as
+ * "user:ada+claude" counts as its principal, because agent profiles use their person's
+ * memberships.
+ */
+export function memberPrincipal(value: unknown): string {
+  if (typeof value !== "string")
+    fail("invalid_request", "A member is a principal such as user:ada.");
+  const principal = value.split("+", 1)[0]!;
+  if (!/^(user|service):[a-z0-9][a-z0-9-]{0,40}$/.test(principal)) {
+    fail(
+      "invalid_request",
+      `"${value.slice(0, 80)}" is not a member ID. Use user:<handle> or service:<name>.`,
+    );
+  }
+  return principal;
 }
 
 /** A message reference: 42, "42" or "#42". */

@@ -3,7 +3,10 @@
 // After t3code@cba2f06 apps/web/src/components/chat/ComposerCodeBlockLanguagePicker.tsx.
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
 import { Badge } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/badge";
-import { Button, type ButtonSize } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/button";
+import {
+  Button,
+  type ButtonSize,
+} from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/button";
 import {
   Combobox,
   ComboboxEmpty,
@@ -73,7 +76,11 @@ export function ActorCombobox({
   const none: ActorOption = { actor: NONE, name: clearLabel, kind: "person" };
   const known = actors.find((option) => option.actor === value);
   const selected: ActorOption | null =
-    value === null ? (allowClear ? none : null) : (known ?? { actor: value, name: value, kind: "person" });
+    value === null
+      ? allowClear
+        ? none
+        : null
+      : (known ?? { actor: value, name: value, kind: "person" });
   const items = allowClear ? [none, ...actors] : [...actors];
   const ranked = rankActors(actors, query);
   const filteredItems = allowClear && !query.trim() ? [none, ...ranked] : ranked;

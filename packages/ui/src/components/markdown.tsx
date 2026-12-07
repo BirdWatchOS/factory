@@ -3,14 +3,17 @@
 // are blocked. Links open without a confirm step; links to other sites open in a new tab.
 // Mentions written as @[actor-id] render as chips, and #12 becomes a link to thread 12, except
 // inside code and links. The app passes the renderers, so this file needs no router.
+// Most chat messages are a plain line, so text with no Markdown or HTML syntax skips the parser
+// (PlainMarkdown) and renders the same markup Streamdown would. Shiki loads only for text with a
+// fenced code block (markdown-code.ts).
 // Ours: written for Factory, not copied. The root class is the chat-markdown style (D73).
-import { code } from "@streamdown/code";
-import { createContext, type ComponentProps, type ReactNode, use } from "react";
+import { createContext, type ComponentProps, Fragment, type ReactNode, use } from "react";
 import { harden } from "rehype-harden";
 import { defaultRehypePlugins, Streamdown, type Components } from "streamdown";
 import type { Pluggable, PluggableList } from "unified";
 
 import { cn } from "../lib/utils";
+import { lazyCodeHighlighter } from "./markdown-code";
 
 function required(name: string): Pluggable {
   const plugin = defaultRehypePlugins[name];
@@ -85,7 +88,18 @@ function isElement(node: HastNode): node is HastElement {
 function replaceReferences(parent: HastParent): void {
   let changed = false;
   const next: HastNode[] = [];
-  for (const child of parent.children) {
+  let afterBreak = false;
+  for (const original of parent.children) {
+    let child = original;
+    // A hard break is a <br> and a "\n"; paragraphs keep their newlines (white-space: pre-line in
+    // chat.css), so that "\n" would add a second, empty line.
+    if (afterBreak && isText(child) && child.value.startsWith("\n")) {
+      changed = true;
+      afterBreak = false;
+      if (child.value.length === 1) continue;
+      child = { type: "text", value: child.value.slice(1) };
+    }
+    afterBreak = isElement(child) && child.tagName === "br";
     if (isText(child)) {
       const parts = splitReferences(child.value);
       if (parts) {
@@ -105,7 +119,7 @@ function replaceReferences(parent: HastParent): void {
 
 /**
  * Runs after the sanitizer and harden, so the two elements it adds are ours alone: message text
- * cannot produce them.
+ * cannot produce them. Also drops the newline after a hard break (see replaceReferences).
  */
 function rehypeBoardReferences() {
   return (tree: unknown) => {
@@ -113,14 +127,19 @@ function rehypeBoardReferences() {
   };
 }
 
-// One list per origin, so Streamdown sees the same plugins on every render.
+// One list per origin and per raw-HTML need, so Streamdown sees the same plugins on every render.
 const rehypeByOrigin = new Map<string, PluggableList>();
 
-function rehypeFor(origin: string): PluggableList {
-  const cached = rehypeByOrigin.get(origin);
+/**
+ * The hardened rehype plugins. rehype-raw parses the HTML in a message a second time (parse5); text
+ * without a "<" has no HTML, so it skips that pass. Sanitize and harden always run.
+ */
+function rehypeFor(origin: string, withRaw: boolean): PluggableList {
+  const key = `${withRaw ? "raw" : "plain"}\u0000${origin}`;
+  const cached = rehypeByOrigin.get(key);
   if (cached) return cached;
   const list: PluggableList = [
-    raw,
+    ...(withRaw ? [raw] : []),
     sanitize,
     undoubleClobberPrefix,
     [
@@ -135,11 +154,13 @@ function rehypeFor(origin: string): PluggableList {
     ],
     rehypeBoardReferences,
   ];
-  rehypeByOrigin.set(origin, list);
+  rehypeByOrigin.set(key, list);
   return list;
 }
 
-const PLUGINS = { code };
+// Passed only to text with a fenced code block, so other messages never ask for Shiki.
+const CODE_PLUGINS = { code: lazyCodeHighlighter };
+const CODE_FENCE = /```|~~~/;
 
 interface Renderers {
   origin: string;
@@ -194,8 +215,16 @@ function MentionElement(props: Record<string, unknown>) {
 
 function ThreadElement(props: Record<string, unknown>) {
   const { renderThreadLink } = use(RenderersContext);
-  const number = Number(props["data-number"]);
-  return Number.isSafeInteger(number) && number > 0 ? <>{renderThreadLink(number)}</> : null;
+  return <>{threadReference(String(props["data-number"] ?? ""), renderThreadLink)}</>;
+}
+
+/** "#12" as a thread link; "#0" and numbers past the safe range stay text. */
+function threadReference(
+  digits: string,
+  renderThreadLink: (number: number) => ReactNode,
+): ReactNode {
+  const number = Number(digits);
+  return Number.isSafeInteger(number) && number > 0 ? renderThreadLink(number) : `#${digits}`;
 }
 
 const COMPONENTS: Components = {
@@ -218,7 +247,13 @@ export interface MarkdownProps {
   className?: string;
 }
 
-export function Markdown({
+/** A message's Markdown. Text with no Markdown or HTML syntax takes the fast path (PlainMarkdown). */
+export function Markdown(props: MarkdownProps) {
+  return isPlainText(props.children) ? <PlainMarkdown {...props} /> : <RichMarkdown {...props} />;
+}
+
+/** The full pipeline: Streamdown with the hardened plugins. */
+export function RichMarkdown({
   children,
   origin,
   renderMention,
@@ -230,12 +265,110 @@ export function Markdown({
       <Streamdown
         className={cn("chat-markdown", className)}
         mode="static"
-        plugins={PLUGINS}
-        rehypePlugins={rehypeFor(origin)}
+        {...(CODE_FENCE.test(children) ? { plugins: CODE_PLUGINS } : {})}
+        rehypePlugins={rehypeFor(origin, children.includes("<"))}
         components={COMPONENTS}
       >
         {children}
       </Streamdown>
     </RenderersContext>
+  );
+}
+
+// ---------- the fast path ----------
+
+// Streamdown's own root classes; its className prop is merged after them, as here.
+// message-text.test.tsx checks that both paths still render the same markup.
+const STREAMDOWN_ROOT = "space-y-4 whitespace-normal [&>*:first-child]:mt-0 [&>*:last-child]:mb-0";
+
+const MENTION = /@\[([^\]\s]{1,120})\]/g;
+// Actor IDs made only of these read as plain text in Markdown too.
+const PLAIN_ACTOR = /^[\p{L}\p{N}:+.-]+$/u;
+// A line that could open a block: indentation, a heading, a quote, a list item, a setext
+// underline or a thematic break.
+const BLOCK_START = /^(?:[ \t]|#{1,6}(?:[ \t]|$)|[>*+-]|\d{1,9}[.)]|=+[ \t]*$)/m;
+// Trailing spaces (a hard break, or spaces Markdown trims), carriage returns and NUL.
+const TRAILING_SPACE = /[ \t]$|[\r\0]/m;
+// Emphasis, strikethrough, code, links, HTML, tables and backslash escapes.
+const INLINE_SYNTAX = /[*_~`[<|\\]/;
+// Character references Markdown decodes ("&amp;", "&#169;").
+const ENTITY = /&(?:#\d{1,7}|#x[\da-f]{1,6}|[a-z][a-z\d]{1,31});/i;
+// Literal autolinks (GFM): URLs, www. and email addresses.
+const AUTOLINK = /https?:\/\/|www\.|[^\s@]@[a-z\d]/i;
+
+/**
+ * Whether Markdown would render `text` as plain paragraphs: no block or inline syntax, no HTML,
+ * no entity and no link. Mentions (@[actor]) and #12 references are allowed.
+ */
+export function isPlainText(text: string): boolean {
+  const rest = text.replace(MENTION, (all, actor: string) => (PLAIN_ACTOR.test(actor) ? "@" : all));
+  return !(
+    BLOCK_START.test(rest) ||
+    TRAILING_SPACE.test(rest) ||
+    INLINE_SYNTAX.test(rest) ||
+    ENTITY.test(rest) ||
+    AUTOLINK.test(rest)
+  );
+}
+
+/** Splits text into paragraphs at blank lines, as Markdown does, with their offsets as keys. */
+function paragraphs(text: string): { at: number; text: string }[] {
+  const out: { at: number; text: string }[] = [];
+  const blank = /\n{2,}/g;
+  let start = 0;
+  for (let match = blank.exec(text); ; match = blank.exec(text)) {
+    const end = match ? match.index : text.length;
+    const part = text.slice(start, end).replace(/^\n+|\n+$/g, "");
+    if (part) out.push({ at: start, text: part });
+    if (!match) break;
+    start = match.index + match[0].length;
+  }
+  return out;
+}
+
+/** A paragraph's text with its mentions and #12 references rendered. */
+function referenceNodes(
+  text: string,
+  renderMention: (actor: string) => ReactNode,
+  renderThreadLink: (number: number) => ReactNode,
+): ReactNode[] {
+  REFERENCE.lastIndex = 0;
+  const out: ReactNode[] = [];
+  let last = 0;
+  for (let match = REFERENCE.exec(text); match; match = REFERENCE.exec(text)) {
+    if (match.index > last) out.push(text.slice(last, match.index));
+    const [all, actor, digits] = match;
+    out.push(
+      <Fragment key={match.index}>
+        {actor ? renderMention(actor) : threadReference(digits ?? "", renderThreadLink)}
+      </Fragment>,
+    );
+    last = match.index + all.length;
+  }
+  if (last < text.length) out.push(text.slice(last));
+  return out;
+}
+
+/**
+ * Text with no Markdown syntax as paragraphs, without the parser: the markup Streamdown renders
+ * for it, mentions and #12 references included. Callers make sure the text is plain
+ * (isPlainText), or want it shown as written (previews).
+ */
+export function PlainMarkdown({
+  children,
+  renderMention,
+  renderThreadLink = defaultThreadLink,
+  className,
+}: Omit<MarkdownProps, "origin"> & { origin?: string }) {
+  const parts = paragraphs(children);
+  return (
+    <div className={cn(STREAMDOWN_ROOT, "chat-markdown", className)}>
+      {parts.map((part, index) => (
+        <Fragment key={part.at}>
+          {index > 0 ? "\n" : null}
+          <p>{referenceNodes(part.text, renderMention, renderThreadLink)}</p>
+        </Fragment>
+      ))}
+    </div>
   );
 }

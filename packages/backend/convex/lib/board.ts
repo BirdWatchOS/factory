@@ -1,9 +1,15 @@
 // Shared board helpers: loading a board, appending to its log, and building the views
 // that the viewer and the HTTP API return.
-import type { GenericDatabaseReader, GenericMutationCtx, GenericQueryCtx } from "convex/server";
+import type {
+  GenericDatabaseReader,
+  GenericDatabaseWriter,
+  GenericMutationCtx,
+  GenericQueryCtx,
+} from "convex/server";
 
 import type { DataModel, Doc, Id } from "../_generated/dataModel";
-import type { Caller } from "./caller";
+import { hidesAnything, systemAccess } from "./access";
+import { can, type Caller } from "./caller";
 import { reactionGlyphs } from "./emoji";
 import { fail } from "./errors";
 
@@ -25,6 +31,27 @@ export async function findBoard(db: Reader, name: string): Promise<Doc<"boards">
     .unique();
   if (!board) fail("board_not_found", `No board named ${name}.`);
   return board;
+}
+
+/**
+ * A board's ID from boardKeys, a copy of key -> ID that never changes, so read marks find the
+ * board without reading its doc (every post, reaction and task change patches that doc, and a
+ * mark that read it would conflict with all of them). A board from before boardKeys gets its
+ * row on its first mark.
+ */
+export async function boardIdFor(
+  db: GenericDatabaseWriter<DataModel>,
+  name: string,
+): Promise<Id<"boards">> {
+  const key = name.toLowerCase();
+  const row = await db
+    .query("boardKeys")
+    .withIndex("by_key", (q) => q.eq("key", key))
+    .unique();
+  if (row) return row.boardId;
+  const board = await findBoard(db, name);
+  await db.insert("boardKeys", { key: board.key, boardId: board._id });
+  return board._id;
 }
 
 export async function findMessage(
@@ -62,6 +89,7 @@ export class BoardWrite {
     readonly board: Doc<"boards">,
     readonly caller: Caller,
   ) {
+    if (!caller.access) throw new Error("A board write needs the caller's channel access.");
     this.now = Date.now();
     this.seq = board.nextSeq;
     this.nextMessage = board.nextMessage;
@@ -134,6 +162,7 @@ export class SystemWrite extends BoardWrite {
       role: null,
       grants: [],
       handle: "board",
+      access: systemAccess(),
     });
   }
 }
@@ -275,6 +304,55 @@ export function messageView(
     view.labels["board.task"] = t.state;
   }
   return view;
+}
+
+/** Can some task be hidden from this caller? Only then are needs checked one by one. */
+function mayHideTasks(caller: Caller): boolean {
+  if (caller.kind === "service") return caller.principal !== "board";
+  return caller.access !== undefined && hidesAnything(caller.access);
+}
+
+/** Readable task numbers per call, so each need is looked up once. */
+export type NeedCache = Map<string, boolean>;
+
+/**
+ * The needs (task IDs) the caller may see: a task in a channel they cannot read is left out,
+ * so a private channel's task numbers never show outside it.
+ */
+export async function readableNeeds(
+  db: Reader,
+  board: Doc<"boards">,
+  caller: Caller,
+  needs: string[],
+  cache: NeedCache = new Map(),
+): Promise<string[]> {
+  if (needs.length === 0 || !mayHideTasks(caller)) return needs;
+  const kept: string[] = [];
+  for (const id of needs) {
+    let readable = cache.get(id);
+    if (readable === undefined) {
+      const n = Number(id);
+      const task = Number.isInteger(n) ? await findTask(db, board, n) : null;
+      readable = task !== null && can(caller, task.channel, "read");
+      cache.set(id, readable);
+    }
+    if (readable) kept.push(id);
+  }
+  return kept;
+}
+
+/** The view with its task's needs limited to what the caller may see. */
+export async function redactNeeds<V extends { task?: TaskView }>(
+  db: Reader,
+  board: Doc<"boards">,
+  caller: Caller,
+  view: V,
+  cache?: NeedCache,
+): Promise<V> {
+  if (!view.task || view.task.needs.length === 0) return view;
+  const needs = await readableNeeds(db, board, caller, view.task.needs, cache);
+  if (needs.length === view.task.needs.length) return view;
+  return { ...view, task: { ...view.task, needs } };
 }
 
 /** Up to 5 distinct authors of a thread's live replies, newest first. Reads at most 50. */

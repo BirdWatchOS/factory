@@ -17,9 +17,25 @@ type Writer = GenericDatabaseWriter<DataModel>;
  */
 export const READS_EPOCH_MS = Date.UTC(2026, 11, 7, 14, 0, 0);
 
-/** Is a message unread for someone whose mark is `mark` (null: no mark yet)? */
-export function isUnread(n: number, createdAt: number, mark: number | null): boolean {
-  return mark === null ? createdAt > READS_EPOCH_MS : n > mark;
+/**
+ * With no mark, what is newer than this is unread: read state's release, or when the person
+ * joined, whichever is later. Someone who joins later does not open to a wall of unread.
+ */
+export function unreadSince(joinedAt: number | undefined): number {
+  return Math.max(READS_EPOCH_MS, joinedAt ?? 0);
+}
+
+/**
+ * Is a message unread for someone whose mark is `mark` (null: no mark yet)? joinedAt is when
+ * the person joined (Caller.since).
+ */
+export function isUnread(
+  n: number,
+  createdAt: number,
+  mark: number | null,
+  joinedAt?: number,
+): boolean {
+  return mark === null ? createdAt > unreadSince(joinedAt) : n > mark;
 }
 
 /** Only people keep read state. Agents and services acting for them do not move it. */

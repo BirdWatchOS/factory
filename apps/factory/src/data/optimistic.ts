@@ -475,7 +475,8 @@ export function dropReplyFromSummaries<T>(value: T, root: string, reply: string)
 
 /**
  * Shows a reply at once: at the end of the open thread, and in every summary of the thread
- * (the channel's thread row, task and inbox rows).
+ * (the channel's thread row, task and inbox rows). A thread opened by a reply's number
+ * (?thread=<reply>) holds the root's thread too, so threads are matched by their root.
  */
 export function addReplyEverywhere(
   store: OptimisticLocalStore,
@@ -484,7 +485,7 @@ export function addReplyEverywhere(
   reply: MessageView,
 ): void {
   for (const { args, value } of store.getAllQueries(api.board.thread)) {
-    if (!value || args.board !== board || args.id !== root) continue;
+    if (!value || args.board !== board || value.root.id !== root) continue;
     const next = threadWithReply(value, reply);
     if (next !== value) store.setQuery(api.board.thread, args, next);
   }
@@ -497,12 +498,10 @@ export function addReplyEverywhere(
 }
 
 /** The sidebar after a new channel: a read, empty row in path order. No change if present. */
-export function sidebarWithChannel(sidebar: SidebarData, path: string, now: number): SidebarData {
+export function sidebarWithChannel(sidebar: SidebarData, path: string): SidebarData {
   if (sidebar.channels.some((c) => c.path === path)) return sidebar;
   const row: SidebarData["channels"][number] = {
     path,
-    threadCount: 0,
-    lastActivityAt: now,
     unread: false,
     mentions: 0,
     readThroughN: null,
@@ -512,29 +511,11 @@ export function sidebarWithChannel(sidebar: SidebarData, path: string, now: numb
   return { ...sidebar, channels };
 }
 
-/** The sidebar after your own new thread in `channel`: one more thread, active now, still read. */
-export function sidebarWithOwnThread(
-  sidebar: SidebarData,
-  channel: string,
-  now: number,
-): SidebarData {
-  let changed = false;
-  const channels = sidebar.channels.map((c) => {
-    if (c.path !== channel) return c;
-    changed = true;
-    return {
-      ...c,
-      threadCount: c.threadCount + 1,
-      lastActivityAt: Math.max(c.lastActivityAt, now),
-    };
-  });
-  return changed ? { ...sidebar, channels } : sidebar;
-}
-
 /**
  * Shows a send at once and returns the pending row. A new root (post or createTask) goes on
- * top of the channel's first pages and into the sidebar's counts, and a task into the task
- * lists; a reply goes at the end of its thread and into every summary of it.
+ * top of the channel's first pages, and a task into the task lists and counts; a reply goes at
+ * the end of its thread and into every summary of it. Your own new root leaves the channel read,
+ * so the sidebar row does not change.
  */
 export function addPendingPost(
   store: OptimisticLocalStore,
@@ -554,11 +535,6 @@ export function addPendingPost(
     { board: post.board, channel: post.channel },
     item,
   );
-  for (const { args, value } of store.getAllQueries(api.board.sidebar)) {
-    if (!value || args.board !== post.board) continue;
-    const next = sidebarWithOwnThread(value, post.channel, now);
-    if (next !== value) store.setQuery(api.board.sidebar, args, next);
-  }
   if (item.task) addTaskEverywhere(store, post.board, item);
   return item;
 }
@@ -824,6 +800,38 @@ export function removeMessageEverywhere(
 }
 
 // ---------- read state ----------
+
+/**
+ * A loaded thread's read mark: the newest message number read, null with none, or undefined
+ * when the value is not a loaded thread or the server does not send the mark.
+ */
+export function threadReadThrough(thread: unknown): number | null | undefined {
+  if (thread === null || typeof thread !== "object" || !("readThrough" in thread)) return undefined;
+  const mark = (thread as { readThrough?: unknown }).readThrough;
+  return typeof mark === "number" || mark === null ? mark : undefined;
+}
+
+/** Whether marking a loaded thread read through `through` would move its mark. */
+export function threadMarkChanges(thread: unknown, through: number): boolean {
+  const mark = threadReadThrough(thread);
+  return mark === undefined || mark === null || through > mark;
+}
+
+/**
+ * A thread after its read mark moves, as the server moves it: read moves it forward only;
+ * unread from message `through` sets it to just before that message. No change when the server
+ * does not send the mark.
+ */
+export function threadWithReadMark(
+  thread: ThreadData,
+  through: number,
+  unread: boolean,
+): ThreadData {
+  const current = threadReadThrough(thread);
+  if (current === undefined) return thread;
+  const mark = unread ? Math.max(0, through - 1) : Math.max(current ?? 0, through);
+  return mark === current ? thread : ({ ...thread, readThrough: mark } as ThreadData);
+}
 
 /**
  * The sidebar after a channel mark moves, as the server moves it (ops.markChannelRead):

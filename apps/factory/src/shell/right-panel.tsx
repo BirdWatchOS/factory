@@ -1,0 +1,443 @@
+// The right panel: an open thread, or a channel's details. It sits inline beside the page, and
+// can be resized, when the page keeps 640px beside it; otherwise it is a sheet from the right.
+// The choice follows the measured width, so opening or closing the sidebar can switch it, and
+// the panel keeps its content when it does. Closing keeps the last content on screen until the
+// panel has slid away, and puts focus back where it was.
+// The thread view (with the editor and the Markdown renderer) and the channel details load only
+// when first shown, so pages without a panel never download them.
+// After t3code@cba2f06 apps/web/src/components/preview/PreviewPanelShell.tsx (inline panel:
+// width transition, content pinned to the right edge), apps/web/src/components/RightPanelSheet.tsx
+// (the sheet) and apps/web/src/components/threadSidebarWidth.ts (the 640px main column).
+import { cn } from "@birdwatch/factory-ui/src/lib/utils";
+import {
+  Sheet,
+  SheetHeader,
+  SheetPopup,
+  SheetTitle,
+} from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/sheet";
+import { Skeleton } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/skeleton";
+import { useMediaQuery } from "@birdwatch/factory-ui/src/vendor/t3code/hooks/useMediaQuery";
+import { observeResize } from "@birdwatch/factory-ui/src/vendor/t3code/lib/observeResize";
+import { QueryErrorResetBoundary } from "@tanstack/react-query";
+import {
+  Component,
+  type ComponentType,
+  type CSSProperties,
+  lazy,
+  type ReactNode,
+  type RefObject,
+  Suspense,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
+
+import { ErrorState } from "~/components/error-state";
+import { setUiCookie, UI_COOKIES, useUi } from "~/lib/session";
+
+import { ChannelDetailsPlaceholder } from "./channel-details-placeholder";
+import { usePanelAnimations } from "./panel-animations";
+import {
+  clampPanelWidth,
+  inlinePanelFits,
+  PANEL_DEFAULT_WIDTH,
+  type PanelPlacement,
+  panelMaxWidth,
+} from "./panel-width";
+import { RightPanelResizeHandle } from "./right-panel-resize-handle";
+import { type ChannelDetailsPanelProps, type PanelContent, useShell } from "./shell-context";
+
+const ThreadView = lazy(() =>
+  import("~/features/chat/thread/thread-view").then((module) => ({ default: module.ThreadView })),
+);
+
+// The extension point for channel details: features/channels/channel-details-panel.tsx replaces
+// the placeholder when the file exists and exports ChannelDetailsPanel. Loaded on first use.
+const channelDetailsLoaders = import.meta.glob<{
+  ChannelDetailsPanel?: ComponentType<ChannelDetailsPanelProps>;
+}>("../features/channels/channel-details-panel.tsx", { eager: false });
+const loadChannelDetails = Object.values(channelDetailsLoaders)[0];
+const ChannelDetailsPanel = lazy(async () => {
+  const module = loadChannelDetails ? await loadChannelDetails() : undefined;
+  return { default: module?.ChannelDetailsPanel ?? ChannelDetailsPlaceholder };
+});
+
+/** The panel's marker attribute (data-right-panel), so focus and keys can tell it from the page. */
+const PANEL_SELECTOR = "[data-right-panel]";
+
+function samePanel(a: PanelContent | null, b: PanelContent | null): boolean {
+  if (a === null || b === null) return a === b;
+  if (a.kind === "thread" && b.kind === "thread") {
+    return a.thread === b.thread && a.message === b.message;
+  }
+  if (a.kind === "details" && b.kind === "details") return a.channel === b.channel;
+  return false;
+}
+
+function panelLabel(content: PanelContent | null): string {
+  if (content?.kind === "details") return `#${content.channel} details`;
+  if (content?.kind === "thread") return `Thread #${content.thread}`;
+  return "Panel";
+}
+
+/**
+ * Where the panel goes in this row: inline when the page keeps 640px beside the narrowest panel,
+ * else a sheet. Before the first measure (server render, hydration) the window's width decides.
+ * Only a change of placement re-renders, not every pixel of a resize.
+ */
+export function usePanelPlacement(rowRef: RefObject<HTMLDivElement | null>): {
+  placement: PanelPlacement;
+  measured: boolean;
+} {
+  const narrowWindow = useMediaQuery("max-lg");
+  const [fits, setFits] = useState<boolean | null>(null);
+  useEffect(() => {
+    const row = rowRef.current;
+    if (!row) return;
+    return observeResize(row, (entries) => {
+      const entry = entries.at(-1);
+      if (entry) setFits(inlinePanelFits(entry.contentRect.width));
+    });
+  }, [rowRef]);
+  if (fits === null) return { placement: narrowWindow ? "sheet" : "inline", measured: false };
+  return { placement: fits ? "inline" : "sheet", measured: true };
+}
+
+export function RightPanel({
+  rowRef,
+  placement,
+  measured,
+}: {
+  /** The row the panel shares with the page; its width limits the inline panel's. */
+  rowRef: RefObject<HTMLDivElement | null>;
+  placement: PanelPlacement;
+  /** The row has been measured; until then CSS hides the inline panel on narrow windows. */
+  measured: boolean;
+}) {
+  const { board, panel, closePanel } = useShell();
+  const { animate, durationMs } = usePanelAnimations();
+  // The last content shown, kept while the panel closes.
+  const [retained, setRetained] = useState(panel);
+  if (panel !== null && !samePanel(panel, retained)) setRetained(panel);
+  const content = panel ?? (animate ? retained : null);
+  const clear = () => setRetained(null);
+  useReturnFocus(panel !== null);
+
+  const body = content ? <PanelBody board={board} content={content} onClose={closePanel} /> : null;
+  if (placement === "sheet") {
+    return (
+      <PanelSheet
+        durationMs={animate ? durationMs : 0}
+        label={panelLabel(content)}
+        onClose={closePanel}
+        onClosed={clear}
+        open={panel !== null}
+      >
+        {body}
+      </PanelSheet>
+    );
+  }
+  return (
+    <InlinePanel
+      durationMs={durationMs}
+      label={panelLabel(content)}
+      measured={measured}
+      onClosed={clear}
+      open={panel !== null}
+      rowRef={rowRef}
+    >
+      {body}
+    </InlinePanel>
+  );
+}
+
+function PanelBody({
+  board,
+  content,
+  onClose,
+}: {
+  board: string;
+  content: PanelContent;
+  onClose: () => void;
+}) {
+  const key = content.kind === "thread" ? `thread:${content.thread}` : `details:${content.channel}`;
+  // Try again bumps this, which resets the error boundary.
+  const [attempt, setAttempt] = useState(0);
+  return (
+    <QueryErrorResetBoundary>
+      {({ reset }) => (
+        <PanelErrorBoundary
+          onClose={onClose}
+          onRetry={() => {
+            // Failed queries load again instead of throwing their old error.
+            reset();
+            setAttempt((current) => current + 1);
+          }}
+          resetKeys={[key, attempt]}
+        >
+          <Suspense fallback={<PanelLoading />}>
+            {content.kind === "thread" ? (
+              <ThreadView
+                board={board}
+                id={String(content.thread)}
+                key={key}
+                onClose={onClose}
+                {...(content.message ? { highlight: String(content.message) } : {})}
+              />
+            ) : (
+              <ChannelDetailsPanel
+                board={board}
+                key={key}
+                onClose={onClose}
+                path={content.channel}
+              />
+            )}
+          </Suspense>
+        </PanelErrorBoundary>
+      )}
+    </QueryErrorResetBoundary>
+  );
+}
+
+interface PanelErrorBoundaryProps {
+  readonly children: ReactNode;
+  readonly onRetry: () => void;
+  readonly onClose: () => void;
+  /** A change to any of these clears the error and renders the children again. */
+  readonly resetKeys: ReadonlyArray<unknown>;
+}
+
+interface PanelErrorBoundaryState {
+  readonly failed: boolean;
+  readonly error: unknown;
+  readonly resetKeys: ReadonlyArray<unknown>;
+}
+
+/**
+ * Catches a render error in the panel, so the page beside it keeps working, and shows it with
+ * Try again and Close. After t3code@cba2f06 apps/web/src/components/RenderErrorBoundary.tsx
+ * (reset by resetKeys), keeping the error for the message.
+ */
+class PanelErrorBoundary extends Component<PanelErrorBoundaryProps, PanelErrorBoundaryState> {
+  override state: PanelErrorBoundaryState = {
+    failed: false,
+    error: null,
+    resetKeys: this.props.resetKeys,
+  };
+
+  static getDerivedStateFromProps(
+    { resetKeys }: PanelErrorBoundaryProps,
+    state: PanelErrorBoundaryState,
+  ): Partial<PanelErrorBoundaryState> | null {
+    if (
+      resetKeys.length !== state.resetKeys.length ||
+      resetKeys.some((key, index) => !Object.is(key, state.resetKeys[index]))
+    ) {
+      return { failed: false, error: null, resetKeys };
+    }
+    return null;
+  }
+
+  static getDerivedStateFromError(error: unknown): Partial<PanelErrorBoundaryState> {
+    return { failed: true, error };
+  }
+
+  override render() {
+    if (!this.state.failed) return this.props.children;
+    return (
+      <ErrorState
+        className="h-full"
+        error={this.state.error}
+        onClose={this.props.onClose}
+        onRetry={this.props.onRetry}
+        title="This panel hit an error"
+      />
+    );
+  }
+}
+
+function PanelLoading() {
+  return (
+    <div aria-busy="true" className="flex h-full min-h-0 flex-col" role="status">
+      <span className="sr-only">Loading</span>
+      <div className="flex h-[var(--workspace-topbar-height)] shrink-0 items-center border-border border-b ps-4 pe-2 [[data-panel-placement=inline]_&]:pe-28">
+        <Skeleton className="h-4 w-40" />
+      </div>
+      <div className="flex flex-col gap-4 p-4">
+        <Skeleton className="h-4 w-3/4" />
+        <Skeleton className="h-4 w-1/2" />
+        <Skeleton className="h-16 w-full" />
+      </div>
+    </div>
+  );
+}
+
+function InlinePanel({
+  open,
+  durationMs,
+  label,
+  measured,
+  onClosed,
+  rowRef,
+  children,
+}: {
+  open: boolean;
+  durationMs: number;
+  label: string;
+  measured: boolean;
+  onClosed: () => void;
+  /** The row the panel shares with the page; its width limits the panel's. */
+  rowRef: RefObject<HTMLDivElement | null>;
+  children: ReactNode;
+}) {
+  const { threadWidth } = useUi();
+  const panelRef = useRef<HTMLElement>(null);
+  const [rowWidth, setRowWidth] = useState<number | null>(null);
+  useEffect(() => {
+    const row = rowRef.current;
+    if (!row) return;
+    return observeResize(row, (entries) => {
+      const entry = entries.at(-1);
+      if (entry) setRowWidth(entry.contentRect.width);
+    });
+  }, [rowRef]);
+  const max = panelMaxWidth(rowWidth);
+  const width = clampPanelWidth(threadWidth ?? PANEL_DEFAULT_WIDTH, max);
+  const closing = !open && children !== null;
+
+  // transitionend can be skipped (a hidden tab, a width that did not change); do not wait forever.
+  useEffect(() => {
+    if (!closing) return;
+    const timer = window.setTimeout(onClosed, durationMs + 150);
+    return () => window.clearTimeout(timer);
+  }, [closing, durationMs, onClosed]);
+
+  if (children === null) return null;
+  return (
+    <aside
+      aria-label={label}
+      className={cn(
+        "relative h-full min-h-0 shrink-0 self-stretch overflow-hidden border-border border-l bg-background",
+        // Rendered on the server before the row is measured: a narrow window shows it as a sheet.
+        !measured && "max-lg:hidden",
+        "[[data-panel-animations=true]_&]:transition-[width] [[data-panel-animations=true]_&]:duration-(--panel-animation-duration) [[data-panel-animations=true]_&]:ease-out",
+        open ? "[[data-panel-animations=true]_&]:starting:w-0!" : "pointer-events-none border-l-0",
+      )}
+      data-panel-placement="inline"
+      data-right-panel=""
+      inert={!open}
+      onTransitionEnd={(event) => {
+        if (!open && event.target === event.currentTarget && event.propertyName === "width") {
+          onClosed();
+        }
+      }}
+      ref={panelRef}
+      style={
+        {
+          "--resizable-width": `${width}px`,
+          width: open ? "var(--resizable-width)" : "0px",
+        } as CSSProperties
+      }
+    >
+      {open ? (
+        <RightPanelResizeHandle
+          max={max}
+          onCommit={(next) => setUiCookie(UI_COOKIES.threadWidth, next)}
+          panelRef={panelRef}
+          width={width}
+        />
+      ) : null}
+      {/* Pinned to the right edge, so closing slides the content out instead of squeezing it.
+          The width is passed down by hand because --resizable-width does not inherit. */}
+      <div className="flex h-full min-h-0 w-full justify-end overflow-clip [--resizable-width:inherit]">
+        <div
+          className="flex h-full min-h-0 min-w-0 shrink-0 flex-col [--resizable-width:inherit]"
+          style={{ width: "calc(var(--resizable-width) - 1px)" }}
+        >
+          {children}
+        </div>
+      </div>
+    </aside>
+  );
+}
+
+function PanelSheet({
+  open,
+  durationMs,
+  label,
+  onClose,
+  onClosed,
+  children,
+}: {
+  open: boolean;
+  durationMs: number;
+  label: string;
+  onClose: () => void;
+  onClosed: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <Sheet
+      onOpenChange={(next, eventDetails) => {
+        if (next) return;
+        // Base UI's dismiss handler fires on held Esc repeats after a nested popup closes.
+        if (eventDetails.reason === "escape-key" && eventDetails.event.repeat) {
+          eventDetails.cancel();
+          return;
+        }
+        onClose();
+      }}
+      onOpenChangeComplete={(next) => {
+        if (!next) onClosed();
+      }}
+      open={open}
+    >
+      <SheetPopup
+        className="w-[min(92vw,30rem)] max-w-none p-0 max-sm:w-full"
+        data-panel-placement="sheet"
+        data-right-panel=""
+        showCloseButton={false}
+        side="right"
+        transitionDurationMs={durationMs}
+      >
+        <SheetHeader className="sr-only">
+          <SheetTitle>{label}</SheetTitle>
+        </SheetHeader>
+        {children}
+      </SheetPopup>
+    </Sheet>
+  );
+}
+
+/**
+ * When the panel closes with focus inside it (or lost to the page body), focus goes back to the
+ * last thing focused outside the panel, else to the page.
+ */
+function useReturnFocus(open: boolean): void {
+  const lastOutside = useRef<HTMLElement | null>(null);
+  const wasOpen = useRef(open);
+  useEffect(() => {
+    const onFocusIn = (event: FocusEvent) => {
+      const target = event.target;
+      if (target instanceof HTMLElement && !target.closest(PANEL_SELECTOR)) {
+        lastOutside.current = target;
+      }
+    };
+    document.addEventListener("focusin", onFocusIn);
+    return () => document.removeEventListener("focusin", onFocusIn);
+  }, []);
+  useEffect(() => {
+    const closed = wasOpen.current && !open;
+    wasOpen.current = open;
+    if (!closed) return;
+    const active = document.activeElement;
+    const lost =
+      active === null ||
+      active === document.body ||
+      (active instanceof HTMLElement && active.closest(PANEL_SELECTOR) !== null);
+    if (!lost) return;
+    const target = lastOutside.current;
+    if (target?.isConnected) target.focus({ preventScroll: true });
+    else document.getElementById("main")?.focus({ preventScroll: true });
+  }, [open]);
+}

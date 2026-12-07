@@ -82,7 +82,11 @@ export function LabelsEditor({
         <ul aria-label={label} className="flex flex-wrap gap-1">
           {shown.map(([key, text]) => (
             <li key={key}>
-              <Badge className="max-w-60 gap-0.5 pe-0.5 font-normal" size="default" variant="outline">
+              <Badge
+                className="max-w-60 gap-0.5 pe-0.5 font-normal"
+                size="default"
+                variant="outline"
+              >
                 <span className="truncate">
                   <span className="text-muted-foreground">{text ? `${key}:` : key}</span>
                   {text ? ` ${text}` : null}

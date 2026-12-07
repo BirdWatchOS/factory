@@ -1,0 +1,347 @@
+// Task writes. Every task change is a Convex optimistic update (data/optimistic.ts), so the
+// state, the lease pill, the lists and every count move the moment you act, and roll back if
+// the server refuses. One TanStack mutation carries every change of one task card, so a timeline
+// full of task cards holds one observer per card, not one per kind of change.
+import { toastManager } from "@birdwatch/factory-ui/src/components/toast";
+import { useMutation, type UseMutationResult } from "@tanstack/react-query";
+import type { OptimisticLocalStore } from "convex/browser";
+import { type ConvexReactClient, useConvex } from "convex/react";
+
+import { useBoardMutation } from "~/data/mutations";
+import {
+  type Actor,
+  addPendingPost,
+  patchMessageEverywhere,
+  labelledMessage,
+  patchTaskEverywhere,
+  type TaskTransition,
+} from "~/data/optimistic";
+import { useMe } from "~/data/queries";
+import { api } from "~/lib/api";
+import { claims, errorCode, errorText, newKey } from "~/lib/board";
+
+interface TaskRef {
+  board: string;
+  /** The task's message number, as a string. */
+  id: string;
+}
+
+/** The claim this tab holds: the token it made and the epoch the server gave it. */
+interface ClaimProof {
+  epoch: number;
+  token: string;
+}
+
+/** One change to one task, as the task card asks for it. */
+export type TaskCommand = TaskRef &
+  (
+    | {
+        kind: "claim";
+        token: string;
+        /** The epoch the claim will get (the task's epoch + 1), kept before sending. */
+        expectEpoch: number;
+        lease?: number;
+      }
+    | ({ kind: "renew"; lease?: number } & ClaimProof)
+    | ({ kind: "release" } & ClaimProof)
+    | ({ kind: "complete"; result?: string } & ClaimProof)
+    | ({ kind: "fail"; reason: string } & ClaimProof)
+    /** The claimant pauses its own claim and asks for something (needs_input). */
+    | ({ kind: "pause"; reason: string; holdKind: string } & ClaimProof)
+    /** The owner holds a task that nobody has claimed. */
+    | { kind: "hold"; reason: string }
+    | { kind: "unblock"; needsMet?: boolean }
+    | { kind: "reopen"; needsMet?: boolean }
+    | { kind: "assign"; for: string | null }
+    | { kind: "needs"; needs: string[]; needsMet?: boolean }
+    | { kind: "cancel"; reason: string }
+    /** Answers a needs_input hold: posts the answer as a reply, then unblocks. */
+    | { kind: "answer"; channel: string; text: string; needsMet?: boolean }
+  );
+
+export type TaskCommandKind = TaskCommand["kind"];
+
+function patchTask(board: string, id: string, change: TaskTransition, me: Actor) {
+  return (store: OptimisticLocalStore) =>
+    patchTaskEverywhere(store, board, id, change, me, Date.now());
+}
+
+/** Sends one task change with its optimistic update, and keeps this tab's claim token in step. */
+async function runTaskCommand(
+  client: ConvexReactClient,
+  me: Actor,
+  command: TaskCommand,
+): Promise<unknown> {
+  const { board, id } = command;
+  const base = { board, id };
+  switch (command.kind) {
+    case "claim": {
+      // The token is kept before sending, so the card shows your actions with the optimistic
+      // claim; the server's epoch replaces the guess when it answers.
+      claims.set(board, id, { token: command.token, epoch: command.expectEpoch });
+      const lease = command.lease === undefined ? {} : { lease: command.lease };
+      try {
+        const result = await client.mutation(
+          api.board.claim,
+          { ...base, token: command.token, ...lease },
+          {
+            optimisticUpdate: patchTask(board, id, { kind: "claim", ...lease }, me),
+          },
+        );
+        claims.set(board, id, { token: command.token, epoch: result.claim.epoch });
+        return result;
+      } catch (error) {
+        claims.clear(board, id);
+        throw error;
+      }
+    }
+    case "renew": {
+      const lease = command.lease === undefined ? {} : { lease: command.lease };
+      return await claimantChange(board, id, () =>
+        client.mutation(
+          api.board.renew,
+          { ...base, epoch: command.epoch, token: command.token, ...lease },
+          { optimisticUpdate: patchTask(board, id, { kind: "renew", ...lease }, me) },
+        ),
+      );
+    }
+    case "release":
+      return await claimantChange(
+        board,
+        id,
+        () =>
+          client.mutation(
+            api.board.release,
+            { ...base, epoch: command.epoch, token: command.token },
+            { optimisticUpdate: patchTask(board, id, { kind: "release" }, me) },
+          ),
+        true,
+      );
+    case "complete": {
+      const result = command.result?.trim() ? { result: command.result.trim() } : {};
+      return await claimantChange(
+        board,
+        id,
+        () =>
+          client.mutation(
+            api.board.complete,
+            { ...base, epoch: command.epoch, token: command.token, ...result },
+            {
+              optimisticUpdate: patchTask(
+                board,
+                id,
+                { kind: "complete", result: result.result ?? null },
+                me,
+              ),
+            },
+          ),
+        true,
+      );
+    }
+    case "fail":
+      return await claimantChange(
+        board,
+        id,
+        () =>
+          client.mutation(
+            api.board.fail,
+            { ...base, epoch: command.epoch, token: command.token, reason: command.reason },
+            {
+              optimisticUpdate: patchTask(board, id, { kind: "fail", reason: command.reason }, me),
+            },
+          ),
+        true,
+      );
+    case "pause":
+      return await claimantChange(
+        board,
+        id,
+        () =>
+          client.mutation(
+            api.board.block,
+            {
+              ...base,
+              epoch: command.epoch,
+              token: command.token,
+              reason: command.reason,
+              kind: command.holdKind,
+            },
+            {
+              optimisticUpdate: patchTask(
+                board,
+                id,
+                { kind: "block", reason: command.reason, holdKind: command.holdKind },
+                me,
+              ),
+            },
+          ),
+        true,
+      );
+    case "hold":
+      return await client.mutation(
+        api.board.block,
+        { ...base, reason: command.reason },
+        { optimisticUpdate: patchTask(board, id, { kind: "block", reason: command.reason }, me) },
+      );
+    case "unblock":
+      return await client.mutation(api.board.unblock, base, {
+        optimisticUpdate: patchTask(board, id, unblockChange(command.needsMet), me),
+      });
+    case "reopen": {
+      const needsMet = command.needsMet === undefined ? {} : { needsMet: command.needsMet };
+      return await client.mutation(api.board.reopen, base, {
+        optimisticUpdate: patchTask(board, id, { kind: "reopen", ...needsMet }, me),
+      });
+    }
+    case "assign":
+      return await client.mutation(
+        api.board.assign,
+        { ...base, for: command.for },
+        { optimisticUpdate: patchTask(board, id, { kind: "assign", for: command.for }, me) },
+      );
+    case "needs": {
+      const needsMet = command.needsMet === undefined ? {} : { needsMet: command.needsMet };
+      return await client.mutation(
+        api.board.needs,
+        { ...base, needs: command.needs },
+        {
+          optimisticUpdate: patchTask(
+            board,
+            id,
+            { kind: "needs", needs: command.needs, ...needsMet },
+            me,
+          ),
+        },
+      );
+    }
+    case "cancel":
+      return await client.mutation(
+        api.board.cancel,
+        { ...base, reason: command.reason },
+        { optimisticUpdate: patchTask(board, id, { kind: "cancel", reason: command.reason }, me) },
+      );
+    case "answer": {
+      // The answer must land before the task resumes, so unblock waits for the post. Both show
+      // at once: the post's optimistic update also shows the task unblocked.
+      const idempotencyKey = newKey();
+      const unblock = unblockChange(command.needsMet);
+      await client.mutation(
+        api.board.post,
+        { board, re: id, text: command.text, idempotencyKey },
+        {
+          optimisticUpdate: (store) => {
+            const now = Date.now();
+            addPendingPost(
+              store,
+              { board, channel: command.channel, re: id, text: command.text, idempotencyKey },
+              me,
+              now,
+            );
+            patchTaskEverywhere(store, board, id, unblock, me, now);
+          },
+        },
+      );
+      return await client.mutation(api.board.unblock, base, {
+        optimisticUpdate: patchTask(board, id, unblock, me),
+      });
+    }
+  }
+}
+
+function unblockChange(needsMet: boolean | undefined): TaskTransition {
+  return needsMet === undefined ? { kind: "unblock" } : { kind: "unblock", needsMet };
+}
+
+/**
+ * A change only the claimant may make. When it ends the claim (or the server says the claim
+ * moved on), this tab forgets its token.
+ */
+async function claimantChange<T>(
+  board: string,
+  id: string,
+  send: () => Promise<T>,
+  endsClaim = false,
+): Promise<T> {
+  try {
+    const result = await send();
+    if (endsClaim) claims.clear(board, id);
+    return result;
+  } catch (error) {
+    if (errorCode(error) === "claim_lost") claims.clear(board, id);
+    throw error;
+  }
+}
+
+/**
+ * Changes one task at a time: `mutate(command)`. `isPending` is true while a change is on its
+ * way; errors show as a toast.
+ */
+export function useTaskCommand(): UseMutationResult<unknown, Error, TaskCommand> {
+  const client = useConvex();
+  const me = useMe();
+  return useMutation<unknown, Error, TaskCommand>({
+    mutationKey: ["task"],
+    mutationFn: (command) => runTaskCommand(client, me, command),
+    onError: (error) => toastManager.add({ type: "error", title: errorText(error) }),
+  });
+}
+
+/**
+ * Creates a task. The new row shows at once in the channel and in every task list, already
+ * claimed by you when the create claims it. A claiming create keeps its token here, so the claim
+ * is this tab's even if the dialog has closed.
+ */
+export function useCreateTask() {
+  const me = useMe();
+  return useBoardMutation(
+    api.board.createTask,
+    (store, args) => {
+      if (!args.channel || !args.text || !args.idempotencyKey) return;
+      const now = Date.now();
+      const root = addPendingPost(
+        store,
+        {
+          board: args.board,
+          channel: args.channel,
+          text: args.text,
+          idempotencyKey: args.idempotencyKey,
+          ...(args.labels ? { labels: args.labels } : {}),
+          task: {
+            ...(args.needs ? { needs: args.needs } : {}),
+            ...(args.for !== undefined ? { for: args.for } : {}),
+          },
+        },
+        me,
+        now,
+      );
+      if (args.claim) {
+        const lease = args.lease === undefined ? {} : { lease: args.lease };
+        patchTaskEverywhere(store, args.board, root.id, { kind: "claim", ...lease }, me, now);
+      }
+    },
+    {
+      onSuccess: (result, args) => {
+        if (args.claim && args.token && result.claim) {
+          claims.set(args.board, result.task.id, { token: args.token, epoch: result.claim.epoch });
+        }
+      },
+    },
+  );
+}
+
+/** Claims the oldest ready task you may take (the server picks it, so nothing shows early). */
+export function useClaimNext() {
+  return useBoardMutation(api.board.claimNext);
+}
+
+/** Sets and removes a message's labels, shown at once. */
+export function useSetLabels() {
+  return useBoardMutation(api.board.labels, (store, args) =>
+    patchMessageEverywhere(store, args.board, args.id, (m) =>
+      labelledMessage(m, {
+        ...(args.set ? { set: args.set } : {}),
+        ...(args.unset ? { unset: args.unset } : {}),
+      }),
+    ),
+  );
+}

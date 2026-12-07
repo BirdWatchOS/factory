@@ -1,186 +1,283 @@
+// Tasks: every task on the board you can read, grouped by state, with find, views, filters
+// and sort kept in the URL. A row opens its thread in the side panel. Keys: / finds, j and k
+// move, o or Enter opens, c makes a new task, n claims the next ready one (a toast offers Undo).
+// The title bar holds only the breadcrumb; "Claim next" and "New task" sit in the toolbar.
+// After t3code@cba2f06 apps/web/src/components/pullRequest/PullRequestsPage.tsx and
+// apps/web/src/components/issue/IssuesPage.tsx (list page, toolbar, grouped rows).
+import { toastManager } from "@birdwatch/factory-ui/src/components/toast";
 import { Button } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/button";
 import {
   Empty,
+  EmptyContent,
   EmptyDescription,
   EmptyHeader,
+  EmptyMedia,
   EmptyTitle,
 } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/empty";
-import { Skeleton } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/skeleton";
-import { toastManager } from "@birdwatch/factory-ui/src/components/toast";
-import { cn } from "@birdwatch/factory-ui/src/lib/utils";
-import { createFileRoute } from "@tanstack/react-router";
-import { useMutation, useQuery } from "convex/react";
-import { PlusIcon, ZapIcon } from "lucide-react";
-import { useState } from "react";
+import { Kbd } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/kbd";
+import { SharedTooltipTrigger } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/shared-tooltip";
+import { Spinner } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/spinner";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { ListTodoIcon, PlusIcon, SearchXIcon, ZapIcon } from "lucide-react";
+import { useRef, useState } from "react";
+import { useHotkeys } from "react-hotkeys-hook";
 
-import { MoreButton, Page } from "~/components/board/page";
-import { PromptDialog, type PromptRequest } from "~/components/board/prompt-dialog";
-import { ThreadCard } from "~/components/board/thread-card";
-import { api } from "~/lib/api";
+import { ErrorState } from "~/components/error-state";
+import { Page } from "~/components/page";
+import { RowSkeleton } from "~/components/row-skeleton";
+import { q, throwRouteError, useMe } from "~/data/queries";
+import { useClaimNext, useTaskCommand } from "~/features/tasks/mutations";
+import { NewTaskDialog } from "~/features/tasks/new-task-dialog";
+import { taskQueries } from "~/features/tasks/queries";
+import { keyboardBusy } from "~/features/tasks/list-keys";
+import { TaskList } from "~/features/tasks/task-list";
 import {
-  claims,
-  errorText,
-  newClaimToken,
-  newKey,
-  parseLabels,
-  parseNeeds,
-  TASK_STATES,
-} from "~/lib/board";
-import { useOpenThread } from "~/lib/navigation";
+  activeFilters,
+  filterByText,
+  groupTasks,
+  isMine,
+  sortTasks,
+  tasksArgs,
+  type TasksSearch,
+  validateTasksSearch,
+} from "~/features/tasks/task-list-model";
+import { type FilterActor, TaskToolbar } from "~/features/tasks/task-toolbar";
+import { claims, newClaimToken, titleOf } from "~/lib/board";
+import { threadSearch } from "~/lib/navigation";
 
 export const Route = createFileRoute("/_authed/board/$board/tasks")({
-  component: Tasks,
+  validateSearch: validateTasksSearch,
+  loaderDeps: ({ search }) => ({ args: tasksArgs(search) }),
+  loader: async ({ context: { queryClient }, params: { board }, deps, cause }) => {
+    const list = taskQueries.list(board, deps.args);
+    // A filter change keeps the old rows on screen (dimmed) while the new ones load, so only
+    // the first visit waits for data.
+    if (cause !== "enter") {
+      void queryClient.prefetchQuery(list);
+      return;
+    }
+    try {
+      await Promise.all([
+        queryClient.ensureQueryData(list),
+        queryClient.ensureQueryData(taskQueries.open(board)),
+        queryClient.ensureQueryData(q.sidebar(board)),
+      ]);
+    } catch (error) {
+      throwRouteError(error);
+    }
+  },
+  head: ({ params }) => ({ meta: [{ title: `Tasks · ${params.board} · Factory` }] }),
+  component: TasksPage,
 });
 
-const TABS = ["open", ...TASK_STATES, "all"] as const;
-const HINT: Record<(typeof TABS)[number], string> = {
-  open: "Everything not finished: waiting, ready, claimed and blocked.",
-  waiting: "Waiting for the tasks they need.",
-  ready: "Free to claim.",
-  claimed: "Someone is working on these now.",
-  blocked: "Held until someone answers or approves.",
-  completed: "Done.",
-  failed: "Tried and failed. An owner can reopen them.",
-  canceled: "Called off.",
-  all: "Every task on the board.",
-};
-
-function Tasks() {
+function TasksPage() {
   const { board } = Route.useParams();
   const search = Route.useSearch();
-  const [tab, setTab] = useState<(typeof TABS)[number]>("open");
-  const [limit, setLimit] = useState(50);
-  const page = useQuery(api.board.tasks, { board, state: tab, limit });
-  const createTask = useMutation(api.board.createTask);
-  const claimNext = useMutation(api.board.claimNext);
-  const [prompt, setPrompt] = useState<PromptRequest | null>(null);
-  const open = useOpenThread();
+  const navigate = useNavigate({ from: Route.fullPath });
+  const me = useMe();
+  const searchRef = useRef<HTMLInputElement>(null);
+  const [creating, setCreating] = useState(false);
 
-  const newTask = () =>
-    setPrompt({
-      title: "New task",
-      description:
-        "A task is a message with a state. Agents and people claim it, work, and finish it.",
-      submit: "Make task",
-      fields: [
-        { name: "channel", label: "Channel", defaultValue: "tasks", required: true },
-        {
-          name: "text",
-          label: "What needs doing",
-          multiline: true,
-          required: true,
-          placeholder: "The first line is the title.",
-        },
-        {
-          name: "needs",
-          label: "Needs (optional)",
-          placeholder: "#3 #5",
-          hint: "Tasks that must complete first.",
-        },
-        { name: "for", label: "Assign to (optional)", placeholder: "user:toan+claude" },
-        { name: "labels", label: "Labels (optional)", placeholder: "kind=bug, area=db" },
-      ],
-      run: async (v) => {
-        const needs = parseNeeds(v.needs ?? "");
-        const labels = parseLabels(v.labels ?? "");
-        const result = await createTask({
-          board,
-          channel: (v.channel ?? "").trim(),
-          text: v.text ?? "",
-          ...(needs.length > 0 ? { needs } : {}),
-          ...(Object.keys(labels).length > 0 ? { labels } : {}),
-          ...(v.for?.trim() ? { for: v.for.trim() } : {}),
-          idempotencyKey: newKey(),
-        });
-        open(result.task.id);
-      },
+  const list = useQuery({
+    ...taskQueries.list(board, tasksArgs(search)),
+    placeholderData: keepPreviousData,
+  });
+  const openList = useQuery(taskQueries.open(board));
+  const channels = (useQuery(q.sidebar(board)).data?.channels ?? []).map((c) => c.path);
+  const actors: FilterActor[] = (useQuery(q.mentionables()).data ?? []).map((option) => ({
+    actor: option.actor,
+    name: option.name,
+    kind: option.kind,
+  }));
+
+  const view = search.view ?? "open";
+  const loaded = list.data?.tasks ?? [];
+  const scoped = view === "mine" ? loaded.filter((summary) => isMine(summary.root, me)) : loaded;
+  const shown = sortTasks(filterByText(scoped, search.q, titleOf), search.sort ?? "oldest");
+  const groups = groupTasks(shown);
+  const openTasks = openList.data?.tasks;
+  const counts = {
+    open: openList.data?.counts.open ?? openTasks?.length ?? null,
+    mine: openTasks ? openTasks.filter((summary) => isMine(summary.root, me)).length : null,
+  };
+  const selectedId = search.thread === undefined ? null : String(search.thread);
+  const narrowed = activeFilters(search) > 0 || Boolean(search.q);
+  const cut = loaded.length >= (tasksArgs(search).limit ?? Number.POSITIVE_INFINITY);
+
+  const change = (patch: Partial<TasksSearch>) =>
+    void navigate({
+      search: (prev) => ({ ...prev, ...patch }),
+      // Typing in the find box replaces the entry; views and filters are steps you can go Back to.
+      replace: Object.keys(patch).length === 1 && "q" in patch,
+    });
+  const clearAll = () =>
+    change({
+      state: undefined,
+      channel: undefined,
+      assignee: undefined,
+      owner: undefined,
+      claimedBy: undefined,
+      q: undefined,
     });
 
-  const next = async () => {
-    try {
-      const token = newClaimToken();
-      const result = await claimNext({ board, token });
-      if (!result) {
-        toastManager.add({ type: "info", title: "Nothing is ready for you right now." });
-        return;
-      }
-      claims.set(board, result.task.id, { token, epoch: result.claim.epoch });
-      open(result.task.id);
-    } catch (e) {
-      toastManager.add({ type: "error", title: errorText(e) });
-    }
+  const claimNext = useClaimNext();
+  const command = useTaskCommand();
+  const takeNext = () => {
+    if (claimNext.isPending) return;
+    const token = newClaimToken();
+    claimNext.mutate(
+      { board, token },
+      {
+        onSuccess: (result) => {
+          if (!result) {
+            toastManager.add({ type: "info", title: "Nothing is ready for you right now." });
+            return;
+          }
+          const id = result.task.id;
+          const epoch = result.claim.epoch;
+          claims.set(board, id, { token, epoch });
+          void navigate({ search: threadSearch(id) });
+          // Claim next takes a task without asking (the bare N key too), so the claim is said out
+          // loud and can be undone.
+          const toastId = toastManager.add({
+            type: "success",
+            title: `Claimed #${id}`,
+            description: titleOf(result.task.text),
+            actionProps: {
+              children: "Undo",
+              onClick: () => {
+                toastManager.close(toastId);
+                command.mutate({ kind: "release", board, id, epoch, token });
+              },
+            },
+          });
+        },
+      },
+    );
   };
+
+  const keys = { preventDefault: true, enabled: !creating, ignoreEventWhen: keyboardBusy };
+  useHotkeys("slash", () => searchRef.current?.focus(), keys);
+  useHotkeys("c", () => setCreating(true), keys);
+  useHotkeys("n", takeNext, keys);
+
+  const empty = narrowed ? (
+    <Empty size="compact">
+      <EmptyHeader>
+        <EmptyMedia variant="icon">
+          <SearchXIcon />
+        </EmptyMedia>
+        <EmptyTitle>No tasks match</EmptyTitle>
+        <EmptyDescription>Try other words, or clear the filters.</EmptyDescription>
+      </EmptyHeader>
+      <EmptyContent>
+        <Button onClick={clearAll} size="sm" variant="outline">
+          Clear filters
+        </Button>
+      </EmptyContent>
+    </Empty>
+  ) : (
+    <Empty size="compact">
+      <EmptyHeader>
+        <EmptyMedia variant="icon">
+          <ListTodoIcon />
+        </EmptyMedia>
+        <EmptyTitle>
+          {view === "mine"
+            ? "Nothing open is yours"
+            : view === "done"
+              ? "No completed tasks yet"
+              : view === "all"
+                ? "No tasks yet"
+                : "No open tasks"}
+        </EmptyTitle>
+        <EmptyDescription>
+          {view === "mine"
+            ? "Tasks you own, or that are assigned to or claimed by you or your agents, show up here."
+            : "A task is a message with a state. People and agents claim it, work on it and finish it."}
+        </EmptyDescription>
+      </EmptyHeader>
+      <EmptyContent>
+        <Button onClick={() => setCreating(true)} size="sm">
+          <PlusIcon aria-hidden="true" />
+          New task
+        </Button>
+      </EmptyContent>
+    </Empty>
+  );
+
+  const actions = (
+    <>
+      <SharedTooltipTrigger
+        label="Claim the oldest ready task you may take"
+        render={
+          <Button
+            disabled={claimNext.isPending}
+            onClick={takeNext}
+            size="sm"
+            type="button"
+            variant="outline"
+          />
+        }
+      >
+        {claimNext.isPending ? <Spinner className="size-3.5" /> : <ZapIcon aria-hidden="true" />}
+        <span className="max-sm:sr-only">Claim next</span>
+        <Kbd className="max-sm:hidden">N</Kbd>
+      </SharedTooltipTrigger>
+      <Button onClick={() => setCreating(true)} size="sm" type="button">
+        <PlusIcon aria-hidden="true" />
+        <span className="max-sm:sr-only">New task</span>
+        <Kbd className="bg-white/15 text-current max-sm:hidden">C</Kbd>
+      </Button>
+    </>
+  );
 
   return (
     <Page
-      title="Tasks"
-      subtitle={HINT[tab]}
-      actions={
-        <>
-          <Button size="sm" variant="outline" onClick={() => void next()}>
-            <ZapIcon /> Claim next
-          </Button>
-          <Button size="sm" onClick={newTask}>
-            <PlusIcon /> New task
-          </Button>
-        </>
-      }
+      containerClassName="gap-4"
+      crumbs={[
+        { key: "board", label: board, link: <Link params={{ board }} to="/board/$board" /> },
+        { key: "tasks", label: "Tasks" },
+      ]}
+      width="expanded"
     >
-      <div className="sticky top-0 z-10 flex gap-1 overflow-x-auto border-b bg-background px-3 py-2">
-        {TABS.map((t) => (
-          <button
-            key={t}
-            type="button"
-            onClick={() => {
-              setTab(t);
-              setLimit(50);
-            }}
-            className={cn(
-              "inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2.5 text-sm",
-              tab === t
-                ? "bg-accent font-medium"
-                : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
-            )}
-          >
-            {t}
-            {page && t !== "all" && (page.counts[t] ?? 0) > 0 ? (
-              <span className="text-muted-foreground text-xs tabular-nums">{page.counts[t]}</span>
-            ) : null}
-          </button>
-        ))}
-      </div>
-      {page === undefined ? (
-        <div className="space-y-3 p-4">
-          {[0, 1, 2].map((i) => (
-            <Skeleton key={i} className="h-16 w-full" />
-          ))}
-        </div>
-      ) : page.tasks.length === 0 ? (
-        <Empty>
-          <EmptyHeader>
-            <EmptyTitle>No {tab === "all" || tab === "open" ? "" : `${tab} `}tasks</EmptyTitle>
-            <EmptyDescription>Make one with New task, or from a channel.</EmptyDescription>
-          </EmptyHeader>
-        </Empty>
+      <TaskToolbar
+        actions={actions}
+        actors={actors}
+        channels={channels}
+        counts={counts}
+        fetching={list.isPlaceholderData}
+        onChange={change}
+        resultCount={list.isPending || list.isError ? null : shown.length}
+        search={search}
+        searchRef={searchRef}
+      />
+      {list.isPending ? (
+        <RowSkeleton count={6} label="Loading tasks" />
+      ) : list.isError ? (
+        <ErrorState
+          error={list.error}
+          onRetry={() => void list.refetch()}
+          title="Tasks could not load"
+        />
       ) : (
-        <>
-          {page.tasks.map((t) => (
-            <ThreadCard
-              key={t.root.id}
-              summary={t}
-              showChannel
-              selected={String(search.thread) === t.root.id}
-              onOpen={() => open(t.root.id)}
-            />
-          ))}
-          <MoreButton
-            shown={page.tasks.length}
-            limit={limit}
-            onMore={() => setLimit((l) => Math.min(200, l + 50))}
-          />
-        </>
+        <TaskList
+          empty={empty}
+          fetching={list.isPlaceholderData}
+          footer={
+            cut ? (
+              <p className="px-3 text-center text-muted-foreground text-xs">
+                Showing the first {loaded.length} tasks. Filter by channel or person to see the
+                rest.
+              </p>
+            ) : null
+          }
+          groups={groups}
+          selectedId={selectedId}
+        />
       )}
-      <PromptDialog request={prompt} onClose={() => setPrompt(null)} />
+      <NewTaskDialog board={board} onOpenChange={setCreating} open={creating} />
     </Page>
   );
 }

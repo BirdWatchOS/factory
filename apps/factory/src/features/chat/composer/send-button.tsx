@@ -1,0 +1,52 @@
+// The round send button with an up arrow.
+// After t3code@cba2f06 apps/web/src/components/chat/ChatComposer.tsx (the send button).
+import { Kbd } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/kbd";
+import {
+  Tooltip,
+  TooltipPopup,
+  TooltipTrigger,
+} from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/tooltip";
+
+import type { ComposerMode } from "./drafts-store";
+
+const BUTTON_CLASS =
+  "relative isolate flex size-9 items-center justify-center overflow-hidden rounded-full bg-message-action text-message-action-foreground shadow-xs transition-all duration-150 enabled:cursor-pointer enabled:shadow-message-action/24 enabled:inset-shadow-control-highlight hover:scale-105 hover:bg-message-action-hover active:inset-shadow-control-pressed active:shadow-none disabled:pointer-events-none disabled:bg-foreground/12 disabled:text-muted-foreground disabled:shadow-none disabled:hover:scale-100 sm:size-8";
+
+export function SendButton({
+  mode,
+  disabled,
+  label,
+}: {
+  mode: ComposerMode;
+  disabled: boolean;
+  /** Overrides the label, as the message editor's "Save" does. */
+  label?: string;
+}) {
+  const name = label ?? (mode === "task" ? "Create task" : "Send");
+  return (
+    <Tooltip>
+      {/* The span keeps the tooltip working while the button is disabled. */}
+      <TooltipTrigger render={<span className="inline-flex" />}>
+        <button aria-label={name} className={BUTTON_CLASS} disabled={disabled} type="submit">
+          <svg aria-hidden="true" fill="none" height="14" viewBox="0 0 14 14" width="14">
+            <path
+              d="M7 11.5V2.5M7 2.5L3 6.5M7 2.5L11 6.5"
+              stroke="currentColor"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              strokeWidth="1.8"
+            />
+          </svg>
+        </button>
+      </TooltipTrigger>
+      <TooltipPopup side="top">
+        <span className="flex flex-col gap-1">
+          <span className="flex items-center gap-1.5">
+            {name} <Kbd>Enter</Kbd>
+          </span>
+          <span className="text-muted-foreground">Shift+Enter for a new line</span>
+        </span>
+      </TooltipPopup>
+    </Tooltip>
+  );
+}

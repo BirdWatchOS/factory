@@ -3,7 +3,8 @@
 // with useSuspenseQuery(q.x(...)) and stays live through the Convex subscription.
 // Feature-specific queries live in features/*/queries.ts.
 import { convexQuery } from "@convex-dev/react-query";
-import { notFound, redirect } from "@tanstack/react-router";
+import { useSuspenseQuery } from "@tanstack/react-query";
+import { notFound } from "@tanstack/react-router";
 import type { FunctionReturnType } from "convex/server";
 
 import { api } from "~/lib/api";
@@ -32,6 +33,16 @@ export type Sidebar = FunctionReturnType<typeof api.board.sidebar>;
 export type SidebarChannel = Sidebar["channels"][number];
 export type ChannelInfo = FunctionReturnType<typeof api.board.channelInfo>;
 export type Mentionable = FunctionReturnType<typeof api.board.mentionables>[number];
+
+/**
+ * The signed-in person, for screens inside the board layout. The layout loads q.me() and shows
+ * its own "No Factory profile" screen when it is null, so below it the person always exists.
+ */
+export function useMe(): Me {
+  const { data } = useSuspenseQuery(q.me());
+  if (!data) throw new Error("useMe() needs the board layout, which handles a missing profile.");
+  return data;
+}
 
 const NOT_FOUND_CODES = new Set(["board_not_found", "not_found", "message_not_found"]);
 

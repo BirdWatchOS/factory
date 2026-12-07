@@ -4,10 +4,14 @@ import { v } from "convex/values";
 
 import {
   activityRowV,
+  addMembersResultV,
+  browseChannelV,
   channelInfoV,
+  channelMembersV,
   channelMessageV,
   channelV,
   claimResultV,
+  createChannelV,
   eventV,
   inboxMentionV,
   inboxThreadV,
@@ -26,7 +30,14 @@ const older = v.union(v.number(), v.null());
 export const returns = {
   createBoard: v.object({ name: v.string() }),
   boards: v.array(v.object({ name: v.string(), createdAt: v.number() })),
-  createChannel: channelV,
+  createChannel: createChannelV,
+  updateChannel: channelInfoV,
+  addMembers: addMembersResultV,
+  removeMember: v.null(),
+  joinChannel: channelInfoV,
+  leaveChannel: v.null(),
+  channelMembers: channelMembersV,
+  browseChannels: v.object({ channels: v.array(browseChannelV), more: v.boolean() }),
   post: postResultV,
   message: messageViewV,
   createTask: taskResultV,
@@ -50,6 +61,10 @@ export const returns = {
         owner: v.boolean(),
       }),
       cursor: v.string(),
+      /** Your thread mark: the newest message in the thread you have read; null with no mark. */
+      readThrough: v.optional(v.union(v.number(), v.null())),
+      /** Present when the thread has more than 1,000 replies: only the newest 1,000 came back. */
+      truncated: v.optional(v.literal(true)),
     }),
   ),
   tasks: v.object({

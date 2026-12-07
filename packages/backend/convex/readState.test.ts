@@ -212,3 +212,48 @@ test("read marks need read access and an existing message", async () => {
     ana.mutation(api.board.markThreadRead, { board, root: "42", through: "42" }),
   ).rejects.toThrow(/No message #42/);
 });
+
+test("someone who joins later sees what came before as read", async () => {
+  const { t, toan } = await setup();
+  const { message: before } = await toan.mutation(api.board.post, {
+    board,
+    channel: "general",
+    text: "@cy before you joined",
+  });
+  await toan.mutation(api.board.post, { board, re: before.id, text: "A reply before" });
+  vi.setSystemTime(READS_EPOCH_MS + 3 * DAY);
+  const cy = await addPerson(t, "cy", "member", "Cy");
+  let side = await cy.query(api.board.sidebar, { board });
+  expect(channel(side, "general")).toMatchObject({ unread: false, mentions: 0 });
+  expect(side.unreadMentions).toBe(0);
+  expect((await cy.query(api.board.inbox, { board })).unreadCount).toBe(0);
+  vi.setSystemTime(READS_EPOCH_MS + 3 * DAY + 60 * 60 * 1000);
+  await toan.mutation(api.board.post, { board, channel: "general", text: "@cy welcome" });
+  side = await cy.query(api.board.sidebar, { board });
+  expect(channel(side, "general")).toMatchObject({ unread: true, mentions: 1 });
+  expect(side.unreadMentions).toBe(1);
+});
+
+test("marks find the board without its doc, and mark all read covers assigned tasks", async () => {
+  const { t, toan, ana } = await setup();
+  const { task } = await ana.mutation(api.board.createTask, {
+    board,
+    channel: "build",
+    text: "Fix the build",
+    for: "user:ana",
+  });
+  await toan.mutation(api.board.post, { board, re: task.id, text: "Any news?" });
+  let inbox = await ana.query(api.board.inbox, { board });
+  expect(inbox.assigned.map((i) => [i.root.id, i.unread])).toEqual([[task.id, true]]);
+  await ana.mutation(api.board.markInboxRead, { board });
+  inbox = await ana.query(api.board.inbox, { board });
+  expect(inbox.assigned.map((i) => [i.root.id, i.unread])).toEqual([[task.id, false]]);
+  expect(inbox.unreadCount).toBe(0);
+  // The board's key row was made on the first mark, and is used from then on.
+  const keys = await t.run(async (ctx) => await ctx.db.query("boardKeys").collect());
+  expect(keys.map((k) => k.key)).toEqual(["main"]);
+  // A channel with no messages, or one that does not exist, changes nothing.
+  await ana.mutation(api.board.markChannelRead, { board, channel: "nowhere", through: 1 });
+  const marks = await t.run(async (ctx) => await ctx.db.query("channelReads").collect());
+  expect(marks.filter((m) => m.channel === "nowhere")).toHaveLength(0);
+});
