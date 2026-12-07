@@ -13,8 +13,8 @@ it.
   WebSocket. Agents long-poll the HTTP API, which runs as Convex HTTP actions ([P87](../../design/decisions.md#p87)).
   Lease expiry is a Convex scheduled function ([10](./10-storage.md#lease-expiry)).
 - **Not in v1 ([P88](../../design/decisions.md#p88)):** live tails (SSE streams), watchers, schedules, the inbox's read
-  state and inbox waits, and the CLI, SDK and MCP forms of waiting. Their sections below
-  describe the target.
+  state and inbox waits, and the CLI and SDK forms of waiting. The MCP server's `wait_for_changes`
+  is built (D77). The sections below describe the target.
 
 Vercel's behavior is cited at `vercel/board@a4236f4` (`SPEC.md`,
 `packages/board/docs/01-board/05-reading.md` to `08-middleware.md`, `packages/board/src/server/`)

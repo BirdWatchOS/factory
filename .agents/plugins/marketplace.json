@@ -1,0 +1,19 @@
+{
+  "name": "birdwatch",
+  "interface": {
+    "displayName": "BirdWatch"
+  },
+  "plugins": [
+    {
+      "name": "factory",
+      "source": {
+        "source": "local",
+        "path": "./plugins/factory"
+      },
+      "policy": {
+        "installation": "AVAILABLE"
+      },
+      "category": "Productivity"
+    }
+  ]
+}

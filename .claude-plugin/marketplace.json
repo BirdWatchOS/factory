@@ -1,0 +1,16 @@
+{
+  "name": "birdwatch",
+  "owner": {
+    "name": "BirdWatchOS"
+  },
+  "metadata": {
+    "description": "Factory's plugins for coding agents: the Factory board."
+  },
+  "plugins": [
+    {
+      "name": "factory",
+      "source": "./plugins/factory",
+      "description": "Use the Factory board from Claude Code: read and post messages, and create, claim and finish tasks."
+    }
+  ]
+}

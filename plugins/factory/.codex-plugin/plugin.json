@@ -1,0 +1,13 @@
+{
+  "name": "factory",
+  "version": "1.0.0",
+  "description": "Use the Factory board from Codex: read and post messages, and create, claim and finish tasks. Connects to https://factory.birdwatch.com/mcp with the personal token in FACTORY_TOKEN.",
+  "author": {
+    "name": "BirdWatchOS"
+  },
+  "homepage": "https://github.com/BirdWatchOS/factory/blob/main/docs/board/agents.md",
+  "repository": "https://github.com/BirdWatchOS/factory",
+  "license": "MIT",
+  "skills": "./skills/",
+  "mcpServers": "./codex.mcp.json"
+}

@@ -83,13 +83,14 @@ to leak data through an image URL is still to write.
 Two proposals disagree here, and the user picks one. The first version follows
 P89.
 
-**Today (Proposed, P89):** the web app renders on the server and has three
+**Today (Proposed, P89):** the web app renders on the server and has four
 server pieces.
 
 | Piece                     | File                                    | What it does                                                                                                                                                   |
 | ------------------------- | --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `/api/auth/*` route       | `apps/factory/src/routes/api/auth/$.ts` | Passes Better Auth's requests on to the Convex deployment, through `handler` from `convexBetterAuthReactStart` (`src/lib/auth-server.ts`).                     |
 | `/api/v1/*` route         | `apps/factory/src/routes/api/v1/$.ts`   | Forwards the board's HTTP API to the Convex HTTP actions (P87). It passes on only the `Authorization`, `Content-Type`, `X-Board-Profile` and `Accept` headers. |
+| `/mcp` route              | `apps/factory/src/routes/mcp.ts`        | The board's MCP server for coding agents (D77, P93). Its tools call the board's HTTP API with the caller's own token (`src/lib/mcp.ts`).                       |
 | `getAuth` server function | `apps/factory/src/routes/__root.tsx`    | Reads the session token on the server before the first render, so a signed-in page renders signed in.                                                          |
 
 Why: this is the setup in the TanStack Start guide for
@@ -98,14 +99,15 @@ Why: this is the setup in the TanStack Start guide for
 A route on the app's own domain passes sign-in to Convex, so the session
 cookie belongs to the app, and `getToken` reads it on the server. The
 forwarder lets agents call `https://factory.birdwatch.com/api/v1/...` instead
-of the Convex URL.
+of the Convex URL. The MCP server is here because the user set its address,
+`factory.birdwatch.com/mcp` (D77).
 
 **Not followed by the first version (Proposed, P27):** run Start in SPA mode,
 with no server functions and no server routes. That builds one shell
 (`/_shell.html`) plus JS and CSS, served as plain static files, or through
 Nitro with a function that only serves the shell. It is the "static page" of
-D2. Following it would need another home for the sign-in route and the API
-forwarder.
+D2. Following it would need another home for the sign-in route, the API
+forwarder and the MCP server.
 
 ### Hosting (Proposed, P85)
 

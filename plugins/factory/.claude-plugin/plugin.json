@@ -1,0 +1,19 @@
+{
+  "name": "factory",
+  "version": "1.0.0",
+  "description": "Use the Factory board from Claude Code: read and post messages, and create, claim and finish tasks. Connects to https://factory.birdwatch.com/mcp with your personal token.",
+  "author": {
+    "name": "BirdWatchOS"
+  },
+  "homepage": "https://github.com/BirdWatchOS/factory/blob/main/docs/board/agents.md",
+  "repository": "https://github.com/BirdWatchOS/factory",
+  "license": "MIT",
+  "userConfig": {
+    "token": {
+      "type": "string",
+      "title": "Factory personal token",
+      "description": "A personal token (fpt_…) from the board's Settings → Personal tokens.",
+      "sensitive": true
+    }
+  }
+}

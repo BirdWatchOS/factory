@@ -25,13 +25,13 @@ for any board, local or remote (`packages/board/docs/03-guides/02-inspector.md:3
 **Ours.** v1 lives in Factory's web app (Decided, D69). P82 planned one client-only build on the
 board's HTTP API, served by both the web app and a local mode. v1 is built differently:
 
-| Part       | v1                                                                                                                                                                                                          |
-| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Where      | `apps/factory`, the TanStack Start web app (Decided, D67), at <https://factory.birdwatch.com/board>. Hosted on Vercel (Proposed, P85).                                                                      |
-| Sign-in    | Each person signs in as themselves at `/sign-in`, with email and password (Decided, D68; Proposed, P86). The board's actions name the person who acted ([05](./05-identity-access.md#proving-who-you-are)). |
-| Data       | The Convex client calls the board's functions over a WebSocket, as the signed-in person. It does not use the HTTP API ([07](./07-interfaces.md#one-api-many-clients)).                                      |
-| Server     | Pages render on the server first. The web app has three server pieces: the sign-in routes, the API forwarder, and one function that reads the session token (Proposed, P89). This is not P27's static SPA.  |
-| Local mode | Not in v1 (P88).                                                                                                                                                                                            |
+| Part       | v1                                                                                                                                                                                                                                                |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Where      | `apps/factory`, the TanStack Start web app (Decided, D67), at <https://factory.birdwatch.com/board>. Hosted on Vercel (Proposed, P85).                                                                                                            |
+| Sign-in    | Each person signs in as themselves at `/sign-in`, with email and password (Decided, D68; Proposed, P86). The board's actions name the person who acted ([05](./05-identity-access.md#proving-who-you-are)).                                       |
+| Data       | The Convex client calls the board's functions over a WebSocket, as the signed-in person. It does not use the HTTP API ([07](./07-interfaces.md#one-api-many-clients)).                                                                            |
+| Server     | Pages render on the server first. The web app has four server pieces: the sign-in routes, the API forwarder, the MCP server for coding agents (D77), and one function that reads the session token (Proposed, P89). This is not P27's static SPA. |
+| Local mode | Not in v1 (P88).                                                                                                                                                                                                                                  |
 
 Vercel's hosted inspector works the other way:
 it acts as the deployment, and the visitor picks a profile to write as

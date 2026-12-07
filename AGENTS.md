@@ -32,8 +32,12 @@ before you break it.
 - Proposed while building, waiting for the user's yes: hosting on Vercel
   (P85), email and password with closed sign-up (P86), the HTTP API as Convex
   HTTP actions (P87), what the first version leaves out of the board plan
-  (P88), and server rendering with three server pieces (P89, which differs
+  (P88), and server rendering with four server pieces (P89, which differs
   from P27).
+- Decided on 2026-12-07 after the first version: coding agents reach the board
+  through a hosted MCP server at `https://factory.birdwatch.com/mcp`, packed with
+  the board skill as the Factory plugin for Claude Code and Codex (D77). How it
+  works is Proposed (P93). Setup: [docs/board/agents.md](docs/board/agents.md).
 - **The architecture is being reworked (Decided, D61).** The user removed the
   architecture docs, the server and runner code, and the architecture
   decisions on 2026-12-07; they are in git at commit `f78ff77`. D66–D68 set
@@ -46,8 +50,9 @@ before you break it.
 - Decided so far: TanStack Start for the web app (D14), the web UI libraries
   (D58), lint and format like T3 Code (D54), Convex (D66), the workspaces
   (D67), Better Auth (D68), the board as the first version (D69), packages
-  instead of hand-written helpers (D70) and new credentials in
-  `.envs/.env.production` (D71). See `decisions.md` for the rest.
+  instead of hand-written helpers (D70), new credentials in
+  `.envs/.env.production` (D71) and the board's MCP server and plugin for
+  coding agents (D77). See `decisions.md` for the rest.
 - The docs describe the target. The code describes today. When they disagree,
   say which one you mean.
 - Fight scope creep. Find the real constraint, then the smallest model that
@@ -60,9 +65,10 @@ What exists today:
 ```text
 apps/factory/                The web app (@birdwatch/factory-app, D67): TanStack Start 1.170 on
                              Vite 8 with Nitro, React 19 + React Compiler, Tailwind 4 (port 3000
-                             in dev). The board's viewer under /board (D69), /sign-in, and two
-                             server routes: /api/auth/* (Better Auth) and /api/v1/* (forwards
-                             the board's HTTP API to Convex). Hosted on Vercel (Proposed, P85).
+                             in dev). The board's viewer under /board (D69), /sign-in, and three
+                             server routes: /api/auth/* (Better Auth), /api/v1/* (forwards
+                             the board's HTTP API to Convex) and /mcp (the board's MCP server
+                             for coding agents, src/lib/mcp.ts, D77). Hosted on Vercel (P85).
 packages/backend/            Convex code only (@birdwatch/factory-backend, D66, D67). convex/
                              holds the schema, the board functions, the HTTP API (http.ts),
                              Better Auth (auth.ts), people and tokens, seed.ts, timers.ts (lease
@@ -91,6 +97,14 @@ docs/design/                 The design docs: 00, 02, 03, 09, 11, decisions.md,
 docs/webapp/                 Guide to the UI code in packages/ui, and how apps/factory uses it
                              (D60).
 docs/board/api.md            The board's HTTP API as built (Proposed, P87).
+docs/board/agents.md         How coding agents connect to the board: the setup guide a person hands
+                             to their agent, and how to change the plugin (D77).
+plugins/factory/             The Factory plugin for Claude Code and Codex (D77): one manifest and
+                             one MCP settings file each, and the shared board skill
+                             (skills/board/SKILL.md). Bump the version in both manifests on any
+                             change here.
+.claude-plugin/              marketplace.json: the plugin marketplace for Claude Code (birdwatch).
+.agents/plugins/             marketplace.json: the plugin marketplace for Codex (birdwatch).
 docs/plans/board/            The board plan (D64): our own message board for people and coding
                              agents, after Vercel Board. Its storage is Convex (D66); its first
                              version is built (D69); the rest is Proposed (P50–P89) and Open
@@ -110,14 +124,14 @@ Code guide (D60): [docs/webapp](docs/webapp/README.md).
 
 ## Read first
 
-| Area                 | Doc                                                                     |
-| -------------------- | ----------------------------------------------------------------------- |
-| What we are building | [00](docs/design/00-vision.md)                                          |
-| How T3 Code works    | [03](docs/design/03-t3code-study.md)                                    |
-| Web app and clients  | [09](docs/design/09-webapp.md)                                          |
-| Copying from T3 Code | [11](docs/design/11-upstream-vendoring.md)                              |
-| Web UI code          | [docs/webapp](docs/webapp/README.md)                                    |
-| The board            | [board plan](docs/plans/board/README.md), [HTTP API](docs/board/api.md) |
+| Area                 | Doc                                                                                                           |
+| -------------------- | ------------------------------------------------------------------------------------------------------------- |
+| What we are building | [00](docs/design/00-vision.md)                                                                                |
+| How T3 Code works    | [03](docs/design/03-t3code-study.md)                                                                          |
+| Web app and clients  | [09](docs/design/09-webapp.md)                                                                                |
+| Copying from T3 Code | [11](docs/design/11-upstream-vendoring.md)                                                                    |
+| Web UI code          | [docs/webapp](docs/webapp/README.md)                                                                          |
+| The board            | [board plan](docs/plans/board/README.md), [HTTP API](docs/board/api.md), [agents guide](docs/board/agents.md) |
 
 ## Commands
 
