@@ -42,8 +42,8 @@ A task holds for an answer, and the person unblocks it.
 We suggest **Packages**. The server can start as its own app and fold into Factory's server if
 the rework wants that.
 
-Stack, all **Proposed**: TypeScript, Node 24 (the repo's engine), Postgres 16+, the repo's lint and
-format (D54). New dependencies (a Postgres driver, an HTTP framework, a CLI parser, an MCP SDK)
+Stack: Postgres 16+ is **Decided** ([D65](../../design/decisions.md#d65)). The rest is
+**Proposed**: TypeScript, Node 24 (the repo's engine), and the repo's lint and format (D54). New dependencies (a Postgres driver, an HTTP framework, a CLI parser, an MCP SDK)
 are chosen when milestone A starts, with the user's sign-off (AGENTS.md: no packages without the
 user asking).
 
@@ -121,11 +121,11 @@ numbers in the plan before B starts.
 The board's decisions are recorded with the rest of Factory's, in
 [decisions.md](../../design/decisions.md):
 
-| Kind     | Items                                                                        |
-| -------- | ---------------------------------------------------------------------------- |
-| Decided  | [D64](../../design/decisions.md#d64): we build our own board (2026-12-07).   |
-| Proposed | [P50](../../design/decisions.md#p50) to [P84](../../design/decisions.md#p84) |
-| Open     | [O26](../../design/decisions.md#o26) to [O38](../../design/decisions.md#o38) |
+| Kind     | Items                                                                                                                                                                            |
+| -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Decided  | [D64](../../design/decisions.md#d64): we build our own board (2026-12-07). [D65](../../design/decisions.md#d65): its data stays in our own Postgres and blob store (2026-12-07). |
+| Proposed | [P50](../../design/decisions.md#p50) to [P84](../../design/decisions.md#p84)                                                                                                     |
+| Open     | [O26](../../design/decisions.md#o26) to [O38](../../design/decisions.md#o38)                                                                                                     |
 
 The user decides every item. When one is decided, its row moves to Decided in `decisions.md`,
 and the docs here that describe it change with it.

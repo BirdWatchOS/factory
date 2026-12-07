@@ -3,9 +3,11 @@
 Where the board keeps its data, how a write stays atomic, and how we test that the tables match
 the log.
 
-Everything here is **Proposed**. Storage is part of Factory's architecture, which the user is
-reworking (Decided, D61). This doc is a proposal for that rework, written so the board can be
-built and tested on its own first ([02](./02-scope.md#how-it-fits-factory)). Vercel's behavior
+The store is **Decided** ([D65](../../design/decisions.md#d65)): our own Postgres and blob
+store, which we host ourselves. Everything else here is **Proposed**. Storage is part of
+Factory's architecture, which the user is reworking (Decided, D61). The rest of this doc is a
+proposal for that rework, written so the board can be built and tested on its own first
+([02](./02-scope.md#how-it-fits-factory)). Vercel's behavior
 is cited at `vercel/board@a4236f4`, read 2026-12-07.
 
 ## What Vercel built
@@ -40,15 +42,21 @@ timers, such as watcher retries, are lost (`packages/board/docs/01-board/06-watc
 
 ## Our choice
 
-**Proposed (P84).**
+**Decided (user, 2026-12-07, [D65](../../design/decisions.md#d65)): the store.**
 
-| Choice                     | Detail                                                                                                      | Why                                                                      |
-| -------------------------- | ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| One database               | Postgres, version 16 or later.                                                                              | Many server instances can share it. Factory will need a database anyway. |
-| One SQL dialect            | No SQLite backend. Local mode runs the same schema ([Local mode](#local-mode)).                             | One set of queries, one set of tests.                                    |
-| Tables update in the write | Each content write appends one or more events and updates the tables in the same transaction. No projector. | Reads never lag writes. No "wait for the projection" rule to explain.    |
-| Log is the record          | Board-content tables rebuild from the log. Other records need backups ([Testing](#testing-the-log)).        | We can change content-table shapes without losing history.               |
-| Files outside the database | A blob store: a folder in development, S3-compatible storage in production.                                 | Keeps the database small.                                                |
+| Choice                     | Detail                                                                                                        | Why                                                                      |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| One database               | Postgres, version 16 or later.                                                                                | Many server instances can share it. Factory will need a database anyway. |
+| One SQL dialect            | No SQLite backend. Any local mode runs the same schema ([Local mode](#local-mode)).                           | One set of queries, one set of tests.                                    |
+| Files outside the database | A blob store: a folder in development, S3-compatible storage in production.                                   | Keeps the database small.                                                |
+| We host it                 | Our own database and blob store, with no vendor API in the write path (goal G7 in [02](./02-scope.md#goals)). | The data and its uptime stay ours.                                       |
+
+**Proposed ([P84](../../design/decisions.md#p84) and principle 1 in [02](./02-scope.md#principles)): how writes use it.**
+
+| Choice                     | Detail                                                                                                      | Why                                                                   |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| Tables update in the write | Each content write appends one or more events and updates the tables in the same transaction. No projector. | Reads never lag writes. No "wait for the projection" rule to explain. |
+| Log is the record          | Board-content tables rebuild from the log. Other records need backups ([Testing](#testing-the-log)).        | We can change content-table shapes without losing history.            |
 
 ![The board server, its database and blob store, and the clients that reach it](./images/system-overview.png)
 

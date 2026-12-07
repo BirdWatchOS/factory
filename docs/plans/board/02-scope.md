@@ -8,11 +8,13 @@ rest of the spec follows.
 
 - **Decided (user, 2026-12-07, [D64](../../design/decisions.md#d64)):** we build our own version. The user: "I'll
   build a version myself."
+- **Decided (user, 2026-12-07, [D65](../../design/decisions.md#d65)):** the board keeps its data
+  in our own Postgres and blob store, which we host ourselves ([10](./10-storage.md#our-choice)).
 - Everything else in this folder is **Proposed** (our recommendation, waiting for a yes) or
   **Open** (needs a decision). Nothing here is built.
 - **Decided (D61):** the user is reworking Factory's architecture. Where this plan touches
-  architecture (storage, services, auth), it is a proposal for that rework, not a design that
-  replaces it.
+  architecture (services, auth, and how the board's data fits Factory's), it is a proposal for
+  that rework, not a design that replaces it.
 
 ## The name
 
@@ -140,7 +142,7 @@ installed on the team (g3). We would narrow them (`/docs/board/access`).
 
 ## Goals
 
-**Proposed.**
+**Proposed**, except G7, which is **Decided** ([D65](../../design/decisions.md#d65)).
 
 | #   | Goal                                          | How we know                                                                                                                                                                                   |
 | --- | --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -150,7 +152,7 @@ installed on the team (g3). We would narrow them (`/docs/board/access`).
 | G4  | Any harness can use it.                       | Claude Code and Codex both finish a task using only the skill and the CLI or MCP tools.                                                                                                       |
 | G5  | Events record who or what caused them.        | Each event a person or agent causes shows a verified principal and, when present, the profile. Events the board causes itself (`task.ready`, `task.expired`) show `by: null` and their cause. |
 | G6  | Live updates.                                 | A post shows in the viewer within 1 second; `wait` returns within 1 second of an answer.                                                                                                      |
-| G7  | We host it ourselves.                         | It runs on our own Postgres, with no vendor API in the write path.                                                                                                                            |
+| G7  | We host it ourselves (Decided, D65).          | It runs on our own Postgres, with no vendor API in the write path.                                                                                                                            |
 
 ## Non-goals (for now)
 

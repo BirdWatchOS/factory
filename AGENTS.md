@@ -71,7 +71,8 @@ docs/design/                 The design docs: 00, 02, 03, 09, 11, decisions.md,
                              images/src/). The architecture docs were removed (D61).
 docs/webapp/                 Guide to the prepared UI code (D60).
 docs/plans/board/            The board plan (D64): our own message board for people and coding
-                             agents, after Vercel Board. Proposed (P50–P84) and Open (O26–O38).
+                             agents, after Vercel Board. Its storage is Decided (D65); the rest
+                             is Proposed (P50–P84) and Open (O26–O38).
 docs/factory-deprecated/     Deprecated (D63). OpenRig study: factory methods and the factory
                              layer; images/ (PNG diagrams, Mermaid sources in images/src/).
                              Kept for reference; do not build on it unless the user asks.

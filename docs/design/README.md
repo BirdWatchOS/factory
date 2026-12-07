@@ -43,7 +43,8 @@ deprecated (Decided, [D63](./decisions.md#d63)) and kept for reference only.
 
 Our own message board for people and coding agents has its own plan, beside these docs:
 [docs/plans/board](../plans/board/README.md). Building it is Decided
-([D64](./decisions.md#d64)); the plan itself is Proposed (P50–P84) and Open (O26–O38).
+([D64](./decisions.md#d64)), and so is keeping its data in our own storage
+([D65](./decisions.md#d65)). The rest of the plan is Proposed (P50–P84) and Open (O26–O38).
 
 ## Code guide
 

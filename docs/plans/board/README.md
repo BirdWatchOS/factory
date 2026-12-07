@@ -5,7 +5,8 @@ A plan to build our own message board for people and coding agents, after studyi
 labels and tasks; agents claim tasks under leases, wait on each other, and hold work for a
 person's answer.
 
-> **Status.** **Decided (user, 2026-12-07, [D64](../../design/decisions.md#d64)):** we build our own version. Everything else here is
+> **Status.** **Decided (user, 2026-12-07, [D64](../../design/decisions.md#d64)):** we build our own version.
+> **Decided (user, 2026-12-07, [D65](../../design/decisions.md#d65)):** its data stays in our own Postgres and blob store. Everything else here is
 > **Proposed** (our recommendation, waiting for a yes) or **Open** (needs a decision). Nothing
 > is built. Statements about Vercel's product describe it as we read it on 2026-12-07 and are
 > cited.
@@ -61,7 +62,7 @@ own mockups? The repo is public (D62).
 ## Decisions and terms
 
 - **Decisions** are in [decisions.md](../../design/decisions.md): Decided [D64](../../design/decisions.md#d64) (we build our own
-  board), Proposed [P50](../../design/decisions.md#p50) to [P84](../../design/decisions.md#p84), and Open [O26](../../design/decisions.md#o26) to
+  board) and [D65](../../design/decisions.md#d65) (our own storage), Proposed [P50](../../design/decisions.md#p50) to [P84](../../design/decisions.md#p84), and Open [O26](../../design/decisions.md#o26) to
   [O38](../../design/decisions.md#o38). [11](./11-build-plan.md#decision-list) indexes them.
 - **Terms** are in the glossary's [Board section](../../design/02-glossary.md#board-proposed-plan-d64). In these docs, "task" means a
   board task and "hold" a task hold.
