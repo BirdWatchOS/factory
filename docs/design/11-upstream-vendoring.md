@@ -17,6 +17,12 @@ we pull its later changes without losing ours.
   [`vendor/t3code/NOTES.md`](../../vendor/t3code/NOTES.md).
 - **Decided (D60):** code preparation adds six more UI file sets and owned UI
   copies (D58), without product features. D51 and D60 are exceptions to D8.
+- **Decided (2026-12-07):** the board rebuild adds the `app-shell` file set
+  (T3 Code's sidebar, page header, breadcrumb, page container, right-hand
+  sheet, command palette body and settings group) and five composer and
+  timeline files. The owner agreed to copying T3 Code's sidebar unchanged
+  (P92), with four new stand-ins, instead of rebuilding it by hand. Why and
+  how the app must use it: [`vendor/t3code/NOTES.md`](../../vendor/t3code/NOTES.md#app-shell-the-app-frame-and-the-sidebar-decision).
 - **Decided (D59):** small helpers from other projects are rewritten with
   `// After <repo>@<sha> <path>` links. A project becomes an upstream only
   for code we expect to keep syncing. Today the only upstream is T3 Code.
@@ -86,14 +92,18 @@ imports between them keep their shape.
 ### Current file sets
 
 Checked against `vendor/t3code/manifest.jsonc` and `vendor/t3code/lock.json`
-on 2026-12-07: 9 file sets, 101 files, all at `cba2f06` and all in
-`packages/ui` (D51, D60).
+on 2026-12-07: 10 file sets, 116 files, all at `cba2f06` and all in
+`packages/ui` (D51, D60, and `app-shell` with the composer and timeline
+additions of 2026-12-07).
 
-The D60 sets used `deps` and `add` with `--at cba2f06`: for an unpinned
-set their default is `origin/HEAD`. For the exact files, reasons and local
-edits, see [`vendor/t3code/NOTES.md`](../../vendor/t3code/NOTES.md).
-`ComposerBanner.tsx` has the one recorded local edit: removal of T3 Chat
-theme selectors. Preserve it during a merge.
+The D60 sets and `app-shell` used `deps` and `add` with `--at cba2f06`:
+for an unpinned set their default is `origin/HEAD`. Files added to a set
+already in the lock are copied at its pinned commit by `add`, with no
+`--at`. For the exact files, reasons and local edits, see
+[`vendor/t3code/NOTES.md`](../../vendor/t3code/NOTES.md).
+`ComposerBanner.tsx` and `ComposerSurface.tsx` have the two recorded local
+edits, the same one in each: removal of T3 Chat theme selectors. Preserve them
+during a merge.
 
 ### `manifest.jsonc`: what we take
 
@@ -110,7 +120,10 @@ Hand-written JSON with comments. The real file is
     "copyright": "Copyright (c) 2026 T3 Tools Inc.",
   },
   "aliases": { "apps/web/": { "~/": "apps/web/src/" } },
-  "importMap": { "gt-react": "/packages/ui/src/lib/i18n.ts" },
+  "importMap": {
+    "gt-react": "/packages/ui/src/lib/i18n.ts",
+    "effect/Schema": "/packages/ui/src/lib/schema.ts", // an exact subpath specifier
+  },
   "replacements": {
     "apps/web/src/lib/utils.ts": "/packages/ui/src/lib/utils.ts",
     "apps/web/src/lib/windowControlsOverlay.ts": "/packages/ui/src/lib/native-titlebar.ts",
@@ -180,8 +193,13 @@ The [stand-ins](./02-glossary.md#copying-from-upstream) today: `cn` (upstream
 `lib/utils.ts` drags in app state), `useNativeTitlebarHeight` (upstream reads
 T3's desktop bridge), an English-only `gt-react`, `env.ts` (`isElectron = false`),
 `contracts.ts` (`EnvironmentId = string`) and `turn-diff-types.ts`
-(`TurnDiffFileChange`), all in `packages/ui/src/lib/`. Stand-ins are our code:
-the script never writes them.
+(`TurnDiffFileChange`). The sidebar added four on 2026-12-07:
+`local-storage.ts` (upstream's storage helpers without Effect, safe on the
+server), `client-settings.ts` (`useClientSettings` over fixed values),
+`schema.ts` (`Boolean` and `Finite` for `effect/Schema`) and
+`sidebar-announcements.ts` (`announceSidebarVisibility`, through the copied
+`announce`). All are in `packages/ui/src/lib/`. Stand-ins are our code: the
+script never writes them.
 
 ### `lock.json`: what we took
 
@@ -360,12 +378,12 @@ Limits worth knowing:
 **Decided (D54):** the repo lints and formats like T3 Code, so code we copy
 passes unchanged and code we write follows the same rules.
 
-|                 | T3 Code (`cba2f06`)                                                                                                           | Factory                                                                                                                                                                                                                                |
-| --------------- | ----------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Tools           | oxlint 1.94.0 and oxfmt 0.79.0, through `vite-plus` 1.8.0 (`vp lint`, `vp fmt`)                                               | The same two versions, installed on their own                                                                                                                                                                                          |
-| Config          | `lint` and `fmt` blocks in the root `vite.config.ts`                                                                          | `.oxlintrc.json`, `.oxfmtrc.json`                                                                                                                                                                                                      |
-| Format settings | oxfmt's defaults, plus `package.json` sorting                                                                                 | The same. Markdown is formatted too                                                                                                                                                                                                    |
-| Lint rules      | Plugins `eslint`, `oxc`, `react`, `unicorn`, `typescript`; three categories as warnings; React Compiler rules for the web app | The same, without T3 Code's own lint plugin, `@shadcn/lint`, and the import bans that name T3 Code's modules. React Compiler rules for `apps/webapp/src` and `packages/ui/src`. oxlint's Next.js plugin for `apps/`, instead of ESLint |
+|                 | T3 Code (`cba2f06`)                                                                                                           | Factory                                                                                                                                                                                                                                                                  |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Tools           | oxlint 1.94.0 and oxfmt 0.79.0, through `vite-plus` 1.8.0 (`vp lint`, `vp fmt`)                                               | The same two versions, installed on their own                                                                                                                                                                                                                            |
+| Config          | `lint` and `fmt` blocks in the root `vite.config.ts`                                                                          | `.oxlintrc.json`, `.oxfmtrc.json`                                                                                                                                                                                                                                        |
+| Format settings | oxfmt's defaults, plus `package.json` sorting                                                                                 | The same. Markdown is formatted too                                                                                                                                                                                                                                      |
+| Lint rules      | Plugins `eslint`, `oxc`, `react`, `unicorn`, `typescript`; three categories as warnings; React Compiler rules for the web app | The same, without T3 Code's own lint plugin, `@shadcn/lint`, and the import bans that name T3 Code's modules. React Compiler rules for `apps/factory/src` and `packages/ui/src`. Generated files (`routeTree.gen.ts`, `convex/_generated/`) and build output are ignored |
 
 Why oxfmt and not Biome (measured 2026-12-06): oxfmt 0.79.0 with its
 defaults leaves all 3,824 `.ts`, `.tsx` and `.css` files under T3 Code's
@@ -381,8 +399,8 @@ upstream in lines nobody changed.
 2. The vendored folders (`packages/*/src/vendor`), without that report
    (**Proposed, P32**). Their `// oxlint-disable-next-line t3code/<rule>`
    comments name T3 Code's lint plugin, which we do not load, so oxlint would
-   call them unused. Every other rule applies. The current inventory is 101
-   vendored files in `packages/ui` (D51, D60).
+   call them unused. Every other rule applies. The current inventory is 116
+   vendored files in `packages/ui`.
 
 Keep both tools at the versions T3 Code pins. When a sync moves to an
 upstream commit with a newer `vite-plus` (the catalog in T3 Code's
@@ -436,7 +454,8 @@ Add file sets in dependency order. For the first copy: `ui-helpers`, then
    names or copy, and removing them would make the files non-pristine.
    The manifest's second allow entry, `data-theme-id=t3-chat`, is for the
    copy step only: remove the T3 Chat theme selectors from `ComposerBanner.tsx`
-   afterwards and record the edit in `vendor/t3code/NOTES.md`.
+   and `ComposerSurface.tsx` afterwards and record the edit in
+   `vendor/t3code/NOTES.md`.
 4. **Keep the license.** `vendor/t3code/LICENSE` and the header in each file
    satisfy MIT's notice rule.
 5. **Read before you sync.** `diff` first, read the upstream commit messages,

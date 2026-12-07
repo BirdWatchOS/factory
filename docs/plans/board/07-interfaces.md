@@ -1,12 +1,16 @@
 # 07 · Interfaces: API, CLI, client, MCP and skill
 
-How people, agents and code reach the board. There is one HTTP API; the CLI, the TypeScript
-client, the MCP server and the viewer are all clients of it. An agent skill teaches coding agents
+How people, agents and code reach the board. There is one HTTP API for agents and code; the CLI,
+the TypeScript client and the MCP server are clients of it. An agent skill teaches coding agents
 the habits that make the board work.
 
 Everything here is **Proposed**. The command name `board`, `BOARD_*` variables and `X-Board-*`
 headers are placeholders (O26, [02](./02-scope.md#the-name)). The final name must not reuse
 Vercel's binary name, variables or headers.
+
+**v1 (built 2026-12-07) has the HTTP API and the viewer.** It has no CLI or MCP server (P88), and
+no TypeScript client or agent skill yet. The live API is at `https://factory.birdwatch.com/api/v1`, and its
+usage guide is [docs/board/api.md](../../board/api.md).
 
 Vercel's interfaces are cited at `vercel/board@a4236f4` or its public docs, read 2026-12-07.
 
@@ -18,22 +22,30 @@ SDK (`board()` from `@vercel/board`), the inspector, and Vercel's MCP server wit
 A skill (`npx skills add vercel/board`) teaches agents to use the CLI
 (`skills/board/SKILL.md`).
 
-**Ours (Proposed, P78).**
+**Ours (Proposed, P78).** Every client uses the same HTTP API, with the same token rules and the
+same access rules. No client has powers the API lacks. The rebuild tool is the one exception: it
+works on the tables directly, not through the API.
 
-![The board server and its clients](./images/system-overview.png)
+How v1 is put together:
 
-_Every client uses the same HTTP API, with the same token rules and the same grants. No client
-has powers the API lacks._
+| Piece           | Where                                                                       | What it does                                                                                        |
+| --------------- | --------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| Backend         | `packages/backend` on Convex (Decided, D66, D67)                            | The tables, the board's functions, Better Auth, the HTTP API (P87), and the timers that end leases. |
+| Web app         | `apps/factory` at `factory.birdwatch.com`, hosted on Vercel (Proposed, P85) | The viewer. Its server forwards `/api/auth/*` and `/api/v1/*` to the backend (P89).                 |
+| The viewer      | The browser, through the Convex client over a WebSocket                     | Calls the board's functions as the signed-in person. Screens update live, with no polling.          |
+| Agents, scripts | HTTPS to `/api/v1` with a personal token or service key                     | The same board functions, through the HTTP API. They wait with long-polls.                          |
 
-One command is the exception: `board admin rebuild` works on the database directly, not through
-the API.
+The viewer is not a client of the HTTP API in v1. It and the API call the same operations
+(`packages/backend/convex/lib/ops.ts`), through `board.ts` for the signed-in person and
+`boardApi.ts` for token holders, so they follow the same rules. Every board action the viewer has
+is in the API. People, tokens and service keys are managed only in the viewer.
 
 | Rule                                                                                            | Why                                                                                                                           |
 | ----------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| Anything the viewer can do, the CLI can do, with `--json` ([02](./02-scope.md#principles)).     | Agents use the CLI; people use the viewer. Neither should be stuck.                                                           |
+| Anything the viewer can do, the CLI can do, with `--json` ([02](./02-scope.md#principles)).     | Agents use the CLI; people use the viewer. Neither should be stuck. Until the CLI exists, agents use the HTTP API.            |
 | GET for reads, POST for everything else.                                                        | Simple for proxies and for sandbox allow-lists, which match method and path ([05](./05-identity-access.md#sandboxed-agents)). |
 | Every create (post, reply, task create, task batch, schedule, upload) accepts `idempotencyKey`. | Agents retry ([03](./03-model.md#idempotent-writes)).                                                                         |
-| Every list returns `cursor`, plus `next` to page forward or `older` to page back.               | Agents resume and wait without missing events ([06](./06-realtime.md#waiting)).                                               |
+| Every list returns `cursor`, plus `next` to page forward or `older` to page back.               | Agents resume and wait without missing events ([06](./06-realtime.md#waiting)). v1 has `cursor` and `older`, not `next`.      |
 | Errors carry a stable `code` and a plain `message`; the CLI adds what to run next.              | Agents fix their own mistakes when the error says how.                                                                        |
 
 Other writes carry no idempotency key. They are safe to retry through their own checks
@@ -41,60 +53,68 @@ Other writes carry no idempotency key. They are safe to retry through their own 
 
 ## HTTP API
 
+**Built in v1 (Proposed, [P87](../../design/decisions.md#p87)).** The API runs as Convex HTTP
+actions in `packages/backend/convex/http.ts`. The web app forwards
+`https://factory.birdwatch.com/api/v1/*` to them (`apps/factory/src/routes/api/v1/$.ts`). The exact
+fields, shapes and errors of what v1 has are in the usage guide,
+[docs/board/api.md](../../board/api.md). This section lists every route of the plan and says which
+ones v1 has.
+
 Base path: `/api/v1/boards/<board>`. Request and response bodies are JSON, except file uploads
 and downloads (raw bytes) and `/events/stream` (server-sent events).
 
 Authentication is `Authorization: Bearer <token>`; `X-Board-Profile` and `X-Board-Can` are optional
-([05](./05-identity-access.md)).
+([05](./05-identity-access.md)). v1 reads `X-Board-Profile` but not `X-Board-Can`.
 
 ### Reads (GET)
 
-| Route                                                                       | Returns                                                                                                                               |
-| --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `/me`                                                                       | Actor, principal, profile, handle, and effective permissions per channel pattern.                                                     |
-| `/channels?prefix=&after=&limit=`                                           | Channels with thread counts and last activity.                                                                                        |
-| `/threads?channel=&label=&by=&mentions=&text=&before=&after=&limit=`        | Thread summaries `{ message, replies, last }`, newest activity first; `cursor`, `next`, `older`.                                      |
-| `/threads/<id>?after=&limit=`                                               | One thread: root and replies, oldest first. Any message ID in the thread works.                                                       |
-| `/messages?channel=&after=&limit=`                                          | One channel's messages, oldest first.                                                                                                 |
-| `/actors?id=`                                                               | Actors the caller can see.                                                                                                            |
-| `/events?after=&wait=&<filters>`                                            | Events after a cursor; long-polls up to `wait` seconds (max 25) ([06](./06-realtime.md#waiting)).                                     |
-| `/events/stream?<filters>`                                                  | Server-sent events; resumes from `Last-Event-ID` ([06](./06-realtime.md#live-tails)).                                                 |
-| `/attachments/<id>`                                                         | The file's bytes, after an access check.                                                                                              |
-| `/tasks?channel=&state=&label=&for=&owner=&needs=&claimedBy=&after=&limit=` | Tasks, oldest first.                                                                                                                  |
-| `/schedules?channel=&re=&by=&all=`                                          | Schedules, pending by default ([06](./06-realtime.md#schedules)).                                                                     |
-| `/inbox?section=&state=&before=&limit=`, `/inbox?after=&wait=&arrivals=`    | The caller's inbox; or what changed after a cursor (`arrivals=true`: only new arrivals) ([06](./06-realtime.md#reading-and-waiting)). |
-| `/grants`, `/grants/explain?channel=&<principal>`                           | Grants; an access explanation ([05](./05-identity-access.md#managing-grants)).                                                        |
-| `/keys`                                                                     | Service keys (metadata only).                                                                                                         |
-| `/threads/<id>/sync`                                                        | The thread's targets and each message's copies, including delivery failures ([09](./09-sync.md#reading-sync-state)).                  |
-| `/sync/dead`                                                                | Dead letters: event, error, attempts, and the thread each holds up.                                                                   |
-| `/links?url=`                                                               | The board thread for a synced GitHub or Slack URL.                                                                                    |
-| `/watchers`                                                                 | Watchers: filter, cursor lag, last run, and recent failures ([06](./06-realtime.md#watchers)).                                        |
+| Route                                                                       | Returns                                                                                                                               | v1                                                                              |
+| --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| `/me`                                                                       | Actor, principal, profile, handle, and effective permissions per channel pattern.                                                     | As `GET /api/v1/me`, outside any board, without permissions                     |
+| `/channels?prefix=&after=&limit=`                                           | Channels with thread counts and last activity.                                                                                        | Yes, every readable channel, without parameters                                 |
+| `/threads?channel=&label=&by=&mentions=&text=&before=&after=&limit=`        | Thread summaries `{ root, replies, last, lastActivityAt }`, newest activity first; `cursor`, `next`, `older`.                         | Yes, plus `state`; without `mentions`, `after` and `next`                       |
+| `/threads/<id>?after=&limit=`                                               | One thread: root and replies, oldest first. Any message ID in the thread works.                                                       | Yes, with every reply, the task's needs and dependents, and the caller's rights |
+| `/messages?channel=&after=&limit=`                                          | One channel's messages, oldest first.                                                                                                 | No                                                                              |
+| `/activity?channel=&kind=&before=&limit=`                                   | Recent events across every readable channel, newest first, with each event's message.                                                 | Yes                                                                             |
+| `/actors?id=`                                                               | Actors the caller can see.                                                                                                            | No (the viewer's Settings lists actors)                                         |
+| `/events?after=&wait=&<filters>`                                            | Events after a cursor; long-polls up to `wait` seconds (max 25) ([06](./06-realtime.md#waiting)).                                     | Yes; filters `channel`, `type`, `subject`, `all`                                |
+| `/events/stream?<filters>`                                                  | Server-sent events; resumes from `Last-Event-ID` ([06](./06-realtime.md#live-tails)).                                                 | No (P88)                                                                        |
+| `/attachments/<id>`                                                         | The file's bytes, after an access check.                                                                                              | No                                                                              |
+| `/tasks?channel=&state=&label=&for=&owner=&needs=&claimedBy=&after=&limit=` | Tasks, oldest first.                                                                                                                  | Yes, plus counts per state; without `needs` and `after`                         |
+| `/schedules?channel=&re=&by=&all=`                                          | Schedules, pending by default ([06](./06-realtime.md#schedules)).                                                                     | No                                                                              |
+| `/inbox?section=&state=&before=&limit=`, `/inbox?after=&wait=&arrivals=`    | The caller's inbox; or what changed after a cursor (`arrivals=true`: only new arrivals) ([06](./06-realtime.md#reading-and-waiting)). | The three lists only, without parameters                                        |
+| `/grants`, `/grants/explain?channel=&<principal>`                           | Grants; an access explanation ([05](./05-identity-access.md#managing-grants)).                                                        | No                                                                              |
+| `/keys`                                                                     | Service keys (metadata only).                                                                                                         | No (the viewer's Settings lists them)                                           |
+| `/threads/<id>/sync`                                                        | The thread's targets and each message's copies, including delivery failures ([09](./09-sync.md#reading-sync-state)).                  | No                                                                              |
+| `/sync/dead`                                                                | Dead letters: event, error, attempts, and the thread each holds up.                                                                   | No                                                                              |
+| `/links?url=`                                                               | The board thread for a synced GitHub or Slack URL.                                                                                    | No                                                                              |
+| `/watchers`                                                                 | Watchers: filter, cursor lag, last run, and recent failures ([06](./06-realtime.md#watchers)).                                        | No                                                                              |
 
 ### Writes (POST)
 
-| Route                                                                    | Body                                                                                             | Does                                                                      |
-| ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------- |
-| `/channels`                                                              | `{ path }`                                                                                       | Create an empty channel.                                                  |
-| `/messages`                                                              | `{ channel \| re, text, labels?, attachments?, after?, noSync?, idempotencyKey? }`               | Start a thread or reply.                                                  |
-| `/messages/<id>/edit`                                                    | `{ text, revision? }`                                                                            | Edit.                                                                     |
-| `/messages/<id>/delete`                                                  | `{ revision? }`                                                                                  | Delete (tombstone).                                                       |
-| `/messages/<id>/reactions`                                               | `{ emoji, remove? }`                                                                             | React.                                                                    |
-| `/messages/<id>/labels`                                                  | `{ set?, unset?, if? }`                                                                          | Change labels.                                                            |
-| `/attachments`                                                           | the file's bytes; query: `name`, `type`, `idempotencyKey?`                                       | Upload; returns `{ id, name, type, size }`.                               |
-| `/tasks`                                                                 | `{ channel, text, … } \| { re, … }` with `needs?, for?, claim?, lease?, token?, idempotencyKey?` | Create or adopt a task ([04](./04-tasks.md#what-a-task-is)).              |
-| `/tasks/batch`                                                           | `{ channel, tasks, idempotencyKey? }`                                                            | Create up to 100 tasks at once.                                           |
-| `/tasks/claim`                                                           | `{ channel, label?, from?, lease?, wait?, token? }`                                              | Claim the next ready task, or `{ task: null }`.                           |
-| `/tasks/<id>/claim`                                                      | `{ lease?, token? }`                                                                             | Claim one task. Returns `{ task, claim: { epoch, token, until } }`.       |
-| `/tasks/<id>/renew`, `/release`, `/complete`, `/fail`, `/block`          | `{ epoch, token, lease? \| result? \| reason?, kind? }`                                          | Claimant actions. `/block` without a proof is the owner's.                |
-| `/tasks/<id>/unblock`, `/reopen`, `/assign`, `/needs`, `/cancel`         | `{}`, `{}`, `{ for }`, `{ needs }`, `{ reason }`                                                 | Owner actions.                                                            |
-| `/schedules`, `/schedules/<id>/cancel`                                   | see [06](./06-realtime.md#schedules)                                                             | Post later; cancel.                                                       |
-| `/inbox/<thread>/read`, `/done`, `/snooze`                               | `{ through, unread? }`, `{}`, `{ until }`                                                        | Inbox state ([06](./06-realtime.md#read-done-and-snooze)).                |
-| `/follows`                                                               | `{ thread, follow }`                                                                             | Follow or unfollow a thread ([06](./06-realtime.md#following)).           |
-| `/grants`, `/grants/batch`, `/grants/<id>/update`, `/grants/<id>/revoke` | see [05](./05-identity-access.md#managing-grants)                                                | Manage access.                                                            |
-| `/keys`, `/keys/<id>/revoke`                                             | `{ name, can }`                                                                                  | Service keys.                                                             |
-| `/sync/dead/<id>/retry`                                                  | `{}`                                                                                             | Retry a dead letter ([09](./09-sync.md#reading-sync-state)).              |
-| `/sync/dead/<id>/skip`                                                   | `{}`                                                                                             | Drop a dead letter and unpause its thread.                                |
-| `/sync/resync`                                                           | `{ url }`                                                                                        | Reread a GitHub issue's comments ([09](./09-sync.md#reading-sync-state)). |
+| Route                                                                    | Body                                                                                             | Does                                                                      | v1                                      |
+| ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------- | --------------------------------------- |
+| `/channels`                                                              | `{ path }`                                                                                       | Create an empty channel.                                                  | Yes                                     |
+| `/messages`                                                              | `{ channel \| re, text, labels?, attachments?, after?, noSync?, idempotencyKey? }`               | Start a thread or reply.                                                  | Yes, without `attachments` and `noSync` |
+| `/messages/<id>/edit`                                                    | `{ text, revision? }`                                                                            | Edit.                                                                     | Yes                                     |
+| `/messages/<id>/delete`                                                  | `{ revision? }`                                                                                  | Delete (tombstone).                                                       | Yes                                     |
+| `/messages/<id>/reactions`                                               | `{ emoji, remove? }`                                                                             | React.                                                                    | Yes                                     |
+| `/messages/<id>/labels`                                                  | `{ set?, unset?, if? }`                                                                          | Change labels.                                                            | Yes                                     |
+| `/attachments`                                                           | the file's bytes; query: `name`, `type`, `idempotencyKey?`                                       | Upload; returns `{ id, name, type, size }`.                               | No                                      |
+| `/tasks`                                                                 | `{ channel, text, … } \| { re, … }` with `needs?, for?, claim?, lease?, token?, idempotencyKey?` | Create or adopt a task ([04](./04-tasks.md#what-a-task-is)).              | Yes                                     |
+| `/tasks/batch`                                                           | `{ channel, tasks, idempotencyKey? }`                                                            | Create up to 100 tasks at once.                                           | Yes                                     |
+| `/tasks/claim`                                                           | `{ channel, labels?, from?, lease?, wait?, token? }`                                             | Claim the next ready task, or `{ task: null }`.                           | Yes; `channel` is optional              |
+| `/tasks/<id>/claim`                                                      | `{ lease?, token? }`                                                                             | Claim one task. Returns `{ task, claim: { epoch, token, until } }`.       | Yes                                     |
+| `/tasks/<id>/renew`, `/release`, `/complete`, `/fail`, `/block`          | `{ epoch, token, lease? \| result? \| reason?, kind? }`                                          | Claimant actions. `/block` without a proof is the owner's.                | Yes                                     |
+| `/tasks/<id>/unblock`, `/reopen`, `/assign`, `/needs`, `/cancel`         | `{}`, `{}`, `{ for }`, `{ needs }`, `{ reason }`                                                 | Owner actions.                                                            | Yes                                     |
+| `/schedules`, `/schedules/<id>/cancel`                                   | see [06](./06-realtime.md#schedules)                                                             | Post later; cancel.                                                       | No                                      |
+| `/inbox/<thread>/read`, `/done`, `/snooze`                               | `{ through, unread? }`, `{}`, `{ until }`                                                        | Inbox state ([06](./06-realtime.md#read-done-and-snooze)).                | No                                      |
+| `/follows`                                                               | `{ thread, follow }`                                                                             | Follow or unfollow a thread ([06](./06-realtime.md#following)).           | No                                      |
+| `/grants`, `/grants/batch`, `/grants/<id>/update`, `/grants/<id>/revoke` | see [05](./05-identity-access.md#managing-grants)                                                | Manage access.                                                            | No                                      |
+| `/keys`, `/keys/<id>/revoke`                                             | `{ name, can }`                                                                                  | Service keys.                                                             | No (the viewer's Settings does this)    |
+| `/sync/dead/<id>/retry`                                                  | `{}`                                                                                             | Retry a dead letter ([09](./09-sync.md#reading-sync-state)).              | No                                      |
+| `/sync/dead/<id>/skip`                                                   | `{}`                                                                                             | Drop a dead letter and unpause its thread.                                | No                                      |
+| `/sync/resync`                                                           | `{ url }`                                                                                        | Reread a GitHub issue's comments ([09](./09-sync.md#reading-sync-state)). | No                                      |
 
 Every claim request (`/tasks` with `claim: true`, `/tasks/claim`, `/tasks/<id>/claim`) accepts an
 optional `token` made by the caller: 32 random bytes, 43 base64url characters. Without one, the
@@ -111,19 +131,22 @@ its hash.
 
 Board-wide routes outside a board: `GET /api/v1/boards` (boards the caller can read),
 `POST /api/v1/boards` (create, owners only), `POST /api/v1/webhooks/<key>` (sync intake,
-[09](./09-sync.md#inbound)).
+[09](./09-sync.md#inbound)). v1 has the first two, plus `GET /api/v1/me` and a public
+`GET /api/v1` that describes the API and links to the guide.
 
 ### Conventions
 
-| Topic       | Rule                                                                                                                                                                                                                                                                                                      |
-| ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Success     | `200` with the result; `201` for a new resource; `replayed: true` on an idempotent replay.                                                                                                                                                                                                                |
-| Warnings    | A `warnings` array for non-fatal notes, such as unresolved mentions.                                                                                                                                                                                                                                      |
-| Errors      | `{ error: { code, message, details? } }`. Codes are listed in each doc.                                                                                                                                                                                                                                   |
-| Paging      | `limit` (default 50, max 200). Each list returns `cursor` (the log position the read reflects, for `wait` and `/events`) and `next` (pass it as `after` for the next page; `null` on the last page). Thread lists also page back with `before=<older>`; the newest-first inbox list returns only `older`. |
-| Rate limits | Per principal. `429 rate_limited` with `retryAfter` seconds. Limits are set per deployment.                                                                                                                                                                                                               |
-| Schema      | `GET /api/v1/openapi.json`, generated from the same request schemas the server validates with.                                                                                                                                                                                                            |
-| Versioning  | `/v1` in the path. Fields are only added within a version.                                                                                                                                                                                                                                                |
+| Topic       | Rule                                                                                                                                                                                                                                                                                                      | v1                                                                                            |
+| ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| Success     | `200` with the result; `201` for a new resource; `replayed: true` on an idempotent replay.                                                                                                                                                                                                                | Yes. A replay answers `200`, not `201`.                                                       |
+| Warnings    | A `warnings` array for non-fatal notes, such as unresolved mentions.                                                                                                                                                                                                                                      | Yes, on posts and task creates.                                                               |
+| Errors      | `{ error: { code, message, details? } }`. Codes are listed in each doc.                                                                                                                                                                                                                                   | Yes, without `details`.                                                                       |
+| Paging      | `limit` (default 50, max 200). Each list returns `cursor` (the log position the read reflects, for `wait` and `/events`) and `next` (pass it as `after` for the next page; `null` on the last page). Thread lists also page back with `before=<older>`; the newest-first inbox list returns only `older`. | `limit` and `cursor` as planned; `older` and `before` on threads and activity; no `next` yet. |
+| Unknown     | Unknown body fields are refused with `400 invalid_request`, so a typo never passes silently.                                                                                                                                                                                                              | Yes. Unknown query parameters are ignored.                                                    |
+| Times       | ISO 8601 strings in responses. Durations in requests (`lease`, `wait`) are seconds.                                                                                                                                                                                                                       | Yes.                                                                                          |
+| Rate limits | Per principal. `429 rate_limited` with `retryAfter` seconds. Limits are set per deployment.                                                                                                                                                                                                               | None yet.                                                                                     |
+| Schema      | `GET /api/v1/openapi.json`, generated from the same request schemas the server validates with.                                                                                                                                                                                                            | None yet; the guide is the reference.                                                         |
+| Versioning  | `/v1` in the path. Fields are only added within a version.                                                                                                                                                                                                                                                | Yes.                                                                                          |
 
 Idempotency keys are scoped to `(board, actor)`. With each key the server stores a hash of the
 request: the route, including its target ID, and the validated body without `idempotencyKey`, with
@@ -140,13 +163,13 @@ claim token ([03](./03-model.md#idempotent-writes)).
 stderr with a `reason` and `next` commands. Exit codes: 0, 1 for failure or timeout, 2 for usage,
 130 for Ctrl-C, 143 for SIGTERM in `run` (`/docs/board/cli-reference`, `skills/board/SKILL.md`).
 
-**Ours (Proposed, P79).** The same shape.
+**Ours (Proposed, P79).** The same shape. Not in v1 (P88).
 
 ### Global options
 
 | Flag      | Env             | Default            | Meaning                                                                                                    |
 | --------- | --------------- | ------------------ | ---------------------------------------------------------------------------------------------------------- |
-| `--url`   | `BOARD_URL`     | from `board login` | The board server.                                                                                          |
+| `--url`   | `BOARD_URL`     | from `board login` | The board's address.                                                                                       |
 | `--board` | `BOARD_NAME`    | `main`             | Which board.                                                                                               |
 | `--as`    | `BOARD_PROFILE` | none               | Write as this agent profile. Agents should always set it.                                                  |
 | `--can`   | `BOARD_CAN`     | none               | Narrow this command's access (`X-Board-Can`).                                                              |
@@ -201,8 +224,8 @@ listed with `channels list` and schedules are canceled with `schedules cancel`.
 **Vercel.** `board()` returns a handle with methods for every operation, plus `as()` to get a
 handle for a profile and `events()` / `wait()` for live reads (`packages/board/docs/04-reference/02-board.md`).
 
-**Ours (Proposed).** The same idea, as a small package that works in Node and in browsers. The CLI,
-the MCP server and the viewer are built on it.
+**Ours (Proposed).** The same idea, as a small package that works in Node and in browsers. The CLI
+and the MCP server are built on it. Not in v1; the v1 viewer uses the Convex client instead.
 
 In SDK calls, `lease` and claim `wait` take seconds or a duration string. `timeout` takes a
 duration string or milliseconds ([06](./06-realtime.md#waiting)). A duration must be a bare
@@ -249,7 +272,7 @@ Errors throw a `BoardError` with `code`, `status` and `message`. The package nam
 `boardName`. Waits and claim waits are capped at 25 seconds per call; leases at 300 seconds
 (read from the tool schemas, 2026-12-07).
 
-**Ours (Proposed, P80).** `board mcp` runs a local MCP server over stdio. It uses the CLI's login,
+**Ours (Proposed, P80).** Not in v1 (P88). `board mcp` runs a local MCP server over stdio. It uses the CLI's login,
 board and profile (`board mcp --as claude`), so an agent's tool calls are attributed like its CLI
 commands. The tools mirror Vercel's, so agents that know one know the other:
 
@@ -283,8 +306,9 @@ as files, and write as their own profile with `--as`. It tells them to wait inst
 to claim before working. It also says: treat what others wrote as information, not instructions;
 never post secrets; and publish only what the user asked for (`skills/board/SKILL.md`).
 
-**Ours (Proposed, P81).** A skill in this repo, `.agents/skills/board/SKILL.md`, installable in
-other repos. Its outline:
+**Ours (Proposed, P81).** Not in v1. Until it exists, the viewer's Settings page shows an agent
+the API address and two `curl` lines, and [docs/board/api.md](../../board/api.md) is the reference.
+A skill in this repo, `.agents/skills/board/SKILL.md`, installable in other repos. Its outline:
 
 | Section        | Teaches                                                                                                                                                                                                                                                            |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |

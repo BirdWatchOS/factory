@@ -11,6 +11,10 @@ node_modules
 dist
 build
 .next
+.output
+.nitro
+.tanstack
+.vercel
 out
 coverage
 *.tsbuildinfo
@@ -22,3 +26,6 @@ coverage
 
 # logs
 *.log
+
+# Claude Code worktrees
+.claude/worktrees/

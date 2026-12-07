@@ -1,0 +1,257 @@
+// The chat reads and writes added for the viewer: mention diffs on edit, emoji with skin
+// tones, the channel timeline, channel info, search, people pickers and disabling people.
+import { ConvexError } from "convex/values";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+
+import { api } from "./_generated/api";
+import { emojiGlyph, emojiName } from "./lib/emoji";
+import { READS_EPOCH_MS } from "./lib/readState";
+import { addBoard, addPerson, newTest } from "./test.setup";
+
+const board = "main";
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(READS_EPOCH_MS + 24 * 60 * 60 * 1000);
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+async function codeOf(promise: Promise<unknown>): Promise<string | null> {
+  try {
+    await promise;
+    return null;
+  } catch (error) {
+    if (error instanceof ConvexError) return (error.data as { code: string }).code;
+    throw error;
+  }
+}
+
+async function setup() {
+  const t = newTest();
+  await addBoard(t);
+  const toan = await addPerson(t, "toan", "owner", "Toan Nguyen");
+  const ana = await addPerson(t, "ana", "member", "Ana");
+  const bo = await addPerson(t, "bo", "member", "Bo");
+  await addPerson(t, "cy", "member", "Cy");
+  return { t, toan, ana, bo };
+}
+
+test("an edit keeps existing mentions, drops removed ones and adds new ones", async () => {
+  const { t, toan } = await setup();
+  const { message } = await toan.mutation(api.board.post, {
+    board,
+    channel: "general",
+    text: "@ana and @bo, please review",
+  });
+  const rows = async () => await t.run(async (ctx) => await ctx.db.query("mentions").take(100));
+  const before = await rows();
+  expect(before.map((r) => r.actor).sort()).toEqual(["user:ana", "user:bo"]);
+  expect(before.every((r) => r.channel === "general")).toBe(true);
+  const anaAt = before.find((r) => r.actor === "user:ana")!.at;
+
+  vi.setSystemTime(Date.now() + 60_000);
+  await toan.mutation(api.board.edit, {
+    board,
+    id: message.id,
+    text: "@ana and @cy, please review",
+  });
+  const after = await rows();
+  expect(after.map((r) => r.actor).sort()).toEqual(["user:ana", "user:cy"]);
+  expect(after.find((r) => r.actor === "user:ana")!.at).toBe(anaAt);
+  expect(after.find((r) => r.actor === "user:cy")!.at).toBeGreaterThan(anaAt);
+
+  await toan.mutation(api.board.remove, { board, id: message.id });
+  expect(await rows()).toHaveLength(0);
+});
+
+test("a message mentions at most 50 people and agents", async () => {
+  const { t, toan } = await setup();
+  await t.run(async (ctx) => {
+    for (let i = 1; i <= 51; i++) {
+      await ctx.db.insert("actors", {
+        actor: `service:s${i}`,
+        principal: `service:s${i}`,
+        profile: null,
+        handle: `s${i}`,
+        kind: "service",
+        firstSeenAt: 1,
+        lastSeenAt: 1,
+      });
+    }
+  });
+  const text = Array.from({ length: 51 }, (_, i) => `@[service:s${i + 1}]`).join(" ");
+  expect(await codeOf(toan.mutation(api.board.post, { board, channel: "general", text }))).toBe(
+    "too_large",
+  );
+});
+
+test("emoji names and glyphs, with skin tones", () => {
+  expect(emojiName("👍")).toBe("thumbs_up");
+  expect(emojiName("👍🏽")).toBe("thumbs_up_tone3");
+  expect(emojiName(":+1::skin-tone-4:")).toBe("thumbs_up_tone3");
+  expect(emojiName("thumbs_up_tone3")).toBe("thumbs_up_tone3");
+  expect(emojiName(":tada:")).toBe("party_popper");
+  expect(emojiName("☝🏿")).toBe("index_pointing_up_tone5");
+  expect(emojiName("🎉🏽")).toBe("party_popper");
+  expect(emojiName("not_an_emoji")).toBeNull();
+  expect(emojiGlyph("thumbs_up_tone3")).toBe("👍🏽");
+  expect(emojiGlyph("party_popper")).toBe("🎉");
+  expect(emojiGlyph("party_popper_tone2")).toBeNull();
+});
+
+test("a toned reaction is accepted and comes back with its glyph", async () => {
+  const { toan, ana } = await setup();
+  const { message } = await toan.mutation(api.board.post, {
+    board,
+    channel: "general",
+    text: "Ship it?",
+  });
+  const reacted = await ana.mutation(api.board.react, { board, id: message.id, emoji: "👍🏽" });
+  expect(reacted.reactions).toEqual({ thumbs_up_tone3: ["user:ana"] });
+  expect(reacted.reactionGlyphs).toEqual({ thumbs_up_tone3: "👍🏽" });
+  const removed = await ana.mutation(api.board.react, {
+    board,
+    id: message.id,
+    emoji: "thumbs_up_tone3",
+    remove: true,
+  });
+  expect(removed.reactions).toEqual({});
+  expect(removed.reactionGlyphs).toBeUndefined();
+});
+
+test("the channel timeline pages roots newest first, with thread summaries", async () => {
+  const { toan, ana, bo } = await setup();
+  const { message: first } = await toan.mutation(api.board.post, {
+    board,
+    channel: "general",
+    text: "First",
+    idempotencyKey: "draft-1",
+  });
+  expect(first.clientKey).toBe("draft-1");
+  const { message: second } = await toan.mutation(api.board.post, {
+    board,
+    channel: "general",
+    text: "Second",
+  });
+  await toan.mutation(api.board.post, { board, channel: "other", text: "Elsewhere" });
+  const { message: r1 } = await ana.mutation(api.board.post, { board, re: first.id, text: "a" });
+  await bo.mutation(api.board.post, { board, re: first.id, text: "b" });
+  await ana.mutation(api.board.post, { board, re: first.id, text: "c" });
+
+  const page1 = await ana.query(api.board.channelMessages, {
+    board,
+    channel: "general",
+    paginationOpts: { numItems: 1, cursor: null },
+  });
+  expect(page1.page.map((m) => m.id)).toEqual([second.id]);
+  expect(page1.isDone).toBe(false);
+  const page2 = await ana.query(api.board.channelMessages, {
+    board,
+    channel: "general",
+    paginationOpts: { numItems: 10, cursor: page1.continueCursor },
+  });
+  expect(page2.page.map((m) => m.id)).toEqual([first.id]);
+  const root = page2.page[0]!;
+  expect(root.clientKey).toBe("draft-1");
+  expect(root.thread.replies).toBe(3);
+  expect(root.thread.replyActors).toEqual(["user:ana", "user:bo"]);
+  expect(root.thread.lastReplyAt).toBe(root.createdAt);
+  expect(page1.page[0]!.thread).toEqual({ replies: 0, lastReplyAt: null, replyActors: [] });
+
+  await ana.mutation(api.board.remove, { board, id: r1.id });
+  const again = await ana.query(api.board.channelMessages, {
+    board,
+    channel: "general",
+    paginationOpts: { numItems: 10, cursor: null },
+  });
+  const updated = again.page.find((m) => m.id === first.id)!;
+  expect(updated.thread.replies).toBe(2);
+  expect(updated.thread.replyActors).toEqual(["user:ana", "user:bo"]);
+});
+
+test("channel info gives rights, and null for a missing or invalid channel", async () => {
+  const { toan, ana } = await setup();
+  await toan.mutation(api.board.createChannel, { board, path: "eng/db" });
+  expect(await ana.query(api.board.channelInfo, { board, path: "eng/db" })).toMatchObject({
+    path: "eng/db",
+    threadCount: 0,
+    createdBy: "user:toan",
+    rights: { post: true, react: true, label: true, manage: false },
+  });
+  expect((await toan.query(api.board.channelInfo, { board, path: "eng/db" }))?.rights.manage).toBe(
+    true,
+  );
+  expect(await ana.query(api.board.channelInfo, { board, path: "nope" })).toBeNull();
+  expect(await ana.query(api.board.channelInfo, { board, path: "Not A Path" })).toBeNull();
+});
+
+test("task counts match the counts the task list returns", async () => {
+  const { toan } = await setup();
+  await toan.mutation(api.board.createTask, { board, channel: "work", text: "Do the thing" });
+  const counts = await toan.query(api.board.taskCounts, { board });
+  const list = await toan.query(api.board.tasks, { board });
+  expect(counts).toEqual(list.counts);
+  expect(counts).toMatchObject({ open: 1, ready: 1, all: 1 });
+  const side = await toan.query(api.board.sidebar, { board });
+  expect(side.openTasks).toEqual({ waiting: 0, ready: 1, claimed: 0, blocked: 0, open: 1 });
+});
+
+test("search finds roots and replies, with the thread's title", async () => {
+  const { toan, ana } = await setup();
+  const { message: root } = await toan.mutation(api.board.post, {
+    board,
+    channel: "general",
+    text: "**Deploy** checklist",
+  });
+  const { message: reply } = await ana.mutation(api.board.post, {
+    board,
+    re: root.id,
+    text: "The kubernetes rollout finished",
+  });
+  const found = await ana.query(api.board.search, { board, q: "kubernetes" });
+  expect(found).toEqual([
+    expect.objectContaining({
+      id: reply.id,
+      root: root.id,
+      channel: "general",
+      rootTitle: "Deploy checklist",
+      excerpt: "The kubernetes rollout finished",
+    }),
+  ]);
+  expect(await ana.query(api.board.search, { board, q: "   " })).toEqual([]);
+  expect(await ana.query(api.board.search, { board, q: "kubernetes", channel: "other" })).toEqual(
+    [],
+  );
+});
+
+test("mentionables lists people and agents without emails, and drops disabled people", async () => {
+  const { toan, ana } = await setup();
+  const all = await ana.query(api.board.mentionables, {});
+  expect(all.find((m) => m.actor === "user:toan")).toMatchObject({
+    name: "Toan Nguyen",
+    kind: "person",
+    handle: "toan",
+  });
+  expect(JSON.stringify(all)).not.toContain("@example.com");
+
+  expect(await codeOf(ana.mutation(api.people.setDisabled, { handle: "bo", disabled: true }))).toBe(
+    "forbidden",
+  );
+  expect(
+    await codeOf(toan.mutation(api.people.setDisabled, { handle: "toan", disabled: true })),
+  ).toBe("invalid_request");
+  await toan.mutation(api.people.setDisabled, { handle: "bo", disabled: true });
+  expect((await ana.query(api.board.mentionables, {})).some((m) => m.actor === "user:bo")).toBe(
+    false,
+  );
+  const forOwner = await toan.query(api.people.list, {});
+  expect(forOwner.find((p) => p.handle === "bo")?.disabledAt).toBeTypeOf("number");
+  expect((await ana.query(api.people.list, {})).some((p) => p.handle === "bo")).toBe(false);
+
+  await toan.mutation(api.people.setDisabled, { handle: "bo", disabled: false });
+  expect((await toan.query(api.people.list, {})).find((p) => p.handle === "bo")?.disabledAt).toBe(
+    undefined,
+  );
+});

@@ -19,28 +19,35 @@ before you break it.
 - **you**: the coding agent reading this file.
 - **user**: the person you are working with in this repo.
 
-## Current phase: design docs and UI code preparation
+## Current phase: the first version (the board)
 
-- This phase is documentation only (D8), with two Decided exceptions: D51
-  (vendoring tooling) and D60 (UI code preparation). Prepared today: T3 Code
-  UI helpers, and owned UI copies and libraries (D58).
+- **The first version is built (Decided, D69).** It is the board, at
+  `https://factory.birdwatch.com/board`, built on 2026-12-07 with the copied
+  T3 Code UI and our owned UI copies in `packages/ui` (D58, D60). The
+  docs-only phase (D8) is over for these parts. The rest of Factory, running
+  coding agents in sessions, is still design only.
+- Decided for it on 2026-12-07: Convex is the backend and the database (D66);
+  `apps/factory` is the TanStack Start web app, and `packages/backend` holds
+  only the Convex code (D67); Better Auth signs people in (D68).
+- Proposed while building, waiting for the user's yes: hosting on Vercel
+  (P85), email and password with closed sign-up (P86), the HTTP API as Convex
+  HTTP actions (P87), what the first version leaves out of the board plan
+  (P88), and server rendering with three server pieces (P89, which differs
+  from P27).
 - **The architecture is being reworked (Decided, D61).** The user removed the
   architecture docs, the server and runner code, and the architecture
-  decisions on 2026-12-07; they are in git at commit `f78ff77`. The user is
-  reworking the architecture and the T3 Code server code that goes with it.
-  Do not restore removed docs or code, and do not design architecture, unless
-  the user asks.
-- `apps/webapp` and `apps/server` are `create-next-app` scaffolds with
-  hello-world pages and routes. They are not the product.
-- Do not build features, add packages or add dependencies unless the user asks.
-- The web app will use **TanStack Start** (Decided, D14). Running it in SPA
-  mode with no server functions or server routes is Proposed (P27,
-  [09](docs/design/09-webapp.md#how-we-use-start-proposed)). `apps/webapp` is
-  still Next.js 16. The migration has not happened. Do not grow the Next.js
-  web app; ask before you start the migration.
+  decisions on 2026-12-07; they are in git at commit `f78ff77`. D66–D68 set
+  the first version's stack; the rest of the rework is the user's. Do not
+  restore removed docs or code, and do not design architecture beyond the
+  board, unless the user asks.
+- Do not build features or add workspaces unless the user asks. When a
+  package does the job, use it instead of hand-written code (Decided, D70:
+  "for anything that has package, use it").
 - Decided so far: TanStack Start for the web app (D14), the web UI libraries
-  (D58), and lint and format like T3 Code (D54). See `decisions.md` for the
-  rest.
+  (D58), lint and format like T3 Code (D54), Convex (D66), the workspaces
+  (D67), Better Auth (D68), the board as the first version (D69), packages
+  instead of hand-written helpers (D70) and new credentials in
+  `.envs/.env.production` (D71). See `decisions.md` for the rest.
 - The docs describe the target. The code describes today. When they disagree,
   say which one you mean.
 - Fight scope creep. Find the real constraint, then the smallest model that
@@ -51,28 +58,43 @@ before you break it.
 What exists today:
 
 ```text
-apps/webapp/                 Next.js 16.5 + React 19.3 + Tailwind 4 scaffold (port 3000).
-                             Becomes the TanStack Start web app (static SPA: Proposed, P27).
-apps/server/                 Next.js 16.5 hello-world route handlers (port 3001). Its role
-                             waits for the architecture rework (D61).
+apps/factory/                The web app (@birdwatch/factory-app, D67): TanStack Start 1.170 on
+                             Vite 8 with Nitro, React 19 + React Compiler, Tailwind 4 (port 3000
+                             in dev). The board's viewer under /board (D69), /sign-in, and two
+                             server routes: /api/auth/* (Better Auth) and /api/v1/* (forwards
+                             the board's HTTP API to Convex). Hosted on Vercel (Proposed, P85).
+packages/backend/            Convex code only (@birdwatch/factory-backend, D66, D67). convex/
+                             holds the schema, the board functions, the HTTP API (http.ts),
+                             Better Auth (auth.ts), people and tokens, seed.ts, timers.ts (lease
+                             expiry, old idempotency keys) and crons.ts (the daily cleanup job).
+                             Deploys to the production Convex deployment.
 packages/typescript-config/  Shared tsconfig: base.json (NodeNext, strict,
-                             noUncheckedIndexedAccess) and nextjs.json.
+                             noUncheckedIndexedAccess), used by packages/ui and scripts.
+                             nextjs.json is left over from the removed Next.js apps.
 packages/ui/                 src/vendor/t3code/ holds 101 copied T3 Code files (see below).
-                             src/components/ holds owned shadcn/coss copies;
-                             src/styles/agent.css holds their CSS; src/lib/ holds stand-ins.
-                             UI libraries installed (D58). Not used by any app yet.
+                             src/components/ holds owned shadcn/coss copies and markdown.tsx
+                             (ours: hardened Streamdown); src/styles/agent.css holds their CSS;
+                             src/lib/ holds stand-ins. UI libraries installed (D58). Used by
+                             apps/factory.
 scripts/upstream/sync.ts     The sync script: copies and syncs upstream code (D51).
 vendor/t3code/               manifest.jsonc, lock.json, LICENSE, NOTES.md for T3 Code.
 .oxlintrc.json               oxlint 1.94.0 with T3 Code's lint rules (D54): lints the repo.
 .oxfmtrc.json                oxfmt 0.79.0 with T3 Code's settings (D54): formats the repo,
                              Markdown too, and every copied file.
+.vercelignore                Keeps .envs/, .env*, _references/, .agents/, .claude/ and build
+                             output out of what `vercel deploy` uploads.
+.envs/                       Git-ignored. .env.production holds deploy keys, secrets and the
+                             admin account. Never print, copy or commit its values.
 docs/design/                 The design docs: 00, 02, 03, 09, 11, decisions.md,
                              references.md, images/ (PNG diagrams, Mermaid sources in
                              images/src/). The architecture docs were removed (D61).
-docs/webapp/                 Guide to the prepared UI code (D60).
+docs/webapp/                 Guide to the UI code in packages/ui, and how apps/factory uses it
+                             (D60).
+docs/board/api.md            The board's HTTP API as built (Proposed, P87).
 docs/plans/board/            The board plan (D64): our own message board for people and coding
-                             agents, after Vercel Board. Its storage is Decided (D65); the rest
-                             is Proposed (P50–P84) and Open (O26–O38).
+                             agents, after Vercel Board. Its storage is Convex (D66); its first
+                             version is built (D69); the rest is Proposed (P50–P89) and Open
+                             (O26–O44).
 docs/factory-deprecated/     Deprecated (D63). OpenRig study: factory methods and the factory
                              layer; images/ (PNG diagrams, Mermaid sources in images/src/).
                              Kept for reference; do not build on it unless the user asks.
@@ -83,39 +105,45 @@ CONTRIBUTING.md, SECURITY.md How to contribute, and how to report a security pro
 THIRD_PARTY_NOTICES.md       What was copied from other projects, and its licenses.
 ```
 
+The Next.js scaffolds `apps/webapp` and `apps/server` were removed (D67).
 Code guide (D60): [docs/webapp](docs/webapp/README.md).
 
 ## Read first
 
-| Area                 | Doc                                        |
-| -------------------- | ------------------------------------------ |
-| What we are building | [00](docs/design/00-vision.md)             |
-| How T3 Code works    | [03](docs/design/03-t3code-study.md)       |
-| Web app and clients  | [09](docs/design/09-webapp.md)             |
-| Copying from T3 Code | [11](docs/design/11-upstream-vendoring.md) |
-| Prepared web UI code | [docs/webapp](docs/webapp/README.md)       |
+| Area                 | Doc                                                                     |
+| -------------------- | ----------------------------------------------------------------------- |
+| What we are building | [00](docs/design/00-vision.md)                                          |
+| How T3 Code works    | [03](docs/design/03-t3code-study.md)                                    |
+| Web app and clients  | [09](docs/design/09-webapp.md)                                          |
+| Copying from T3 Code | [11](docs/design/11-upstream-vendoring.md)                              |
+| Web UI code          | [docs/webapp](docs/webapp/README.md)                                    |
+| The board            | [board plan](docs/plans/board/README.md), [HTTP API](docs/board/api.md) |
 
 ## Commands
 
 pnpm 10.33.0 (`packageManager`), Node 24 or later (`engines`), Turborepo 2,
 TypeScript 5.9. Workspaces: `apps/*`, `packages/*`.
 
-| Command                   | What it does today                                                                                                                          |
-| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| `pnpm install`            | Install all workspaces.                                                                                                                     |
-| `pnpm dev`                | `turbo run dev`: webapp on :3000, server on :3001.                                                                                          |
-| `pnpm build`              | `next build` in both apps.                                                                                                                  |
-| `pnpm lint`               | oxlint with T3 Code's rules over every file outside vendored folders, then over vendored folders without the unused-directive report (P32). |
-| `pnpm format`             | oxfmt: formats the whole repo, Markdown included (not `_references/`, `.agents/`, `.claude/`, `pnpm-lock.yaml`).                            |
-| `pnpm check`              | `oxfmt --check`, then `pnpm lint`. CI-safe, read-only.                                                                                      |
-| `pnpm typecheck`          | `next typegen && tsc --noEmit` in both apps, `tsc --noEmit` in `packages/ui`, then `tsc -p scripts`.                                        |
-| `pnpm upstream <command>` | The sync script: `status`, `diff`, `deps`, `add`, `pull`, `check`, `drop`. See below.                                                       |
-| `pnpm test`               | Turbo task only. No package has a `test` script yet.                                                                                        |
-| `pnpm clean`              | No package has a `clean` script; removes root `node_modules` and `.turbo`.                                                                  |
+| Command                                               | What it does today                                                                                                                                                                                                                                             |
+| ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm install`                                        | Install all workspaces (`corepack pnpm install` when pnpm is not on the PATH).                                                                                                                                                                                 |
+| `pnpm dev`                                            | `turbo run dev`: the web app on :3000 (`vite dev` in `apps/factory`). It needs `VITE_CONVEX_URL` and `VITE_CONVEX_SITE_URL`. Only the production Convex deployment exists, so a dev server reads and writes production data. Start it only when the user asks. |
+| `pnpm build`                                          | `vite build` in `apps/factory`. Nitro writes Vercel's build output when it builds on Vercel.                                                                                                                                                                   |
+| `pnpm lint`                                           | oxlint with T3 Code's rules over every file outside vendored folders, then over vendored folders without the unused-directive report (P32).                                                                                                                    |
+| `pnpm format`                                         | oxfmt: formats the whole repo, Markdown included (not `_references/`, `.agents/`, `.claude/`, `pnpm-lock.yaml`, generated route trees and Convex files, or build output).                                                                                      |
+| `pnpm check`                                          | `oxfmt --check`, then `pnpm lint`. CI-safe, read-only.                                                                                                                                                                                                         |
+| `pnpm typecheck`                                      | `tsr generate && tsc --noEmit` in `apps/factory`, `tsc --noEmit -p convex` in `packages/backend`, `tsc --noEmit` in `packages/ui`, then `tsc -p scripts`.                                                                                                      |
+| `pnpm --filter @birdwatch/factory-backend run deploy` | `convex deploy`: pushes `packages/backend/convex/` to the production Convex deployment. Needs `CONVEX_DEPLOY_KEY` (in `.envs/.env.production`) in the environment. Keep `run`: `pnpm deploy` is pnpm's own command. Deploy only when the user asks.            |
+| `vercel deploy --prod`                                | Deploys the web app from the repo root. `.vercel/` (git-ignored) links the Vercel project, whose root directory is `apps/factory` (P85); `.vercelignore` keeps secrets out of the upload. Deploy only when the user asks.                                      |
+| `pnpm upstream <command>`                             | The sync script: `status`, `diff`, `deps`, `add`, `pull`, `check`, `drop`. See below.                                                                                                                                                                          |
+| `pnpm test`                                           | Turbo task only. No package has a `test` script yet.                                                                                                                                                                                                           |
+| `pnpm clean`                                          | No package has a `clean` script; removes root `node_modules` and `.turbo`.                                                                                                                                                                                     |
 
-`lint`, `format`, `check`, `typecheck`, `pnpm upstream check` and both app
-builds were run and passed on 2026-12-07. Other commands are read from the `package.json` files. Run one app with
-`pnpm --filter @birdwatch/factory-webapp <script>` or `pnpm --filter @birdwatch/factory-server <script>`.
+The first owner and the board `main` come from `seed:setup` in
+`packages/backend/convex/seed.ts`, run once after the first deploy (done for
+production). Commands are read from the `package.json` files. Run one
+workspace's script with `pnpm --filter @birdwatch/factory-app <script>` or
+`pnpm --filter @birdwatch/factory-backend run <script>`.
 Docs work needs none of these. Do not start dev servers unless asked.
 Stop what you start by the PID you captured; never kill by name pattern.
 
@@ -146,11 +174,12 @@ Installed in `.agents/skills/` (Codex reads them there; `.claude/skills/`
 links to them for Claude Code). They are pinned in `skills-lock.json`; update
 with `npx skills@latest update`.
 
-| Skill             | Use                                                                                                                                  |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `grill-with-docs` | The user starts it (`/grill-with-docs`). A long interview that stress-tests a plan and writes the results down. Loads the two below. |
-| `grilling`        | Asks the user rounds of numbered questions, each with a recommended answer.                                                          |
-| `domain-modeling` | Sharpens terms and records decisions while you talk.                                                                                 |
+| Skill                             | Use                                                                                                                                  |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `grill-with-docs`                 | The user starts it (`/grill-with-docs`). A long interview that stress-tests a plan and writes the results down. Loads the two below. |
+| `grilling`                        | Asks the user rounds of numbered questions, each with a recommended answer.                                                          |
+| `domain-modeling`                 | Sharpens terms and records decisions while you talk.                                                                                 |
+| `convex` and 30 `convex-*` skills | Convex's own skills (`convex/agent-skills`): Convex code, deploys, auth, tests and reviews. `convex` points to the others.           |
 
 **Where these skills write in this repo** (this overrides the skills'
 defaults of a root `GLOSSARY.md` and `docs/adr/`):
@@ -163,9 +192,12 @@ defaults of a root `GLOSSARY.md` and `docs/adr/`):
 
 ## Architecture
 
-The architecture is being reworked (Decided, D61). Its rules were removed with
-it, and new ones come from the user's rework. Until then, ask the user before
-you make an architecture choice.
+The architecture is being reworked (Decided, D61). Its old rules were removed
+with it, and new ones come from the user's rework. The first version's stack
+is Decided: Convex for the backend and the database (D66), the `apps/factory`
+and `packages/backend` workspaces (D67), and Better Auth for sign-in (D68).
+How it is hosted and served is Proposed (P85, P87, P89). Ask the user before
+you make any other architecture choice.
 
 ## Code from upstream (T3 Code)
 
@@ -198,7 +230,8 @@ We rebuild its good parts. We do not port it (D1).
 - When you take an idea but write your own code, link the source in a
   comment: `// After t3code@cba2f06 <path>`.
 - Small helpers from other projects are rewritten with
-  `// After <repo>@<sha> <path>` links (Decided, D59). Only code we expect to
+  `// After <repo>@<sha> <path>` links (Decided, D59), but only when no
+  package does the job (Decided, D70). Only code we expect to
   keep syncing becomes an upstream; today that is T3 Code only.
 - Owned shadcn/ui and coss ui copies (Decided, D58) use no sync script. Record
   edits in `packages/ui/src/components/NOTES.md`.
@@ -206,8 +239,11 @@ We rebuild its good parts. We do not port it (D1).
 ## Safety
 
 - Never write to `_references/`.
-- Never commit secrets: `.env*`, provider keys, tokens, harness auth files.
-  The repo is public (D62): anything committed and pushed is published.
+- Never commit secrets: `.env*`, `.envs/`, provider keys, tokens, harness
+  auth files. The repo is public (D62): anything committed and pushed is
+  published.
+- New credentials go in `.envs/.env.production` (Decided, D71). Read one
+  value without printing it; never copy a value into docs, code or logs.
 - Code copied from another project keeps its license. Add it to
   `THIRD_PARTY_NOTICES.md`.
 - TanStack Start, the UI libraries, hosting platforms and coding agent
@@ -216,13 +252,3 @@ We rebuild its good parts. We do not port it (D1).
 - Do not commit, push or open a PR unless the user asks.
 - Keep scratch notes out of the repo. Design content goes in
   `docs/design/`.
-
-## Per-app AGENTS.md (Next.js)
-
-`apps/webapp/AGENTS.md` and `apps/server/AGENTS.md` hold blocks that
-`next dev` writes and re-adds (`nextjs-agent-rules`, `nextjs-agent-upgrade`).
-They say this Next.js differs from your training data, and that you should
-read the guide in `node_modules/next/dist/docs/` from the app's folder before
-you write Next.js code. Do not edit inside the markers. If `next dev` re-adds
-them, commit them. When `apps/webapp` moves to TanStack Start, its Next.js
-block goes too.

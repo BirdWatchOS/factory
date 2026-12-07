@@ -24,6 +24,7 @@
   "importMap": {
     "gt-react": "/packages/ui/src/lib/i18n.ts",
     "@t3tools/contracts": "/packages/ui/src/lib/contracts.ts",
+    "effect/Schema": "/packages/ui/src/lib/schema.ts",
   },
 
   // Upstream files we do not copy. Imports of them point at our stand-in instead.
@@ -32,6 +33,9 @@
     "apps/web/src/lib/windowControlsOverlay.ts": "/packages/ui/src/lib/native-titlebar.ts",
     "apps/web/src/env.ts": "/packages/ui/src/lib/env.ts",
     "apps/web/src/types.ts": "/packages/ui/src/lib/turn-diff-types.ts",
+    "apps/web/src/hooks/useLocalStorage.ts": "/packages/ui/src/lib/local-storage.ts",
+    "apps/web/src/hooks/useSettings.ts": "/packages/ui/src/lib/client-settings.ts",
+    "apps/web/src/lib/accessibilityAnnouncements.ts": "/packages/ui/src/lib/sidebar-announcements.ts",
   },
 
   // Formats each copied file (stdin to stdout) so formatting never causes a merge conflict.
@@ -60,8 +64,9 @@
       "T3Wordmark",
       "@t3tools",
     ],
-    // The second entry lets ComposerBanner.tsx through for the copy step only. Its two
-    // selectors for T3 Chat's theme are then removed by hand (a recorded local edit, NOTES.md).
+    // The second entry lets ComposerBanner.tsx and ComposerSurface.tsx through for the copy step
+    // only. Their selectors for T3 Chat's theme are then removed by hand (recorded local edits,
+    // NOTES.md).
     "allow": ["oxlint-disable-next-line t3code/", "data-theme-id=t3-chat"],
   },
 
@@ -138,6 +143,7 @@
       "include": [
         "components/chat/ThreadStatusLine.tsx",
         "components/chat/TimelineOverlays.tsx",
+        "components/chat/ThreadDetailsSection.tsx",
         "components/chat/TimelineSystemDivider.tsx",
         "components/chat/timelineScrollTarget.ts",
         "hooks/useDeadline.ts",
@@ -145,7 +151,7 @@
         "hooks/useNowMinute.ts",
         "hooks/useNowSecond.ts",
       ],
-      "why": "Timeline pieces with no app state: status line, turn divider, drop and scroll-to-end overlays, scroll gesture targeting, and the shared render clocks.",
+      "why": "Timeline pieces with no app state: status line, turn divider, drop and scroll-to-end overlays, scroll gesture targeting, the shared render clocks, and the titled section of a details panel.",
     },
     "composer-helpers": {
       "from": "apps/web/src",
@@ -153,16 +159,20 @@
       "include": [
         "components/chat/ComposerBanner.tsx",
         "components/chat/ComposerBannerStack.tsx",
+        "components/chat/ComposerCommandMenuLayer.tsx",
         "components/chat/ComposerControl.tsx",
         "components/chat/ComposerPromptLengthValidation.tsx",
+        "components/chat/ComposerSurface.tsx",
+        "components/chat/ReadOnlyComposerBar.tsx",
         "components/chat/composerFocusRedirect.ts",
+        "components/chat/composerMenuHighlight.ts",
         "components/chat/composerTypingGuard.ts",
         "components/chat/pendingDraftWork.ts",
         "components/chat/useComposerMenuState.ts",
         "components/chat/useComposerTypingGuard.ts",
         "lib/surfaceShortcutKey.ts",
       ],
-      "why": "Composer pieces with no app state: the banner slot and stack (doc 09), control buttons, the length warning, the typing guard, type-to-focus, and the pending-work counter.",
+      "why": "Composer pieces with no app state: the card's glass shell (ComposerSurface; one recorded local edit), the banner slot and stack (doc 09), control buttons, the length warning, the typing guard, type-to-focus, the pending-work counter, the floating layer and highlight rule of the @ and : menus, and the bar that stands in for a composer that takes no input.",
     },
     "diff-helpers": {
       "from": "apps/web/src",
@@ -199,6 +209,23 @@
         "lib/sidebarTree.ts",
       ],
       "why": "App-free hooks and helpers: error boundary, path truncation, folding, live-region announcements, media queries, resize drag, intersection and reading position, sidebar keyboard navigation, a bounded cache.",
+    },
+    "app-shell": {
+      "from": "apps/web/src",
+      "to": "packages/ui/src/vendor/t3code",
+      "include": [
+        "components/CommandPaletteContent.tsx",
+        "components/RightPanelSheet.tsx",
+        "components/WorkspaceBreadcrumb.tsx",
+        "components/WorkspacePageContainer.tsx",
+        "components/WorkspacePageHeader.tsx",
+        "components/settings/SettingsGroup.tsx",
+        "components/threadSidebarWidth.ts",
+        "components/ui/sidebar.tsx",
+        "components/ui/sidebarState.ts",
+        "workspaceTitlebar.ts",
+      ],
+      "why": "The app frame: the sidebar (provider, resizable rail, mobile sheet, menus) with its state rule and width limits, the 52px page header and breadcrumb, the page container, the right-hand sheet, the command palette body, and the settings group card. The sidebar takes stand-ins for settings, local storage, Effect's Schema and its screen reader announcement.",
     },
     "client-runtime-helpers": {
       "from": "packages/client-runtime/src",

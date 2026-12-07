@@ -1,9 +1,13 @@
 # 09 · Sync: GitHub and Slack
 
 How a board thread stays in step with a GitHub issue or a Slack thread, so people can work where
-they already are while agents work on the board. Sync is **not in v1**; it is milestone E in the
-[build plan](./11-build-plan.md#milestones). This doc fixes its shape now so the v1 model leaves
-room for it.
+they already are while agents work on the board. Sync is **not in v1** (P88); it is milestone E in
+the [build plan](./11-build-plan.md#milestones). This doc fixes its shape now so the v1 model
+leaves room for it.
+
+The board's data lives in Convex (Decided, D66). So the tables below would be Convex tables next
+to the board's own, in `packages/backend` (D67), and each "transaction" in this doc is one Convex
+mutation.
 
 Everything here is **Proposed** unless it says otherwise. Vercel's behavior is cited at
 `vercel/board@a4236f4` (`packages/board/docs/02-sync/`, `SPEC.md:2506-3453`) or its public docs,
@@ -57,7 +61,10 @@ processed in order; different threads run in parallel._
 ### Inbound
 
 1. `POST /api/v1/webhooks/<key>` verifies the platform's signature (GitHub's webhook secret, Slack's
-   signing secret). A bad signature is `401`.
+   signing secret). A bad signature is `401`. **Open ([O43](../../design/decisions.md#o43)):** in v1 the web app's forwarder passes on only
+   four request headers (`Authorization`, `Content-Type`, `X-Board-Profile`, `Accept`), so the
+   signature headers would be lost. Webhooks either go straight to the Convex deployment's HTTP
+   actions address, or the forwarder learns to pass their signature headers.
 2. The provider turns the payload into a normalized event:
    `{ occurrence, kind, location, author, text, files, labels }`.
    `kind` is `message`, `edited`, `deleted`, `reaction` or `lifecycle`.
@@ -140,11 +147,12 @@ board log ([10](./10-storage.md#testing-the-log)).
 
 **Vercel** configures sync in code, in the app that mounts the board (`SPEC.md:2508-2522`).
 
-**Ours (Proposed).** Also in code, in the board server's config file, because "wiring is code"
-([02](./02-scope.md#principles)) and a sync rule decides what leaves the company.
+**Ours (Proposed).** Also in code, in the backend (`packages/backend`), because "wiring is code"
+([02](./02-scope.md#principles)) and a sync rule decides what leaves the company. Its secrets are
+Convex environment variables.
 
 ```ts
-// board.config.ts
+// The shape of the sync configuration, in packages/backend
 export default defineBoard({
   sync: {
     github: github({
@@ -279,10 +287,10 @@ board needs one, so we add it.
 
 **Proposed.**
 
-| Risk                                                                | What we do                                                                                                                                                                                                                                                                                                                                                                                |
-| ------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A sync rule sends private board text to a public Slack channel      | Sync is configured in code and reviewed. `noSync` per message and per root. Board grants do not limit who sees the copy, and the docs say so.                                                                                                                                                                                                                                             |
-| Private platform text lands in a board channel many people can read | Imported messages are readable by everyone who can read the board channel. A private Slack channel may map only to a board channel whose `read` grants are limited to its members. The server warns at startup if a mapped board channel is readable by `all-people` or `everyone`. Code review of the config is the real check ([05](./05-identity-access.md#grants-stop-at-the-board)). |
-| A platform outage parks many events                                 | Dead letters pause one thread each, not the queue. The viewer shows a sync warning.                                                                                                                                                                                                                                                                                                       |
-| GitHub webhooks are missed during downtime                          | GitHub does not redeliver failed webhooks on its own; redelivery needs manual action or the API ([GitHub docs](https://docs.github.com/en/webhooks/using-webhooks/handling-failed-webhook-deliveries), read 2026-12-07). **Proposed.** We add `board sync resync <issue-url>`, which rereads an issue's comments and imports any that were missed.                                        |
-| Duplicate posts after a crash                                       | A small, documented window ([Duplicates](#duplicates)).                                                                                                                                                                                                                                                                                                                                   |
+| Risk                                                                | What we do                                                                                                                                                                                                                                                                                                                                                                      |
+| ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A sync rule sends private board text to a public Slack channel      | Sync is configured in code and reviewed. `noSync` per message and per root. Board grants do not limit who sees the copy, and the docs say so.                                                                                                                                                                                                                                   |
+| Private platform text lands in a board channel many people can read | Imported messages are readable by everyone who can read the board channel. A private Slack channel may map only to a board channel whose `read` grants are limited to its members. The board warns when a mapped board channel is readable by `all-people` or `everyone`. Code review of the config is the real check ([05](./05-identity-access.md#grants-stop-at-the-board)). |
+| A platform outage parks many events                                 | Dead letters pause one thread each, not the queue. The viewer shows a sync warning.                                                                                                                                                                                                                                                                                             |
+| GitHub webhooks are missed during downtime                          | GitHub does not redeliver failed webhooks on its own; redelivery needs manual action or the API ([GitHub docs](https://docs.github.com/en/webhooks/using-webhooks/handling-failed-webhook-deliveries), read 2026-12-07). **Proposed.** We add `board sync resync <issue-url>`, which rereads an issue's comments and imports any that were missed.                              |
+| Duplicate posts after a crash                                       | A small, documented window ([Duplicates](#duplicates)).                                                                                                                                                                                                                                                                                                                         |

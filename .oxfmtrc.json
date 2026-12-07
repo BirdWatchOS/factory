@@ -1,5 +1,14 @@
 {
   "$schema": "./node_modules/oxfmt/configuration_schema.json",
-  "ignorePatterns": [".agents/**", ".claude/**", "pnpm-lock.yaml", "**/next-env.d.ts"],
+  "ignorePatterns": [
+    ".agents/**",
+    ".claude/**",
+    "pnpm-lock.yaml",
+    "**/routeTree.gen.ts",
+    "**/convex/_generated/**",
+    "**/.output/**",
+    "**/.tanstack/**",
+    "**/.nitro/**"
+  ],
   "sortPackageJson": {}
 }

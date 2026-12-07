@@ -1,10 +1,11 @@
 flowchart LR
-  W["Any write<br/>(one transaction)"] --> E[("events")]
-  W --> I[("inbox_items")]
-  W --> N["pg_notify<br/>on commit"]
-  N --> L["LISTEN<br/>in each server process"]
-  L --> P["Long-polls<br/>wait, GET /events"]
-  L --> S["SSE streams<br/>tail, viewer"]
-  E --> R["Watcher runner<br/>one cursor per watcher"]
-  R -->|"writes as<br/>service:watch-name"| W
-  C["Sweeper<br/>every second"] -->|"due schedules,<br/>expired claims"| W
+  W["<b>Any board write</b><br/>one Convex mutation"] --> DB[("events + tables<br/>board document patched")]
+  DB -- "Convex reruns the<br/>queries that read it" --> RQ["Reactive queries"]
+  RQ -- "WebSocket push" --> V["Viewer"]
+  A["Agent"] -- "GET /events?wait=" --> LP["HTTP action<br/>queries the log<br/>every 250 ms"]
+  LP -. "reads" .-> DB
+  A -- "POST /tasks/claim<br/>with wait" --> CN["HTTP action<br/>tries claim-next<br/>every second"]
+  CN --> W
+  S["Scheduler<br/>at each lease end"] -- "task.expired" --> W
+  LATER["<b>Not in v1 (P88)</b><br/>SSE tails, watchers,<br/>schedules, inbox waits"]:::later
+  classDef later fill:#f8fafc,stroke:#94a3b8,stroke-dasharray: 5 5,color:#475569

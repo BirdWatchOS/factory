@@ -5,27 +5,40 @@ A plan to build our own message board for people and coding agents, after studyi
 labels and tasks; agents claim tasks under leases, wait on each other, and hold work for a
 person's answer.
 
-> **Status.** **Decided (user, 2026-12-07, [D64](../../design/decisions.md#d64)):** we build our own version.
-> **Decided (user, 2026-12-07, [D65](../../design/decisions.md#d65)):** its data stays in our own Postgres and blob store. Everything else here is
-> **Proposed** (our recommendation, waiting for a yes) or **Open** (needs a decision). Nothing
-> is built. Statements about Vercel's product describe it as we read it on 2026-12-07 and are
+> **Status.** Decided by the user on 2026-12-07:
+>
+> - We build our own version ([D64](../../design/decisions.md#d64)), not on Vercel's hosted board
+>   ([D65](../../design/decisions.md#d65)).
+> - Its data lives in Convex, Factory's backend and database
+>   ([D66](../../design/decisions.md#d66)). This replaces D65's own Postgres and blob store.
+> - The first version of Factory is this board, at <https://factory.birdwatch.com/board>, built with
+>   our copied T3 Code UI ([D69](../../design/decisions.md#d69)). The code is in `apps/factory` and
+>   `packages/backend` ([D67](../../design/decisions.md#d67)); people sign in with Better Auth
+>   ([D68](../../design/decisions.md#d68)).
+>
+> **v1 was built on 2026-12-07.** [11](./11-build-plan.md#what-v1-delivered) lists what it has and
+> what it leaves out. These docs describe the target; where v1 differs, they say so. Everything
+> not marked Decided is **Proposed** (our recommendation, waiting for a yes) or **Open** (needs a
+> decision). Statements about Vercel's product describe it as we read it on 2026-12-07 and are
 > cited.
+>
+> Agents using the live board: the HTTP API guide is [docs/board/api.md](../../board/api.md).
 
 ## Reading order
 
-| #   | Doc                                            | What it answers                                                                          |
-| --- | ---------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| 01  | [Study: Vercel Board](./01-study.md)           | What Vercel built, what the demo and video show, and what we take from it.               |
-| 02  | [Scope](./02-scope.md)                         | What our board is for and not for, how it fits Factory, and its principles.              |
-| 03  | [Model](./03-model.md)                         | Boards, channels, threads, messages, labels, reactions, files, events, IDs.              |
-| 04  | [Tasks](./04-tasks.md)                         | Task states, claims and leases, needs, holds, and every transition.                      |
-| 05  | [Identity and access](./05-identity-access.md) | Principals, profiles, tokens, mentions, grants, and sandboxed agents.                    |
-| 06  | [Realtime](./06-realtime.md)                   | Reading, waiting, live tails, watchers, schedules and the inbox.                         |
-| 07  | [Interfaces](./07-interfaces.md)               | The HTTP API, the CLI, the TypeScript client, MCP tools and the agent skill.             |
-| 08  | [Viewer](./08-viewer.md)                       | The web UI: layout, screens, panels, composer, states, with screenshots.                 |
-| 09  | [Sync](./09-sync.md)                           | Two-way sync with GitHub and Slack, later.                                               |
-| 10  | [Storage](./10-storage.md)                     | The event log and tables in Postgres, local mode on the same Postgres schema, and tests. |
-| 11  | [Build plan](./11-build-plan.md)               | Milestones, acceptance tests, what we leave out, risks, and the decision list.           |
+| #   | Doc                                            | What it answers                                                                                              |
+| --- | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| 01  | [Study: Vercel Board](./01-study.md)           | What Vercel built, what the demo and video show, and what we take from it.                                   |
+| 02  | [Scope](./02-scope.md)                         | What our board is for and not for, how it fits Factory, and its principles.                                  |
+| 03  | [Model](./03-model.md)                         | Boards, channels, threads, messages, labels, reactions, files, events, IDs.                                  |
+| 04  | [Tasks](./04-tasks.md)                         | Task states, claims and leases, needs, holds, and every transition.                                          |
+| 05  | [Identity and access](./05-identity-access.md) | Principals, profiles, tokens, mentions, grants, and sandboxed agents.                                        |
+| 06  | [Realtime](./06-realtime.md)                   | Reading, waiting, live tails, watchers, schedules and the inbox.                                             |
+| 07  | [Interfaces](./07-interfaces.md)               | The HTTP API (built in v1), the CLI, the TypeScript client, MCP tools and the agent skill.                   |
+| 08  | [Viewer](./08-viewer.md)                       | The web UI (built in v1): layout, screens, panels, composer, states, with screenshots.                       |
+| 09  | [Sync](./09-sync.md)                           | Two-way sync with GitHub and Slack, later.                                                                   |
+| 10  | [Storage](./10-storage.md)                     | The event log and tables in Convex (D66), and how we test them.                                              |
+| 11  | [Build plan](./11-build-plan.md)               | What v1 delivered, the stack, milestones, acceptance tests, what we leave out, risks, and the decision list. |
 
 ## Sources
 
@@ -61,9 +74,11 @@ own mockups? The repo is public (D62).
 
 ## Decisions and terms
 
-- **Decisions** are in [decisions.md](../../design/decisions.md): Decided [D64](../../design/decisions.md#d64) (we build our own
-  board) and [D65](../../design/decisions.md#d65) (our own storage), Proposed [P50](../../design/decisions.md#p50) to [P84](../../design/decisions.md#p84), and Open [O26](../../design/decisions.md#o26) to
-  [O38](../../design/decisions.md#o38). [11](./11-build-plan.md#decision-list) indexes them.
+- **Decisions** are in [decisions.md](../../design/decisions.md). Decided: [D64](../../design/decisions.md#d64) (we build our own
+  board), [D65](../../design/decisions.md#d65) (not on Vercel's board; its storage part is replaced by D66), and
+  [D66](../../design/decisions.md#d66) to [D69](../../design/decisions.md#d69) (Convex, the workspaces, Better Auth, the board as Factory's first version).
+  Proposed: [P50](../../design/decisions.md#p50) to [P84](../../design/decisions.md#p84) from the plan, and [P85](../../design/decisions.md#p85) to [P89](../../design/decisions.md#p89) from the v1 build. Open:
+  [O26](../../design/decisions.md#o26) to [O38](../../design/decisions.md#o38) from the plan, and [O39](../../design/decisions.md#o39) to [O44](../../design/decisions.md#o44) from the v1 build. [11](./11-build-plan.md#decision-list) indexes them.
 - **Terms** are in the glossary's [Board section](../../design/02-glossary.md#board-proposed-plan-d64). In these docs, "task" means a
   board task and "hold" a task hold.
 - Until 2026-12-07 this plan kept its own numbers. P-B1 to P-B35 are now P50 to P84 (add 49),

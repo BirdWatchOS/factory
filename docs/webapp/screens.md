@@ -1,14 +1,16 @@
 # Screens and the pieces they use
 
-For each screen and timeline row in [09](../design/09-webapp.md#screens-phase-1):
-what is prepared, and what we still write. Paths are under `packages/ui/src/`. "T3" means a
+For each session screen and timeline row in [09](../design/09-webapp.md#screens-phase-1):
+what is prepared, and what we still write. None of these is built yet. The board's screens, built
+on 2026-12-07, are listed in [09](../design/09-webapp.md#board-screens-today-d69); their code is in
+`apps/factory/src/routes/` and `apps/factory/src/components/board/`. Paths are under `packages/ui/src/`. "T3" means a
 vendored file in `vendor/t3code/`.
 
 ## Screens
 
 | Screen              | Prepared                                                                                                                                                                                                                                                                                                              | Still to write                                                                                                                       |
 | ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| App shell           | T3 `RenderErrorBoundary`, `useMediaQuery`, `useResizeDrag`, `documentActivity`, owned `toast.tsx`                                                                                                                                                                                                                     | TanStack Start shell (Decided, D14; Proposed, P27), routes, theme (Proposed, P49)                                                    |
+| App shell           | T3 `RenderErrorBoundary`, `useMediaQuery`, `useResizeDrag`, `documentActivity`, owned `toast.tsx`                                                                                                                                                                                                                     | Session routes. The Start shell and the theme (Proposed, P49) exist in `apps/factory` (D67)                                          |
 | Sidebar             | T3 `sidebarTree`, `StartTruncatedPath`, primitives (`menu`, `tooltip`, `badge`, `scroll-area`)                                                                                                                                                                                                                        | The sidebar itself (projects, sessions, status dots, unread markers). T3's sidebar was left out; write ours.                         |
 | Session: header     | T3 `ThreadStatusLine`, `useNowSecond`, `useDelayedStatus`, `client-runtime/clock`                                                                                                                                                                                                                                     | Header, actions                                                                                                                      |
 | Session: timeline   | Owned `trace`, `message`, `bubble`, `marker`, `item`, `code-block`, `attachment`, `message-scroller`; T3 `TimelineSystemDivider`, `TimelineOverlays` (`ScrollToEndButton`), `timelineScrollTarget`, `chatList`, `work-log/scrollAnchor`, `preserveReadingPosition`, `useTallEnoughToFold`, `useLiveRegion`/`announce` | The row components on our items, the scroller choice (Message Scroller or Legend List)                                               |
@@ -19,16 +21,16 @@ vendored file in `vendor/t3code/`.
 
 ## Timeline rows
 
-| Item                | Prepared                                                                                                    | Still to write                                             |
-| ------------------- | ----------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
-| User message        | Owned `bubble`, `message` (avatar for the author), `attachment`                                             | Mapping our message item                                   |
-| Assistant text      | Streamdown (Decided, D58; [library details](./libraries.md#streamdown-markdown)); T3 `shared/textDirection` | A `Markdown` component; re-render only the growing message |
-| Reasoning           | Owned `trace` (collapsible), Streamdown                                                                     | Collapsed-by-default row                                   |
-| Tool call / command | Owned `trace` and `code-block`; `anser`; the owned highlighter                                              | One-line summary, fetch full output on expand, ANSI spans  |
-| File change         | T3 `DiffStatLabel`, `DiffFileStatus`, `StartTruncatedPath`                                                  | File list that opens the diff panel                        |
-| Approval / question | Owned `questionnaire` (`@shadcn/react`), T3 `client-runtime/state/pendingUserInput`                         | The card                                                   |
-| Plan / todo list    | T3 `shared/proposedPlanText`, Streamdown                                                                    | The card                                                   |
-| Subagent            | Owned `trace`                                                                                               | A row with its own collapsible timeline                    |
+| Item                | Prepared                                                                                                    | Still to write                                                    |
+| ------------------- | ----------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| User message        | Owned `bubble`, `message` (avatar for the author), `attachment`                                             | Mapping our message item                                          |
+| Assistant text      | Streamdown (Decided, D58; [library details](./libraries.md#streamdown-markdown)); T3 `shared/textDirection` | Use `components/markdown.tsx`; re-render only the growing message |
+| Reasoning           | Owned `trace` (collapsible), Streamdown                                                                     | Collapsed-by-default row                                          |
+| Tool call / command | Owned `trace` and `code-block`; `anser`; the owned highlighter                                              | One-line summary, fetch full output on expand, ANSI spans         |
+| File change         | T3 `DiffStatLabel`, `DiffFileStatus`, `StartTruncatedPath`                                                  | File list that opens the diff panel                               |
+| Approval / question | Owned `questionnaire` (`@shadcn/react`), T3 `client-runtime/state/pendingUserInput`                         | The card                                                          |
+| Plan / todo list    | T3 `shared/proposedPlanText`, Streamdown                                                                    | The card                                                          |
+| Subagent            | Owned `trace`                                                                                               | A row with its own collapsible timeline                           |
 
 T3 Code's own row components (`MessagesTimeline.tsx`, `WorkLog.tsx` and others) were not
 copied: they are built on T3's thread model. Read them for layout and behavior, then link them

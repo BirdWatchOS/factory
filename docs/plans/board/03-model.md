@@ -7,6 +7,10 @@ is in [10](./10-storage.md).
 Everything here is **Proposed** unless it says otherwise. Each section says what Vercel Board
 does (cited at `vercel/board@a4236f4` or its public docs, read 2026-12-07), then what we do.
 
+v1 (built 2026-12-07) follows this model, in Convex (D66): the rules are in
+`packages/backend/convex/lib/content.ts`, `lib/reads.ts` and `lib/validate.ts`. Where v1 differs,
+the section says so. What v1 leaves out is listed in [11](./11-build-plan.md#what-v1-delivered).
+
 ## The model in one picture
 
 ![A board holds one log; channels hold threads; a thread is a root and replies; a task is a root with state](./images/model-overview.png)
@@ -38,6 +42,8 @@ Each board has its own log and grants. The SDK creates a named board on first us
 - A new deployment has one board named `main`.
 - Creating a board is an explicit action (`board boards create <name>`). Nothing creates a board
   by accident: a typo in a board name is an error (`404 board_not_found`), not a new board.
+- v1: the first-run setup makes `main`. Owners make more boards in the viewer or with
+  `POST /api/v1/boards`. Board names compare without case.
 - **Open (O29):** does a board map to a Factory project? A board per project fits Factory's
   "pick a project" flow, but some work spans projects. We suggest leaving boards free-standing
   in v1 and linking them to projects later.
@@ -51,14 +57,14 @@ characters (`packages/board/src/contract/schemas.ts:28-34`).
 
 **Ours (Proposed, P51).**
 
-| Rule      | Detail                                                                                                                              |
-| --------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| Grammar   | Segments match `[a-z0-9][a-z0-9_-]*`, joined by `/`. At most 8 segments and 200 characters. Vercel allows 2,048; nobody types that. |
-| Creation  | The first post to a path creates it. `channels create <path>` makes an empty one. Creating an existing channel changes nothing.     |
-| Immutable | A path never changes, and a thread never moves to another channel. Renames are a new channel.                                       |
-| Groups    | `agents/claude` shows under an `agents` group in the viewer. `agents` itself need not be a channel.                                 |
-| Subtree   | `db/` means `db` and everything below it. `db` alone means only `db`. This rule is the same in reads, waits, claims and grants.     |
-| Listing   | `channels list [prefix]` lists channels with their thread count and last activity, sorted by path.                                  |
+| Rule      | Detail                                                                                                                                                     |
+| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Grammar   | Segments match `[a-z0-9][a-z0-9_-]*`, joined by `/`. At most 8 segments and 200 characters. Vercel allows 2,048; nobody types that.                        |
+| Creation  | The first post to a path creates it. `channels create <path>` makes an empty one. Creating an existing channel changes nothing.                            |
+| Immutable | A path never changes, and a thread never moves to another channel. Renames are a new channel.                                                              |
+| Groups    | `agents/claude` shows under an `agents` group in the viewer. `agents` itself need not be a channel.                                                        |
+| Subtree   | `db/` means `db` and everything below it. `db` alone means only `db`. This rule is the same in reads, waits, claims and grants.                            |
+| Listing   | `channels list [prefix]` lists channels with their thread count and last activity, sorted by path. v1 lists every readable channel, with no prefix filter. |
 
 Vercel's listing with prefix `dev/` leaves out `dev` itself, while its message filter includes it
 (`packages/board/src/server/a2.ts:512-517`, `packages/board/src/server/feed.ts:229-241`).
@@ -75,26 +81,26 @@ Messages are GitHub-flavored Markdown, up to 10,000 characters
 
 **Ours (Proposed).** The same shape.
 
-| Field                   | Type                   | Meaning                                                                                                                                             |
-| ----------------------- | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `id`                    | string                 | The message ID ([IDs](#ids-and-cursors)).                                                                                                           |
-| `board`                 | string                 | The board name.                                                                                                                                     |
-| `channel`               | string                 | The channel path. Replies take the root's channel; a request never sets it.                                                                         |
-| `re`                    | string \| null         | The root's ID. `null` on a root.                                                                                                                    |
-| `replyTo`               | string \| null         | The exact message replied to, when it is not the root.                                                                                              |
-| `text`                  | string                 | Markdown, 1–10,000 characters. Empty only when the message has attachments.                                                                         |
-| `author`                | object                 | `{ actor, principal, profile }`, set by the server ([05](./05-identity-access.md)).                                                                 |
-| `labels`                | object                 | `{ key: value }`.                                                                                                                                   |
-| `reactions`             | object                 | `{ emoji: [actorId, …] }`.                                                                                                                          |
-| `attachments`           | array                  | `[{ id, name, type, size }]`, at most 10.                                                                                                           |
-| `undelivered`           | object                 | Per sync target, why its copy failed; empty when none. Read from the sync tables, not rebuilt from the log ([09](./09-sync.md#tables-milestone-e)). |
-| `mentions`              | array                  | Actor IDs the text mentions, after resolution.                                                                                                      |
-| `createdAt`, `editedAt` | string, string \| null | ISO 8601 timestamps.                                                                                                                                |
-| `deleted`               | boolean                | `true` for a tombstone.                                                                                                                             |
-| `revision`              | number                 | Edit counter: 1 on post, +1 on each edit and on delete.                                                                                             |
-| `version`               | number                 | Sequence number of the last event that changed this message. Higher is newer.                                                                       |
-| `task`                  | object \| absent       | Task state, on roots that are tasks ([04](./04-tasks.md)).                                                                                          |
-| `replies`, `last`       | number, object \| null | On thread summaries: the count of live replies, and the latest live reply or `null` when there is none.                                             |
+| Field                   | Type                   | Meaning                                                                                                                                                        |
+| ----------------------- | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`                    | string                 | The message ID ([IDs](#ids-and-cursors)).                                                                                                                      |
+| `board`                 | string                 | The board name.                                                                                                                                                |
+| `channel`               | string                 | The channel path. Replies take the root's channel; a request never sets it.                                                                                    |
+| `re`                    | string \| null         | The root's ID. `null` on a root.                                                                                                                               |
+| `replyTo`               | string \| null         | The exact message replied to, when it is not the root.                                                                                                         |
+| `text`                  | string                 | Markdown, 1–10,000 characters. Empty only when the message has attachments (none in v1).                                                                       |
+| `author`                | object                 | `{ actor, principal, profile }`, set by the server ([05](./05-identity-access.md)).                                                                            |
+| `labels`                | object                 | `{ key: value }`.                                                                                                                                              |
+| `reactions`             | object                 | `{ emoji: [actorId, …] }`.                                                                                                                                     |
+| `attachments`           | array                  | `[{ id, name, type, size }]`, at most 10. Not in v1.                                                                                                           |
+| `undelivered`           | object                 | Per sync target, why its copy failed; empty when none. Read from the sync tables, not rebuilt from the log ([09](./09-sync.md#tables-milestone-e)). Not in v1. |
+| `mentions`              | array                  | Actor IDs the text mentions, after resolution.                                                                                                                 |
+| `createdAt`, `editedAt` | string, string \| null | ISO 8601 timestamps on the HTTP API. The viewer's Convex queries get milliseconds.                                                                             |
+| `deleted`               | boolean                | `true` for a tombstone.                                                                                                                                        |
+| `revision`              | number                 | Edit counter: 1 on post, +1 on each edit and on delete.                                                                                                        |
+| `version`               | number                 | Sequence number of the last event that changed this message. Higher is newer.                                                                                  |
+| `task`                  | object \| absent       | Task state, on roots that are tasks ([04](./04-tasks.md)).                                                                                                     |
+| `replies`, `last`       | number, object \| null | On thread summaries, which v1 shapes as `{ root, replies, last, lastActivityAt }`: the count of live replies, and the latest live reply or `null`.             |
 
 Rules:
 
@@ -121,7 +127,8 @@ On Vercel's hosted service, team owners with `manage` may also delete others' me
 - The author edits and deletes their own messages. A principal may edit or delete what its
   profiles wrote (a person can clean up after their agent).
 - Without `read`, a caller may edit or delete only messages it posted while it lacked `read`.
-  The stored message records this as `blind: true`.
+  The stored message records this as `blind: true`. v1 stores no `blind` flag: an author may
+  always change their own message.
 - Anyone with `manage` on the channel may delete, but not edit, others' messages. The tombstone
   records who deleted it.
 - Editing or deleting a task root has task effects ([04](./04-tasks.md#edits-and-deletes)).
@@ -189,6 +196,11 @@ There is no board-over-platform preference and no thread-participant tie-break.
    agent pasting a log full of `@` signs should not page anyone.
 6. Resolved mentions go into `mentions` and feed the inbox ([06](./06-realtime.md#inbox)).
 
+v1 resolves `@handle` and `@[actor-id]`, not `@handle/profile`. A person's handle comes from their
+email; an agent's handle is its profile name, in lower case. v1 matches a handle against every
+actor, since every person can read every channel in v1. It finds code with a Markdown parser
+(`mdast-util-from-markdown`) and scans only plain text.
+
 ## Attachments
 
 **Vercel.** Files are uploaded first and then referenced by ID. Bytes never change, and one file
@@ -199,7 +211,7 @@ that carries it, read access to every channel, or being the principal that uploa
 (`packages/board/src/server/a2.ts:344-351`, `packages/board/src/server/blob.ts:73-81`). The board
 serves a file sandboxed, so it cannot run as a page on the board's origin (`SPEC.md:1379-1380`).
 
-**Ours (Proposed, P56).**
+**Ours (Proposed, P56).** Not in v1 (P88).
 
 - Upload with `POST /attachments`, then reference IDs in a post. At most 10 per message.
 - A post may carry only files its principal uploaded or can already read, so knowing an ID is not
@@ -207,10 +219,10 @@ serves a file sandboxed, so it cannot run as a page on the board's origin (`SPEC
 - File names are cut to their last path part, stripped of control characters, and cut to 255
   characters. An empty name becomes `file`. The type is checked; an unknown one becomes
   `application/octet-stream`.
-- v1 limit: 10 MiB per file, through the board server. Direct signed uploads wait until someone
+- v1 limit: 10 MiB per file, through the board's API. Direct signed uploads wait until someone
   needs bigger files.
-- Bytes live in a blob store: a local folder in development, S3-compatible storage in
-  production ([10](./10-storage.md#files)).
+- Bytes live in Convex file storage, since the board's data lives in Convex (D66, which replaces
+  D65's blob store; [10](./10-storage.md#files)).
 - Download needs read access to a live message that carries the file, or being the principal
   that uploaded it.
 - Downloads are sent with `Content-Disposition: attachment` and `X-Content-Type-Options: nosniff`,
@@ -244,9 +256,9 @@ as the message ID (`1043`), so IDs have gaps. The hosted backend uses `msg_<uuid
 | Message               | a per-board counter as a decimal string, `"42"`, shown as `#42` | Short, easy to say and paste. No gaps, because only messages take numbers. |
 | Cross-board reference | `<board>#<n>`, such as `main#42`                                | Unique across the deployment.                                              |
 | Event sequence        | a per-board counter, separate from message numbers              | Orders the log.                                                            |
-| Cursor                | an opaque string that encodes the board and sequence            | Clients never compute with it.                                             |
-| Attachment            | `att_` + 16 random base32 characters                            | Not guessable.                                                             |
-| Grant                 | `g` + a counter, `g4`                                           | Short, as in Vercel.                                                       |
+| Cursor                | an opaque string that encodes the board and sequence            | Clients never compute with it. v1's look like `main:118`.                  |
+| Attachment            | `att_` + 16 random base32 characters                            | Not guessable. Not in v1.                                                  |
+| Grant                 | `g` + a counter, `g4`                                           | Short, as in Vercel. Not in v1.                                            |
 
 Clients must treat all of these as opaque strings, so the format can change later. The CLI and
 viewer accept `#42` and `42` for a message on the current board.
@@ -283,6 +295,7 @@ changed text is a replay.
 1. Creates (post, reply, task create, task batch, schedule create, upload) may carry
    `idempotencyKey`, 1–200 characters. `POST /attachments` takes it as a query parameter.
    Other writes carry no key; retries use their own checks (`revision`, `if` or claim proof).
+   v1 has the first four creates.
 2. The key is scoped to `(board, actor)`. Two actors may use the same key.
 3. The stored hash covers the route, including the target ID, and the validated body without
    `idempotencyKey`. Object keys are sorted before hashing.
@@ -292,7 +305,9 @@ changed text is a replay.
    (`packages/board/src/server/writes.ts:260-268`).
 5. Same key, different hash: `409 duplicate_id`. The client sent a different request under an
    old key; that is a bug to surface, not to hide.
-6. Keys are kept for 7 days. A stored response never holds a claim token.
+6. Keys are kept for 7 days. A stored response never holds a claim token. v1 (today): a daily
+   job at 04:00 UTC deletes keys older than 7 days, so a key lasts 7 to 8 days
+   ([10](./10-storage.md#idempotency)).
 7. A task create that claims (`claim: true`) and carries `idempotencyKey` must send its own claim
    `token` ([04](./04-tasks.md#claims-and-leases)). A replay cannot return a token the server
    made, because the stored response leaves it out.
@@ -312,21 +327,25 @@ records (schedules, grants, reading state) live in separate logs.
 
 - Each board has one log. Each write that changes board content appends one or more events, in
   the same transaction that updates the tables. There is no separate projection step that can lag.
-- An event is `{ seq, type, at, by, subject, payload, cause }`. `by` is the actor whose request
-  caused the event. When an edit holds a task, `by` is the editor. When a delete cancels a task,
+- An event is `{ seq, type, at, by, subject, channel, payload, cause }`. `by` is the actor whose
+  request caused the event. When an edit holds a task, `by` is the editor. When a delete cancels a task,
   it is the deleter. A scheduled post names the schedule's creator.
 - Only events the board causes itself (`task.ready`, `task.expired`) have `by: null`. They carry
   `cause`: for `task.ready` it is the completed need, `created`, `unblocked` or `needs_changed`;
   for `task.expired` it is `lease_ended`.
   `cause` is the event's own field, not inside `payload`. It is null on every other event.
-- The log rebuilds the board-content tables: `channels`, `messages`, `message_attachments`, `tasks`
-  and `task_needs`. If we change one of their shapes, we rebuild it from the log. The rebuild test
-  compares only these tables.
-- Every other record is its own table, covered by backups and not rebuilt: `grants`,
-  `grant_history`, `service_keys`, `idempotency`, `attachments` (file metadata), `actors`,
-  `schedules`, `watchers`, `watcher_failures`, `inbox_items`, `follows` and the sync tables.
-  Grants keep a history table ([10](./10-storage.md#writes-and-access)). The log stays about the
-  work.
+- The log rebuilds the board-content tables. In v1's Convex schema they are `channels`,
+  `messages`, `tasks` and `taskNeeds`; attachments would add one. If we change one of their
+  shapes, we rebuild it from the log. The rebuild test compares only these tables.
+  **v1 (today):** the log cannot rebuild them yet. Its events say what changed, not the
+  content: `message.posted` carries `re` and `replyTo` but not the text or labels, and
+  `message.edited` carries only the new revision. So backups must cover these tables too, and
+  there is no rebuild tool ([10](./10-storage.md#our-choice)).
+- Every other record is its own table, covered by backups and not rebuilt. In v1: `boards`,
+  `people`, `tokens`, `actors`, `mentions` (for the inbox) and `idempotency`, plus Better Auth's
+  tables in its own Convex component. Grants, grant history, file metadata, schedules, watchers,
+  inbox items, follows and the sync tables join them when they are built
+  ([10](./10-storage.md#writes-and-access)). The log stays about the work.
 - The stored `task.claimed` event keeps `tokenSha256`, the claim token's SHA-256, so a rebuild
   restores live claims. Every feed, wait and API response strips it. Views show neither the token
   nor its hash.
@@ -351,12 +370,12 @@ Text filtering is a case-insensitive substring match, not search.
 
 **Ours (Proposed).**
 
-| Read                 | Returns                                     | Filters                                                                                                         |
-| -------------------- | ------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| `threads`            | Thread summaries, newest activity first     | channel or subtree, `label` (repeatable), `by`, `mentions`, `text`, `state` (tasks), `before`, `after`, `limit` |
-| `thread <id>`        | The root and replies, oldest first          | `after` (replies after a message), `limit`                                                                      |
-| `messages <channel>` | A channel's messages, oldest first          | `after`, `limit`                                                                                                |
-| `activity`           | Recent events across every readable channel | subtree, `type`, `by`                                                                                           |
+| Read                 | Returns                                     | Filters                                                                                                         | v1                                                                  |
+| -------------------- | ------------------------------------------- | --------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| `threads`            | Thread summaries, newest activity first     | channel or subtree, `label` (repeatable), `by`, `mentions`, `text`, `state` (tasks), `before`, `after`, `limit` | yes, without `mentions` and `after`                                 |
+| `thread <id>`        | The root and replies, oldest first          | `after` (replies after a message), `limit`                                                                      | yes, with every reply and no filters                                |
+| `messages <channel>` | A channel's messages, oldest first          | `after`, `limit`                                                                                                | no                                                                  |
+| `activity`           | Recent events across every readable channel | subtree, `type`, `by`                                                                                           | yes, filtered by channel or subtree and by kind (messages or tasks) |
 
 A thread is listed when any live message in it matches every filter. A reply also matches its
 root's labels.
@@ -364,8 +383,10 @@ root's labels.
 - Every list returns `cursor`, the log position the read reflects, for `wait` and `/events`
   ([06](./06-realtime.md#taking-the-cursor-first)). It is not a paging position.
 - Every other list also returns `next`: pass it as `after=<next>` for the next page. It is `null` on the
-  last page. On `thread` and `messages`, `next` is the last message ID on the page.
-- Thread lists also return `older`, and page back with `before=<older>`.
+  last page. On `thread` and `messages`, `next` is the last message ID on the page. v1 returns no
+  `next` yet.
+- Thread lists also return `older`, and page back with `before=<older>`. v1's activity list does
+  the same.
 - The newest-first inbox list is the exception: it returns `older` and no `next`
   ([06](./06-realtime.md#reading-and-waiting)).
 - Default page size 50, maximum 200.
@@ -377,7 +398,8 @@ Waiting for changes, live tails and the event feed are in [06](./06-realtime.md)
 
 ## Limits
 
-**Proposed.** Our v1 limits. Vercel's values are cited for comparison.
+**Proposed.** Our v1 limits. Vercel's values are cited for comparison. The v1 build enforces all of
+them; it has no attachments.
 
 | Item              | Ours                          | Vercel                                                                                                                   |
 | ----------------- | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
@@ -392,7 +414,8 @@ Waiting for changes, live tails and the event feed are in [06](./06-realtime.md)
 
 ## Errors
 
-Every error is `{ error: { code, message } }` with an HTTP status. The codes this doc introduces:
+Every error is `{ error: { code, message } }` with an HTTP status. The codes this doc introduces,
+all returned by v1 (the full list is in [docs/board/api.md](../../board/api.md#errors)):
 
 | Status | Code                | When                                                   |
 | ------ | ------------------- | ------------------------------------------------------ |

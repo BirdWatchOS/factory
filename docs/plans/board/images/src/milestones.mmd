@@ -12,6 +12,7 @@ flowchart LR
   D --> E
   C --> F
   D --> F
-  TS["TanStack Start<br/>migration (D14)"] -.-> C
-  RW["Architecture<br/>rework (D61)"] -.-> D
-  RW -.-> F
+  TS["<b>Done</b><br/>TanStack Start<br/>web app (D14, D67)"]:::done -.-> C
+  SI["<b>Done</b><br/>Sign-in with<br/>Better Auth (D68)"]:::done -.-> D
+  RW["Architecture<br/>rework (D61)"] -.-> F
+  classDef done fill:#ecfdf5,stroke:#10b981,color:#065f46

@@ -1,0 +1,145 @@
+// Read marks: how far the signed-in person has read each channel and thread. Marking is
+// optimistic, so a channel's bold text and mention pill clear the moment it opens. Calls that
+// would not move a mark are dropped here, so screens can call these on every update.
+import { useQueryClient } from "@tanstack/react-query";
+
+import { useBoardMutation } from "~/data/mutations";
+import {
+  channelMarkChanges,
+  inboxWithRead,
+  type SidebarData,
+  sidebarWithChannelMark,
+  sidebarWithMentionsRead,
+} from "~/data/optimistic";
+import { q } from "~/data/queries";
+import { api } from "~/lib/api";
+
+export interface ChannelMark {
+  board: string;
+  channel: string;
+  /** The newest root message number read; with unread, the first root to show as new. */
+  through: number;
+  /** "Mark unread from here": the mark moves back to just before `through`. */
+  unread?: boolean;
+}
+
+export interface ThreadMark {
+  board: string;
+  /** The thread's root message number. */
+  root: number;
+  /** The newest message number read in the thread; with unread, the first one to show as new. */
+  through: number;
+  /** "Mark unread from here": the mark moves back to just before `through`. */
+  unread?: boolean;
+}
+
+// Browser memory of the marks already sent, so repeated calls with the same number are free.
+// Only event handlers and effects call these, so this never runs on the server.
+const sentChannelMarks = new Map<string, number>();
+const sentThreadMarks = new Map<string, number>();
+
+function alreadySent(sent: Map<string, number>, key: string, through: number): boolean {
+  const last = sent.get(key);
+  return last !== undefined && last >= through;
+}
+
+/** Returns markChannelRead({ board, channel, through, unread? }). */
+export function useMarkChannelRead(): (mark: ChannelMark) => void {
+  const queryClient = useQueryClient();
+  const { mutate } = useBoardMutation(
+    api.board.markChannelRead,
+    (store, args) => {
+      const through = Number(args.through);
+      for (const { args: key, value } of store.getAllQueries(api.board.sidebar)) {
+        if (!value || key.board !== args.board) continue;
+        const next = sidebarWithChannelMark(value, args.channel, through, args.unread === true);
+        if (next !== value) store.setQuery(api.board.sidebar, key, next);
+      }
+    },
+    {
+      errorToast: false,
+      onError: (_error, args) => sentChannelMarks.delete(`${args.board}\u0000${args.channel}`),
+    },
+  );
+  return (mark) => {
+    const key = `${mark.board}\u0000${mark.channel}`;
+    if (!mark.unread) {
+      // The loaded sidebar knows the mark (and already shows any mark in flight); without it,
+      // fall back to what this tab has sent.
+      const sidebar = queryClient.getQueryData<SidebarData>(q.sidebar(mark.board).queryKey);
+      const moves = sidebar
+        ? channelMarkChanges(sidebar, mark.channel, mark.through)
+        : !alreadySent(sentChannelMarks, key, mark.through);
+      if (!moves) return;
+      sentChannelMarks.set(key, Math.max(sentChannelMarks.get(key) ?? 0, mark.through));
+    } else {
+      sentChannelMarks.delete(key);
+    }
+    mutate({
+      board: mark.board,
+      channel: mark.channel,
+      through: mark.through,
+      ...(mark.unread ? { unread: true } : {}),
+    });
+  };
+}
+
+/** Returns markThreadRead({ board, root, through, unread? }). */
+export function useMarkThreadRead(): (mark: ThreadMark) => void {
+  const { mutate } = useBoardMutation(
+    api.board.markThreadRead,
+    (store, args) => {
+      if (args.unread) return;
+      const root = String(args.root);
+      let cleared = 0;
+      for (const { args: key, value } of store.getAllQueries(api.board.inbox)) {
+        if (!value || key.board !== args.board) continue;
+        const next = inboxWithRead(value, root);
+        if (next.inbox === value) continue;
+        cleared = Math.max(cleared, next.mentionsCleared);
+        store.setQuery(api.board.inbox, key, next.inbox);
+      }
+      if (cleared === 0) return;
+      for (const { args: key, value } of store.getAllQueries(api.board.sidebar)) {
+        if (!value || key.board !== args.board) continue;
+        store.setQuery(api.board.sidebar, key, sidebarWithMentionsRead(value, cleared));
+      }
+    },
+    {
+      errorToast: false,
+      onError: (_error, args) => sentThreadMarks.delete(`${args.board}\u0000${args.root}`),
+    },
+  );
+  return (mark) => {
+    const key = `${mark.board}\u0000${mark.root}`;
+    if (!mark.unread) {
+      if (alreadySent(sentThreadMarks, key, mark.through)) return;
+      sentThreadMarks.set(key, mark.through);
+    } else {
+      sentThreadMarks.delete(key);
+    }
+    mutate({
+      board: mark.board,
+      root: mark.root,
+      through: mark.through,
+      ...(mark.unread ? { unread: true } : {}),
+    });
+  };
+}
+
+/** Returns markInboxRead(board): every inbox thread read ("Mark all read"). */
+export function useMarkInboxRead(): (board: string) => void {
+  const { mutate } = useBoardMutation(api.board.markInboxRead, (store, args) => {
+    for (const { args: key, value } of store.getAllQueries(api.board.inbox)) {
+      if (!value || key.board !== args.board) continue;
+      const next = inboxWithRead(value, null);
+      if (next.inbox !== value) store.setQuery(api.board.inbox, key, next.inbox);
+    }
+    for (const { args: key, value } of store.getAllQueries(api.board.sidebar)) {
+      if (!value || key.board !== args.board) continue;
+      const next = sidebarWithMentionsRead(value, "all");
+      if (next !== value) store.setQuery(api.board.sidebar, key, next);
+    }
+  });
+  return (board) => mutate({ board });
+}

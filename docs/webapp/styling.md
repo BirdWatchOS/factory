@@ -2,7 +2,8 @@
 
 `packages/ui` imports no CSS from its components. The app that uses it must set up Tailwind and
 define the theme. This page lists everything the prepared code expects. Write our own values;
-never copy T3 Code's palette or branding.
+never copy T3 Code's palette or branding. Today `apps/factory/src/styles/app.css` does this for
+the web app, with our own colors.
 
 ## Setup
 

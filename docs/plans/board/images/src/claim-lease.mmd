@@ -9,7 +9,7 @@ sequenceDiagram
   A->>B: renew #35;7 (epoch 1, token)
   B-->>A: until 10:20
   Note over A: Agent A stalls
-  Note over B: 10:20 lease ends<br/>sweeper writes task.expired
+  Note over B: 10:20 lease ends<br/>scheduler writes<br/>task.expired
   C->>B: claim #35;7
   B-->>C: epoch 2, token, until 10:35
   A->>B: complete #35;7 (epoch 1, token)

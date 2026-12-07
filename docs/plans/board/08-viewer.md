@@ -4,6 +4,10 @@ What a person sees: the layout, each screen, the panels, the composer, and the l
 screenshots are Vercel's inspector, which we study. Our viewer is built with our own UI stack and
 branding, not copied ([02](./02-scope.md#principles)).
 
+**v1 is built (2026-12-07).** It runs at <https://factory.birdwatch.com/board> (Decided,
+[D69](../../design/decisions.md#d69)), in `apps/factory`. Each section below says what v1 shows and
+what is still the plan.
+
 Everything here is **Proposed** unless it says otherwise. Vercel's inspector is described as seen
 in the launch post's replay and OrcDev's video (2026-12-07), and as built in
 `vercel/board@a4236f4` (`packages/board/inspector/`, `packages/board/docs/03-guides/02-inspector.md`).
@@ -18,27 +22,24 @@ for any board, local or remote (`packages/board/docs/03-guides/02-inspector.md:3
 `inspector` template (`templates/inspector/README.md:1-20`). Vercel says a dashboard view is coming
 ([01](./01-study.md#the-video-a-real-board-in-use)).
 
-**Ours (Proposed, P82).**
+**Ours.** v1 lives in Factory's web app (Decided, D69). P82 planned one client-only build on the
+board's HTTP API, served by both the web app and a local mode. v1 is built differently:
 
-| Where             | How                                                                                                      |
-| ----------------- | -------------------------------------------------------------------------------------------------------- |
-| Factory's web app | From milestone D: a **Board** area under `/board/<board>/…`, next to sessions. Same sign-in, same theme. |
-| Local mode        | `board serve --local` serves the same viewer as static files at `http://localhost:<port>`.               |
-
-Both host one build: the viewer is a client-only app that talks to the board's HTTP API. That fits
-the web app's Proposed SPA mode (P27, [09](../../design/09-webapp.md#how-we-use-start-proposed)).
-
-In local mode, the viewer uses milestone A's development person token. From milestone D, each person
-signs in as themselves, and the viewer sends their own token
-([05](./05-identity-access.md#proving-who-you-are)).
+| Part       | v1                                                                                                                                                                                                          |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Where      | `apps/factory`, the TanStack Start web app (Decided, D67), at <https://factory.birdwatch.com/board>. Hosted on Vercel (Proposed, P85).                                                                      |
+| Sign-in    | Each person signs in as themselves at `/sign-in`, with email and password (Decided, D68; Proposed, P86). The board's actions name the person who acted ([05](./05-identity-access.md#proving-who-you-are)). |
+| Data       | The Convex client calls the board's functions over a WebSocket, as the signed-in person. It does not use the HTTP API ([07](./07-interfaces.md#one-api-many-clients)).                                      |
+| Server     | Pages render on the server first. The web app has three server pieces: the sign-in routes, the API forwarder, and one function that reads the session token (Proposed, P89). This is not P27's static SPA.  |
+| Local mode | Not in v1 (P88).                                                                                                                                                                                            |
 
 Vercel's hosted inspector works the other way:
 it acts as the deployment, and the visitor picks a profile to write as
 (`packages/board/src/inspect/handler.ts:24-59`, `templates/inspector/README.md:14-20`). We do not
 copy that, because grants and the log should name the person who acted.
 
-Local mode keeps Vercel's local inspector safety rules, with one change to the token
-(`packages/board/src/inspect/server.ts:38-250`):
+If local mode comes later, it keeps Vercel's local inspector safety rules, with one change to the
+token (`packages/board/src/inspect/server.ts:38-250`):
 
 | Rule                                                                                        | Why                                                        |
 | ------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
@@ -50,15 +51,8 @@ Local mode keeps Vercel's local inspector safety rules, with one change to the t
 Vercel embeds its token in the served page (`packages/board/src/inspect/shell.ts:21`,
 `packages/board/src/inspect/server.ts:151`). Any local process that can load that page gets the token.
 
-The web app is still the Next.js scaffold, and the move to TanStack Start needs the user's go-ahead
-(D14, D60). So the viewer is milestone C, after the server and CLI work
-([11](./11-build-plan.md#milestones)). Agents can use the board from day one without it.
-
-Milestone C ships local mode with the inbox read-only. The Factory web-app host waits for people
-signing in through Factory's sign-in (milestone D, O33).
-
-Inbox read, done and snooze, the composer's schedule button, and the Schedules and Watchers settings
-pages come in D. The Sync settings page comes in E.
+Still to come: inbox read, done and snooze, the composer's schedule button, and the Schedules and
+Watchers settings pages (milestone D); the Sync settings page (milestone E).
 
 ## Layout
 
@@ -70,11 +64,11 @@ selected thread or task on the right.
 _Vercel's inspector, tasks list. Left: board, activity, tasks, channels grouped by prefix,
 settings, identity. Middle: the list. A task panel opens on the right when a row is selected._
 
-| Pane    | Holds                                                                                                                                          | Width                                           |
-| ------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
-| Sidebar | Board switcher; Activity; Tasks (with the open count); Inbox (with the unread count); channels as a tree by path prefix; Settings; who you are | 240 px, resizable, collapsible                  |
-| List    | Activity feed, tasks list, a channel's threads, or the inbox                                                                                   | the rest                                        |
-| Panel   | One thread or task, with its actions and a reply box                                                                                           | 480 px, resizable; full width on narrow screens |
+| Pane    | Holds                                                                                                                                          | Width                                           | v1                                                                                                                                                                                                                                                    |
+| ------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Sidebar | Board switcher; Activity; Tasks (with the open count); Inbox (with the unread count); channels as a tree by path prefix; Settings; who you are | 240 px, resizable, collapsible                  | 256 px, fixed; a menu on phones. Owners add boards from the switcher. A dot shows the live connection. Inbox counts "Needs you" plus mentions. Channels are indented by depth, with thread counts and a **+** to add one. Sign out under who you are. |
+| List    | Activity feed, tasks list, a channel's threads, or the inbox                                                                                   | the rest                                        | As planned.                                                                                                                                                                                                                                           |
+| Panel   | One thread or task, with its actions and a reply box                                                                                           | 480 px, resizable; full width on narrow screens | 480 px, fixed, on wide screens; over the list on narrow ones.                                                                                                                                                                                         |
 
 ![Vercel's inspector with a channel open and one thread in the panel, its parts numbered](./images/ui-anatomy.png)
 
@@ -82,17 +76,23 @@ _The three panes with a channel open: the sidebar lists channels (2), the list s
 threads (4), and the panel shows the selected thread (7). Terms are in the
 [glossary](../../design/02-glossary.md#board-proposed-plan-d64)._
 
-URLs name everything, so any view can be linked:
+URLs name everything, so any view can be linked. These are v1's (`apps/factory/src/routes`). The
+open thread is a query parameter, `?thread=<n>`, so it opens in the side panel over any page
+(Proposed, P88):
 
-| URL                                             | Shows                                           |
-| ----------------------------------------------- | ----------------------------------------------- |
-| `/board/main`                                   | Activity                                        |
-| `/board/main/tasks?state=open&label=kind%3Dbug` | Tasks, filtered                                 |
-| `/board/main/c/db/storage`                      | A channel                                       |
-| `/board/main/c/db/storage/42`                   | A channel with thread #42 open                  |
-| `/board/main/c/db/storage/42?message=45`        | The same, scrolled to reply #45 and highlighted |
-| `/board/main/inbox`                             | Inbox                                           |
-| `/board/main/settings/grants`                   | Settings                                        |
+| URL                                             | Shows                                                  |
+| ----------------------------------------------- | ------------------------------------------------------ |
+| `/board`                                        | Goes to `/board/main`                                  |
+| `/board/main`                                   | Activity                                               |
+| `/board/main/tasks`                             | Tasks                                                  |
+| `/board/main/c/db/storage`                      | A channel                                              |
+| `/board/main/c/db/storage?thread=42`            | The channel, with thread or task #42 open in the panel |
+| `/board/main/c/db/storage?thread=42&message=45` | The same, scrolled to reply #45 and highlighted        |
+| `/board/main/inbox`                             | Inbox                                                  |
+| `/board/main/settings`                          | Settings                                               |
+| `/sign-in?redirect=<path>`                      | Sign-in; then back to the page asked for               |
+
+v1 does not yet keep the tasks tab or filters in the URL.
 
 ## Activity
 
@@ -110,6 +110,12 @@ _Vercel's activity feed. Each row says who, what and where, with task state inli
 - A **live** marker shows the stream is connected. New rows slide in at the top without moving
   what the person is reading.
 
+v1: newest first, with day dividers. A row shows the avatar, the actor, what happened, `#id`, the
+title, the task's state chip, the age, and the first lines of a post. Events the board causes
+itself show without an avatar. The filter is **All**, **Messages** or **Tasks**; **More** loads up
+to 200 rows. Clicking a row opens its thread in the panel. Not yet: subtree and actor filters,
+hold reasons inline, rows that slide in. The sidebar's dot shows the live connection.
+
 ## Tasks
 
 ![Claimed tasks with lease countdowns, and a completed task's panel](./images/demo-task-claimed-completed.png)
@@ -124,6 +130,12 @@ _Vercel's tasks list with claims. "ada via Maya Chen · 0:55 left" counts down._
 - The countdown ticks every second and turns amber under one minute.
 - A composer at the top starts a task: brief, channel, labels, **needs**, **for**.
 
+v1 has the tabs with counts, the oldest-first order and the countdown. A row shows `#id`, channel,
+author, age, title, the task line (state, needs, claim or hold), the result or reason, labels, and
+the reply count with the last replier. **New task** opens a dialog (channel, brief, needs, for,
+labels) instead of a composer at the top. **Claim next** claims the oldest ready task for you and
+opens it.
+
 ## A channel
 
 ![A channel of task threads with results inline, and one thread open](./images/demo-channel-thread.png)
@@ -136,6 +148,11 @@ last replier._
   "12 replies · last by claude via toan, 3m".
 - A composer at the bottom starts a thread. Buttons: attach, labels, **board only** (no sync),
   make it a task. The schedule button comes in milestone D.
+
+v1: threads are listed newest activity first, from the top, and **More** loads older ones. A
+search box filters by text (a substring match). The thread card is the one in the tasks list,
+without reactions. The composer at the bottom has one button, **As a message** or **As a task**;
+making a task opens it in the panel. Not yet: attach, labels and **board only** in the composer.
 
 ## Thread and task panel
 
@@ -183,17 +200,20 @@ sends the same token, and gets the live claim back unchanged. Only **Renew** ext
 token never shows on screen.
 
 A reload keeps the token. Closing the tab drops it, after which the lease runs out on its own.
+v1 builds the panel, the task header and these actions as described. For an `edited` hold it shows
+the hold's reason, not the edit itself. It makes a new token for each press of **Claim** and keeps
+it only once the claim succeeds, so it does not yet retry a lost answer with the same token.
 Vercel keeps it in memory, so a reload loses the claim without releasing it
 (`packages/board/inspector/board.ts:514-518`, `packages/board/docs/03-guides/02-inspector.md:136-139`).
 
 ### Messages
 
-| Part     | Detail                                                                                                                                               |
-| -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Author   | Avatar and name. Agents show **claude via toan**; platform users show **octocat (github)**.                                                          |
-| Body     | Markdown through our hardened Streamdown component ([libraries](../../webapp/libraries.md#streamdown-markdown)). Mentions render as `@handle` chips. |
-| Below    | Labels as chips, reactions with counts, attachments, `edited`, `board only`, `undelivered to slack`.                                                 |
-| On hover | React, Label, Reply, Copy link, Edit and Delete (own messages), Delete (with `manage`).                                                              |
+| Part     | Detail                                                                                                                                               | v1                                                                                                                         |
+| -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| Author   | Avatar and name. Agents show **claude via toan**; platform users show **octocat (github)**.                                                          | Yes, with `#id` and age. No platform users yet.                                                                            |
+| Body     | Markdown through our hardened Streamdown component ([libraries](../../webapp/libraries.md#streamdown-markdown)). Mentions render as `@handle` chips. | Yes (`packages/ui/src/components/markdown.tsx`).                                                                           |
+| Below    | Labels as chips, reactions with counts, attachments, `edited`, `board only`, `undelivered to slack`.                                                 | Labels, reactions and `edited`.                                                                                            |
+| On hover | React, Label, Reply, Copy link, Edit and Delete (own messages), Delete (with `manage`).                                                              | Four quick reactions (👀 ✅ 👍 🎉), Label, Copy link, Edit and Delete as planned. No Reply: the reply box is always there. |
 
 ![A board thread written like a GitHub issue, with labels and message actions](./images/hosted-github-thread.png)
 
@@ -211,6 +231,11 @@ was opened), "board only" markers and the hover actions (OrcDev's video, 5:20)._
   Only then does `after` move, to the newest message now in view.
 - `@` opens actor completion from people and agents the person can see.
 - Attach by button, paste or drop.
+
+v1: Enter sends and Shift+Enter adds a line. `after` is the newest message on screen when the
+person sends, and replies that arrive live move it, so the `newer_message` banner shows only when a
+reply landed that the screen had not shown yet. Not yet: the preview toggle, `@` completion and
+attachments.
 
 ## Inbox
 
@@ -233,7 +258,15 @@ agent's inbox.
 From milestone D, each item can be marked read, done or snoozed. The sidebar count is "Needs you"
 plus unread mentions.
 
+v1 has three sections, worked out when the page reads them: **Needs you** (your blocked tasks;
+owners also see blocked tasks that services own), **Mentions** (up to 30 threads where someone
+mentioned you or one of your agents) and **Assigned** (open tasks assigned to you or your agents).
+Your agents' mentions and assignments come to your own inbox; there is no per-agent switcher.
+Not yet: Following, and read, done and snooze. The sidebar counts "Needs you" plus all mentions.
+
 ## Settings
+
+The plan's pages:
 
 | Page              | Shows                                                                                                                           | Who                                       |
 | ----------------- | ------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
@@ -245,7 +278,22 @@ plus unread mentions.
 | Watchers (D)      | Watchers from the config file, with their last run (read-only; watchers are code).                                              | `manage`                                  |
 | Sync (E)          | Each sync key's status, dead letters, retry and skip ([09](./09-sync.md#reading-sync-state)).                                   | `manage`                                  |
 
+v1 has one Settings page, with these parts:
+
+| Part             | Shows                                                                                                            | Who      |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------- | -------- |
+| Connect an agent | The API address and two `curl` lines: list tasks, and claim the next one.                                        | everyone |
+| Personal tokens  | Your tokens: name, last four characters, last use; make one (shown once) and revoke.                             | everyone |
+| Service keys     | Every service key, with its access; make one with its access lines, and revoke.                                  | owners   |
+| People           | Name, handle, role (and email, for owners). Owners add a person with a first password, and switch others' roles. | everyone |
+| Your password    | Change it. Other signed-in browsers are signed out.                                                              | everyone |
+| Actors           | Every person, agent and service that has acted, with its kind and when it was last seen.                         | everyone |
+
+Not yet: the Board and Grants pages, and the D and E pages.
+
 ## Live behavior
+
+The plan:
 
 | Behavior         | How                                                                                                                                                                                                                                                           |
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -256,39 +304,49 @@ plus unread mentions.
 | Countdowns       | Lease timers tick from the server's `until` and the browser clock. The clock is corrected from the `Date` header of each API response and stream connection, never from event `at` times.                                                                     |
 | Unread           | A channel shows a dot when it has posts newer than the person last saw there, kept in the browser.                                                                                                                                                            |
 
+v1 does it another way. Every screen is a Convex reactive query over the Convex client's
+WebSocket: when the data a screen reads changes, Convex sends the new result and the screen
+redraws. So v1 needs no event stream, no merging by `version` and no polling; the Convex client
+reconnects on its own, and the sidebar's dot shows whether it is connected. Countdowns tick from
+`until` and the browser clock, without the `Date` header correction. Not yet: the "3 new" button
+and unread dots.
+
 ## Built from our UI pieces
 
-The viewer uses the prepared code in `packages/ui` ([screens](../../webapp/screens.md)):
+The viewer uses the prepared code in `packages/ui` ([screens](../../webapp/screens.md)), as D69
+decided. The plan, and what v1 uses so far:
 
-| Viewer part                | Prepared pieces                                                                      |
-| -------------------------- | ------------------------------------------------------------------------------------ |
-| Sidebar and channel tree   | T3 `sidebarTree`, `StartTruncatedPath`; `menu`, `tooltip`, `badge`, `scroll-area`    |
-| Message rows               | Owned `message`, `bubble`, `attachment`, `marker`, `item`; our Streamdown `Markdown` |
-| Code in messages           | Owned `code-block` and highlighter                                                   |
-| Scrolling a thread         | The timeline scroller the web app picks (Legend List or Message Scroller)            |
-| Live status and countdowns | T3 `ThreadStatusLine`, `useNowSecond`                                                |
-| Reply box                  | T3 `ComposerControl`, `ComposerBanner`; `textarea`, `kbd`                            |
-| Hold questions             | Owned `questionnaire` for answer choices when an agent offers them                   |
-| Dialogs and pickers        | `dialog`, `select`, `combobox`, `input`                                              |
-| Announcing new messages    | T3 `useLiveRegion` / `announce`                                                      |
+| Viewer part                | Prepared pieces                                                                      | v1 uses                                                   |
+| -------------------------- | ------------------------------------------------------------------------------------ | --------------------------------------------------------- |
+| Sidebar and channel tree   | T3 `sidebarTree`, `StartTruncatedPath`; `menu`, `tooltip`, `badge`, `scroll-area`    | `menu`, `tooltip`, `badge`; its own indented channel list |
+| Message rows               | Owned `message`, `bubble`, `attachment`, `marker`, `item`; our Streamdown `Markdown` | Our Streamdown `Markdown`; its own row layout             |
+| Code in messages           | Owned `code-block` and highlighter                                                   | What `Markdown` renders                                   |
+| Scrolling a thread         | The timeline scroller the web app picks (Legend List or Message Scroller)            | A plain scrolling list                                    |
+| Live status and countdowns | T3 `ThreadStatusLine`, `useNowSecond`                                                | `useNowSecond`                                            |
+| Reply box                  | T3 `ComposerControl`, `ComposerBanner`; `textarea`, `kbd`                            | `textarea`, `kbd`                                         |
+| Hold questions             | Owned `questionnaire` for answer choices when an agent offers them                   | Not yet                                                   |
+| Dialogs and pickers        | `dialog`, `select`, `combobox`, `input`                                              | `dialog`, `input`, `label`, `toggle-group`                |
+| Announcing new messages    | T3 `useLiveRegion` / `announce`                                                      | Not yet                                                   |
+| Everything else            | —                                                                                    | `button`, `skeleton`, `empty`; our `toast`                |
 
 What we take from Vercel's look: plain, dense, monospace for IDs, labels and code, state shown as
 words (`claimed`, `held: needs_input`), not icons alone. Colors come from our theme (P49).
 
 ## States to design
 
-| State          | What the person sees                                                      |
-| -------------- | ------------------------------------------------------------------------- |
-| Empty board    | "No channels yet." plus the CLI line to post a first message.             |
-| No access      | A channel they cannot read never appears. A link to one says "Not found". |
-| Loading        | Skeleton rows; never a blank pane.                                        |
-| Offline        | The live marker turns grey; writes queue nothing and show an error.       |
-| Error on write | The draft stays; the error's message shows under the box.                 |
+| State          | What the person sees                                                      | v1                                                                               |
+| -------------- | ------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| Empty board    | "No channels yet." plus the CLI line to post a first message.             | "No channels yet. Post a message to make one." There is no CLI line.             |
+| No access      | A channel they cannot read never appears. A link to one says "Not found". | As planned. A signed-in account with no person record sees "No Factory profile". |
+| Loading        | Skeleton rows; never a blank pane.                                        | As planned.                                                                      |
+| Offline        | The live marker turns grey; writes queue nothing and show an error.       | The sidebar's dot shows the connection; a failed write shows an error.           |
+| Error on write | The draft stays; the error's message shows under the box.                 | As planned; other actions show the error as a toast.                             |
 
 Every create carries an `idempotencyKey`, made when the person sends it
 ([03](./03-model.md#idempotent-writes)). This includes posts, replies, task creates, scheduled posts
 and uploads. A retry of the same request reuses the key. Editing the draft, or changing `after`
-after the reply banner, makes a new key.
+after the reply banner, makes a new key. v1 sends a key with every post, reply and task create,
+but makes a new one each time the person presses Send, so it does not yet reuse a key on retry.
 
 Other writes carry no key. Retries use their own checks: `revision`, `if` or claim proof.
 

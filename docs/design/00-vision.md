@@ -20,8 +20,10 @@ shape, and we rebuild the rest. See the [T3 Code study](./03-t3code-study.md).
 ## Goals
 
 1. **Web app first.** It is built with TanStack Start; mobile and desktop
-   come later (Decided, D2, D14). SPA hosting follows the
-   [web app design](./09-webapp.md#how-we-use-start-proposed) (Proposed, P27).
+   come later (Decided, D2, D14). Its first version is the board (Decided,
+   D69). How it is served is Proposed: the first version renders on the
+   server, on Vercel (P85, P89), not as the static SPA of P27. See the
+   [web app design](./09-webapp.md#how-we-use-start-proposed).
 2. **Live output.** People see text, tool calls and diffs as they happen,
    and can reconnect without losing anything. **(Proposed)**
 

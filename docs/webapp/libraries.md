@@ -5,18 +5,18 @@ The npm libraries pinned in `packages/ui/package.json` on 2026-12-06. Versions a
 licenses were read from each installed `package.json`. The choices are D58; where a setting
 below is our recommendation, it is labeled Proposed.
 
-| Library                   | Version        | License    | For                                                                                |
-| ------------------------- | -------------- | ---------- | ---------------------------------------------------------------------------------- |
-| `streamdown`              | 2.8.1          | Apache-2.0 | All markdown: assistant text, plans, question text (D58).                          |
-| `@streamdown/code`        | 2.0.1          | Apache-2.0 | Code highlighting inside Streamdown, on Shiki.                                     |
-| `rehype-harden`           | 1.1.9          | MIT        | The URL rules in our hardened Streamdown config. Streamdown uses the same version. |
-| `shiki`                   | 4.6.0          | MIT        | Highlighting in the owned `code-block` and inside `@pierre/diffs`.                 |
-| `@pierre/diffs`           | 1.7.2          | Apache-2.0 | The diff viewer (P31).                                                             |
-| `@pierre/trees`           | 1.1.1          | Apache-2.0 | The diff panel's file tree (D58, P31).                                             |
-| `anser`                   | 2.3.6          | MIT        | ANSI escape codes in command output (D58).                                         |
-| `@shadcn/react`           | 0.3.1          | MIT        | Headless Message Scroller and Questionnaire under the owned copies.                |
-| `unified`, `remark-parse` | 11.0.5, 11.0.0 | MIT        | Needed by the vendored `shared/proposedPlanText.ts`.                               |
-| `@base-ui/react`          | ^1.9.0         | MIT        | Under every T3 Code primitive and the owned copies (already there).                |
+| Library                   | Version        | License    | For                                                                                   |
+| ------------------------- | -------------- | ---------- | ------------------------------------------------------------------------------------- |
+| `streamdown`              | 2.8.1          | Apache-2.0 | All markdown: board messages today; later assistant text, plans, question text (D58). |
+| `@streamdown/code`        | 2.0.1          | Apache-2.0 | Code highlighting inside Streamdown, on Shiki.                                        |
+| `rehype-harden`           | 1.1.9          | MIT        | The URL rules in our hardened Streamdown config. Streamdown uses the same version.    |
+| `shiki`                   | 4.6.0          | MIT        | Highlighting in the owned `code-block` and inside `@pierre/diffs`.                    |
+| `@pierre/diffs`           | 1.7.2          | Apache-2.0 | The diff viewer (P31).                                                                |
+| `@pierre/trees`           | 1.1.1          | Apache-2.0 | The diff panel's file tree (D58, P31).                                                |
+| `anser`                   | 2.3.6          | MIT        | ANSI escape codes in command output (D58).                                            |
+| `@shadcn/react`           | 0.3.1          | MIT        | Headless Message Scroller and Questionnaire under the owned copies.                   |
+| `unified`, `remark-parse` | 11.0.5, 11.0.0 | MIT        | Needed by the vendored `shared/proposedPlanText.ts`.                                  |
+| `@base-ui/react`          | ^1.9.0         | MIT        | Under every T3 Code primitive and the owned copies (already there).                   |
 
 One Shiki (4.6.0) is installed. `@streamdown/code`, `@pierre/diffs` and the owned highlighter
 share it.
@@ -30,7 +30,8 @@ arriving, splits the text into blocks and re-renders only the growing one.
 link prefix, every protocol, and `data:` images (we read `defaultRehypePlugins.harden` at
 runtime on 2026-12-06). Harness output is untrusted, so an image URL in it could send data to
 any server the moment it renders. D58 requires a hardened config. The settings below are
-Proposed:
+Proposed. Today `packages/ui/src/components/markdown.tsx` (ours, not a copy) uses them, with the
+app's own origin as the only image origin, and renders mentions written `@[actor]` as chips:
 
 ```tsx
 import { code } from "@streamdown/code";
@@ -71,10 +72,15 @@ origin placeholders were renamed.
   `harden`. Passing `rehypePlugins` replaces the whole list, so list every step you keep. The
   check above throws if a key disappears in a later version.
 - Link safety (a confirm step before leaving the app) is on by default: `{ enabled: true }`.
-- Add a test fixture that tries to leak data through an image URL and a `data:` image.
+- Add a test fixture that tries to leak data through an image URL and a `data:` image. Not
+  written yet.
 - Tailwind must scan Streamdown's files, or its classes are missing. With pnpm the files live
   under `packages/ui/node_modules/streamdown/dist/` (a link into `node_modules/.pnpm`). Point an
-  `@source` at that path from the app's CSS, and at `@streamdown/code/dist/`. Not tried yet.
+  `@source` at that path from the app's CSS, and at `@streamdown/code/dist/`.
+  `apps/factory/src/styles/app.css` does this.
+- The server build tries to bundle Shiki's WebAssembly engine (`shiki/wasm`) and fails, though
+  `@streamdown/code` uses the JavaScript engine. `apps/factory/vite.config.ts` points
+  `shiki/wasm` at a stand-in that throws (`apps/factory/src/lib/shiki-wasm-stub.ts`).
 - Mermaid, math and CJK are separate plugins. We did not install them.
 - One highlighter engine for markdown and diffs (Pierre's) is a later choice. For now we use
   `@streamdown/code`.

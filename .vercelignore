@@ -1,0 +1,12 @@
+# Never upload local secrets or reference clones to Vercel.
+.envs
+.env
+.env.*
+_references
+.agents
+.claude
+**/node_modules
+**/.output
+**/.tanstack
+**/.nitro
+**/.turbo

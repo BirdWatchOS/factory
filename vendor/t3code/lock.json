@@ -1,6 +1,63 @@
 {
   "upstream": "t3code",
   "fileSets": {
+    "app-shell": {
+      "commit": "cba2f06bc7fcaf14eb6a43754a03415ba9652c5f",
+      "commitDate": "2026-12-04",
+      "syncedAt": "2026-12-07T13:44:01.680Z",
+      "files": {
+        "apps/web/src/components/CommandPaletteContent.tsx": {
+          "to": "packages/ui/src/vendor/t3code/components/CommandPaletteContent.tsx",
+          "upstreamBlob": "1eb5d2046b5ddd947c47b61ec87365986e549a0b",
+          "copiedHash": "sha256:f58397315db14ce8b16eb764ee1350bf05c368730bb9483eef7cc8207143077f"
+        },
+        "apps/web/src/components/RightPanelSheet.tsx": {
+          "to": "packages/ui/src/vendor/t3code/components/RightPanelSheet.tsx",
+          "upstreamBlob": "70c9dc44218ccc8df9bb56b6c51c614f0c4c5df5",
+          "copiedHash": "sha256:721fca384f8380936cfcf7300656ef113e8371f70d5767449fb103c19fc90b23"
+        },
+        "apps/web/src/components/WorkspaceBreadcrumb.tsx": {
+          "to": "packages/ui/src/vendor/t3code/components/WorkspaceBreadcrumb.tsx",
+          "upstreamBlob": "591ce30d07d06cfe500eb2bf9e439f596ce9b70a",
+          "copiedHash": "sha256:fa6f3c6e15b066cdec1bae8e2b2bc57291365248b97ae4c33e275d5f7a1d4e07"
+        },
+        "apps/web/src/components/WorkspacePageContainer.tsx": {
+          "to": "packages/ui/src/vendor/t3code/components/WorkspacePageContainer.tsx",
+          "upstreamBlob": "acfb38e61a2c015516f66ce54950f5a8814f41de",
+          "copiedHash": "sha256:7021ebe318519d74f5205ad0af0a2987c98df9b5af5bafd2749cd221a6c831ff"
+        },
+        "apps/web/src/components/WorkspacePageHeader.tsx": {
+          "to": "packages/ui/src/vendor/t3code/components/WorkspacePageHeader.tsx",
+          "upstreamBlob": "9c4f455ffe129f860028d71005d1d4a63d976fa1",
+          "copiedHash": "sha256:53cd63c4af838dfeb51640c94f9b902836ba193aabdb7ce2bea01ada57566282"
+        },
+        "apps/web/src/components/settings/SettingsGroup.tsx": {
+          "to": "packages/ui/src/vendor/t3code/components/settings/SettingsGroup.tsx",
+          "upstreamBlob": "b57bbec73ccebf3d23723a135c023885dfe37680",
+          "copiedHash": "sha256:841a2f73c3522bb03c78e0b094ce3fe12cc0b678cdc9d479daaa4c341bde3cf1"
+        },
+        "apps/web/src/components/threadSidebarWidth.ts": {
+          "to": "packages/ui/src/vendor/t3code/components/threadSidebarWidth.ts",
+          "upstreamBlob": "cd4e6a1c35afe81f09d4e189e14117b050194e96",
+          "copiedHash": "sha256:08a1716be8a718b3079045582b2526dd67066eeaaa58541ac400e82a09b7fdfa"
+        },
+        "apps/web/src/components/ui/sidebar.tsx": {
+          "to": "packages/ui/src/vendor/t3code/components/ui/sidebar.tsx",
+          "upstreamBlob": "71c0c974f3fe33978f879c751adeb29da8cd97ae",
+          "copiedHash": "sha256:b9fa68203e887164f2a7a4b0ba7b9ecd3b2bc91e5fb6be92e251dddb5155688d"
+        },
+        "apps/web/src/components/ui/sidebarState.ts": {
+          "to": "packages/ui/src/vendor/t3code/components/ui/sidebarState.ts",
+          "upstreamBlob": "fcdfed10521893c334ce4198e986616bf36f02f5",
+          "copiedHash": "sha256:3f0ca43b3ca9457a73e40394f904f265f9837d450256433b07ed5b931d7fef6e"
+        },
+        "apps/web/src/workspaceTitlebar.ts": {
+          "to": "packages/ui/src/vendor/t3code/workspaceTitlebar.ts",
+          "upstreamBlob": "ce9082a0265b4f7ee548471e5b731a5942402114",
+          "copiedHash": "sha256:bec81581c1ff710a665b6ae1507ec224b4ca324a6f3e74b406f0ce3654ab0511"
+        }
+      }
+    },
     "client-runtime-helpers": {
       "commit": "cba2f06bc7fcaf14eb6a43754a03415ba9652c5f",
       "commitDate": "2026-12-04",
@@ -36,7 +93,7 @@
     "composer-helpers": {
       "commit": "cba2f06bc7fcaf14eb6a43754a03415ba9652c5f",
       "commitDate": "2026-12-04",
-      "syncedAt": "2026-12-06T09:13:04.043Z",
+      "syncedAt": "2026-12-07T13:44:26.230Z",
       "files": {
         "apps/web/src/components/chat/ComposerBanner.tsx": {
           "to": "packages/ui/src/vendor/t3code/components/chat/ComposerBanner.tsx",
@@ -48,6 +105,11 @@
           "upstreamBlob": "be81df8cb26bdfc49ab0f5fd82e211fe857648af",
           "copiedHash": "sha256:6f480aeb9423efe2cd726a7f091295393f2167a2d2af1c97c3e46f01f55e3eeb"
         },
+        "apps/web/src/components/chat/ComposerCommandMenuLayer.tsx": {
+          "to": "packages/ui/src/vendor/t3code/components/chat/ComposerCommandMenuLayer.tsx",
+          "upstreamBlob": "3e926d12ed83c594a11bc68901cc4d6350aaaac2",
+          "copiedHash": "sha256:1c768eace0b9a68c73047d485ac63103dce380e5a359e4e30b60b2d8f22fb9a3"
+        },
         "apps/web/src/components/chat/ComposerControl.tsx": {
           "to": "packages/ui/src/vendor/t3code/components/chat/ComposerControl.tsx",
           "upstreamBlob": "9c1e92d93641fe72f955127a8059c65161a55060",
@@ -58,10 +120,25 @@
           "upstreamBlob": "88e4c3b813eb3d5a037e48cdb62f71571c88afa0",
           "copiedHash": "sha256:0b118fda24398122be25a83c9e4105a8849889a1c609f1d67ac4884df270cc4b"
         },
+        "apps/web/src/components/chat/ComposerSurface.tsx": {
+          "to": "packages/ui/src/vendor/t3code/components/chat/ComposerSurface.tsx",
+          "upstreamBlob": "e37c50aae1e90c160928e8a0a499f7efabc3e866",
+          "copiedHash": "sha256:d214caa69d5690d29d061b8d0c722d31a1cc93051f16ace45238e5fa73e51320"
+        },
+        "apps/web/src/components/chat/ReadOnlyComposerBar.tsx": {
+          "to": "packages/ui/src/vendor/t3code/components/chat/ReadOnlyComposerBar.tsx",
+          "upstreamBlob": "d2df437ae98c4a43b786e26a8963751c0761c123",
+          "copiedHash": "sha256:a3703919bc6bf0b4a29717943cf88ff786a5dfb11d6126f67310e87db022f3de"
+        },
         "apps/web/src/components/chat/composerFocusRedirect.ts": {
           "to": "packages/ui/src/vendor/t3code/components/chat/composerFocusRedirect.ts",
           "upstreamBlob": "d7d2a88e9d001e12b392b88f3373a28c1cc96243",
           "copiedHash": "sha256:1ddc74f23522e34d11c16d51ed69ea8d15be54b6d461ea1d5b0f9ace1bd31183"
+        },
+        "apps/web/src/components/chat/composerMenuHighlight.ts": {
+          "to": "packages/ui/src/vendor/t3code/components/chat/composerMenuHighlight.ts",
+          "upstreamBlob": "3cc3d4324fc9885d0a1c72be88d36beb44e59ce6",
+          "copiedHash": "sha256:f52f0b351934ecd351443f8696cfce063b0312718d7b40bca74ea219f0ee50a3"
         },
         "apps/web/src/components/chat/composerTypingGuard.ts": {
           "to": "packages/ui/src/vendor/t3code/components/chat/composerTypingGuard.ts",
@@ -251,8 +328,13 @@
     "timeline-helpers": {
       "commit": "cba2f06bc7fcaf14eb6a43754a03415ba9652c5f",
       "commitDate": "2026-12-04",
-      "syncedAt": "2026-12-06T09:12:44.206Z",
+      "syncedAt": "2026-12-07T13:44:48.921Z",
       "files": {
+        "apps/web/src/components/chat/ThreadDetailsSection.tsx": {
+          "to": "packages/ui/src/vendor/t3code/components/chat/ThreadDetailsSection.tsx",
+          "upstreamBlob": "de5ce6c63825d48c26006491f2503116e1520ea5",
+          "copiedHash": "sha256:a76cba83d4a418cdda6cac2d4a99f5a5fa4af5124691feafd36fbf542ce645a8"
+        },
         "apps/web/src/components/chat/ThreadStatusLine.tsx": {
           "to": "packages/ui/src/vendor/t3code/components/chat/ThreadStatusLine.tsx",
           "upstreamBlob": "51ff851eb6971e708c936419b3b193725d1c6dda",

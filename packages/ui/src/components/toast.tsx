@@ -2,6 +2,8 @@
 // https://coss.com/ui/r/toast.json (fetched 2026-12-06, sha256 17f22852905be5e4).
 // MIT License, Copyright (c) 2025 coss.com and Origin UI. See packages/ui/src/components/LICENSES.md.
 // Ours to edit (D58): no sync. Edits since the copy are listed in packages/ui/src/components/NOTES.md.
+// The glass surface, the top-right placement under the header and the corner close button are
+// after t3code@cba2f06 apps/web/src/components/ui/toast.tsx (D73).
 "use client";
 
 import { Toast } from "@base-ui/react/toast";
@@ -11,6 +13,7 @@ import {
   InfoIcon,
   LoaderCircleIcon,
   TriangleAlertIcon,
+  XIcon,
 } from "lucide-react";
 import type React from "react";
 import { cn } from "../lib/utils";
@@ -25,6 +28,34 @@ const TOAST_ICONS = {
 } as const;
 
 type SwipeDirection = "up" | "down" | "left" | "right";
+
+type ToastManager = ReturnType<typeof Toast.createToastManager>;
+
+// The close button sits on the toast's top-right corner. A toast stacked behind the front one
+// hides its button until the stack expands.
+const CLOSE_CORNER_CLASS =
+  "absolute z-20 -top-1.5 -right-1.5 transition-opacity duration-250 [[data-slot=toast-content][data-behind]:not([data-expanded])~&]:pointer-events-none [[data-slot=toast-content][data-behind]:not([data-expanded])~&]:opacity-0";
+const CLOSE_BUTTON_CLASS = cn(
+  "inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-full border border-border/60 bg-popover/92 text-muted-foreground shadow-sm outline-none backdrop-blur-sm",
+  "transition-[color,background-color,box-shadow] hover:bg-popover hover:text-foreground",
+  "focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background",
+);
+
+function ToastCloseButton({ manager, id }: { manager: ToastManager; id: string }) {
+  return (
+    <div className={CLOSE_CORNER_CLASS}>
+      <button
+        aria-label="Dismiss notification"
+        className={CLOSE_BUTTON_CLASS}
+        data-slot="toast-close"
+        onClick={() => manager.close(id)}
+        type="button"
+      >
+        <XIcon className="size-3" strokeWidth={2.25} />
+      </button>
+    </div>
+  );
+}
 
 type ToastData = {
   rootProps?: Omit<
@@ -79,9 +110,9 @@ function Toasts({
     <Toast.Portal data-slot="toast-portal" {...portalProps}>
       <Toast.Viewport
         className={cn(
-          "fixed z-60 mx-auto flex w-[calc(100%-var(--toast-inset)*2)] max-w-90 [--toast-inset:--spacing(4)] sm:[--toast-inset:--spacing(8)]",
-          // Vertical positioning
-          "data-[position*=top]:top-(--toast-inset)",
+          "fixed z-100 mx-auto flex w-[calc(100%-var(--toast-inset)*2)] max-w-90 [--toast-header-offset:var(--workspace-topbar-height)] [--toast-inset:--spacing(4)] sm:[--toast-inset:--spacing(8)]",
+          // Vertical positioning: top toasts sit below the page header
+          "data-[position*=top]:top-[calc(var(--toast-inset)+var(--toast-header-offset))]",
           "data-[position*=bottom]:bottom-(--toast-inset)",
           // Horizontal positioning
           "data-[position*=left]:left-(--toast-inset)",
@@ -99,7 +130,7 @@ function Toasts({
             <Toast.Root
               key={toast.id}
               className={cn(
-                "absolute z-[calc(9999-var(--toast-index))] h-(--toast-calc-height) w-full select-none rounded-lg border bg-[color-mix(in_srgb,var(--popover),var(--color-black)_calc(1%*max(0,var(--toast-index,0))))] not-dark:bg-clip-padding text-popover-foreground shadow-lg/5 [transition:transform_.5s_cubic-bezier(.22,1,.36,1),opacity_.5s,height_.15s,background-color_.5s] before:pointer-events-none before:absolute before:inset-0 before:rounded-[calc(var(--radius-lg)-1px)] before:shadow-[0_1px_--theme(--color-black/4%)] data-expanded:bg-popover dark:bg-[color-mix(in_srgb,var(--popover),var(--color-black)_calc(6%*max(0,var(--toast-index,0))))] dark:data-expanded:bg-popover dark:before:shadow-[0_-1px_--theme(--color-white/6%)]",
+                "dropdown-glass absolute z-[calc(9999-var(--toast-index))] h-(--toast-calc-height) w-full overflow-visible select-none rounded-lg text-popover-foreground shadow-xl shadow-black/25 [transition:transform_.5s_cubic-bezier(.22,1,.36,1),opacity_.5s,height_.15s]",
                 // Base positioning using data-position
                 "data-[position*=right]:right-0 data-[position*=right]:left-auto",
                 "data-[position*=left]:right-auto data-[position*=left]:left-0",
@@ -148,7 +179,10 @@ function Toasts({
               swipeDirection={swipeDirection}
               toast={toast}
             >
-              <Toast.Content className="pointer-events-auto flex items-center justify-between gap-1.5 overflow-hidden px-3.5 py-3 text-sm transition-opacity duration-250 data-behind:not-data-expanded:pointer-events-none data-behind:opacity-0 data-expanded:opacity-100">
+              <Toast.Content
+                className="pointer-events-auto flex items-center justify-between gap-1.5 overflow-hidden px-3.5 py-3 text-sm transition-opacity duration-250 data-behind:not-data-expanded:pointer-events-none data-behind:opacity-0 data-expanded:opacity-100"
+                data-slot="toast-content"
+              >
                 <div className="flex gap-2">
                   {Icon && (
                     <div
@@ -173,6 +207,7 @@ function Toasts({
                   </Toast.Action>
                 )}
               </Toast.Content>
+              <ToastCloseButton id={toast.id} manager={toastManager} />
             </Toast.Root>
           );
         })}
@@ -204,17 +239,15 @@ function AnchoredToasts({
           return (
             <Toast.Positioner
               key={toast.id}
-              className="z-60 max-w-[min(--spacing(64),var(--available-width))]"
+              className="z-100 max-w-[min(--spacing(64),var(--available-width))]"
               data-slot="toast-positioner"
               sideOffset={positionerProps.sideOffset ?? 4}
               toast={toast}
             >
               <Toast.Root
                 className={cn(
-                  "relative text-balance border bg-popover not-dark:bg-clip-padding text-popover-foreground text-xs transition-[scale,opacity] before:pointer-events-none before:absolute before:inset-0 before:shadow-[0_1px_--theme(--color-black/4%)] data-ending-style:opacity-0 data-starting-style:opacity-0 motion-safe:data-ending-style:scale-98 motion-safe:data-starting-style:scale-98 dark:before:shadow-[0_-1px_--theme(--color-white/6%)]",
-                  tooltipStyle
-                    ? "rounded-md shadow-md/5 before:rounded-[calc(var(--radius-md)-1px)]"
-                    : "rounded-lg shadow-lg/5 before:rounded-[calc(var(--radius-lg)-1px)]",
+                  "dropdown-glass relative overflow-visible text-balance text-popover-foreground text-xs shadow-xl shadow-black/25 transition-[scale,opacity] data-ending-style:opacity-0 data-starting-style:opacity-0 motion-safe:data-ending-style:scale-98 motion-safe:data-starting-style:scale-98",
+                  tooltipStyle ? "rounded-md" : "rounded-lg",
                   upsertReplayClassName(toast),
                 )}
                 {...toastData?.rootProps}
@@ -255,6 +288,9 @@ function AnchoredToasts({
                     )}
                   </Toast.Content>
                 )}
+                {tooltipStyle ? null : (
+                  <ToastCloseButton id={toast.id} manager={anchoredToastManager} />
+                )}
               </Toast.Root>
             </Toast.Positioner>
           );
@@ -284,7 +320,7 @@ export interface ToastProviderProps extends Toast.Provider.Props {
 
 export function ToastProvider({
   children,
-  position = "bottom-right",
+  position = "top-right",
   portalProps,
   ...props
 }: ToastProviderProps): React.ReactElement {

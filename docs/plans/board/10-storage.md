@@ -1,14 +1,31 @@
 # 10 · Storage: the log and its tables
 
-Where the board keeps its data, how a write stays atomic, and how we test that the tables match
-the log.
+Where the board keeps its data, how a write stays atomic, how claims expire, and what is
+backed up.
 
-The store is **Decided** ([D65](../../design/decisions.md#d65)): our own Postgres and blob
-store, which we host ourselves. Everything else here is **Proposed**. Storage is part of
-Factory's architecture, which the user is reworking (Decided, D61). The rest of this doc is a
-proposal for that rework, written so the board can be built and tested on its own first
-([02](./02-scope.md#how-it-fits-factory)). Vercel's behavior
-is cited at `vercel/board@a4236f4`, read 2026-12-07.
+## Status
+
+- **Decided (user, 2026-12-07, [D66](../../design/decisions.md#d66)):** Convex is Factory's
+  backend and its database. The board's data lives in Convex. This replaces the storage part
+  of [D65](../../design/decisions.md#d65) (our own Postgres and blob store). The rest of D65
+  still holds: the data is not on Vercel's hosted board, and no vendor's board API is in the
+  write path.
+- **Today (code, 2026-12-07):** the first version of the board is built and live
+  ([D69](../../design/decisions.md#d69)). This doc describes its tables as they are in
+  `packages/backend/convex/schema.ts` and `packages/backend/convex/lib/`. Where the plan's
+  target differs from the code, the text says which one it means.
+- Everything else here is **Proposed** or **Open**. What v1 leaves out is Proposed in
+  [P88](../../design/decisions.md#p88). For storage that means attachments and their file
+  store, local mode, the grants tables, schedules, watchers, the inbox's own tables, sync and
+  full-text search.
+
+Vercel's behavior is cited at `vercel/board@a4236f4`, read 2026-12-07. Convex's behavior is
+cited from its docs, read 2026-12-07: [OCC and atomicity](https://docs.convex.dev/database/advanced/occ),
+[Scheduled functions](https://docs.convex.dev/scheduling/scheduled-functions),
+[Backup and restore](https://docs.convex.dev/database/backup-restore),
+[Schemas](https://docs.convex.dev/database/schemas),
+[Indexes](https://docs.convex.dev/database/reading-data/indexes/) and
+[Cron jobs](https://docs.convex.dev/scheduling/cron-jobs).
 
 ## What Vercel built
 
@@ -39,214 +56,294 @@ The scheduler of `local()` keeps its timers in the process, so a restart drops t
 (`packages/board/src/scheduler/local.ts:12-16`). Its schedules code arms each pending send again
 when the server starts (`packages/board/src/server/schedules.ts:378-389`), so only other pending
 timers, such as watcher retries, are lost (`packages/board/docs/01-board/06-watchers.md:186-191`).
+Our lease timers live in Convex's scheduler instead, which survives restarts
+([Lease expiry](#lease-expiry)).
 
 ## Our choice
 
-**Decided (user, 2026-12-07, [D65](../../design/decisions.md#d65)): the store.**
+**Decided (user, 2026-12-07, [D66](../../design/decisions.md#d66)): the store.**
 
-| Choice                     | Detail                                                                                                        | Why                                                                      |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| One database               | Postgres, version 16 or later.                                                                                | Many server instances can share it. Factory will need a database anyway. |
-| One SQL dialect            | No SQLite backend. Any local mode runs the same schema ([Local mode](#local-mode)).                           | One set of queries, one set of tests.                                    |
-| Files outside the database | A blob store: a folder in development, S3-compatible storage in production.                                   | Keeps the database small.                                                |
-| We host it                 | Our own database and blob store, with no vendor API in the write path (goal G7 in [02](./02-scope.md#goals)). | The data and its uptime stay ours.                                       |
+| Choice                | Detail                                                                                                                                                                                           |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| One database          | Convex. One deployment holds every board, the people who may sign in, API tokens, and Better Auth's sign-in data ([D68](../../design/decisions.md#d68)), which sits in its own Convex component. |
+| Code next to the data | Reads are Convex queries and writes are Convex mutations, in `packages/backend` ([D67](../../design/decisions.md#d67)). Convex runs each query or mutation as one transaction.                   |
+| Not Vercel's board    | The data stays off Vercel's hosted board, and no vendor's board API is in the write path. This part of D65 still holds.                                                                          |
 
 **Proposed ([P84](../../design/decisions.md#p84) and principle 1 in [02](./02-scope.md#principles)): how writes use it.**
 
-| Choice                     | Detail                                                                                                      | Why                                                                   |
-| -------------------------- | ----------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
-| Tables update in the write | Each content write appends one or more events and updates the tables in the same transaction. No projector. | Reads never lag writes. No "wait for the projection" rule to explain. |
-| Log is the record          | Board-content tables rebuild from the log. Other records need backups ([Testing](#testing-the-log)).        | We can change content-table shapes without losing history.            |
+| Choice                     | Detail                                                                                                                                                                                                                                                                                                                                                                                  | Why                                                        |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| Tables update in the write | Each content write appends one or more events and updates the tables in the same mutation. No projector. **Today (code):** v1 is built this way.                                                                                                                                                                                                                                        | Reads never lag writes. No "wait for the projection" rule. |
+| Log is the record          | **Target:** the board-content tables rebuild from the log. **Today (code):** they cannot. v1's events say what changed, not the content: `message.posted` carries `re` and `replyTo` but not the text or labels, and `message.edited` carries only the new revision. So in v1 the tables are the record, and backups must cover them ([Retention and backups](#retention-and-backups)). | We can change table shapes without losing history.         |
 
-![The board server, its database and blob store, and the clients that reach it](./images/system-overview.png)
+![The viewer talks to Convex over a WebSocket; agents call the HTTP API through the web app's forwarder; Convex runs the board's functions, its scheduler and its database](./images/system-overview.png)
 
-_Every client goes through the HTTP API. Background jobs run in the same server process and use
-the same write path._
+_Today (code). The viewer's live queries and writes go straight to Convex. Sign-in and the HTTP
+API go through the web app on Vercel, which forwards them to Convex's HTTP actions
+([P85](../../design/decisions.md#p85), [P87](../../design/decisions.md#p87))._
 
 ## Tables
 
-Column types are Postgres. Every board-scoped table starts with `board_id`. Times are
-`timestamptz`.
+**Today (code).** Convex stores documents. Convex adds `_id` and `_creationTime` to every
+document. Board tables carry `boardId`, the board document's ID. Times are numbers: milliseconds
+since 1970, UTC. The HTTP API sends them as ISO 8601 strings.
+
+Convex's docs describe no unique constraint on an index. Where a value must be unique (a board's
+key, a message number, a channel path, an idempotency key), the code looks it up first and
+inserts in the same mutation. [A write, step by step](#a-write-step-by-step) explains why two
+racing writes cannot both insert.
 
 ### Boards and the log
 
-| Table    | Key               | Columns                                                                                                                                                   | Notes                                                                                                                                                                            |
-| -------- | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `boards` | `id`              | `name` (unique, case-insensitive), `created_at`, `next_seq bigint`, `next_message bigint`                                                                 | The counters. A write locks this row.                                                                                                                                            |
-| `events` | `(board_id, seq)` | `type`, `at`, `by_actor` (nullable), `by_principal` (nullable), `by_profile` (nullable), `subject` (message ID, nullable), `payload jsonb`, `cause jsonb` | Append only. All three `by_*` columns are null for board-caused `task.ready` and `task.expired`, which carry `cause`. Otherwise `cause` is null. Never updated or deleted in v1. |
+| Table    | Fields                                                                                                                                                              | Indexes        | Notes                                                                                                                                                             |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `boards` | `name`, `key` (the name in lower case), `nextSeq`, `nextMessage`, `createdAt`, `createdBy`                                                                          | `by_key`       | The counters. Every write that appends an event patches this document.                                                                                            |
+| `events` | `boardId`, `seq`, `type`, `at`, `by` (`{ actor, principal, profile }` or `null`), `subject` (a message number or `null`), `channel`, `payload`, `cause` (or `null`) | `by_board_seq` | The log. The code inserts events and never changes or deletes them. `by` is `null` only for the board's own `task.ready` and `task.expired`, which carry `cause`. |
 
 ### Channels and messages
 
-| Table                 | Key                                     | Columns                                                                                                                                                                                                                                                  | Notes                                                                                                                                                                                                                                                                                                      |
-| --------------------- | --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `channels`            | `(board_id, path)`                      | `created_at`, `created_by`, `thread_count`, `last_activity_at`                                                                                                                                                                                           | One row per channel. Groups are computed from paths.                                                                                                                                                                                                                                                       |
-| `messages`            | `(board_id, id)`                        | `channel`, `re`, `reply_to`, `text`, `author_actor`, `author_principal`, `author_profile`, `labels jsonb`, `reactions jsonb`, `mentions text[]`, `created_at`, `edited_at`, `deleted`, `revision`, `version`, `no_sync`, `origin jsonb`, `blind boolean` | Roots also keep `reply_count`, `last_reply_id`, `last_activity_at`. The API's `undelivered` field is not stored here: it is read from failed rows in `sync_deliveries` ([09](./09-sync.md#tables-milestone-e)), because the log does not rebuild sync state. `blind` marks messages posted without `read`. |
-| `attachments`         | `id`                                    | `board_id`, `name`, `type`, `size`, `sha256`, `uploader_actor`, `uploader_principal`, `blob_key`, `created_at`                                                                                                                                           | The bytes are in the blob store.                                                                                                                                                                                                                                                                           |
-| `message_attachments` | `(board_id, message_id, attachment_id)` | `position`                                                                                                                                                                                                                                               | Order on the message.                                                                                                                                                                                                                                                                                      |
-| `actors`              | `id`                                    | `kind`, `principal`, `profile`, `handle`, `name`, `avatar`, `first_seen_at`, `last_seen_at`                                                                                                                                                              | Updated when a write shows new display details.                                                                                                                                                                                                                                                            |
+| Table      | Fields                                                                                                                                                                                                                                                                                                                                                               | Indexes                                          | Notes                                                                                                                                                                                                                                                             |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `channels` | `boardId`, `path`, `createdAt`, `createdBy`, `threadCount`, `lastActivityAt`                                                                                                                                                                                                                                                                                         | `by_board_path`                                  | One document per channel. Groups are computed from paths.                                                                                                                                                                                                         |
+| `messages` | `boardId`, `n` (the message number), `channel`, `re` (the root's number; `null` on a root), `replyTo`, `text`, `author`, `labels` (a list of `{ key, value }`), `reactions` (a list of `{ emoji, actors }`), `mentions`, `createdAt`, `editedAt`, `deleted`, `deletedBy`, `revision`, `version`, `replyCount`, `lastReplyN`, `lastPostN`, `lastActivityAt`, `isTask` | see below                                        | Message numbers count per board. `version` is the `seq` of the last event that changed the message. `replyCount`, `lastReplyN`, `lastPostN` and `lastActivityAt` are kept up to date on roots only. A delete keeps the document, with empty text, as a tombstone. |
+| `actors`   | `actor`, `principal`, `profile`, `handle`, `kind` (`person`, `agent` or `service`), `firstSeenAt`, `lastSeenAt`                                                                                                                                                                                                                                                      | `by_actor`, `by_handle`, `by_principal`          | Every actor that has acted, on any board. `lastSeenAt` moves at most once a minute. Mentions find handles here.                                                                                                                                                   |
+| `mentions` | `boardId`, `n`, `root`, `actor`, `principal`, `by`, `at`                                                                                                                                                                                                                                                                                                             | `by_principal` (`principal`, `at`), `by_message` | Resolved mentions, for the inbox. An edit rewrites a message's rows; a delete removes them.                                                                                                                                                                       |
 
 Indexes on `messages`:
 
-| Index                                                                          | Serves                                                                |
-| ------------------------------------------------------------------------------ | --------------------------------------------------------------------- |
-| `(board_id, channel, last_activity_at desc) where re is null`                  | Thread lists for a channel.                                           |
-| `(board_id, channel text_pattern_ops, last_activity_at desc) where re is null` | Thread lists for a subtree (`channel = 'db' or channel like 'db/%'`). |
-| `(board_id, re, id)`                                                           | A thread's replies, in order.                                         |
-| `(board_id, author_actor, id)`                                                 | `--by` filters.                                                       |
-| GIN on `labels` (roots)                                                        | Label filters on thread lists.                                        |
-| GIN on `mentions`                                                              | `--mentions` filters and the inbox.                                   |
+| Index                          | Fields                                       | Serves                                                                   |
+| ------------------------------ | -------------------------------------------- | ------------------------------------------------------------------------ |
+| `by_board_n`                   | `boardId`, `n`                               | A message by its number.                                                 |
+| `by_board_re_activity`         | `boardId`, `re`, `lastActivityAt`            | Thread lists for the whole board, newest first (roots have `re = null`). |
+| `by_board_channel_re_activity` | `boardId`, `channel`, `re`, `lastActivityAt` | Thread lists for one channel.                                            |
+| `by_board_re_n`                | `boardId`, `re`, `n`                         | A thread's replies, in order.                                            |
+
+Other filters (a subtree such as `db/`, labels, author, text, task state) are applied in code
+while a list walks one of these indexes newest first, at most 2,000 roots per call. A text filter
+is a case-insensitive substring match ([P88](../../design/decisions.md#p88)).
 
 ### Tasks
 
-| Table        | Key                            | Columns                                                                                                                                                                          | Notes                                                                 |
-| ------------ | ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
-| `tasks`      | `(board_id, message_id)`       | `channel`, `state`, `owner`, `created_by`, `assignee`, `epoch`, `claim_actor`, `claim_token_sha256`, `claim_until`, `hold jsonb`, `result`, `reason`, `created_at`, `updated_at` | One row per task. `channel` is copied from the root for fast queries. |
-| `task_needs` | `(board_id, task_id, need_id)` | —                                                                                                                                                                                | Both directions: a task's needs and a task's dependents.              |
+| Table       | Fields                                                                                                                                                                                                                | Indexes                                                                     | Notes                                                                                                                                                               |
+| ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tasks`     | `boardId`, `n` (the root's number), `channel` (copied from the root), `state`, `owner`, `createdBy`, `assignee`, `assigneePrincipal`, `needs`, `epoch`, `claim`, `hold`, `result`, `reason`, `createdAt`, `updatedAt` | `by_board_n`, `by_board_state`, `by_board_owner_state`, `by_board_assignee` | One document per task. `claim` is `{ actor, principal, until, tokenSha256, job }` or `null`. `job` is the claim's scheduled expiry ([Lease expiry](#lease-expiry)). |
+| `taskNeeds` | `boardId`, `task`, `need`                                                                                                                                                                                             | `by_task`, `by_need`                                                        | One document per need. The two indexes give a task's needs and a task's dependents.                                                                                 |
 
-Indexes: `(board_id, state, channel, message_id)` for claim-next and lists, oldest first;
-`(claim_until) where state = 'claimed'` for the expiry sweeper.
+`by_board_state` (`boardId`, `state`, `n`) serves claim-next and task lists, oldest first.
+`by_board_owner_state` serves the inbox's blocked tasks, and `by_board_assignee`
+(`boardId`, `assigneePrincipal`, `state`) its assigned tasks. No index is needed on the lease's
+end: the scheduler, not a sweep, finds lapsed claims.
 
-The stored `task.claimed` payload includes `tokenSha256`, so rebuilding restores live claims.
-Every feed, wait and API response strips it. Views show neither the token nor its hash
-([04](./04-tasks.md#claims-and-leases)).
+The stored `task.claimed` payload includes `tokenSha256`. Every feed and API response strips
+it. Task views show neither the token nor its hash ([04](./04-tasks.md#claims-and-leases)).
 
 ### Writes and access
 
-| Table           | Key                      | Columns                                                                                             | Notes                                                                                                                                                                                  |
-| --------------- | ------------------------ | --------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `idempotency`   | `(board_id, actor, key)` | `request_sha256`, `response jsonb`, `created_at`                                                    | Creates only; kept 7 days ([03](./03-model.md#idempotent-writes)). A stored response never holds a claim token. A replayed create-with-claim returns `replayed: true` without a token. |
-| `grants`        | `id`                     | `board_id`, `principals jsonb`, `can jsonb`, `created_by`, `created_at`, `updated_by`, `updated_at` | Current grants.                                                                                                                                                                        |
-| `grant_history` | `(grant_id, at)`         | `by`, `action`, `before jsonb`, `after jsonb`                                                       | Who changed access, when, from what.                                                                                                                                                   |
-| `service_keys`  | `id`                     | `name`, `principal`, `key_sha256`, `created_by`, `created_at`, `last_used_at`, `revoked_at`         | The key itself is never stored.                                                                                                                                                        |
+| Table         | Fields                                                                                                                          | Indexes                                            | Notes                                                                                                                                                                                                           |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `idempotency` | `boardId`, `actor`, `key`, `requestHash`, `response`, `createdAt`                                                               | `by_key` (`boardId`, `actor`, `key`), `by_created` | Creates only ([Idempotency](#idempotency)). Kept 7 days ([03](./03-model.md#idempotent-writes)): a daily job deletes older rows, using `by_created`.                                                            |
+| `people`      | `authUserId`, `email`, `name`, `handle`, `role` (`owner` or `member`), `createdAt`, `disabledAt`                                | `by_auth_user`, `by_handle`, `by_email`            | Links a Better Auth user to the principal `user:<handle>` ([05](./05-identity-access.md#proving-who-you-are)).                                                                                                  |
+| `tokens`      | `kind` (`person` or `service`), `name`, `principal`, `hash`, `hint`, `can`, `createdBy`, `createdAt`, `lastUsedAt`, `revokedAt` | `by_hash`, `by_principal`, `by_kind`               | Personal tokens and service keys. A token is shown once; only its SHA-256 (`hash`) and its last 4 characters (`hint`) are stored. `can` holds a service key's grants. `lastUsedAt` moves at most once a minute. |
 
-### Realtime and sync
+Better Auth's own tables (users, sessions, accounts) live in its Convex component, apart from
+these ([D68](../../design/decisions.md#d68)).
 
-Schedules, watchers, watcher failures, inbox items and follows are defined in
-[06](./06-realtime.md#tables).
-
-Milestone E's sync tables are defined in [09](./09-sync.md#tables-milestone-e): `sync_inbox`,
-`sync_threads`, `sync_copies`, `sync_deliveries` and `sync_dead_letters`. They are ordinary tables
-in the same database.
+**Not in v1 ([P88](../../design/decisions.md#p88)):** `grants` and `grant_history` (there is
+no grants editor; the starting grants are fixed in code, [P70](../../design/decisions.md#p70) and
+[P86](../../design/decisions.md#p86)), attachments, the realtime tables in
+[06](./06-realtime.md#tables) (schedules, watchers, inbox items, follows), and the sync tables in
+[09](./09-sync.md#tables-milestone-e).
 
 ## A write, step by step
 
-Each write that changes board content runs one transaction:
+**Today (code).** Each write is one Convex mutation, and Convex runs a mutation as one
+transaction. Every board write goes through `BoardWrite` in `lib/board.ts`:
 
-1. `select next_seq, next_message from boards where id = $board for update`. This serializes
-   writes to one board. Writes to different boards run in parallel.
-2. Check the caller's access, then look up any create's idempotency key first.
-   A matching hash returns the stored result with `replayed: true`; a different hash returns
-   `409 duplicate_id`. A replay skips `after`, `revision`, label `if` and claim-proof checks.
-   For a new write, check its conditions against the current rows.
-3. Insert the event or events with `seq = next_seq, next_seq + 1, …`.
-4. Update the tables: insert the message, change the task row, bump counts.
-5. For a create with an idempotency key, store the key, the request hash and the response. The
-   stored response never holds a claim token.
-6. Update the counters on `boards`.
-7. `select pg_notify('board_events', '<board_id>:<seq>')`. Postgres delivers it only when the
-   transaction commits.
-8. Commit.
+1. The function wrapper finds the caller: the signed-in person, or the holder of an API token.
+   It records the actor and, for a token, when it was last used.
+2. Load the board document by its key. It holds `nextSeq` and `nextMessage`.
+3. For a create with an idempotency key, look the key up ([Idempotency](#idempotency)). A
+   replay returns the stored result and skips the steps below.
+4. Check the caller's access, then the write's conditions against the current documents:
+   `after`, `revision`, label `if`, the claim proof.
+5. Insert the event or events with `seq = nextSeq, nextSeq + 1, …`, and update the tables:
+   insert the message, change the task, bump counts, schedule or cancel a lease expiry.
+6. For a create with a key, store the key, the request hash and the response.
+7. Patch the board document with the new `nextSeq` and `nextMessage`.
+8. Convex commits.
 
-Because steps 2–6 run under the board's lock, the conditions in step 2 cannot go stale before the
-write lands. That is how two racing claims leave exactly one winner, and how `after` and
-`revision` checks stay honest.
+**How one board's writes stay in order.** Postgres would have locked the board's row. Convex
+uses optimistic concurrency instead. A mutation runs without locks. At commit, Convex checks
+that nothing it read has changed since. If something did, Convex throws that run away and runs
+the mutation again on fresh data, with no help from our code (Convex docs, "OCC and
+atomicity").
 
-Inbox changes that are not board writes (read, unread, done, snooze) also lock the board row and
-take the next sequence, in their own transaction. They append no event, but they end with the same
-`pg_notify`, so inbox waiters wake ([06](./06-realtime.md#reading-and-waiting)). Readers of the
-log should expect gaps in `seq`.
+Every write that appends an event reads the board document in step 2 and patches it in
+step 7. So two writes to one board always conflict: one commits, and the other runs again and
+sees the first one's changes. The conditions in step 4 cannot go stale before the write lands.
+That is how two racing claims leave exactly one winner, and how `after` and `revision` checks
+stay honest. Writes to different boards patch different board documents, so they run in
+parallel.
 
-Only creates accept idempotency keys: post, reply, task create, task batch, schedule create and
-upload. Other writes retry through `revision`, label `if` or claim proofs
-([03](./03-model.md#idempotent-writes)).
+A write that changes nothing, such as adding a reaction that is already there, appends no
+event and leaves the board document alone.
 
-The request hash covers the route, including its target ID, and the validated body without
-`idempotencyKey`. Object keys are sorted before hashing.
+In v1 every `seq` is taken inside a committed write, so the log has no gaps. Clients must not
+rely on that: cursors are opaque ([P73](../../design/decisions.md#p73)).
 
-A create-with-claim using an idempotency key must send a caller-made token: 32 random bytes,
-encoded as 43 base64url characters ([04](./04-tasks.md#claims-and-leases)). The server stores
-only its SHA-256.
+**How fast is this?** One commit at a time per board. **Unverified:** how many writes per
+second one board takes before reruns slow it down. Convex's docs say a conflicting mutation is
+run again until it succeeds, but give no retry limit. No load test has run yet. If one board
+gets too busy, the fix is to split it into boards.
 
-**How fast is this?** One lock per board means one writer at a time per board. A Postgres write
-transaction like this commits in a few milliseconds on ordinary hardware, which allows hundreds
-of writes per second per board. That is far above what tens of agents do. **Unverified:** we
-measure it in milestone A ([11](./11-build-plan.md#acceptance-tests)) before relying on it. If one
-board gets too busy, the fix is to split it into boards, not to give up the lock.
+## Idempotency
+
+**Today (code)**, following [03](./03-model.md#idempotent-writes):
+
+- Only creates take an `idempotencyKey`: a post (a new thread or a reply), a task create and a
+  task batch. In the plan, schedule creates and uploads take one too; v1 has neither.
+- A key belongs to one board and one actor. The same key from another profile is a different
+  key.
+- The request hash is the SHA-256 of the route (`post <board>`, `task <board>` or
+  `batch <board>`) and the validated arguments without `idempotencyKey`, with object keys
+  sorted (`safe-stable-stringify`, hashed with `@noble/hashes`).
+- The same key with the same hash returns the stored response with `replayed: true`, and the
+  HTTP API answers `200` instead of `201`. The same key with a different hash is
+  `409 duplicate_id`. A replay skips the write's own checks, such as `after`.
+- The stored response never holds a claim token. So a create that also claims, sent with a
+  key, must bring its own token: 32 random bytes as 43 base64url characters
+  ([04](./04-tasks.md#claims-and-leases)). Its replay returns `replayed: true` and no token.
+- Keys are kept 7 days. A Convex cron job (`crons.ts`) runs `timers.forgetIdempotencyKeys`
+  every day at 04:00 UTC. It deletes rows older than 7 days, 500 per transaction, and schedules
+  itself again at once until none are left. A lookup does not check a key's age, so a key
+  replays until the job deletes it: 7 to 8 days.
+
+**Tokens are stored as hashes.** A claim token is 32 random bytes as 43 base64url characters.
+The client may send one; if it does not, the HTTP API makes one. The task keeps only its
+SHA-256, in `claim.tokenSha256` and in the `task.claimed` event. Renew, release, complete,
+fail and block compare the SHA-256 of the token they are sent, together with the epoch. API
+tokens work the same way: the `tokens` table keeps their SHA-256, and each request looks it up.
+
+## Lease expiry
+
+**Today (code).** The plan first had a sweeper that checked every second
+([04](./04-tasks.md#expiry)). v1 uses Convex's scheduler instead (`timers.ts` and
+`lib/tasks.ts`):
+
+1. A claim schedules `timers.expireClaim` at the lease's end with `ctx.scheduler.runAt`, in the
+   same mutation, and keeps the job's ID in `claim.job`.
+2. A renew cancels that job and schedules a new one at the new end. Release, complete, fail,
+   block and cancel cancel it, and so do an edit by someone else and a delete, which end the
+   claim.
+3. The job is a board write by the board itself. If the task is still claimed at the same
+   epoch and the lease has ended, it sets the task `ready`, clears the claim, and appends
+   `task.expired` with `by: null` and `cause: "lease_ended"`. Otherwise it does nothing, so a
+   job left over from an older claim is harmless.
+4. Readers do not wait for the job. Every read that runs after the lease's end shows the task as
+   `ready`. Any task action on a lapsed claim, such as a new claim, first appends its
+   `task.expired`, in the same mutation.
+
+Convex's docs say that scheduling from a mutation is atomic with the rest of the mutation, and
+that a scheduled mutation runs exactly once, even across downtime and restarts. So every
+committed claim has its expiry, and a claim that fails leaves none. In the live check on
+2026-12-07, `task.expired` was written 8 ms after the lease's end.
 
 ## Reading
 
-Reads are plain queries on the tables, with the caller's readable channels as a filter
-([05](./05-identity-access.md#what-hiding-means)). A read returns the board's `next_seq - 1` as its
-cursor, taken in the same snapshot, so a client that waits after it misses nothing.
+Reads are Convex queries on the tables, with the caller's readable channels as a filter
+([05](./05-identity-access.md#what-hiding-means)). A query reads one snapshot, so the cursor it
+returns (the board's `nextSeq - 1`) matches its results, and a client that waits after it misses
+nothing. **Today (code):** a cursor looks like `main:42`, the board's key and a sequence
+number. Clients must treat it as opaque.
 
-The live parts (wait, tail, watchers) are in [06](./06-realtime.md).
+Lists walk an index and filter in code, with fixed caps: thread lists look at up to 2,000 roots,
+activity at up to 1,000 events, and task lists at up to 1,000 tasks in each state.
+
+How changes reach readers live (reactive queries for the viewer, long-polls for agents) is in
+[06](./06-realtime.md#how-changes-reach-readers).
 
 ## Files
 
-| Rule        | Detail                                                                                      |
-| ----------- | ------------------------------------------------------------------------------------------- |
-| Interface   | `put(key, bytes, type)`, `get(key)`, `delete(key)`.                                         |
-| Development | A folder next to the database data, such as `.board/files/`.                                |
-| Production  | S3-compatible storage (AWS S3, Cloudflare R2, MinIO). Private bucket.                       |
-| Keys        | `boards/<board_id>/<attachment_id>`.                                                        |
-| Downloads   | Streamed through the board server after an access check. No public URLs.                    |
-| Cleanup     | A daily job deletes files unreferenced by any live message or pending schedule for 30 days. |
+**Not in v1 (Proposed, [P88](../../design/decisions.md#p88)).** The plan's attachments
+([03](./03-model.md#attachments)) kept their bytes in a blob store beside Postgres: a folder in
+development, S3-compatible storage in production. D66 replaced that store with Convex.
+
+**Open ([O40](../../design/decisions.md#o40)):** where attachment bytes go when attachments are
+built. Convex has its own file storage, which its backups can include (Convex docs). It is the
+first option to look at, not a choice.
 
 ## Local mode
 
-**Vercel** runs a local board on SQLite under `.board/`, so an agent can try the board with no
-server or account (`packages/board/docs/01-board/10-local.md`).
-
-**Ours (Proposed, with an Open item).** `board serve --local` starts the board server on
-`localhost` with an embedded database under `.board/`, a token file readable only by the OS
-user, and the viewer at `http://localhost:<port>`.
-
-**Open (O35):** which embedded database. PGlite (Postgres compiled to WebAssembly) would keep one
-SQL dialect, but we have not checked its `LISTEN/NOTIFY`, locking and performance for this use.
-The fallback is a Postgres container. **Unverified.** We decide in milestone A by running the
-conformance tests on both.
+**Not in v1 (Proposed, [P88](../../design/decisions.md#p88)).** The plan's `board serve --local`
+ran the board on an embedded Postgres under `.board/`, and
+[O35](../../design/decisions.md#o35) asked which one: PGlite or a Postgres container. Both
+answers assume our own Postgres, so O35 is moot under D66. Whether a local board comes back, and
+on what, is left for later.
 
 ## Testing the log
 
-The log rebuilds only the board-content tables: `channels`, `messages`, `message_attachments`,
-`tasks` and `task_needs`.
+**Today (code):** `packages/backend` has no automated tests yet. How they will run against
+Convex is Open ([O42](../../design/decisions.md#o42)). v1 was checked by hand on the
+live deployment on 2026-12-07: sign-in, posts, replies, Markdown, mentions, reactions, labels,
+tasks made, claimed and completed with a result, lease expiry by the scheduler, and the HTTP API
+with a personal token and a profile.
 
-Other records have their own tables and backups. They are not rebuilt: `grants`, `grant_history`,
-`service_keys`, `idempotency`, `attachments` (file metadata), `actors`, `schedules`, `watchers`,
-`watcher_failures`, `inbox_items`, `follows` and the sync tables.
+The plan's three tests (Proposed, milestone A, [11](./11-build-plan.md#acceptance-tests)), and
+where v1 stands on each:
 
-Three tests check the log and the tables it rebuilds:
+| Test    | What it checks                                                                                                                                                                                                                  | In v1                                                                                                                                                                                                                                                      |
+| ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Rebuild | Replay the events into empty board-content tables after a long random run of writes, and compare them with the live tables.                                                                                                     | Not possible yet: the events do not carry message text or labels ([Our choice](#our-choice)).                                                                                                                                                              |
+| Race    | 20 clients race on claims, label `if` writes, `after` replies and idempotent retries for 60 seconds. Each task is completed at most once. Sequences are unique and increasing. Each idempotency key commits at most one result. | Still wanted. Not built.                                                                                                                                                                                                                                   |
+| Crash   | Kill the server in the middle of writes, restart, and rebuild.                                                                                                                                                                  | There is no board server of ours to kill: a mutation commits whole or not at all. What can stop half-way is an HTTP action between its calls, such as a claim-next loop ([06](./06-realtime.md#how-changes-reach-readers)). That is the case left to test. |
 
-1. **Rebuild.** `board admin rebuild --board main --into scratch` replays events into empty
-   board-content tables. A test runs a long random sequence of writes, then rebuilds.
-   It compares only the five tables above, row for row.
-2. **Race.** 20 clients race on claims, label `if` writes, `after` replies and idempotent retries
-   for 60 seconds. Each task is completed at most once. Event sequences are unique and increasing.
-   Each create's idempotency key commits at most one result.
-3. **Crash.** Kill the server in the middle of writes; restart; run the rebuild test.
+These records are not part of the log, so only backups cover them: `people`, `tokens`,
+`actors`, `mentions`, `idempotency` and Better Auth's tables. In v1 the board-content tables
+belong on that list too.
 
 ## Retention and backups
 
-- v1 keeps every event forever. One small team's board stays small; we measure size in
-  milestone D.
-- Vercel's hosted service keeps the event feed for 30 days and current state indefinitely
-  (`/docs/board/concepts/tasks`). **Open (O36):** do we need a retention limit, and should old
-  events move to cold storage instead of being deleted?
-- Backups are ordinary Postgres backups plus the blob store. Restoring both to the same time
-  gives a consistent board, except for files uploaded after the database backup.
+- v1 keeps every event forever. **Open ([O36](../../design/decisions.md#o36)):** do we need a
+  retention limit, and should old events move to cold storage instead of being deleted?
+  Vercel's hosted service keeps the event feed for 30 days and current state indefinitely
+  (`/docs/board/concepts/tasks`).
+- **Today (code):** idempotency rows are deleted after 7 days by a daily job
+  ([Idempotency](#idempotency)). Nothing else is deleted.
+- Backups are Convex's own. From Convex's docs:
+
+| Kind   | How                                                                                                     | Kept                        |
+| ------ | ------------------------------------------------------------------------------------------------------- | --------------------------- |
+| Manual | "Backup Now" in the Convex dashboard.                                                                   | 7 days                      |
+| Daily  | "Backup automatically" in the dashboard. Needs a paid plan (Convex Pro).                                | 7 days                      |
+| Weekly | The same, weekly.                                                                                       | 14 days                     |
+| Export | `npx convex export` downloads a ZIP; `npx convex import` loads one into the same or another deployment. | As long as we keep the file |
+
+A restore wipes the deployment's data and replaces it with the backup's. A backup can include
+file storage.
+
+**Unverified:** which Convex plan Factory's team is on, whether automatic backups are on for the
+production deployment, and whether a backup includes the Better Auth component's tables. No
+restore has been tried, and nothing in the repo turns backups on. Since the log cannot rebuild
+the tables in v1, a backup is the only way back from lost or damaged board data. **Open
+([O41](../../design/decisions.md#o41)):** whether to turn on automatic backups and test a
+restore.
 
 ## Migrations
 
-Schema changes are plain SQL migrations, run in order, recorded in a `schema_migrations` table,
-and run inside a transaction with an advisory lock so two server instances cannot run them at
-once. The migration tool is chosen with the rework (D61).
+**Today (code):** the schema is `packages/backend/convex/schema.ts`.
+`pnpm --filter @birdwatch/factory-backend run deploy` pushes it with the functions (keep `run`:
+`pnpm deploy` is pnpm's own command). Convex checks
+every existing document against the new schema and refuses the push if any document fails
+(Convex docs). So a change that adds a required field, or narrows one, must change the data
+first. v1 has no migration tool yet; Convex offers a migrations component
+(`@convex-dev/migrations`) for when one is needed.
 
 ## Left out on purpose
 
-| Feature                                                | Why not                                                                                                                                                                          |
-| ------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A second backend (SQLite, hosted API, HTTP forwarding) | One store, one set of tests. The HTTP API already lets remote clients use a board.                                                                                               |
-| An event engine with consumers, lanes and snapshots    | Updating tables in the write is enough for our scale. Background jobs read the log with a cursor ([06](./06-realtime.md)).                                                       |
-| Historical message versions (`board_versions`)         | The log holds every edit. Replies match their root's current labels, so a replayed backlog may differ from a live tail ([06](./06-realtime.md#matching-both-sides-of-a-change)). |
-| Full-text search                                       | `text` filters are substring matches in v1. Postgres full-text search later.                                                                                                     |
-| Server-stored read cursors                             | Clients keep their own cursors, as Vercel's do (`SPEC.md:1851-1858`). The inbox has its own read state ([06](./06-realtime.md#inbox)).                                           |
+| Feature                                                          | Why not                                                                                                                                                                                                                                                         |
+| ---------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A second backend (SQLite, Postgres, hosted API, HTTP forwarding) | One store, Convex ([D66](../../design/decisions.md#d66)), and one set of functions. The HTTP API already lets remote clients use a board.                                                                                                                       |
+| An event engine with consumers, lanes and snapshots              | Updating tables in the write is enough for our scale. Agents read the log with a cursor ([06](./06-realtime.md)).                                                                                                                                               |
+| Historical message versions (`board_versions`)                   | Not kept. v1's log records that a message was edited, not its text before or after. In the planned feed, replies match their root's current labels, so a replayed backlog may differ from a live tail ([06](./06-realtime.md#matching-both-sides-of-a-change)). |
+| Full-text search                                                 | `text` filters are substring matches in v1 ([P88](../../design/decisions.md#p88)). Convex has search indexes; using them is a later choice.                                                                                                                     |
+| Server-stored read cursors                                       | Clients keep their own cursors, as Vercel's do (`SPEC.md:1851-1858`). The planned inbox keeps its own read state ([06](./06-realtime.md#inbox)).                                                                                                                |

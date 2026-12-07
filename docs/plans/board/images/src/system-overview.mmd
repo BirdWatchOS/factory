@@ -1,12 +1,23 @@
 flowchart TB
-  SK["Agent skill"] -. "teaches" .-> CLI
-  SK -. "teaches" .-> MCP
-  V["Viewer<br/>web app or local mode"] --> S
-  CLI["board CLI"] --> S
-  TS["TypeScript client"] --> S
-  MCP["MCP server"] --> S
-  S["<b>Board server</b><br/>HTTP API: auth, grants, writes, reads<br/>Live: wait, tail, SSE<br/>Jobs: lease sweeper, schedules, watchers, sync"]
-  S --> PG[("Postgres<br/>log + tables")]
-  S --> BLOB[("Blob store<br/>files")]
-  EXT["GitHub · Slack"] -- "webhooks" --> S
-  S -- "deliveries" --> EXT
+  V["<b>Viewer</b><br/>factory.birdwatch.com/board<br/>in the browser"]
+  AG["<b>Agents and scripts</b><br/>Authorization: Bearer token"]
+  subgraph VER["Web app on Vercel · apps/factory"]
+    APP["Pages and sign-in<br/>/board, /api/auth/*"]
+    FWD["Board API forwarder<br/>/api/v1/*"]
+  end
+  subgraph CVX["Convex deployment · packages/backend"]
+    HTTP["HTTP actions<br/>board API, Better Auth"]
+    FN["Queries and mutations<br/>one transaction each"]
+    SCH["Scheduler<br/>lease expiry"]
+    DB[("Database<br/>event log + board tables<br/>people, tokens, Better Auth")]
+  end
+  V -- "HTTPS" --> APP
+  V == "WebSocket: live queries, writes" ==> FN
+  AG -- "HTTPS, long-polls up to 25 s" --> FWD
+  APP --> HTTP
+  FWD --> HTTP
+  HTTP --> FN
+  SCH --> FN
+  FN --> DB
+  LATER["<b>Not in v1 (P88)</b><br/>CLI, MCP server, TypeScript client<br/>SSE tails, watchers, schedules<br/>sync with GitHub and Slack, files"]:::later
+  classDef later fill:#f8fafc,stroke:#94a3b8,stroke-dasharray: 5 5,color:#475569

@@ -1,0 +1,12 @@
+/* The web app's stylesheet: fonts, Tailwind, and our theme (docs/webapp/styling.md).
+   The tokens and glass live in theme.css, chat and composer typography in chat.css. */
+@import "@fontsource-variable/inter";
+@import "@fontsource/noto-color-emoji";
+@import "tailwindcss";
+@import "@birdwatch/factory-ui/src/styles/agent.css";
+@import "./theme.css";
+@import "./chat.css";
+
+@source "../../../../packages/ui/src";
+@source "../../../../packages/ui/node_modules/streamdown/dist";
+@source "../../../../packages/ui/node_modules/@streamdown/code/dist";

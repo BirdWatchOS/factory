@@ -2,10 +2,16 @@
 // which pins oxlint 1.94.0). Same plugins, categories, rules and options, so code we copy passes
 // unchanged and code we write follows the same rules. Left out: T3 Code's own lint plugins (its
 // local plugin and @shadcn/lint), their rules, and import bans that name T3 Code's own modules.
-// Added: oxlint's Next.js plugin for apps/. Design: docs/design/11-upstream-vendoring.md.
+// Design: docs/design/11-upstream-vendoring.md.
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "ignorePatterns": ["**/next-env.d.ts"],
+  "ignorePatterns": [
+    "**/routeTree.gen.ts",
+    "**/convex/_generated/**",
+    "**/.output/**",
+    "**/.tanstack/**",
+    "**/.nitro/**"
+  ],
   "plugins": ["eslint", "oxc", "react", "unicorn", "typescript"],
   "categories": {
     "correctness": "warn",
@@ -79,7 +85,7 @@
   "overrides": [
     // Upstream: apps/web/src/**/*.{ts,tsx}. React Compiler rules for our React code.
     {
-      "files": ["apps/webapp/src/**/*.{ts,tsx}", "packages/ui/src/**/*.{ts,tsx}"],
+      "files": ["apps/factory/src/**/*.{ts,tsx}", "packages/ui/src/**/*.{ts,tsx}"],
       "rules": {
         "react/exhaustive-effect-dependencies": "error",
         "react/globals": "error",
@@ -95,11 +101,6 @@
         "react/static-components": "error",
         "react/unsupported-syntax": "error"
       }
-    },
-    // Next.js rules while the apps are Next.js.
-    {
-      "files": ["apps/**"],
-      "plugins": ["nextjs"]
     }
   ],
   "options": {

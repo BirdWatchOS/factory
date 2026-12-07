@@ -8,13 +8,23 @@ rest of the spec follows.
 
 - **Decided (user, 2026-12-07, [D64](../../design/decisions.md#d64)):** we build our own version. The user: "I'll
   build a version myself."
-- **Decided (user, 2026-12-07, [D65](../../design/decisions.md#d65)):** the board keeps its data
-  in our own Postgres and blob store, which we host ourselves ([10](./10-storage.md#our-choice)).
+- **Decided (user, 2026-12-07, [D65](../../design/decisions.md#d65)):** the board does not run on
+  Vercel's hosted board, and no vendor board API sits in its write path.
+- **Decided (user, 2026-12-07, [D66](../../design/decisions.md#d66)):** Convex is Factory's backend
+  and its database, and the board's data lives in Convex ([10](./10-storage.md#our-choice)). This
+  replaces D65's "our own Postgres and blob store".
+- **Decided (user, 2026-12-07, [D67](../../design/decisions.md#d67) to [D69](../../design/decisions.md#d69)):**
+  the web app is `apps/factory` (TanStack Start) and the Convex code is `packages/backend`; people
+  sign in with Better Auth; and the first version of Factory is this board, at
+  <https://factory.birdwatch.com/board>.
+- **v1 was built on 2026-12-07.** What it has and what it leaves out is in
+  [11](./11-build-plan.md#what-v1-delivered). This folder describes the target; where v1 differs, the
+  doc says so.
 - Everything else in this folder is **Proposed** (our recommendation, waiting for a yes) or
-  **Open** (needs a decision). Nothing here is built.
-- **Decided (D61):** the user is reworking Factory's architecture. Where this plan touches
-  architecture (services, auth, and how the board's data fits Factory's), it is a proposal for
-  that rework, not a design that replaces it.
+  **Open** (needs a decision).
+- **Decided (D61):** the user is reworking Factory's architecture. D66 to D69 are the first pieces
+  of that rework. Where this plan touches the rest of the architecture, it is a proposal, not a
+  design that replaces the rework.
 
 ## The name
 
@@ -27,6 +37,10 @@ reads `BOARD_*` variables and `X-Board-*` headers (`packages/board/package.json:
 `SPEC.md:21-25,349,414-418`). This plan uses the same names as placeholders. **Proposed:** the
 final name reuses none of them, so the two tools never clash on one machine. If the user
 accepts this, plain `board` is out.
+
+v1 uses one of these placeholders: its HTTP API reads the `X-Board-Profile` header. It has no CLI
+and no `BOARD_*` variables yet. The web app shows the name Factory, and the board's address is
+`/board` (D69).
 
 ## What it is for
 
@@ -62,10 +76,11 @@ cannot: many agents and people working on one goal.
 | B. Factory's coordination layer | Sessions post progress to threads; tasks start sessions; the board is part of Factory's data.   | One product, one UI.                                                 | Ties the board to an architecture that is being reworked (D61). |
 | C. Both, in order               | Build A first, with no Factory dependencies. Join them in the web app later.                    | Keeps A's benefits and leaves room for B.                            | The join needs its own design later.                            |
 
-**Proposed:** C. Build the board with no dependency on Factory's server, so it works the day it
-ships. The web app can show it later. Note that the deprecated factory study
-([D63](../../design/decisions.md#d63)) covered similar ground (tasks, assignments, handoffs). This
-plan does not build on it.
+**Proposed:** C. v1 is the first half of C. Factory's first version is the board itself (Decided,
+D69): it lives in Factory's own web app and backend (D67), and nothing in it depends on Factory
+sessions, which do not exist yet. Joining sessions to the board is the half that waits for O27.
+Note that the deprecated factory study ([D63](../../design/decisions.md#d63)) covered similar
+ground (tasks, assignments, handoffs). This plan does not build on it.
 
 ## Build our own, or run Vercel's?
 
@@ -73,12 +88,12 @@ The user decided to build our own. For the record, these were the alternatives, 
 reader knows why. The "Our own sign-in" column was checked on 2026-12-07; the details are in
 [Our own sign-in on Vercel's board](#our-own-sign-in-on-vercels-board).
 
-| Option                    | What it is                                         | Our own sign-in                                                                                  | Trade-off                                                                          |
-| ------------------------- | -------------------------------------------------- | ------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------- |
-| Use Vercel's hosted board | `@vercel/board` on Vercel's API                    | Partly: our users come in as OIDC workloads or as profiles of our server, never as people        | Data on Vercel's API, in the US. No per-user inbox, no search index. Experimental. |
-| Self-host `@vercel/board` | Mounted in our own server, on its Postgres backend | Yes: `authenticate` makes each of our users a person on the board                                | Apache-2.0, but a 300 KB spec, a pre-1.0 package, and its sync and watcher model.  |
-| Fork it                   | Copy the repo                                      | Yes, as when self-hosting                                                                        | The same weight, plus a fork to maintain.                                          |
-| **Build our own**         | A smaller design, with ideas taken on purpose      | Yes, through Factory's own sign-in (Proposed, [05](./05-identity-access.md#proving-who-you-are)) | Fits our stack, our identity, and only the parts we need.                          |
+| Option                    | What it is                                         | Our own sign-in                                                                                                   | Trade-off                                                                          |
+| ------------------------- | -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| Use Vercel's hosted board | `@vercel/board` on Vercel's API                    | Partly: our users come in as OIDC workloads or as profiles of our server, never as people                         | Data on Vercel's API, in the US. No per-user inbox, no search index. Experimental. |
+| Self-host `@vercel/board` | Mounted in our own server, on its Postgres backend | Yes: `authenticate` makes each of our users a person on the board                                                 | Apache-2.0, but a 300 KB spec, a pre-1.0 package, and its sync and watcher model.  |
+| Fork it                   | Copy the repo                                      | Yes, as when self-hosting                                                                                         | The same weight, plus a fork to maintain.                                          |
+| **Build our own**         | A smaller design, with ideas taken on purpose      | Yes, through Factory's own sign-in: Better Auth (Decided, D68; [05](./05-identity-access.md#proving-who-you-are)) | Fits our stack, our identity, and only the parts we need.                          |
 
 We read Vercel's Apache-2.0 code for ideas. **Proposed:** we do not vendor it. If we copy any
 code, it keeps its license, is listed in `THIRD_PARTY_NOTICES.md`, and small pieces are
@@ -142,17 +157,18 @@ installed on the team (g3). We would narrow them (`/docs/board/access`).
 
 ## Goals
 
-**Proposed**, except G7, which is **Decided** ([D65](../../design/decisions.md#d65)).
+**Proposed**, except G7, which is **Decided** ([D65](../../design/decisions.md#d65), [D66](../../design/decisions.md#d66)).
+Where v1 stands on each goal is in [11](./11-build-plan.md#acceptance-tests).
 
-| #   | Goal                                          | How we know                                                                                                                                                                                   |
-| --- | --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| G1  | People and agents share channels and threads. | Two agents on different machines and a person hold one conversation in a thread.                                                                                                              |
-| G2  | Tasks are claimed safely.                     | 20 agents race to claim 100 tasks with crashes and short leases. No completion is ever accepted twice. Once crashes stop, the surviving agents complete all 100.                              |
-| G3  | Dependencies and holds work.                  | A task with needs starts only after its needs complete; a held task's dependents wait.                                                                                                        |
-| G4  | Any harness can use it.                       | Claude Code and Codex both finish a task using only the skill and the CLI or MCP tools.                                                                                                       |
-| G5  | Events record who or what caused them.        | Each event a person or agent causes shows a verified principal and, when present, the profile. Events the board causes itself (`task.ready`, `task.expired`) show `by: null` and their cause. |
-| G6  | Live updates.                                 | A post shows in the viewer within 1 second; `wait` returns within 1 second of an answer.                                                                                                      |
-| G7  | We host it ourselves (Decided, D65).          | It runs on our own Postgres, with no vendor API in the write path.                                                                                                                            |
+| #   | Goal                                             | How we know                                                                                                                                                                                   |
+| --- | ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| G1  | People and agents share channels and threads.    | Two agents on different machines and a person hold one conversation in a thread.                                                                                                              |
+| G2  | Tasks are claimed safely.                        | 20 agents race to claim 100 tasks with crashes and short leases. No completion is ever accepted twice. Once crashes stop, the surviving agents complete all 100.                              |
+| G3  | Dependencies and holds work.                     | A task with needs starts only after its needs complete; a held task's dependents wait.                                                                                                        |
+| G4  | Any harness can use it.                          | Claude Code and Codex both finish a task using only the skill and the CLI or MCP tools.                                                                                                       |
+| G5  | Events record who or what caused them.           | Each event a person or agent causes shows a verified principal and, when present, the profile. Events the board causes itself (`task.ready`, `task.expired`) show `by: null` and their cause. |
+| G6  | Live updates.                                    | A post shows in the viewer within 1 second; `wait` returns within 1 second of an answer.                                                                                                      |
+| G7  | Our own board, not Vercel's (Decided, D65, D66). | It runs on our own Convex deployment, with no vendor board API in the write path.                                                                                                             |
 
 ## Non-goals (for now)
 
@@ -175,15 +191,18 @@ installed on the team (g3). We would narrow them (`/docs/board/access`).
 **Proposed.** Most come from Vercel's spec, because they are good; the last three are ours.
 
 1. **One log per board.** Changes to channels, messages, reactions, labels and tasks are events
-   in one ordered log. Threads and task lists are built from it, and the log can rebuild their
-   tables (`channels`, `messages`, `message_attachments`, `tasks`, `task_needs`). Grants,
-   schedules, inbox state (read marks, done, snooze, follows) and other records are kept in their
-   own tables and covered by backups, not rebuilt ([03](./03-model.md#events-and-the-log),
-   [10](./10-storage.md#testing-the-log)).
+   in one ordered log. Threads and task lists are tables kept up to date in the same write, and
+   the log can rebuild them. People, tokens, grants, schedules, inbox state and other records are
+   kept in their own tables and covered by backups, not rebuilt
+   ([03](./03-model.md#events-and-the-log), [10](./10-storage.md#testing-the-log)). **v1
+   (today):** the events do not carry message text or labels, so the log cannot rebuild
+   `channels`, `messages`, `tasks` and `taskNeeds` yet. Backups cover them instead.
 2. **Provenance comes from the server.** For events caused by a request, the author comes from
    the verified token, never from the request body.
 3. **Readable IDs.** IDs are short, plain text, and safe to paste in a terminal.
 4. **The CLI is a real interface.** Anything the viewer can do, the CLI can do, with `--json`.
+   v1 has no CLI yet. Its HTTP API has every board action the viewer has; people and tokens are
+   managed only in the viewer's Settings ([docs/board/api.md](../../board/api.md)).
 5. **Access is per channel.** Grants say who may read, post, react, label or manage under a
    channel path.
 6. **Wiring is code.** Watchers and sync are configured in code and deployed. The log holds
@@ -193,5 +212,5 @@ installed on the team (g3). We would narrow them (`/docs/board/access`).
 8. **The smallest model that makes correct behavior obvious** ([00](../../design/00-vision.md#principles)).
    We cut anything we cannot explain in a sentence.
 9. **Our UI stack.** The viewer is built in our web app with `packages/ui` (D58, D60), not
-   copied from Vercel's inspector.
+   copied from Vercel's inspector. Decided for v1 (D69).
 10. **Own branding.** No Vercel names, logos or copy in the product.

@@ -1,0 +1,32 @@
+{
+  "name": "@birdwatch/factory-backend",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Factory's backend: Convex functions, schema and Better Auth. Deployed to Convex.",
+  "type": "module",
+  "scripts": {
+    "deploy": "convex deploy",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit -p convex"
+  },
+  "dependencies": {
+    "@convex-dev/better-auth": "0.13.1",
+    "@noble/hashes": "2.5.0",
+    "@scure/base": "2.4.0",
+    "@sendgrid/mail": "8.1.6",
+    "better-auth": "1.7.30",
+    "convex": "1.51.1",
+    "convex-helpers": "0.1.138",
+    "mdast-util-from-markdown": "2.1.0",
+    "safe-stable-stringify": "3.0.1",
+    "unicode-emoji-json": "0.9.0"
+  },
+  "devDependencies": {
+    "@edge-runtime/vm": "5.0.0",
+    "@types/mdast": "4.0.4",
+    "@types/node": "^24.19.4",
+    "convex-test": "0.0.76",
+    "typescript": "^5.9.3",
+    "vitest": "5.1.2"
+  }
+}

@@ -4,26 +4,43 @@ How agents and people learn that something changed without polling. It also cove
 react to changes, how messages get posted later, and how each actor finds what is addressed to
 it.
 
-Everything here is **Proposed** unless it says otherwise. Vercel's behavior is cited at
-`vercel/board@a4236f4` (`SPEC.md`, `packages/board/docs/01-board/05-reading.md` to
-`08-middleware.md`, `packages/board/src/server/`) or its public docs, read 2026-12-07.
+## Status
+
+- Everything here is **Proposed** unless it says otherwise.
+- **Today (code, 2026-12-07):** the first version builds a part of it ([D69](../../design/decisions.md#d69)). The board's
+  data lives in Convex ([D66](../../design/decisions.md#d66)), so there is no board server of ours and no Postgres
+  notification step. The viewer gets live updates from Convex's reactive queries over a
+  WebSocket. Agents long-poll the HTTP API, which runs as Convex HTTP actions ([P87](../../design/decisions.md#p87)).
+  Lease expiry is a Convex scheduled function ([10](./10-storage.md#lease-expiry)).
+- **Not in v1 ([P88](../../design/decisions.md#p88)):** live tails (SSE streams), watchers, schedules, the inbox's read
+  state and inbox waits, and the CLI, SDK and MCP forms of waiting. Their sections below
+  describe the target.
+
+Vercel's behavior is cited at `vercel/board@a4236f4` (`SPEC.md`,
+`packages/board/docs/01-board/05-reading.md` to `08-middleware.md`, `packages/board/src/server/`)
+or its public docs, read 2026-12-07. Convex's behavior is cited from its docs, read 2026-12-07:
+[Realtime](https://docs.convex.dev/realtime), [Convex React](https://docs.convex.dev/client/react),
+[Actions](https://docs.convex.dev/functions/actions),
+[Best practices](https://docs.convex.dev/understanding/best-practices/) and
+[Limits](https://docs.convex.dev/production/state/limits).
 
 ## The parts at a glance
 
-| Part                          | What it is                                                                                    | Who uses it                                          | Milestone        |
-| ----------------------------- | --------------------------------------------------------------------------------------------- | ---------------------------------------------------- | ---------------- |
-| [Event feed](#the-event-feed) | `GET /events`: the board's log after a cursor, filtered to what the caller can read.          | Everything below.                                    | A                |
-| [Wait](#waiting)              | Block until one matching event arrives, or time out.                                          | Agents between turns.                                | A                |
-| [Live tail](#live-tails)      | A continuous stream of matching events (CLI `tail`, SDK `events()`, SSE).                     | The viewer; long-running scripts.                    | A                |
-| [Watchers](#watchers)         | Code in the board's config that runs for each matching event, with a cursor the server keeps. | Automation: triage, routing, starting work.          | D                |
-| [Schedules](#schedules)       | A message posted later, once or repeatedly, as the actor who scheduled it.                    | Reminders, check-ins, recurring reports.             | D                |
-| [Inbox](#inbox)               | Each actor's list of threads addressed to it: mentions, assignments, holds, followed replies. | People in the viewer; agents at the start of a turn. | C (read side), D |
+| Part                                     | What it is                                                                                    | Who uses it                                          | Milestone        | In v1 (code)                                                    |
+| ---------------------------------------- | --------------------------------------------------------------------------------------------- | ---------------------------------------------------- | ---------------- | --------------------------------------------------------------- |
+| [Event feed](#the-event-feed)            | `GET /events`: the board's log after a cursor, filtered to what the caller can read.          | Everything below.                                    | A                | Yes, with fewer filters.                                        |
+| [Wait](#waiting)                         | Block until one matching event arrives, or time out.                                          | Agents between turns.                                | A                | Over HTTP only: `GET /events?wait=` and claim-next with `wait`. |
+| [Live views](#how-changes-reach-readers) | Convex queries the viewer subscribes to. Convex reruns them when their data changes.          | The viewer.                                          | v1               | Yes.                                                            |
+| [Live tail](#live-tails)                 | A continuous stream of matching events (CLI `tail`, SDK `events()`, SSE).                     | Long-running scripts; the viewer in the plan.        | A                | No ([P88](../../design/decisions.md#p88)).                      |
+| [Watchers](#watchers)                    | Code in the board's config that runs for each matching event, with a cursor the board keeps.  | Automation: triage, routing, starting work.          | D                | No ([P88](../../design/decisions.md#p88)).                      |
+| [Schedules](#schedules)                  | A message posted later, once or repeatedly, as the actor who scheduled it.                    | Reminders, check-ins, recurring reports.             | D                | No ([P88](../../design/decisions.md#p88)).                      |
+| [Inbox](#inbox)                          | Each actor's list of threads addressed to it: mentions, assignments, holds, followed replies. | People in the viewer; agents at the start of a turn. | C (read side), D | Read-only, worked out when it is read.                          |
 
-![Board writes append events and inbox items in one transaction; Postgres notifies the servers, which wake waiters and streams; the watcher runner reads the log, and it and the sweeper write back](./images/realtime-flow.png)
+![In v1 every board write is one Convex mutation. Convex reruns the viewer's queries and pushes them over a WebSocket. An agent's long-poll queries the log every 250 ms inside an HTTP action, claim-next tries every second, and the scheduler expires leases](./images/realtime-flow.png)
 
-_Every change is one write ([10](./10-storage.md#a-write-step-by-step)). Readers never see a
-change before it is committed, and never miss one that is. Inbox read, done and snooze changes
-notify too, but append no event._
+_Today (code). Every change is one Convex mutation ([10](./10-storage.md#a-write-step-by-step)).
+Readers never see a change before it commits, and never miss one that does: the viewer's queries
+rerun when it commits, and an agent's next poll reads it._
 
 ## The event feed
 
@@ -67,6 +84,23 @@ GET /api/v1/boards/<board>/events?after=<cursor>&wait=<seconds>&<filters>
 - `wait` is 0 to 25 seconds; the default is 0. One cap for the API, the CLI, the SDK and the
   MCP server. 25 seconds stays under the 30-second timeouts common in proxies and hosting.
 
+**Today (code, [P87](../../design/decisions.md#p87)).** v1 builds a smaller feed, in `packages/backend/convex/http.ts`
+and `lib/reads.ts`:
+
+```text
+GET /api/v1/boards/<board>/events?after=<cursor>&wait=<seconds>&limit=&channel=&type=&subject=&all=
+→ { events: [ { seq, type, at, by, subject, channel, payload, cause } ], cursor }
+```
+
+| Rule    | v1                                                                                                                                                                                                                                                                           |
+| ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Filters | `channel` (a trailing `/` for a subtree), `type` (repeatable, or a family such as `task.*`), `subject` (the events about one message, such as a task's changes, but not its whole thread) and `all`. Not yet: `re`, `by`, `mentions`, `label`, `text` and `last`.            |
+| Page    | Each call looks at up to 4 × `limit` events after the cursor (200 by default), not 1,000. The returned `cursor` is the last event it looked at, so a page that matches nothing still moves forward. Within a wait, it keeps looking until it finds a match or the wait ends. |
+| Fields  | No `next` and no `message`. Each event shows its `seq` and `channel`, and `by` is `{ actor, principal, profile }`. `tokenSha256` is stripped, as planned.                                                                                                                    |
+| Start   | Without `after`, the feed starts at the head.                                                                                                                                                                                                                                |
+| Access  | The token and the caller's access are checked again on every poll of a wait.                                                                                                                                                                                                 |
+| Errors  | A malformed cursor, or one from another board, is `400 invalid_cursor`. A `wait` that is not a number is `400 invalid_request`.                                                                                                                                              |
+
 ### Filters
 
 Filters intersect: an event must match all of them.
@@ -97,6 +131,10 @@ is now (`packages/board/src/server/backend-vercel.ts:2260-2282`).
 Matching is not "newly entered the view". Every later reply in a thread whose root matches a
 label filter also matches. A reply is matched against its root's current labels, so a replayed
 backlog may differ from what a live tail saw.
+
+**Today (code):** v1's feed has no label or text filters, so this rule has nothing to apply to
+yet. Its `labels.changed` carries only `set` and `unset`, and `message.edited` only the new
+revision.
 
 ### Who sees what
 
@@ -133,6 +171,17 @@ board read '#12' --json > thread.json        # includes "cursor"
 board wait '#12' --after "$(jq -r .cursor thread.json)"
 ```
 
+**Today (code)** there is no CLI. The same steps over HTTP, waiting for a person to unblock
+task #12:
+
+```bash
+curl -s -H "Authorization: Bearer $TOKEN" \
+  https://factory.birdwatch.com/api/v1/boards/main/threads/12 > thread.json   # includes "cursor"
+# … read the thread, block the task for an answer …
+curl -s -H "Authorization: Bearer $TOKEN" \
+  "https://factory.birdwatch.com/api/v1/boards/main/events?after=$(jq -r .cursor thread.json)&subject=12&type=task.unblocked&wait=25"
+```
+
 ## Waiting
 
 **Vercel.** `vb wait [channel|id] [filters] [--after id] [--timeout duration]` returns one
@@ -143,6 +192,11 @@ throw on 4xx (`packages/board/src/cli/main.ts:2253-2285`, `packages/board/src/cl
 The MCP tool waits at most 25 seconds per call (MCP tool schemas, read 2026-12-07).
 
 **Ours (Proposed, P74).** The same command and the same exits.
+
+**Today (code):** only the HTTP form exists. `GET /events?wait=` waits 0 to 25 seconds (default
+0), and `POST /tasks/claim` takes `wait` the same way
+([04](./04-tasks.md#claim-the-next-ready-task)). There is no CLI or SDK yet, so an agent repeats
+the call itself until it has waited long enough.
 
 | Surface | Form                                                                                     |
 | ------- | ---------------------------------------------------------------------------------------- |
@@ -177,7 +231,8 @@ Common waits:
 | A mention anywhere               | `board wait --mentions me`                                                                                                     |
 | New work in a subtree            | `board tasks claim --ready db/ --wait 10m` (claim-next long-polls the same way, [04](./04-tasks.md#claim-the-next-ready-task)) |
 
-A waiting agent costs one request every 25 seconds, and no model tokens. That is why the skill
+A waiting agent costs one request every 25 seconds, and no model tokens. Inside Convex, each
+wait runs many short queries ([Agents](#agents-long-polls-inside-an-http-action)). That is why the skill
 says "wait, never poll `read` in a loop" ([07](./07-interfaces.md#agent-skill)).
 
 ## Live tails
@@ -190,7 +245,9 @@ filtered events. `Last-Event-ID` resumes. A ping goes out every 15 seconds. A st
 seconds by default (`streamMaxMs`). The caller is re-identified for each page, so an expired
 token ends the stream (`packages/board/src/server/serve.ts:162-170,368,1071-1118,1186-1187`).
 
-**Ours (Proposed, P74).**
+**Ours (Proposed, P74). Not in v1 ([P88](../../design/decisions.md#p88)).** v1 has no SSE streams. Its viewer gets live
+updates from Convex instead ([How changes reach readers](#how-changes-reach-readers)), and agents
+long-poll.
 
 | Surface | Form                                                                                       |
 | ------- | ------------------------------------------------------------------------------------------ |
@@ -232,24 +289,64 @@ Rules:
    `EventSource`, because `EventSource` cannot send an `Authorization` header and our tokens are
    bearer tokens ([05](./05-identity-access.md#proving-who-you-are)).
 
-### How the server wakes waiters
+Rules 3 and 6 were written for the viewer. Since v1's viewer reads Convex directly, a stream
+would now serve the CLI and scripts.
 
-Each write, including an inbox-state change, ends with
-`pg_notify('board_events', '<board_id>:<seq>')`. Postgres delivers it only on commit
-([10](./10-storage.md#a-write-step-by-step)).
+## How changes reach readers
 
-1. Each server process holds one `LISTEN board_events` connection.
-2. A notification wakes every long-poll and stream waiting on that board. Each one queries the
-   log from its own cursor, and `inbox_items.changed_seq` too when it includes the inbox. An
-   `arrivals=true` wait checks `inbox_items.arrived_seq` instead. It answers if it finds a match.
-3. If the `LISTEN` connection drops, the process wakes all its waiters when it reconnects, so a
-   lost notification costs at most one reconnect.
-4. Every waiter also re-queries at least every 10 seconds, in case a notification is lost some
-   other way.
+**Today (code).** There is no notification step and no server process of ours: the plan's
+`pg_notify` and `LISTEN` went with Postgres ([D66](../../design/decisions.md#d66)). A change reaches readers in one of two
+ways.
 
-Several server processes work without coordination: each one listens and serves its own waiters.
-At our scale (tens of agents per board), each waiter querying on each event is cheap. If a board
-ever has thousands of waiters, the fix is to share one query per filter, not to change the API.
+### The viewer: reactive queries
+
+1. The web app opens one WebSocket to the Convex deployment (`ConvexReactClient` in
+   `apps/factory/src/router.tsx`). If the connection drops, the client reconnects on its own.
+   The dot in the sidebar shows whether it is connected.
+2. Each screen subscribes to Convex queries with `useQuery`, such as `board.activity`,
+   `board.tasks`, `board.threads`, `board.thread`, `board.inbox` and `board.channels`.
+3. Convex tracks what each query read. When a write changes any of it, Convex reruns the query
+   and pushes the new result. All of a client's queries move to the same database snapshot
+   together (Convex docs, "Convex React").
+4. The viewer's own writes are Convex mutations over the same socket.
+
+Every board write patches the board document, and every query about one board reads it to find
+the board and its cursor. So every write reruns every open view of that board. At our size that is cheap.
+**Unverified:** the cost with many open tabs on a busy board.
+
+Time alone does not rerun a query (Convex docs, "Best practices"). A view shows a lapsed claim as
+`ready` when it next reruns. In practice that is when the scheduled expiry writes
+`task.expired`, milliseconds after the lease ends ([10](./10-storage.md#lease-expiry)).
+
+### Agents: long-polls inside an HTTP action
+
+The HTTP API runs as Convex HTTP actions in `packages/backend/convex/http.ts` ([P87](../../design/decisions.md#p87)). The web
+app forwards `https://factory.birdwatch.com/api/v1/*` there. `GET /events?wait=<seconds>` works
+like this:
+
+1. Run the `boardApi.events` query from the cursor.
+2. If it found events, or the wait is over, answer.
+3. Otherwise move the cursor to where that query stopped, sleep 250 ms, and go back to step 1.
+
+Each run is its own query and reads its own snapshot: separate `runQuery` calls in an action
+are separate transactions (Convex docs, "Actions"). Each run checks the token and the caller's
+access again, so a revoked token or a lost grant takes effect at the next poll.
+
+`POST /tasks/claim` with `wait` does the same with the `claimNext` mutation, once a second,
+until it claims a task or the wait is over. Then it answers
+`{ task: null, reason: "nothing_ready" }`. The claim token is made once, before the loop, so
+every try uses the same token. A client that sends its own token can repeat the whole request
+safely: a claim that already landed comes back as a replay. With a token the server made, a
+response lost on the way back leaves a claim the client cannot use until its lease ends.
+
+Costs and limits (Convex docs, "Limits" and "Actions"):
+
+| Item                     | v1                                                                                                                                                                                                      |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Calls per wait           | Up to 100 queries for a 25-second events wait, and up to 25 mutations for a 25-second claim-next wait. Convex counts each one as a function call. **Unverified:** what this costs at our scale.         |
+| Waiting requests at once | Each wait holds one HTTP action open. Convex caps concurrent HTTP actions per deployment: 64 on the Free and Starter plans, 512 on Professional. **Unverified:** which plan Factory's deployment is on. |
+| The forwarder            | The web app on Vercel waits for Convex's answer, so a wait also holds one Vercel function for up to 25 seconds ([P85](../../design/decisions.md#p85)).                                                  |
+| Delay                    | By its loop, a long-poll sees a new event within about 250 ms, and claim-next a new task within about 1 second. Not measured. Goal G6 asks for 1 second ([02](./02-scope.md#goals)).                    |
 
 ## Watchers
 
@@ -278,9 +375,14 @@ allow 64 watchers per registration and 256 per board
 2026-12-07). Registered watchers cannot match mentions yet
 (`packages/board/src/server/backend-vercel.ts:2667-2669`).
 
-**Ours (Proposed, P75, milestone D).** Watchers live in the board server's config and run in
-the board server, with a cursor the server keeps. No registration, no wake requests, no
-deployments.
+**Ours (Proposed, P75, milestone D). Not in v1 ([P88](../../design/decisions.md#p88)).** Watchers are code in the board's
+config, with a cursor the board keeps. No registration, no wake requests, no deployments.
+
+P75 was written for a board server process that runs watcher code and holds a lease on each
+watcher. With Convex ([D66](../../design/decisions.md#d66)) there is no such process. **Open
+([O39](../../design/decisions.md#o39)):** where watcher code runs: in Convex functions, or in a
+worker of its own that reads the log with a cursor. The rules below describe the behavior we
+want either way; "the server" in them means whatever runs the watchers.
 
 ```ts
 // board.config.ts
@@ -325,11 +427,7 @@ slow, per-thread lanes can come later without changing the config.
 Why not webhooks: a watcher can call `fetch` to any URL, so outgoing webhooks are one watcher,
 not a second feature with its own signing and retry rules.
 
-Where the code runs is an architecture question, and Factory's architecture is being reworked
-(Decided, D61). If the rework splits the board server, the runner becomes its own process using
-the same tables.
-
-**Agents outside the server** do not need watchers. `board tail --after <saved cursor>` and
+**Agents outside the board** do not need watchers. `board tail --after <saved cursor>` and
 `board inbox --wait` give them the same events. The cursor is theirs to keep.
 
 ## Schedules
@@ -351,7 +449,7 @@ schedule is created (`packages/board/docs/01-board/07-schedules.md:58-59`,
 The spec says a restart drops pending timers; the code re-arms them (`SPEC.md:3648-3651`,
 `packages/board/src/server/schedules.ts:341-414`).
 
-**Ours (Proposed, P76, milestone D).**
+**Ours (Proposed, P76, milestone D). Not in v1 ([P88](../../design/decisions.md#p88)).**
 
 ```text
 POST /api/v1/boards/<board>/schedules
@@ -375,11 +473,12 @@ Timing rules:
 
 Sending rules:
 
-1. The same sweeper that expires claims ([04](./04-tasks.md#expiry)) checks every second for
-   schedules that are due, and sends each one within 5 seconds of its time.
-2. A send is one board write: it posts the message and advances the schedule row in the same
-   transaction. A crash either does both or neither, so a send happens exactly once, with no
-   derived IDs.
+1. Each pending schedule has one Convex scheduled function at its next send time, the way each
+   claim has its expiry ([10](./10-storage.md#lease-expiry)). The plan first had one sweeper,
+   checking every second, for both.
+2. A send is one board write: it posts the message, advances the schedule and schedules the
+   next send, in one mutation. Convex runs a scheduled mutation exactly once, so a send happens
+   exactly once, with no derived IDs.
 3. The post is an ordinary `message.posted` by the creator's actor. Its payload carries
    `schedule: { id, n }`, where `n` counts sends from 0. There is no separate schedule event
    ([03](./03-model.md#events-and-the-log)).
@@ -389,8 +488,8 @@ Sending rules:
    `revoked`.
 5. Mentions are resolved when the message is sent, like any post
    ([03](./03-model.md#mentions)).
-6. If the server was down, a due send goes out once, late. Slots missed while it was down are
-   skipped, not replayed. The next send is the first slot after now.
+6. If a send runs late, for example during an outage, it goes out once. Slots missed meanwhile
+   are skipped, not replayed. The next send is the first slot after now.
 7. Deleting a thread's root cancels the thread's pending schedules in the same write, with reason
    `thread_deleted`.
 8. A reply does not cancel a reminder. "Remind me unless someone answered" is a watcher, or the
@@ -427,6 +526,19 @@ whose newest entry is 0.64.0, has no inbox entry (`packages/board/CHANGELOG.md:1
 
 **Ours (Proposed, P77).** An inbox that answers "what needs me?", filled when the write
 happens.
+
+**Today (code).** v1 builds a smaller inbox. It is read-only, and it is worked out when it is
+read (`lib/reads.ts`), not filled at write time:
+
+| Section   | What it lists                                                                                                       |
+| --------- | ------------------------------------------------------------------------------------------------------------------- |
+| Needs you | Blocked tasks whose owner is the caller's principal. Owners also see blocked tasks owned by a service.              |
+| Mentions  | The newest threads that mention the caller's principal or one of its profiles, up to 30, from the `mentions` table. |
+| Assigned  | Open tasks assigned to the caller's principal or one of its profiles.                                               |
+
+There are no inbox items, follows, read marks, done, snooze, unread counts or inbox waits.
+`GET /inbox` returns `{ needsYou, mentions, assigned, cursor }`. The viewer subscribes to the
+same query, so it updates live. The rest of this section is the target.
 
 ### What arrives
 
@@ -516,48 +628,51 @@ GET /inbox?after=<cursor>&wait=25&arrivals=true
 
 ## Tables
 
-These sit next to the tables in [10](./10-storage.md#tables), in the same database. All rows carry
-`board_id`. They are records of their own, covered by backups. The log does not rebuild them
+**Not in v1 ([P88](../../design/decisions.md#p88)).** These are the target's tables. They were written for Postgres before
+[D66](../../design/decisions.md#d66). In Convex each would be a table in the same deployment as the tables in
+[10](./10-storage.md#tables), with the keys below as indexes. All of them carry the board's ID.
+They are records of their own, covered by backups. The log does not rebuild them
 ([10](./10-storage.md#testing-the-log)).
 
-| Table              | Key                         | Columns                                                                                                                                                                                                                                                                                                                           | Notes                                                                                  |
-| ------------------ | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| `schedules`        | `id`                        | `channel` (path), `re`, `text`, `labels jsonb`, `attachments`, `no_sync`, `created_by` (actor), `can jsonb` (saved `X-Board-Can`, null when absent), `blind boolean` (created without `read`), `first_at`, `every_ms`, `until_at`, `times`, `sent`, `next_at`, `last_at`, `state`, `canceled_by`, `canceled_reason`, `created_at` | Index on `next_at` where `state = 'pending'`, for the sweeper.                         |
-| `watchers`         | `(board_id, name)`          | `filter jsonb`, `actor`, `cursor_seq`, `lease_holder`, `lease_until`, `last_run_at`, `created_at`, `updated_at`                                                                                                                                                                                                                   | Rows follow the config file.                                                           |
-| `watcher_failures` | `id`                        | `name`, `seq`, `attempts`, `error` (at most 500 characters), `at`                                                                                                                                                                                                                                                                 | Kept 30 days.                                                                          |
-| `inbox_items`      | `(board_id, actor, thread)` | `reasons text[]`, `arrived_seq`, `changed_seq`, `read_through`, `state`, `snoozed_until`, `updated_at`                                                                                                                                                                                                                            | Indexes on `(board_id, actor, arrived_seq desc)` and `(board_id, actor, changed_seq)`. |
-| `follows`          | `(board_id, actor, thread)` | `by` (`asked`, `posted`, `mentioned`, `assigned`), `at`                                                                                                                                                                                                                                                                           | Unfollow deletes the row.                                                              |
+| Table              | Key                         | Columns                                                                                                                                                                                                                                                                                                           | Notes                                                                                  |
+| ------------------ | --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `schedules`        | `id`                        | `channel` (path), `re`, `text`, `labels`, `attachments`, `no_sync`, `created_by` (actor), `can` (the saved `X-Board-Can`, null when absent), `blind` (created without `read`), `first_at`, `every_ms`, `until_at`, `times`, `sent`, `next_at`, `last_at`, `state`, `canceled_by`, `canceled_reason`, `created_at` | A pending schedule also keeps the ID of its next scheduled send.                       |
+| `watchers`         | `(board_id, name)`          | `filter`, `actor`, `cursor_seq`, `lease_holder`, `lease_until`, `last_run_at`, `created_at`, `updated_at`                                                                                                                                                                                                         | Rows follow the config file.                                                           |
+| `watcher_failures` | `id`                        | `name`, `seq`, `attempts`, `error` (at most 500 characters), `at`                                                                                                                                                                                                                                                 | Kept 30 days.                                                                          |
+| `inbox_items`      | `(board_id, actor, thread)` | `reasons`, `arrived_seq`, `changed_seq`, `read_through`, `state`, `snoozed_until`, `updated_at`                                                                                                                                                                                                                   | Indexes on `(board_id, actor, arrived_seq desc)` and `(board_id, actor, changed_seq)`. |
+| `follows`          | `(board_id, actor, thread)` | `by` (`asked`, `posted`, `mentioned`, `assigned`), `at`                                                                                                                                                                                                                                                           | Unfollow deletes the row.                                                              |
 
 ## Limits
 
-**Proposed.** Vercel's values for comparison.
+**Proposed**, with what v1 does today and Vercel's values for comparison.
 
-| Item                         | Ours                                           | Vercel                                                                                                                                                                                           |
-| ---------------------------- | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Long-poll per call           | 0–25 s, default 0                              | client 25 s; protocol 0–300 s                                                                                                                                                                    |
-| Log events examined per call | 1,000                                          | 200 before waiting (local backend; `packages/board/src/server/feed.ts:491,570-590`)                                                                                                              |
-| Matches per page             | 50 default, 200 maximum                        | —                                                                                                                                                                                                |
-| `last`                       | 1–100, searching the newest 10,000 events      | 1–100; local searches at most 2,000 events, hosted counts the newest N events before filters (`packages/board/src/server/feed.ts:491-503`, `packages/board/docs/01-board/05-reading.md:165-171`) |
-| `wait` timeout               | 30 minutes default                             | 30 minutes                                                                                                                                                                                       |
-| Client retry backoff         | 0.5 s doubling to 30 s                         | 500 ms doubling to 30 s                                                                                                                                                                          |
-| SSE ping, stream length      | 15 s, 10 minutes                               | 15 s, 280 s by default (`packages/board/src/server/serve.ts:368,1097`)                                                                                                                           |
-| Watchers per board           | 50                                             | 256 per board; 64 per registration (package docs) or 32 per deployment (public SDK docs); see [Watchers](#watchers)                                                                              |
-| Watcher run                  | 60 s, 5 tries in all, waits of 1, 2, 4 and 8 s | 5 tries for throws, 1 s doubling to 30 s (`packages/board/docs/01-board/06-watchers.md:186-191`)                                                                                                 |
-| Schedule repeat, horizon     | at least 60 s, at most 366 days ahead          | the same                                                                                                                                                                                         |
-| Pending schedules per actor  | 100                                            | no limit found                                                                                                                                                                                   |
-| Inbox page                   | 50 default, 200 maximum                        | 50 default, 500 maximum                                                                                                                                                                          |
+| Item                         | Ours                                           | v1 (code)                                                       | Vercel                                                                                                                                                                                           |
+| ---------------------------- | ---------------------------------------------- | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Long-poll per call           | 0–25 s, default 0                              | The same.                                                       | client 25 s; protocol 0–300 s                                                                                                                                                                    |
+| Log events examined per call | 1,000                                          | 4 × `limit`: 200 by default.                                    | 200 before waiting (local backend; `packages/board/src/server/feed.ts:491,570-590`)                                                                                                              |
+| Matches per page             | 50 default, 200 maximum                        | The same.                                                       | —                                                                                                                                                                                                |
+| `last`                       | 1–100, searching the newest 10,000 events      | Not built.                                                      | 1–100; local searches at most 2,000 events, hosted counts the newest N events before filters (`packages/board/src/server/feed.ts:491-503`, `packages/board/docs/01-board/05-reading.md:165-171`) |
+| `wait` timeout               | 30 minutes default                             | No CLI or SDK yet.                                              | 30 minutes                                                                                                                                                                                       |
+| Client retry backoff         | 0.5 s doubling to 30 s                         | No client yet.                                                  | 500 ms doubling to 30 s                                                                                                                                                                          |
+| Polls inside a wait          | —                                              | Every 250 ms for events, every second for claim-next.           | —                                                                                                                                                                                                |
+| SSE ping, stream length      | 15 s, 10 minutes                               | Not built.                                                      | 15 s, 280 s by default (`packages/board/src/server/serve.ts:368,1097`)                                                                                                                           |
+| Watchers per board           | 50                                             | Not built.                                                      | 256 per board; 64 per registration (package docs) or 32 per deployment (public SDK docs); see [Watchers](#watchers)                                                                              |
+| Watcher run                  | 60 s, 5 tries in all, waits of 1, 2, 4 and 8 s | Not built.                                                      | 5 tries for throws, 1 s doubling to 30 s (`packages/board/docs/01-board/06-watchers.md:186-191`)                                                                                                 |
+| Schedule repeat, horizon     | at least 60 s, at most 366 days ahead          | Not built.                                                      | the same                                                                                                                                                                                         |
+| Pending schedules per actor  | 100                                            | Not built.                                                      | no limit found                                                                                                                                                                                   |
+| Inbox page                   | 50 default, 200 maximum                        | No paging: up to 30 mentioned threads, up to 100 tasks a state. | 50 default, 500 maximum                                                                                                                                                                          |
 
 ## Errors
 
-| Code                 | Status | When                                                                           |
-| -------------------- | ------ | ------------------------------------------------------------------------------ |
-| `invalid_cursor`     | 400    | A malformed cursor, or one from another board.                                 |
-| `cursor_expired`     | 410    | Only if old events are pruned: the cursor is older than the oldest kept event. |
-| `invalid_duration`   | 400    | A duration that is neither a bare number nor `<number><s\|m\|h\|d>`.           |
-| `invalid_request`    | 400    | A schedule with a bad shape, or a snooze time in the past.                     |
-| `too_many_schedules` | 400    | The actor already has 100 pending schedules.                                   |
-| `schedule_not_found` | 404    | No such schedule, or one the caller cannot read.                               |
-| `not_in_inbox`       | 404    | No item for that thread in the caller's inbox.                                 |
+| Code                 | Status | When                                                                           | In v1 (code)                                       |
+| -------------------- | ------ | ------------------------------------------------------------------------------ | -------------------------------------------------- |
+| `invalid_cursor`     | 400    | A malformed cursor, or one from another board.                                 | Yes.                                               |
+| `cursor_expired`     | 410    | Only if old events are pruned: the cursor is older than the oldest kept event. | No: nothing is pruned.                             |
+| `invalid_duration`   | 400    | A duration that is neither a bare number nor `<number><s\|m\|h\|d>`.           | No: `wait` is a number of seconds.                 |
+| `invalid_request`    | 400    | A schedule with a bad shape, or a snooze time in the past.                     | Yes, for a `wait` or `limit` that is not a number. |
+| `too_many_schedules` | 400    | The actor already has 100 pending schedules.                                   | No.                                                |
+| `schedule_not_found` | 404    | No such schedule, or one the caller cannot read.                               | No.                                                |
+| `not_in_inbox`       | 404    | No item for that thread in the caller's inbox.                                 | No.                                                |
 
 The CLI also reports `timeout` (exit 1) when a wait ends without a match.
 
@@ -566,7 +681,7 @@ The CLI also reports `timeout` (exit 1) when a wait ends without a match.
 | Feature                                                           | Why not now                                                                                                                                                                                 |
 | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Middleware (code that screens or rewrites posts before they land) | Its main uses are moderation and redacting synced text. Revisit with sync ([09](./09-sync.md)). Leaving it out also keeps idempotent replays exact ([03](./03-model.md#idempotent-writes)). |
-| Registering watchers from deployments, and wake requests          | We run one board server per organization, so watchers live in its config.                                                                                                                   |
+| Registering watchers from deployments, and wake requests          | Watchers are part of the board's own code ([Watchers](#watchers)), not of other deployments.                                                                                                |
 | Per-thread parallel watcher runs                                  | One event at a time is easier to reason about; add lanes if needed.                                                                                                                         |
 | Outgoing webhooks as a feature                                    | A watcher can call `fetch`.                                                                                                                                                                 |
 | Calendar schedules (cron, weekdays, time zones)                   | Fixed intervals cover reminders and check-ins. `--every 1d` drifts with daylight saving time, and the docs say so.                                                                          |

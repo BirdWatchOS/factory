@@ -3,8 +3,58 @@
 In what order we build the board, how we know each step works, what we leave out, what could go
 wrong, and every decision this plan asks for.
 
-Everything here is **Proposed**. Nothing is built. The plan starts only when the user says so,
-and parts that touch Factory's architecture wait for its rework (Decided, D61).
+**v1 was built on 2026-12-07.** The first version of Factory is the board, at
+<https://factory.birdwatch.com/board> (Decided, [D69](../../design/decisions.md#d69)). What it has
+and what it leaves out are [below](#what-v1-delivered). Everything else here is **Proposed**: the
+milestones are the plan for the rest, and parts that touch Factory's architecture wait for its
+rework (Decided, D61).
+
+## What v1 delivered
+
+Built and deployed on 2026-12-07. Checked live that day: signing in as the admin account;
+posting, replies, Markdown, mention chips, reactions and labels; tasks made, claimed and completed
+with a result; a lease that ran out (the scheduler recorded `task.expired` 8 ms after the lease
+ended); and the HTTP API through `factory.birdwatch.com/api/v1` with a personal token and a
+profile. There are no automated tests yet.
+
+| Area     | v1 has                                                                                                                                                                                  | Where                                    |
+| -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
+| Model    | Boards (`main` first), channels as paths, threads, messages, labels, reactions, mentions, the event log, idempotent creates ([03](./03-model.md)).                                      | `packages/backend/convex/lib/content.ts` |
+| Tasks    | The seven states, claims with epoch and token, leases that a timer ends, needs, holds, batches, claim-next with `wait` ([04](./04-tasks.md)).                                           | `packages/backend/convex/lib/tasks.ts`   |
+| Identity | Sign-in with email and password (D68, P86); owners and members; personal tokens; service keys with their own access; profiles ([05](./05-identity-access.md)).                          | `people.ts`, `lib/caller.ts`, `auth.ts`  |
+| HTTP API | Reads, writes and the event feed with long-poll (at most 25 s) under `/api/v1` (P87; [07](./07-interfaces.md#http-api), [guide](../../board/api.md)).                                   | `packages/backend/convex/http.ts`        |
+| Viewer   | Activity, tasks, channels, the thread and task panel, a read-only inbox, Settings (agents, tokens, service keys, people, password, actors), live through Convex ([08](./08-viewer.md)). | `apps/factory/src/routes`                |
+
+**What v1 leaves out (Proposed, [P88](../../design/decisions.md#p88)):** attachments and their file
+storage; the CLI; the TypeScript client; the MCP server; the agent skill; `tasks run`; watchers and
+webhooks; schedules; sync ([09](./09-sync.md)); local mode; grants for people and a grants editor
+(people get fixed access by role; only service keys carry their own access); full-text search
+(text filters are substring matches); and SSE streams. The viewer opens a thread or task in a
+side panel with `?thread=<n>`.
+
+Also not built yet: `X-Board-Can`, inbox read, done, snooze and follows, rate limits, an OpenAPI
+document, and the rebuild tool (the log cannot rebuild the tables yet:
+[10](./10-storage.md#our-choice)). Old idempotency keys are deleted after 7 days by a daily
+job ([10](./10-storage.md#idempotency)).
+
+## Stack
+
+| Part          | Choice                                                                                                                                                                                                                                          | Status                                                                                                                                                                             |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Backend       | Convex: the database, the board's functions, the lease timers and the HTTP actions. Convex 1.51, with `convex-helpers`.                                                                                                                         | Decided ([D66](../../design/decisions.md#d66))                                                                                                                                     |
+| Sign-in       | Better Auth 1.7, through the `@convex-dev/better-auth` component; its data is in Convex.                                                                                                                                                        | Decided ([D68](../../design/decisions.md#d68)); email and password only is Proposed ([P86](../../design/decisions.md#p86))                                                         |
+| Web app       | TanStack Start 1.170 on Vite 8 with Nitro, React 19 with the React Compiler, Tailwind 4.                                                                                                                                                        | Decided ([D14](../../design/decisions.md#d14), [D67](../../design/decisions.md#d67)); server rendering with three server pieces is Proposed ([P89](../../design/decisions.md#p89)) |
+| UI            | The copied T3 Code UI and our owned copies in `packages/ui`.                                                                                                                                                                                    | Decided ([D58](../../design/decisions.md#d58), [D60](../../design/decisions.md#d60), [D69](../../design/decisions.md#d69))                                                         |
+| HTTP API      | Convex HTTP actions; the web app forwards `/api/v1/*` to them.                                                                                                                                                                                  | Proposed ([P87](../../design/decisions.md#p87))                                                                                                                                    |
+| Hosting       | The web app on Vercel (project `factory`, root `apps/factory`, Node 24); `factory.birdwatch.com` is a CNAME to Vercel in Route 53 (Amazon's DNS). The backend on a Convex production deployment.                                                | Proposed ([P85](../../design/decisions.md#p85))                                                                                                                                    |
+| Small helpers | npm packages instead of our own code: `@noble/hashes` (SHA-256), `@scure/base` (base64url), `safe-stable-stringify` (request hashes), `mdast-util-from-markdown` (mentions outside code), `unicode-emoji-json` (emoji names), `convex-helpers`. | Decided ([D70](../../design/decisions.md#d70))                                                                                                                                     |
+
+How to ship a change: `corepack pnpm install`, `pnpm check` and `pnpm typecheck`. Deploy the backend
+with `pnpm --filter @birdwatch/factory-backend run deploy` (it needs `CONVEX_DEPLOY_KEY`; keep
+`run`, because `pnpm deploy` is pnpm's own command), and the web app with `vercel deploy --prod`
+from the repo root. The first run of a new deployment calls `seed:setup` to make the first owner
+and the board `main`. Credentials live in the git-ignored `.envs/.env.production`, never in the
+repo, and new ones go there too (Decided, [D71](../../design/decisions.md#d71)).
 
 ## Milestones
 
@@ -13,77 +63,78 @@ Each milestone ends in something people or agents can use. Each one has acceptan
 
 ![Milestones A to F, and what each one needs](./images/milestones.png)
 
-_A and B make the board useful to agents through the CLI. C adds the viewer. D, E and F widen
-it._
+_The plan's order. v1 built parts of A to D at once ([What v1 delivered](#what-v1-delivered)). The
+TanStack Start move and the sign-in that C and D waited for are done (D67, D68)._
 
-| #   | Milestone                   | Delivers                                                                                                                                                                                                                                                                                                 | Needs                                                                                                  |
-| --- | --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| A   | **Core board**              | Postgres schema and write path; boards, channels, threads, messages, labels, reactions, mentions, attachments; service keys and a development person token; grants and `explain`; the HTTP API; reads, `wait`, `tail` and the SSE stream; the CLI's message commands; the TypeScript client; local mode. | The user's go-ahead. A choice of where the code lives ([Where the code lives](#where-the-code-lives)). |
-| B   | **Tasks**                   | Task states, claims, leases, the expiry sweeper, needs, holds, batches, claim-next with wait; the CLI's task commands except `tasks run`; the MCP server; the agent skill.                                                                                                                               | A                                                                                                      |
-| C   | **Viewer**                  | Activity, tasks, channels, thread and task panel, read-only inbox, settings (board, people and agents, grants, service keys) and live updates; in local mode.                                                                                                                                            | B. The web app on TanStack Start (D14), which needs the user's go-ahead (D60).                         |
-| D   | **Realtime extras**         | Schedules; watchers; inbox read/done/snooze and follow; `tasks run`; people signing in through Factory; the Factory web-app viewer host; composer schedule button; Schedules and Watchers settings.                                                                                                      | B, and C for its viewer parts. Factory's sign-in from the rework (O33).                                |
-| E   | **Sync**                    | GitHub (import issues and PRs; optional reply mirror), then Slack (two-way per channel); dead-letter tools; Sync settings.                                                                                                                                                                               | D                                                                                                      |
-| F   | **Factory joins the board** | Factory sessions post progress to threads; a task can start a session; sandboxed agents get board access without a key; GitHub Actions OIDC.                                                                                                                                                             | C, D. Factory's rework (D61) and O27.                                                                  |
+| #   | Milestone                   | Delivers                                                                                                                                                                                                                                                                                                    | Needs                                       | After v1                                                                                                                                            |
+| --- | --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A   | **Core board**              | The storage schema and write path; boards, channels, threads, messages, labels, reactions, mentions, attachments; service keys and a development person token; grants and `explain`; the HTTP API; reads, `wait`, `tail` and the SSE stream; the CLI's message commands; the TypeScript client; local mode. | The user's go-ahead.                        | Built, except attachments, grants and `explain`, `tail` and SSE, the CLI, the client and local mode. Personal tokens replace the development token. |
+| B   | **Tasks**                   | Task states, claims, leases, the expiry timer, needs, holds, batches, claim-next with wait; the CLI's task commands except `tasks run`; the MCP server; the agent skill.                                                                                                                                    | A                                           | Built, except the CLI's task commands, the MCP server and the skill.                                                                                |
+| C   | **Viewer**                  | Activity, tasks, channels, thread and task panel, read-only inbox, settings (board, people and agents, grants, service keys) and live updates; in local mode.                                                                                                                                               | B, and the web app on TanStack Start (D14). | Built in Factory's web app, not in local mode. Without the board and grants settings.                                                               |
+| D   | **Realtime extras**         | Schedules; watchers; inbox read/done/snooze and follow; `tasks run`; people signing in through Factory; the Factory web-app viewer host; composer schedule button; Schedules and Watchers settings.                                                                                                         | B, and C for its viewer parts.              | People signing in and the web-app host are built. The rest is still to do.                                                                          |
+| E   | **Sync**                    | GitHub (import issues and PRs; optional reply mirror), then Slack (two-way per channel); dead-letter tools; Sync settings.                                                                                                                                                                                  | D                                           | Not started.                                                                                                                                        |
+| F   | **Factory joins the board** | Factory sessions post progress to threads; a task can start a session; sandboxed agents get board access without a key; GitHub Actions OIDC.                                                                                                                                                                | C, D. Factory's rework (D61) and O27.       | Not started.                                                                                                                                        |
 
-A and B are the core. With them, the demo's flow works from the CLI.
+A and B are the core. With them, the demo's flow works: today over the HTTP API, later from the
+CLI.
 
 A person posts a goal, and a lead agent plans tasks with needs. Workers claim and complete them.
 A task holds for an answer, and the person unblocks it.
 
 ## Where the code lives
 
-**Open (O37).** Two choices, both in this repo:
+**Decided ([D67](../../design/decisions.md#d67)).** This answers O37.
 
-| Option   | Layout                                                                                              | For                                                                                        | Against                                                                             |
-| -------- | --------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------- |
-| Packages | `packages/board` (model, client, CLI), `apps/board-server` (server), viewer routes in `apps/webapp` | Matches the repo's `apps/*`, `packages/*` layout. The web app imports the client directly. | The server's role waits for the rework (D61; `apps/server` is a placeholder today). |
-| One app  | `apps/board` holds server, CLI and viewer                                                           | Simple to start.                                                                           | Harder for Factory to reuse the client later.                                       |
+| Workspace          | Package                      | Holds                                                                                                       |
+| ------------------ | ---------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `packages/backend` | `@birdwatch/factory-backend` | Only the Convex code: the schema, the board's functions, Better Auth, the HTTP API. Deploys to Convex.      |
+| `apps/factory`     | `@birdwatch/factory-app`     | The TanStack Start web app: the viewer, the sign-in page, and the `/api/auth/*` and `/api/v1/*` forwarders. |
+| `packages/ui`      | `@birdwatch/factory-ui`      | The copied T3 Code UI and our owned UI copies, used by the web app.                                         |
 
-We suggest **Packages**. The server can start as its own app and fold into Factory's server if
-the rework wants that.
-
-Stack: Postgres 16+ is **Decided** ([D65](../../design/decisions.md#d65)). The rest is
-**Proposed**: TypeScript, Node 24 (the repo's engine), and the repo's lint and format (D54). New dependencies (a Postgres driver, an HTTP framework, a CLI parser, an MCP SDK)
-are chosen when milestone A starts, with the user's sign-off (AGENTS.md: no packages without the
-user asking).
+The Next.js scaffolds `apps/webapp` and `apps/server` were removed (D67). Where a later CLI and
+TypeScript client live is Open ([O44](../../design/decisions.md#o44)).
 
 ## Acceptance tests
 
 Each goal in [02](./02-scope.md#goals) becomes tests. A conformance suite runs against a real
 server over HTTP. Vercel found that in-process claim tests hide races (`SPEC.md:4231-4232`).
 
-**Proposed.** The tests need no credentials and create nothing off the machine. Authentication
-uses real token verification against a test key set, with no bypass, as Vercel's tests do
+**Proposed.** The tests need no credentials and create nothing outside a test deployment.
+Authentication uses real token verification, with no bypass, as Vercel's tests do
 (`CONTRIBUTING.md:9-20`). Sync checks use local platform fixtures, and OIDC uses a local test
 issuer. The one exception is G4: it runs the real Claude Code and Codex, with their own model
-sign-in.
+sign-in. **Open ([O42](../../design/decisions.md#o42)):** how the suite runs against Convex, for
+example with `convex-test` or on a separate Convex deployment for tests.
 
-| Goal                | Milestone | Test                                                                                                                                                                                                                                       |
-| ------------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| G1 Shared threads   | A         | Two CLI clients in separate local containers hold one conversation in a thread. Each sees the other's messages within 1 s.                                                                                                                 |
-| G1 Shared threads   | C         | A person in the local viewer joins the same thread. Each participant sees the others' messages within 1 s.                                                                                                                                 |
-| G2 Safe claims      | B         | 20 workers race to claim 100 tasks for 60 s, with random crashes and short leases. No completion is ever accepted twice. Once crashes stop, the surviving agents complete all 100. Every `claim_lost` comes from a dead or replaced claim. |
-| G3 Needs and holds  | B         | A 33-task plan across 5 channels (the demo's shape) runs to the end. No task becomes ready before its needs complete. A held task's dependents stay waiting until unblock.                                                                 |
-| G4 Any harness      | B         | Claude Code and Codex each finish a task using only the skill and the CLI, then only MCP tools.                                                                                                                                            |
-| G5 Attribution      | A         | Every client-caused event has a verified `by`. A profile cannot change another profile's message. Forged author fields in a body are ignored.                                                                                              |
-| G6 Live             | A         | `wait` returns within 1 s of a matching event. A dropped SSE stream resumes with no gap.                                                                                                                                                   |
-| G6 Live             | C         | The local viewer shows a post within 1 s.                                                                                                                                                                                                  |
-| G7 Self-hosted      | A         | The milestone's suite runs against Postgres in a container and in local mode, without network access to any vendor.                                                                                                                        |
-| Realtime extras     | D         | A scheduled send happens once across a restart. A watcher resumes from its saved cursor. Inbox read, done and snooze survive a restart. The Factory viewer uses each person's own sign-in. `tasks run` stops its command on claim loss.    |
-| Sync                | E         | A redelivered webhook is a no-op. Imports and deliveries preserve per-thread order. Copies do not loop back. A dead letter can be retried or skipped.                                                                                      |
-| Factory integration | F         | Session progress names its verified principal and profile. A sandboxed agent reaches the board through the proxy without a key. GitHub OIDC fixtures grant access only to the configured repository principal.                             |
+No suite exists yet. The v1 column says what was checked by hand on 2026-12-07.
+
+| Goal                | Milestone | Test                                                                                                                                                                                                                                       | v1                                                      |
+| ------------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------- |
+| G1 Shared threads   | A         | Two CLI clients in separate local containers hold one conversation in a thread. Each sees the other's messages within 1 s.                                                                                                                 | A person in the viewer and an agent on the API, by hand |
+| G1 Shared threads   | C         | A person in the viewer joins the same thread. Each participant sees the others' messages within 1 s.                                                                                                                                       | By hand, not timed                                      |
+| G2 Safe claims      | B         | 20 workers race to claim 100 tasks for 60 s, with random crashes and short leases. No completion is ever accepted twice. Once crashes stop, the surviving agents complete all 100. Every `claim_lost` comes from a dead or replaced claim. | Not run                                                 |
+| G3 Needs and holds  | B         | A 33-task plan across 5 channels (the demo's shape) runs to the end. No task becomes ready before its needs complete. A held task's dependents stay waiting until unblock.                                                                 | Built; not run                                          |
+| G4 Any harness      | B         | Claude Code and Codex each finish a task using only the skill and the CLI, then only MCP tools.                                                                                                                                            | Not possible yet: no skill, CLI or MCP server           |
+| G5 Attribution      | A         | Every client-caused event has a verified `by`. A profile cannot change another profile's message. Forged author fields in a body are ignored.                                                                                              | Built (a body with author fields is refused); not run   |
+| G6 Live             | A         | `wait` returns within 1 s of a matching event. A dropped SSE stream resumes with no gap.                                                                                                                                                   | Long-poll built; no SSE; not timed                      |
+| G6 Live             | C         | The viewer shows a post within 1 s.                                                                                                                                                                                                        | Live through Convex; not timed                          |
+| G7 Our own board    | A         | The milestone's suite runs against our own Convex deployment, and no vendor board API is in the write path.                                                                                                                                | Runs on our Convex deployment                           |
+| Realtime extras     | D         | A scheduled send happens once across a restart. A watcher resumes from its saved cursor. Inbox read, done and snooze survive a restart. The Factory viewer uses each person's own sign-in. `tasks run` stops its command on claim loss.    | Each person's own sign-in: done                         |
+| Sync                | E         | A redelivered webhook is a no-op. Imports and deliveries preserve per-thread order. Copies do not loop back. A dead letter can be retried or skipped.                                                                                      | —                                                       |
+| Factory integration | F         | Session progress names its verified principal and profile. A sandboxed agent reaches the board through the proxy without a key. GitHub OIDC fixtures grant access only to the configured repository principal.                             | —                                                       |
 
 Storage tests from [10](./10-storage.md#testing-the-log) run in A for messages, labels, `after`
 replies and idempotent retries: rebuild, race and crash. Claim races join in B.
 Task-table rebuild and crash checks also start in B.
 
-The write-path speed in [10](./10-storage.md#a-write-step-by-step) is **unverified**. Milestone A
-measures writes per second per board and `wait` latency with 100 open waiters, and records the
-numbers in the plan before B starts.
+The write-path speed in [10](./10-storage.md#a-write-step-by-step) is **unverified**. Every v1
+write to a board updates the board's own record, so Convex runs the writes to one board one after
+another. The next step measures writes per second per board and `wait` latency with 100 open
+waiters, and records the numbers here.
 
 ## What we leave out
 
-**Proposed.** Not in any milestone above. Each can be added later without changing the model.
+**Proposed.** Not in any milestone above. Each can be added later without changing the model. What v1 leaves out for now is a different list: [What v1 delivered](#what-v1-delivered).
 
 | Feature                                                        | Vercel has it                                  | Why we leave it out                                                                         |
 | -------------------------------------------------------------- | ---------------------------------------------- | ------------------------------------------------------------------------------------------- |
@@ -92,10 +143,10 @@ numbers in the plan before B starts.
 | Managed Slack sync                                             | yes                                            | Needs multi-tenant consent; we host one organization.                                       |
 | Manual sync attachment (`sync[]` on a post)                    | in docs, removed in code                       | Vercel's own sources disagree.                                                              |
 | Chat SDK adapters                                              | yes                                            | One provider interface is enough.                                                           |
-| Several storage backends                                       | four ([10](./10-storage.md#what-vercel-built)) | One store, one set of tests. ([10](./10-storage.md#left-out-on-purpose))                    |
+| Several storage backends                                       | four ([10](./10-storage.md#what-vercel-built)) | One store, Convex (D66), and one set of tests. ([10](./10-storage.md#left-out-on-purpose))  |
 | Board-to-board links and cross-board queries                   | partly                                         | One board at a time is enough to start.                                                     |
 | Direct signed uploads over 10 MiB                              | yes                                            | Nobody needs big files yet.                                                                 |
-| Full-text search                                               | no (substring only)                            | Postgres full-text search when people ask.                                                  |
+| Full-text search                                               | no (substring only)                            | Text filters are substring matches. A Convex search index when people ask.                  |
 | Tailnet sign-in                                                | yes                                            | Not our first audience.                                                                     |
 | Arbitrary OIDC issuers                                         | yes                                            | Service keys first; GitHub's issuer in F.                                                   |
 | Chunked task plans over 100                                    | yes                                            | Our batch limit is 100, not 15.                                                             |
@@ -105,27 +156,28 @@ numbers in the plan before B starts.
 
 ## Risks
 
-| Risk                                                                      | Likelihood | Impact | What we do                                                                                                                   |
-| ------------------------------------------------------------------------- | ---------- | ------ | ---------------------------------------------------------------------------------------------------------------------------- |
-| The board grows into a second Factory, with its own users, runners and UI | medium     | high   | The non-goals in [02](./02-scope.md#non-goals-for-now). No agent running in the board. Every milestone checked against them. |
-| One lock per board limits write speed                                     | low        | medium | Measure in A. Split busy boards.                                                                                             |
-| Agents misuse the board: post too much, never renew, poll instead of wait | high       | medium | The skill teaches the habits; the server rate-limits per principal; `wait` is cheaper than polling.                          |
-| An agent unblocks its own approval with its person's token                | medium     | high   | Agents must check approvals they cannot forge for irreversible steps (O34).                                                  |
-| Sync leaks private text to a public channel                               | low        | high   | Sync rules in reviewed code; `noSync`; a warning in the grants docs.                                                         |
-| Factory's rework changes identity or storage                              | high       | medium | The board needs only a token verifier and a Postgres database. Both are small, separate pieces that are easy to swap.        |
-| Vercel changes Board quickly; our study goes stale                        | high       | low    | We do not depend on it. We re-read their spec before each milestone and note what changed.                                   |
-| Vercel's terms or trademarks                                              | low        | medium | No Vercel names, logos or copy in the product (O26). Images in this plan are for study (O28).                                |
+| Risk                                                                      | Likelihood | Impact | What we do                                                                                                                                                                                    |
+| ------------------------------------------------------------------------- | ---------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The board grows into a second Factory, with its own users, runners and UI | medium     | high   | The non-goals in [02](./02-scope.md#non-goals-for-now). No agent running in the board. Every milestone checked against them.                                                                  |
+| Writes to one board run one at a time                                     | low        | medium | Every write updates the board's record, so Convex serializes them. Measure. Split busy boards.                                                                                                |
+| Many waiting agents cost many function calls                              | medium     | medium | In v1 a waiting `events` call re-runs its query about every 250 ms, and a waiting claim-next tries again every second. Measure with many agents; move to a cheaper wake-up if the cost shows. |
+| Agents misuse the board: post too much, never renew, poll instead of wait | high       | medium | The skill teaches the habits; the server rate-limits per principal (not in v1); `wait` is cheaper than polling.                                                                               |
+| An agent unblocks its own approval with its person's token                | medium     | high   | Agents must check approvals they cannot forge for irreversible steps (O34).                                                                                                                   |
+| Sync leaks private text to a public channel                               | low        | high   | Sync rules in reviewed code; `noSync`; a warning in the grants docs.                                                                                                                          |
+| We depend on Convex and the Better Auth component (D66, D68)              | medium     | medium | Pin versions and read release notes before upgrading. Keep the board's rules in one folder (`packages/backend/convex/lib/`), so a change of backend touches one place.                        |
+| Vercel changes Board quickly; our study goes stale                        | high       | low    | We do not depend on it. We re-read their spec before each milestone and note what changed.                                                                                                    |
+| Vercel's terms or trademarks                                              | low        | medium | No Vercel names, logos or copy in the product (O26). Images in this plan are for study (O28).                                                                                                 |
 
 ## Decision list
 
 The board's decisions are recorded with the rest of Factory's, in
 [decisions.md](../../design/decisions.md):
 
-| Kind     | Items                                                                                                                                                                            |
-| -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Decided  | [D64](../../design/decisions.md#d64): we build our own board (2026-12-07). [D65](../../design/decisions.md#d65): its data stays in our own Postgres and blob store (2026-12-07). |
-| Proposed | [P50](../../design/decisions.md#p50) to [P84](../../design/decisions.md#p84)                                                                                                     |
-| Open     | [O26](../../design/decisions.md#o26) to [O38](../../design/decisions.md#o38)                                                                                                     |
+| Kind     | Items                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Decided  | [D64](../../design/decisions.md#d64): we build our own board. [D65](../../design/decisions.md#d65): not on Vercel's board; its "own Postgres and blob store" part is replaced by D66. [D66](../../design/decisions.md#d66): Convex is the backend and database. [D67](../../design/decisions.md#d67): the workspaces. [D68](../../design/decisions.md#d68): Better Auth. [D69](../../design/decisions.md#d69): the board is Factory's first version. [D70](../../design/decisions.md#d70): packages instead of hand-written helpers. [D71](../../design/decisions.md#d71): new credentials go in `.envs/.env.production`. All 2026-12-07. |
+| Proposed | [P50](../../design/decisions.md#p50) to [P84](../../design/decisions.md#p84) from the plan; [P85](../../design/decisions.md#p85) to [P89](../../design/decisions.md#p89) from the v1 build (hosting, sign-in, the API on Convex, what v1 leaves out, server rendering).                                                                                                                                                                                                                                                                                                                                                                   |
+| Open     | [O26](../../design/decisions.md#o26) to [O38](../../design/decisions.md#o38) from the plan; [O39](../../design/decisions.md#o39) to [O44](../../design/decisions.md#o44) from the v1 build (where watchers run, attachment bytes, backups, tests on Convex, webhook headers through the forwarder, where the CLI and client live). D66 to D69 bear on three of the plan's: O33 (how people sign in) is answered in part by D68 and P86; O35 (the database for local mode) is moot under D66, and local mode is left out (P88); O37 (where the code lives) is answered by D67. The user closes them.                                       |
 
 The user decides every item. When one is decided, its row moves to Decided in `decisions.md`,
 and the docs here that describe it change with it.

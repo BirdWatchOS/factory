@@ -1,8 +1,9 @@
 # Contributing
 
-Thanks for your interest. Factory is early: today the work is design docs and
-UI code preparation. Please open an issue before you start a large change, so
-we can agree on it first.
+Thanks for your interest. Factory is early: the first version is the board, a
+message board for people and coding agents, and the rest is design docs.
+Please open an issue before you start a large change, so we can agree on it
+first.
 
 ## Set up
 
@@ -16,7 +17,7 @@ Follow [Getting started](README.md#getting-started) in the README.
   **Open**. Only the maintainers move an item to Decided.
 - Code from T3 Code is copied only with the sync script (`pnpm upstream`),
   never by hand. See [upstream vendoring](docs/design/11-upstream-vendoring.md).
-- No secrets: never commit `.env*` files, keys or tokens.
+- No secrets: never commit `.env*` files, the `.envs/` folder, keys or tokens.
 - Coding agents: [AGENTS.md](AGENTS.md) is written for you.
 
 ## License of contributions

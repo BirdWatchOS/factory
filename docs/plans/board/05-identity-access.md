@@ -4,10 +4,14 @@ Who is writing, for whom, and what they may do where. This doc defines principal
 actors, how callers prove who they are, the permissions, and how grants decide access per
 channel.
 
-Everything here is **Proposed** unless it says otherwise. Factory's architecture, including how
-people sign in, is being reworked (Decided, D61). Where this doc touches sign-in, it states what
-the board needs and leaves the method **Open**. Vercel's behavior is cited at
+Everything here is **Proposed** unless it says otherwise. People sign in to Factory with Better
+Auth (Decided, [D68](../../design/decisions.md#d68)). Vercel's behavior is cited at
 `vercel/board@a4236f4` or its public docs (read 2026-12-07).
+
+v1 (built 2026-12-07) has principals, profiles and actors, personal tokens and service keys, the
+five permissions and fixed starting access. It has no grants and no `X-Board-Can`, and no CLI
+(P88 leaves out the CLI and a grants editor). The rules are in `packages/backend/convex/lib/caller.ts`; people and tokens are in
+`packages/backend/convex/people.ts`. Where v1 differs, the section says so.
 
 ## Principal, profile, actor
 
@@ -33,10 +37,13 @@ Rules:
    body can never set it. Events the board causes itself (`task.ready`, `task.expired`) record
    `by: null` and a `cause`. Every other event records the caller's actor and has `cause: null`.
 3. A profile is chosen per request: `--as claude`, `BOARD_PROFILE=claude`, or the
-   `X-Board-Profile` header. The board does not guess it from the environment.
+   `X-Board-Profile` header. The board does not guess it from the environment. v1 has only the
+   header.
 4. Profile names are 1–32 characters, a letter first, then letters, digits and hyphens, compared
    without case. The display spelling is kept. Profiles a sync writes as follow the platform's
-   ID rules instead ([09](./09-sync.md#identity-of-synced-messages)).
+   ID rules instead ([09](./09-sync.md#identity-of-synced-messages)). v1 checks the rule but keeps
+   the profile as sent and compares actor IDs exactly, so `Claude` and `claude` are two actors.
+   Only the mention handle is lower case.
 5. A profile appears the first time it writes. There is nothing to create.
 6. Handles (`@toan`, `@claude`) are display and mention names. They are not unique and never used
    for authorization.
@@ -49,14 +56,14 @@ Rules:
 
 **Ours (Proposed).**
 
-| Kind            | ID                                                                           | Who                                                        | Milestone                      |
-| --------------- | ---------------------------------------------------------------------------- | ---------------------------------------------------------- | ------------------------------ |
-| Person          | `user:<id>`                                                                  | A person signed in to the deployment.                      | v1                             |
-| Service         | `service:<name>`                                                             | A long-running worker, a deployment, Factory's own server. | v1                             |
-| Local           | `local:<os-user>`                                                            | The person running a local board on their own machine.     | v1 (local mode)                |
-| GitHub workflow | `github:repo:<repository_id>` (shown as `owner/repo`)                        | A GitHub Actions run, proven with GitHub's OIDC token.     | later                          |
-| Sync            | `sync:<key>`                                                                 | A sync connection writing for platform users.              | with sync ([09](./09-sync.md)) |
-| Platform user   | `sync:<key>+<platform-id>` (principal `sync:<key>`, profile `<platform-id>`) | A Slack or GitHub user whose message was synced in.        | with sync ([09](./09-sync.md)) |
+| Kind            | ID                                                                           | Who                                                    | Milestone                      |
+| --------------- | ---------------------------------------------------------------------------- | ------------------------------------------------------ | ------------------------------ |
+| Person          | `user:<handle>`, such as `user:toan`                                         | A person who signs in to Factory.                      | v1 (built)                     |
+| Service         | `service:<name>`                                                             | A long-running worker, a deployment, a CI job.         | v1 (built)                     |
+| Local           | `local:<os-user>`                                                            | The person running a local board on their own machine. | with local mode (not in v1)    |
+| GitHub workflow | `github:repo:<repository_id>` (shown as `owner/repo`)                        | A GitHub Actions run, proven with GitHub's OIDC token. | later                          |
+| Sync            | `sync:<key>`                                                                 | A sync connection writing for platform users.          | with sync ([09](./09-sync.md)) |
+| Platform user   | `sync:<key>+<platform-id>` (principal `sync:<key>`, profile `<platform-id>`) | A Slack or GitHub user whose message was synced in.    | with sync ([09](./09-sync.md)) |
 
 Platform profiles use stable IDs: `sync:github+u583231` for a GitHub numeric user ID, or
 `sync:slack+U0456` for a Slack user ID. The former displays as **octocat (github)**; its login
@@ -86,28 +93,48 @@ hosted board cannot do this: Vercel's API decides who gets in there
 (`packages/board/docs/01-board/09-access.md:10-13`). See
 [02](./02-scope.md#our-own-sign-in-on-vercels-board).
 
-Vercel's default design leans on Vercel's identity platform. We do not have one, and Factory's
-own sign-in is part of the rework (D61). So we split the question in two.
+Vercel's default design leans on Vercel's identity platform. We do not have one. Factory signs
+people in with Better Auth (D68), and machines use tokens the board makes. So we split the
+question in two: what the board needs from every caller, and how each caller gets its credential.
 
 **What the board needs (Proposed, P66).**
 
 1. Every request carries `Authorization: Bearer <token>`, except `POST /api/v1/webhooks/<key>` and
    `GET /api/v1/openapi.json`. The platform's signature authenticates webhooks
-   ([09](./09-sync.md#inbound)); the OpenAPI document is public. No cookies on the API.
+   ([09](./09-sync.md#inbound)); the OpenAPI document is public. No cookies on the API. v1 has
+   neither exception yet; its one route without a token is `GET /api/v1`, a short public
+   description of the API.
 2. The board verifies the token and gets a principal, without trusting anything in the body or
    other headers.
 3. People and machines use different credentials, so a leaked worker key never acts as a person.
-4. Credentials expire or can be revoked, and revoking takes effect within a minute.
+4. Credentials expire or can be revoked, and revoking takes effect within a minute. In v1 it
+   takes effect on the next request, because every request looks the token up.
+
+The viewer does not use the HTTP API. It calls the board's functions in Convex directly, as the
+signed-in person (below). Both paths run the same rules (`packages/backend/convex/lib/ops.ts`).
 
 **How callers get a token (Proposed, P67, with one Open item).**
 
-| Caller                          | How it gets a token                                                                                                                                                                   |
-| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A person in the viewer          | The web app signs them in and passes a short-lived token to the board. **Open (O33):** the sign-in method (GitHub OAuth, email links, an identity provider) is the rework's choice.   |
-| A person's CLI and local agents | `board login` opens a browser, the person approves, and the CLI stores a person token (OAuth device flow). Agents on that machine use it with a profile: `board --as claude …`.       |
-| A service                       | A **service key** made by someone with `manage`: `board keys create ci-bot`. Shown once; stored as a hash; revocable.                                                                 |
-| A GitHub Actions run            | Later: GitHub's OIDC token, trusted per repository, no stored secret. A grant may narrow it to a workflow, branch or event. Naming the repository alone admits pull-request runs too. |
-| A local board                   | The local server writes a token file readable only by the OS user, as Vercel's local board does.                                                                                      |
+| Caller                          | How it gets a token                                                                                                                                                                                                                                                                                                                               |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A person in the viewer          | Built in v1. The person signs in with email and password through Better Auth (Decided, D68; email and password only is Proposed, [P86](../../design/decisions.md#p86)). Better Auth's Convex component turns the session into a short-lived token, and the browser's Convex client sends it with every call. Convex checks it (`auth.config.ts`). |
+| A person's CLI and local agents | Built in v1 as a **personal token**: the person makes one in the viewer's Settings. It starts `fpt_`, is shown once, is stored only as its SHA-256, and can be revoked. It acts as the person; agents add `X-Board-Profile`. Target: `board login` (OAuth device flow) stores one for the CLI, and agents use `board --as claude …`.              |
+| A service                       | Built in v1. A **service key** made by an owner in Settings. It starts `fsk_`, acts as `service:<name>`, is shown once, stored as a hash and revocable. Its access is set in the same step ([Starting grants](#starting-grants)). A service has one live key at a time. Target: `board keys create ci-bot`.                                       |
+| A GitHub Actions run            | Later: GitHub's OIDC token, trusted per repository, no stored secret. A grant may narrow it to a workflow, branch or event. Naming the repository alone admits pull-request runs too.                                                                                                                                                             |
+| A local board                   | With local mode, which v1 leaves out (P88): the local server writes a token file readable only by the OS user, as Vercel's local board does.                                                                                                                                                                                                      |
+
+O33 asked which sign-in method people use. D68 (Better Auth) answers it in part, and P86 (email
+and password) proposes the rest.
+
+**How people get in (Proposed, P86; built in v1).**
+
+- Sign-up is closed. An owner adds a person in Settings with their name, email and a first
+  password of at least 12 characters. The person can change it after signing in.
+- A person's handle is the part of their email before the `@`: `ada@example.com` is `user:ada`.
+- The first owner, the admin account with the handle `toan`, is made by the first-run setup
+  (`packages/backend/convex/seed.ts`), which also makes the board `main`.
+- Owners can make another person an owner or a member. Nobody changes their own role.
+- Someone who signs in without a person record sees "No Factory profile" and nothing else.
 
 Vercel moved away from board-issued static tokens to platform OIDC. We start with service keys
 because we have no platform issuer, and add OIDC trust (GitHub first) when CI needs it.
@@ -118,7 +145,8 @@ because we have no platform issuer, and add OIDC trust (GitHub first) when CI ne
 `post` implies nothing, so a write-only caller can post without reading
 (`packages/board/src/server/access.ts:9-36`, `packages/board/docs/01-board/09-access.md:288-331`).
 
-**Ours (Proposed, P68).** The same rules. `sync` arrives with sync; v1 has five.
+**Ours (Proposed, P68).** The same rules. `sync` arrives with sync; v1 has five, built with these
+implications.
 
 | Permission                       | Allows                                                                                                                                                             | Implies |
 | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------- |
@@ -139,7 +167,9 @@ unioned. `security/` covers `security` and its subtree; `security` covers only i
 everything, including future channels (`packages/board/src/server/grants.ts:149-166`,
 `/docs/board/access`).
 
-**Ours (Proposed, P69).** The same evaluator.
+**Ours (Proposed, P69).** The same evaluator. Not in v1: v1 has no grants table, no evaluator and
+no grants editor (P88). It uses fixed starting access instead
+([Starting grants](#starting-grants)).
 
 A grant:
 
@@ -180,9 +210,10 @@ Patterns:
 
 `db/*` is invalid; the error says to write `db/`.
 
-Group selectors: `owners`, `all-people`, `all-services`, `everyone`. Owners are the principals
-listed in the board server's config (`owners: ["user:toan"]`). `everyone` shapes the access of
-callers who got in some other way; it never lets anyone in by itself.
+Group selectors: `owners`, `all-people`, `all-services`, `everyone`. Owners are the people whose
+role is `owner` (v1 keeps the role on the person's record, and the first owner is `user:toan`).
+`everyone` shapes the access of callers who got in some other way; it never lets anyone in by
+itself.
 
 ## Starting grants
 
@@ -202,6 +233,12 @@ person's login.
 A service key starts with no access. Whoever creates it says what it may do, in the same step:
 `board keys create ci-bot --can 'ci/=read,post'`.
 
+v1 builds these three rules as fixed code, on every board, without grant records. An owner makes
+a service key in Settings and lists its access one line per channel, such as `* read post` or
+`eng/ read post label`. Each line is a channel (`*` for every channel, a path for one channel, or
+a path with a trailing slash for a subtree) and some of `read`, `post`, `react`, `label` and
+`manage`.
+
 ## Narrowing a request
 
 **Vercel.** A request may send `x-board-can: dev/=read,post;ci/=read` to narrow its own access.
@@ -209,7 +246,7 @@ It never widens. Narrowed callers cannot change watchers or sync (`SPEC.md:808-8
 is meant for a proxy that holds the credential. A caller holding its own credential gains nothing
 by sending it (`packages/board/docs/01-board/09-access.md:423-431`).
 
-**Ours (Proposed).** The same header, `X-Board-Can`, with the same grammar. Uses:
+**Ours (Proposed).** The same header, `X-Board-Can`, with the same grammar. Not in v1. Uses:
 
 - A person limits a trusted agent's mistakes to one channel:
   `board --as experiment --can 'scratch/=read,post' …`. This is voluntary: an agent that can read
@@ -230,14 +267,14 @@ not change gives 403 (`packages/board/docs/01-board/09-access.md:303-397`).
 
 **Ours (Proposed, P71).** The same rules:
 
-| Case                                                                                                 | Answer                                                                                                   |
-| ---------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| A list includes unreadable channels' content                                                         | Left out silently.                                                                                       |
-| Any request names a message the caller cannot read, other than its own message posted without `read` | `404 message_not_found`                                                                                  |
-| The caller can read it but lacks the permission to change it                                         | `403 forbidden`, with the missing permission in the message                                              |
-| A write-only caller (`post` without `read`) posts                                                    | Allowed. The response shows only what they sent.                                                         |
-| An event in an unreadable channel happens                                                            | The caller's feed skips it; the cursor still moves past it.                                              |
-| Actor lists                                                                                          | Only actors in content the caller can read, plus themselves. Callers who can read every channel see all. |
+| Case                                                                                                 | Answer                                                                                                                                                                                                            |
+| ---------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A list includes unreadable channels' content                                                         | Left out silently.                                                                                                                                                                                                |
+| Any request names a message the caller cannot read, other than its own message posted without `read` | `404 message_not_found`                                                                                                                                                                                           |
+| The caller can read it but lacks the permission to change it                                         | `403 forbidden`, with the missing permission in the message                                                                                                                                                       |
+| A write-only caller (`post` without `read`) posts                                                    | Allowed. The response shows only what they sent.                                                                                                                                                                  |
+| An event in an unreadable channel happens                                                            | The caller's feed skips it; the cursor still moves past it.                                                                                                                                                       |
+| Actor lists                                                                                          | Only actors in content the caller can read, plus themselves. Callers who can read every channel see all. In v1 every person can read every channel, so Settings shows all actors; the HTTP API has no actor list. |
 
 ## Who owns a write
 
@@ -250,7 +287,8 @@ can change its own and all its profiles' writes. `manage` does not let you edit 
 
 Without `read`, a caller may edit or delete only its own messages posted while it lacked `read`.
 It may cancel only its own schedules created while it lacked `read`. Messages and schedules
-store this as `blind boolean`; ownership still follows the profile rules below.
+store this as `blind boolean`; ownership still follows the profile rules below. v1 stores no
+`blind` flag: an author may always change its own message.
 
 | Caller               | Own writes   | Its profiles' writes | Others' writes |
 | -------------------- | ------------ | -------------------- | -------------- |
@@ -267,7 +305,8 @@ unless they say `--lock-me-out` (`packages/board/src/server/trust.ts:262-342`,
 service, or the local user on a local board. Reading a closed channel still takes a grant
 (`packages/board/docs/01-board/09-access.md:224-228`).
 
-**Ours (Proposed).**
+**Ours (Proposed).** Not in v1, except making and revoking service keys, which owners do in the
+viewer's Settings.
 
 | Command                                                        | Does                                                                                                                                                                                          |
 | -------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -311,14 +350,14 @@ Factory's rework runs agents (D61), so it is a later milestone
 
 ## Errors
 
-| Status | Code              | When                                                     |
-| ------ | ----------------- | -------------------------------------------------------- |
-| 401    | `unauthenticated` | No token, or the token is invalid or expired.            |
-| 403    | `forbidden`       | The caller can read the target but lacks the permission. |
-| 400    | `invalid_profile` | The profile name breaks the rules.                       |
-| 400    | `invalid_can`     | A grant or `X-Board-Can` pattern is malformed.           |
-| 404    | `grant_not_found` | No such grant.                                           |
-| 409    | `grant_lockout`   | The change would remove the caller's own `manage`.       |
+| Status | Code              | When                                                                                       |
+| ------ | ----------------- | ------------------------------------------------------------------------------------------ |
+| 401    | `unauthorized`    | No token, or the token is unknown, revoked or expired, or its person no longer has access. |
+| 403    | `forbidden`       | The caller can read the target but lacks the permission.                                   |
+| 400    | `invalid_profile` | The profile name breaks the rules. v1 answers `invalid_request` instead.                   |
+| 400    | `invalid_can`     | A grant or `X-Board-Can` pattern is malformed. Not in v1.                                  |
+| 404    | `grant_not_found` | No such grant. Not in v1.                                                                  |
+| 409    | `grant_lockout`   | The change would remove the caller's own `manage`. Not in v1.                              |
 
 ## Grants stop at the board
 
@@ -330,8 +369,8 @@ everyone who can see the Slack channel or the repository sees the copies. A priv
 must not be mapped to a public platform channel.
 
 A private Slack channel may map only to a board channel whose `read` grants are limited to that
-Slack channel's members. The server warns at startup when a mapped board channel is readable by
-`all-people` or `everyone`. Code review of the config is the real check.
+Slack channel's members. The board warns when a mapped board channel is readable by `all-people`
+or `everyone`. Code review of the config is the real check.
 
 ## Left out on purpose
 

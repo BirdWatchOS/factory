@@ -100,18 +100,101 @@ Used by the [board plan](../plans/board/README.md) (D64).
 - Selective SSR: https://tanstack.com/start/latest/docs/framework/react/guide/selective-ssr
 - Static prerendering: https://tanstack.com/start/latest/docs/framework/react/guide/static-prerendering
 - Hosting: https://tanstack.com/start/latest/docs/framework/react/guide/hosting
-- TanStack Start on Vercel: https://vercel.com/docs/frameworks/full-stack/tanstack-start
+- TanStack Start on Vercel (re-read 2026-12-07, see below): https://vercel.com/docs/frameworks/full-stack/tanstack-start
 - Nitro Vite plugin on Vercel: https://vercel.com/kb/guide/nitro-vite-plugin
 - Better Auth with TanStack Start: https://www.better-auth.com/docs/integrations/tanstack
 - Better Auth cookies (cross-subdomain): https://www.better-auth.com/docs/concepts/cookies
 - npm dist-tags checked: `@tanstack/react-start` 1.170.0, `@tanstack/react-router` 1.170.46, `nitro` 3.0 RC.
+
+## First version: Convex, Better Auth and hosting (read 2026-12-07)
+
+The first version (D66–D69) was built on these pages. Each was re-read on
+2026-12-07. Convex and Vercel change quickly: recheck a limit before relying on
+it.
+
+- Convex + Better Auth, TanStack Start guide:
+  https://labs.convex.dev/better-auth/framework-guides/tanstack-start. It
+  installs `convex` (1.25.0 or later), `@convex-dev/better-auth` and
+  `better-auth` (`~1.7.25`). It writes `convex/convex.config.ts`,
+  `auth.config.ts`, `auth.ts` and `http.ts`, and `src/lib/auth-server.ts`,
+  `src/lib/auth-client.ts` and `src/routes/api/auth/$.ts` in the app. It uses
+  `convexBetterAuthReactStart` (`handler`, `getToken`),
+  `ConvexBetterAuthProvider` and `expectAuth`. `SITE_URL` and
+  `BETTER_AUTH_SECRET` are set on the Convex deployment; `VITE_CONVEX_URL`
+  and `VITE_CONVEX_SITE_URL` (ending in `.site`) go to the app. We pin
+  `@convex-dev/better-auth` 0.13.1 and `better-auth` 1.7.30 (D68, P89).
+- Convex HTTP actions: https://docs.convex.dev/functions/http-actions. They are
+  served on the deployment's `.convex.site` domain and routed with
+  `httpRouter` in `convex/http.ts`. Limits on the page: `multipart/form-data`
+  bodies up to 20 MiB, responses up to 100 MiB, 64 MiB of memory. Streaming
+  response bodies work. The page states no execution timeout (P87).
+- Convex scheduled functions:
+  https://docs.convex.dev/scheduling/scheduled-functions. `runAfter` and
+  `runAt`. Scheduling from a mutation is atomic with that mutation. A
+  scheduled mutation runs exactly once; an action runs at most once. One
+  function can schedule up to 1,000 functions, with 8 MB of arguments in
+  total. Lease expiry (`packages/backend/convex/timers.ts`) relies on this,
+  and so does the daily idempotency-key cleanup, which schedules itself again
+  until no old keys are left.
+- Convex OCC and atomicity: https://docs.convex.dev/database/advanced/occ.
+  Optimistic concurrency: a transaction takes no locks up front, and on a
+  conflict Convex runs it again ("several retries if necessary"). The page
+  gives no retry limit ([board 10](../plans/board/10-storage.md)).
+- Convex cron jobs: https://docs.convex.dev/scheduling/cron-jobs. Cron jobs
+  are defined in `convex/crons.ts`; `crons.daily` takes named arguments
+  such as `hourUTC` and `minuteUTC`. Ours deletes old idempotency keys
+  every day at 04:00 UTC ([board 10](../plans/board/10-storage.md#idempotency)).
+- Convex backups: https://docs.convex.dev/database/backup-restore. Manual
+  backups ("Backup Now") are kept 7 days. Scheduled backups need a Convex Pro
+  plan: daily ones are kept 7 days, weekly ones 14 days. Backups can include
+  file storage. A restore wipes the deployment's data and replaces it with
+  the backup's. `npx convex export` writes a ZIP that the CLI can import into
+  the same or another deployment ([board 10](../plans/board/10-storage.md#retention-and-backups), O41).
+- Convex schemas: https://docs.convex.dev/database/schemas. The first push
+  after a schema change checks every existing document, and the push fails if
+  any document does not match (unless `schemaValidation` is `false`)
+  ([board 10](../plans/board/10-storage.md#migrations)).
+- Convex indexes: https://docs.convex.dev/database/reading-data/indexes/. The
+  page describes no unique index or unique constraint; `.unique()` is a
+  query method ([board 10](../plans/board/10-storage.md#tables)).
+- Convex realtime: https://docs.convex.dev/realtime. Convex tracks what a
+  query read and updates its subscriptions when that data changes; every
+  subscription moves to the same database snapshot. The page does not mention
+  WebSockets ([board 06](../plans/board/06-realtime.md)).
+- Convex React: https://docs.convex.dev/client/react. `ConvexReactClient`
+  holds a WebSocket to the deployment and reconnects on its own. `useQuery`
+  results update when the data changes, and all of them reflect one state of
+  the database ([board 06](../plans/board/06-realtime.md#the-viewer-reactive-queries)).
+- Convex actions: https://docs.convex.dev/functions/actions. Each
+  `runQuery` or `runMutation` call from an action is its own transaction,
+  not consistent with the others. The page says actions time out after
+  10 minutes and have 64 MB of memory in the Convex runtime
+  ([board 06](../plans/board/06-realtime.md#agents-long-polls-inside-an-http-action)).
+- Convex best practices: https://docs.convex.dev/understanding/best-practices/.
+  A query is not run again when `Date.now()` changes. Each
+  `ctx.runQuery` or `ctx.runMutation` in an action runs in its own
+  transaction ([board 06](../plans/board/06-realtime.md#the-viewer-reactive-queries)).
+- Convex limits: https://docs.convex.dev/production/state/limits.
+  Concurrency is set by deployment class: Free and Starter (S16) allow 64
+  Convex-runtime and HTTP actions at once, Professional (S256) 512. It gives
+  30 minutes for Convex-runtime actions and 10 minutes for Node actions, and
+  does not say which applies to HTTP actions. The Actions page says
+  10 minutes; the two pages disagree
+  ([board 06](../plans/board/06-realtime.md#agents-long-polls-inside-an-http-action)).
+- TanStack Start on Vercel (page last updated 2026-11-14):
+  https://vercel.com/docs/frameworks/full-stack/tanstack-start. It deploys
+  through the Nitro Vite plugin (`nitro/vite`, with
+  `plugins: [tanstackStart(), nitro(), viteReact()]`). The app runs as Vercel
+  Functions on Fluid Compute (P85, P89).
 
 ## Web UI libraries and owned copies (read 2026-12-06)
 
 Versions and licenses were checked in installed package metadata. Registry
 provenance, hashes and edits are recorded in
 `packages/ui/src/components/NOTES.md`; MIT texts are in its `LICENSES.md`.
-These are the D58 choices; the packages and copies exist but no app uses them yet.
+These are the D58 choices. Since 2026-12-07 `apps/factory` uses Streamdown,
+`@streamdown/code` and `rehype-harden` (through `markdown.tsx`) and the coss
+toast; the rest is not used by an app yet.
 
 - Streamdown `streamdown` 2.8.1 and `@streamdown/code` 2.0.1 (Apache-2.0),
   read 2026-12-06: https://github.com/vercel/streamdown.

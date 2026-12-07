@@ -1,7 +1,8 @@
 # `packages/ui` inventory
 
-Everything in `packages/ui` on 2026-12-06. No app imports it yet. The package has no `exports`
-field, so an app imports files by path: `@birdwatch/factory-ui/src/...`.
+Everything in `packages/ui` on 2026-12-06, plus `src/components/markdown.tsx` (2026-12-07).
+`apps/factory` imports it. The package has no `exports` field, so an app imports files by path:
+`@birdwatch/factory-ui/src/...`.
 
 ## `src/vendor/t3code/`: copied from T3 Code
 
@@ -56,6 +57,14 @@ holds the MIT texts.
 The registry versions were drawn against shadcn's own button. Ours use T3 Code's vendored
 button, which has the variant and size names they use (they typecheck) but a different look.
 Check spacing on the first screen that uses them.
+
+## `src/components/markdown.tsx`: ours
+
+Written for Factory on 2026-12-07, not copied: no `NOTES.md` row, because it is not an owned
+copy. `Markdown` renders board messages with Streamdown and the hardened config in
+[libraries.md](./libraries.md#streamdown-markdown) (D58). Props: `children` (the text), `origin`
+(the app's own origin, the only origin images may load from), `renderMention` (draws a chip for
+an actor ID written `@[actor]`) and an optional `className`.
 
 ## `src/styles/agent.css`: owned CSS
 

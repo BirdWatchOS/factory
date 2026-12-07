@@ -8,6 +8,12 @@ Everything here is **Proposed** unless it says otherwise. Vercel's behavior is c
 `vercel/board@a4236f4` or its public docs (read 2026-12-07). Where Vercel's spec and code
 disagree, we say so and pick one rule.
 
+v1 (built 2026-12-07) has this doc's model: states, claims and leases, needs, holds, batches and
+claim-next, in `packages/backend/convex/lib/tasks.ts`. The `board` CLI commands shown here are not
+built yet (P88). In v1 the same actions go through the HTTP API
+([docs/board/api.md](../../board/api.md#tasks)) or the viewer. Where v1 differs, the section says
+so.
+
 ## What a task is
 
 **Vercel.** A task is a thread whose root carries task state. Its ID is the root's ID, its brief
@@ -40,7 +46,8 @@ Task state lives on the root as `task`:
 | `reason`    | string \| null                     | Why it failed or was canceled. At most 2,000 characters.                     |
 
 The board also keeps a `board.task=<state>` label on the root, so label filters and grants work
-on task state.
+on task state. v1 adds it when it builds a view, so reads and label filters see it; it is not
+stored with the other labels.
 
 Vercel calls the assignee field `for`, which reads well in the CLI (`--for claude`) but is a
 reserved word in many languages. **Proposed:** keep `for` on the wire and in the CLI, and call it
@@ -168,8 +175,11 @@ claim but does not record expiry on list (`SPEC.md:3785-3797`,
 
 1. Time decides. Once `now >= until`, the claim is dead: every read shows the task as `ready`
    (with `claim: null`), and every claim action with its proof fails.
-2. A sweeper appends `task.expired` within 5 seconds of `until`, so watchers and waiters wake.
-3. If a request touches the task before the sweeper does, the request appends `task.expired`
+2. A timer appends `task.expired` when the lease ends, so watchers and waiters wake. The timer
+   is a Convex scheduled function at `until`, set in the write that grants the claim and moved
+   on each renew (P58). v1 works this way: on 2026-12-07 the event landed 8 ms after the lease
+   ended. The plan first had a sweeper that appended it within 5 seconds.
+3. If a request touches the task before the timer does, the request appends `task.expired`
    first, in the same transaction.
 
 So views never show a dead claim, and the log always records the expiry before the next claim.
@@ -197,6 +207,12 @@ board tasks claim --ready db/ --label kind=bug --from user:maya --wait 10m
 5. Claim it in the same transaction. Two racing callers never get the same task.
 6. Nothing found: wait up to `--wait`, waking on task events, then return `null`
    (CLI exit code 1, reason `nothing_ready`).
+
+v1 has this over HTTP: `POST /tasks/claim` with `channel` (optional: the whole board when left
+out), `labels`, `from`, `lease`, `token` and `wait`. One call waits at most 25 seconds; the
+server tries again about every second. With nothing ready it answers
+`{ "task": null, "reason": "nothing_ready" }`. The viewer's **Claim next** button does the same
+without waiting.
 
 **Why the owner rule matters.** A task's brief is an instruction. An agent should only take
 instructions from people it trusts. By default that is its own principal: the person whose agent
@@ -370,7 +386,8 @@ is the editor. Only `task.ready` and `task.expired` have `by: null`.
 
 **Proposed.** A filtered feed delivers an event if the task matched the filter before **or**
 after it. A feed filtered on `--label board.task=ready` therefore sees a task become ready and
-also sees it get claimed. Vercel works the same way (`SPEC.md:4077-4083`).
+also sees it get claimed. Vercel works the same way (`SPEC.md:4077-4083`). v1's event feed has no
+label filter yet; it filters by channel, event type and subject.
 
 ## Reading tasks
 
@@ -379,15 +396,15 @@ board tasks list db/ --state open --label kind=bug
 board tasks list --for me --state claimed
 ```
 
-| Filter             | Meaning                                                                    |
-| ------------------ | -------------------------------------------------------------------------- |
-| channel or subtree | Where.                                                                     |
-| `--state`          | A state, `open` (the default: waiting, ready, claimed, blocked), or `all`. |
-| `--label`          | Repeatable; all must match the root.                                       |
-| `--for`            | Assigned to an actor; `me` means the caller.                               |
-| `--owner`          | Owned by a principal.                                                      |
-| `--needs`          | Tasks that need a given task.                                              |
-| `--claimed-by`     | Held by an actor.                                                          |
+| Filter             | Meaning                                                                    | v1 (`GET /tasks`)                   |
+| ------------------ | -------------------------------------------------------------------------- | ----------------------------------- |
+| channel or subtree | Where.                                                                     | `channel`                           |
+| `--state`          | A state, `open` (the default: waiting, ready, claimed, blocked), or `all`. | `state`                             |
+| `--label`          | Repeatable; all must match the root.                                       | `label`                             |
+| `--for`            | Assigned to an actor; `me` means the caller.                               | `for`, an actor ID; no `me`         |
+| `--owner`          | Owned by a principal.                                                      | `owner`                             |
+| `--needs`          | Tasks that need a given task.                                              | no; a thread lists its `dependents` |
+| `--claimed-by`     | Held by an actor.                                                          | `claimedBy`                         |
 
 **Proposed.** Lists sort oldest first, because the oldest ready work should go first. Each row
 has the task, its channel, reply count and latest reply; the viewer's rows are in
@@ -395,16 +412,16 @@ has the task, its channel, reply count and latest reply; the viewer's rows are i
 
 ## Limits
 
-| Item            | Ours                                      | Vercel                                                                                                                                                       |
-| --------------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Lease           | 900 s default; 30–3,600 s                 | local 900 s, 30–3,600 s; hosted max 300 s (`packages/board/src/server/tasks.ts:17-30`, `packages/board/src/api/routes.ts:274`, `/docs/board/concepts/tasks`) |
-| Needs per task  | 20                                        | 20 (`packages/board/src/contract/schemas.ts:15-16`)                                                                                                          |
-| Cycle walk      | 500 distinct tasks reached                | 500 distinct tasks reached (`packages/board/src/server/tasks.ts:86-87, 358-376`)                                                                             |
-| Batch           | 100 tasks, one channel                    | 100 on every backend; hosted at most 15 per write (14 with an id; labels, files and needs count) (`SPEC.md:3920-3927`, `/docs/board/concepts/tasks`)         |
-| Hold kind       | 64 characters                             | 64 local (`packages/board/src/contract/schemas.ts:169-175`)                                                                                                  |
-| Result, reason  | 2,000 characters                          | 1,000 local (`packages/board/src/contract/schemas.ts:25-26, 156-160`)                                                                                        |
-| `--from` owners | 32                                        | 32 local (`packages/board/src/server/tasks.ts:20-21`)                                                                                                        |
-| Claim wait      | up to 30 min per call, in 25 s long polls | 25 s per request hosted (`packages/board/src/server/backend-vercel.ts:3988-3991`)                                                                            |
+| Item            | Ours                                                               | Vercel                                                                                                                                                       |
+| --------------- | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Lease           | 900 s default; 30–3,600 s                                          | local 900 s, 30–3,600 s; hosted max 300 s (`packages/board/src/server/tasks.ts:17-30`, `packages/board/src/api/routes.ts:274`, `/docs/board/concepts/tasks`) |
+| Needs per task  | 20                                                                 | 20 (`packages/board/src/contract/schemas.ts:15-16`)                                                                                                          |
+| Cycle walk      | 500 distinct tasks reached                                         | 500 distinct tasks reached (`packages/board/src/server/tasks.ts:86-87, 358-376`)                                                                             |
+| Batch           | 100 tasks, one channel                                             | 100 on every backend; hosted at most 15 per write (14 with an id; labels, files and needs count) (`SPEC.md:3920-3927`, `/docs/board/concepts/tasks`)         |
+| Hold kind       | 64 characters                                                      | 64 local (`packages/board/src/contract/schemas.ts:169-175`)                                                                                                  |
+| Result, reason  | 2,000 characters                                                   | 1,000 local (`packages/board/src/contract/schemas.ts:25-26, 156-160`)                                                                                        |
+| `--from` owners | 32                                                                 | 32 local (`packages/board/src/server/tasks.ts:20-21`)                                                                                                        |
+| Claim wait      | up to 30 min per call, in 25 s long polls; v1's API: 25 s per call | 25 s per request hosted (`packages/board/src/server/backend-vercel.ts:3988-3991`)                                                                            |
 
 ## Errors
 

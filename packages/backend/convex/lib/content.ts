@@ -1,0 +1,507 @@
+// Channels, messages, reactions, labels and mentions: the write rules in
+// docs/plans/board/03-model.md.
+import type { Nodes } from "mdast";
+import { fromMarkdown } from "mdast-util-from-markdown";
+
+import type { Doc } from "../_generated/dataModel";
+import {
+  type BoardWrite,
+  findMessage,
+  findTask,
+  messageView,
+  type MessageView,
+  recentReplyActors,
+} from "./board";
+import { can, need, principalOf } from "./caller";
+import { emojiName } from "./emoji";
+import { fail } from "./errors";
+import { advanceOwnReads } from "./readState";
+import { onRootDeleted, onRootEdited } from "./tasks";
+import * as check from "./validate";
+
+export async function ensureChannel(w: BoardWrite, path: string): Promise<Doc<"channels">> {
+  const existing = await w.db
+    .query("channels")
+    .withIndex("by_board_path", (q) => q.eq("boardId", w.board._id).eq("path", path))
+    .unique();
+  if (existing) return existing;
+  need(w.caller, path, "post");
+  need(w.caller, path, "read");
+  const id = await w.db.insert("channels", {
+    boardId: w.board._id,
+    path,
+    createdAt: w.now,
+    createdBy: w.caller.actor,
+    threadCount: 0,
+    lastActivityAt: w.now,
+  });
+  await w.event("channel.created", { channel: path, payload: { path } });
+  return (await w.db.get(id))!;
+}
+
+// ---------- mentions ----------
+
+/** Source ranges of plain text, outside code spans, fenced and indented code blocks. */
+function textRanges(source: string): Array<[number, number]> {
+  const ranges: Array<[number, number]> = [];
+  const walk = (node: Nodes) => {
+    if (node.type === "text" && node.position?.start.offset !== undefined) {
+      ranges.push([
+        node.position.start.offset,
+        node.position.end.offset ?? node.position.start.offset,
+      ]);
+    }
+    if ("children" in node) for (const child of node.children) walk(child);
+  };
+  walk(fromMarkdown(source));
+  return ranges;
+}
+
+export async function resolveMentions(
+  w: BoardWrite,
+  text: string,
+): Promise<{
+  text: string;
+  mentions: string[];
+  warnings: Array<{ handle: string; candidates: string[] }>;
+}> {
+  const mentions = new Set<string>();
+  const warnings: Array<{ handle: string; candidates: string[] }> = [];
+  const replacements: Array<{ from: number; to: number; actor: string }> = [];
+  const seen = new Map<string, string[]>();
+
+  for (const [from, to] of textRanges(text)) {
+    const slice = text.slice(from, to);
+    for (const m of slice.matchAll(/(^|[^\w@])@(\[[^\]\s]{1,120}\]|[A-Za-z][A-Za-z0-9-]{0,31})/g)) {
+      const token = m[2]!;
+      const at = from + m.index + m[1]!.length;
+      if (token.startsWith("[")) {
+        const actor = token.slice(1, -1);
+        const found = await w.db
+          .query("actors")
+          .withIndex("by_actor", (q) => q.eq("actor", actor))
+          .unique();
+        if (found) mentions.add(actor);
+        continue;
+      }
+      const handle = token.toLowerCase();
+      let candidates = seen.get(handle);
+      if (!candidates) {
+        const rows = await w.db
+          .query("actors")
+          .withIndex("by_handle", (q) => q.eq("handle", handle))
+          .take(10);
+        candidates = rows.map((r) => r.actor);
+        seen.set(handle, candidates);
+      }
+      if (candidates.length === 1) {
+        replacements.push({ from: at, to: at + 1 + token.length, actor: candidates[0]! });
+        mentions.add(candidates[0]!);
+      } else if (!warnings.some((x) => x.handle === handle)) {
+        warnings.push({ handle, candidates });
+      }
+    }
+  }
+
+  if (mentions.size > check.LIMITS.mentions) {
+    fail("too_large", `A message mentions at most ${check.LIMITS.mentions} people and agents.`);
+  }
+  let out = text;
+  for (const r of replacements.toReversed()) {
+    out = `${out.slice(0, r.from)}@[${r.actor}]${out.slice(r.to)}`;
+  }
+  if (out.length > check.LIMITS.text) {
+    return {
+      text,
+      mentions: [...mentions].filter((a) => text.includes(`@[${a}]`)),
+      warnings: replacements.map((r) => ({ handle: r.actor, candidates: [r.actor] })),
+    };
+  }
+  return { text: out, mentions: [...mentions], warnings };
+}
+
+async function recordMentions(
+  w: BoardWrite,
+  where: { n: number; root: number; channel: string },
+  mentions: string[],
+) {
+  for (const actor of mentions) {
+    await w.db.insert("mentions", {
+      boardId: w.board._id,
+      n: where.n,
+      root: where.root,
+      actor,
+      principal: principalOf(actor),
+      by: w.caller.actor,
+      at: w.now,
+      channel: where.channel,
+    });
+  }
+}
+
+const MENTION_BATCH = 200;
+
+/** Deletes every mention row of a message, in batches. */
+async function clearMentions(w: BoardWrite, n: number) {
+  for (;;) {
+    const rows = await w.db
+      .query("mentions")
+      .withIndex("by_message", (q) => q.eq("boardId", w.board._id).eq("n", n))
+      .take(MENTION_BATCH);
+    for (const row of rows) await w.db.delete(row._id);
+    if (rows.length < MENTION_BATCH) return;
+  }
+}
+
+/**
+ * After an edit: keeps the rows of actors still mentioned (with their first `at`, so nobody
+ * is pinged again), deletes rows of actors no longer mentioned, and adds rows only for new ones.
+ */
+async function syncMentions(
+  w: BoardWrite,
+  where: { n: number; root: number; channel: string },
+  mentions: string[],
+) {
+  const wanted = new Set(mentions);
+  const kept = new Set<string>();
+  // One message has at most LIMITS.mentions rows; 1000 also covers rows from before the limit.
+  const rows = await w.db
+    .query("mentions")
+    .withIndex("by_message", (q) => q.eq("boardId", w.board._id).eq("n", where.n))
+    .take(1000);
+  for (const row of rows) {
+    if (wanted.has(row.actor) && !kept.has(row.actor)) {
+      kept.add(row.actor);
+      if (row.channel === undefined) await w.db.patch(row._id, { channel: where.channel });
+    } else {
+      await w.db.delete(row._id);
+    }
+  }
+  await recordMentions(
+    w,
+    where,
+    mentions.filter((a) => !kept.has(a)),
+  );
+}
+
+// ---------- posting ----------
+
+export interface PostInput {
+  channel?: string;
+  re?: number;
+  text: string;
+  labels?: Record<string, string>;
+  after?: number;
+  /** For task creates: post a root as a task in the same write. */
+  asTask?: boolean;
+  /** The request's idempotency key, kept so a client can match its pending row. */
+  clientKey?: string | null;
+}
+
+export interface PostResult {
+  message: Doc<"messages">;
+  warnings: Array<{ handle: string; candidates: string[] }>;
+}
+
+export async function postMessage(w: BoardWrite, input: PostInput): Promise<PostResult> {
+  if ((input.channel === undefined) === (input.re === undefined)) {
+    fail("invalid_request", "A post names exactly one of channel (a new thread) or re (a reply).");
+  }
+  check.text(input.text);
+  const labels = input.labels ?? {};
+  if (Object.keys(labels).length > check.LIMITS.labels) {
+    fail("too_large", `A message has at most ${check.LIMITS.labels} labels.`);
+  }
+  const resolved = await resolveMentions(w, input.text);
+  const n = w.takeMessageNumber();
+
+  let channel: string;
+  let re: number | null = null;
+  let replyTo: number | null = null;
+  let root: Doc<"messages"> | null = null;
+
+  if (input.channel !== undefined) {
+    channel = check.channelPath(input.channel);
+    need(w.caller, channel, "post");
+    await ensureChannel(w, channel);
+  } else {
+    const target = await findMessage(w.db, w.board, input.re!);
+    if (!can(w.caller, target.channel, "read"))
+      fail("message_not_found", `No message #${input.re}.`);
+    need(w.caller, target.channel, "post");
+    channel = target.channel;
+    root = target.re === null ? target : await findMessage(w.db, w.board, target.re);
+    re = root.n;
+    replyTo = target.re === null ? null : target.n;
+    if (input.after !== undefined && input.after !== root.lastPostN) {
+      fail("newer_message", "A newer message arrived in this thread. Read it, then send again.");
+    }
+  }
+  if (Object.keys(labels).length > 0) need(w.caller, channel, "label");
+
+  const seq = w.peekSeq();
+  const id = await w.db.insert("messages", {
+    boardId: w.board._id,
+    n,
+    channel,
+    re,
+    replyTo,
+    text: resolved.text,
+    author: w.by,
+    labels: Object.entries(labels).map(([key, value]) => ({ key, value })),
+    reactions: [],
+    mentions: resolved.mentions,
+    createdAt: w.now,
+    editedAt: null,
+    deleted: false,
+    deletedBy: null,
+    revision: 1,
+    version: seq,
+    replyCount: 0,
+    lastReplyN: null,
+    lastPostN: n,
+    lastActivityAt: w.now,
+    isTask: Boolean(input.asTask),
+    ...(input.clientKey ? { clientKey: input.clientKey } : {}),
+  });
+  await w.event("message.posted", {
+    subject: n,
+    channel,
+    payload: {
+      re: re === null ? null : String(re),
+      replyTo: replyTo === null ? null : String(replyTo),
+    },
+  });
+
+  const channelDoc = await w.db
+    .query("channels")
+    .withIndex("by_board_path", (q) => q.eq("boardId", w.board._id).eq("path", channel))
+    .unique();
+  if (channelDoc) {
+    await w.db.patch(channelDoc._id, {
+      lastActivityAt: w.now,
+      threadCount: channelDoc.threadCount + (re === null ? 1 : 0),
+    });
+  }
+  if (root) {
+    const prior =
+      root.replyActors ??
+      (root.replyCount > 0 ? await recentReplyActors(w.db, w.board._id, root.n) : []);
+    await w.db.patch(root._id, {
+      replyCount: root.replyCount + 1,
+      lastReplyN: n,
+      lastPostN: n,
+      lastActivityAt: w.now,
+      replyActors: [w.caller.actor, ...prior.filter((a) => a !== w.caller.actor)].slice(0, 5),
+    });
+  }
+  await recordMentions(w, { n, root: re ?? n, channel }, resolved.mentions);
+  await advanceOwnReads(w, { channel, root: re ?? n, n });
+  return { message: (await w.db.get(id))!, warnings: resolved.warnings };
+}
+
+// ---------- edit and delete ----------
+
+function ownsMessage(w: BoardWrite, m: Doc<"messages">): boolean {
+  if (m.author.actor === w.caller.actor) return true;
+  // A principal may change what its profiles wrote.
+  return w.caller.profile === null && m.author.principal === w.caller.principal;
+}
+
+async function readableMessage(w: BoardWrite, n: number): Promise<Doc<"messages">> {
+  const m = await findMessage(w.db, w.board, n);
+  if (!can(w.caller, m.channel, "read") && m.author.actor !== w.caller.actor) {
+    fail("message_not_found", `No message #${n}.`);
+  }
+  return m;
+}
+
+export async function editMessage(
+  w: BoardWrite,
+  n: number,
+  input: { text: string; revision?: number },
+): Promise<MessageView> {
+  const m = await readableMessage(w, n);
+  if (m.deleted) fail("message_deleted", `#${n} was deleted.`);
+  if (!ownsMessage(w, m)) fail("forbidden", "Only the author may edit a message.");
+  if (input.revision !== undefined && input.revision !== m.revision) {
+    fail("revision_conflict", `#${n} is at revision ${m.revision}, not ${input.revision}.`);
+  }
+  check.text(input.text);
+  const resolved = await resolveMentions(w, input.text);
+  const seq = w.peekSeq();
+  await w.db.patch(m._id, {
+    text: resolved.text,
+    mentions: resolved.mentions,
+    editedAt: w.now,
+    revision: m.revision + 1,
+    version: seq,
+  });
+  await w.event("message.edited", {
+    subject: n,
+    channel: m.channel,
+    payload: { revision: m.revision + 1 },
+  });
+  await syncMentions(w, { n, root: m.re ?? n, channel: m.channel }, resolved.mentions);
+  if (m.re === null && m.isTask) await onRootEdited(w, n);
+  const fresh = (await w.db.get(m._id))!;
+  return messageView(w.board, fresh, await findTask(w.db, w.board, n), w.now);
+}
+
+export async function deleteMessage(
+  w: BoardWrite,
+  n: number,
+  input: { revision?: number },
+): Promise<MessageView> {
+  const m = await readableMessage(w, n);
+  if (m.deleted) fail("message_deleted", `#${n} was already deleted.`);
+  if (!ownsMessage(w, m) && !can(w.caller, m.channel, "manage")) {
+    fail("forbidden", "Only the author, or someone with manage, may delete a message.");
+  }
+  if (input.revision !== undefined && input.revision !== m.revision) {
+    fail("revision_conflict", `#${n} is at revision ${m.revision}, not ${input.revision}.`);
+  }
+  if (m.re === null && m.isTask) await onRootDeleted(w, n);
+  const seq = w.peekSeq();
+  await w.db.patch(m._id, {
+    text: "",
+    labels: [],
+    reactions: [],
+    mentions: [],
+    deleted: true,
+    deletedBy: w.caller.actor,
+    revision: m.revision + 1,
+    version: seq,
+  });
+  await w.event("message.deleted", { subject: n, channel: m.channel, payload: {} });
+  await clearMentions(w, n);
+  if (m.re !== null) {
+    const root = await findMessage(w.db, w.board, m.re);
+    let lastReplyN = root.lastReplyN;
+    if (lastReplyN === n) {
+      const previous = await w.db
+        .query("messages")
+        .withIndex("by_board_re_n", (q) => q.eq("boardId", w.board._id).eq("re", root.n).lt("n", n))
+        .order("desc")
+        .take(200);
+      lastReplyN = previous.find((p) => !p.deleted)?.n ?? null;
+    }
+    await w.db.patch(root._id, {
+      replyCount: Math.max(0, root.replyCount - 1),
+      lastReplyN,
+      replyActors: await recentReplyActors(w.db, w.board._id, root.n),
+    });
+  }
+  const fresh = (await w.db.get(m._id))!;
+  return messageView(w.board, fresh, await findTask(w.db, w.board, n), w.now);
+}
+
+// ---------- reactions ----------
+
+/** The stored name of an emoji (lib/emoji.ts), or an invalid_request error. */
+export function canonicalEmoji(value: unknown): string {
+  if (typeof value !== "string" || value.length === 0)
+    fail("invalid_request", "emoji is required.");
+  const name = emojiName(value);
+  if (name === null) {
+    fail(
+      "invalid_request",
+      `Unknown emoji "${value}". Use an emoji or a short name such as eyes or thumbs_up.`,
+    );
+  }
+  return name;
+}
+
+export async function react(
+  w: BoardWrite,
+  n: number,
+  input: { emoji: string; remove?: boolean },
+): Promise<MessageView> {
+  const m = await readableMessage(w, n);
+  need(w.caller, m.channel, "react");
+  if (m.deleted) fail("message_deleted", `#${n} was deleted.`);
+  const emoji = canonicalEmoji(input.emoji);
+  const reactions = m.reactions.map((r) => ({ emoji: r.emoji, actors: [...r.actors] }));
+  let entry = reactions.find((r) => r.emoji === emoji);
+  let changed = false;
+  if (input.remove) {
+    if (entry && entry.actors.includes(w.caller.actor)) {
+      entry.actors = entry.actors.filter((a) => a !== w.caller.actor);
+      changed = true;
+    }
+  } else {
+    if (!entry) {
+      if (reactions.length >= check.LIMITS.reactionKinds) {
+        fail(
+          "too_large",
+          `A message has at most ${check.LIMITS.reactionKinds} different reactions.`,
+        );
+      }
+      entry = { emoji, actors: [] };
+      reactions.push(entry);
+    }
+    if (!entry.actors.includes(w.caller.actor)) {
+      entry.actors.push(w.caller.actor);
+      changed = true;
+    }
+  }
+  if (changed) {
+    const seq = w.peekSeq();
+    await w.db.patch(m._id, {
+      reactions: reactions.filter((r) => r.actors.length > 0),
+      version: seq,
+    });
+    await w.event(input.remove ? "reaction.removed" : "reaction.added", {
+      subject: n,
+      channel: m.channel,
+      payload: { emoji },
+    });
+  }
+  const fresh = (await w.db.get(m._id))!;
+  return messageView(w.board, fresh, await findTask(w.db, w.board, n), w.now);
+}
+
+// ---------- labels ----------
+
+export async function changeLabels(
+  w: BoardWrite,
+  n: number,
+  input: { set?: Record<string, string>; unset?: string[]; if?: Record<string, string | null> },
+): Promise<MessageView> {
+  const m = await readableMessage(w, n);
+  need(w.caller, m.channel, "label");
+  if (m.deleted) fail("message_deleted", `#${n} was deleted.`);
+  const set = check.labelMap(input.set);
+  const unset = (input.unset ?? []).map((k) => check.labelKey(k));
+  for (const key of unset) {
+    if (key in set) fail("invalid_request", `Label "${key}" is both set and unset.`);
+  }
+  const conditions = Object.entries(input.if ?? {});
+  if (conditions.length > check.LIMITS.labelConditions) {
+    fail("invalid_request", "At most 16 label conditions.");
+  }
+  const current = new Map(m.labels.map((l) => [l.key, l.value]));
+  for (const [key, expected] of conditions) {
+    check.labelKey(key, { allowReserved: true });
+    const actual = current.get(key) ?? null;
+    if (actual !== expected) {
+      fail("label_conflict", `Label "${key}" is ${actual === null ? "unset" : `"${actual}"`}.`);
+    }
+  }
+  const before = JSON.stringify([...current.entries()].sort());
+  for (const [key, value] of Object.entries(set)) current.set(key, value);
+  for (const key of unset) current.delete(key);
+  if (current.size > check.LIMITS.labels) {
+    fail("too_large", `A message has at most ${check.LIMITS.labels} labels.`);
+  }
+  if (JSON.stringify([...current.entries()].sort()) !== before) {
+    const seq = w.peekSeq();
+    await w.db.patch(m._id, {
+      labels: [...current.entries()].map(([key, value]) => ({ key, value })),
+      version: seq,
+    });
+    await w.event("labels.changed", { subject: n, channel: m.channel, payload: { set, unset } });
+  }
+  const fresh = (await w.db.get(m._id))!;
+  return messageView(w.board, fresh, await findTask(w.db, w.board, n), w.now);
+}
