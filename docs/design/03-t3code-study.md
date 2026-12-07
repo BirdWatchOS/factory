@@ -90,8 +90,7 @@ interrupted, failed, cancelled, rolled_back`.
 `assistant_message`, `reasoning`, `dynamic_tool`, `command_execution`,
 `file_change`, `file_search`, `web_search`, `approval_request`,
 `user_input_request`, `proposed_plan`, `todo_list`, `subagent`, `compaction`,
-notices and errors, plus app-owned checkpoint / handoff / fork items. This list
-is a good starting point for our own item union.
+notices and errors, plus app-owned checkpoint / handoff / fork items.
 
 ## 4. The provider adapter boundary
 
@@ -109,9 +108,7 @@ Adapter events: `provider_session.updated`, `provider_thread.updated`,
 `provider_turn.updated`, `message.updated`, `turn_item.updated`,
 `runtime_request.updated`, `plan.updated`, `subagent.updated`,
 `background_work.updated`, `command_output.delta`, `turn.terminal`, and a few
-more. Two design points we copy:
-
-These Hatchery recommendations are **Proposed (P10)**.
+more. Two design points:
 
 1. **Whole-entity updates, not token deltas.** Streaming text arrives as
    `message.updated` / `turn_item.updated` with the text so far and a
@@ -127,9 +124,7 @@ context, checkpointing, identity, runtime policy. Useful flags:
 `supportsNativeResume`, `supportsActiveSteering`, `canRollbackThread`,
 `canForkFromTurn`, `pendingRequestsSurviveRestart`,
 `approvalCallbacksAreLiveOnly`, and `runtimePolicy.enforcement`
-(`native` vs `client-boundary`; we call the second `harness-policy`, D44).
-
-How each harness is driven is in [harness adapters](./05-harness-adapters.md).
+(`native` vs `client-boundary`).
 
 ## 5. Checkpoints
 
@@ -153,10 +148,8 @@ T3 Code already moves threads between machines (`apps/server/src/peer/handoff/`)
   most 2,000 messages and 4 MiB). **Harness session files do not travel.** The
   destination starts a new harness session with portable history.
 
-This is close to our session bundle, with one big difference: we also move the
-harness session files so the agent resumes natively. T3 Code's portable
-history (`ContextHandoffService.ts`, budget 16,000 tokens by default) is our
-fallback.
+T3 Code's portable history (`ContextHandoffService.ts`) has a budget of
+16,000 tokens by default.
 
 ## 7. Recovery
 
@@ -169,14 +162,11 @@ The outbox sorts effects into two kinds (`EffectOutbox.ts`):
 
 A crashed turn can be continued with a **new** run that carries
 `restartContinuationOfRunId`; its prompt tells the agent to check whether its
-earlier actions already happened before repeating them. Hatchery applies this
-idea through [manual retry as a new turn](./06-orchestration.md#lost-turns)
-(Decided, D22; Proposed, P7).
+earlier actions already happened before repeating them.
 
 ## 8. Streaming and the client
 
-- Transport: Effect RPC over one WebSocket per environment (how we replace
-  it: [realtime transport](./15-realtime-transport.md))
+- Transport: Effect RPC over one WebSocket per environment
   (`packages/contracts/src/rpc.ts`, `packages/client-runtime/src/rpc/`).
 - Thread stream items: `snapshot`, sequenced `event`, `synchronized`. Reconnect
   sends `afterSequence`. Replay is capped at **128 events / 1 MiB**
@@ -202,13 +192,13 @@ fixes. We pin `@pierre/diffs` 1.7.2 unpatched today; those fixes are absent
 (source comparison read 2026-12-06, recorded in
 [`vendor/t3code/NOTES.md`](../../vendor/t3code/NOTES.md)).
 
-**Proposed:** Legend List stays the default timeline scroller, and the
-phase-1 web spike measures it against shadcn's Message Scroller with about
-2,000 tool rows, a streaming tail and paged history. T3 Code carries a
-first-frame measurement patch that Legend List 3.9.2 lacks (compared
-2026-12-06). Message Scroller handles anchoring, follow, prepend and
-jump-to-message, but renders every row. Exactly one of them owns scrolling;
-never stack them ([09](./09-webapp.md#timeline-items)).
+**Proposed:** Legend List stays the default timeline scroller, and a
+measurement against shadcn's Message Scroller with about 2,000 tool rows, a
+streaming tail and paged history picks one. T3 Code carries a first-frame
+measurement patch that Legend List 3.9.2 lacks (compared 2026-12-06). Message
+Scroller handles anchoring, follow, prepend and jump-to-message, but renders
+every row. Exactly one of them owns scrolling; never stack them
+([09](./09-webapp.md#timeline-items)).
 
 ## 10. Other features
 
@@ -225,64 +215,13 @@ never stack them ([09](./09-webapp.md#timeline-items)).
 ## 11. Take, adapt, leave
 
 **Decided (D1, D7):** rebuild Hatchery and copy any upstream code through the
-sync script. The implementation recommendations below are **Proposed**;
-thin harness adapters are P19. **Decided (D56):** use each harness's official
-protocol code, with no Effect in Hatchery. T3 Code's protocol packages are
-references only. **Decided (D51, D60):** vendoring and code preparation are
-exceptions to the docs-only phase (D8).
+sync script. **Decided (D51, D60):** vendoring and UI code preparation are
+exceptions to the docs-only phase (D8). The other recommendations below are
+**Proposed**.
 
-| T3 Code part                                                                 | Decision                               | Why                                                                                                                                                      |
-| ---------------------------------------------------------------------------- | -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Domain vocabulary (thread, run, attempt, item kinds, request)                | **Take** (renamed)                     | Proven. Saves design time.                                                                                                                               |
-| Capability model and honest-permission rules                                 | **Take**                               | Harness-neutral UI and orchestration.                                                                                                                    |
-| Permission-mode mappings per harness                                         | **Take**                               | Already worked out per harness (see [05](./05-harness-adapters.md)).                                                                                     |
-| Whole-entity item updates + separate command-output path                     | **Take**                               | Idempotent replay, small event log.                                                                                                                      |
-| Turn end vs settlement                                                       | **Take**                               | Turn end, saving and the next-turn gate follow the [state machines](./07-data-model.md#turns-and-the-timeline) (Decided, D25; Proposed, P11).            |
-| Hidden-ref git checkpoints                                                   | **Take**                               | Diffs, rollback and our bundles all build on it.                                                                                                         |
-| `HandoffGit.pack` approach                                                   | **Adapt**                              | Our workspace bundle. We also keep the index tree so staged vs unstaged survives.                                                                        |
-| Portable context handoff                                                     | **Adapt**                              | Incompatible native resume uses a visible context handoff under the [resume rules](./05-harness-adapters.md#the-runner) (Decided, D24).                  |
-| Recovery classes (retire vs replay) and restart continuation                 | **Adapt**                              | Maps onto lost turns when a sandbox dies.                                                                                                                |
-| Adapters (`ClaudeAdapterV2.ts` etc., ~27k lines)                             | **Leave**; write thin harness adapters | Too big, too tied to the local server. Read them for edge cases.                                                                                         |
-| Protocol packages (`effect-codex-app-server`, `effect-acp`, Pi RPC decoding) | **Leave**                              | Read for ideas only; official harness code instead, with no Effect (D56).                                                                                |
-| Orchestrator / EventSink / EffectWorker / outbox                             | **Leave**                              | Vercel Workflow gives durability and retries. Keep only a small outbox for "DB commit → wake workflow".                                                  |
-| SQLite projections, bounded event window                                     | **Leave**                              | Postgres tables instead.                                                                                                                                 |
-| `client-runtime` (200+ exports, Effect atoms)                                | **Leave**; copy the rules              | One retry owner, cursor + cache committed together, subscription vs cache lifetime.                                                                      |
-| UI primitives (`components/ui`), markdown, diff viewer, timeline techniques  | **Vendor / adapt**                     | The most valuable visible part. See [09](./09-webapp.md). Primitives and helpers vendored into `packages/ui` (D51, D60); markdown uses Streamdown (D58). |
-| `ChatView`, `Sidebar`, `DiffPanel` controllers                               | **Rebuild**                            | Deeply tied to T3 Code state.                                                                                                                            |
-| `t3.json`                                                                    | **Adapt** as `hatchery.json`           | Setup scripts are needed for restores.                                                                                                                   |
-| Injected MCP server                                                          | **Later**                              | Phase 3: PR tools, CI logs, `request_secret`.                                                                                                            |
-| Workflows (Labs), scheduled tasks                                            | **Later**, on Vercel Workflow          | Same product idea, different engine.                                                                                                                     |
-| Remote access, T3 Connect, relay, tunnels, pairing                           | **Leave**                              | Not needed in the cloud.                                                                                                                                 |
-| Desktop helpers, terminal, browser, voice, devices                           | **Leave** for now                      | Out of scope.                                                                                                                                            |
-| T3 name, logos, icons, look                                                  | **Never**                              | Trademark policy.                                                                                                                                        |
-
-The one server file we copy is `apps/server/src/checkpointing/Diffs.ts`,
-file set `runner-helpers`, now in
-`packages/runner/src/vendor/t3code/checkpointing/Diffs.ts` (D60). It parses
-`git diff --numstat -z` into per-file stats. The rest of the server is bound
-to Effect and SQLite: read it for its rules and link rewritten code with
-`// After t3code@cba2f06 <path>` comments (D59). The
-[server reading list](../server/t3code-server-reading.md) says which files to
-read before each part.
-
-## 12. Lessons worth repeating
-
-From `AGENTS.md` and `docs/internals/03_providers.md`, worth keeping as our own
-rules (**Proposed**, except the Decided rules marked below):
-
-- Fight scope creep. Find the real constraint, then the smallest model.
-- A capability left on that fails at runtime is a bug. Declare only what
-  works.
-- **Decided (D32):** enforce modes before each tool call, with a native
-  policy or a fixed `harness-policy` policy at the harness's own gate. The
-  gate fails closed. Show its kind and the effective mode, or reject the
-  choice. Never auto-answer outside the selected mode's declared policy.
-  Neither kind is an OS boundary; the sandbox is.
-- Health checks stay passive: they never start a session, MCP server or login.
-- **Decided (D33):** interrupts drop an unsent prompt or stop the harness
-  under the [runner rules](./05-harness-adapters.md#the-runner).
-- Work can outlive a turn (background tasks, subagents). Route by subagent,
-  not by active run. Every terminal path closes open tool calls and pending requests.
-- Classify quota errors as `usage_limit` with a reset time.
-- Test harness adapters with **recorded fixtures** from the real harness, replayed through
-  the real code; hand-written frames guess at wire behavior.
+| T3 Code part                                                                | Decision                                              | Why                                                                                                                                                                                                                                       |
+| --------------------------------------------------------------------------- | ----------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| UI primitives (`components/ui`), markdown, diff viewer, timeline techniques | **Vendor** primitives and helpers (Decided, D51, D60) | The most valuable visible part. See [09](./09-webapp.md). Primitives and helpers vendored into `packages/ui`; markdown uses Streamdown (Decided, D58); the diff viewer waits (Proposed, P31); timeline techniques are adapted (Proposed). |
+| `ChatView`, `Sidebar`, `DiffPanel` controllers                              | **Rebuild**                                           | Deeply tied to T3 Code state.                                                                                                                                                                                                             |
+| Desktop helpers, terminal, browser, voice, devices                          | **Leave** for now                                     | Out of scope.                                                                                                                                                                                                                             |
+| T3 name, logos, icons, look                                                 | **Never**                                             | Trademark policy.                                                                                                                                                                                                                         |

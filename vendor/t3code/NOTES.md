@@ -4,13 +4,13 @@ Why we took each file set, what we left out, and what the copies need from us.
 How the copying works: [docs/design/11-upstream-vendoring.md](../../docs/design/11-upstream-vendoring.md).
 
 - Upstream: `github.com/pingdotgg/t3code`, MIT ([LICENSE](./LICENSE)).
-- First copy: `cba2f06` (2026-12-04), on 2026-12-06. Every file set is pinned there, the seven
+- First copy: `cba2f06` (2026-12-04), on 2026-12-06. Every file set is pinned there, the six
   added for code preparation (D60) too, so the copies match the analysis and the
   `// After t3code@cba2f06` links. The pinned commit per file set is in [lock.json](./lock.json).
 - Where the copies live: `packages/ui/src/vendor/t3code/`, at the same paths below
-  `apps/web/src/` as upstream, so relative imports keep their shape. Two exceptions: files from
+  `apps/web/src/` as upstream, so relative imports keep their shape. Files from
   `packages/client-runtime/src` and `packages/shared/src` go to `client-runtime/` and `shared/`
-  in that folder, and `runner-helpers` goes to `packages/runner/src/vendor/t3code/`.
+  in that folder.
 - Local edits to vendored files: **one**, in `ComposerBanner.tsx` (see
   [Local edits](#local-edits)). Every other file is pristine.
 
@@ -27,7 +27,6 @@ How the copying works: [docs/design/11-upstream-vendoring.md](../../docs/design/
 | `generic-helpers`        | 14    | `components/{RenderErrorBoundary,StartTruncatedPath}.tsx`, `components/chat/useTallEnoughToFold.ts`, `hooks/{useLiveRegion,useMediaQuery,useResizeDrag,useStableCallback}.ts`, `lib/{announce,documentActivity,editableFocus,lruCache,observeIntersection,preserveReadingPosition,sidebarTree}.ts` |
 | `client-runtime-helpers` | 5     | From `packages/client-runtime/src`: `clock.ts`, `delayedStatus.ts`, `diffFileOrder.ts`, `state/pendingUserInput.ts`, `work-log/scrollAnchor.ts`                                                                                                                                                    |
 | `shared-helpers`         | 3     | From `packages/shared/src`: `chatList.ts`, `proposedPlanText.ts`, `textDirection.ts`                                                                                                                                                                                                               |
-| `runner-helpers`         | 1     | From `apps/server/src`: `checkpointing/Diffs.ts` (parses `git diff --numstat -z` output into per-file stats), into `packages/runner`                                                                                                                                                               |
 
 The file lists are explicit, not globs. A new upstream file comes in only when someone adds
 it to `manifest.jsonc` on purpose.
@@ -51,15 +50,15 @@ is now coss ui's toast, copied once into `packages/ui/src/components/toast.tsx` 
 
 ### Code preparation file sets (D60): what we left out
 
-The seven sets added on 2026-12-06 take only files whose imports stay clear of app state,
+The six sets added on 2026-12-06 take only files whose imports stay clear of app state,
 Effect, routes and branding. Deliberately left out, at `cba2f06`:
 
 | Files                                                                                                                                                                                                                                                                                                                                                                                                   | Why                                                                               |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
 | `components/chat/MessagesTimeline.tsx`, `WorkLog.tsx` and the timeline row components                                                                                                                                                                                                                                                                                                                   | App state, Effect and T3's thread model. Rebuild on our items, after these files. |
-| Markdown streaming: `components/chat/{markdownStreamBlocks,markdownFragments,markdownHast.logic,markdownFindContext,markdownTextDirection,MarkdownCodeBlock.logic}.ts`, `HighlightedCodeLines.tsx`, `MarkdownDetails.tsx`, `lib/incrementalHighlighting.ts`, `apps/web/src/textDirection.ts`; from `packages/shared/src`: `markdownGithubAlerts.ts`, `markdownOrderedListNumbers.ts`, `markdownHast.ts` | Streamdown renders markdown (D58).                                                |
-| `hooks/useLegendListRef.ts`                                                                                                                                                                                                                                                                                                                                                                             | Legend List waits on a measurement of our timeline (09).                          |
-| `components/diffs/StyledDiffCodeView.tsx`                                                                                                                                                                                                                                                                                                                                                               | Waits on our worker provider and the `@pierre/diffs` patch (P31).                 |
+| Markdown streaming: `components/chat/{markdownStreamBlocks,markdownFragments,markdownHast.logic,markdownFindContext,markdownTextDirection,MarkdownCodeBlock.logic}.ts`, `HighlightedCodeLines.tsx`, `MarkdownDetails.tsx`, `lib/incrementalHighlighting.ts`, `apps/web/src/textDirection.ts`; from `packages/shared/src`: `markdownGithubAlerts.ts`, `markdownOrderedListNumbers.ts`, `markdownHast.ts` | Streamdown renders markdown (**Decided, D58**).                                   |
+| `hooks/useLegendListRef.ts`                                                                                                                                                                                                                                                                                                                                                                             | Legend List is not installed yet.                                                 |
+| `components/diffs/StyledDiffCodeView.tsx`                                                                                                                                                                                                                                                                                                                                                               | Waits on our worker provider and the `@pierre/diffs` patch (**Proposed, P31**).   |
 | `components/chat/composerMenuHighlight.ts`, `packages/shared/src/keybindingMatching.ts`                                                                                                                                                                                                                                                                                                                 | Tied to T3's command and keybinding model.                                        |
 
 The `@t3tools/client-runtime/*` subpaths are kebab-case aliases of camelCase files, so
@@ -70,11 +69,12 @@ The `@t3tools/client-runtime/*` subpaths are kebab-case aliases of camelCase fil
 `StyledDiffCodeView.tsx` and `DiffFileTree.tsx` are not pristine-copyable yet:
 
 - The viewer needs `DiffWorkerPoolProvider` (Pierre worker pool, theme, Effect), the surface
-  CSS in `lib/diffRendering.ts`, and `hooks/useTheme.ts`. We need our own worker provider
+  CSS in `lib/diffRendering.ts`, and `hooks/useTheme.ts`. **Proposed (P31):** we need our own worker provider
   first (about 90–150 lines). Then the viewer can be vendored with stand-ins.
-- The tree and `diffFileTree.logic.ts` carry `T3_PIERRE_ICONS` and theme coupling. Write
+- The tree and `diffFileTree.logic.ts` carry `T3_PIERRE_ICONS` and theme coupling. **Proposed (P31):** write
   our own, linking the upstream files as `// After t3code@<sha> <path>` comments.
-- `@pierre/trees` draws the file tree (D58), with our own thin wrapper.
+- **Decided (D58):** `@pierre/trees` draws the file tree, with our own thin wrapper
+  (**Proposed, P31**).
 - We pin `@pierre/diffs` `1.7.2` in `packages/ui`, unpatched. Upstream is `1.7.0-beta.4` **with a local patch**
   (`patches/@pierre__diffs@1.7.0-beta.4.patch`). It adds subpath exports (`./types`,
   `./utils/getFiletypeFromFileName`, `./utils/parsePatchFiles`) and also fixes runtime
@@ -82,7 +82,7 @@ The `@t3tools/client-runtime/*` subpaths are kebab-case aliases of camelCase fil
   expanded diffs, and patch parsing for file paths with spaces (upstream commits
   `37e14f5c81`, `2b348c0a18`, `bf478ca81e`). Weigh those fixes, not only the exports,
   before we depend on `@pierre/diffs`. Those fixes are not in `1.7.2`: carry them as a pnpm
-  patch before the viewer ships (P31).
+  patch before the viewer ships (**Proposed, P31**).
 
 ## Stand-ins
 
@@ -96,7 +96,7 @@ Upstream files we do not copy. The sync script points their imports at our own m
 | `gt-react`                             | `packages/ui/src/lib/i18n.ts`            | Their translation library. English-only stand-in: source text out.                         |
 | `~/env` (`isElectron`)                 | `packages/ui/src/lib/env.ts`             | Desktop-shell flag. Always `false` in the web app.                                         |
 | `~/types` (`TurnDiffFileChange`)       | `packages/ui/src/lib/turn-diff-types.ts` | Upstream's file re-exports app state types. We need one shape.                             |
-| `@t3tools/contracts` (`EnvironmentId`) | `packages/ui/src/lib/contracts.ts`       | A plain string until `packages/contracts` exists; then re-export from there.               |
+| `@t3tools/contracts` (`EnvironmentId`) | `packages/ui/src/lib/contracts.ts`       | A plain string.                                                                            |
 
 ## Brand check
 
@@ -112,11 +112,10 @@ only real branding in the folder (`standalone-page.tsx`, the wordmark) is left o
 
 ## Format and lint
 
-The copies are formatted with oxfmt at the version T3 Code pins, with its settings (D54), so
+**Decided (D54):** the copies are formatted with oxfmt at the version T3 Code pins, with its settings, so
 each copy matches upstream except for the header and the rewritten import lines. `pnpm lint`
-lints them with T3 Code's rules, without the unused-directive report (P32): their
-`t3code/<rule>` directives name T3 Code's lint plugin, which we do not load. All 102 pass
-(101 in `packages/ui`, 1 in `packages/runner`).
+lints them with T3 Code's rules, without the unused-directive report (**Proposed, P32**): their
+`t3code/<rule>` directives name T3 Code's lint plugin, which we do not load. All 101 pass, all in `packages/ui`.
 
 ## Local edits
 

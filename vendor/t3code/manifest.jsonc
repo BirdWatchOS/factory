@@ -218,12 +218,6 @@
       "include": ["chatList.ts", "proposedPlanText.ts", "textDirection.ts"],
       "why": "Pure helpers from T3's shared package: the initial chat anchor, plan-text interpretation and message text direction.",
     },
-    "runner-helpers": {
-      "from": "apps/server/src",
-      "to": "packages/runner/src/vendor/t3code",
-      "include": ["checkpointing/Diffs.ts"],
-      "why": "Parses `git diff --numstat -z` into per-turn file stats. The only T3 server file worth copying (docs/server).",
-    },
     "diff-viewer": {
       "from": "apps/web/src/components/diffs",
       "to": "packages/ui/src/vendor/t3code/components/diffs",

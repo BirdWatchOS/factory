@@ -32,22 +32,22 @@ when seats in one team need different shared guidance.
 These words already have one Decided meaning in the
 [glossary](../design/02-glossary.md). Never give one a second meaning.
 
-| Hatchery word  | What it means                                                                                                         | So OpenRig's … is called                                                         |
-| -------------- | --------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| **member**     | A person in the organization ([D27](../design/decisions.md#d27)).                                                     | member (a place in a team) → **seat**                                            |
-| **workspace**  | The repo checkout in the sandbox ([D26](../design/decisions.md#d26)).                                                 | `workspace` (a team's repo folders) → no new name needed                         |
-| **request**    | An approval or question the agent waits on inside one turn ([D45](../design/decisions.md#d45)).                       | human ask → **ask**                                                              |
-| **snapshot**   | A Vercel snapshot, such as the harness snapshot. Never used to save a session.                                        | rig snapshot → **team restore point**                                            |
-| **bundle**     | The session bundle saved at each turn end, and the git bundle inside it.                                              | `RigBundle` → **team export**                                                    |
-| **checkpoint** | The hidden git ref `refs/hatchery/checkpoints/<turnId>`.                                                              | checkpoint (a saved progress summary) → **progress note**                        |
-| **activation** | One Workflow run's hold on a session's lease ([D23](../design/decisions.md#d23)). Starting one is "waking a session". | wake → **work notice**                                                           |
-| **turn**       | One user message and the agent's whole reply. A turn that ends `completed` closes no assignment.                      | no clash                                                                         |
-| **workflow**   | Vercel Workflow and its runs, steps and hooks.                                                                        | Workflow (a declared process) → **process template**, **process run**, **stage** |
-| **session**    | One durable conversation with one harness about one project.                                                          | session (one launch in a seat) → **launch record**                               |
-| **generation** | The lease counter.                                                                                                    | occupant generation → **seat history**                                           |
-| **outcome**    | How a turn ended: `completed`, `interrupted`, `failed`, `cancelled` or `lost` ([D25](../design/decisions.md#d25)).    | restore status, step exit → **restore result**, **stage result**                 |
-| **owner**      | Always qualified: session owner, organization owner or credential owner ([D27](../design/decisions.md#d27)).          | owned files, merge owner → **assigned files**, **integrator**                    |
-| **group**      | Only in the definition of the organization ([D26](../design/decisions.md#d26)).                                       | pod → **sub-team**                                                               |
+| Hatchery word  | What it means                                                                                    | So OpenRig's … is called                                                         |
+| -------------- | ------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------- |
+| **member**     | A person in the organization (D27).                                                              | member (a place in a team) → **seat**                                            |
+| **workspace**  | The repo checkout in the sandbox (D26).                                                          | `workspace` (a team's repo folders) → no new name needed                         |
+| **request**    | An approval or question the agent waits on inside one turn (D45).                                | human ask → **ask**                                                              |
+| **snapshot**   | A Vercel snapshot, such as the harness snapshot. Never used to save a session.                   | rig snapshot → **team restore point**                                            |
+| **bundle**     | The session bundle saved at each turn end, and the git bundle inside it.                         | `RigBundle` → **team export**                                                    |
+| **checkpoint** | The hidden git ref `refs/hatchery/checkpoints/<turnId>`.                                         | checkpoint (a saved progress summary) → **progress note**                        |
+| **activation** | One Workflow run's hold on a session's lease (D23). Starting one is "waking a session".          | wake → **work notice**                                                           |
+| **turn**       | One user message and the agent's whole reply. A turn that ends `completed` closes no assignment. | no clash                                                                         |
+| **workflow**   | Vercel Workflow and its runs, steps and hooks.                                                   | Workflow (a declared process) → **process template**, **process run**, **stage** |
+| **session**    | One durable conversation with one harness about one project.                                     | session (one launch in a seat) → **launch record**                               |
+| **generation** | The lease counter.                                                                               | occupant generation → **seat history**                                           |
+| **outcome**    | How a turn ended: `completed`, `interrupted`, `failed`, `cancelled` or `lost` (D25).             | restore status, step exit → **restore result**, **stage result**                 |
+| **owner**      | Always qualified: session owner, organization owner or credential owner (D27).                   | owned files, merge owner → **assigned files**, **integrator**                    |
+| **group**      | Only in the definition of the organization (D26).                                                | pod → **sub-team**                                                               |
 
 ## Easy to confuse
 
@@ -58,7 +58,7 @@ These words already have one Decided meaning in the
   piece of the briefing, which is everything a session is given to read.
 - **Ask vs request.** An ask is a question to a person that outlives the
   session. A request belongs to one turn and ends with it (Decided,
-  [D45](../design/decisions.md#d45)).
+  D45).
 - **Work notice vs waking a session.** A work notice is a message that points a
   session at its assignment. Waking a session starts an activation.
 - **Process run vs Workflow run.** A process run lives for weeks as Postgres
@@ -145,13 +145,13 @@ A chapter gives OpenRig's word once, at first use: "team (OpenRig: rig)".
 
 ### Running agents and building
 
-| OpenRig                               | Hatchery                                                         | What it is                                                                                                   |
-| ------------------------------------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| runtime                               | **harness** (Decided, [D36](../design/decisions.md#d36))         | The program that runs the agent loop.                                                                        |
-| runtime adapter (`RuntimeAdapter`)    | **harness adapter** (Decided, [D36](../design/decisions.md#d36)) | Code that drives one harness and turns its native events into Hatchery events.                               |
-| projection                            | **role delivery**                                                | Placing an agent template's instructions and skills where the harness reads them, never in the workspace.    |
-| arteries                              | **high-risk shared code**                                        | Code many features share, where small changes have caused broad regressions.                                 |
-| test layers                           | **test levels**                                                  | The ordered kinds of tests, from unit tests to live-model checks.                                            |
-| stub-agent scenario                   | **scripted-agent test**                                          | A test that runs the system with a scripted fake agent instead of a model.                                   |
-| `FakeProvider`, stand-in model server | **fake model server**                                            | A local server that answers a real harness's model calls from a script and logs the exact bytes it received. |
-| source stamp                          | **checked-against commit**                                       | The commit an as-built doc was last checked against.                                                         |
+| OpenRig                               | Hatchery                           | What it is                                                                                                   |
+| ------------------------------------- | ---------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| runtime                               | **harness** (Decided, D36)         | The program that runs the agent loop.                                                                        |
+| runtime adapter (`RuntimeAdapter`)    | **harness adapter** (Decided, D36) | Code that drives one harness and turns its native events into Hatchery events.                               |
+| projection                            | **role delivery**                  | Placing an agent template's instructions and skills where the harness reads them, never in the workspace.    |
+| arteries                              | **high-risk shared code**          | Code many features share, where small changes have caused broad regressions.                                 |
+| test layers                           | **test levels**                    | The ordered kinds of tests, from unit tests to live-model checks.                                            |
+| stub-agent scenario                   | **scripted-agent test**            | A test that runs the system with a scripted fake agent instead of a model.                                   |
+| `FakeProvider`, stand-in model server | **fake model server**              | A local server that answers a real harness's model calls from a script and logs the exact bytes it received. |
+| source stamp                          | **checked-against commit**         | The commit an as-built doc was last checked against.                                                         |

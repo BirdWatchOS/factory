@@ -81,9 +81,9 @@ The rules for each step are in the new proposals ([list](#new-proposals)).
 Each "instead" is Proposed unless it says Decided.
 
 - **tmux, pane scraping and typing guards**: built for terminal screens;
-  instead headless harnesses (Decided, [D36](../design/decisions.md#d36)).
+  instead headless harnesses (Decided, D36).
 - **A local daemon, SQLite and `PROGRESS.md` files**: one machine holds the
-  truth; instead rows in Postgres (Decided, [D10](../design/decisions.md#d10)).
+  truth; instead rows in Postgres (Decided, D10).
 - **A coordinator agent (OpenRig: operator) woken on a clock**: paid turns just
   to watch; instead the control plane reacts to events, and a person leads.
 - **Long-lived seat sessions and supervised changeover (OpenRig: apprentice
@@ -93,7 +93,7 @@ Each "instead" is Proposed unless it says Decided.
 - **Relationships (OpenRig: edges) and sub-team (OpenRig: pod) policies**:
   promises nothing keeps; instead store nothing until a feature reads it.
 - **A default "permit" when nobody can be asked**: a gate must fail closed
-  (Decided, [D32](../design/decisions.md#d32)); instead requests wait.
+  (Decided, D32); instead requests wait.
 
 ## The plan, in order
 
@@ -110,7 +110,7 @@ phase is docs only, apart from vendoring tooling and code preparation (Decided,
   - Pi's capabilities are proven first ([P42](../design/decisions.md#p42)),
     with an environment allow-list and a credential precedence check;
   - one restore check function; context readings tied to one harness session;
-  - no one-shot "unattended" path (design [05](../design/05-harness-adapters.md));
+  - no one-shot "unattended" path (design 05);
   - tests that prove they can fail ([P47](../design/decisions.md#p47)), and
     honest docs and releases ([P48](../design/decisions.md#p48)).
 - **Phase 2 · More harnesses and real work:** the context-handoff recap
@@ -248,19 +248,19 @@ Only the user can change a Decided item.
 
 | Decided item                                                                                                                                                     | What would change                                                                                                                                                    | Open question                                                        |
 | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
-| Members collaborate on sessions ([D11](../design/decisions.md#d11)); `AGENTS.md` rule 4 reads it as "every message records its author"                           | Input the factory sends has no member pressing send                                                                                                                  | [O16](../design/decisions.md#o16)                                    |
-| Harness input is what members send ([D42](../design/decisions.md#d42))                                                                                           | Input the factory sends; a `compact` input kind                                                                                                                      | [O16](../design/decisions.md#o16), [O20](../design/decisions.md#o20) |
-| Access comes only from a session role ([D27](../design/decisions.md#d27))                                                                                        | Factory sessions need roles; asks span a task; agents may read other sessions                                                                                        | [O21](../design/decisions.md#o21), [O22](../design/decisions.md#o22) |
-| `session.ready` means the harness has resumed ([D24](../design/decisions.md#d24))                                                                                | Reword it; also hand off after lost files or a full window                                                                                                           | [O19](../design/decisions.md#o19), [O20](../design/decisions.md#o20) |
-| The base commit is the default-branch tip ([D46](../design/decisions.md#d46))                                                                                    | Sessions that start from another commit. The leaning keeps the rule: one build session per task                                                                      | [O18](../design/decisions.md#o18)                                    |
-| A permission mode needs a gate that fails closed ([D32](../design/decisions.md#d32))                                                                             | When nobody watches, refuse a launch whose effective mode differs from the one requested                                                                             | [O24](../design/decisions.md#o24)                                    |
-| Account login wherever the provider supports it ([D15](../design/decisions.md#d15))                                                                              | Unattended turns would run on API keys only                                                                                                                          | [O17](../design/decisions.md#o17)                                    |
+| Members collaborate on sessions (D11); `AGENTS.md` rule 4 reads it as "every message records its author"                                                         | Input the factory sends has no member pressing send                                                                                                                  | [O16](../design/decisions.md#o16)                                    |
+| Harness input is what members send (D42)                                                                                                                         | Input the factory sends; a `compact` input kind                                                                                                                      | [O16](../design/decisions.md#o16), [O20](../design/decisions.md#o20) |
+| Access comes only from a session role (D27)                                                                                                                      | Factory sessions need roles; asks span a task; agents may read other sessions                                                                                        | [O21](../design/decisions.md#o21), [O22](../design/decisions.md#o22) |
+| `session.ready` means the harness has resumed (D24)                                                                                                              | Reword it; also hand off after lost files or a full window                                                                                                           | [O19](../design/decisions.md#o19), [O20](../design/decisions.md#o20) |
+| The base commit is the default-branch tip (D46)                                                                                                                  | Sessions that start from another commit. The leaning keeps the rule: one build session per task                                                                      | [O18](../design/decisions.md#o18)                                    |
+| A permission mode needs a gate that fails closed (D32)                                                                                                           | When nobody watches, refuse a launch whose effective mode differs from the one requested                                                                             | [O24](../design/decisions.md#o24)                                    |
+| Account login wherever the provider supports it (D15)                                                                                                            | Unattended turns would run on API keys only                                                                                                                          | [O17](../design/decisions.md#o17)                                    |
 | Docs only, except vendoring tooling and code preparation ([D8](../design/decisions.md#d8), [D51](../design/decisions.md#d51), [D60](../design/decisions.md#d60)) | No conflict: `sync.ts` is vendoring tooling. Listed because hardening it changes code nobody asked to change. Other behavior code starts with the phase 0 risk tests | [O25](../design/decisions.md#o25)                                    |
 
 ## Risk tests to add
 
 All five are Proposed. The first ten risk tests are in the
-[roadmap](../design/12-roadmap.md#r1).
+roadmap.
 
 - <a id="r11"></a>**R11 · Role and skill placement**: where each harness loads
   instructions and skills from, and whether they survive resume and compaction.
@@ -278,7 +278,7 @@ All five are Proposed. The first ten risk tests are in the
   harness's permissions or change its credential source. Can the adapter read
   back the effective mode and credential source after open? Done when each
   harness has a list of override files and a check that refuses them. Claude
-  Code's settings lock is Proposed ([P50](../design/decisions.md#p50)).
+  Code's settings lock is Proposed (P50).
 - <a id="r15"></a>**R15 · Workflow across deploys and locally**: does an
   in-flight Workflow run keep running on the deployment that started it after
   a new deploy? Can Workflow run locally for scripted scenarios? Done when a
@@ -286,12 +286,12 @@ All five are Proposed. The first ten risk tests are in the
 
 Changes to existing risk tests (Proposed):
 
-- **Resume round trips** ([R1](../design/12-roadmap.md#r1),
-  [R2](../design/12-roadmap.md#r2)): a wrong harness session id must fail loudly.
-- **Pi** ([R10](../design/12-roadmap.md#r10)): the same, plus first-launch
+- **Resume round trips** (R1,
+  R2): a wrong harness session id must fail loudly.
+- **Pi** (R10): the same, plus first-launch
   warnings and a compact command with a completion event.
-- **Injected keys** ([R5](../design/12-roadmap.md#r5)): check first-launch warnings.
-- **Workflow wake pattern** ([R6](../design/12-roadmap.md#r6)): a planted bug
+- **Injected keys** (R5): check first-launch warnings.
+- **Workflow wake pattern** (R6): a planted bug
   for each race case; a runner that dies between turns; the re-wake budget; a
   stop that cancels queued turns.
 
@@ -307,7 +307,7 @@ Changes to existing risk tests (Proposed):
 - **On yes:** a new design doc, `16-factory-layer.md`, holds the first useful
   factory and this plan, with a row in the README reading order.
 - **On yes, other design docs change:** the data model, API, web app and
-  [roadmap](../design/12-roadmap.md) get the new tables, routes, pages and order;
+  roadmap get the new tables, routes, pages and order;
   the sandbox, harness and orchestration docs get the restore and recovery rules;
   the security and credential docs get the agent-tool and credential rules.
 - **When the user settles an item,** the new D item replaces the old text in

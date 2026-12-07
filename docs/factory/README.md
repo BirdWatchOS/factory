@@ -9,6 +9,12 @@ unless marked. Nothing in this folder is built (Decided,
 [D8](../design/decisions.md#d8)). Until the user decides, the
 [design docs](../design/README.md) win over this folder._
 
+_On 2026-12-07 the user removed the architecture this folder builds on, for a
+rework (Decided, [D61](../design/decisions.md#d61)). A decision id, risk test
+or design doc number written here as plain text, with no link (for example
+D27, R6 or 05), names a removed row, test or doc. They are in git at commit
+`f78ff77`._
+
 ## OpenRig in one minute
 
 - OpenRig is an open-source program that runs on one machine: a daemon with a

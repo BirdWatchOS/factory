@@ -1,11 +1,5 @@
 {
   "$schema": "./node_modules/oxfmt/configuration_schema.json",
-  "ignorePatterns": [
-    ".agents/**",
-    ".claude/**",
-    "pnpm-lock.yaml",
-    "**/next-env.d.ts",
-    "packages/runner/src/adapters/codex/generated/**"
-  ],
+  "ignorePatterns": [".agents/**", ".claude/**", "pnpm-lock.yaml", "**/next-env.d.ts"],
   "sortPackageJson": {}
 }

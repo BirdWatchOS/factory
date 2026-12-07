@@ -5,8 +5,7 @@ we pull its later changes without losing ours.
 
 ## Status
 
-- **Decided (D7):** whatever we take from T3 Code (UI, the harness
-  abstraction, …) is copied **by a script**, which copies only that part. We
+- **Decided (D7):** whatever we take from T3 Code is copied **by a script**, which copies only that part. We
   **store the T3 Code commit** we copied from, so we can see what changed
   upstream later and bring it over.
 - **Decided (D52):** copies are grouped in [file sets](./02-glossary.md#copying-from-upstream),
@@ -16,14 +15,11 @@ we pull its later changes without losing ours.
   to the docs-only phase (D8). The first copy is three file sets from T3 Code
   `cba2f06`, in `packages/ui`. What we took and why:
   [`vendor/t3code/NOTES.md`](../../vendor/t3code/NOTES.md).
-- **Decided (D60):** code preparation adds seven more file sets, owned UI
-  copies (D58) and official harness protocol code (D56), without product
-  features. D51 and D60 are exceptions to D8.
+- **Decided (D60):** code preparation adds six more UI file sets and owned UI
+  copies (D58), without product features. D51 and D60 are exceptions to D8.
 - **Decided (D59):** small helpers from other projects are rewritten with
   `// After <repo>@<sha> <path>` links. A project becomes an upstream only
   for code we expect to keep syncing. Today the only upstream is T3 Code.
-- **Decided (D57):** Sandcastle is ideas only, with no dependency or
-  `vendor/sandcastle/`.
 - **Decided (D54):** the repo lints and formats like T3 Code: oxlint and
   oxfmt at the versions T3 Code pins, with its settings and rules. oxfmt is
   the formatter step of every copy.
@@ -32,13 +28,12 @@ we pull its later changes without losing ours.
   holding back most of the diff viewer (P31, see
   [09](./09-webapp.md#what-we-lift-from-t3-code-and-how-much-work-it-is)).
 
-## Three kinds of copied code
+## Two kinds of copied code
 
-| Kind               | Where                                                                  | How it changes                                   | Who may edit                                                            | Checks                                 |
-| ------------------ | ---------------------------------------------------------------------- | ------------------------------------------------ | ----------------------------------------------------------------------- | -------------------------------------- |
-| Vendored (D7, D52) | `packages/ui/src/vendor/t3code/`, `packages/runner/src/vendor/t3code/` | Sync script and pinned file sets                 | We may edit, recording why in `vendor/t3code/NOTES.md`; prefer wrappers | `pnpm upstream check`, lint, typecheck |
-| Owned copy (D58)   | `packages/ui/src/components/`                                          | Copy once; apply wanted registry changes by hand | Ours to edit; record every edit in `NOTES.md` beside the files          | Lint, typecheck; provenance review     |
-| Generated (D56)    | `packages/runner/src/adapters/codex/generated/`                        | Regenerate from the pinned Codex CLI             | Generator only; never edit by hand                                      | `pnpm codex-types --check`, typecheck  |
+| Kind               | Where                            | How it changes                                   | Who may edit                                                            | Checks                                 |
+| ------------------ | -------------------------------- | ------------------------------------------------ | ----------------------------------------------------------------------- | -------------------------------------- |
+| Vendored (D7, D52) | `packages/ui/src/vendor/t3code/` | Sync script and pinned file sets                 | We may edit, recording why in `vendor/t3code/NOTES.md`; prefer wrappers | `pnpm upstream check`, lint, typecheck |
+| Owned copy (D58)   | `packages/ui/src/components/`    | Copy once; apply wanted registry changes by hand | Ours to edit; record every edit in `NOTES.md` beside the files          | Lint, typecheck; provenance review     |
 
 **Decided (D58):** shadcn/ui agent components and coss ui's toast are owned
 copies from their registries, outside the sync script. Source URLs, fetch
@@ -46,15 +41,6 @@ dates, hashes and every edit are recorded in
 [`packages/ui/src/components/NOTES.md`](../../packages/ui/src/components/NOTES.md).
 MIT texts are in [`LICENSES.md`](../../packages/ui/src/components/LICENSES.md)
 beside it. If we want a later registry change, read it and apply it by hand.
-
-**Decided (D56):** `pnpm codex-types` runs
-[`scripts/codex-types.ts`](../../scripts/codex-types.ts) to generate app-server
-types from the CLI pinned in
-[`infra/harness-snapshot/versions.json`](../../infra/harness-snapshot/versions.json).
-`--check` fails if a fresh run differs from the checked-in types. This is
-separate from the sync script: file sets, 3-way merges and a brand check add
-nothing to generated files that we never edit. Generated types are excluded
-from oxfmt and oxlint.
 
 The rest of this page describes the vendoring script as built.
 
@@ -90,8 +76,6 @@ scripts/
 packages/ui/src/
 ├── vendor/t3code/         web copies plus client-runtime/ and shared/ helpers
 └── lib/                   our stand-ins for upstream modules we do not copy
-packages/runner/src/
-└── vendor/t3code/         server helper copies
 ```
 
 The copies live where the code is used, not in `vendor/`. `vendor/` holds only
@@ -101,9 +85,9 @@ imports between them keep their shape.
 
 ### Current file sets
 
-Checked against `vendor/t3code/lock.json` on 2026-12-06: 10 file sets,
-102 files, all at `cba2f06`. There are 101 files in `packages/ui` and one in
-`packages/runner` (D51, D60).
+Checked against `vendor/t3code/manifest.jsonc` and `vendor/t3code/lock.json`
+on 2026-12-07: 9 file sets, 101 files, all at `cba2f06` and all in
+`packages/ui` (D51, D60).
 
 The D60 sets used `deps` and `add` with `--at cba2f06`: for an unpinned
 set their default is `origin/HEAD`. For the exact files, reasons and local
@@ -397,8 +381,8 @@ upstream in lines nobody changed.
 2. The vendored folders (`packages/*/src/vendor`), without that report
    (**Proposed, P32**). Their `// oxlint-disable-next-line t3code/<rule>`
    comments name T3 Code's lint plugin, which we do not load, so oxlint would
-   call them unused. Every other rule applies. The current inventory is 102
-   vendored files across UI and runner packages (D60).
+   call them unused. Every other rule applies. The current inventory is 101
+   vendored files in `packages/ui` (D51, D60).
 
 Keep both tools at the versions T3 Code pins. When a sync moves to an
 upstream commit with a newer `vite-plus` (the catalog in T3 Code's
@@ -435,7 +419,8 @@ Add file sets in dependency order. For the first copy: `ui-helpers`, then
 
 1. **Copy small, on purpose.** Small file sets of individual files, never
    whole packages. T3 Code's `client-runtime` and `shared` packages are large
-   and tightly bound to Effect, and the adapters run to ~27k lines.
+   and tightly bound to Effect, and its three production adapter files run
+   to ~27k lines.
 2. **Prefer pristine.** Wrap or extend a vendored component in our own file
    instead of editing it. Pristine files sync with no thought. Edit only when
    wrapping is not possible, and note why in `NOTES.md`.
@@ -458,9 +443,9 @@ Add file sets in dependency order. For the first copy: `ui-helpers`, then
    then `pull`. A green merge can still be a wrong merge.
 6. **Sync on a schedule, not on a whim.** Proposed: check `status` monthly, and
    whenever upstream fixes a bug we have.
-7. **Ideas are not vendored.** When we take an idea but write our own code
-   (most of the orchestration), we link the T3 Code file in a code comment
-   with the commit, e.g. `// After t3code@cba2f06 apps/server/src/orchestration-v2/EffectOutbox.ts`.
+7. **Ideas are not vendored.** When we take an idea but write our own code,
+   we link the T3 Code file in a code comment with the commit,
+   e.g. `// After t3code@cba2f06 <path>`.
    `status` lists these links when their upstream file has changed since.
 
 ## The reference checkout
@@ -485,9 +470,6 @@ we expect to keep syncing. Today T3 Code is the only upstream. Rewrite
 small helpers from other projects and link them with
 `// After <repo>@<sha> <path>` comments.
 
-**Decided (D57):** Sandcastle is ideas only, with no dependency or vendored
-copy. See the [Sandcastle study](./14-sandcastle-study.md).
-
 ## Alternatives considered
 
 | Option                                                                                     | Why not                                                                                                                                                 |
@@ -499,4 +481,3 @@ copy. See the [Sandcastle study](./14-sandcastle-study.md).
 | Commit in each file's header                                                               | Conflicts on every merge of an edited file. The lock holds the commit.                                                                                  |
 | Store pristine or modified in the lock                                                     | Goes stale on every edit and every reformat. Computed on each run instead.                                                                              |
 | Registry adapter in the sync script                                                        | Rejected: registry JSON has no commit to pin; about 1,500 lines of owned components will be edited anyway (D58). Read and apply wanted changes by hand. |
-| Codex types as a sync-script mode                                                          | Generated files are never edited; file sets, 3-way merges and brand checks add nothing (D56).                                                           |

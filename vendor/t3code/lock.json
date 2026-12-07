@@ -226,18 +226,6 @@
         }
       }
     },
-    "runner-helpers": {
-      "commit": "cba2f06bc7fcaf14eb6a43754a03415ba9652c5f",
-      "commitDate": "2026-12-04",
-      "syncedAt": "2026-12-06T09:13:14.578Z",
-      "files": {
-        "apps/server/src/checkpointing/Diffs.ts": {
-          "to": "packages/runner/src/vendor/t3code/checkpointing/Diffs.ts",
-          "upstreamBlob": "c832b62d13ba6ad31fa6237662d7e0b28c416ed0",
-          "copiedHash": "sha256:4dbb1ca7ee0367eb7b186a300ba1668e9d0df794a63b9ce16cb7ccaf254063f2"
-        }
-      }
-    },
     "shared-helpers": {
       "commit": "cba2f06bc7fcaf14eb6a43754a03415ba9652c5f",
       "commitDate": "2026-12-04",

@@ -115,7 +115,7 @@ before it creates anything
 
 **For Hatchery:** Proposed for [step 3f](./10-hatchery-plan.md#step-3f).
 `POST /api/projects/:id/teams` writes the team and its seats in one transaction
-with a command receipt ([P28](../design/decisions.md#p28)). It starts no
+with a command receipt (P28). It starts no
 session. A seat's session starts when work arrives. Seat changes take
 `expectedRevision` and a `clientId`. Removing a seat moves its open assignments
 to a seat the caller names, or refuses.
@@ -145,7 +145,7 @@ teams: "start a session as a reviewer". The step waits for a risk test on where
 each harness loads instructions ([R11](./10-hatchery-plan.md#r11)).
 
 The template has no permission mode, because a mode is real only at one
-harness's gate (Decided, [D32](../design/decisions.md#d32)). The runner places
+harness's gate (Decided, D32). The runner places
 it in the harness home, or passes it when it opens the harness. It never goes in
 the workspace, so role text never reaches a commit.
 
@@ -200,7 +200,7 @@ as asks ([P37](../design/decisions.md#p37)).
 
 A note from one seat to another, such as a work notice (OpenRig: wake), is
 harness input that no member sent. Today harness input is only what members send
-(Decided, [D42](../design/decisions.md#d42)). Its author is an open question
+(Decided, D42). Its author is an open question
 ([O16](../design/decisions.md#o16)).
 
 ## What we leave behind
@@ -226,15 +226,15 @@ Chapter 10 lists [all open questions](./10-hatchery-plan.md#open-questions).
 
 - **Who is the author of harness input the factory sends?**
   ([O16](../design/decisions.md#o16)) Leaning: the member the factory acts for.
-  That widens who sends harness input ([D42](../design/decisions.md#d42)).
+  That widens who sends harness input (D42).
 - **Which credential runs a seat's turns that no member sent?**
   ([O17](../design/decisions.md#o17)) Leaning: API keys only, chosen per seat,
   with the credential owner's permission.
 - **May a session start from a commit other than the default-branch tip?**
   ([O18](../design/decisions.md#o18)) Leaning: no. Keep the rule that a session
-  starts from that tip ([D46](../design/decisions.md#d46)).
+  starts from that tip (D46).
 - **Who holds session roles on a session the factory creates?**
   ([O21](../design/decisions.md#o21)) Leaning: copy the task's roles.
 - **Do we accept that seat calls widen the risk accepted in
-  [10](../design/10-security.md)?** ([O23](../design/decisions.md#o23)) Leaning:
+  10?** ([O23](../design/decisions.md#o23)) Leaning:
   yes, with limits.

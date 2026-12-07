@@ -50,11 +50,11 @@ const rehypePlugins: PluggableList = [
   [
     harden,
     {
-      allowedImagePrefixes: [API_ORIGIN, BLOB_ORIGIN], // only our API and Blob
+      allowedImagePrefixes: IMAGE_ORIGINS, // only origins we allow
       allowDataImages: false,
       allowedLinkPrefixes: ["*"], // links are guarded by link safety below
       allowedProtocols: ["https", "http", "mailto"],
-      defaultOrigin: API_ORIGIN,
+      defaultOrigin: APP_ORIGIN,
     },
   ],
 ];
@@ -64,7 +64,8 @@ const rehypePlugins: PluggableList = [
 </Streamdown>;
 ```
 
-This snippet was typechecked in `packages/ui` on 2026-12-06.
+This snippet was typechecked in `packages/ui` on 2026-12-06, and again on 2026-12-07 after its
+origin placeholders were renamed.
 
 - `defaultRehypePlugins` has four keys in 2.8.1: `raw`, `sanitize`, `undoubleClobberPrefix`,
   `harden`. Passing `rehypePlugins` replaces the whole list, so list every step you keep. The
@@ -75,7 +76,7 @@ This snippet was typechecked in `packages/ui` on 2026-12-06.
   under `packages/ui/node_modules/streamdown/dist/` (a link into `node_modules/.pnpm`). Point an
   `@source` at that path from the app's CSS, and at `@streamdown/code/dist/`. Not tried yet.
 - Mermaid, math and CJK are separate plugins. We did not install them.
-- One highlighter engine for markdown and diffs (Pierre's) is a later choice. Phase 1 uses
+- One highlighter engine for markdown and diffs (Pierre's) is a later choice. For now we use
   `@streamdown/code`.
 
 ## Shiki and the owned highlighter
@@ -117,26 +118,23 @@ is fetched when a row is expanded (09). Render it inside the owned Code Block.
 ## `@shadcn/react`
 
 Two headless primitives: `@shadcn/react/message-scroller` and `@shadcn/react/questionnaire`.
-The owned copies style them. The Questionnaire logic (order, validation, keyboard) is the part
-we would otherwise write for Pi extension dialogs and Claude Code and Codex questions. The
-package is 0.x; it is pinned exactly.
+The owned copies style them. The Questionnaire logic handles order, validation and keyboard
+input. The package is 0.x; it is pinned exactly.
 
 ## Legend List or Message Scroller
 
 Proposed in [09](../design/09-webapp.md): `@legendapp/list` (what T3 uses) stays the default
-for long timelines, and the phase-1 web spike measures it against Message Scroller with a fake
-session of about 2,000 tool rows, a streaming tail and paged history. Legend List virtualizes,
-but T3 carries a first-frame measurement patch that is not in 3.9.2, and T3's anchoring and
-follow code is spread over many files. Message Scroller handles follow, anchoring on prepend and
-jump-to-message, but renders every row. Exactly one of them owns scrolling; never stack them.
-Legend List is not installed yet.
+for long timelines, and a measurement against Message Scroller with a fake session of about
+2,000 tool rows, a streaming tail and paged history picks one. Legend List virtualizes, but T3 carries a first-frame measurement patch that is not in 3.9.2,
+and T3's anchoring and follow code is spread over many files. Message Scroller handles follow,
+anchoring on prepend and jump-to-message, but renders every row. Exactly one of them owns
+scrolling; never stack them. Legend List is not installed yet.
 
 ## Considered and not taken
 
-| Option                                           | Why not                                                                                                                                             |
-| ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Our own markdown pipeline, or T3's Pierre Words  | Streamdown does streaming, block caching and safety for one dependency. Pierre Words is a patched local build.                                      |
-| Importing `shadcn/tailwind.css`                  | The `shadcn` package is the CLI, with 32 dependencies. We copied the two utilities we use.                                                          |
-| A registry source in the sync script             | Registry JSON has no commit to pin, and we will edit these components anyway (D58).                                                                 |
-| T3 Code's `terminalOutput` module                | It lives in `@t3tools/shared` and cannot be copied; `anser` does the job.                                                                           |
-| `@microsoft/fetch-event-source` (for the client) | Last released in 2021. The candidate for `packages/client-core` is `eventsource-parser` under our own reader and single retry owner. Not installed. |
+| Option                                          | Why not                                                                                                        |
+| ----------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| Our own markdown pipeline, or T3's Pierre Words | Streamdown does streaming, block caching and safety for one dependency. Pierre Words is a patched local build. |
+| Importing `shadcn/tailwind.css`                 | The `shadcn` package is the CLI, with 32 dependencies. We copied the two utilities we use.                     |
+| A registry source in the sync script            | Registry JSON has no commit to pin, and we will edit these components anyway (D58).                            |
+| T3 Code's `terminalOutput` module               | It lives in `@t3tools/shared` and cannot be copied; `anser` does the job.                                      |

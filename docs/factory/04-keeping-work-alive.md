@@ -51,14 +51,14 @@ with a `stop_reason` and never sends `session.ready`.
 
 _How one activation reaches its restore result (Proposed)._
 
-| Restore result                            | Means                                                                                                                                                                        |
-| ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `fresh`                                   | No saved bundle, so no earlier conversation. Lost files are never `fresh`                                                                                                    |
-| `resumed`                                 | The harness reported the requested harness session from the latest `ready` bundle                                                                                            |
-| `resumed_older_bundle`                    | The same from an earlier bundle, after a failed hash check                                                                                                                   |
-| `context_handoff`, reason `incompatible`  | A new harness session given the old transcript, because the adapter cannot resume that version or format. Decided (design [05](../design/05-harness-adapters.md#the-runner)) |
-| `context_handoff`, reason `files_missing` | The same, because saved bundles exist but their harness session files are lost. Open ([O19](../design/decisions.md#o19))                                                     |
-| `context_handoff`, reason `context_full`  | The same, because the context window is full and cannot be compacted. Open ([O20](../design/decisions.md#o20))                                                               |
+| Restore result                            | Means                                                                                                                         |
+| ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `fresh`                                   | No saved bundle, so no earlier conversation. Lost files are never `fresh`                                                     |
+| `resumed`                                 | The harness reported the requested harness session from the latest `ready` bundle                                             |
+| `resumed_older_bundle`                    | The same from an earlier bundle, after a failed hash check                                                                    |
+| `context_handoff`, reason `incompatible`  | A new harness session given the old transcript, because the adapter cannot resume that version or format. Decided (design 05) |
+| `context_handoff`, reason `files_missing` | The same, because saved bundles exist but their harness session files are lost. Open ([O19](../design/decisions.md#o19))      |
+| `context_handoff`, reason `context_full`  | The same, because the context window is full and cannot be compacted. Open ([O20](../design/decisions.md#o20))                |
 
 In phase 1 the bundle pointer moves only to a `ready` bundle. One check
 function runs first in `provisionSandbox`. In phase 2 that function also
@@ -172,7 +172,7 @@ new holder. In OpenRig, a successor read its predecessor's context reading
 [step 3b](./10-hatchery-plan.md#step-3b) (Proposed,
 [P35](../design/decisions.md#p35)). A task's build and fix work share one
 build session; each review gets a new one. A session keeps one branch and a
-fixed base commit (Decided, [D46](../design/decisions.md#d46)). So a seat
+fixed base commit (Decided, D46). So a seat
 changeover (OpenRig: seat handover) is the everyday path.
 
 From [step 3f](./10-hatchery-plan.md#step-3f), seat commands take
@@ -183,11 +183,11 @@ for changeover is API transactions that react to the successor's
 ## What we leave behind
 
 - tmux, screen reading and context size from transcript bytes: harnesses run
-  headless (Decided, [D36](../design/decisions.md#d36)) and report usage.
+  headless (Decided, D36) and report usage.
 - Team restore points (OpenRig: rig snapshot): Postgres is current (Decided,
-  [D10](../design/decisions.md#d10)), and every turn that ran is saved.
+  D10), and every turn that ran is saved.
 - The daemon lifecycle and its 30 s auto-restart timer: the server runs on
-  Vercel Functions and Workflow (Decided, [D3](../design/decisions.md#d3)).
+  Vercel Functions and Workflow (Decided, D3).
   The recovery job and webhooks do this work.
 - The idle reaper and seat pools: the idle timeout and a free `stopped`
   session cover them.
@@ -200,7 +200,7 @@ for changeover is API transactions that react to the successor's
 
 - Should `session.ready` mean "open and able to take harness input", and may
   lost files lead to a context handoff ([O19](../design/decisions.md#o19))?
-  Both widen [D24](../design/decisions.md#d24). Leaning: yes to both, always
+  Both widen D24. Leaning: yes to both, always
   shown in the timeline.
 - Add a `compact` harness input, and a context handoff for a full window
   ([O20](../design/decisions.md#o20))? Both extend Decided rules. Leaning:
@@ -208,7 +208,7 @@ for changeover is API transactions that react to the successor's
   because a session holds one task.
 - May a session start from a commit other than the default-branch tip
   ([O18](../design/decisions.md#o18))? Leaning: keep
-  [D46](../design/decisions.md#d46) and change seats at a clean point.
+  D46 and change seats at a clean point.
 - Who authors input the factory sends, such as a successor's briefing
   ([O16](../design/decisions.md#o16))? Leaning: the member it acts for.
 - Which credential runs turns no member sent

@@ -9,13 +9,7 @@
     "typecheck": "next typegen && tsc --noEmit"
   },
   "dependencies": {
-    "@opentelemetry/api": "1.10.0",
-    "@upstash/redis": "1.41.1",
-    "@vercel/sandbox": "5.2.0",
-    "better-auth": "1.7.29",
-    "ioredis": "6.1.1",
-    "next": "16.5.0",
-    "workflow": "5.9.0"
+    "next": "16.5.0"
   },
   "devDependencies": {
     "@hatchery/typescript-config": "workspace:*",

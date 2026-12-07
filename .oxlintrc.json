@@ -5,7 +5,7 @@
 // Added: oxlint's Next.js plugin for apps/. Design: docs/design/11-upstream-vendoring.md.
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "ignorePatterns": ["**/next-env.d.ts", "packages/runner/src/adapters/codex/generated/**"],
+  "ignorePatterns": ["**/next-env.d.ts"],
   "plugins": ["eslint", "oxc", "react", "unicorn", "typescript"],
   "categories": {
     "correctness": "warn",

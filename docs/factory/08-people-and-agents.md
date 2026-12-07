@@ -27,7 +27,7 @@ unless marked._
 A decision that lives only in one session's timeline, or in chat, gets missed.
 In Hatchery it also costs money. A waiting turn keeps its sandbox up for up
 to 24 hours (Proposed). Then its requests expire (Decided,
-[D45](../design/decisions.md#d45)).
+D45).
 
 1. Build the list as a read over existing records, never a second store. Each
    row points to its source and leaves when that record changes.
@@ -77,7 +77,7 @@ agent is told "don't close it and don't take the action: keep the item and ask"
 [P37](../design/decisions.md#p37)), from [step 3b](./10-hatchery-plan.md#step-3b).
 A harness (OpenRig: runtime) raises a request inside a turn, and the request
 cannot outlive the harness process (Decided,
-[D45](../design/decisions.md#d45)). An ask goes to the member it names, else
+D45). An ask goes to the member it names, else
 the task's requester. Who may answer is Open
 (see [Decisions needed](#decisions-needed)).
 
@@ -190,9 +190,9 @@ no longer matches.
 
 - Terminal Feed, seat panes, `rig send` and `rig capture`: built on tmux.
   Hatchery drives harnesses headless, through harness input and events
-  (Decided, [D36](../design/decisions.md#d36), [D42](../design/decisions.md#d42)).
+  (Decided, D36, D42).
 - The unnamed terminal actor `human@host`: Hatchery members sign in through
-  Better Auth (Decided, [D19](../design/decisions.md#d19)). Who is the author
+  Better Auth (Decided, D19). Who is the author
   of input the factory sends is Open ([O16](../design/decisions.md#o16)).
 - A sender header as identity, and a local caller as `owner`: a trusted-machine
   model. Hatchery uses the runner token plus a server lookup (method 3).
@@ -200,7 +200,7 @@ no longer matches.
   Hatchery has a launch plan, a product flow, instead (method 6).
 - A default "permit" when nobody can be asked: Hatchery never auto-answers
   outside the selected mode's declared policy (Decided,
-  [D32](../design/decisions.md#d32)). Requests wait.
+  D32). Requests wait.
 
 ## Decisions needed
 

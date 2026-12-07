@@ -41,16 +41,16 @@ column (`docs/as-built/test-layers.md:33-60`, doc).
 [P47](../design/decisions.md#p47)). Today only level 1 exists. Level 5 runs on
 every PR once a risk test shows Workflow runs locally ([R15](./10-hatchery-plan.md#r15)).
 
-| Level                      | What runs                                                                                 | Proves                                                                                                   | Cannot prove                   | When                           |
-| -------------------------- | ----------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- | ------------------------------ | ------------------------------ |
-| 1 Static                   | `pnpm check`, `pnpm typecheck`, `pnpm upstream check`, `pnpm codex-types --check` (exist) | Types, lint, format, vendoring records, generated Codex types                                            | Any runtime behaviour          | Every change                   |
-| 2 Unit and Postgres        | `packages/db`, `packages/contracts` and API routes on a real Postgres                     | State machines, `seq`, command receipts                                                                  | Workflow, sandbox, harness     | Every change                   |
-| 3 Recorded traffic         | The real adapter replays traffic recorded from each pinned harness                        | The adapter maps real frames to our events                                                               | Timing; new harness versions   | Adapter changes                |
-| 4 Runner contract test     | The runner against a fake API and a fake harness fed level 3 recordings                   | The runner's promises                                                                                    | Real harness, real sandbox     | Runner changes                 |
-| 5 Scripted-agent tests     | Real API, Postgres, Workflow, runner; a scripted agent; a fake `sandbox.ts`               | Lease, retry, save, restore, planted faults                                                              | Real Vercel Sandbox, harness   | High-risk shared code          |
-| 6 The same, in the cloud   | Level 5 on a preview deployment with real Vercel Sandbox and Workflow                     | Vercel behaviour of the kind [R3](../design/12-roadmap.md#r3) and [R6](../design/12-roadmap.md#r6) probe | Real harness, real model       | Release candidate check        |
-| 7 Real harness, fake model | A pinned harness in a sandbox, talking to a fake model server                             | What the harness sent; resume, approvals                                                                 | Model decisions; injected keys | Snapshot and release candidate |
-| 8 Live-model checks        | A real harness and a real model on named cases                                            | Agent behaviour on those cases                                                                           | Repeatability; overall quality | By hand, on triggers           |
+| Level                      | What runs                                                                   | Proves                                       | Cannot prove                   | When                           |
+| -------------------------- | --------------------------------------------------------------------------- | -------------------------------------------- | ------------------------------ | ------------------------------ |
+| 1 Static                   | `pnpm check`, `pnpm typecheck`, `pnpm upstream check` (exist)               | Types, lint, format, vendoring records       | Any runtime behaviour          | Every change                   |
+| 2 Unit and Postgres        | `packages/db`, `packages/contracts` and API routes on a real Postgres       | State machines, `seq`, command receipts      | Workflow, sandbox, harness     | Every change                   |
+| 3 Recorded traffic         | The real adapter replays traffic recorded from each pinned harness          | The adapter maps real frames to our events   | Timing; new harness versions   | Adapter changes                |
+| 4 Runner contract test     | The runner against a fake API and a fake harness fed level 3 recordings     | The runner's promises                        | Real harness, real sandbox     | Runner changes                 |
+| 5 Scripted-agent tests     | Real API, Postgres, Workflow, runner; a scripted agent; a fake `sandbox.ts` | Lease, retry, save, restore, planted faults  | Real Vercel Sandbox, harness   | High-risk shared code          |
+| 6 The same, in the cloud   | Level 5 on a preview deployment with real Vercel Sandbox and Workflow       | Vercel behaviour of the kind R3 and R6 probe | Real harness, real model       | Release candidate check        |
+| 7 Real harness, fake model | A pinned harness in a sandbox, talking to a fake model server               | What the harness sent; resume, approvals     | Model decisions; injected keys | Snapshot and release candidate |
+| 8 Live-model checks        | A real harness and a real model on named cases                              | Agent behaviour on those cases               | Repeatability; overall quality | By hand, on triggers           |
 
 ## 2 · How to make a regression test prove it can fail
 
@@ -69,10 +69,10 @@ a command to its effect, so it passed whether or not the effect happened.
 **In OpenRig:** "A scenario that cannot be shown RED is not delivered"
 (`packages/test-system/README.md:51-65`, doc).
 
-**For Hatchery:** Each race case in risk test [R6](../design/12-roadmap.md#r6)
+**For Hatchery:** Each race case in risk test R6
 gets a planted fault (Proposed, [P47](../design/decisions.md#p47)).
 
-Risk test code stays throwaway (Decided, [D49](../design/decisions.md#d49)).
+Risk test code stays throwaway (Decided, D49).
 So phase 1 rewrites the pairs as lasting scripted-agent tests.
 
 | Hostile condition                                          | Assertion                                                                            | Planted fault                                               |
@@ -133,7 +133,7 @@ fake model servers, with pinned versions and executable hashes
 (`packages/test-system/delivery/README.md:3-49,118-134`, doc).
 
 **For Hatchery:** Every harness host meets the same contract (Decided,
-[D38](../design/decisions.md#d38)). A harness snapshot becomes `ready` only
+D38). A harness snapshot becomes `ready` only
 after both tests pass in a fresh sandbox made from it (Proposed,
 [P42](../design/decisions.md#p42)). Never run them in the build sandbox.
 
@@ -168,7 +168,7 @@ From the first release members use, `docs/releases/` gets notes (Proposed). A
 deploy gets them when it changes contracts, migrations, the runner or the
 harness snapshot. They say when a runner or harness change reaches running
 sessions: not before the session's next activation, because the harness opens
-once per activation (Decided, [D24](../design/decisions.md#d24)).
+once per activation (Decided, D24).
 
 ## 6 · How to give contributing agents rules, and check the mechanical ones
 
@@ -193,7 +193,7 @@ file is named (`scripts/leak-guard-rules.mjs:41-55`).
 AGENTS.md, and a PR template with the three answers. Agents that change
 Hatchery test against a separate deployment (Proposed,
 [P48](../design/decisions.md#p48)). Otherwise a test could act as their own
-session's runner ([10](../design/10-security.md#the-runners-channel-to-our-api)).
+session's runner (10).
 
 `pnpm upstream check` has the leak scanner's gap today. A missing `brandCheck`
 loads zero brand words, and the check passes. Fixing it now is Open
@@ -203,8 +203,8 @@ no rules load (Proposed, [P47](../design/decisions.md#p47)).
 ## What we leave behind
 
 - tmux test servers, screen-text recognisers, the port lock and network
-  cells: harnesses run headless (Decided, [D36](../design/decisions.md#d36)),
-  and each session has its own sandbox (Decided, [D5](../design/decisions.md#d5)).
+  cells: harnesses run headless (Decided, D36),
+  and each session has its own sandbox (Decided, D5).
 - Install and portability checks: Hatchery is hosted, with fixed paths.
 - A runner conformance kit for outside authors: we write our own adapters.
 - The `rig context get` grader: it is tied to OpenRig's context packs.
@@ -218,8 +218,8 @@ These questions are Open. Each shows our leaning.
   Leaning: now; it is small and closes a silent pass.
 - Should `session.ready` mean "open and able to take harness input"
   ([O19](../design/decisions.md#o19))? Today it means the harness has resumed
-  (Decided, [D24](../design/decisions.md#d24)). The restore result would say
+  (Decided, D24). The restore result would say
   whether it resumed. May a context handoff also follow lost harness session
   files? Leaning: yes to both.
 - When do we build the function-hosted Hatchery harness
-  ([O15](../design/decisions.md#o15))? Leaning: not before phase 3.
+  (O15)? Leaning: not before phase 3.

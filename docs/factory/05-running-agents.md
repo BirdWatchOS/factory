@@ -46,7 +46,7 @@ adapter) is a capability
 **For Hatchery:** capabilities are proven before they are offered (Proposed,
 [P42](../design/decisions.md#p42)). Pi comes first, in phases 0 and 1; the
 other harnesses come later. Each flag in design
-[05](../design/05-harness-adapters.md)'s `HarnessCapabilities` gets one of
+05's `HarnessCapabilities` gets one of
 the three answers. The UI offers only `supported`.
 
 A harness snapshot reaches `ready` only when levels 4 and 7 pass. The record
@@ -76,8 +76,8 @@ lives. After a replacement, taken input has "result unknown" (doc).
 never `delivered` (`docs/reference/harness-runner-contract.md:372-381`, doc).
 
 **For Hatchery:** Proposed. The stages and runner rules come in phase 1, on
-the runner protocol in design [05](../design/05-harness-adapters.md#the-runner)
-and [08](../design/08-api-and-streaming.md#routes-for-the-runner). Work
+the runner protocol in design 05
+and 08. Work
 notices come in [step 3b](./10-hatchery-plan.md#step-3b), staged by the
 handoff transaction ([P36](../design/decisions.md#p36)).
 
@@ -87,8 +87,8 @@ handoff transaction ([P36](../design/decisions.md#p36)).
   prompt is sent, so it does not prove delivery.
 - After a `lost` turn, no notice goes out. The assignment goes to the
   attention list (OpenRig: attention surface).
-- Gap: `waitForTurnEnd` ([06](../design/06-orchestration.md)) records `lost`
-  without checking `consumed`. Risk test [R6](../design/12-roadmap.md#r6)
+- Gap: `waitForTurnEnd` (06) records `lost`
+  without checking `consumed`. Risk test R6
   should cover this.
 
 ## 3 · How to know which conversation a launch opened
@@ -119,7 +119,7 @@ readiness ignores other ids
 - A mismatched or unconfirmed resume never sends `session.ready`. The session
   goes `failed`.
 - The Decided design has one context handoff reason: `incompatible`
-  (design [05](../design/05-harness-adapters.md#the-runner)).
+  (design 05).
 - Two more are Open: `files_missing` ([O19](../design/decisions.md#o19)) and
   `context_full` ([O20](../design/decisions.md#o20)).
 - Seat history (OpenRig: occupant generation) needs no counter. The session
@@ -149,7 +149,7 @@ evidence comes in [step 3c](./10-hatchery-plan.md#step-3c), with review on
 one commit ([P44](../design/decisions.md#p44)).
 
 - `completed` already means success only (Decided,
-  [D25](../design/decisions.md#d25)). `lost` is the unknown turn outcome.
+  D25). `lost` is the unknown turn outcome.
 - One module in `packages/contracts` (planned) holds every status list.
   Clients show an unknown value as "unknown".
 - A hijacked agent can write into its own timeline, so `task_close` is only a
@@ -189,11 +189,11 @@ request is Open ([O24](../design/decisions.md#o24)).
   holds it today, a seat later.
 - A request stays `pending` on the attention list. Nothing answers it outside
   the selected mode's declared policy, and the gate fails closed (Decided,
-  [D32](../design/decisions.md#d32)).
+  D32).
 - A repo's Claude Code settings must not widen the mode or add an allowing
-  hook (Proposed, [P50](../design/decisions.md#p50)). So for now Claude Code
+  hook (Proposed, P50). So for now Claude Code
   loads no repo settings. Whether it reads the repo's `CLAUDE.md` is Open
-  ([O26](../design/decisions.md#o26)).
+  (O26).
 - A repo file that redirects the provider stops the activation with
   `credential_conflict`. The credential stays `active`: the fault is the
   repo's.
@@ -227,13 +227,13 @@ new sessions only.
 
 - Terminal machinery and terminal-only harnesses, such as tmux panes, screen
   reading and Cursor: we drive harnesses headless and read events (Decided,
-  [D36](../design/decisions.md#d36)).
+  D36).
 - Harness definitions loaded at run time: harnesses are pinned in the harness
-  snapshot (Decided, [D5](../design/decisions.md#d5)).
+  snapshot (Decided, D5).
 - Permitting at once when nobody can be asked: it breaks the fail-closed gate
-  (Decided, [D32](../design/decisions.md#d32)).
+  (Decided, D32).
 - The system team's (OpenRig: kernel) broad defaults: access comes from
-  session roles (Decided, [D27](../design/decisions.md#d27)).
+  session roles (Decided, D27).
 - Machine-local tokens and a shared `CODEX_HOME`: each session has its own
   runner token and sandbox.
 

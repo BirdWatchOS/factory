@@ -48,7 +48,7 @@ Its pieces have no hash; the hash is Hatchery's addition.
 member's message are the whole briefing. This assumes each harness reads the
 repo's instruction files on its own, which is not yet checked (risk test
 [R11](./10-hatchery-plan.md#r11)). Whether Claude Code reads the repo's
-`CLAUDE.md` at all is Open ([O26](../design/decisions.md#o26)).
+`CLAUDE.md` at all is Open (O26).
 
 From [step 3e](./10-hatchery-plan.md#step-3e), the API composes an immutable
 `briefings` row in the same transaction as the message that carries it
@@ -87,7 +87,7 @@ resume token stops as `awaiting-decision`, unless a person asked for `--fresh`
 
 **For Hatchery:** leave stop-and-ask. Work goes on with nobody watching, so a
 native resume that fails on version or format becomes a visible context handoff
-(Decided, design [05](../design/05-harness-adapters.md#the-runner)). That
+(Decided, design 05). That
 handoff will carry a changeover briefing (Proposed for phase 2,
 [P45](../design/decisions.md#p45)). A handoff after lost session files is still
 Open ([O19](../design/decisions.md#o19)).
@@ -127,7 +127,7 @@ and keeps the files out of bundles.
 
 The session part of a briefing rides on the member's message (Proposed,
 [P46](../design/decisions.md#p46)). So every harness input still comes from a
-member, as [D42](../design/decisions.md#d42) says. A briefing counts as
+member, as D42 says. A briefing counts as
 delivered at the harness's own `turn.started`, not at `consumed`.
 
 ## 4 · How to hand work to a new conversation
@@ -193,7 +193,7 @@ project rule goes into the repo by PR.
 ## What we leave behind
 
 - Terminal text delivery and paced walks (`rig walk`): Hatchery runs
-  harnesses headless (Decided, [D36](../design/decisions.md#d36)).
+  harnesses headless (Decided, D36).
 - Seat folders on one host for lessons and skills: sandboxes are disposable,
   so the repo and Postgres hold knowledge.
 - Hidden re-briefing hooks: a re-briefing is a visible message.

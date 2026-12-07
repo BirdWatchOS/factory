@@ -22,9 +22,6 @@ are in [`vendor/t3code/NOTES.md`](../../vendor/t3code/NOTES.md).
 | `client-runtime-helpers` | 5     | In `client-runtime/`: `clock` (server clock offset, second and minute ticks, deadlines), `delayedStatus`, `diffFileOrder` (order files for review), `state/pendingUserInput` (answer state for multi-question prompts), `work-log/scrollAnchor`.                                                                                                                   |
 | `shared-helpers`         | 3     | In `shared/`: `chatList` (anchored end space for a chat list), `proposedPlanText` (plan title and display markdown, uses `unified` + `remark-parse`), `textDirection` (RTL detection).                                                                                                                                                                             |
 
-The tenth file set, `runner-helpers`, goes to `packages/runner` (see
-[the server guide](../server/runner.md#vendored-diffsts)).
-
 Things to know when you use them:
 
 - They expect T3 Code's CSS variables and utilities. See [styling.md](./styling.md).
@@ -77,17 +74,14 @@ Our small modules that stand in for upstream modules we did not copy. The sync s
 the vendored files' imports to them (`replacements` and `importMap` in
 [`manifest.jsonc`](../../vendor/t3code/manifest.jsonc)).
 
-| File                 | Stands in for                 | What it does                                                                  |
-| -------------------- | ----------------------------- | ----------------------------------------------------------------------------- |
-| `utils.ts`           | `apps/web/src/lib/utils.ts`   | `cn` (`clsx` + `tailwind-merge`, told about the custom text sizes).           |
-| `native-titlebar.ts` | `~/lib/windowControlsOverlay` | Always 0: a browser tab has no native titlebar.                               |
-| `i18n.ts`            | `gt-react`                    | English only: returns the source text.                                        |
-| `env.ts`             | `~/env`                       | `isElectron = false`.                                                         |
-| `contracts.ts`       | `@t3tools/contracts`          | `EnvironmentId = string`. Re-export from `packages/contracts` when it exists. |
-| `turn-diff-types.ts` | `~/types`                     | `TurnDiffFileChange`: path, kind, additions, deletions.                       |
-
-When `packages/contracts` exists, `contracts.ts` and `turn-diff-types.ts` should re-export our
-real wire types instead of declaring their own.
+| File                 | Stands in for                 | What it does                                                        |
+| -------------------- | ----------------------------- | ------------------------------------------------------------------- |
+| `utils.ts`           | `apps/web/src/lib/utils.ts`   | `cn` (`clsx` + `tailwind-merge`, told about the custom text sizes). |
+| `native-titlebar.ts` | `~/lib/windowControlsOverlay` | Always 0: a browser tab has no native titlebar.                     |
+| `i18n.ts`            | `gt-react`                    | English only: returns the source text.                              |
+| `env.ts`             | `~/env`                       | `isElectron = false`.                                               |
+| `contracts.ts`       | `@t3tools/contracts`          | `EnvironmentId = string`.                                           |
+| `turn-diff-types.ts` | `~/types`                     | `TurnDiffFileChange`: path, kind, additions, deletions.             |
 
 ## Adding more
 

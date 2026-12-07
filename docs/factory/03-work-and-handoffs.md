@@ -74,7 +74,7 @@ escalation without a target, on the path the CLI and HTTP share. See
 `packages/db` function closes assignments for members and agents.
 
 A `completed` turn means the turn succeeded (Decided,
-[D25](../design/decisions.md#d25)), not that the assignment is done. If the turn
+D25), not that the assignment is done. If the turn
 leaves work open, the turn-end check sends one follow-up notice. A second miss
 goes on the attention list ([P38](../design/decisions.md#p38)). So does a
 `failed` or `lost` turn. No new automatic work notice goes to that session
@@ -103,13 +103,13 @@ records the transitions and stages the notice in one transaction. See
 **For Hatchery:** Proposed for [step 3b](./10-hatchery-plan.md#step-3b). One
 Postgres database makes the whole handoff one transaction, notice included
 ([P36](../design/decisions.md#p36)). The outbox wakes the session after the
-commit ([06](../design/06-orchestration.md)). Agent tools keep a receipt for
+commit (06). Agent tools keep a receipt for
 each caller-chosen id ([P39](../design/decisions.md#p39)). A handoff past the
 task's assignment limit is refused, and the task goes on the attention list.
 
 A fix returns to the build session: one branch, one PR
 ([P35](../design/decisions.md#p35)). A review gets a new session. It starts from
-the default-branch tip (Decided, [D46](../design/decisions.md#d46)) and checks
+the default-branch tip (Decided, D46) and checks
 out the candidate commit.
 
 ## 4 · How to fence work from a replaced session
@@ -167,7 +167,7 @@ nothing will end. It is `indeterminate` when its activity is unknown. See
 **For Hatchery:** [Step 3b](./10-hatchery-plan.md#step-3b) brings holds on asks
 first. An ask is its own record and may wait for days (Proposed,
 [P37](../design/decisions.md#p37)). A request cannot: it ends with the harness
-process (Decided, [D45](../design/decisions.md#d45)). The agent holds its
+process (Decided, D45). The agent holds its
 assignment on the ask and ends its turn.
 
 Database checks refuse a hold that nothing will end. In
@@ -199,7 +199,7 @@ run that hits its assignment limit ends `failed`. See
 last step ([P33](../design/decisions.md#p33)). It comes only after the same
 stages have run by hand several times, most likely for releases
 ([07](./07-delivery-process.md) method 1). Process state lives in Postgres, not
-in one long Vercel Workflow run ([06](../design/06-orchestration.md)). The
+in one long Vercel Workflow run (06). The
 shared close function refuses, never warns, when a stage assignment closes
 outside an advance.
 
@@ -222,12 +222,12 @@ Chapter 10 lists [all open questions](./10-hatchery-plan.md#open-questions).
 
 - **Who is the author of input the factory sends?**
   ([O16](../design/decisions.md#o16)) Leaning: the task's creator. That widens
-  who sends harness input ([D42](../design/decisions.md#d42)).
+  who sends harness input (D42).
 - **Which credential runs turns no member sent in person?**
   ([O17](../design/decisions.md#o17)) Leaning: API keys only.
 - **May a session start from a commit other than the default-branch tip?**
   ([O18](../design/decisions.md#o18)) Leaning: no. Keep the rule that a session
-  starts from that tip ([D46](../design/decisions.md#d46)).
+  starts from that tip (D46).
 - **Who holds session roles on factory sessions, and who may answer an ask?**
   ([O21](../design/decisions.md#o21)) Leaning: copy the task's roles.
 - **May an agent read another session?** ([O22](../design/decisions.md#o22))

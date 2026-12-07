@@ -129,7 +129,7 @@ brief is fixed when the task is created. It arrives as the session's first
 message, never as a file in the workspace. "The map is wrong" and product
 decisions go back as an ask, which puts the assignment on hold (OpenRig:
 park). A request belongs to one turn and cannot outlive the harness process
-(Decided, [D45](../design/decisions.md#d45)). An ask is its own record, because
+(Decided, D45). An ask is its own record, because
 a decision can wait for days with no sandbox up (Proposed, [P37](../design/decisions.md#p37)).
 
 ## 3 · How to judge one exact commit
@@ -210,7 +210,7 @@ and work was committed from the wrong state (doc).
 The file split and merge order are conventions, not checks.
 
 **For Hatchery:** Each builder is a session with its own sandbox (Decided,
-[D5](../design/decisions.md#d5)) and its own branch. So the shared-checkout
+D5) and its own branch. So the shared-checkout
 failure cannot happen. Parallel work starts in
 [step 3b](./10-hatchery-plan.md#step-3b) as several tasks with disjoint
 assigned files. Each task has one build session and one PR (Proposed,
@@ -243,7 +243,7 @@ deploys stay outside Hatchery.
 ## What we leave behind
 
 - Markdown files as factory state (`SPEC.md`, `PROOF.md`, `slice.yaml`):
-  Postgres is the record (Decided, [D10](../design/decisions.md#d10)).
+  Postgres is the record (Decided, D10).
 - `rig scope` scaffolds and the advisory audit: typed rows and server checks
   replace them.
 - Verdicts on an artifact instead of a commit: a Hatchery verdict always
@@ -253,7 +253,7 @@ deploys stay outside Hatchery.
 - Fixed pipelines (`conveyor`, `factory-rsi`) and stages pinned to a harness:
   stages name roles, never harnesses.
 - `npm run gate`'s machine-wide lock and tmux delivery: each session has its
-  own sandbox (Decided, [D5](../design/decisions.md#d5)).
+  own sandbox (Decided, D5).
 
 ## Decisions needed
 
@@ -265,7 +265,7 @@ These questions are Open. Each shows our leaning.
   ([O17](../design/decisions.md#o17))? Leaning: API keys only.
 - May a review session start at the candidate commit
   ([O18](../design/decisions.md#o18))? Today every session starts at the
-  default-branch tip (Decided, [D46](../design/decisions.md#d46)). Leaning:
+  default-branch tip (Decided, D46). Leaning:
   no, the reviewer checks the candidate out.
 - Who holds session roles on a task's sessions, and who answers its asks
   ([O21](../design/decisions.md#o21))? Leaning: copy the task's roles; the
