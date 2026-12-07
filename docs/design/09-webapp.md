@@ -24,7 +24,7 @@ uses Vite + React 19 + TanStack Router), so the UI we lift drops in with
 little change. It also leaves room for server-rendered pages later (landing
 page, public share links) without a second framework.
 
-| Concern           | T3 Code uses                                             | Hatchery                                                                                              |
+| Concern           | T3 Code uses                                             | Factory                                                                                               |
 | ----------------- | -------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
 | Framework / build | React 19, Vite (vite-plus), React Compiler               | **TanStack Start** on Vite 8, React 19, React Compiler (Decided: Start, D14; Proposed: build details) |
 | Router            | TanStack Router (generated route tree)                   | TanStack Router, file routes (comes with Start; Proposed)                                             |
@@ -108,7 +108,7 @@ Notes for later:
 │  ▸ birdwatch  │  title · model · status                  │ (toggle)     │
 │    ● Fix auth │                                          │              │
 │    ○ Add test │──────────────────────────────────────────│  file tree   │
-│  ▸ hatchery   │ Timeline                                 │  + per-turn  │
+│  ▸ factory    │ Timeline                                 │  + per-turn  │
 │               │  you: add a test for the parser          │    diff      │
 │ + New session │  agent: I'll look at parser.ts…          │              │
 │               │  ▸ Read src/parser.ts                    │              │

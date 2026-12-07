@@ -1,6 +1,6 @@
 # 03 · T3 Code study
 
-What T3 Code is, how it works, and what Hatchery takes from it.
+What T3 Code is, how it works, and what Factory takes from it.
 
 Studied at commit `cba2f06` (2026-12-04) of
 `github.com/pingdotgg/t3code`, checked out at `_references/t3code`. All paths
@@ -185,7 +185,7 @@ Effect atoms + Zustand, Tailwind 4, Base UI primitives under
 WASM markdown), `@pierre/diffs` for diffs, `@legendapp/list` for the
 virtualized timeline, React Compiler on. Details in [web app](./09-webapp.md).
 
-For Hatchery, **Decided (D58):** Streamdown renders markdown and shadcn/ui
+For Factory, **Decided (D58):** Streamdown renders markdown and shadcn/ui
 agent components are owned copies. **Proposed (P31):** the diff viewer waits
 for our Pierre worker provider and a pnpm patch carrying T3 Code's runtime
 fixes. We pin `@pierre/diffs` 1.7.2 unpatched today; those fixes are absent
@@ -214,7 +214,7 @@ every row. Exactly one of them owns scrolling; never stack them
 
 ## 11. Take, adapt, leave
 
-**Decided (D1, D7):** rebuild Hatchery and copy any upstream code through the
+**Decided (D1, D7):** rebuild Factory and copy any upstream code through the
 sync script. **Decided (D51, D60):** vendoring and UI code preparation are
 exceptions to the docs-only phase (D8). The other recommendations below are
 **Proposed**.

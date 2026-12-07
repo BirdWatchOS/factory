@@ -30,7 +30,7 @@ importers:
         specifier: 16.5.0
         version: 16.5.0(@opentelemetry/api@1.10.0)(@types/node@20.19.43)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
     devDependencies:
-      '@hatchery/typescript-config':
+      '@birdwatch/factory-typescript-config':
         specifier: workspace:*
         version: link:../../packages/typescript-config
       '@types/node':
@@ -55,7 +55,7 @@ importers:
         specifier: 19.3.1
         version: 19.3.1(react@19.3.1)
     devDependencies:
-      '@hatchery/typescript-config':
+      '@birdwatch/factory-typescript-config':
         specifier: workspace:*
         version: link:../../packages/typescript-config
       '@tailwindcss/turbopack':
@@ -124,7 +124,7 @@ importers:
         specifier: 11.0.5
         version: 11.0.5
     devDependencies:
-      '@hatchery/typescript-config':
+      '@birdwatch/factory-typescript-config':
         specifier: workspace:*
         version: link:../typescript-config
       '@types/react':

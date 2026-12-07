@@ -3,7 +3,7 @@
 // Only types live here; when packages/contracts exists, re-export ours from it instead.
 
 /**
- * The key T3 Code's render clocks use to keep one server-clock offset per backend. Hatchery
+ * The key T3 Code's render clocks use to keep one server-clock offset per backend. Factory
  * has one API, so any stable string works (for example the API origin).
  */
 export type EnvironmentId = string;

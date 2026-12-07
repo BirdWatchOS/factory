@@ -1,10 +1,10 @@
 # 05 · Running agents
 
-Hatchery drives four third-party harnesses (OpenRig: runtimes): Claude Code,
+Factory drives four third-party harnesses (OpenRig: runtimes): Claude Code,
 Codex, Pi and Antigravity. How do we run them through one contract, so each
 session's report is true even when nobody watches?
 
-_OpenRig as read at commit `448a0f3` on 2026-12-06. Hatchery parts are
+_OpenRig as read at commit `448a0f3` on 2026-12-06. Factory parts are
 Proposed unless marked._
 
 ## The short version
@@ -43,7 +43,7 @@ missed it too (doc).
 adapter) is a capability
 (`packages/daemon/src/domain/runtime-adapter.ts:267-340`).
 
-**For Hatchery:** capabilities are proven before they are offered (Proposed,
+**For Factory:** capabilities are proven before they are offered (Proposed,
 [P42](../design/decisions.md#p42)). Pi comes first, in phases 0 and 1; the
 other harnesses come later. Each flag in design
 05's `HarnessCapabilities` gets one of
@@ -52,7 +52,7 @@ the three answers. The UI offers only `supported`.
 A harness snapshot reaches `ready` only when levels 4 and 7 pass. The record
 is kept beside the version pin in `infra/harness-snapshot/`. Level 7 runs in
 a fresh sandbox with all network denied (risk test
-[R13](./10-hatchery-plan.md#r13)).
+[R13](./10-factory-plan.md#r13)).
 
 ## 2 · How to hand input to a harness exactly once
 
@@ -75,10 +75,10 @@ lives. After a replacement, taken input has "result unknown" (doc).
 **In OpenRig:** a submission the runner cannot prove stays `indeterminate`,
 never `delivered` (`docs/reference/harness-runner-contract.md:372-381`, doc).
 
-**For Hatchery:** Proposed. The stages and runner rules come in phase 1, on
+**For Factory:** Proposed. The stages and runner rules come in phase 1, on
 the runner protocol in design 05
 and 08. Work
-notices come in [step 3b](./10-hatchery-plan.md#step-3b), staged by the
+notices come in [step 3b](./10-factory-plan.md#step-3b), staged by the
 handoff transaction ([P36](../design/decisions.md#p36)).
 
 - The stages map to records that exist: `pending`, `delivered`, `consumed`,
@@ -109,7 +109,7 @@ it resumed (doc).
 readiness ignores other ids
 (`packages/daemon/src/adapters/pi-runner-protocol.ts:87-109`).
 
-**For Hatchery:** every launch says what it opened, in phases 0 and 1
+**For Factory:** every launch says what it opened, in phases 0 and 1
 (Proposed, [P40](../design/decisions.md#p40)).
 
 - `session.ready` gains a launch id, the harness session it opened, the
@@ -144,8 +144,8 @@ died (doc).
 **In OpenRig:** delivery words include `failed-effect-unknown` and `unknown`
 (`packages/daemon/src/domain/connection-contract.ts:14-38`).
 
-**For Hatchery:** Proposed. Status words come in phase 1. Acceptance on
-evidence comes in [step 3c](./10-hatchery-plan.md#step-3c), with review on
+**For Factory:** Proposed. Status words come in phase 1. Acceptance on
+evidence comes in [step 3c](./10-factory-plan.md#step-3c), with review on
 one commit ([P44](../design/decisions.md#p44)).
 
 - `completed` already means success only (Decided,
@@ -180,9 +180,9 @@ And a stray `ANTHROPIC_API_KEY` can make Claude bill the wrong source.
 remedy, and edits no one's configuration
 (`packages/daemon/src/domain/claude-credential-precedence.ts:4-28`).
 
-**For Hatchery:** Proposed. Requested versus effective mode comes in
-[step 3b](./10-hatchery-plan.md#step-3b). Credential checks come with risk
-test [R14](./10-hatchery-plan.md#r14). How work no person watches handles a
+**For Factory:** Proposed. Requested versus effective mode comes in
+[step 3b](./10-factory-plan.md#step-3b). Credential checks come with risk
+test [R14](./10-factory-plan.md#r14). How work no person watches handles a
 request is Open ([O24](../design/decisions.md#o24)).
 
 - The mode is never on the agent template (OpenRig: AgentSpec). The session
@@ -216,8 +216,8 @@ also ride into every diff.
 as launch-local `developer_instructions` by default, not as an edit to
 `AGENTS.md` (`packages/daemon/src/adapters/codex-runtime-adapter.ts:2215-2221`).
 
-**For Hatchery:** from [step 3a](./10-hatchery-plan.md#step-3a), once risk test
-[R11](./10-hatchery-plan.md#r11) passes, the runner delivers roles (Proposed,
+**For Factory:** from [step 3a](./10-factory-plan.md#step-3a), once risk test
+[R11](./10-factory-plan.md#r11) passes, the runner delivers roles (Proposed,
 [P43](../design/decisions.md#p43)). The target is
 `/vercel/sandbox/home/<harness>` or a harness open option. Each activation
 records each entry's hash, target and result. A new template version reaches
@@ -247,7 +247,7 @@ new sessions only.
   ([O19](../design/decisions.md#o19))? Leaning: yes, always visible.
 - Add a `compact` input where it is `supported`
   ([O20](../design/decisions.md#o20))? Leaning: not needed for
-  [steps 3a to 3c](./10-hatchery-plan.md#the-plan-in-order).
+  [steps 3a to 3c](./10-factory-plan.md#the-plan-in-order).
 - How does a session nobody watches handle a request
   ([O24](../design/decisions.md#o24))? Leaning: it waits, with a deadline on
   the attention list; the user picks how long.

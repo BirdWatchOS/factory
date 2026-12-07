@@ -1,8 +1,10 @@
-# Hatchery
+# Factory
 
-Hatchery is our software factory. A person opens a web app, picks a project
-and a coding agent, and gives it a task. The person watches it work live,
-answers approvals, and takes the result as a diff, branch or PR.
+Factory is our open-source software factory. A person opens a web app, picks
+a project and a coding agent, and gives it a task. The person watches it work
+live, answers approvals, and takes the result as a diff, branch or PR. It was
+called Hatchery until 2026-12-07 (D62). The repo is public at
+<https://github.com/BirdWatchOS/factory>, under the MIT license.
 
 - Start here: [docs/design/README.md](docs/design/README.md)
 - Words: [docs/design/02-glossary.md](docs/design/02-glossary.md)
@@ -72,6 +74,9 @@ docs/factory/                OpenRig study: factory methods and the Proposed fac
                              images/ (PNG diagrams, Mermaid sources in images/src/).
 .agents/skills/              Agent skills (see "Skills" below). .claude/skills/ links here.
 _references/t3code/          Git-ignored, read-only clone of T3 Code at cba2f06.
+README.md, LICENSE           The public front page and the MIT license (D62).
+CONTRIBUTING.md, SECURITY.md How to contribute, and how to report a security problem.
+THIRD_PARTY_NOTICES.md       What was copied from other projects, and its licenses.
 ```
 
 Code guide (D60): [docs/webapp](docs/webapp/README.md).
@@ -106,7 +111,7 @@ TypeScript 5.9. Workspaces: `apps/*`, `packages/*`.
 
 `lint`, `format`, `check`, `typecheck`, `pnpm upstream check` and both app
 builds were run and passed on 2026-12-07. Other commands are read from the `package.json` files. Run one app with
-`pnpm --filter @hatchery/webapp <script>` or `pnpm --filter @hatchery/server <script>`.
+`pnpm --filter @birdwatch/factory-webapp <script>` or `pnpm --filter @birdwatch/factory-server <script>`.
 Docs work needs none of these. Do not start dev servers unless asked.
 Stop what you start by the PID you captured; never kill by name pattern.
 
@@ -198,6 +203,9 @@ We rebuild its good parts. We do not port it (D1).
 
 - Never write to `_references/`.
 - Never commit secrets: `.env*`, provider keys, tokens, harness auth files.
+  The repo is public (D62): anything committed and pushed is published.
+- Code copied from another project keeps its license. Add it to
+  `THIRD_PARTY_NOTICES.md`.
 - TanStack Start, the UI libraries, hosting platforms and coding agent
   harnesses change fast. Check facts against current docs
   before you rely on them, and mark anything you could not check as unverified.

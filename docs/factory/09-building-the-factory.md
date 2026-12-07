@@ -1,10 +1,10 @@
 # 09 · Building the factory
 
-How do we change Hatchery safely when agents write most of the changes? The
+How do we change Factory safely when agents write most of the changes? The
 risky parts run in programs we do not control: harnesses (OpenRig: runtimes),
 Vercel Sandbox and Workflow, and model providers.
 
-_OpenRig as read at commit `448a0f3` on 2026-12-06. Hatchery parts are
+_OpenRig as read at commit `448a0f3` on 2026-12-06. Factory parts are
 Proposed unless marked._
 
 ## The short version
@@ -37,9 +37,9 @@ scenarios) and the upgrade check all passed. None ran a real Codex.
 **In OpenRig:** each row of the level table has a "What it cannot prove"
 column (`docs/as-built/test-layers.md:33-60`, doc).
 
-**For Hatchery:** We write these levels down in phase 1 (Proposed,
+**For Factory:** We write these levels down in phase 1 (Proposed,
 [P47](../design/decisions.md#p47)). Today only level 1 exists. Level 5 runs on
-every PR once a risk test shows Workflow runs locally ([R15](./10-hatchery-plan.md#r15)).
+every PR once a risk test shows Workflow runs locally ([R15](./10-factory-plan.md#r15)).
 
 | Level                      | What runs                                                                   | Proves                                       | Cannot prove                   | When                           |
 | -------------------------- | --------------------------------------------------------------------------- | -------------------------------------------- | ------------------------------ | ------------------------------ |
@@ -69,7 +69,7 @@ a command to its effect, so it passed whether or not the effect happened.
 **In OpenRig:** "A scenario that cannot be shown RED is not delivered"
 (`packages/test-system/README.md:51-65`, doc).
 
-**For Hatchery:** Each race case in risk test R6
+**For Factory:** Each race case in risk test R6
 gets a planted fault (Proposed, [P47](../design/decisions.md#p47)).
 
 Risk test code stays throwaway (Decided, D49).
@@ -103,7 +103,7 @@ explicit permission mode, and that shipped in 0.6.2. CI had no such seat.
 **In OpenRig:** the list opens with "this map is not the territory" and ends
 with the regression log (`docs/as-built/arteries.md:18-126`, doc).
 
-**For Hatchery:** A first list comes in phase 1 (Proposed,
+**For Factory:** A first list comes in phase 1 (Proposed,
 [P47](../design/decisions.md#p47)). Its entries: session lease, harness input
 delivery, event ingest and `seq`, save and restore, requests, harness snapshot
 contents, credential delivery, migrations and contracts. Never edit a merged
@@ -132,13 +132,13 @@ come back in the replaced conversation "while reporting that it resumed".
 fake model servers, with pinned versions and executable hashes
 (`packages/test-system/delivery/README.md:3-49,118-134`, doc).
 
-**For Hatchery:** Every harness host meets the same contract (Decided,
+**For Factory:** Every harness host meets the same contract (Decided,
 D38). A harness snapshot becomes `ready` only
 after both tests pass in a fresh sandbox made from it (Proposed,
 [P42](../design/decisions.md#p42)). Never run them in the build sandbox.
 
 Pi comes first. Whether a harness can reach a fake model server inside Vercel
-Sandbox is unverified (risk test [R13](./10-hatchery-plan.md#r13)). Live-model
+Sandbox is unverified (risk test [R13](./10-factory-plan.md#r13)). Live-model
 checks start late in phase 1, in a test organization with its own API key and
 spend cap (Proposed, [P48](../design/decisions.md#p48)).
 
@@ -160,7 +160,7 @@ drives real Claude Code and Codex.
 **In OpenRig:** each as-built page has a `last-verified-against-source` field
 (`docs/as-built/frontmatter-schema.md:23-68`, doc).
 
-**For Hatchery:** Design docs stay in `docs/design/` (Decided,
+**For Factory:** Design docs stay in `docs/design/` (Decided,
 [D16](../design/decisions.md#d16)) and keep describing the target. Phase 1
 adds `docs/as-built/` (Proposed, [P48](../design/decisions.md#p48)).
 
@@ -189,9 +189,9 @@ on it, including you" (doc).
 **In OpenRig:** the leak scanner passes with empty term lists when no rules
 file is named (`scripts/leak-guard-rules.mjs:41-55`).
 
-**For Hatchery:** Proposed for phase 1: a "Changing Hatchery" section in
+**For Factory:** Proposed for phase 1: a "Changing Factory" section in
 AGENTS.md, and a PR template with the three answers. Agents that change
-Hatchery test against a separate deployment (Proposed,
+Factory test against a separate deployment (Proposed,
 [P48](../design/decisions.md#p48)). Otherwise a test could act as their own
 session's runner (10).
 
@@ -205,7 +205,7 @@ no rules load (Proposed, [P47](../design/decisions.md#p47)).
 - tmux test servers, screen-text recognisers, the port lock and network
   cells: harnesses run headless (Decided, D36),
   and each session has its own sandbox (Decided, D5).
-- Install and portability checks: Hatchery is hosted, with fixed paths.
+- Install and portability checks: Factory is hosted, with fixed paths.
 - A runner conformance kit for outside authors: we write our own adapters.
 - The `rig context get` grader: it is tied to OpenRig's context packs.
 - Tests that assume one trusted machine: credentials need isolation.
@@ -221,5 +221,5 @@ These questions are Open. Each shows our leaning.
   (Decided, D24). The restore result would say
   whether it resumed. May a context handoff also follow lost harness session
   files? Leaning: yes to both.
-- When do we build the function-hosted Hatchery harness
+- When do we build the function-hosted Factory harness
   (O15)? Leaning: not before phase 3.

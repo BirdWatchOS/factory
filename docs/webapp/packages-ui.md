@@ -1,7 +1,7 @@
 # `packages/ui` inventory
 
 Everything in `packages/ui` on 2026-12-06. No app imports it yet. The package has no `exports`
-field, so an app imports files by path: `@hatchery/ui/src/...`.
+field, so an app imports files by path: `@birdwatch/factory-ui/src/...`.
 
 ## `src/vendor/t3code/`: copied from T3 Code
 
@@ -65,7 +65,7 @@ these sections instead of importing `shadcn/tailwind.css`, because that package 
 CLI and would bring its 32 dependencies. Import it once in the app's CSS, after Tailwind:
 
 ```css
-@import "@hatchery/ui/src/styles/agent.css";
+@import "@birdwatch/factory-ui/src/styles/agent.css";
 ```
 
 ## `src/lib/`: stand-ins

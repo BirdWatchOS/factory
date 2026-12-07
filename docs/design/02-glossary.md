@@ -1,6 +1,6 @@
 # 02 · Glossary
 
-Every Hatchery term is defined here, once. Other docs use the term and link
+Every term this project uses is defined here, once. Other docs use the term and link
 here. **Every term says plainly what the thing is (D35).** When a name stops
 fitting, rename it and add the old name to [former names](#former-names).
 
@@ -23,9 +23,9 @@ Everything removed is in git at commit `f78ff77`.
 ## Factory (Proposed; names D55)
 
 Words for the factory layer, from the study of OpenRig. The factory layer is
-Proposed ([10-hatchery-plan](../factory/10-hatchery-plan.md)). The names team,
+Proposed ([10-factory-plan](../factory/10-factory-plan.md)). The names team,
 team guidelines and task are Decided (D55); the other names are Proposed. The
-full OpenRig-to-Hatchery list is in [01-words](../factory/01-words.md).
+full OpenRig-to-Factory list is in [01-words](../factory/01-words.md).
 
 | Term                           | Meaning                                                                                                                                                                                                                                                                                                                          |
 | ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -44,14 +44,16 @@ full OpenRig-to-Hatchery list is in [01-words](../factory/01-words.md).
 | **Hold**                       | An assignment set aside on purpose until a named thing happens, such as an ask being answered ("on hold, waiting on …"). Proposed (P36). See [03-work-and-handoffs](../factory/03-work-and-handoffs.md).                                                                                                                         |
 | **Ask**                        | A question to a person that outlives the turn and the session that asked it: `pending`, `resolved` or `cancelled`. Not a request, which ends with its turn (D45). Proposed (P37, step 3b). See [08-people-and-agents](../factory/08-people-and-agents.md).                                                                       |
 | **Attention list**             | What needs a person ("needs action"), kept apart from what they should know ("update"). A read over existing records, with no table of its own. Proposed (P38; a "Needs you" filter in phase 2). See [08-people-and-agents](../factory/08-people-and-agents.md).                                                                 |
-| **Candidate commit**           | The exact pushed commit on a `hatchery/*` branch that a review assignment checks. Evidence and verdicts name it. Proposed (P44, step 3c). See [07-delivery-process](../factory/07-delivery-process.md).                                                                                                                          |
+| **Candidate commit**           | The exact pushed commit on a `factory/*` branch that a review assignment checks. Evidence and verdicts name it. Proposed (P44, step 3c). See [07-delivery-process](../factory/07-delivery-process.md).                                                                                                                           |
 | **Verdict**                    | A reviewer's accept or reject, with a reason, bound to one candidate commit and never edited. Not an approval, which is a request (D45). Proposed (P44, step 3c). See [07-delivery-process](../factory/07-delivery-process.md).                                                                                                  |
 | **Restore result**             | What one activation's restore achieved, reported on `session.ready`: `fresh`, `resumed`, `resumed_older_bundle`, or `context_handoff` with a reason. Not an outcome, which belongs to a turn (D25). Proposed (P40, phase 1; see O19). See [04-keeping-work-alive](../factory/04-keeping-work-alive.md).                          |
 
 ## Former names
 
-Renamed on 2026-12-05 so each name says what the thing is (D35).
+Renamed on 2026-12-05 so each name says what the thing is (D35). The project
+itself was renamed on 2026-12-07 (D62).
 
 | Former name                | Now                                      |
 | -------------------------- | ---------------------------------------- |
 | slice, `slices`, `--slice` | file set, `fileSets`, `--file-set` (D50) |
+| Hatchery, `@hatchery/*`    | Factory, `@birdwatch/factory-*` (D62)    |

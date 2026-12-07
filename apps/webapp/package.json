@@ -1,5 +1,5 @@
 {
-  "name": "@hatchery/webapp",
+  "name": "@birdwatch/factory-webapp",
   "version": "0.1.0",
   "private": true,
   "scripts": {
@@ -14,7 +14,7 @@
     "react-dom": "19.3.1"
   },
   "devDependencies": {
-    "@hatchery/typescript-config": "workspace:*",
+    "@birdwatch/factory-typescript-config": "workspace:*",
     "@tailwindcss/turbopack": "4.3.3",
     "@types/node": "^20",
     "@types/react": "^19",

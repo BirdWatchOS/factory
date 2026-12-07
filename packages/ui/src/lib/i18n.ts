@@ -1,6 +1,6 @@
 // English-only stand-in for `gt-react`, the translation library T3 Code uses.
 // The vendored primitives import `useGT` and `T` from "gt-react"; the sync script points
-// those imports here (see importMap in vendor/t3code/manifest.jsonc). Hatchery has no
+// those imports here (see importMap in vendor/t3code/manifest.jsonc). Factory has no
 // translations yet, so the source text is the output.
 // When we add i18n, replace this module; the vendored files stay unchanged.
 import type { ReactNode } from "react";

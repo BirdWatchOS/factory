@@ -3,7 +3,7 @@
 How does an agent start work with the knowledge it needs, with a record of
 what it was told? And how does what agents learn stay small and current?
 
-_OpenRig as read at commit `448a0f3` on 2026-12-06. Hatchery parts are
+_OpenRig as read at commit `448a0f3` on 2026-12-06. Factory parts are
 Proposed unless marked._
 
 ## The short version
@@ -42,15 +42,15 @@ piece silently, so the parser now rejects unknown keys.
 **In OpenRig:** the composer reads a briefing pack (OpenRig: context pack). It
 throws rather than return a thinner result, and reports overage without
 cutting (`packages/daemon/src/domain/context-packs/profile-composer.ts:158-221`).
-Its pieces have no hash; the hash is Hatchery's addition.
+Its pieces have no hash; the hash is Factory's addition.
 
-**For Hatchery:** Proposed (phase 1): build nothing. The repo's files and the
+**For Factory:** Proposed (phase 1): build nothing. The repo's files and the
 member's message are the whole briefing. This assumes each harness reads the
 repo's instruction files on its own, which is not yet checked (risk test
-[R11](./10-hatchery-plan.md#r11)). Whether Claude Code reads the repo's
+[R11](./10-factory-plan.md#r11)). Whether Claude Code reads the repo's
 `CLAUDE.md` at all is Open (O26).
 
-From [step 3e](./10-hatchery-plan.md#step-3e), the API composes an immutable
+From [step 3e](./10-factory-plan.md#step-3e), the API composes an immutable
 `briefings` row in the same transaction as the message that carries it
 (Proposed, [P46](../design/decisions.md#p46)). A missing required piece
 rejects the command before anything is queued. Rules, guidelines, lessons and
@@ -85,7 +85,7 @@ token. The seat looked healthy, but had lost its identity.
 resume token stops as `awaiting-decision`, unless a person asked for `--fresh`
 (`packages/daemon/src/domain/restore-orchestrator.ts:1713-1724`).
 
-**For Hatchery:** leave stop-and-ask. Work goes on with nobody watching, so a
+**For Factory:** leave stop-and-ask. Work goes on with nobody watching, so a
 native resume that fails on version or format becomes a visible context handoff
 (Decided, design 05). That
 handoff will carry a changeover briefing (Proposed for phase 2,
@@ -118,10 +118,10 @@ it. OpenRig seats once overwrote each other's text in a shared `CLAUDE.md`.
 harness's own location. A seat's own instructions go as text, never into a
 shared file (`packages/daemon/src/domain/runtime-adapter.ts:215-229`).
 
-**For Hatchery:** from [step 3a](./10-hatchery-plan.md#step-3a), once risk
-test [R11](./10-hatchery-plan.md#r11) passes, the runner delivers roles
+**For Factory:** from [step 3a](./10-factory-plan.md#step-3a), once risk
+test [R11](./10-factory-plan.md#r11) passes, the runner delivers roles
 before `open()` (Proposed, [P43](../design/decisions.md#p43)). It places the
-pinned standing files and Hatchery's own skills in the harness home, never
+pinned standing files and Factory's own skills in the harness home, never
 the workspace. It does this at each activation, records each hash and result,
 and keeps the files out of bundles.
 
@@ -151,13 +151,13 @@ the successor's own fresh record and silently returned nothing.
 against the predecessor's resume token, and names every "no recap"
 (`packages/daemon/src/domain/predecessor-recap-resolver.ts:1-30`).
 
-**For Hatchery:** in phase 2, the recap comes from the timeline in `items`,
+**For Factory:** in phase 2, the recap comes from the timeline in `items`,
 not from the harness session files that just failed to load (Proposed,
 [P45](../design/decisions.md#p45)). Stop at the last saved turn; a later lost
 turn is named, not replayed. Add the current-state check and checked facts:
 branch, head and base commit, harness version and restored bundle.
 
-From [step 3f](./10-hatchery-plan.md#step-3f), at a planned seat changeover,
+From [step 3f](./10-factory-plan.md#step-3f), at a planned seat changeover,
 a member's command asks for a changeover note (Proposed). It is a paid turn
 the member can skip.
 
@@ -182,7 +182,7 @@ A large lessons file "stops constraining and starts justifying".
 The lessons review (OpenRig: memory distillation) at each release close-out
 (OpenRig: release boundary) is written down, but nothing runs it (doc).
 
-**For Hatchery:** lessons come in [step 3e](./10-hatchery-plan.md#step-3e)
+**For Factory:** lessons come in [step 3e](./10-factory-plan.md#step-3e)
 (Proposed, [P46](../design/decisions.md#p46)). They are keyed by project and
 agent template, with four stages: `draft`, `accepted`, `superseded`,
 `retired`. A member saves a lesson from a timeline item and writes the text
@@ -192,13 +192,13 @@ project rule goes into the repo by PR.
 
 ## What we leave behind
 
-- Terminal text delivery and paced walks (`rig walk`): Hatchery runs
+- Terminal text delivery and paced walks (`rig walk`): Factory runs
   harnesses headless (Decided, D36).
 - Seat folders on one host for lessons and skills: sandboxes are disposable,
   so the repo and Postgres hold knowledge.
 - Hidden re-briefing hooks: a re-briefing is a visible message.
 - A compaction enforcer that types `/compact`: compaction is a harness
-  operation, offered by capability. Whether Hatchery adds a `compact` input
+  operation, offered by capability. Whether Factory adds a `compact` input
   is Open ([O20](../design/decisions.md#o20)).
 - Starter sessions (OpenRig: agent images): saved state is the session bundle.
 
@@ -210,11 +210,11 @@ project rule goes into the repo by PR.
   ([O19](../design/decisions.md#o19))? Leaning: yes, always visible.
 - Add a `compact` input kind, and a handoff after a full context window
   ([O20](../design/decisions.md#o20))? Leaning: not needed for
-  [steps 3a to 3c](./10-hatchery-plan.md#the-plan-in-order).
+  [steps 3a to 3c](./10-factory-plan.md#the-plan-in-order).
 - Who holds session roles on sessions the factory creates
   ([O21](../design/decisions.md#o21))? Leaning: copy the task's roles. Who
   may accept a lesson or edit team guidelines waits for
-  [steps 3e and 3f](./10-hatchery-plan.md#the-plan-in-order).
+  [steps 3e and 3f](./10-factory-plan.md#the-plan-in-order).
 - May an agent read another session ([O22](../design/decisions.md#o22))?
   Leaning: tasks, evidence links and summaries only, never transcripts.
 - Agent tools let one agent's text reach another session's agent, as

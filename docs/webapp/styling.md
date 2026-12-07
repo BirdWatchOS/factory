@@ -13,7 +13,7 @@ never copy T3 Code's palette or branding.
 - **Base rules**: `* { @apply border-border outline-ring/50; }`. T3 Code also sets
   `outline-offset: -2px` on `*, ::before, ::after`, so focus outlines stay inside controls at
   clipped edges.
-- **Owned CSS**: `@import "@hatchery/ui/src/styles/agent.css";` after Tailwind. It adds
+- **Owned CSS**: `@import "@birdwatch/factory-ui/src/styles/agent.css";` after Tailwind. It adds
   `scroll-fade`, `shimmer` and the toast animations.
 - **React Compiler**: turn it on in the app's build. T3 Code builds with it, and its copies
   assume it.

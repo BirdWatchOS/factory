@@ -3,7 +3,7 @@
 How does a factory turn a person's idea into a checked, reviewed and merged
 change, with no more process than the work needs?
 
-_OpenRig as read at commit `448a0f3` on 2026-12-06. Hatchery parts are
+_OpenRig as read at commit `448a0f3` on 2026-12-06. Factory parts are
 Proposed unless marked._
 
 ## The short version
@@ -22,7 +22,7 @@ Proposed unless marked._
 
 ![Flowchart of the delivery loop. An idea becomes a task, through a product pass for larger goals. A build session pushes a candidate commit. A new review session records a verdict on that commit. A reject or red CI sends a fix assignment back to the same build session, until the assignment limit. An accept with green CI on the same commit lets a person merge the PR, and the task closes with a delivery result. A side box shows a later delivery batch with an integrator.](./images/delivery-flow.png)
 
-_The first factory's loop (Proposed, [steps 3b and 3c](./10-hatchery-plan.md#the-plan-in-order))._
+_The first factory's loop (Proposed, [steps 3b and 3c](./10-factory-plan.md#the-plan-in-order))._
 _The right box is later._
 
 ## Who does the work: OpenRig's teams
@@ -60,12 +60,12 @@ factory or a maximum". Seats are capabilities, not steps: a team's structure
 corrects an agent that dropped a handoff and does not "silently substitute"
 by doing the work.
 
-**For Hatchery:** A role is an agent template, from
-[step 3a](./10-hatchery-plan.md#step-3a) (Proposed, [P43](../design/decisions.md#p43)).
+**For Factory:** A role is an agent template, from
+[step 3a](./10-factory-plan.md#step-3a) (Proposed, [P43](../design/decisions.md#p43)).
 The runner places it in the harness home, never in the workspace or a shared
 `AGENTS.md`. In the first factory the lead and advisor are people. Builders
 and reviewers are agents. Teams and seats wait for
-[step 3f](./10-hatchery-plan.md#step-3f) (Proposed, [P33](../design/decisions.md#p33)).
+[step 3f](./10-factory-plan.md#step-3f) (Proposed, [P33](../design/decisions.md#p33)).
 
 ## 1 · How to keep process as light as the work allows
 
@@ -92,9 +92,9 @@ busy. It had to strip them all out (doc).
 stages (`skills/_canonical/core/openrig-software-factory/SKILL.md:26-37`,
 doc).
 
-**For Hatchery:** Tasks with assignments come before teams (Proposed,
+**For Factory:** Tasks with assignments come before teams (Proposed,
 [P33](../design/decisions.md#p33)), in
-[steps 3b and 3c](./10-hatchery-plan.md#the-plan-in-order). A handoff is one
+[steps 3b and 3c](./10-factory-plan.md#the-plan-in-order). A handoff is one
 Postgres transaction (Proposed, [P36](../design/decisions.md#p36)). It queues
 a work notice (OpenRig: wake): an ordinary message, never a steer. At the
 assignment limit, no new assignment opens, and the task goes on the attention
@@ -124,7 +124,7 @@ of asking. A list of orders fails the other way: the builder becomes a typist.
 to, must reproduce the intent for a cold reader
 (`docs/reference/product-management-pass.md:6-66`, doc).
 
-**For Hatchery:** Proposed, for [step 3b](./10-hatchery-plan.md#step-3b). The
+**For Factory:** Proposed, for [step 3b](./10-factory-plan.md#step-3b). The
 brief is fixed when the task is created. It arrives as the session's first
 message, never as a file in the workspace. "The map is wrong" and product
 decisions go back as an ask, which puts the assignment on hold (OpenRig:
@@ -155,9 +155,9 @@ approvals unless `everyJudge: true` was set.
 **In OpenRig:** a verdict binds the judge, evidence hashes, the criterion's
 revision and the rule (`packages/daemon/src/domain/proof/judgments.ts:205-261`).
 
-**For Hatchery:** Review on one commit comes in
-[step 3c](./10-hatchery-plan.md#step-3c) (Proposed, [P44](../design/decisions.md#p44)).
-A review assignment names one pushed commit on a `hatchery/*` branch. It ends
+**For Factory:** Review on one commit comes in
+[step 3c](./10-factory-plan.md#step-3c) (Proposed, [P44](../design/decisions.md#p44)).
+A review assignment names one pushed commit on a `factory/*` branch. It ends
 with one append-only verdict. The server shows "accepted" only when, on the
 PR's head commit, the latest review accepts and CI is green. The control plane
 reads CI itself. A person merges. Then the requester records the delivery
@@ -185,11 +185,11 @@ listed, not whether it wrote the code.
 but nothing in code checks it (`packages/daemon/src/routes/proof.ts:170-191`).
 OpenRig also says harness diversity "does not by itself prove independence".
 
-**For Hatchery:** Each review gets a new session that never saw the builder's
+**For Factory:** Each review gets a new session that never saw the builder's
 conversation (Proposed, [P35](../design/decisions.md#p35)). So it is
 independent by construction. The API refuses a verdict from any session that
 built, fixed or pushed to the task (Proposed, [P44](../design/decisions.md#p44)).
-Both come in [step 3c](./10-hatchery-plan.md#step-3c). Where a review session
+Both come in [step 3c](./10-factory-plan.md#step-3c). Where a review session
 starts, and what it may read, are Open (see [Decisions needed](#decisions-needed)).
 
 ## 5 · How to build in parallel and integrate one piece at a time
@@ -209,10 +209,10 @@ and work was committed from the wrong state (doc).
 **In OpenRig:** the model is in `docs/reference/wave-sdlc.md:3-102` (doc).
 The file split and merge order are conventions, not checks.
 
-**For Hatchery:** Each builder is a session with its own sandbox (Decided,
+**For Factory:** Each builder is a session with its own sandbox (Decided,
 D5) and its own branch. So the shared-checkout
 failure cannot happen. Parallel work starts in
-[step 3b](./10-hatchery-plan.md#step-3b) as several tasks with disjoint
+[step 3b](./10-factory-plan.md#step-3b) as several tasks with disjoint
 assigned files. Each task has one build session and one PR (Proposed,
 [P35](../design/decisions.md#p35)). Delivery batches come later.
 
@@ -235,10 +235,10 @@ evidence pointer is not empty.
 **In OpenRig:** the release close-out is a checklist with recorded reasons,
 "not gates" (`docs/reference/release-boundary.md:1-75`, doc).
 
-**For Hatchery:** Proposed, for phase 3. At first, only the open-work sweep: a
+**For Factory:** Proposed, for phase 3. At first, only the open-work sweep: a
 person starts it, and every open task needs one disposition with a reason.
 Merging stays with people ([P44](../design/decisions.md#p44)). Tags and
-deploys stay outside Hatchery.
+deploys stay outside Factory.
 
 ## What we leave behind
 
@@ -246,7 +246,7 @@ deploys stay outside Hatchery.
   Postgres is the record (Decided, D10).
 - `rig scope` scaffolds and the advisory audit: typed rows and server checks
   replace them.
-- Verdicts on an artifact instead of a commit: a Hatchery verdict always
+- Verdicts on an artifact instead of a commit: a Factory verdict always
   names one candidate commit.
 - The system team (OpenRig: kernel) and a lead prompted on a clock: the
   control plane reacts to committed rows, and a person leads.

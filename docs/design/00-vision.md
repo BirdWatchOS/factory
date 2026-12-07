@@ -1,8 +1,8 @@
 # 00 · Vision and principles
 
-## What Hatchery is
+## What Factory is
 
-Hatchery runs coding agents for you in the cloud. You open a web page, pick a
+Factory runs coding agents for you in the cloud. You open a web page, pick a
 project and a coding agent, and give it a task. You watch it work, answer its
 questions, approve its actions, and take the result (a diff, a branch, a pull
 request).

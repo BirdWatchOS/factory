@@ -1,5 +1,5 @@
 {
-  "extends": "@hatchery/typescript-config/nextjs.json",
+  "extends": "@birdwatch/factory-typescript-config/nextjs.json",
   "compilerOptions": {
     "paths": {
       "@/*": ["./src/*"]

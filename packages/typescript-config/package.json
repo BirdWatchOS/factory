@@ -1,5 +1,5 @@
 {
-  "name": "@hatchery/typescript-config",
+  "name": "@birdwatch/factory-typescript-config",
   "version": "0.0.0",
   "private": true,
   "files": [

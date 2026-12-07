@@ -405,7 +405,7 @@ function mergeFile(
   theirs: string,
   theirsLabel: string,
 ): { text: string; conflicts: number } {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "hatchery-sync-"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "factory-sync-"));
   try {
     const files = ["ours", "base", "theirs"].map((n) => path.join(dir, n));
     fs.writeFileSync(files[0] as string, ours);

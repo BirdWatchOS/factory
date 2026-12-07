@@ -4,7 +4,7 @@ How do people keep control of many agent sessions, or a team (OpenRig: rig),
 without watching each one? And how do agents run their own work without taking
 decisions that belong to people?
 
-_OpenRig as read at commit `448a0f3` on 2026-12-06. Hatchery parts are Proposed
+_OpenRig as read at commit `448a0f3` on 2026-12-06. Factory parts are Proposed
 unless marked._
 
 ## The short version
@@ -25,7 +25,7 @@ unless marked._
 ## 1 · How to put every decision on one attention list
 
 A decision that lives only in one session's timeline, or in chat, gets missed.
-In Hatchery it also costs money. A waiting turn keeps its sandbox up for up
+In Factory it also costs money. A waiting turn keeps its sandbox up for up
 to 24 hours (Proposed). Then its requests expire (Decided,
 D45).
 
@@ -44,9 +44,9 @@ D45).
 `update`, and each source reports `available`, `partial` or `unavailable`
 (`packages/daemon/src/routes/attention.ts:24-110`).
 
-**For Hatchery:** The attention list is a read with no table of its own
+**For Factory:** The attention list is a read with no table of its own
 (Proposed, [P38](../design/decisions.md#p38)). Phase 2 ships a "Needs you"
-filter. [Step 3b](./10-hatchery-plan.md#step-3b) adds `GET /api/attention`.
+filter. [Step 3b](./10-factory-plan.md#step-3b) adds `GET /api/attention`.
 It lists asks and requests the member may answer, failed sessions, lost turns,
 invalid credentials, dropped assignments (OpenRig: queue items) and tasks at
 their assignment limit. Outside notices come later.
@@ -73,8 +73,8 @@ next owner" (doc).
 agent is told "don't close it and don't take the action: keep the item and ask"
 (`packages/cli/src/mcp-server.ts:872`).
 
-**For Hatchery:** An ask is its own record, not a request (Proposed,
-[P37](../design/decisions.md#p37)), from [step 3b](./10-hatchery-plan.md#step-3b).
+**For Factory:** An ask is its own record, not a request (Proposed,
+[P37](../design/decisions.md#p37)), from [step 3b](./10-factory-plan.md#step-3b).
 A harness (OpenRig: runtime) raises a request inside a turn, and the request
 cannot outlive the harness process (Decided,
 D45). An ask goes to the member it names, else
@@ -97,9 +97,9 @@ its database file (doc). With too many tools, an agent does a person's job.
 **In OpenRig:** The MCP server has 41 tools in four access classes. Launching
 and stopping are `owner` tools (`packages/cli/src/mcp-server.ts:723-765`).
 
-**For Hatchery:** Agent tools are work tools only (Proposed,
+**For Factory:** Agent tools are work tools only (Proposed,
 [P39](../design/decisions.md#p39)), in
-[steps 3b to 3d](./10-hatchery-plan.md#the-plan-in-order). The runner token
+[steps 3b to 3d](./10-factory-plan.md#the-plan-in-order). The runner token
 identifies the caller. Agents get `task_show`, `task_handoff`, `task_close`
 and `ask_person` in 3b, `record_verdict` in 3c and `task_create` in 3d. They
 get no tools to answer requests or asks, change permission modes or
@@ -123,8 +123,8 @@ OpenRig now marks approval stamps with no audit record as unverified.
 **In OpenRig:** A verdict on evidence that changed since preparation gets `409`
 (`packages/daemon/src/domain/proof/judgments.ts:299-309`).
 
-**For Hatchery:** Review on one commit comes in
-[step 3c](./10-hatchery-plan.md#step-3c) (Proposed,
+**For Factory:** Review on one commit comes in
+[step 3c](./10-factory-plan.md#step-3c) (Proposed,
 [P44](../design/decisions.md#p44)). `GET /api/tasks/:id/review` joins the
 task, candidate commits, verdicts, asks, requests and the PR with its CI
 status, with no new tables. "Accepted" is computed: the latest review's accept
@@ -150,11 +150,11 @@ read into an empty sample, so a zero can hide a failure.
 but on a pending permission ask it records a "yes"
 (`packages/daemon/src/domain/mission-control/mission-control-write-contract.ts:261-270`).
 
-**For Hatchery:** Proposed, for [step 3f](./10-hatchery-plan.md#step-3f). A
+**For Factory:** Proposed, for [step 3f](./10-factory-plan.md#step-3f). A
 team page at `/teams/:id` polls `GET /api/teams/:id`. Five verbs act on an
 assignment: `reassign`, `hold`, `resume`, `cancel` and `note`, each writing a
 `task_transitions` row. The first factory needs only `cancel`, in
-[step 3b](./10-hatchery-plan.md#step-3b), and has no approve verb.
+[step 3b](./10-factory-plan.md#step-3b), and has no approve verb.
 
 ## 6 · How to turn a person's goal into a running team
 
@@ -178,27 +178,27 @@ checks fit, previews and waits for a yes
 (`packages/daemon/specs/rigs/launch/kernel/agents/operator/agent/guidance/role.md:153-287`,
 doc).
 
-**For Hatchery:** Proposed, for [step 3f](./10-hatchery-plan.md#step-3f).
+**For Factory:** Proposed, for [step 3f](./10-factory-plan.md#step-3f).
 `POST /api/projects/:id/teams/plan` has no side effects and returns the plan
 with a `planHash`. `POST /api/projects/:id/teams` with that hash writes the
 team and its seats, starts no session, and gets `409` if the plan changed. A
 second call gives the goal to one seat as a task. A trigger, from
-[step 3d](./10-hatchery-plan.md#step-3d), starts nothing if its approved hash
+[step 3d](./10-factory-plan.md#step-3d), starts nothing if its approved hash
 no longer matches.
 
 ## What we leave behind
 
 - Terminal Feed, seat panes, `rig send` and `rig capture`: built on tmux.
-  Hatchery drives harnesses headless, through harness input and events
+  Factory drives harnesses headless, through harness input and events
   (Decided, D36, D42).
-- The unnamed terminal actor `human@host`: Hatchery members sign in through
+- The unnamed terminal actor `human@host`: Factory members sign in through
   Better Auth (Decided, D19). Who is the author
   of input the factory sends is Open ([O16](../design/decisions.md#o16)).
 - A sender header as identity, and a local caller as `owner`: a trusted-machine
-  model. Hatchery uses the runner token plus a server lookup (method 3).
+  model. Factory uses the runner token plus a server lookup (method 3).
 - The always-on system team and its coordinator agent: local and broad.
-  Hatchery has a launch plan, a product flow, instead (method 6).
-- A default "permit" when nobody can be asked: Hatchery never auto-answers
+  Factory has a launch plan, a product flow, instead (method 6).
+- A default "permit" when nobody can be asked: Factory never auto-answers
   outside the selected mode's declared policy (Decided,
   D32). Requests wait.
 

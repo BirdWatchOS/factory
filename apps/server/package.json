@@ -1,5 +1,5 @@
 {
-  "name": "@hatchery/server",
+  "name": "@birdwatch/factory-server",
   "version": "0.1.0",
   "private": true,
   "scripts": {
@@ -12,7 +12,7 @@
     "next": "16.5.0"
   },
   "devDependencies": {
-    "@hatchery/typescript-config": "workspace:*",
+    "@birdwatch/factory-typescript-config": "workspace:*",
     "@types/node": "^20",
     "@types/react": "^19",
     "typescript": "^5"

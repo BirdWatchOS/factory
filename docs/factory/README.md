@@ -1,10 +1,10 @@
 # Factory know-how from OpenRig
 
-Hatchery is a software factory that uses coding agents, not a coding tool. It
+Factory is a software factory that uses coding agents, not a coding tool. It
 must run many sessions as one system. OpenRig shows how a team (OpenRig: rig)
 of coding agents is run as one system. We take its methods, not its machinery.
 
-_OpenRig at commit `448a0f3`, read 2026-12-06. Hatchery parts are Proposed
+_OpenRig at commit `448a0f3`, read 2026-12-06. Factory parts are Proposed
 unless marked. Nothing in this folder is built (Decided,
 [D8](../design/decisions.md#d8)). Until the user decides, the
 [design docs](../design/README.md) win over this folder._
@@ -34,7 +34,7 @@ D27, R6 or 05), names a removed row, test or doc. They are in git at commit
 
 Make the work durable first, not the agents. The first useful factory is a
 person leading builder sessions and an independent review session on one
-project ([10](./10-hatchery-plan.md#the-first-useful-factory)). Teams wait
+project ([10](./10-factory-plan.md#the-first-useful-factory)). Teams wait
 until that factory fails in a way someone can name (Proposed, [P33](../design/decisions.md#p33)).
 
 ## Twelve rules (Proposed)
@@ -54,11 +54,11 @@ until that factory fails in a way someone can name (Proposed, [P33](../design/de
 
 ## Reading order
 
-Short on time? Read this page and chapter [10](./10-hatchery-plan.md).
+Short on time? Read this page and chapter [10](./10-factory-plan.md).
 
 | #   | Doc                                                    | The question it answers                                                                  |
 | --- | ------------------------------------------------------ | ---------------------------------------------------------------------------------------- |
-| 01  | [Words](./01-words.md)                                 | What is each OpenRig idea called in Hatchery?                                            |
+| 01  | [Words](./01-words.md)                                 | What is each OpenRig idea called in Factory?                                             |
 | 02  | [Designing a team](./02-team-design.md)                | How do we keep the job apart from the conversation? Is a sub-team (OpenRig: pod) needed? |
 | 03  | [Moving work](./03-work-and-handoffs.md)               | How does work pass between sessions, end with a reason, and wait without loss?           |
 | 04  | [Keeping work alive](./04-keeping-work-alive.md)       | How does work survive crashes, replaced sessions and full context windows?               |
@@ -66,15 +66,15 @@ Short on time? Read this page and chapter [10](./10-hatchery-plan.md).
 | 06  | [Knowledge and context](./06-knowledge-and-context.md) | What does each session read first, and how do lessons (OpenRig: lore) stay few?          |
 | 07  | [From idea to merged change](./07-delivery-process.md) | How does an idea become a reviewed, merged change with little process?                   |
 | 08  | [People in the loop](./08-people-and-agents.md)        | How do people stay in control without watching every session?                            |
-| 09  | [Building the factory](./09-building-the-factory.md)   | How do we change Hatchery safely when agents write most of the changes?                  |
-| 10  | [What Hatchery takes](./10-hatchery-plan.md)           | What do we build, in what order, and what must the user decide?                          |
+| 09  | [Building the factory](./09-building-the-factory.md)   | How do we change Factory safely when agents write most of the changes?                   |
+| 10  | [What Factory takes](./10-factory-plan.md)             | What do we build, in what order, and what must the user decide?                          |
 
 ## Figures
 
 Mermaid sources are in [images/src/](./images/src/). Render them from
 `docs/factory/images` with the [design docs command](../design/README.md#diagrams).
 
-- [factory-layer.png](./images/factory-layer.png): new Postgres rows, a build session, a review session and one PR. In [10](./10-hatchery-plan.md#the-first-useful-factory).
+- [factory-layer.png](./images/factory-layer.png): new Postgres rows, a build session, a review session and one PR. In [10](./10-factory-plan.md#the-first-useful-factory).
 - [team-model.png](./images/team-model.png): a seat, the seat's current session (OpenRig: occupant), activations and harness sessions. In [02](./02-team-design.md), method 1.
 - [assignment-lifecycle.png](./images/assignment-lifecycle.png): one assignment from start to its close-out (OpenRig: hot-potato closure). In [03](./03-work-and-handoffs.md#the-short-version).
 - [restore-results.png](./images/restore-results.png): how one activation reaches its restore result (OpenRig: restore status). In [04](./04-keeping-work-alive.md), method 1.
@@ -84,9 +84,9 @@ Mermaid sources are in [images/src/](./images/src/). Render them from
 
 D, P and O ids link to their row in [decisions](../design/decisions.md):
 Decided, Proposed and Open. R ids link to a risk test. Chapter 10 lists the
-new [proposals](./10-hatchery-plan.md#new-proposals),
-[open questions](./10-hatchery-plan.md#open-questions) and
-[risk tests](./10-hatchery-plan.md#risk-tests-to-add).
+new [proposals](./10-factory-plan.md#new-proposals),
+[open questions](./10-factory-plan.md#open-questions) and
+[risk tests](./10-factory-plan.md#risk-tests-to-add).
 
 ## Sources
 
@@ -95,7 +95,7 @@ new [proposals](./10-hatchery-plan.md#new-proposals),
   [references](../design/references.md). Citations are `path:line` in that
   repo, and "doc" means read in its docs, not its code.
 - **How it was checked:** Codex readers and fact-checks against the source.
-  Chapter outlines were challenged against Hatchery's decisions.
+  Chapter outlines were challenged against Factory's decisions.
 - **Names:** team, team guidelines (OpenRig: culture) and task (OpenRig: slice)
   are the user's decision (Decided, [D55](../design/decisions.md#d55)). Every
   other name is Proposed ([01](./01-words.md)).

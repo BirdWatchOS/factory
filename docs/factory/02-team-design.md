@@ -1,9 +1,9 @@
 # 02 · Designing a team
 
 How do you lay out a team (OpenRig: rig) of agents that starts small, changes
-safely and outlives any one conversation? How much should Hatchery build?
+safely and outlives any one conversation? How much should Factory build?
 
-_OpenRig as read at commit `448a0f3` on 2026-12-06. Hatchery parts are Proposed
+_OpenRig as read at commit `448a0f3` on 2026-12-06. Factory parts are Proposed
 unless marked._
 
 ## The short version
@@ -11,7 +11,7 @@ unless marked._
 - **Keep the job apart from the conversation.** A seat (OpenRig: member, node)
   points at one session at a time. Check every act against that id.
 - **Start with a builder and an independent reviewer.** Add a seat only for a
-  reason you can name. Hatchery's first factory has no team at all.
+  reason you can name. Our first factory has no team at all.
 - **Check everything, then write records, then start sessions.**
 - **Put the job in a versioned agent template (OpenRig: AgentSpec).** Deliver it
   privately, and record which instructions each session got.
@@ -20,7 +20,7 @@ unless marked._
 
 ## Is a sub-team needed?
 
-For Hatchery, no. It is optional, and the first factory leaves it out.
+For Factory, no. It is optional, and the first factory leaves it out.
 
 - **OpenRig requires one.** Every team template (OpenRig: RigSpec) lists one or
   more, and each seat sits in one (`docs/reference/rig-spec.md:190`, doc).
@@ -28,7 +28,7 @@ For Hatchery, no. It is optional, and the first factory leaves it out.
   and startup files its seats share. It is not a shared context window, a
   sandbox or an access boundary. Its recovery policy (`continuity_policy`) is
   stored, but nothing acts on its triggers, artifacts or restore protocol.
-- **Hatchery makes it optional** (Proposed, [P33](../design/decisions.md#p33)).
+- **Factory makes it optional** (Proposed, [P33](../design/decisions.md#p33)).
   It stays out of the first factory and the first team design. Add one only when
   seats in one team need different shared guidance. It is then one column,
   `team_seats.sub_team_key`.
@@ -53,7 +53,7 @@ harness-session registration as a new holder, then added a ledger: "a `sessions`
 row is a REGISTRATION, not a tenure"
 (`packages/daemon/src/db/migrations/060_occupant_tenures.ts:3-17`).
 
-**For Hatchery:** Proposed for [step 3f](./10-hatchery-plan.md#step-3f). The
+**For Factory:** Proposed for [step 3f](./10-factory-plan.md#step-3f). The
 seat's current session is an ordinary session held for one task (OpenRig:
 slice). Each review gets a new session ([P35](../design/decisions.md#p35)). The
 seat history (OpenRig: occupant generation) is the seat's sessions in creation
@@ -84,10 +84,10 @@ templates from its built-in shelf.
 Adding seats "does not assign work, change permissions or create parallelism"
 (`skills/_canonical/core/openrig-software-factory/SKILL.md:106-131`, doc).
 
-**For Hatchery:** Proposed for phase 3 ([P33](../design/decisions.md#p33)). The
-first useful factory, [steps 3a to 3c](./10-hatchery-plan.md#the-plan-in-order),
+**For Factory:** Proposed for phase 3 ([P33](../design/decisions.md#p33)). The
+first useful factory, [steps 3a to 3c](./10-factory-plan.md#the-plan-in-order),
 has no team. It has agent templates, tasks a member creates, and review on one
-commit. Teams come at [step 3f](./10-hatchery-plan.md#step-3f), when a job needs
+commit. Teams come at [step 3f](./10-factory-plan.md#step-3f), when a job needs
 a lasting address, settings and lessons (OpenRig: lore) across many tasks. The
 review session never held a build or fix assignment (OpenRig: queue item) on the
 task ([P44](../design/decisions.md#p44)).
@@ -113,7 +113,7 @@ left an orphan team record, so a retry could not tell "start" from "restore".
 before it creates anything
 (`packages/daemon/src/domain/rigspec-instantiator.ts:1581-1628`).
 
-**For Hatchery:** Proposed for [step 3f](./10-hatchery-plan.md#step-3f).
+**For Factory:** Proposed for [step 3f](./10-factory-plan.md#step-3f).
 `POST /api/projects/:id/teams` writes the team and its seats in one transaction
 with a command receipt (P28). It starts no
 session. A seat's session starts when work arrives. Seat changes take
@@ -139,10 +139,10 @@ other's roles in a shared `CLAUDE.md` or `AGENTS.md` before per-seat delivery.
 profile), then the template's defaults
 (`packages/daemon/src/domain/profile-resolver.ts:179-186`).
 
-**For Hatchery:** Proposed ([P43](../design/decisions.md#p43)). Agent templates
-come first, at [step 3a](./10-hatchery-plan.md#step-3a). They are useful without
+**For Factory:** Proposed ([P43](../design/decisions.md#p43)). Agent templates
+come first, at [step 3a](./10-factory-plan.md#step-3a). They are useful without
 teams: "start a session as a reviewer". The step waits for a risk test on where
-each harness loads instructions ([R11](./10-hatchery-plan.md#r11)).
+each harness loads instructions ([R11](./10-factory-plan.md#r11)).
 
 The template has no permission mode, because a mode is real only at one
 harness's gate (Decided, D32). The runner places
@@ -170,11 +170,11 @@ Instructions from many places drift apart. OpenRig's PM team guidelines point at
 template, variant, team guidelines, then team, sub-team and seat files
 (`packages/daemon/src/domain/startup-resolver.ts:14-27`).
 
-**For Hatchery:** Proposed. Layers come at
-[step 3a](./10-hatchery-plan.md#step-3a), team guidelines at
-[step 3f](./10-hatchery-plan.md#step-3f). Before teams, the stack is floor,
+**For Factory:** Proposed. Layers come at
+[step 3a](./10-factory-plan.md#step-3a), team guidelines at
+[step 3f](./10-factory-plan.md#step-3f). Before teams, the stack is floor,
 agent template and task brief. Each session records what it got in
-`sessions.instruction_versions`, with the text in Blob. Hatchery never edits the
+`sessions.instruction_versions`, with the text in Blob. Factory never edits the
 repo's own `AGENTS.md`.
 
 ## 6 · How to use sub-teams and relationships only where something acts on them
@@ -193,7 +193,7 @@ route messages, enforce delegation, control permissions or affect transport.
 `spawned_by`) and two only describe. Escalation follows `delegates_to`, or else
 `escalates_to` (`docs/reference/edge-types.md:22-28`, doc).
 
-**For Hatchery:** Proposed for [step 3f](./10-hatchery-plan.md#step-3f). The
+**For Factory:** Proposed for [step 3f](./10-factory-plan.md#step-3f). The
 first team design has no sub-teams and no relationships. Work moves by handoff
 ([03](./03-work-and-handoffs.md) method 3). Questions go to the task's requester
 as asks ([P37](../design/decisions.md#p37)).
@@ -207,7 +207,7 @@ harness input that no member sent. Today harness input is only what members send
 
 - **A holder ledger with its own counter:** the session id already fences a
   replaced session.
-- **Start-order and descriptive relationships:** Hatchery never starts a whole
+- **Start-order and descriptive relationships:** Factory never starts a whole
   team, and nothing would read the rest.
 - **tmux, the local daemon, SQLite, per-seat folders:** harnesses run headless,
   Postgres is the record, and each session has its own sandbox.
@@ -217,12 +217,12 @@ harness input that no member sent. Today harness input is only what members send
   timeout and activations cover them. Add seats explicitly.
 - **Team export (OpenRig: RigBundle), team restore points (OpenRig: rig
   snapshot):** in one organization, template versions are the package, and every
-  turn that ran is saved. Export waits until we know who uses Hatchery after
+  turn that ran is saved. Export waits until we know who uses Factory after
   phase 1 (Open, [O10](../design/decisions.md#o10)).
 
 ## Decisions needed
 
-Chapter 10 lists [all open questions](./10-hatchery-plan.md#open-questions).
+Chapter 10 lists [all open questions](./10-factory-plan.md#open-questions).
 
 - **Who is the author of harness input the factory sends?**
   ([O16](../design/decisions.md#o16)) Leaning: the member the factory acts for.

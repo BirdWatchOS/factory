@@ -1,6 +1,6 @@
 /*
  * Tailwind CSS that the owned agent components and toast need (D58). Import it once in the app's
- * CSS after Tailwind: @import "@hatchery/ui/src/styles/agent.css";
+ * CSS after Tailwind: @import "@birdwatch/factory-ui/src/styles/agent.css";
  *
  * Part 1, scroll-fade and shimmer utilities: copied once from the npm package shadcn@4.24.1,
  * file dist/tailwind.css, lines 97-637 (sha256 4c371f7a1ff5d219, fetched 2026-12-06). We copy these two

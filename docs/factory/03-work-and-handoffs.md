@@ -4,7 +4,7 @@ How does a factory pass work between agents, and let it wait for days, without
 losing it? A **task** (OpenRig: slice) is the piece of work. An **assignment**
 (OpenRig: queue item) is one session's part of it: a build, a review or a fix.
 
-_OpenRig as read at commit `448a0f3` on 2026-12-06. Hatchery parts are Proposed
+_OpenRig as read at commit `448a0f3` on 2026-12-06. Factory parts are Proposed
 unless marked._
 
 ## The short version
@@ -39,7 +39,7 @@ may redirect it.
 work: the row's state says that". See `docs/reference/seat-delivery.md:62-67`
 (doc).
 
-**For Hatchery:** Proposed for [step 3b](./10-hatchery-plan.md#step-3b). Tasks
+**For Factory:** Proposed for [step 3b](./10-factory-plan.md#step-3b). Tasks
 and assignments are two Postgres tables ([P34](../design/decisions.md#p34)),
 with `task_transitions` as the append-only audit record. A work notice is an
 ordinary message with a `queued` turn, never a steer
@@ -69,7 +69,7 @@ covering for an agent "trains agents that violating the protocol is free".
 escalation without a target, on the path the CLI and HTTP share. See
 `packages/daemon/src/domain/hot-potato-enforcer.ts:70-106`.
 
-**For Hatchery:** Proposed for [step 3b](./10-hatchery-plan.md#step-3b)
+**For Factory:** Proposed for [step 3b](./10-factory-plan.md#step-3b)
 ([P36](../design/decisions.md#p36)). Database checks enforce the reasons. One
 `packages/db` function closes assignments for members and agents.
 
@@ -100,7 +100,7 @@ that points at a missing successor its one forbidden result.
 records the transitions and stages the notice in one transaction. See
 `packages/daemon/src/domain/queue-repository.ts:4186-4350`.
 
-**For Hatchery:** Proposed for [step 3b](./10-hatchery-plan.md#step-3b). One
+**For Factory:** Proposed for [step 3b](./10-factory-plan.md#step-3b). One
 Postgres database makes the whole handoff one transaction, notice included
 ([P36](../design/decisions.md#p36)). The outbox wakes the session after the
 commit (06). Agent tools keep a receipt for
@@ -133,14 +133,14 @@ late calls can also close it.
 own id, and release goes by that id. See
 `packages/daemon/src/domain/queue-repository.ts:4826-4833`.
 
-**For Hatchery:** Proposed for [step 3b](./10-hatchery-plan.md#step-3b). The
+**For Factory:** Proposed for [step 3b](./10-factory-plan.md#step-3b). The
 fence is the holding session's id, so no new counter is needed
 ([P36](../design/decisions.md#p36)). Agent tools refuse any other caller with
-`409`, which a risk test must prove ([R12](./10-hatchery-plan.md#r12)).
+`409`, which a risk test must prove ([R12](./10-factory-plan.md#r12)).
 
 The fence is not the lease `generation`. A session keeps its assignment across
 activations, restores and context handoffs. Seats and claims come in
-[step 3f](./10-hatchery-plan.md#step-3f) ([04](./04-keeping-work-alive.md)
+[step 3f](./10-factory-plan.md#step-3f) ([04](./04-keeping-work-alive.md)
 method 5).
 
 ## 5 · How to let work wait: holds, reminders and watches
@@ -164,14 +164,14 @@ fire and the re-arm. Its successor then inherits a watch with no live reminder.
 nothing will end. It is `indeterminate` when its activity is unknown. See
 `packages/daemon/src/domain/parked-query.ts:150-210`.
 
-**For Hatchery:** [Step 3b](./10-hatchery-plan.md#step-3b) brings holds on asks
+**For Factory:** [Step 3b](./10-factory-plan.md#step-3b) brings holds on asks
 first. An ask is its own record and may wait for days (Proposed,
 [P37](../design/decisions.md#p37)). A request cannot: it ends with the harness
 process (Decided, D45). The agent holds its
 assignment on the ask and ends its turn.
 
 Database checks refuse a hold that nothing will end. In
-[step 3d](./10-hatchery-plan.md#step-3d), the every-minute recovery job fires
+[step 3d](./10-factory-plan.md#step-3d), the every-minute recovery job fires
 reminders and re-arms watches in one transaction. That closes OpenRig's gap.
 
 ## 6 · How to run a declared process over assignments
@@ -195,7 +195,7 @@ only a warning.
 run that hits its assignment limit ends `failed`. See
 `docs/as-built/architecture/workflow-runtime.md:41-101,120-180` (doc).
 
-**For Hatchery:** Proposed for [step 3g](./10-hatchery-plan.md#step-3g), the
+**For Factory:** Proposed for [step 3g](./10-factory-plan.md#step-3g), the
 last step ([P33](../design/decisions.md#p33)). It comes only after the same
 stages have run by hand several times, most likely for releases
 ([07](./07-delivery-process.md) method 1). Process state lives in Postgres, not
@@ -214,11 +214,11 @@ outside an advance.
 - Default seat (OpenRig: default receiver): every question reaches a named
   person ([08](./08-people-and-agents.md) method 2).
 - A dashboard (OpenRig: Mission Control) where anyone may settle another
-  person's ask: Hatchery checks session roles and records who acted.
+  person's ask: Factory checks session roles and records who acted.
 
 ## Decisions needed
 
-Chapter 10 lists [all open questions](./10-hatchery-plan.md#open-questions).
+Chapter 10 lists [all open questions](./10-factory-plan.md#open-questions).
 
 - **Who is the author of input the factory sends?**
   ([O16](../design/decisions.md#o16)) Leaning: the task's creator. That widens

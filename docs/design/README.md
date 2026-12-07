@@ -1,6 +1,6 @@
-# Hatchery design docs
+# Factory design docs
 
-Hatchery is our software factory. A person opens a web app, picks a project
+Factory is our open-source software factory. A person opens a web app, picks a project
 and a coding agent, and gives it a task. They watch it work, answer its
 questions, and take the result ([vision](./00-vision.md)).
 
@@ -36,8 +36,8 @@ design changes, they change with it (D16).
 The numbers have gaps: 01, 04–08, 10 and 12–15 were the architecture docs
 removed by D61. A new doc still takes the next free number (`16-...md`).
 
-Factory know-how from OpenRig, and the Proposed factory layer, are in
-[docs/factory](../factory/README.md).
+What we learned from OpenRig about running many agents as one system, and
+the Proposed factory layer, are in [docs/factory](../factory/README.md).
 
 ## Code guide
 

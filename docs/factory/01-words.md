@@ -1,6 +1,6 @@
 # 01 · Words
 
-This chapter gives each OpenRig idea one plain Hatchery name. Every name must
+This chapter gives each OpenRig idea one plain Factory name. Every name must
 say plainly what the thing is (Decided, [D35](../design/decisions.md#d35)). The
 user also asked for factory and business words.
 
@@ -12,7 +12,7 @@ marked Decided._
 The user decided three names on 2026-12-06: team, team guidelines and task
 (Decided, [D55](../design/decisions.md#d55)).
 
-| OpenRig                | Hatchery            | What it is                                                                                                                                                                                   |
+| OpenRig                | Factory             | What it is                                                                                                                                                                                   |
 | ---------------------- | ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | rig                    | **team**            | A named set of agent seats that work together, made from a team template. Never write "team member": a member is a person.                                                                   |
 | culture (`CULTURE.md`) | **team guidelines** | Written guidance every seat in a team reads about how to work together. Advice, not enforced.                                                                                                |
@@ -21,10 +21,10 @@ The user decided three names on 2026-12-06: team, team guidelines and task
 **Is a sub-team (OpenRig: pod) needed?** OpenRig requires one. Every team has at
 least one, and every seat sits in one (`docs/reference/rig-spec.md:190`, doc).
 
-For Hatchery a sub-team is optional (Proposed,
+For Factory a sub-team is optional (Proposed,
 [P33](../design/decisions.md#p33)). Leave it out of the first useful factory,
-[steps 3a to 3c](./10-hatchery-plan.md#the-plan-in-order). Leave it out of the
-first team design too, at [step 3f](./10-hatchery-plan.md#step-3f). Add one only
+[steps 3a to 3c](./10-factory-plan.md#the-plan-in-order). Leave it out of the
+first team design too, at [step 3f](./10-factory-plan.md#step-3f). Add one only
 when seats in one team need different shared guidance.
 
 ## Words that keep one meaning
@@ -32,14 +32,14 @@ when seats in one team need different shared guidance.
 These words already have one Decided meaning in the
 [glossary](../design/02-glossary.md). Never give one a second meaning.
 
-| Hatchery word  | What it means                                                                                    | So OpenRig's … is called                                                         |
+| Factory word   | What it means                                                                                    | So OpenRig's … is called                                                         |
 | -------------- | ------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------- |
 | **member**     | A person in the organization (D27).                                                              | member (a place in a team) → **seat**                                            |
 | **workspace**  | The repo checkout in the sandbox (D26).                                                          | `workspace` (a team's repo folders) → no new name needed                         |
 | **request**    | An approval or question the agent waits on inside one turn (D45).                                | human ask → **ask**                                                              |
 | **snapshot**   | A Vercel snapshot, such as the harness snapshot. Never used to save a session.                   | rig snapshot → **team restore point**                                            |
 | **bundle**     | The session bundle saved at each turn end, and the git bundle inside it.                         | `RigBundle` → **team export**                                                    |
-| **checkpoint** | The hidden git ref `refs/hatchery/checkpoints/<turnId>`.                                         | checkpoint (a saved progress summary) → **progress note**                        |
+| **checkpoint** | The hidden git ref `refs/factory/checkpoints/<turnId>`.                                          | checkpoint (a saved progress summary) → **progress note**                        |
 | **activation** | One Workflow run's hold on a session's lease (D23). Starting one is "waking a session".          | wake → **work notice**                                                           |
 | **turn**       | One user message and the agent's whole reply. A turn that ends `completed` closes no assignment. | no clash                                                                         |
 | **workflow**   | Vercel Workflow and its runs, steps and hooks.                                                   | Workflow (a declared process) → **process template**, **process run**, **stage** |
@@ -74,7 +74,7 @@ A chapter gives OpenRig's word once, at first use: "team (OpenRig: rig)".
 
 ### Work and its movement
 
-| OpenRig                         | Hatchery                                              | What it is                                                                                                          |
+| OpenRig                         | Factory                                               | What it is                                                                                                          |
 | ------------------------------- | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
 | slice                           | **task** (Decided, [D55](../design/decisions.md#d55)) | A bounded piece of work, taken from task brief to an accepted change.                                               |
 | queue item (`qitem`), hop       | **assignment**                                        | One part of a task, such as build, review or fix, held by exactly one session.                                      |
@@ -101,18 +101,18 @@ A chapter gives OpenRig's word once, at first use: "team (OpenRig: rig)".
 
 ### People in the loop
 
-| OpenRig                            | Hatchery           | What it is                                                                                                                                     |
-| ---------------------------------- | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| human ask                          | **ask**            | A question to a person that outlives the turn and the session that asked it.                                                                   |
-| attention surface, For You         | **attention list** | What needs a person ("needs action"), kept apart from what they should know ("update").                                                        |
-| default receiver                   | **default person** | Who gets a message or answer when nothing names someone more specific. In OpenRig it is a seat.                                                |
-| Mission Control                    | **dashboard**      | The read view over all work, with audited actions.                                                                                             |
-| kernel operator (`operator.agent`) | **coordinator**    | The agent a person talks to first, which suggests a team and starts it. In Hatchery, a launch plan flow comes first, never an always-on agent. |
-| kernel                             | **system team**    | OpenRig's built-in supervising team. Not needed: the control plane and the recovery job do its work.                                           |
+| OpenRig                            | Factory            | What it is                                                                                                                                    |
+| ---------------------------------- | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| human ask                          | **ask**            | A question to a person that outlives the turn and the session that asked it.                                                                  |
+| attention surface, For You         | **attention list** | What needs a person ("needs action"), kept apart from what they should know ("update").                                                       |
+| default receiver                   | **default person** | Who gets a message or answer when nothing names someone more specific. In OpenRig it is a seat.                                               |
+| Mission Control                    | **dashboard**      | The read view over all work, with audited actions.                                                                                            |
+| kernel operator (`operator.agent`) | **coordinator**    | The agent a person talks to first, which suggests a team and starts it. In Factory, a launch plan flow comes first, never an always-on agent. |
+| kernel                             | **system team**    | OpenRig's built-in supervising team. Not needed: the control plane and the recovery job do its work.                                          |
 
 ### Team and seats
 
-| OpenRig                       | Hatchery                                                         | What it is                                                                                                          |
+| OpenRig                       | Factory                                                          | What it is                                                                                                          |
 | ----------------------------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
 | rig                           | **team** (Decided, [D55](../design/decisions.md#d55))            | A named set of agent seats that work together, made from a team template.                                           |
 | culture (`CULTURE.md`)        | **team guidelines** (Decided, [D55](../design/decisions.md#d55)) | Written guidance every seat in a team reads. Advice, not enforced.                                                  |
@@ -133,22 +133,22 @@ A chapter gives OpenRig's word once, at first use: "team (OpenRig: rig)".
 
 ### Knowledge
 
-| OpenRig               | Hatchery                | What it is                                                                                                 |
-| --------------------- | ----------------------- | ---------------------------------------------------------------------------------------------------------- |
-| context pack          | **briefing pack**       | A versioned library of context pieces, from which briefings are composed.                                  |
-| (no single name)      | **briefing**            | Everything a session is given to read at the start, with a source for each piece.                          |
-| situation profile     | **briefing type**       | Which briefing a session gets: fresh start, seat changeover, or after context compaction.                  |
-| refocus               | **re-briefing**         | Giving key orientation again to a running session, at a safe point.                                        |
-| derive-your-own-delta | **current-state check** | The last step of a briefing: the agent checks fast-changing facts itself.                                  |
-| lore                  | **lessons**             | What was learned while working, kept for later sessions. Hatchery keys them by project and agent template. |
-| memory distillation   | **lessons review**      | At the end of a release: keep lessons that changed a decision, archive the rest, retire wrong ones.        |
+| OpenRig               | Factory                 | What it is                                                                                                |
+| --------------------- | ----------------------- | --------------------------------------------------------------------------------------------------------- |
+| context pack          | **briefing pack**       | A versioned library of context pieces, from which briefings are composed.                                 |
+| (no single name)      | **briefing**            | Everything a session is given to read at the start, with a source for each piece.                         |
+| situation profile     | **briefing type**       | Which briefing a session gets: fresh start, seat changeover, or after context compaction.                 |
+| refocus               | **re-briefing**         | Giving key orientation again to a running session, at a safe point.                                       |
+| derive-your-own-delta | **current-state check** | The last step of a briefing: the agent checks fast-changing facts itself.                                 |
+| lore                  | **lessons**             | What was learned while working, kept for later sessions. Factory keys them by project and agent template. |
+| memory distillation   | **lessons review**      | At the end of a release: keep lessons that changed a decision, archive the rest, retire wrong ones.       |
 
 ### Running agents and building
 
-| OpenRig                               | Hatchery                           | What it is                                                                                                   |
+| OpenRig                               | Factory                            | What it is                                                                                                   |
 | ------------------------------------- | ---------------------------------- | ------------------------------------------------------------------------------------------------------------ |
 | runtime                               | **harness** (Decided, D36)         | The program that runs the agent loop.                                                                        |
-| runtime adapter (`RuntimeAdapter`)    | **harness adapter** (Decided, D36) | Code that drives one harness and turns its native events into Hatchery events.                               |
+| runtime adapter (`RuntimeAdapter`)    | **harness adapter** (Decided, D36) | Code that drives one harness and turns its native events into Factory events.                                |
 | projection                            | **role delivery**                  | Placing an agent template's instructions and skills where the harness reads them, never in the workspace.    |
 | arteries                              | **high-risk shared code**          | Code many features share, where small changes have caused broad regressions.                                 |
 | test layers                           | **test levels**                    | The ordered kinds of tests, from unit tests to live-model checks.                                            |

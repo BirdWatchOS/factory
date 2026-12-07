@@ -3,9 +3,9 @@
 How does agent work survive crashes, restarts, replaced sessions and full
 context windows, without hiding what was lost? The rules cover one session in
 phase 1, and the seats of a team (OpenRig: rig) from
-[step 3f](./10-hatchery-plan.md#step-3f).
+[step 3f](./10-factory-plan.md#step-3f).
 
-_OpenRig as read at commit `448a0f3` on 2026-12-06. Hatchery parts are
+_OpenRig as read at commit `448a0f3` on 2026-12-06. Factory parts are
 Proposed unless marked._
 
 ## The short version
@@ -42,7 +42,7 @@ seat with no saved resume token started fresh and looked healthy.
 `awaiting-decision` are checked before any launch:
 `packages/daemon/src/domain/restore-orchestrator.ts:1713-1744`.
 
-**For Hatchery:** every launch says what it opened, from phase 1 (Proposed,
+**For Factory:** every launch says what it opened, from phase 1 (Proposed,
 [P40](../design/decisions.md#p40)). `session.ready` carries a launch id, the
 restore result and the effective model. A failed restore stops the activation
 with a `stop_reason` and never sends `session.ready`.
@@ -82,7 +82,7 @@ rule: "Unknown beats a confident wrong answer" (doc).
 for session presence, activity, resumability and needs-input:
 `packages/daemon/src/domain/activity-taxonomy.ts:7-64`.
 
-**For Hatchery:** Proposed (phase 1). Add no values to the session status.
+**For Factory:** Proposed (phase 1). Add no values to the session status.
 Show five axes beside it in the session header: sandbox, activity, can it come
 back, waiting on people and last restore. A health check runs every 2
 minutes. When it finds no heartbeat for 45 s, and the sandbox is not known to
@@ -110,7 +110,7 @@ timeouts never prove that something is down.
 `node_keep_alive_budget` before launch, "so the restart never resets the
 budget": `packages/daemon/src/domain/keep-alive-supervisor.ts:12-81`.
 
-**For Hatchery:** automatic recovery gets limits in phase 1 (Proposed,
+**For Factory:** automatic recovery gets limits in phase 1 (Proposed,
 [P41](../design/decisions.md#p41)). Three activations that never reach
 `ready` (waits of 1, 2 and 4 minutes) make a session `failed`. Automatic
 re-wakes skip a `failed` session. This stops a restore that crashes every time
@@ -136,15 +136,15 @@ into a draft merged with other text while state said "sent" (doc).
 automatic runs apart:
 `packages/daemon/src/domain/pi-compaction-service.ts:10-35`.
 
-**For Hatchery:** Proposed (phase 1). Add `harnessSessionId` and `sampledAt`
+**For Factory:** Proposed (phase 1). Add `harnessSessionId` and `sampledAt`
 to `usage.updated`. Show "context unknown", not 0%. A `compact` harness input
 is Open ([O20](../design/decisions.md#o20)).
 
-From [step 3a](./10-hatchery-plan.md#step-3a), the runner places the agent
+From [step 3a](./10-factory-plan.md#step-3a), the runner places the agent
 template (OpenRig: AgentSpec) at every activation (Proposed,
 [P43](../design/decisions.md#p43)). With teams, it places the team guidelines
 too. Both go in the harness home or an open option, never in the workspace or
-in bundles. Risk test [R11](./10-hatchery-plan.md#r11) checks whether each
+in bundles. Risk test [R11](./10-factory-plan.md#r11) checks whether each
 harness keeps them after its own compaction.
 
 ## 5 · How to change who holds a seat without mixing them up
@@ -168,14 +168,14 @@ new holder. In OpenRig, a successor read its predecessor's context reading
 `generation_uuid`, because "a `sessions` row is a REGISTRATION, not a tenure":
 `packages/daemon/src/db/migrations/060_occupant_tenures.ts:3-31`.
 
-**For Hatchery:** a session lives for one task (OpenRig: slice), from
-[step 3b](./10-hatchery-plan.md#step-3b) (Proposed,
+**For Factory:** a session lives for one task (OpenRig: slice), from
+[step 3b](./10-factory-plan.md#step-3b) (Proposed,
 [P35](../design/decisions.md#p35)). A task's build and fix work share one
 build session; each review gets a new one. A session keeps one branch and a
 fixed base commit (Decided, D46). So a seat
 changeover (OpenRig: seat handover) is the everyday path.
 
-From [step 3f](./10-hatchery-plan.md#step-3f), seat commands take
+From [step 3f](./10-factory-plan.md#step-3f), seat commands take
 `expectedSessionId`, and a mismatch returns `409 seat_changed`. The leaning
 for changeover is API transactions that react to the successor's
 `session.ready`, with no new Workflow run type.
@@ -204,7 +204,7 @@ for changeover is API transactions that react to the successor's
   shown in the timeline.
 - Add a `compact` harness input, and a context handoff for a full window
   ([O20](../design/decisions.md#o20))? Both extend Decided rules. Leaning:
-  not needed for [steps 3a to 3c](./10-hatchery-plan.md#the-plan-in-order),
+  not needed for [steps 3a to 3c](./10-factory-plan.md#the-plan-in-order),
   because a session holds one task.
 - May a session start from a commit other than the default-branch tip
   ([O18](../design/decisions.md#o18))? Leaning: keep

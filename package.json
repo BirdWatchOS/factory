@@ -1,6 +1,12 @@
 {
-  "name": "hatchery",
+  "name": "@birdwatch/factory",
   "private": true,
+  "description": "An open-source software factory: give coding agents tasks in a web app and take the result.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/BirdWatchOS/factory.git"
+  },
   "type": "module",
   "scripts": {
     "build": "turbo run build",

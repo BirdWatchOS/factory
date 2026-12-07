@@ -1,6 +1,6 @@
 # 11 · Upstream vendoring
 
-How we copy code from T3 Code into Hatchery, and how
+How we copy code from T3 Code into Factory, and how
 we pull its later changes without losing ours.
 
 ## Status
@@ -360,7 +360,7 @@ Limits worth knowing:
 **Decided (D54):** the repo lints and formats like T3 Code, so code we copy
 passes unchanged and code we write follows the same rules.
 
-|                 | T3 Code (`cba2f06`)                                                                                                           | Hatchery                                                                                                                                                                                                                               |
+|                 | T3 Code (`cba2f06`)                                                                                                           | Factory                                                                                                                                                                                                                                |
 | --------------- | ----------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Tools           | oxlint 1.94.0 and oxfmt 0.79.0, through `vite-plus` 1.8.0 (`vp lint`, `vp fmt`)                                               | The same two versions, installed on their own                                                                                                                                                                                          |
 | Config          | `lint` and `fmt` blocks in the root `vite.config.ts`                                                                          | `.oxlintrc.json`, `.oxfmtrc.json`                                                                                                                                                                                                      |

@@ -1,17 +1,17 @@
-# 10 · What Hatchery takes
+# 10 · What Factory takes
 
 This chapter gathers chapters [02](./02-team-design.md) to
 [09](./09-building-the-factory.md) into one plan. It names the few new things
-Hatchery needs, puts them in order, and lists what the user must decide.
+Factory needs, puts them in order, and lists what the user must decide.
 
-_OpenRig as read at commit `448a0f3` on 2026-12-06. Hatchery parts are
+_OpenRig as read at commit `448a0f3` on 2026-12-06. Factory parts are
 Proposed unless marked._
 
 ## The answer
 
-Hatchery becomes a factory by making the **work** durable, not the agents. A
+Factory becomes a factory by making the **work** durable, not the agents. A
 piece of work is a saved record before anyone hears about it, and it ends with
-a stated reason. Hatchery's design already has the hard parts OpenRig built by
+a stated reason. Factory's design already has the hard parts OpenRig built by
 hand: one Postgres for everything and a server that runs on its own (Decided),
 and a saved session bundle after every turn that ran (Proposed). So the first
 useful factory is small: a person leads, builder sessions build, and an independent
@@ -63,7 +63,7 @@ The rules for each step are in the new proposals ([list](#new-proposals)).
    1 on hold (OpenRig: park). The session stops when idle, so no sandbox waits.
 4. **The member answers** from the attention list. One transaction stores the
    answer, releases the hold and queues a message that wakes the session.
-5. **The agent hands off.** It pushes its `hatchery/*` branch and calls
+5. **The agent hands off.** It pushes its `factory/*` branch and calls
    `task_handoff`. Assignment 1 closes, and a review opens in a new session.
 6. **The reviewer records a verdict** on the candidate commit. A reject sends a
    fix back to the build session, up to the task's assignment limit.
@@ -208,7 +208,7 @@ Each is one yes or no for the user.
   from phase 1. As-built docs name the commit they were checked against.
   Deploys that change contracts, migrations, the runner or the harness snapshot
   get release notes with known limits. Live-model checks run only in a test
-  organization with its own API key and spend cap. Agents test Hatchery
+  organization with its own API key and spend cap. Agents test Factory
   changes on a separate deployment.
 
 ## Open questions
