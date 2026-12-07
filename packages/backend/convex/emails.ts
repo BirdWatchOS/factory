@@ -17,7 +17,8 @@ async function send(to: string, email: Email): Promise<void> {
   sgMail.setApiKey(config.apiKey);
   try {
     await sgMail.send({
-      to,
+      // An object, so SendGrid never reads a display name and a second address out of it.
+      to: { email: to },
       from: config.from,
       subject: email.subject,
       text: email.text,
@@ -61,15 +62,28 @@ export const sendInvite = internalAction({
   },
 });
 
-/** Sends a password reset link, only to a person who may sign in. Scheduled by auth.ts. */
+/**
+ * Sends a password reset link, only to a person who may sign in, and at most once per 15
+ * minutes per person (authGuard.startPasswordReset), however often the reset is asked for.
+ * Scheduled by auth.ts. The greeting uses the person's Factory name.
+ */
 export const sendPasswordReset = internalAction({
   args: { email: v.string(), name: v.string(), token: v.string() },
   returns: v.null(),
   handler: async (ctx, a) => {
-    const allowed: boolean = await ctx.runQuery(internal.people.canSignIn, { email: a.email });
-    if (!allowed) return null;
-    const { siteUrl } = emailConfig();
-    await send(a.email, resetEmail({ siteUrl, token: a.token, name: a.name }));
+    const person: { name: string } | null = await ctx.runMutation(
+      internal.authGuard.startPasswordReset,
+      { email: a.email },
+    );
+    if (!person) return null;
+    try {
+      const { siteUrl } = emailConfig();
+      await send(a.email, resetEmail({ siteUrl, token: a.token, name: person.name }));
+    } catch (error) {
+      // Nothing went out, so the next request may try again at once.
+      await ctx.runMutation(internal.authGuard.cancelPasswordReset, { email: a.email });
+      throw error;
+    }
     return null;
   },
 });

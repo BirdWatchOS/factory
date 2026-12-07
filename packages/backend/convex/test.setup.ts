@@ -1,15 +1,11 @@
 // Shared setup for the convex-test suites (*.test.ts). Files with more than one dot are not
 // deployed, so neither this file nor the tests reach a Convex deployment.
+import betterAuthTest from "@convex-dev/better-auth/test";
 import { convexTest } from "convex-test";
 
 import schema from "./schema";
 
-declare global {
-  interface ImportMeta {
-    glob(pattern: string): Record<string, () => Promise<unknown>>;
-  }
-}
-
+// import.meta.glob's type comes from vite/client, which the Better Auth test helper loads.
 /** Every Convex module, without tests and other files with more than one dot. */
 export const modules = Object.fromEntries(
   Object.entries(import.meta.glob("./**/*.*s")).filter(
@@ -19,8 +15,11 @@ export const modules = Object.fromEntries(
 
 export type Test = ReturnType<typeof newTest>;
 
+/** A test deployment with Better Auth's component, so its adapter functions run. */
 export function newTest() {
-  return convexTest(schema, modules);
+  const t = convexTest(schema, modules);
+  betterAuthTest.register(t, "betterAuth");
+  return t;
 }
 
 /** Adds the main board. */
@@ -37,7 +36,10 @@ export async function addBoard(t: Test, name = "main"): Promise<void> {
   });
 }
 
-/** Adds a person who may sign in, and returns the test client signed in as them. */
+/**
+ * Adds a person who may sign in, and returns the test client signed in as them. They joined a
+ * minute ago, so what is posted from now on is new to them.
+ */
 export async function addPerson(
   t: Test,
   handle: string,
@@ -53,7 +55,7 @@ export async function addPerson(
       name,
       handle,
       role,
-      createdAt: now,
+      createdAt: now - 60_000,
     });
     await ctx.db.insert("actors", {
       actor: `user:${handle}`,

@@ -30,7 +30,10 @@ export default defineConfig({
     viteStaticCopy({
       targets: [
         {
-          src: ["node_modules/emojibase-data/en/data.json", "node_modules/emojibase-data/en/messages.json"],
+          src: [
+            "node_modules/emojibase-data/en/data.json",
+            "node_modules/emojibase-data/en/messages.json",
+          ],
           dest: "emojibase/en",
           rename: { stripBase: true },
         },

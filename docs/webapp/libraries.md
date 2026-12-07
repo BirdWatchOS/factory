@@ -21,6 +21,43 @@ below is our recommendation, it is labeled Proposed.
 One Shiki (4.6.0) is installed. `@streamdown/code`, `@pierre/diffs` and the owned highlighter
 share it.
 
+## In the web app
+
+`apps/factory/package.json` pins these for the look and the shared components (versions and
+licenses read from the installed `package.json` files on 2026-12-07):
+
+| Library                        | Version      | License | For                                                                      |
+| ------------------------------ | ------------ | ------- | ------------------------------------------------------------------------ |
+| `@fontsource-variable/inter`   | 5.3.1        | OFL-1.1 | Inter Variable, self-hosted (P105).                                      |
+| `@fontsource/noto-color-emoji` | 5.3.4        | OFL-1.1 | Color emoji where the system has none (P105).                            |
+| `frimousse`                    | 0.4.0        | MIT     | The emoji picker (P94).                                                  |
+| `emojibase-data`               | 18.0.0       | MIT     | The picker's emoji list, served from our own origin (P94).               |
+| `vite-plugin-static-copy`      | 4.1.1        | MIT     | Copies the two `emojibase-data` files into the build (dev dependency).   |
+| `match-sorter`                 | 8.3.2        | MIT     | Ranks matches in the pickers (people, tasks, channels, labels).          |
+| `date-fns`, `@date-fns/tz`     | 4.4.0, 1.5.0 | MIT     | Times in the reader's time zone, through `apps/factory/src/lib/time.ts`. |
+
+The two fonts are under the SIL Open Font License, and they ship inside the build, so they
+belong in `THIRD_PARTY_NOTICES.md`.
+
+## Emoji picker (frimousse)
+
+`apps/factory/src/components/emoji-picker.tsx` wraps frimousse's `EmojiPicker` parts in our
+popover: search, the emoji grid (8 columns), the hovered emoji's name and the skin tone choice.
+It hands back the emoji character.
+
+- frimousse fetches `<emojibaseUrl>/en/data.json` and `messages.json`. Its default
+  `emojibaseUrl` is a public CDN; ours is `/emojibase`, so no CDN is called at run time.
+- `apps/factory/vite.config.ts` copies
+  `node_modules/emojibase-data/en/{data,messages}.json` to `emojibase/en/` in the build with
+  `vite-plugin-static-copy`. After `pnpm build` they are in
+  `apps/factory/.output/public/emojibase/en/`.
+- frimousse 0.4.0 lists `emojibase-data` ^16 as its own dependency; we serve 18.0.0, which has
+  the same file shape (emoji with `label`, `emoji`, `group`, `tags`, `version` and `skins`, and
+  a `messages.json` with `groups` and `skinTones`, the fields frimousse reads). Re-check when
+  either package changes.
+- Emoji buttons need the `font-emoji` utility (`--font-emoji` in `theme.css`), so the color
+  emoji font draws them.
+
 ## Streamdown (markdown)
 
 Streamdown renders streaming markdown: it closes unfinished syntax while text is still
@@ -30,8 +67,8 @@ arriving, splits the text into blocks and re-renders only the growing one.
 link prefix, every protocol, and `data:` images (we read `defaultRehypePlugins.harden` at
 runtime on 2026-12-06). Harness output is untrusted, so an image URL in it could send data to
 any server the moment it renders. D58 requires a hardened config. The settings below are
-Proposed. Today `packages/ui/src/components/markdown.tsx` (ours, not a copy) uses them, with the
-app's own origin as the only image origin, and renders mentions written `@[actor]` as chips:
+Proposed (P95 for links). `packages/ui/src/components/markdown.tsx` (ours, not a copy) uses
+them, with the app's own origin as the only image origin. In short:
 
 ```tsx
 import { code } from "@streamdown/code";
@@ -40,10 +77,8 @@ import { Streamdown, defaultRehypePlugins } from "streamdown";
 import type { PluggableList } from "unified";
 
 // Keep Streamdown's raw-HTML parsing and sanitizing; replace only its open harden step.
+// markdown.tsx throws if one of the three default steps is missing.
 const { raw, sanitize, undoubleClobberPrefix } = defaultRehypePlugins;
-if (!raw || !sanitize || !undoubleClobberPrefix) {
-  throw new Error("Streamdown's default rehype plugins changed: re-check the hardened config");
-}
 const rehypePlugins: PluggableList = [
   raw,
   sanitize,
@@ -51,27 +86,59 @@ const rehypePlugins: PluggableList = [
   [
     harden,
     {
-      allowedImagePrefixes: IMAGE_ORIGINS, // only origins we allow
+      allowedImagePrefixes: [origin], // images only from the app's own origin
       allowDataImages: false,
-      allowedLinkPrefixes: ["*"], // links are guarded by link safety below
+      allowedLinkPrefixes: ["*"], // any link; links to other sites open in a new tab
       allowedProtocols: ["https", "http", "mailto"],
-      defaultOrigin: APP_ORIGIN,
+      defaultOrigin: origin,
     },
   ],
+  rehypeBoardReferences, // ours: @[actor] mentions and #12 thread links, after the sanitizer
 ];
 
-<Streamdown mode="streaming" isAnimating={running} plugins={{ code }} rehypePlugins={rehypePlugins}>
+<Streamdown
+  className="chat-markdown"
+  mode="static"
+  plugins={{ code }}
+  rehypePlugins={rehypePlugins}
+  components={{ a: MarkdownLink, "board-mention": MentionElement, "board-thread": ThreadElement }}
+>
   {text}
 </Streamdown>;
 ```
 
-This snippet was typechecked in `packages/ui` on 2026-12-06, and again on 2026-12-07 after its
-origin placeholders were renamed.
+`markdown.tsx` typechecks in `packages/ui` (checked 2026-12-07). The rehype list is built once
+per origin, so Streamdown sees the same plugins on every render.
+
+Three things keep messages fast (added 2026-12-07):
+
+- **Plain text skips the parser.** Text with no Markdown or HTML syntax (`isPlainText`) renders
+  through `PlainMarkdown`, which writes the same markup Streamdown would, mention chips and `#12`
+  links included. A test renders both paths and checks they match. Text without a `<` also skips
+  the raw-HTML step.
+- **The code highlighter loads on demand.** `markdown-code.ts` stands in for `@streamdown/code`
+  (the `code` plugin above) and loads it, with Shiki, on its first highlight. Streamdown gets it
+  only when the text has a code fence, so Shiki is not in the message chunk.
+- **Previews never parse.** `MessageText`'s `preview` prop, used by Activity and the inbox,
+  drops Markdown symbols and joins lines instead of rendering Markdown.
+
+A single newline in a message shows as a line break (`white-space: pre-line` on paragraphs).
 
 - `defaultRehypePlugins` has four keys in 2.8.1: `raw`, `sanitize`, `undoubleClobberPrefix`,
   `harden`. Passing `rehypePlugins` replaces the whole list, so list every step you keep. The
   check above throws if a key disappears in a later version.
-- Link safety (a confirm step before leaving the app) is on by default: `{ enabled: true }`.
+- **Links (Proposed, P95).** Our `a` renderer replaces Streamdown's, so there is no confirm step
+  before leaving the app. Links to other sites open in a new tab with
+  `rel="noopener noreferrer"`.
+- **Mentions and thread links.** A rehype step of ours runs last, after the sanitizer and
+  `harden`, so message text cannot produce the two elements it adds. It turns `@[actor]` into a
+  `board-mention` element and `#12` into a `board-thread` element, but never inside code,
+  `pre` or links, and not when `#12` is part of a word, path or entity (`C#12`, `/docs#12`).
+  The app renders them: `renderMention` draws the chip, and `renderThreadLink` draws a router
+  link that opens the thread in the panel. `packages/ui` never imports the router.
+- **The origin.** The app passes its own origin. `components/message-text.tsx` reads it from
+  the request on the server (honoring `X-Forwarded-Host` and `X-Forwarded-Proto`) and from
+  `window.location` in the browser, so the server's HTML matches the browser's.
 - Add a test fixture that tries to leak data through an image URL and a `data:` image. Not
   written yet.
 - Tailwind must scan Streamdown's files, or its classes are missing. With pnpm the files live

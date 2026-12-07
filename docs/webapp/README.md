@@ -2,20 +2,50 @@
 
 What is ready for the web app, where it lives, how `apps/factory` uses it, and what we still
 have to write. Prepared on 2026-12-06 under D60; the board, the first version, was built on it on
-2026-12-07 (D69). The design is in [09 · Web app and clients](../design/09-webapp.md); this
+2026-12-07 (D69) and rebuilt the same day in T3 Code's look (Decided, D73). The design is in [09 · Web app and clients](../design/09-webapp.md); this
 folder describes the code as it is today.
 
 ## Where things stand
 
-| Part           | Today                                                                                                                                                                                                                                                                                                                      |
-| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `apps/factory` | The TanStack Start web app (D14, D67), where new screens go. It uses the T3 Code primitives (button, badge, dialog, empty, input, kbd, label, menu, skeleton, textarea, toggle group, tooltip), `useNowSecond`, the owned toast, `cn` and `markdown.tsx`. Its theme and host CSS are in `apps/factory/src/styles/app.css`. |
-| `packages/ui`  | All shared UI code: copies from T3 Code, owned copies of shadcn/ui and coss ui components, our `Markdown` component (`src/components/markdown.tsx`), stand-ins, one stylesheet, and the UI libraries, pinned.                                                                                                              |
+| Part           | Today                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/factory` | The TanStack Start web app (D14, D67), where new screens go. It holds the board: the app shell, the chat, tasks, activity, the inbox, settings and the sign-in pages. It reads and writes through TanStack Query paired with Convex (Decided, D72). It uses the T3 Code copies (the sidebar, the composer pieces and the primitives), the owned toast and message scroller, and `markdown.tsx`. Its theme and host CSS are in `apps/factory/src/styles/` (see [styling.md](./styling.md)). How it is organized is [below](#how-the-web-app-is-organized). |
+| `packages/ui`  | All shared UI code: copies from T3 Code, owned copies of shadcn/ui and coss ui components, our `Markdown` component (`src/components/markdown.tsx`), stand-ins, one stylesheet, and the UI libraries, pinned.                                                                                                                                                                                                                                                                                                                                             |
 
 `pnpm typecheck` and `pnpm check` cover `packages/ui` and `apps/factory`. The board's screens
-render these pieces at `https://factory.birdwatch.com/board` (checked live on 2026-12-07). The
-agent components (Trace, Code Block, Message and the rest), the diff helpers and most timeline
-and composer helpers are not used by a screen yet.
+use these pieces. A change goes to the dev environment, `https://dev.factory.birdwatch.com`
+(Decided, D75), and is checked there before it goes to production at
+`https://factory.birdwatch.com/board`. The agent components other than Message Scroller (Trace,
+Code Block, Message, Bubble and the rest) and the diff helpers are not used by a screen yet.
+
+## How the web app is organized
+
+Paths are under `apps/factory/src/`.
+
+| Folder        | What is in it                                                                                                                                                                                                                                                                                                                                     |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `routes/`     | One file per page (TanStack Router file routes). `routeTree.gen.ts` is generated by `tsr generate`; never edit it. Three server routes: `api/auth/$.ts` (Better Auth), `api/v1/$.ts` (forwards the board's HTTP API to Convex) and `mcp.ts` (the board's MCP server for coding agents, D77).                                                      |
+| `shell/`      | The board's frame: the sidebar, the top bar's back and forward buttons, the panel buttons fixed at the window's top right (Decided, D79), the right panel, the quick switcher (Mod+K), the keyboard shortcuts, and the dialogs and panels that load the first time they open (`lazy-dialogs.ts`).                                                 |
+| `features/`   | One folder per area: `chat` (timeline, message rows, thread, composer), `channels` (channel settings, members, Browse channels, the Details panel and the Join bar), `tasks`, `activity`, `inbox`, `search`, `settings` and `auth`.                                                                                                               |
+| `data/`       | The data layer. `queries.ts` holds the shared queries (`q.me()`, `q.sidebar(board)` and the rest); `mutations.ts` holds `useBoardMutation`; `optimistic.ts` holds the pure helpers that change the local copy of the data at once; `read-state.ts` marks channels, threads and the inbox read; `connection.ts` says whether the app is connected. |
+| `components/` | Shared pieces: `Page` (the one top bar every page uses), `Avatar`, `ActorName`, `MessageText`, the time, task-state and label components, `ConfirmDialog`, `CopyButton`, `EmojiPicker`, the pickers, `ErrorState` (a load error with Try again and its reference), and the error and not-found screens.                                           |
+| `lib/`        | Small modules: the auth client, the session and UI cookies (`session.ts`), the theme with no flash (`theme.ts`), time formatting (`time.ts`), navigation helpers, the reload after a stale deploy (`chunk-reload.ts`), and the board's MCP server (`mcp.ts`, tested in `mcp.test.ts`).                                                            |
+| `styles/`     | `app.css` imports Tailwind, the fonts, `theme.css` (T3 Code's palette and geometry, D73) and `chat.css` (the timeline, message text and composer styles).                                                                                                                                                                                         |
+
+Rules for data:
+
+- **Reads** use `convexQuery` options from `data/queries.ts` or a feature's `queries.ts`, read
+  with TanStack Query (`useSuspenseQuery` after a loader, `useQuery` when the arguments change
+  on the page). The channel timeline pages with `useConvexPaginatedQuery`.
+- **Writes** use `useBoardMutation` (or `useBoardAction`) with an optimistic update from
+  `data/optimistic.ts`, so the screen changes at once (Decided, D72).
+- A lint rule bans `useQuery` and `useMutation` from `convex/react` outside `data/`, so no
+  screen bypasses the cache or the optimistic updates.
+- Per-person data is never kept in module state on the server; it travels in the router context
+  of each request.
+
+Tests: `pnpm --filter @birdwatch/factory-app test` runs vitest over the pure helpers (the
+optimistic updates, the timeline model, the task list, search highlighting, time and more).
 
 ## Pages
 
@@ -40,8 +70,10 @@ Written for the board (2026-12-07):
 
 - The TanStack Start app shell in `apps/factory` (Decided, D14, D67). It renders on the server
   (Proposed, P89), not as the static SPA of P27.
-- The theme: our own palette with shadcn's variable names (P49, Proposed), plus the variables
-  the T3 Code copies read, in `apps/factory/src/styles/app.css`. See [styling.md](./styling.md).
+- The theme: T3 Code's palette and geometry, written as our own CSS (Decided, D73), with the
+  variables the T3 Code copies read, in `apps/factory/src/styles/`. See [styling.md](./styling.md).
+- The data layer on TanStack Query and Convex, with optimistic updates (Decided, D72).
+- The board's screens: see [screens.md](./screens.md#board-screens-built).
 - `packages/ui/src/components/markdown.tsx`: Streamdown with the hardened config (Decided, D58).
   See [libraries.md](./libraries.md#streamdown-markdown).
 
@@ -49,8 +81,8 @@ Still to write for the session screens, in rough order:
 
 1. The timeline rows on our items, using Trace, Code Block, Message, Bubble, Questionnaire and
    the T3 Code helpers. See [screens.md](./screens.md).
-2. The timeline scroller. Legend List is the Proposed default; a measurement against shadcn's
-   Message Scroller picks one (09). Exactly one of them owns scrolling. See
+2. The timeline scroller. The board's channel uses Message Scroller. For sessions, Legend List is
+   the Proposed default; a measurement against Message Scroller picks one (09). Exactly one of them owns scrolling. See
    [libraries.md](./libraries.md#legend-list-or-message-scroller).
 3. The diff panel: our Pierre worker provider, the `@pierre/diffs` patch (P31), and a thin
    `@pierre/trees` wrapper.

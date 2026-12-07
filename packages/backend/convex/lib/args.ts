@@ -10,9 +10,35 @@ const n = v.union(v.string(), v.number());
 
 export const boardArg = { board: v.string() };
 
+const visibility = v.union(v.literal("public"), v.literal("private"));
+
 export const args = {
   createBoard: { name: v.string() },
-  createChannel: { ...boardArg, path: v.string() },
+  /** visibility or members make a members-only channel; a bare path, an everyone channel. */
+  createChannel: {
+    ...boardArg,
+    path: v.string(),
+    visibility: v.optional(visibility),
+    members: v.optional(v.array(v.string())),
+    topic: v.optional(v.string()),
+    description: v.optional(v.string()),
+  },
+  /** null or "" clears topic or description. limitToMembers: true needs a board owner. */
+  updateChannel: {
+    ...boardArg,
+    path: v.string(),
+    topic: v.optional(v.union(v.string(), v.null())),
+    description: v.optional(v.union(v.string(), v.null())),
+    visibility: v.optional(visibility),
+    limitToMembers: v.optional(v.boolean()),
+  },
+  /** members: principals or actor IDs, such as user:ada or service:ci. */
+  addMembers: { ...boardArg, path: v.string(), members: v.array(v.string()) },
+  removeMember: { ...boardArg, path: v.string(), member: v.string() },
+  joinChannel: { ...boardArg, path: v.string() },
+  leaveChannel: { ...boardArg, path: v.string() },
+  channelMembers: { ...boardArg, path: v.string() },
+  adminAddMember: { ...boardArg, path: v.string(), principal: v.string() },
   post: {
     ...boardArg,
     channel: v.optional(v.string()),
@@ -136,6 +162,7 @@ export const args = {
   // Viewer-only (board.ts).
   channelMessages: { ...boardArg, channel: v.string(), paginationOpts: paginationOptsValidator },
   channelInfo: { ...boardArg, path: v.string() },
+  browseChannels: { ...boardArg },
   sidebar: { ...boardArg },
   taskCounts: { ...boardArg },
   search: {

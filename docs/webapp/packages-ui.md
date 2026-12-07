@@ -1,27 +1,29 @@
 # `packages/ui` inventory
 
-Everything in `packages/ui` on 2026-12-06, plus `src/components/markdown.tsx` (2026-12-07).
+Everything in `packages/ui` on 2026-12-06, plus `src/components/markdown.tsx` and the `app-shell`
+file set (2026-12-07).
 `apps/factory` imports it. The package has no `exports` field, so an app imports files by path:
 `@birdwatch/factory-ui/src/...`.
 
 ## `src/vendor/t3code/`: copied from T3 Code
 
-101 files in 9 file sets, all pinned at `cba2f06`. They were copied by the sync script and are
+116 files in 10 file sets, all pinned at `cba2f06`. They were copied by the sync script and are
 formatted and linted like upstream. Change them only with `pnpm upstream` (see
-[11](../design/11-upstream-vendoring.md)). The why, the left-out files and the one local edit
+[11](../design/11-upstream-vendoring.md)). The why, the left-out files and the two local edits
 are in [`vendor/t3code/NOTES.md`](../../vendor/t3code/NOTES.md).
 
-| File set                 | Files | Use it for                                                                                                                                                                                                                                                                                                                                                         |
-| ------------------------ | ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `ui-primitives`          | 46    | `components/ui/*`: buttons, dialogs, menus, popovers, selects, tooltips, combobox, command palette, sheet, inputs, table, toggles and more, on `@base-ui/react`.                                                                                                                                                                                                   |
-| `ui-helpers`             | 6     | `AnimatedHeight.tsx`, `useCommitOnBlur`, and `lib/{color,observeResize,safePolygon,visibleAnimation}`.                                                                                                                                                                                                                                                             |
-| `diff-viewer`            | 1     | `DiffFileStatus.tsx`: the added / modified / deleted / renamed badge.                                                                                                                                                                                                                                                                                              |
-| `timeline-helpers`       | 8     | `ThreadStatusLine` (the "Working for 12s" line), `TimelineSystemDivider`, `TimelineOverlays` (`ScrollToEndButton`, a file-drop overlay), `timelineScrollTarget` (tells a user scroll from our own), and the clock hooks `useNowSecond`, `useNowMinute`, `useDeadline` (`useDeadlinePassed`, `useNowAfter`), `useDelayedStatus` (show a status only after a delay). |
-| `composer-helpers`       | 10    | `ComposerBanner` and `ComposerBannerStack` (notices above the composer), `ComposerControl` (the small controls row), `ComposerPromptLengthValidation`, type-to-focus (`composerFocusRedirect`), the typing guard, `pendingDraftWork`, `useComposerMenuState`, `surfaceShortcutKey`.                                                                                |
-| `diff-helpers`           | 8     | `DiffPanelShell` (panel frame, header skeleton, loading state), `DiffStatLabel` (`+12 −3`), `DiffFileLoadingBoundary`, header click rules, file reveal and scroll restore for the code view, `diffCollapse` (fold all / new files folded), `turnDiffTree` (`buildTurnDiffTree`: a turn's files as a folder tree).                                                  |
-| `generic-helpers`        | 14    | `RenderErrorBoundary`, `StartTruncatedPath` (cuts long paths from the start), `useTallEnoughToFold`, `useLiveRegion` and `announce` (screen-reader announcements), `useMediaQuery`, `useResizeDrag`, `useStableCallback`, `documentActivity`, `editableFocus`, `LRUCache`, `observeIntersection`, `preserveReadingPosition`, `sidebarTree`.                        |
-| `client-runtime-helpers` | 5     | In `client-runtime/`: `clock` (server clock offset, second and minute ticks, deadlines), `delayedStatus`, `diffFileOrder` (order files for review), `state/pendingUserInput` (answer state for multi-question prompts), `work-log/scrollAnchor`.                                                                                                                   |
-| `shared-helpers`         | 3     | In `shared/`: `chatList` (anchored end space for a chat list), `proposedPlanText` (plan title and display markdown, uses `unified` + `remark-parse`), `textDirection` (RTL detection).                                                                                                                                                                             |
+| File set                 | Files | Use it for                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| ------------------------ | ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ui-primitives`          | 46    | `components/ui/*`: buttons, dialogs, menus, popovers, selects, tooltips, combobox, command palette, sheet, inputs, table, toggles and more, on `@base-ui/react`.                                                                                                                                                                                                                                                                                                                                                 |
+| `app-shell`              | 10    | `components/ui/sidebar` and `sidebarState` (the resizable, collapsible sidebar), `threadSidebarWidth`, `WorkspacePageHeader`, `WorkspaceBreadcrumb`, `WorkspacePageContainer`, `workspaceTitlebar`, `RightPanelSheet` (the right panel as a sheet on narrow screens), `CommandPaletteContent` (the quick switcher's list), `settings/SettingsGroup`. Rules for using the sidebar with server rendering are in `vendor/t3code/NOTES.md`.                                                                          |
+| `ui-helpers`             | 6     | `AnimatedHeight.tsx`, `useCommitOnBlur`, and `lib/{color,observeResize,safePolygon,visibleAnimation}`.                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `diff-viewer`            | 1     | `DiffFileStatus.tsx`: the added / modified / deleted / renamed badge.                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `timeline-helpers`       | 9     | `ThreadDetailsSection` (a titled section in a side panel), `ThreadStatusLine` (the "Working for 12s" line), `TimelineSystemDivider`, `TimelineOverlays` (`ScrollToEndButton`, a file-drop overlay), `timelineScrollTarget` (tells a user scroll from our own), and the clock hooks `useNowSecond`, `useNowMinute`, `useDeadline` (`useDeadlinePassed`, `useNowAfter`), `useDelayedStatus` (show a status only after a delay).                                                                                    |
+| `composer-helpers`       | 14    | `ComposerSurface` (the composer card; one recorded local edit), `ComposerCommandMenuLayer` and `composerMenuHighlight` (the `@` and `:` menus), `ReadOnlyComposerBar` (shown instead of the composer when you may not post), `ComposerBanner` and `ComposerBannerStack` (notices above the composer), `ComposerControl` (the small controls row), `ComposerPromptLengthValidation`, type-to-focus (`composerFocusRedirect`), the typing guard, `pendingDraftWork`, `useComposerMenuState`, `surfaceShortcutKey`. |
+| `diff-helpers`           | 8     | `DiffPanelShell` (panel frame, header skeleton, loading state), `DiffStatLabel` (`+12 −3`), `DiffFileLoadingBoundary`, header click rules, file reveal and scroll restore for the code view, `diffCollapse` (fold all / new files folded), `turnDiffTree` (`buildTurnDiffTree`: a turn's files as a folder tree).                                                                                                                                                                                                |
+| `generic-helpers`        | 14    | `RenderErrorBoundary`, `StartTruncatedPath` (cuts long paths from the start), `useTallEnoughToFold`, `useLiveRegion` and `announce` (screen-reader announcements), `useMediaQuery`, `useResizeDrag`, `useStableCallback`, `documentActivity`, `editableFocus`, `LRUCache`, `observeIntersection`, `preserveReadingPosition`, `sidebarTree`.                                                                                                                                                                      |
+| `client-runtime-helpers` | 5     | In `client-runtime/`: `clock` (server clock offset, second and minute ticks, deadlines), `delayedStatus`, `diffFileOrder` (order files for review), `state/pendingUserInput` (answer state for multi-question prompts), `work-log/scrollAnchor`.                                                                                                                                                                                                                                                                 |
+| `shared-helpers`         | 3     | In `shared/`: `chatList` (anchored end space for a chat list), `proposedPlanText` (plan title and display markdown, uses `unified` + `remark-parse`), `textDirection` (RTL detection).                                                                                                                                                                                                                                                                                                                           |
 
 Things to know when you use them:
 
@@ -64,7 +66,22 @@ Written for Factory on 2026-12-07, not copied: no `NOTES.md` row, because it is 
 copy. `Markdown` renders board messages with Streamdown and the hardened config in
 [libraries.md](./libraries.md#streamdown-markdown) (D58). Props: `children` (the text), `origin`
 (the app's own origin, the only origin images may load from), `renderMention` (draws a chip for
-an actor ID written `@[actor]`) and an optional `className`.
+an actor ID written `@[actor]`), an optional `renderThreadLink` (draws `#12` as a link; the app
+passes one that uses its router) and an optional `className`. Mentions and `#n` links are never
+made inside code or links. The app calls it through `MessageText`
+(`apps/factory/src/components/message-text.tsx`). It also exports `RichMarkdown` (the Streamdown
+path), `PlainMarkdown` and `isPlainText` (the fast path for text with no Markdown); see
+[libraries.md](./libraries.md#streamdown-markdown). `markdown-code.ts` is the code highlighter
+that loads `@streamdown/code` on its first use.
+
+## `src/components/app-modal.tsx`: ours
+
+A large popup after T3 Code's route popup (`AppRouteModal`), written on 2026-12-07 with an
+`After` link, because the original imports five modules of T3 Code's app. `AppModal({ label,
+open, onOpenChange, onOpenChangeComplete?, size?: "page" | "panel", children })` and
+`AppModalClose()`. It closes only on a press that starts and ends on the backdrop, ignores a
+held Esc, and returns focus to the opener after a keyboard close. Settings uses the `page` size
+and channel settings the `panel` size.
 
 ## `src/styles/agent.css`: owned CSS
 
@@ -83,14 +100,18 @@ Our small modules that stand in for upstream modules we did not copy. The sync s
 the vendored files' imports to them (`replacements` and `importMap` in
 [`manifest.jsonc`](../../vendor/t3code/manifest.jsonc)).
 
-| File                 | Stands in for                 | What it does                                                        |
-| -------------------- | ----------------------------- | ------------------------------------------------------------------- |
-| `utils.ts`           | `apps/web/src/lib/utils.ts`   | `cn` (`clsx` + `tailwind-merge`, told about the custom text sizes). |
-| `native-titlebar.ts` | `~/lib/windowControlsOverlay` | Always 0: a browser tab has no native titlebar.                     |
-| `i18n.ts`            | `gt-react`                    | English only: returns the source text.                              |
-| `env.ts`             | `~/env`                       | `isElectron = false`.                                               |
-| `contracts.ts`       | `@t3tools/contracts`          | `EnvironmentId = string`.                                           |
-| `turn-diff-types.ts` | `~/types`                     | `TurnDiffFileChange`: path, kind, additions, deletions.             |
+| File                       | Stands in for                      | What it does                                                                            |
+| -------------------------- | ---------------------------------- | --------------------------------------------------------------------------------------- |
+| `utils.ts`                 | `apps/web/src/lib/utils.ts`        | `cn` (`clsx` + `tailwind-merge`, told about the custom text sizes).                     |
+| `native-titlebar.ts`       | `~/lib/windowControlsOverlay`      | Always 0: a browser tab has no native titlebar.                                         |
+| `i18n.ts`                  | `gt-react`                         | English only: returns the source text.                                                  |
+| `env.ts`                   | `~/env`                            | `isElectron = false`.                                                                   |
+| `contracts.ts`             | `@t3tools/contracts`               | `EnvironmentId = string`.                                                               |
+| `turn-diff-types.ts`       | `~/types`                          | `TurnDiffFileChange`: path, kind, additions, deletions.                                 |
+| `local-storage.ts`         | `~/hooks/useLocalStorage`          | Read and write JSON in `localStorage` in upstream's format; does nothing on the server. |
+| `client-settings.ts`       | `~/hooks/useSettings`              | Fixed settings: panel animation 180 ms, interface font 16 px.                           |
+| `schema.ts`                | `effect/Schema`                    | `Boolean`, `Finite` and `Codec`, the little the sidebar uses.                           |
+| `sidebar-announcements.ts` | `~/lib/accessibilityAnnouncements` | Tells screen readers "Sidebar shown" or "Sidebar hidden".                               |
 
 ## Adding more
 

@@ -49,10 +49,7 @@ export function RelativeTime({
   const zone = useTimeZone();
   const now = useNowMinuteMs();
   const time = (
-    <time
-      className={cn("tabular-nums", className)}
-      dateTime={new Date(at).toISOString()}
-    >
+    <time className={cn("tabular-nums", className)} dateTime={new Date(at).toISOString()}>
       <span aria-hidden="true" suppressHydrationWarning>
         {formatAgo(at, now, zone)}
       </span>

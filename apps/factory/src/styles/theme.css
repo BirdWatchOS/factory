@@ -31,7 +31,11 @@
   --control-radius: 0.5rem;
   --sidebar-content-inset: 0.5rem;
   --sidebar-control-gap: 0.5rem;
-  --sidebar-icon-color: color-mix(in srgb, var(--contrast-sidebar-muted-foreground) 85%, var(--sidebar));
+  --sidebar-icon-color: color-mix(
+    in srgb,
+    var(--contrast-sidebar-muted-foreground) 85%,
+    var(--sidebar)
+  );
   --sidebar-row-content-inset: 0.625rem;
   --command-shell-inset: 0.5rem;
   --command-content-inset: 1rem;
@@ -77,16 +81,25 @@
   }
 }
 
-/* Fonts sit outside the inline theme so utilities read the variables. Inter Variable and
-   Noto Color Emoji are self-hosted (app.css imports them); Macs keep the system font. */
+/* Fonts sit outside the inline theme so utilities read the variables. Inter Variable is
+   self-hosted (app.css imports it; __root.tsx preloads it); Macs keep the system font. Emoji use
+   the system's colour emoji font; "Factory Emoji" (emoji-font.css) comes last, for systems
+   without one. */
 @theme {
   --font-sans:
     -apple-system, BlinkMacSystemFont, "Inter Variable", "Segoe UI", system-ui, sans-serif,
-    "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
+    "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji", "Factory Emoji";
   --font-mono:
     ui-monospace, "SF Mono", "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
   /* For reaction chips and emoji buttons, so emoji never take a text font's plain symbols. */
-  --font-emoji: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
+  --font-emoji:
+    "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", "Factory Emoji", sans-serif;
+}
+
+/* Emoji glyphs in colour even for characters that also have a text form (❤, ☺, ✔). */
+@utility font-emoji {
+  font-family: var(--font-emoji);
+  font-variant-emoji: emoji;
 }
 
 @theme inline {
@@ -109,7 +122,12 @@
   --shadow-composer-dark: 0 14px 32px -18px rgb(0 0 0 / 75%);
   --spacing-composer-seam: calc(var(--spacing) * 4 - 1px);
   --background-image-composer-seam-below:
-    linear-gradient(to bottom, transparent 0 1rem, rgb(0 0 0 / 18%) 1rem, transparent calc(1rem + 10px)),
+    linear-gradient(
+      to bottom,
+      transparent 0 1rem,
+      rgb(0 0 0 / 18%) 1rem,
+      transparent calc(1rem + 10px)
+    ),
     linear-gradient(rgb(255 255 255 / 1%), rgb(255 255 255 / 1%));
   --background-image-composer-seam-above:
     linear-gradient(var(--chat-composer-attached-tint), var(--chat-composer-attached-tint)),

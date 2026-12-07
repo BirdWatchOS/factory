@@ -3,19 +3,21 @@
 // with listed access). The invite page itself is in invites.ts.
 import { base64urlnopad } from "@scure/base";
 import { randomBytes } from "@noble/hashes/utils.js";
-import { ConvexError, v } from "convex/values";
+import { v } from "convex/values";
 
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { action, internalMutation, internalQuery } from "./_generated/server";
 import { createAuth } from "./auth";
-import { inviteStatus, newInviteToken } from "./invites";
+import { type InviterCache, liveStatus, newInviteToken, revokeInvitesBy } from "./invites";
+import { authUserIdByEmail, deleteAuthUser, endSessions } from "./lib/authUsers";
 import { can, viewerCaller } from "./lib/caller";
 import { emailConfig } from "./lib/email";
-import { fail } from "./lib/errors";
+import { fail, isBoardError } from "./lib/errors";
 import { viewerMutation, viewerQuery } from "./lib/functions";
 import { sha256Hex } from "./lib/hash";
-import { insertPersonRow, normalizeEmail } from "./lib/people";
+import { dropMemberships, liveServiceKey } from "./lib/members";
+import { checkPassword, insertPersonRow, normalizeEmail, personName } from "./lib/people";
 import { channelScope } from "./lib/validate";
 import { grantEntry, permission } from "./schema";
 
@@ -40,19 +42,6 @@ export const personByEmail = internalQuery({
   },
 });
 
-/** Does this email belong to a person who may sign in (exists and is not disabled)? */
-export const canSignIn = internalQuery({
-  args: { email: v.string() },
-  returns: v.boolean(),
-  handler: async (ctx, a) => {
-    const p = await ctx.db
-      .query("people")
-      .withIndex("by_email", (q) => q.eq("email", a.email.trim().toLowerCase()))
-      .unique();
-    return p !== null && p.disabledAt === undefined;
-  },
-});
-
 export const viewerIsOwner = internalQuery({
   args: {},
   returns: v.boolean(),
@@ -62,40 +51,58 @@ export const viewerIsOwner = internalQuery({
   },
 });
 
-/** Owners add a person who can then sign in with this email and password. */
+/**
+ * Owners add a person who can then sign in with this email and password. Kept for older
+ * clients; the web app invites people instead. The same checks as an invitation, and the
+ * same cleanup: if the person row cannot be added, the new Better Auth user is removed.
+ */
 export const addPerson = action({
   args: { email: v.string(), name: v.string(), password: v.string(), role },
   returns: v.object({ handle: v.string() }),
   handler: async (ctx, a): Promise<{ handle: string }> => {
     const isOwner: boolean = await ctx.runQuery(internal.people.viewerIsOwner, {});
     if (!isOwner) fail("forbidden", "Only owners add people.");
-    const email = a.email.trim().toLowerCase();
-    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email))
-      fail("invalid_request", "That is not an email address.");
-    if (a.password.length < 12) fail("invalid_request", "A password is at least 12 characters.");
+    const email = normalizeEmail(a.email);
+    const name = personName(a.name);
+    checkPassword(a.password);
     const existing = await ctx.runQuery(internal.people.personByEmail, { email });
     if (existing) fail("conflict", `${email} already has access as ${existing.handle}.`);
-    let userId: string;
+    let created: string | null = null;
     try {
       const auth = createAuth(ctx, { allowSignUp: true });
-      const { user } = await auth.api.signUpEmail({
-        body: { email, password: a.password, name: a.name.trim() || email },
+      try {
+        const { user } = await auth.api.signUpEmail({
+          body: { email, password: a.password, name },
+        });
+        created = user.id;
+      } catch (error) {
+        if (/already exists/i.test(error instanceof Error ? error.message : "")) {
+          fail("conflict", `An account for ${email} already exists.`);
+        }
+        // Sign-up can fail after it made the user: find it, so it is removed below.
+        created = await authUserIdByEmail(ctx, email).catch(() => null);
+        throw error;
+      }
+      const handle: string = await ctx.runMutation(internal.people.insertPerson, {
+        authUserId: created,
+        email,
+        name,
+        role: a.role,
       });
-      userId = user.id;
+      return { handle };
     } catch (error) {
-      if (error instanceof ConvexError) throw error;
-      fail(
-        "invalid_request",
-        error instanceof Error ? error.message : "Could not create the account.",
-      );
+      if (created !== null) {
+        const person = await ctx.runQuery(internal.people.personByEmail, { email });
+        if (!person) {
+          await deleteAuthUser(ctx, created).catch((e: unknown) =>
+            console.error("Could not remove an unfinished account:", e),
+          );
+        }
+      }
+      if (isBoardError(error)) throw error;
+      console.error("Adding a person failed:", error);
+      fail("invalid_request", "Could not create the account. Try again.");
     }
-    const handle: string = await ctx.runMutation(internal.people.insertPerson, {
-      authUserId: userId,
-      email,
-      name: a.name.trim() || email,
-      role: a.role,
-    });
-    return { handle };
   },
 });
 
@@ -148,12 +155,43 @@ export const setRole = viewerMutation({
       .withIndex("by_handle", (q) => q.eq("handle", a.handle))
       .unique();
     if (!p) fail("not_found", `No person @${a.handle}.`);
+    if (p.role === a.role) return null;
     await ctx.db.patch(p._id, { role: a.role });
+    // An owner who becomes a member can no longer invite: their open invitations stop working.
+    if (a.role === "member") await revokeInvitesBy(ctx.db, `user:${p.handle}`, Date.now());
     return null;
   },
 });
 
-/** Owners take away (or give back) a person's access. Their tokens stop working too. */
+/**
+ * Changes a person's display name: yours (no principal, or your own), or anyone's for a board
+ * owner. principal is user:<handle>. The same rule as invitations: 1 to 100 characters.
+ */
+export const setName = viewerMutation({
+  args: { name: v.string(), principal: v.optional(v.string()) },
+  returns: v.null(),
+  handler: async (ctx, a) => {
+    const name = personName(a.name);
+    const target = a.principal?.trim() || ctx.caller.principal;
+    if (target !== ctx.caller.principal && ctx.caller.role !== "owner") {
+      fail("forbidden", "Only owners change someone else's name.");
+    }
+    if (!target.startsWith("user:")) fail("invalid_request", "Only people have a name to change.");
+    const p = await ctx.db
+      .query("people")
+      .withIndex("by_handle", (q) => q.eq("handle", target.slice("user:".length)))
+      .unique();
+    if (!p) fail("not_found", `No person ${target}.`);
+    if (p.name !== name) await ctx.db.patch(p._id, { name });
+    return null;
+  },
+});
+
+/**
+ * Owners take away (or give back) a person's access. Their tokens stop working too. Disabling
+ * also signs them out everywhere (their Better Auth sessions are deleted, so giving access back
+ * never revives an old session) and withdraws the invitations they sent.
+ */
 export const setDisabled = viewerMutation({
   args: { handle: v.string(), disabled: v.boolean() },
   returns: v.null(),
@@ -166,7 +204,10 @@ export const setDisabled = viewerMutation({
       .unique();
     if (!p) fail("not_found", `No person @${a.handle}.`);
     if (a.disabled && p.disabledAt === undefined) {
-      await ctx.db.patch(p._id, { disabledAt: Date.now() });
+      const now = Date.now();
+      await ctx.db.patch(p._id, { disabledAt: now });
+      await revokeInvitesBy(ctx.db, `user:${p.handle}`, now);
+      await endSessions(ctx, p.authUserId);
     } else if (!a.disabled && p.disabledAt !== undefined) {
       await ctx.db.patch(p._id, { disabledAt: undefined });
     }
@@ -191,7 +232,7 @@ export const invite = action({
     const email = normalizeEmail(a.email);
     emailConfig();
     const token = newInviteToken();
-    const stored: { id: Id<"invites">; expiresAt: number; replaced: Id<"invites">[] } =
+    const stored: { id: Id<"invites">; expiresAt: number; replaced: Id<"invites">[]; at: number } =
       await ctx.runMutation(internal.invites.store, {
         email,
         role: a.role,
@@ -207,7 +248,11 @@ export const invite = action({
         role: a.role,
       });
     } catch (error) {
-      await ctx.runMutation(internal.invites.discard, { id: stored.id, restore: stored.replaced });
+      await ctx.runMutation(internal.invites.discard, {
+        id: stored.id,
+        restore: stored.replaced,
+        at: stored.at,
+      });
       throw error;
     }
     return { id: stored.id, email, expiresAt: stored.expiresAt };
@@ -227,17 +272,38 @@ const inviteRowV = v.object({
   status: v.union(v.literal("pending"), v.literal("accepted"), v.literal("expired")),
 });
 
-/** The owner's list of invitations, newest first: pending, accepted and expired. */
+/** Most open invitations (pending or expired) the owner's list shows. */
+const LIST_OPEN = 200;
+/** Most accepted invitations it shows, newest first. */
+const LIST_ACCEPTED = 100;
+
+/**
+ * The owner's list of invitations, newest first: every open one (pending or expired, read
+ * through an index that skips withdrawn and used ones, so history never pushes them out),
+ * then the newest accepted ones. Withdrawn invitations are left out.
+ */
 export const invites = viewerQuery({
   args: {},
   returns: v.array(inviteRowV),
   handler: async (ctx) => {
     if (ctx.caller.role !== "owner") return [];
-    const rows = await ctx.db.query("invites").withIndex("by_created").order("desc").take(200);
+    const [open, accepted] = await Promise.all([
+      ctx.db
+        .query("invites")
+        .withIndex("by_open", (q) => q.eq("acceptedAt", undefined).eq("revokedAt", undefined))
+        .order("desc")
+        .take(LIST_OPEN),
+      ctx.db
+        .query("invites")
+        .withIndex("by_open", (q) => q.gt("acceptedAt", 0))
+        .order("desc")
+        .take(LIST_ACCEPTED),
+    ]);
     const now = Date.now();
+    const inviters: InviterCache = new Map();
     const out = [];
-    for (const i of rows) {
-      const status = inviteStatus(i, now);
+    for (const i of [...open, ...accepted]) {
+      const status = await liveStatus(ctx.db, i, now, inviters);
       if (status === "revoked") continue;
       out.push({
         id: i._id,
@@ -257,7 +323,7 @@ export const invites = viewerQuery({
               : ("pending" as const),
       });
     }
-    return out;
+    return out.sort((x, y) => y.createdAt - x.createdAt);
   },
 });
 
@@ -298,7 +364,11 @@ export const resendInvite = action({
         role: rotated.role,
       });
     } catch (error) {
-      await ctx.runMutation(internal.invites.unrotate, { id: a.id, previous: rotated.previous });
+      await ctx.runMutation(internal.invites.unrotate, {
+        id: a.id,
+        tokenHash: sha256Hex(token),
+        previous: rotated.previous,
+      });
       throw error;
     }
     return { id: a.id, email: rotated.email, expiresAt: rotated.expiresAt };
@@ -426,7 +496,37 @@ export const revokeToken = viewerMutation({
     const allowed =
       t.principal === ctx.caller.principal || (t.kind === "service" && ctx.caller.role === "owner");
     if (!allowed) fail("forbidden", "You cannot revoke this token.");
-    if (!t.revokedAt) await ctx.db.patch(t._id, { revokedAt: Date.now() });
+    if (t.revokedAt) return null;
+    const now = Date.now();
+    await ctx.db.patch(t._id, { revokedAt: now });
+    // A service with no live key leaves every channel. A new key for the same name must be
+    // added to channels again, so a re-made key never inherits private channels.
+    if (t.kind === "service" && !(await liveServiceKey(ctx.db, t.principal))) {
+      const cursor = await dropMemberships(ctx.db, t.principal, now + 1, null);
+      if (cursor !== null) {
+        await ctx.scheduler.runAfter(0, internal.people.dropServiceMemberships, {
+          principal: t.principal,
+          before: now + 1,
+          cursor,
+        });
+      }
+    }
+    return null;
+  },
+});
+
+/**
+ * Continues removing a revoked service's channel memberships, a page per run. Rows added
+ * after the revoke (for a new key) are kept.
+ */
+export const dropServiceMemberships = internalMutation({
+  args: { principal: v.string(), before: v.number(), cursor: v.string() },
+  returns: v.null(),
+  handler: async (ctx, a) => {
+    const cursor = await dropMemberships(ctx.db, a.principal, a.before, a.cursor);
+    if (cursor !== null) {
+      await ctx.scheduler.runAfter(0, internal.people.dropServiceMemberships, { ...a, cursor });
+    }
     return null;
   },
 });

@@ -24,6 +24,7 @@ const TIME_KEYS = new Set([
   "lastActivityAt",
   "firstSeenAt",
   "lastSeenAt",
+  "addedAt",
 ]);
 const WAIT_MAX_SECONDS = 25;
 
@@ -125,6 +126,15 @@ type Auth = { token: string; profile: string | null };
 async function get(ctx: ActionCtx, auth: Auth, board: string, parts: string[], q: URLSearchParams) {
   const [head, id] = parts;
   if (head === "channels" && !id) return await ctx.runQuery(b.channels, { auth, board });
+  if (head === "channels" && (id === "info" || id === "members") && parts.length === 2) {
+    const path = str(q, "path") ?? "";
+    const found =
+      id === "info"
+        ? await ctx.runQuery(b.channelInfo, { auth, board, path })
+        : await ctx.runQuery(b.channelMembers, { auth, board, path });
+    if (!found) throw new HttpError(404, "channel_not_found", `No channel #${path}.`);
+    return found;
+  }
   if (head === "threads" && !id) {
     return await ctx.runQuery(
       b.threads,
@@ -237,6 +247,20 @@ async function post(
     );
 
   if (head === "channels" && !id) return created(await call(b.createChannel));
+  if (head === "channels" && id && !verb) {
+    if (id === "update") return ok(await call(b.updateChannel));
+    if (id === "join") return ok(await call(b.joinChannel));
+    if (id === "members") return ok(await call(b.addMembers));
+    if (id === "leave") {
+      await call(b.leaveChannel);
+      return ok({ path: body.path, member: false });
+    }
+    if (id === "remove-member") {
+      await call(b.removeMember);
+      return ok({ path: body.path, member: body.member, removed: true });
+    }
+    return undefined;
+  }
   if (head === "messages" && !id) {
     return created(await call(b.post));
   }

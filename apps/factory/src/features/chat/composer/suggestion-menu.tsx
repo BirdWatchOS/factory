@@ -1,0 +1,376 @@
+// The @ and : menus, docked above the composer card. The editor keeps focus; the arrows, Ctrl+N/P,
+// Enter and Tab reach the menu through the Suggestion plugin (use-trigger-state.ts).
+// After t3code@cba2f06 apps/web/src/components/chat/ComposerCommandMenu.tsx.
+import { ComposerBanner } from "@birdwatch/factory-ui/src/vendor/t3code/components/chat/ComposerBanner";
+import { DeferredComposerCommandMenuLayer } from "@birdwatch/factory-ui/src/vendor/t3code/components/chat/ComposerCommandMenuLayer";
+import { resolveComposerMenuActiveItemId } from "@birdwatch/factory-ui/src/vendor/t3code/components/chat/composerMenuHighlight";
+import { Badge } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/badge";
+import {
+  Command,
+  CommandGroup,
+  CommandGroupLabel,
+  CommandItem,
+  CommandList,
+} from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/command";
+import { cn } from "@birdwatch/factory-ui/src/lib/utils";
+import { useQuery } from "@tanstack/react-query";
+import type { Editor } from "@tiptap/core";
+import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+
+import { Avatar } from "~/components/avatar";
+import { type Mentionable, q } from "~/data/queries";
+import { channelQueries } from "~/features/channels/queries";
+import { actorParts } from "~/lib/board";
+
+import { searchEmoji, useEmojiIndex } from "./emoji-names";
+import type { EmojiPick } from "./extensions/emoji-suggestion";
+import type { MentionPick } from "./extensions/mention";
+import { MAX_MENTIONS, memberPrincipals, rankMentionables } from "./mention-rank";
+import { type TriggerState, type TriggerStore, useTriggerState } from "./use-trigger-state";
+
+const MAX_ITEMS = MAX_MENTIONS;
+
+/** The channel a composer writes in, so the @ menu can put its members first. */
+export interface MentionScope {
+  board: string;
+  channel: string;
+}
+
+interface MenuEntry {
+  id: string;
+  group: string | null;
+  content: ReactNode;
+}
+
+function optionId(listId: string, itemId: string): string {
+  return `${listId}-${encodeURIComponent(itemId)}`;
+}
+
+/** Hands the menu's keys to the editor's Suggestion plugin while the menu shows items. */
+function useMenuKeys(
+  trigger: TriggerStore,
+  ids: string[],
+  activeId: string | null,
+  setActive: (id: string) => void,
+  pick: (id: string) => void,
+) {
+  useEffect(() => {
+    if (ids.length === 0) {
+      trigger.setKeys(null);
+      return;
+    }
+    trigger.setKeys({
+      move: (delta) => {
+        const at = activeId === null ? -1 : ids.indexOf(activeId);
+        const next = ids[(at + delta + ids.length) % ids.length];
+        if (next !== undefined) setActive(next);
+      },
+      pick: () => {
+        if (activeId === null) return false;
+        pick(activeId);
+        return true;
+      },
+    });
+    return () => trigger.setKeys(null);
+  }, [trigger, ids, activeId, setActive, pick]);
+}
+
+/** The highlighted row: kept while the query stays the same, else the first row. */
+function useHighlight(query: string, ids: string[]) {
+  const [highlight, setHighlight] = useState<{ id: string | null; query: string }>({
+    id: null,
+    query,
+  });
+  const activeId = resolveComposerMenuActiveItemId({
+    items: ids.map((id) => ({ id })),
+    highlightedItemId: highlight.id,
+    currentSearchKey: query,
+    highlightedSearchKey: highlight.query,
+  });
+  const setActive = (id: string) => setHighlight({ id, query });
+  return { activeId, setActive };
+}
+
+function MenuList({
+  editor,
+  anchor,
+  label,
+  entries,
+  activeId,
+  onHighlight,
+  onPick,
+  emptyText,
+}: {
+  editor: Editor;
+  anchor: HTMLElement | null;
+  label: string;
+  entries: MenuEntry[];
+  activeId: string | null;
+  onHighlight: (id: string) => void;
+  onPick: (id: string) => void;
+  emptyText: string;
+}) {
+  const listId = useId();
+  const surfaceRef = useRef<HTMLDivElement>(null);
+
+  // Keeps the highlighted row in view as the arrows move it.
+  useLayoutEffect(() => {
+    if (activeId === null) return;
+    surfaceRef.current
+      ?.querySelector(`[data-composer-item-id="${CSS.escape(activeId)}"]`)
+      ?.scrollIntoView({ block: "nearest" });
+  }, [activeId]);
+
+  // The editor keeps focus, so it names the list and the highlighted row for screen readers.
+  useEffect(() => {
+    const dom = editor.view.dom;
+    dom.setAttribute("aria-expanded", "true");
+    dom.setAttribute("aria-controls", listId);
+    if (activeId === null) dom.removeAttribute("aria-activedescendant");
+    else dom.setAttribute("aria-activedescendant", optionId(listId, activeId));
+    return () => {
+      dom.setAttribute("aria-expanded", "false");
+      dom.removeAttribute("aria-controls");
+      dom.removeAttribute("aria-activedescendant");
+    };
+  }, [editor, listId, activeId]);
+
+  const groups: Array<{ name: string | null; entries: MenuEntry[] }> = [];
+  for (const entry of entries) {
+    const last = groups[groups.length - 1];
+    if (last && last.name === entry.group) last.entries.push(entry);
+    else groups.push({ name: entry.group, entries: [entry] });
+  }
+
+  return (
+    <DeferredComposerCommandMenuLayer anchor={anchor} open>
+      <Command autoHighlight={false} mode="none">
+        <ComposerBanner.Surface
+          className="flex min-h-0 w-full flex-col overflow-hidden pb-(--chat-composer-attachment-overlap)"
+          data-composer-command-drawer="true"
+          ref={surfaceRef}
+        >
+          {entries.length > 0 ? (
+            <CommandList
+              aria-label={label}
+              className="min-h-0 scroll-pb-6"
+              id={listId}
+              scrollAreaClassName="max-h-72"
+            >
+              {groups.map((group) => (
+                <CommandGroup key={group.name ?? "items"}>
+                  {group.name ? <CommandGroupLabel>{group.name}</CommandGroupLabel> : null}
+                  {group.entries.map((entry) => (
+                    <CommandItem
+                      active={entry.id === activeId}
+                      aria-selected={entry.id === activeId}
+                      className="flex h-8 items-center gap-2 px-3 text-xs font-medium"
+                      data-composer-item-id={entry.id}
+                      key={entry.id}
+                      onClick={() => onPick(entry.id)}
+                      onMouseDown={(event) => event.preventDefault()}
+                      onMouseMove={() => {
+                        if (entry.id !== activeId) onHighlight(entry.id);
+                      }}
+                      render={<div id={optionId(listId, entry.id)} />}
+                      value={entry.id}
+                    >
+                      {entry.content}
+                    </CommandItem>
+                  ))}
+                </CommandGroup>
+              ))}
+            </CommandList>
+          ) : (
+            <div className="px-5 pt-3.5 pb-7">
+              <p className="text-muted-foreground text-xs">{emptyText}</p>
+            </div>
+          )}
+        </ComposerBanner.Surface>
+      </Command>
+    </DeferredComposerCommandMenuLayer>
+  );
+}
+
+// ---------- @ people and agents ----------
+
+const GROUP_NAME: Record<Mentionable["kind"], string> = {
+  person: "People",
+  agent: "Agents",
+  service: "Services",
+};
+
+/** `outside`: the channel ("# eng") a non-member is not in; their row shows dimmed. */
+function MentionRow({
+  mentionable,
+  outside,
+}: {
+  mentionable: Mentionable;
+  outside: string | null;
+}) {
+  const { via } = actorParts(mentionable.actor);
+  return (
+    <>
+      <Avatar
+        actor={mentionable.actor}
+        className={cn(outside && "opacity-60")}
+        kind={mentionable.kind}
+        size="xs"
+      />
+      <span
+        className={cn("min-w-0 truncate", outside ? "text-muted-foreground" : "text-foreground")}
+      >
+        {mentionable.name}
+      </span>
+      <span className="min-w-0 truncate text-muted-foreground">@{mentionable.handle}</span>
+      {mentionable.kind === "agent" ? (
+        <>
+          <Badge size="sm" variant="secondary">
+            agent
+          </Badge>
+          {via ? <span className="truncate text-muted-foreground">via {via}</span> : null}
+        </>
+      ) : null}
+      {outside ? (
+        <span className="ms-auto shrink-0 font-normal text-2xs text-muted-foreground">
+          not in {outside}
+        </span>
+      ) : null}
+    </>
+  );
+}
+
+interface MentionMenuProps {
+  state: TriggerState;
+  trigger: TriggerStore;
+  editor: Editor;
+  anchor: HTMLElement | null;
+}
+
+/** The @ menu inside a channel: its members come first. */
+function ChannelMentionMenu({ scope, ...props }: MentionMenuProps & { scope: MentionScope }) {
+  const { data } = useQuery(channelQueries.members(scope.board, scope.channel));
+  return <MentionMenu {...props} channel={`# ${scope.channel}`} members={memberPrincipals(data)} />;
+}
+
+function MentionMenu({
+  state,
+  trigger,
+  editor,
+  anchor,
+  members = null,
+  channel = null,
+}: MentionMenuProps & { members?: ReadonlySet<string> | null; channel?: string | null }) {
+  const { data, isPending } = useQuery(q.mentionables());
+  const items = rankMentionables(data ?? [], state.query, members);
+  const ids = items.map((m) => m.actor);
+  const { activeId, setActive } = useHighlight(state.query, ids);
+  const pick = (id: string) => {
+    const picked: MentionPick = { id, label: actorParts(id).name };
+    state.pick(picked);
+  };
+  useMenuKeys(trigger, ids, activeId, setActive, pick);
+  const entries: MenuEntry[] = items.map((m) => ({
+    id: m.actor,
+    group: GROUP_NAME[m.kind],
+    content: (
+      <MentionRow mentionable={m} outside={members && !members.has(m.principal) ? channel : null} />
+    ),
+  }));
+  return (
+    <MenuList
+      activeId={activeId}
+      anchor={anchor}
+      editor={editor}
+      emptyText={isPending ? "Loading people…" : "No one by that name."}
+      entries={entries}
+      label="People and agents"
+      onHighlight={setActive}
+      onPick={pick}
+    />
+  );
+}
+
+// ---------- : emoji ----------
+
+function EmojiMenu({
+  state,
+  trigger,
+  editor,
+  anchor,
+}: {
+  state: TriggerState;
+  trigger: TriggerStore;
+  editor: Editor;
+  anchor: HTMLElement | null;
+}) {
+  const index = useEmojiIndex();
+  const items = index ? searchEmoji(index, state.query, MAX_ITEMS) : [];
+  const ids = items.map((item) => item.id);
+  const { activeId, setActive } = useHighlight(state.query, ids);
+  const pick = (id: string) => {
+    const item = items.find((i) => i.id === id);
+    if (!item) return;
+    const picked: EmojiPick = { glyph: item.glyph };
+    state.pick(picked);
+  };
+  useMenuKeys(trigger, ids, activeId, setActive, pick);
+  // Not every ":" starts an emoji, so no matches means no menu.
+  if (items.length === 0) return null;
+  const entries: MenuEntry[] = items.map((item) => ({
+    id: item.id,
+    group: null,
+    content: (
+      <>
+        <span aria-hidden="true" className="font-emoji text-base leading-none">
+          {item.glyph}
+        </span>
+        <span className="min-w-0 truncate">:{item.id}:</span>
+      </>
+    ),
+  }));
+  return (
+    <MenuList
+      activeId={activeId}
+      anchor={anchor}
+      editor={editor}
+      emptyText=""
+      entries={entries}
+      label="Emoji"
+      onHighlight={setActive}
+      onPick={pick}
+    />
+  );
+}
+
+/** Whichever menu the open trigger calls for, or nothing. */
+export function SuggestionMenu({
+  editor,
+  trigger,
+  anchor,
+  scope = null,
+}: {
+  editor: Editor | null;
+  trigger: TriggerStore;
+  anchor: HTMLElement | null;
+  /** The channel written in, when known. */
+  scope?: MentionScope | null;
+}) {
+  const state = useTriggerState(trigger);
+  if (!state || !editor) return null;
+  if (state.kind === "mention") {
+    return scope ? (
+      <ChannelMentionMenu
+        anchor={anchor}
+        editor={editor}
+        key="mention"
+        scope={scope}
+        state={state}
+        trigger={trigger}
+      />
+    ) : (
+      <MentionMenu anchor={anchor} editor={editor} key="mention" state={state} trigger={trigger} />
+    );
+  }
+  return <EmojiMenu anchor={anchor} editor={editor} key="emoji" state={state} trigger={trigger} />;
+}

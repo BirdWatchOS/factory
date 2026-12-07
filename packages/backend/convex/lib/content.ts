@@ -4,6 +4,7 @@ import type { Nodes } from "mdast";
 import { fromMarkdown } from "mdast-util-from-markdown";
 
 import type { Doc } from "../_generated/dataModel";
+import { principalPasses, privateOnPath } from "./access";
 import {
   type BoardWrite,
   findMessage,
@@ -11,15 +12,33 @@ import {
   messageView,
   type MessageView,
   recentReplyActors,
+  redactNeeds,
 } from "./board";
-import { can, need, principalOf } from "./caller";
+import { can, hidden, need, principalOf } from "./caller";
 import { emojiName } from "./emoji";
 import { fail } from "./errors";
+import { insertMember, underPath, type Visibility } from "./members";
 import { advanceOwnReads } from "./readState";
 import { onRootDeleted, onRootEdited } from "./tasks";
 import * as check from "./validate";
 
-export async function ensureChannel(w: BoardWrite, path: string): Promise<Doc<"channels">> {
+/** What a new channel starts with, beyond its path. */
+export interface NewChannel {
+  topic?: string | null;
+  description?: string | null;
+  /** Only for a members-only channel: who may find it, and the members besides the creator. */
+  members?: { visibility: Visibility; principals: string[] };
+}
+
+/**
+ * The channel at this path, made if missing. Posting, tasks and a bare create make an
+ * everyone channel; `fresh.members` makes a members-only one, with the creator as a member.
+ */
+export async function ensureChannel(
+  w: BoardWrite,
+  path: string,
+  fresh: NewChannel = {},
+): Promise<Doc<"channels">> {
   const existing = await w.db
     .query("channels")
     .withIndex("by_board_path", (q) => q.eq("boardId", w.board._id).eq("path", path))
@@ -27,6 +46,17 @@ export async function ensureChannel(w: BoardWrite, path: string): Promise<Doc<"c
   if (existing) return existing;
   need(w.caller, path, "post");
   need(w.caller, path, "read");
+  const members = fresh.members;
+  if (members?.visibility === "private") {
+    // A new private channel would hide channels already under it from their own people.
+    const below = await underPath(w.db, w.board._id, path).first();
+    if (below) {
+      fail("conflict", `Channels already exist under #${path}, so it cannot start private.`);
+    }
+    if (w.caller.access!.privatePaths.size >= check.LIMITS.privateChannels) {
+      fail("too_large", `A board has at most ${check.LIMITS.privateChannels} private channels.`);
+    }
+  }
   const id = await w.db.insert("channels", {
     boardId: w.board._id,
     path,
@@ -34,8 +64,31 @@ export async function ensureChannel(w: BoardWrite, path: string): Promise<Doc<"c
     createdBy: w.caller.actor,
     threadCount: 0,
     lastActivityAt: w.now,
+    ...(fresh.topic ? { topic: fresh.topic } : {}),
+    ...(fresh.description ? { description: fresh.description } : {}),
+    ...(members ? { visibility: members.visibility, memberCount: 0 } : {}),
   });
-  await w.event("channel.created", { channel: path, payload: { path } });
+  const added: string[] = [];
+  if (members) {
+    const creator = principalOf(w.caller.actor);
+    for (const principal of [creator, ...members.principals.filter((p) => p !== creator)]) {
+      if (await insertMember(w, path, principal)) added.push(principal);
+    }
+    await w.db.patch(id, { memberCount: added.length });
+    if (members.visibility === "private") {
+      w.caller.access!.privatePaths.add(path);
+      if (added.includes(w.caller.principal)) w.caller.access!.memberOf.add(path);
+    }
+  }
+  await w.event("channel.created", {
+    channel: path,
+    payload: {
+      path,
+      kind: members ? "members" : "everyone",
+      visibility: members?.visibility ?? "public",
+      ...(members ? { members: added } : {}),
+    },
+  });
   return (await w.db.get(id))!;
 }
 
@@ -120,12 +173,34 @@ export async function resolveMentions(
   return { text: out, mentions: [...mentions], warnings };
 }
 
+/**
+ * Writes a mention row (an inbox item) for each mentioned actor who can see the channel.
+ * In a private channel, actors whose principal is not a member get none; they are returned,
+ * so the writer can be told. Checks are point reads, one per private channel on the path.
+ */
 async function recordMentions(
   w: BoardWrite,
   where: { n: number; root: number; channel: string },
   mentions: string[],
-) {
+): Promise<string[]> {
+  const notInChannel: string[] = [];
+  const guarded = privateOnPath(w.caller.access!, where.channel).length > 0;
+  const passes = new Map<string, boolean>();
   for (const actor of mentions) {
+    if (guarded) {
+      const principal = principalOf(actor);
+      let ok = passes.get(principal);
+      if (ok === undefined) {
+        ok =
+          principal === w.caller.principal ||
+          (await principalPasses(w.db, w.board._id, w.caller.access!, where.channel, principal));
+        passes.set(principal, ok);
+      }
+      if (!ok) {
+        notInChannel.push(actor);
+        continue;
+      }
+    }
     await w.db.insert("mentions", {
       boardId: w.board._id,
       n: where.n,
@@ -137,6 +212,7 @@ async function recordMentions(
       channel: where.channel,
     });
   }
+  return notInChannel;
 }
 
 const MENTION_BATCH = 200;
@@ -177,7 +253,7 @@ async function syncMentions(
       await w.db.delete(row._id);
     }
   }
-  await recordMentions(
+  return await recordMentions(
     w,
     where,
     mentions.filter((a) => !kept.has(a)),
@@ -201,6 +277,8 @@ export interface PostInput {
 export interface PostResult {
   message: Doc<"messages">;
   warnings: Array<{ handle: string; candidates: string[] }>;
+  /** Mentioned actors who are not in this private channel, so got no inbox item. */
+  notInChannel: string[];
 }
 
 export async function postMessage(w: BoardWrite, input: PostInput): Promise<PostResult> {
@@ -295,9 +373,9 @@ export async function postMessage(w: BoardWrite, input: PostInput): Promise<Post
       replyActors: [w.caller.actor, ...prior.filter((a) => a !== w.caller.actor)].slice(0, 5),
     });
   }
-  await recordMentions(w, { n, root: re ?? n, channel }, resolved.mentions);
+  const notInChannel = await recordMentions(w, { n, root: re ?? n, channel }, resolved.mentions);
   await advanceOwnReads(w, { channel, root: re ?? n, n });
-  return { message: (await w.db.get(id))!, warnings: resolved.warnings };
+  return { message: (await w.db.get(id))!, warnings: resolved.warnings, notInChannel };
 }
 
 // ---------- edit and delete ----------
@@ -308,12 +386,26 @@ function ownsMessage(w: BoardWrite, m: Doc<"messages">): boolean {
   return w.caller.profile === null && m.author.principal === w.caller.principal;
 }
 
+/**
+ * A message the caller may address. An author may still edit or delete their own message
+ * in a channel they cannot read (a post-only key), but never in one a private channel hides.
+ */
 async function readableMessage(w: BoardWrite, n: number): Promise<Doc<"messages">> {
   const m = await findMessage(w.db, w.board, n);
-  if (!can(w.caller, m.channel, "read") && m.author.actor !== w.caller.actor) {
+  if (
+    !can(w.caller, m.channel, "read") &&
+    (m.author.actor !== w.caller.actor || hidden(w.caller, m.channel))
+  ) {
     fail("message_not_found", `No message #${n}.`);
   }
   return m;
+}
+
+/** A message as the caller sees it after a change. */
+async function viewAfter(w: BoardWrite, m: Doc<"messages">, n: number): Promise<MessageView> {
+  const fresh = (await w.db.get(m._id))!;
+  const view = messageView(w.board, fresh, await findTask(w.db, w.board, n), w.now);
+  return await redactNeeds(w.db, w.board, w.caller, view);
 }
 
 export async function editMessage(
@@ -344,8 +436,7 @@ export async function editMessage(
   });
   await syncMentions(w, { n, root: m.re ?? n, channel: m.channel }, resolved.mentions);
   if (m.re === null && m.isTask) await onRootEdited(w, n);
-  const fresh = (await w.db.get(m._id))!;
-  return messageView(w.board, fresh, await findTask(w.db, w.board, n), w.now);
+  return await viewAfter(w, m, n);
 }
 
 export async function deleteMessage(
@@ -392,8 +483,7 @@ export async function deleteMessage(
       replyActors: await recentReplyActors(w.db, w.board._id, root.n),
     });
   }
-  const fresh = (await w.db.get(m._id))!;
-  return messageView(w.board, fresh, await findTask(w.db, w.board, n), w.now);
+  return await viewAfter(w, m, n);
 }
 
 // ---------- reactions ----------
@@ -457,8 +547,7 @@ export async function react(
       payload: { emoji },
     });
   }
-  const fresh = (await w.db.get(m._id))!;
-  return messageView(w.board, fresh, await findTask(w.db, w.board, n), w.now);
+  return await viewAfter(w, m, n);
 }
 
 // ---------- labels ----------
@@ -502,6 +591,5 @@ export async function changeLabels(
     });
     await w.event("labels.changed", { subject: n, channel: m.channel, payload: { set, unset } });
   }
-  const fresh = (await w.db.get(m._id))!;
-  return messageView(w.board, fresh, await findTask(w.db, w.board, n), w.now);
+  return await viewAfter(w, m, n);
 }

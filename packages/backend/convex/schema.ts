@@ -30,6 +30,9 @@ export const permission = v.union(
 
 export const grantEntry = v.object({ channel: v.string(), can: v.array(permission) });
 
+/** Who can find a members-only channel: everyone in the board, or only its members. */
+export const visibility = v.union(v.literal("public"), v.literal("private"));
+
 export default defineSchema({
   /** A person who may sign in. principal = "user:<handle>". */
   people: defineTable({
@@ -75,7 +78,8 @@ export default defineSchema({
     .index("by_actor", ["actor"])
     .index("by_handle", ["handle"])
     .index("by_principal", ["principal"])
-    .index("by_last_seen", ["lastSeenAt"]),
+    .index("by_last_seen", ["lastSeenAt"])
+    .index("by_kind_handle", ["kind", "handle"]),
 
   boards: defineTable({
     name: v.string(),
@@ -86,6 +90,20 @@ export default defineSchema({
     createdBy: v.string(),
   }).index("by_key", ["key"]),
 
+  /**
+   * A board's key and ID, never patched. Read marks look the board up here, because the
+   * boards doc changes on every write (lib/board.ts boardIdFor).
+   */
+  boardKeys: defineTable({
+    key: v.string(),
+    boardId: v.id("boards"),
+  }).index("by_key", ["key"]),
+
+  /**
+   * A channel. With no memberCount it is an everyone channel: public, and every person counts
+   * as a member, with no rows in channelMembers. With memberCount it is a members-only channel:
+   * its members are rows in channelMembers, and visibility says who else can find it.
+   */
   channels: defineTable({
     boardId: v.id("boards"),
     path: v.string(),
@@ -93,7 +111,30 @@ export default defineSchema({
     createdBy: v.string(),
     threadCount: v.number(),
     lastActivityAt: v.number(),
-  }).index("by_board_path", ["boardId", "path"]),
+    /** Missing means public. Only members-only channels are ever private. */
+    visibility: v.optional(visibility),
+    /** Rows in channelMembers. Missing on everyone channels. */
+    memberCount: v.optional(v.number()),
+    /** One line, at most 250 characters. */
+    topic: v.optional(v.string()),
+    /** Plain text, at most 1,000 characters. */
+    description: v.optional(v.string()),
+    updatedAt: v.optional(v.number()),
+  })
+    .index("by_board_path", ["boardId", "path"])
+    .index("by_board_visibility", ["boardId", "visibility"]),
+
+  /** Members of members-only channels. principal = user:<handle> or service:<name>. */
+  channelMembers: defineTable({
+    boardId: v.id("boards"),
+    channel: v.string(),
+    principal: v.string(),
+    /** The actor who added the row: the member itself for a join, "board" for a recovery. */
+    addedBy: v.string(),
+    addedAt: v.number(),
+  })
+    .index("by_board_channel_principal", ["boardId", "channel", "principal"])
+    .index("by_principal_board_channel", ["principal", "boardId", "channel"]),
 
   /** Roots and replies. A root has re = null. Thread fields are kept on roots only. */
   messages: defineTable({
@@ -245,7 +286,24 @@ export default defineSchema({
   })
     .index("by_token_hash", ["tokenHash"])
     .index("by_email", ["email"])
-    .index("by_created", ["createdAt"]),
+    .index("by_created", ["createdAt"])
+    /** One owner's invitations by time: their open ones, and how many they sent lately. */
+    .index("by_inviter", ["invitedBy", "createdAt"])
+    /** Open invitations (not accepted, not withdrawn) come first: both fields missing. */
+    .index("by_open", ["acceptedAt", "revokedAt", "createdAt"]),
+
+  /**
+   * Per-email limits on signing in and password resets (authGuard.ts). key is
+   * "sign-in:<email>" or "reset:<email>". Rows untouched for a day are deleted.
+   */
+  authLimits: defineTable({
+    key: v.string(),
+    count: v.number(),
+    windowStart: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_key", ["key"])
+    .index("by_updated", ["updatedAt"]),
 
   /** Idempotency keys for creates, scoped to (board, actor). Kept 7 days. */
   idempotency: defineTable({

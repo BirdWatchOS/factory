@@ -2,7 +2,7 @@
 // person's session; the operations themselves are in lib/ops.ts.
 import { v } from "convex/values";
 
-import { query } from "./_generated/server";
+import { internalMutation, query } from "./_generated/server";
 import { args } from "./lib/args";
 import { actorId, viewerPerson } from "./lib/caller";
 import { viewerMutation, viewerQuery } from "./lib/functions";
@@ -54,6 +54,67 @@ export const createChannel = viewerMutation({
   args: args.createChannel,
   returns: returns.createChannel,
   handler: async (ctx, a) => await ops.createChannel(ctx, a),
+});
+
+// ---------- channel membership and settings ----------
+
+/** Changes topic, description or visibility, or limits an everyone channel to members. */
+export const updateChannel = viewerMutation({
+  args: args.updateChannel,
+  returns: returns.updateChannel,
+  handler: async (ctx, a) => await ops.updateChannel(ctx, a),
+});
+
+/** Adds people and services to a members-only channel. */
+export const addMembers = viewerMutation({
+  args: args.addMembers,
+  returns: returns.addMembers,
+  handler: async (ctx, a) => await ops.addMembers(ctx, a),
+});
+
+/** Removes someone from a members-only channel (yourself: leave). */
+export const removeMember = viewerMutation({
+  args: args.removeMember,
+  returns: returns.removeMember,
+  handler: async (ctx, a) => await ops.removeMember(ctx, a),
+});
+
+/** Joins a public members-only channel. Returns its channel info. */
+export const joinChannel = viewerMutation({
+  args: args.joinChannel,
+  returns: returns.joinChannel,
+  handler: async (ctx, a) => await ops.joinChannel(ctx, a),
+});
+
+/** Leaves a members-only channel. */
+export const leaveChannel = viewerMutation({
+  args: args.leaveChannel,
+  returns: returns.leaveChannel,
+  handler: async (ctx, a) => await ops.leaveChannel(ctx, a),
+});
+
+/** A channel's members; null when it is missing or you cannot see it. */
+export const channelMembers = viewerQuery({
+  args: args.channelMembers,
+  returns: returns.channelMembers,
+  handler: async (ctx, a) => await ops.channelMembers(ctx, a),
+});
+
+/** Every channel you can see, for the channel browser. */
+export const browseChannels = viewerQuery({
+  args: args.browseChannels,
+  returns: returns.browseChannels,
+  handler: async (ctx, a) => await ops.browseChannels(ctx, a),
+});
+
+/**
+ * Recovery, from the Convex dashboard only: adds a member to a members-only channel, even a
+ * private one nobody can see any more. principal is user:<handle> or service:<name>.
+ */
+export const adminAddMember = internalMutation({
+  args: args.adminAddMember,
+  returns: v.null(),
+  handler: async (ctx, a) => await ops.adminAddMember(ctx, a),
 });
 
 export const post = viewerMutation({
@@ -249,7 +310,7 @@ export const search = viewerQuery({
   handler: async (ctx, a) => await ops.search(ctx, a),
 });
 
-/** People, agents and services to @mention or pick, most recently active first. */
+/** People, then agents, then services to @mention or pick, each sorted by name. */
 export const mentionables = viewerQuery({
   args: args.mentionables,
   returns: returns.mentionables,

@@ -20,7 +20,12 @@ export function RowSkeleton({
 }) {
   const rows = Array.from({ length: count }, (_, i) => `row-${i}`);
   return (
-    <div aria-busy="true" aria-label={label} className={cn("flex flex-col", className)} role="status">
+    <div
+      aria-busy="true"
+      aria-label={label}
+      className={cn("flex flex-col", className)}
+      role="status"
+    >
       {rows.map((row, i) =>
         variant === "message" ? (
           <div aria-hidden="true" className="flex gap-2.5 px-2 py-2" key={row}>

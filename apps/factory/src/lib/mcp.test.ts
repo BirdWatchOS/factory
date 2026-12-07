@@ -196,6 +196,24 @@ describe("tool requests", () => {
     });
   });
 
+  it("passes a private channel's 404 on, so the agent learns the channel is hidden", async () => {
+    reply = () => ({
+      status: 404,
+      body: { error: { code: "channel_not_found", message: "No channel secret." } },
+    });
+    const client = await connect(false);
+    const result = await client.callTool({
+      name: "start_thread",
+      arguments: { channel: "secret", text: "Hello" },
+    });
+    expect(calls[0]!.path).toBe("/api/v1/boards/main/messages");
+    expect(result.isError).toBe(true);
+    expect(text(result)).toEqual({
+      status: 404,
+      error: { code: "channel_not_found", message: "No channel secret." },
+    });
+  });
+
   it("waits 25 seconds by default", async () => {
     reply = () => ({ status: 200, body: { events: [], cursor: "c2" } });
     const client = await connect(false);

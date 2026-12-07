@@ -9,21 +9,26 @@
  */
 
 import type * as auth from "../auth.js";
+import type * as authGuard from "../authGuard.js";
 import type * as board from "../board.js";
 import type * as boardApi from "../boardApi.js";
 import type * as crons from "../crons.js";
 import type * as emails from "../emails.js";
 import type * as http from "../http.js";
 import type * as invites from "../invites.js";
+import type * as lib_access from "../lib/access.js";
 import type * as lib_args from "../lib/args.js";
+import type * as lib_authUsers from "../lib/authUsers.js";
 import type * as lib_board from "../lib/board.js";
 import type * as lib_caller from "../lib/caller.js";
+import type * as lib_channels from "../lib/channels.js";
 import type * as lib_content from "../lib/content.js";
 import type * as lib_email from "../lib/email.js";
 import type * as lib_emoji from "../lib/emoji.js";
 import type * as lib_errors from "../lib/errors.js";
 import type * as lib_functions from "../lib/functions.js";
 import type * as lib_hash from "../lib/hash.js";
+import type * as lib_members from "../lib/members.js";
 import type * as lib_ops from "../lib/ops.js";
 import type * as lib_people from "../lib/people.js";
 import type * as lib_readState from "../lib/readState.js";
@@ -45,21 +50,26 @@ import type {
 
 declare const fullApi: ApiFromModules<{
   auth: typeof auth;
+  authGuard: typeof authGuard;
   board: typeof board;
   boardApi: typeof boardApi;
   crons: typeof crons;
   emails: typeof emails;
   http: typeof http;
   invites: typeof invites;
+  "lib/access": typeof lib_access;
   "lib/args": typeof lib_args;
+  "lib/authUsers": typeof lib_authUsers;
   "lib/board": typeof lib_board;
   "lib/caller": typeof lib_caller;
+  "lib/channels": typeof lib_channels;
   "lib/content": typeof lib_content;
   "lib/email": typeof lib_email;
   "lib/emoji": typeof lib_emoji;
   "lib/errors": typeof lib_errors;
   "lib/functions": typeof lib_functions;
   "lib/hash": typeof lib_hash;
+  "lib/members": typeof lib_members;
   "lib/ops": typeof lib_ops;
   "lib/people": typeof lib_people;
   "lib/readState": typeof lib_readState;

@@ -13,4 +13,12 @@ crons.daily(
   {},
 );
 
+// Per-email sign-in and reset limits are kept a day (authGuard.ts).
+crons.daily(
+  "forget old sign-in limits",
+  { hourUTC: 4, minuteUTC: 15 },
+  internal.authGuard.forgetAuthLimits,
+  {},
+);
+
 export default crons;

@@ -1,0 +1,159 @@
+// The board's keyboard shortcuts in one list, for the key handlers, the shortcuts dialog and the
+// tooltips. "mod" is ⌘ on Apple computers and Ctrl elsewhere, as react-hotkeys-hook reads it.
+// After t3code@cba2f06 apps/web/src/keybindings.ts (one list of commands with labels per platform).
+import { useSyncExternalStore } from "react";
+import { useHotkeys } from "react-hotkeys-hook";
+
+export interface Shortcut {
+  /** The key combination for react-hotkeys-hook. */
+  readonly hotkey: string;
+  /** The keys as shown: "mod", "alt", "shift", "up", "down", "esc", "enter" or a key. */
+  readonly keys: readonly string[];
+  readonly label: string;
+}
+
+export const SHORTCUTS = {
+  switcher: { hotkey: "mod+k", keys: ["mod", "k"], label: "Search, or jump to a channel" },
+  sidebar: { hotkey: "mod+b", keys: ["mod", "b"], label: "Show or hide the sidebar" },
+  panel: { hotkey: "mod+alt+b", keys: ["mod", "alt", "b"], label: "Show or hide the right panel" },
+  escape: {
+    hotkey: "esc",
+    keys: ["esc"],
+    label: "Close the right panel, or mark the channel read",
+  },
+  previousChannel: { hotkey: "alt+up", keys: ["alt", "up"], label: "Previous channel" },
+  nextChannel: { hotkey: "alt+down", keys: ["alt", "down"], label: "Next channel" },
+  shortcuts: { hotkey: "shift+?", keys: ["?"], label: "Keyboard shortcuts" },
+} as const satisfies Record<string, Shortcut>;
+
+/** Keys the message box handles. Listed in the shortcuts dialog only. */
+export const MESSAGE_BOX_SHORTCUTS: readonly Pick<Shortcut, "keys" | "label">[] = [
+  { keys: ["enter"], label: "Send" },
+  { keys: ["shift", "enter"], label: "New line" },
+  { keys: ["up"], label: "Edit your last message, from an empty box" },
+];
+
+const MAC_KEYS: Record<string, string> = {
+  mod: "⌘",
+  alt: "⌥",
+  shift: "⇧",
+  up: "↑",
+  down: "↓",
+  esc: "Esc",
+  enter: "Enter",
+};
+const OTHER_KEYS: Record<string, string> = {
+  mod: "Ctrl",
+  alt: "Alt",
+  shift: "Shift",
+  up: "↑",
+  down: "↓",
+  esc: "Esc",
+  enter: "Enter",
+};
+
+/** One key as printed on the keyboard of this platform. */
+export function keyLabel(key: string, mac: boolean): string {
+  return (mac ? MAC_KEYS : OTHER_KEYS)[key] ?? key.toUpperCase();
+}
+
+/** "⌘K" on a Mac and "Ctrl+K" elsewhere, for tooltips. */
+export function shortcutText(keys: readonly string[], mac: boolean): string {
+  return keys.map((key) => keyLabel(key, mac)).join(mac ? "" : "+");
+}
+
+// The same test react-hotkeys-hook uses for "mod", so labels and handlers agree.
+function isMacPlatform(): boolean {
+  const agent = navigator.userAgent;
+  return /mac/i.test(agent) && !/iphone|ipad|ipod/i.test(agent);
+}
+const subscribeNever = () => () => {};
+
+/** True on Apple computers. False on the server and during hydration, so both render the same. */
+export function useIsMac(): boolean {
+  return useSyncExternalStore(subscribeNever, isMacPlatform, () => false);
+}
+
+const OPEN_OVERLAYS = [
+  '[role="dialog"]',
+  '[role="alertdialog"]',
+  '[role="menu"]',
+  '[role="listbox"]',
+]
+  .map((selector) => `${selector}[data-open]`)
+  .join(",");
+// The phone sidebar and the right panel sheet are dialogs too, but the shell's own keys may
+// still toggle them.
+const SHELL_PANELS = '[data-mobile="true"], [data-right-panel]';
+
+/**
+ * True while a dialog, sheet, menu or list popup is open. The shell's keys then leave the
+ * keyboard to it. With ignorePanels, the phone sidebar and the right panel sheet do not count.
+ */
+export function isOverlayOpen({ ignorePanels = false }: { ignorePanels?: boolean } = {}): boolean {
+  for (const element of document.querySelectorAll(OPEN_OVERLAYS)) {
+    if (ignorePanels && element.matches(SHELL_PANELS)) continue;
+    return true;
+  }
+  return false;
+}
+
+export interface ShellKeyHandlers {
+  switcherOpen: boolean;
+  toggleSwitcher: () => void;
+  toggleSidebar: () => void;
+  togglePanel: () => void;
+  escape: () => void;
+  moveChannel: (step: 1 | -1) => void;
+  openShortcuts: () => void;
+}
+
+/**
+ * Binds the shell's keys. They are skipped while typing in a field, except Mod+K, which works
+ * everywhere. Callbacks are read fresh on every key press.
+ */
+export function useShellHotkeys(handlers: ShellKeyHandlers): void {
+  useHotkeys(
+    SHORTCUTS.switcher.hotkey,
+    (event) => {
+      if (!handlers.switcherOpen && isOverlayOpen({ ignorePanels: true })) return;
+      event.preventDefault();
+      handlers.toggleSwitcher();
+    },
+    { enableOnFormTags: true, enableOnContentEditable: true },
+  );
+  useHotkeys(SHORTCUTS.sidebar.hotkey, (event) => {
+    if (isOverlayOpen({ ignorePanels: true })) return;
+    event.preventDefault();
+    handlers.toggleSidebar();
+  });
+  useHotkeys(SHORTCUTS.panel.hotkey, (event) => {
+    if (isOverlayOpen({ ignorePanels: true })) return;
+    event.preventDefault();
+    handlers.togglePanel();
+  });
+  useHotkeys(SHORTCUTS.escape.hotkey, (event) => {
+    // An open popup or sheet closes itself on Esc.
+    if (event.defaultPrevented || isOverlayOpen()) return;
+    handlers.escape();
+  });
+  useHotkeys(SHORTCUTS.previousChannel.hotkey, (event) => {
+    if (isOverlayOpen({ ignorePanels: true })) return;
+    event.preventDefault();
+    handlers.moveChannel(-1);
+  });
+  useHotkeys(SHORTCUTS.nextChannel.hotkey, (event) => {
+    if (isOverlayOpen({ ignorePanels: true })) return;
+    event.preventDefault();
+    handlers.moveChannel(1);
+  });
+  useHotkeys(
+    SHORTCUTS.shortcuts.hotkey,
+    (event) => {
+      if (isOverlayOpen({ ignorePanels: true })) return;
+      event.preventDefault();
+      handlers.openShortcuts();
+    },
+    { useKey: true },
+  );
+}

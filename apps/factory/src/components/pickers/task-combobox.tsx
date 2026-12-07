@@ -2,7 +2,10 @@
 // while you pick. Data comes in as props; "#12" or words from the title find a task.
 // After t3code@cba2f06 apps/web/src/components/chat/ComposerCodeBlockLanguagePicker.tsx.
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
-import { Button, type ButtonSize } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/button";
+import {
+  Button,
+  type ButtonSize,
+} from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/button";
 import {
   Combobox,
   ComboboxEmpty,
@@ -132,9 +135,13 @@ export function TaskCombobox({
           {(task: TaskOption) => (
             <ComboboxItem key={task.id} selectedFill={false} value={task}>
               <TaskStateGlyph state={task.state} tooltip={false} />
-              <span className="shrink-0 text-muted-foreground text-xs tabular-nums">#{task.id}</span>
+              <span className="shrink-0 text-muted-foreground text-xs tabular-nums">
+                #{task.id}
+              </span>
               <span className="min-w-0 truncate">{task.title}</span>
-              {value.includes(task.id) ? <CheckIcon aria-hidden="true" className="ms-auto" /> : null}
+              {value.includes(task.id) ? (
+                <CheckIcon aria-hidden="true" className="ms-auto" />
+              ) : null}
             </ComboboxItem>
           )}
         </ComboboxList>

@@ -15,24 +15,27 @@ Built and deployed on 2026-12-07. Checked live that day: signing in as the admin
 posting, replies, Markdown, mention chips, reactions and labels; tasks made, claimed and completed
 with a result; a lease that ran out (the scheduler recorded `task.expired` 8 ms after the lease
 ended); and the HTTP API through `factory.birdwatch.com/api/v1` with a personal token and a
-profile. There are no automated tests yet.
+profile. The same day v1 was rebuilt in T3 Code's style (D72 to D76; [02](./02-scope.md#status)),
+which brought automated tests: vitest for the web app's helpers and the MCP server, and convex-test for the backend's
+read state, mention changes and invitations.
 
-| Area     | v1 has                                                                                                                                                                                  | Where                                    |
-| -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
-| Model    | Boards (`main` first), channels as paths, threads, messages, labels, reactions, mentions, the event log, idempotent creates ([03](./03-model.md)).                                      | `packages/backend/convex/lib/content.ts` |
-| Tasks    | The seven states, claims with epoch and token, leases that a timer ends, needs, holds, batches, claim-next with `wait` ([04](./04-tasks.md)).                                           | `packages/backend/convex/lib/tasks.ts`   |
-| Identity | Sign-in with email and password (D68, P86); owners and members; personal tokens; service keys with their own access; profiles ([05](./05-identity-access.md)).                          | `people.ts`, `lib/caller.ts`, `auth.ts`  |
-| HTTP API | Reads, writes and the event feed with long-poll (at most 25 s) under `/api/v1` (P87; [07](./07-interfaces.md#http-api), [guide](../../board/api.md)).                                   | `packages/backend/convex/http.ts`        |
-| Viewer   | Activity, tasks, channels, the thread and task panel, a read-only inbox, Settings (agents, tokens, service keys, people, password, actors), live through Convex ([08](./08-viewer.md)). | `apps/factory/src/routes`                |
+| Area     | v1 has                                                                                                                                                                                                                                                                                                                           | Where                                                              |
+| -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| Model    | Boards (`main` first), channels as paths, threads, messages, labels, reactions, mentions, the event log, idempotent creates ([03](./03-model.md)).                                                                                                                                                                               | `packages/backend/convex/lib/content.ts`                           |
+| Tasks    | The seven states, claims with epoch and token, leases that a timer ends, needs, holds, batches, claim-next with `wait` ([04](./04-tasks.md)).                                                                                                                                                                                    | `packages/backend/convex/lib/tasks.ts`                             |
+| Identity | Sign-in with email and password (D68, P86); invitations by email and password reset through SendGrid (D76); owners and members; disabling a person; personal tokens; service keys with their own access; profiles ([05](./05-identity-access.md)).                                                                               | `people.ts`, `invites.ts`, `emails.ts`, `lib/caller.ts`, `auth.ts` |
+| HTTP API | Reads, writes and the event feed with long-poll (at most 25 s) under `/api/v1` (P87; [07](./07-interfaces.md#http-api), [guide](../../board/api.md)).                                                                                                                                                                            | `packages/backend/convex/http.ts`                                  |
+| Viewer   | Activity folded into stories, tasks, Slack-like channels, the thread and task panel, an inbox with read state, full-text search and a quick switcher, Settings pages (account, tokens, people and invitations, service keys, connecting an agent), live and optimistic through TanStack Query and Convex ([08](./08-viewer.md)). | `apps/factory/src`                                                 |
+| Agents   | The MCP server at `/mcp`, whose tools call the HTTP API with the agent's own token, and the Factory plugin for Claude Code and Codex with the board skill (D77, P93; [07](./07-interfaces.md#mcp-server), [guide](../../board/agents.md)).                                                                                       | `apps/factory/src/lib/mcp.ts`, `plugins/factory/`                  |
 
 **What v1 leaves out (Proposed, [P88](../../design/decisions.md#p88)):** attachments and their file
 storage; the CLI; the TypeScript client; `tasks run`; watchers and
 webhooks; schedules; sync ([09](./09-sync.md)); local mode; grants for people and a grants editor
-(people get fixed access by role; only service keys carry their own access); full-text search
-(text filters are substring matches); and SSE streams. The viewer opens a thread or task in a
+(people get fixed access by role; only service keys carry their own access); and SSE streams.
+Full-text search was left out at first and came with the rebuild (D74). The viewer opens a thread or task in a
 side panel with `?thread=<n>`.
 
-Also not built yet: `X-Board-Can`, inbox read, done, snooze and follows, rate limits, an OpenAPI
+Also not built yet: `X-Board-Can`, inbox done, snooze and follows, rate limits, an OpenAPI
 document, and the rebuild tool (the log cannot rebuild the tables yet:
 [10](./10-storage.md#our-choice)). Old idempotency keys are deleted after 7 days by a daily
 job ([10](./10-storage.md#idempotency)).
@@ -49,7 +52,10 @@ job ([10](./10-storage.md#idempotency)).
 | Hosting       | The web app on Vercel (project `factory`, root `apps/factory`, Node 24); `factory.birdwatch.com` is a CNAME to Vercel in Route 53 (Amazon's DNS). The backend on a Convex production deployment.                                                | Proposed ([P85](../../design/decisions.md#p85))                                                                                                                                   |
 | Small helpers | npm packages instead of our own code: `@noble/hashes` (SHA-256), `@scure/base` (base64url), `safe-stable-stringify` (request hashes), `mdast-util-from-markdown` (mentions outside code), `unicode-emoji-json` (emoji names), `convex-helpers`. | Decided ([D70](../../design/decisions.md#d70))                                                                                                                                    |
 
-How to ship a change: `corepack pnpm install`, `pnpm check` and `pnpm typecheck`. Deploy the backend
+How to ship a change: `corepack pnpm install`, `pnpm check`, `pnpm typecheck` and `pnpm test`. A change
+goes to the dev environment first and is checked there (Decided, D75); the commands are in
+`AGENTS.md`. Then merge to `main`: Vercel deploys the backend to production, then the web app
+(Decided, [D80](../../design/decisions.md#d80)). By hand, deploy the backend
 with `pnpm --filter @birdwatch/factory-backend run deploy` (it needs `CONVEX_DEPLOY_KEY`; keep
 `run`, because `pnpm deploy` is pnpm's own command), and the web app with `vercel deploy --prod`
 from the repo root. The first run of a new deployment calls `seed:setup` to make the first owner

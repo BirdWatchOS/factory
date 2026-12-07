@@ -2,7 +2,10 @@
 // cancel or reject. The title names the thing, the body says what happens, and Cancel has focus
 // first so Enter never confirms by accident.
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
-import { Alert, AlertDescription } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/alert";
+import {
+  Alert,
+  AlertDescription,
+} from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/alert";
 import {
   AlertDialog,
   AlertDialogClose,
