@@ -144,7 +144,19 @@ function useLease(until: number) {
   return { left, ended: left === 0 };
 }
 
-export function LeaseText({ until }: { until: number }) {
+type LeaseLength = "default" | "short" | "long";
+
+function leaseWording(left: number, length: LeaseLength, expired: string): string {
+  if (left === 0) return expired;
+  const duration = leaseLeft(left);
+  return length === "long"
+    ? `Claim expires in ${duration}`
+    : length === "short"
+      ? duration
+      : `${duration} left`;
+}
+
+export function LeaseText({ until, length = "default" }: { until: number; length?: LeaseLength }) {
   const { left, ended } = useLease(until);
   return (
     <span
@@ -154,7 +166,7 @@ export function LeaseText({ until }: { until: number }) {
       )}
     >
       <span aria-hidden="true" suppressHydrationWarning>
-        {ended ? "Claim expired" : `${leaseLeft(left)} left`}
+        {leaseWording(left, length, "Claim expired")}
       </span>
       <span className="sr-only" suppressHydrationWarning>
         {ended ? "Claim expired" : `Claim expires in ${leftSpoken(left)}`}
@@ -168,11 +180,13 @@ export function LeaseChip({
   actor,
   className,
   variant = "chip",
+  length = "default",
 }: {
   until: number;
   actor?: string;
   className?: string;
   variant?: "chip" | "text";
+  length?: LeaseLength;
 }) {
   const { left } = useLease(until);
   const ended = left === 0;
@@ -203,7 +217,7 @@ export function LeaseChip({
     >
       <TimerIcon aria-hidden="true" className="size-3" />
       <span aria-hidden="true" suppressHydrationWarning>
-        {ended ? "Expired" : `${leaseLeft(left)} left`}
+        {leaseWording(left, length, "Expired")}
       </span>
       <span className="sr-only" suppressHydrationWarning>
         {ended ? "Claim expired" : `Claim expires in ${leftSpoken(left)}`}

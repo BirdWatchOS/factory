@@ -246,8 +246,8 @@ function ChannelRow({
       />
       <span
         className={cn(
-          "min-w-0 flex-1 truncate",
-          unread && !active && "font-semibold text-sidebar-foreground",
+          "min-w-0 flex-1 truncate text-sidebar-foreground",
+          active ? "font-medium" : unread ? "font-semibold" : "font-normal",
         )}
       >
         {node.name}
@@ -313,8 +313,8 @@ function FolderRow({
       />
       <span
         className={cn(
-          "min-w-0 flex-1 truncate",
-          activity?.unread && "font-semibold text-sidebar-foreground",
+          "min-w-0 flex-1 truncate text-sidebar-foreground",
+          activity?.unread ? "font-semibold" : "font-normal",
         )}
       >
         {node.name}
@@ -401,7 +401,10 @@ function ActivityMark({
         <MentionPill count={activity.mentions} />
       ) : activity?.unread ? (
         <>
-          <span aria-hidden className="size-1.5 rounded-full bg-foreground/60" />
+          <SharedTooltipTrigger
+            label="Unread messages"
+            render={<span aria-hidden className="size-1.5 rounded-full bg-foreground/60" />}
+          />
           <span className="sr-only">{srLabel}</span>
         </>
       ) : null}

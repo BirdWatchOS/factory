@@ -27,14 +27,7 @@ import {
   TableHeader,
   TableRow,
 } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/table";
-import {
-  ChevronDownIcon,
-  LockIcon,
-  MoreHorizontalIcon,
-  PencilIcon,
-  UserCheckIcon,
-  UserXIcon,
-} from "lucide-react";
+import { LockIcon, MoreHorizontalIcon, PencilIcon, UserCheckIcon, UserXIcon } from "lucide-react";
 
 import { Avatar } from "~/components/avatar";
 import { Chip } from "~/components/chip";
@@ -66,10 +59,7 @@ function RoleCell({
   const label = ROLE_TEXT[person.role].label;
   const disabled = !editable;
   if (isMe) {
-    const lockReason =
-      person.role === "owner"
-        ? "The board owner's role can't be changed"
-        : "Members can't change their own role";
+    const lockReason = "You can't change your own role. Another owner can.";
     return (
       <SharedTooltipTrigger
         label={lockReason}
@@ -87,24 +77,13 @@ function RoleCell({
       </SharedTooltipTrigger>
     );
   }
-  // After t3code@cba2f06 apps/web/src/components/ui/select.tsx (compact ghost trigger).
-  // The value starts 12px in: 1px border, 7px compact padding, and a 4px gap after the trigger's
-  // empty ::before (its before:rounded utility makes one; the ghost variant leaves it in the flex
-  // row). Cancel those 12px so the value shares the stock cell's text edge.
+  // After t3code@cba2f06 apps/web/src/components/settings/SettingsPanels.tsx.
   const trigger = (
     <SelectTrigger
       aria-label={`Role of ${person.name}`}
-      className="-ms-3 w-auto min-w-0"
+      className="w-36"
       disabled={disabled}
-      icon={
-        editable ? (
-          <ChevronDownIcon aria-hidden="true" className="size-3 text-muted-foreground" />
-        ) : (
-          false
-        )
-      }
-      size="compact"
-      variant="ghost"
+      size="sm"
     >
       <SelectValue>{label}</SelectValue>
     </SelectTrigger>
@@ -120,7 +99,7 @@ function RoleCell({
       value={person.role}
     >
       {trigger}
-      <SelectPopup align="start" alignItemWithTrigger={false}>
+      <SelectPopup align="end" alignItemWithTrigger={false}>
         <SelectItem value="member">{ROLE_TEXT.member.label}</SelectItem>
         <SelectItem value="owner">{ROLE_TEXT.owner.label}</SelectItem>
       </SelectPopup>
@@ -287,12 +266,12 @@ export function PeopleTable({
                           render={
                             <Button
                               aria-label={`Actions for ${person.name}`}
-                              size="icon-xs"
+                              size="icon-sm"
                               variant="ghost-muted"
                             />
                           }
                         >
-                          <MoreHorizontalIcon aria-hidden="true" className="size-4" />
+                          <MoreHorizontalIcon aria-hidden="true" />
                         </MenuTrigger>
                         <MenuPopup align="end">
                           {actions.onRename ? (

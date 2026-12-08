@@ -1,5 +1,5 @@
 // Activity folds into stories: events in a row about one thread (a task's claim, its replies,
-// its completion) become one row, headed by the newest thing a person did. Pure, so the
+// its completion) become one row, headed by its latest substantive update. Pure, so the
 // grouping is tested without a browser.
 import type { ActivityRow } from "~/lib/board";
 
@@ -16,7 +16,7 @@ export interface ActivityStory {
   /** A reply to scroll to when the story opens, when its news is a reply. */
   message: string | null;
   channel: string | null;
-  /** The news: the newest event a person made, else the newest event. */
+  /** The latest substantive update, preferring personal news, then other visible events. */
   headline: ActivityRow;
   /** Every event in the story, newest first. */
   rows: ActivityRow[];
@@ -48,6 +48,16 @@ export function mergePages(pages: readonly (readonly ActivityRow[])[]): Activity
 
 function pickHeadline(rows: readonly ActivityRow[]): ActivityRow {
   const words = rows.map((row) => eventWords(row));
+  // Posts/replies and task changes carry the story; reactions and links stay in its history.
+  // Within that preference, keep personal news ahead of automated state changes.
+  const substantive = (row: ActivityRow, i: number) =>
+    !words[i]!.quiet &&
+    (row.event.type === "message.posted" ||
+      (row.event.type.startsWith("task.") && row.event.type !== "task.renewed"));
+  const personalUpdate = rows.findIndex((row, i) => substantive(row, i) && !words[i]!.system);
+  if (personalUpdate >= 0) return rows[personalUpdate]!;
+  const update = rows.findIndex(substantive);
+  if (update >= 0) return rows[update]!;
   const personal = rows.findIndex((_, i) => !words[i]!.quiet && !words[i]!.system);
   if (personal >= 0) return rows[personal]!;
   const loud = rows.findIndex((_, i) => !words[i]!.quiet);

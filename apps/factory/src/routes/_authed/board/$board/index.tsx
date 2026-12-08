@@ -4,12 +4,10 @@ import {
   Toggle,
   ToggleGroup,
 } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/toggle-group";
-import { Button } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/button";
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 
 import { useState } from "react";
-import { XIcon } from "lucide-react";
 import { ACTIVITY_FILTER_LABELS, type ActivityFilter } from "~/features/activity/activity-filter";
 
 import { ActivitySummary } from "~/features/activity/activity-summary";
@@ -18,6 +16,7 @@ import { CountTotal } from "~/components/count-badge";
 import { dayKey, useTimeZone } from "~/lib/time";
 import { groupEvents } from "~/features/activity/group-events";
 import { Page } from "~/components/page";
+import { PageHeading } from "~/components/page-heading";
 import { throwRouteError } from "~/data/queries";
 import { ActivityFeed } from "~/features/activity/activity-feed";
 import {
@@ -72,44 +71,38 @@ function ActivityPage() {
       containerClassName="max-w-[calc(var(--chat-content-max-width)+3rem)] px-6 pb-8 gap-3"
       width="readable"
     >
-      <ToggleGroup
-        aria-label="Show"
-        className="self-start"
-        onValueChange={(value) => {
-          const next = value[0] as ActivityKind | "all" | undefined;
-          if (!next) return;
-          void navigate({
-            search: (prev) => ({ ...prev, kind: next === "all" ? undefined : next }),
-          });
-        }}
-        value={[search.kind ?? "all"]}
-        variant="segmented"
-      >
-        {(["all", "messages", "tasks"] as const).map((option) => (
-          <Toggle key={option} value={option}>
-            {KIND_LABELS[option]}
-            {option === "all" ? <CountTotal count={count} /> : null}
-          </Toggle>
-        ))}
-      </ToggleGroup>
-      <ActivitySummary board={board} filter={filter} onFilterChange={setFilter} />
-      {filter ? (
-        <div
-          className="flex items-center gap-2 text-xs font-medium text-muted-foreground"
-          role="status"
+      <PageHeading
+        title="Activity"
+        description={`Everything on ${board}, newest first`}
+        className="mb-1"
+      />
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <ToggleGroup
+          aria-label="Show"
+          className="self-start"
+          onValueChange={(value) => {
+            const next = value[0] as ActivityKind | "all" | undefined;
+            if (!next) return;
+            void navigate({
+              search: (prev) => ({ ...prev, kind: next === "all" ? undefined : next }),
+            });
+          }}
+          value={[search.kind ?? "all"]}
+          variant="segmented"
         >
-          Showing: {ACTIVITY_FILTER_LABELS[filter]}
-          <Button
-            type="button"
-            aria-label="Clear filter"
-            onClick={() => setFilter(undefined)}
-            variant="ghost-muted"
-            size="icon-xs"
-          >
-            <XIcon aria-hidden className="size-3.5" />
-          </Button>
-        </div>
-      ) : null}
+          {(["all", "messages", "tasks"] as const).map((option) => (
+            <Toggle key={option} value={option}>
+              {KIND_LABELS[option]}
+              {option === "all" ? <CountTotal count={count} /> : null}
+            </Toggle>
+          ))}
+        </ToggleGroup>
+        <ActivitySummary board={board} filter={filter} onFilterChange={setFilter} />
+      </div>
+      {/* Always mounted, so screen readers announce the change when a filter toggles on or off. */}
+      <div className="sr-only" role="status">
+        {filter ? `Showing: ${ACTIVITY_FILTER_LABELS[filter]}` : ""}
+      </div>
       <ActivityFeed
         board={board}
         kind={search.kind}

@@ -7,12 +7,14 @@ import { Kbd } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/kbd";
 import { SharedTooltipTrigger } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/shared-tooltip";
 import { Spinner } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/spinner";
 import { PlusIcon } from "lucide-react";
+import { type RefObject, useRef } from "react";
 import { useHotkeys } from "react-hotkeys-hook";
 
 import { DescriptionText } from "~/components/message-text";
 import { type ChannelInfo, useMe } from "~/data/queries";
 import { ChannelIcon } from "~/features/channels/channel-icon";
 import { useJoinChannel } from "~/features/channels/mutations";
+import { channelPostGate } from "~/features/channels/post-gate";
 import { ChannelMembersButton } from "~/features/chat/channel-header";
 import { NewThreadDialog } from "~/features/chat/new-thread-dialog";
 import { keyboardBusy } from "~/features/tasks/list-keys";
@@ -26,6 +28,8 @@ type ChannelBarProps = {
   info: NonNullable<ChannelInfo>;
   creating: boolean;
   setCreating: (open: boolean) => void;
+  /** Where focus goes when the New thread dialog closes: the button that opened it. */
+  returnFocusRef?: RefObject<HTMLElement | null>;
 };
 
 export function ChannelPrimaryAction({
@@ -34,13 +38,17 @@ export function ChannelPrimaryAction({
   info,
   creating,
   setCreating,
+  returnFocusRef,
 }: ChannelBarProps) {
   const join = useJoinChannel();
-  const { membership } = info;
-  const mustJoin =
-    membership.kind === "members" && membership.visibility === "public" && !membership.isMember;
-  const canPost = info.rights.post && !mustJoin;
-  useHotkeys(NEW_THREAD_SHORTCUT.hotkey, () => setCreating(true), {
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const { mustJoin, canPost } = channelPostGate(info);
+  // Opened here or with C: closing the dialog returns focus to this button.
+  const openNewThread = () => {
+    if (returnFocusRef) returnFocusRef.current = buttonRef.current;
+    setCreating(true);
+  };
+  useHotkeys(NEW_THREAD_SHORTCUT.hotkey, openNewThread, {
     preventDefault: true,
     enabled: canPost && !creating,
     ignoreEventWhen: keyboardBusy,
@@ -59,14 +67,15 @@ export function ChannelPrimaryAction({
       }
       render={
         <Button
+          ref={buttonRef}
           aria-label={mustJoin ? "Join channel" : "New thread"}
           aria-disabled={(mustJoin && join.isPending) || undefined}
-          variant="outline"
+          variant={mustJoin ? "outline" : "default"}
           onClick={() => {
             if (mustJoin) {
               if (!join.isPending) join.mutate({ board, path: channel });
             } else {
-              setCreating(true);
+              openNewThread();
             }
           }}
           size="compact"
@@ -80,7 +89,14 @@ export function ChannelPrimaryAction({
   );
 }
 
-export function ChannelBar({ board, channel, info, creating, setCreating }: ChannelBarProps) {
+export function ChannelBar({
+  board,
+  channel,
+  info,
+  creating,
+  setCreating,
+  returnFocusRef,
+}: ChannelBarProps) {
   const me = useMe();
   const description = info.topic?.trim() || info.description?.trim();
   const { membership } = info;
@@ -117,7 +133,13 @@ export function ChannelBar({ board, channel, info, creating, setCreating }: Chan
           </p>
         ) : null}
       </div>
-      <NewThreadDialog board={board} channel={channel} open={creating} onOpenChange={setCreating} />
+      <NewThreadDialog
+        board={board}
+        channel={channel}
+        open={creating}
+        onOpenChange={setCreating}
+        finalFocus={returnFocusRef}
+      />
     </div>
   );
 }

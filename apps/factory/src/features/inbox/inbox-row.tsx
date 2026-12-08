@@ -41,16 +41,17 @@ function rootOf(item: InboxItem): MessageView {
  * the task icon and number, so it needs no place here.
  */
 function where(root: MessageView, task: string = ""): string {
-  return root.channel === null ? task : ` in #${root.channel}`;
+  return root.channel === null ? task : ` · #${root.channel}`;
 }
 
-/** The first line: who did what, in plain words. */
+/** Summary words after the subject: who did what and where. */
 function Headline({ item }: { item: InboxItem }) {
   const weight = "medium";
   if (item.kind === "mention") {
     return (
       <>
-        <StoryActor actor={item.mention.by} weight={weight} />{" "}
+        <StoryActor actor={item.mention.by} weight={weight} />
+        {" · "}
         <span className="text-muted-foreground">
           mentioned you{where(rootOf(item), " in a task")}
         </span>
@@ -69,7 +70,8 @@ function Headline({ item }: { item: InboxItem }) {
             : "put it on hold";
     return (
       <>
-        <StoryActor actor={task.hold.by} weight={weight} />{" "}
+        <StoryActor actor={task.hold.by} weight={weight} />
+        {" · "}
         <span className="text-muted-foreground">
           {words}
           {where(item.thread.root)}

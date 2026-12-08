@@ -27,17 +27,29 @@ import { Input } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/inp
 import { Kbd, KbdGroup } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/kbd";
 import { Label } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/label";
 import {
+  Select,
+  SelectTrigger,
+  SelectValue,
+  SelectPopup,
+  SelectItem,
+} from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/select";
+import {
   SharedTooltipTrigger,
   useSharedTooltip,
 } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/shared-tooltip";
 import { useStableCallback } from "@birdwatch/factory-ui/src/vendor/t3code/hooks/useStableCallback";
 import { useNavigate } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
 import type { Editor } from "@tiptap/core";
 import { ALargeSmall, AtSignIcon, CircleAlertIcon, SmileIcon } from "lucide-react";
-import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
+import { type KeyboardEvent, type RefObject, useEffect, useId, useRef, useState } from "react";
 
 import { authorDisplay } from "~/components/actor-name";
 import { EmojiPicker } from "~/components/emoji-picker";
+import { q } from "~/data/queries";
+import { ChannelIcon } from "~/features/channels/channel-icon";
+import { channelPostGate } from "~/features/channels/post-gate";
+import { channelQueries } from "~/features/channels/queries";
 import { ComposerCard } from "~/features/chat/composer";
 import {
   ComposerEditorContent,
@@ -84,14 +96,24 @@ interface NewThreadDialogProps {
   channel: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  finalFocus?: RefObject<HTMLElement | null>;
 }
 
 export function NewThreadDialog(props: NewThreadDialogProps) {
   return <ChannelNewThreadDialog key={draftKey(props.board, props.channel)} {...props} />;
 }
 
-function ChannelNewThreadDialog({ board, channel, open, onOpenChange }: NewThreadDialogProps) {
+function ChannelNewThreadDialog({
+  board,
+  channel,
+  open,
+  onOpenChange,
+  finalFocus,
+}: NewThreadDialogProps) {
   const key = draftKey(board, channel);
+  // The destination is independent of the origin's draft key: choosing a channel never remounts
+  // the editor or switches to another draft.
+  const [destination, setDestination] = useState(channel);
   const [draft, setDraft] = useState<Draft>(() => keptDrafts.get(key) ?? EMPTY);
   const [version, setVersion] = useState(0);
   const mounted = useRef(false);
@@ -114,7 +136,7 @@ function ChannelNewThreadDialog({ board, channel, open, onOpenChange }: NewThrea
     const idempotencyKey = sent.idempotencyKey ?? newKey();
     const request = create.mutateAsync({
       board,
-      channel,
+      channel: destination,
       title: sent.title.trim(),
       text: sent.body.trim(),
       idempotencyKey,
@@ -127,7 +149,7 @@ function ChannelNewThreadDialog({ board, channel, open, onOpenChange }: NewThrea
         if (mounted.current) {
           void navigate({
             to: "/board/$board/c/$",
-            params: { board, _splat: channel },
+            params: { board, _splat: destination },
             search: threadSearch(result.message.id),
           });
         }
@@ -135,7 +157,7 @@ function ChannelNewThreadDialog({ board, channel, open, onOpenChange }: NewThrea
           toastManager.add({
             type: "info",
             title: "Some people weren't notified",
-            description: `${result.notInChannel.map((actor) => authorDisplay(actor, names).name).join(", ")}. Only members of #${channel} are notified.`,
+            description: `${result.notInChannel.map((actor) => authorDisplay(actor, names).name).join(", ")}. Only members of #${destination} are notified.`,
           });
         }
       })
@@ -148,6 +170,7 @@ function ChannelNewThreadDialog({ board, channel, open, onOpenChange }: NewThrea
         const failed = { ...sent, idempotencyKey };
         keptDrafts.set(key, failed);
         if (mounted.current) {
+          setDestination(destination);
           setDraft(failed);
           setVersion((n) => n + 1);
           onOpenChange(true);
@@ -160,7 +183,12 @@ function ChannelNewThreadDialog({ board, channel, open, onOpenChange }: NewThrea
         <NewThreadForm
           key={version}
           board={board}
-          channel={channel}
+          channel={destination}
+          setDestination={(path) => {
+            setDestination(path);
+            update({});
+          }}
+          finalFocus={finalFocus}
           draft={draft}
           update={update}
           post={post}
@@ -174,6 +202,8 @@ function ChannelNewThreadDialog({ board, channel, open, onOpenChange }: NewThrea
 function NewThreadForm({
   board,
   channel,
+  setDestination,
+  finalFocus,
   draft,
   update,
   post,
@@ -181,6 +211,8 @@ function NewThreadForm({
 }: {
   board: string;
   channel: string;
+  setDestination: (path: string) => void;
+  finalFocus?: RefObject<HTMLElement | null>;
   draft: Draft;
   update: (patch: Partial<Draft>) => void;
   post: (draft: Draft) => void;
@@ -195,6 +227,19 @@ function NewThreadForm({
   const [trigger] = useState(createTriggerStore);
   const [anchor, setAnchor] = useState<HTMLDivElement | null>(null);
   const [link, setLink] = useState<LinkDraft | null>(null);
+  const channels = useQuery(channelQueries.browse(board));
+  const destinationInfo = useQuery(q.channelInfo(board, channel));
+  const { mustJoin, canPost } = channelPostGate(destinationInfo.data);
+  const accessError = destinationInfo.isError
+    ? `Couldn't check posting access to #${channel}.`
+    : destinationInfo.data === undefined
+      ? null
+      : mustJoin
+        ? `Join #${channel} to post there.`
+        : !canPost
+          ? `You can't post in #${channel}.`
+          : null;
+  const displayedError = accessError ?? error;
   const mac = useIsMac();
   const onChange = useStableCallback((editor: Editor) => {
     update({ body: getComposerMarkdown(editor) });
@@ -206,6 +251,7 @@ function NewThreadForm({
   });
   const onCreate = useStableCallback((editor: Editor) => {
     editor.view.dom.setAttribute("aria-labelledby", `${id}-message-label`);
+    editor.view.dom.setAttribute("aria-required", "true");
   });
   const editor = useComposerEditor({
     initialMarkdown: draft.body,
@@ -220,9 +266,14 @@ function NewThreadForm({
     onCreate,
   });
   const pickerTip = useSharedTooltip(ADD_EMOJI_TIP, !!editor);
-  const ready = Boolean(draft.title.trim() && draft.body.trim()) && !isTooLong(draft.body.length);
+  const ready =
+    canPost &&
+    !destinationInfo.isError &&
+    Boolean(draft.title.trim() && draft.body.trim()) &&
+    !isTooLong(draft.body.length);
   const submit = () => {
     if (submitted.current) return;
+    if (!canPost || destinationInfo.isError) return;
     const body = editor ? getComposerMarkdown(editor) : draft.body;
     if (!draft.title.trim()) {
       setError("Give the thread a topic.");
@@ -287,150 +338,192 @@ function NewThreadForm({
       .run();
   };
   return (
-    <DialogPopup className="max-w-2xl" initialFocus={titleRef}>
+    <DialogPopup className="max-w-2xl" initialFocus={titleRef} finalFocus={finalFocus}>
       <div className="contents" onKeyDown={keyUsed} onKeyDownCapture={keyDown}>
         <DialogHeader>
           <DialogTitle>New thread</DialogTitle>
-          <DialogDescription>in #{channel}</DialogDescription>
-        </DialogHeader>
-        <DialogPanel className="flex flex-col gap-4 space-y-0">
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor={`${id}-title`}>Topic</Label>
-            <Input
-              id={`${id}-title`}
-              autoFocus
-              required
-              maxLength={200}
-              placeholder="What is this thread about?"
-              ref={titleRef}
-              value={draft.title}
-              aria-describedby={titleCounterVisible(draft.title.length) ? `${id}-count` : undefined}
-              aria-invalid={error === "Give the thread a topic." || undefined}
-              onChange={(event) => {
-                update({ title: oneLineTitle(event.target.value) });
-                setError(null);
-              }}
-              onKeyDown={(event) => {
-                if (event.nativeEvent.isComposing || event.keyCode === 229) return;
-                if (
-                  event.key === "Enter" &&
-                  !event.shiftKey &&
-                  !event.altKey &&
-                  !event.metaKey &&
-                  !event.ctrlKey
-                ) {
-                  event.preventDefault();
-                  submit();
+          <DialogDescription className="sr-only">Post in #{channel}</DialogDescription>
+          <div className="flex min-w-0 items-center gap-2">
+            <Label htmlFor={`${id}-destination`}>Post in</Label>
+            <Select
+              value={channel}
+              onValueChange={(value) => {
+                if (value && value !== channel) {
+                  setDestination(value);
+                  setError(null);
                 }
               }}
-            />
-            {titleCounterVisible(draft.title.length) ? (
-              <span
-                id={`${id}-count`}
-                className={cn(
-                  "self-end text-xs text-muted-foreground tabular-nums",
-                  draft.title.length >= 200 && "text-warning-foreground",
-                )}
+            >
+              <SelectTrigger
+                id={`${id}-destination`}
+                size="compact"
+                className="w-auto min-w-0 max-w-full"
               >
-                {draft.title.length}/200
-              </span>
+                <SelectValue>
+                  <span className="flex min-w-0 items-center gap-1.5">
+                    <ChannelIcon
+                      visibility={destinationInfo.data?.membership.visibility}
+                      openTo={destinationInfo.data?.membership.openTo}
+                    />
+                    <span className="truncate">{channel}</span>
+                  </span>
+                </SelectValue>
+              </SelectTrigger>
+              <SelectPopup>
+                {channels.data?.channels.map((option) => (
+                  <SelectItem key={option.path} value={option.path}>
+                    <span className="flex min-w-0 items-center gap-1.5">
+                      <ChannelIcon visibility={option.visibility} openTo={option.openTo} />
+                      <span className="truncate">{option.path}</span>
+                    </span>
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
+          </div>
+        </DialogHeader>
+        <DialogPanel>
+          <div className="flex flex-col gap-4">
+            <div className="flex flex-col gap-2">
+              <Label htmlFor={`${id}-title`}>Topic</Label>
+              <Input
+                id={`${id}-title`}
+                autoFocus
+                required
+                maxLength={200}
+                placeholder="What is this thread about?"
+                ref={titleRef}
+                value={draft.title}
+                aria-describedby={
+                  titleCounterVisible(draft.title.length) ? `${id}-count` : undefined
+                }
+                aria-invalid={error === "Give the thread a topic." || undefined}
+                onChange={(event) => {
+                  update({ title: oneLineTitle(event.target.value) });
+                  setError(null);
+                }}
+                onKeyDown={(event) => {
+                  if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+                  if (
+                    event.key === "Enter" &&
+                    !event.shiftKey &&
+                    !event.altKey &&
+                    !event.metaKey &&
+                    !event.ctrlKey
+                  ) {
+                    event.preventDefault();
+                    submit();
+                  }
+                }}
+              />
+              {titleCounterVisible(draft.title.length) ? (
+                <span
+                  id={`${id}-count`}
+                  className={cn(
+                    "self-end text-xs text-muted-foreground tabular-nums",
+                    draft.title.length >= 200 && "text-warning-foreground",
+                  )}
+                >
+                  {draft.title.length}/200
+                </span>
+              ) : null}
+            </div>
+            <div className="flex flex-col gap-2">
+              <Label id={`${id}-message-label`} onClick={() => editor?.commands.focus()}>
+                Message
+              </Label>
+              {/* The @ and : menus open as a drawer over this field's top edge, as in the composer. */}
+              <ComposerCard
+                banners={NO_BANNERS}
+                body={
+                  <>
+                    <SuggestionMenu
+                      anchor={anchor}
+                      editor={editor}
+                      scope={{ board, channel }}
+                      trigger={trigger}
+                    />
+                    {editor ? (
+                      <ComposerEditorContent editor={editor} />
+                    ) : (
+                      <div
+                        aria-hidden="true"
+                        className={cn(EDITOR_CLASS, EDITOR_HEIGHT, "text-placeholder")}
+                      >
+                        {PLACEHOLDER}
+                      </div>
+                    )}
+                  </>
+                }
+                bodyRef={setAnchor}
+                footerEnd={<LengthCounter length={draft.body.length} />}
+                footerStart={
+                  <>
+                    <SharedTooltipTrigger
+                      label="Formatting"
+                      render={
+                        <ComposerControl
+                          aria-label="Formatting"
+                          aria-pressed={toolbar}
+                          size="sm"
+                          onClick={() => setToolbar(!toolbar)}
+                        />
+                      }
+                    >
+                      <ComposerControlIcon icon={ALargeSmall} />
+                    </SharedTooltipTrigger>
+                    <SharedTooltipTrigger
+                      label={MENTION_TIP}
+                      render={
+                        <ComposerControl
+                          aria-label="Mention someone"
+                          size="sm"
+                          disabled={!editor}
+                          onClick={insertMention}
+                        />
+                      }
+                    >
+                      <ComposerControlIcon icon={AtSignIcon} />
+                    </SharedTooltipTrigger>
+                    <EmojiPicker
+                      onPick={(glyph) => {
+                        editor?.chain().focus().insertContent(glyph).run();
+                        window.setTimeout(() => editor?.commands.focus(), 0);
+                      }}
+                      trigger={
+                        <ComposerControl
+                          {...(pickerTip ?? {})}
+                          aria-label="Add emoji"
+                          size="sm"
+                          disabled={!editor}
+                        >
+                          <ComposerControlIcon icon={SmileIcon} />
+                        </ComposerControl>
+                      }
+                    />
+                  </>
+                }
+                onSubmit={() => submit()}
+                toolbar={
+                  toolbar ? (
+                    <FormattingToolbar
+                      editor={editor}
+                      onLink={() => {
+                        if (editor) onLink(editor);
+                      }}
+                    />
+                  ) : null
+                }
+                validation={lengthError(draft.body.length)}
+              />
+            </div>
+            {displayedError ? (
+              <Alert id={`${id}-error`} variant="error">
+                <CircleAlertIcon aria-hidden="true" />
+                <AlertDescription>{displayedError}</AlertDescription>
+              </Alert>
             ) : null}
           </div>
-          <div className="flex flex-col gap-1.5">
-            <Label id={`${id}-message-label`} onClick={() => editor?.commands.focus()}>
-              Message
-            </Label>
-            {/* The @ and : menus open as a drawer over this field's top edge, as in the composer. */}
-            <ComposerCard
-              banners={NO_BANNERS}
-              body={
-                <>
-                  <SuggestionMenu
-                    anchor={anchor}
-                    editor={editor}
-                    scope={{ board, channel }}
-                    trigger={trigger}
-                  />
-                  {editor ? (
-                    <ComposerEditorContent editor={editor} />
-                  ) : (
-                    <div
-                      aria-hidden="true"
-                      className={cn(EDITOR_CLASS, EDITOR_HEIGHT, "text-placeholder")}
-                    >
-                      {PLACEHOLDER}
-                    </div>
-                  )}
-                </>
-              }
-              bodyRef={setAnchor}
-              footerEnd={<LengthCounter length={draft.body.length} />}
-              footerStart={
-                <>
-                  <SharedTooltipTrigger
-                    label="Formatting"
-                    render={
-                      <ComposerControl
-                        aria-label="Formatting"
-                        aria-pressed={toolbar}
-                        size="sm"
-                        onClick={() => setToolbar(!toolbar)}
-                      />
-                    }
-                  >
-                    <ComposerControlIcon icon={ALargeSmall} />
-                  </SharedTooltipTrigger>
-                  <SharedTooltipTrigger
-                    label={MENTION_TIP}
-                    render={
-                      <ComposerControl
-                        aria-label="Mention someone"
-                        size="sm"
-                        disabled={!editor}
-                        onClick={insertMention}
-                      />
-                    }
-                  >
-                    <ComposerControlIcon icon={AtSignIcon} />
-                  </SharedTooltipTrigger>
-                  <EmojiPicker
-                    onPick={(glyph) => {
-                      editor?.chain().focus().insertContent(glyph).run();
-                      window.setTimeout(() => editor?.commands.focus(), 0);
-                    }}
-                    trigger={
-                      <ComposerControl
-                        {...(pickerTip ?? {})}
-                        aria-label="Add emoji"
-                        size="sm"
-                        disabled={!editor}
-                      >
-                        <ComposerControlIcon icon={SmileIcon} />
-                      </ComposerControl>
-                    }
-                  />
-                </>
-              }
-              onSubmit={() => submit()}
-              toolbar={
-                toolbar ? (
-                  <FormattingToolbar
-                    editor={editor}
-                    onLink={() => {
-                      if (editor) onLink(editor);
-                    }}
-                  />
-                ) : null
-              }
-              validation={lengthError(draft.body.length)}
-            />
-          </div>
-          {error ? (
-            <Alert id={`${id}-error`} variant="error">
-              <CircleAlertIcon aria-hidden="true" />
-              <AlertDescription>{error}</AlertDescription>
-            </Alert>
-          ) : null}
         </DialogPanel>
         <DialogFooter className="shrink-0">
           <span className="hidden self-center text-xs text-muted-foreground sm:me-auto sm:inline-flex sm:items-center sm:gap-1">
@@ -446,7 +539,7 @@ function NewThreadForm({
           </Button>
           <Button
             aria-disabled={!ready || undefined}
-            aria-describedby={error ? `${id}-error` : undefined}
+            aria-describedby={displayedError ? `${id}-error` : undefined}
             type="button"
             onClick={() => submit()}
             // T3's primary Button and its own aria-disabled look (D87); it stays focusable so

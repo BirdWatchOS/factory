@@ -1,7 +1,7 @@
 /** The context strip covers this much of the scroll viewport, without changing its height. */
 export const CONTEXT_STRIP_PX = 36;
 
-/** The section is still useful context when its label is covered but its rows remain visible. */
+/** Whether the measured label is at least partly visible below the context strip. */
 export function sectionVisibleBelowStrip(
   section: { top: number; bottom: number },
   viewport: { top: number; bottom: number },

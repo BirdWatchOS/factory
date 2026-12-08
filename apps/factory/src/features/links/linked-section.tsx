@@ -64,13 +64,13 @@ export function LinkedSection({
   return (
     <section aria-label="Linked" className={cn("min-w-0", className)}>
       <div
-        className="mb-1 flex h-4 scroll-mt-11 items-center gap-1.5 px-2 text-xs leading-4 font-medium text-muted-foreground"
+        className="mb-2 flex min-h-7 scroll-mt-11 items-center gap-1.5 px-2 text-xs leading-4 font-medium text-muted-foreground"
         data-panel-section-label="linked"
       >
         Linked
         {links.length ? <span className="tabular-nums">{links.length}</span> : null}
         {canLink ? (
-          <span className="-my-1 ms-auto flex items-center gap-1">
+          <span className="ms-auto flex items-center gap-1">
             <SharedTooltipTrigger
               label="Link thread or task…"
               render={
@@ -114,7 +114,7 @@ export function LinkedSection({
           return (
             <div
               aria-disabled="true"
-              className="grid h-8 grid-cols-[16px_1fr_auto] items-center gap-2 rounded-lg px-2 text-sm text-muted-foreground"
+              className="grid h-8 grid-cols-[16px_minmax(0,1fr)_auto] items-center gap-2 rounded-lg px-2 text-sm text-muted-foreground"
               key={`private:${index}`}
             >
               <LockIcon aria-hidden className="size-4 shrink-0" />
@@ -208,7 +208,7 @@ function LinkRow({
         render={
           <Link
             {...linkTarget(item.id, item.kind)}
-            className="grid h-8 min-w-0 grid-cols-[16px_1fr_auto] items-center gap-2 rounded-lg ps-2 pe-2 text-sm leading-4 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+            className="grid h-8 min-w-0 grid-cols-[16px_minmax(0,1fr)_auto] items-center gap-2 rounded-lg ps-2 pe-2 text-sm leading-4 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
           />
         }
       >
@@ -227,11 +227,11 @@ function LinkRow({
           ) : null}
           {item.title}
         </span>
-        {/* Reserve space for Unlink so translucent surfaces never cover the metadata. */}
+        {/* Opacity keeps metadata in the link's accessible name; the touch margin clears Unlink. */}
         <span
           className={cn(
-            "flex max-w-40 min-w-0 items-center justify-end gap-1 whitespace-nowrap text-right text-xs leading-4 text-muted-foreground tabular-nums",
-            canLink && "me-7",
+            "flex max-w-40 shrink-0 items-center justify-end gap-1 whitespace-nowrap text-right text-xs leading-4 text-muted-foreground tabular-nums",
+            canLink && "group-hover:opacity-0 group-focus-within:opacity-0 pointer-coarse:me-7",
           )}
         >
           {item.kind === "task" ? (

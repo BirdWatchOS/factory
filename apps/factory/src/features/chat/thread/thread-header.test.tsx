@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { TaskActions } from "~/features/tasks/task-actions";
 import type { MessageView } from "~/lib/board";
 
 import { ThreadHeader } from "./thread-header";
@@ -57,6 +58,12 @@ vi.mock("~/components/confirm-dialog", () => ({ ConfirmDialog: () => null }));
 vi.mock("~/components/copy-button", () => ({ CopyButton: () => <button>Copy link</button> }));
 vi.mock("~/components/message-text", () => ({ appOrigin: () => "http://localhost:3000" }));
 vi.mock("~/features/tasks/task-action-buttons", () => ({
+  TaskHeaderActions: ({ children }: { children: (actions: TaskActions) => ReactNode }) => (
+    <>{children({} as TaskActions)}</>
+  ),
+  TaskStateMenu: ({ state }: { state?: string }) => (
+    <button data-task-state-menu={state ?? ""}>State</button>
+  ),
   TaskOverflowMenu: ({
     onEditTitle,
     finalFocus,
@@ -103,6 +110,7 @@ function taskHeader(actor: string, principal = actor, deleted = false) {
 describe("panel headers", () => {
   it("shares task actions with the visible panel bar", () => {
     expect(taskHeader("user:viewer")).toContain('data-with-action-bar="true"');
+    expect(taskHeader("user:viewer")).toContain('data-task-state-menu=""');
   });
   it("shows a noneditable task title and muted number while retaining actions and heading semantics", () => {
     const html = renderToStaticMarkup(
@@ -126,7 +134,7 @@ describe("panel headers", () => {
     expect(heading).toContain("line-clamp-2");
     expect(heading).toContain("text-base");
     expect(heading).toContain("leading-snug");
-    expect(html).toContain(">#21</p>");
+    expect(html).toContain(">#21</span>");
     expect(html).not.toContain("cursor-text");
     expect(html).not.toContain("Task #21");
     expect(html).toContain("Task actions");
@@ -171,7 +179,7 @@ describe("panel headers", () => {
   it("retains the thread's channel link under its title", () => {
     const html = renderToStaticMarkup(<ThreadHeader {...props} channel="eng" />);
     expect(html).toContain('href="/channel">#eng</a>');
-    expect(html).not.toContain(">#21</p>");
+    expect(html).not.toContain(">#21</span>");
   });
 
   it("enables the full-title tooltip only when two lines are clipped and remeasures on resize", () => {

@@ -27,6 +27,15 @@ export function authorDisplay(
   return { name: display || names.get(actor)?.trim() || parts.name, via: null };
 }
 
+/**
+ * The short form of a display name for tight attribution, such as "via Jonas": its first word.
+ * People rows carry only a full name and a handle, so this is a display rule, not a given-name
+ * field. Show the full name next to it in a tooltip or an accessible label.
+ */
+export function shortName(name: string): string {
+  return name.trim().split(/\s+/u)[0] ?? "";
+}
+
 export const IDENTITY_BADGE_CLASS = "self-center";
 
 export function IdentityBadge({

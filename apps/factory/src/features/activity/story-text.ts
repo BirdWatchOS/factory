@@ -68,7 +68,7 @@ export function storySentence(row: ActivityRow, glyph?: (name: string) => string
   return row.event.channel &&
     row.event.type !== "channel.created" &&
     row.event.type !== "task.moved"
-    ? `${sentence} in #${row.event.channel}`
+    ? `${sentence} · #${row.event.channel}`
     : sentence;
 }
 

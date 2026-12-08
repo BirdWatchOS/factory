@@ -12,17 +12,21 @@ import {
   useMessageScrollerVisibility,
 } from "@birdwatch/factory-ui/src/components/agent/message-scroller";
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
+import { Button } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/button";
+import { Kbd } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/kbd";
 import { announce } from "@birdwatch/factory-ui/src/vendor/t3code/lib/announce";
 import { useDebouncer } from "@tanstack/react-pacer";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { useNavigate, useSearch } from "@tanstack/react-router";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { PlusIcon } from "lucide-react";
+import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { RowSkeleton } from "~/components/row-skeleton";
 import { isPendingId, rowKey } from "~/data/optimistic";
 import { type ChannelInfo, type Me, q, useMe } from "~/data/queries";
 import { subscribeExplicitChannelRead, useMarkChannelRead } from "~/data/read-state";
 import { authorDisplay } from "~/components/actor-name";
+import { channelPostGate } from "~/features/channels/post-gate";
 import { useActorNames } from "~/features/chat/queries";
 import { useDocumentActive } from "~/features/chat/use-document-active";
 import { useListKeys } from "~/features/tasks/list-keys";
@@ -56,7 +60,7 @@ export const TIMELINE_LANE = "mx-auto w-full min-w-0 max-w-(--chat-content-max-w
  * the container), not the window's, so a narrow column next to an open thread keeps a small
  * gutter. Header and cards share these sizes and this threshold.
  */
-export const TIMELINE_GUTTER = "px-3 @min-[40rem]:px-12";
+export const TIMELINE_GUTTER = "px-3 @min-[40rem]:px-6 @min-[52rem]:px-12";
 
 /** How far above the top the next older page starts loading. */
 const LOAD_OLDER_MARGIN = "800px 0px 0px 0px";
@@ -66,11 +70,16 @@ export function ChannelTimeline({
   channel,
   info,
   creating = false,
+  setCreating,
+  returnFocusRef,
 }: {
   board: string;
   channel: string;
   info: NonNullable<ChannelInfo>;
   creating?: boolean;
+  setCreating: (open: boolean) => void;
+  /** Set to the end row's button when it opens the dialog, so closing returns focus there. */
+  returnFocusRef?: RefObject<HTMLElement | null>;
 }) {
   const me = useMe();
   const { data: sidebarRow } = useSuspenseQuery({
@@ -92,6 +101,8 @@ export function ChannelTimeline({
         me={me}
         openedAfter={openedAfter}
         creating={creating}
+        setCreating={setCreating}
+        returnFocusRef={returnFocusRef}
       />
     </MessageScrollerProvider>
   );
@@ -104,6 +115,8 @@ function ChannelTimelineBody({
   me,
   openedAfter,
   creating,
+  setCreating,
+  returnFocusRef,
 }: {
   board: string;
   channel: string;
@@ -111,6 +124,8 @@ function ChannelTimelineBody({
   me: Me;
   openedAfter: number | null;
   creating: boolean;
+  setCreating: (open: boolean) => void;
+  returnFocusRef?: RefObject<HTMLElement | null>;
 }) {
   const zone = useTimeZone();
   const active = useDocumentActive();
@@ -247,6 +262,8 @@ function ChannelTimelineBody({
   }, [settled, nearTop, canLoadOlder, loadOlder]);
 
   const { membership } = info;
+  const { canPost } = channelPostGate(info);
+  const showIntro = showChannelIntro(pages.exhausted, rows.length);
 
   const unseenCount =
     frozenAt === null ? 0 : countNew(newMessages, Math.max(frozenAt, seenThrough ?? 0), me.actor);
@@ -272,7 +289,7 @@ function ChannelTimelineBody({
               data-timeline-rows=""
               role="feed"
             >
-              {showChannelIntro(pages.exhausted, rows.length) ? (
+              {showIntro ? (
                 <div className={TIMELINE_LANE}>
                   <ChannelIntro
                     channel={channel}
@@ -303,6 +320,24 @@ function ChannelTimelineBody({
                   />
                 </MessageScrollerItem>
               ))}
+              {canPost && !showIntro ? (
+                // A plain div stays outside the scroller's message visibility/read registry and
+                // the keyboard list, which walks only data-topic-card links.
+                <div className={cn(TIMELINE_LANE, "px-1 pt-2")}>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={(event) => {
+                      if (returnFocusRef) returnFocusRef.current = event.currentTarget;
+                      setCreating(true);
+                    }}
+                  >
+                    <PlusIcon aria-hidden="true" />
+                    New thread in #{channel}
+                    <Kbd>C</Kbd>
+                  </Button>
+                </div>
+              ) : null}
             </MessageScrollerContent>
           </MessageScrollerViewport>
           <JumpToLatest bottom={12} newCount={unseenCount} unit="thread" />

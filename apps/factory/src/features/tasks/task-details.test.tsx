@@ -212,7 +212,7 @@ describe("task ownership", () => {
     const html = panel({ ...baseTask, for: baseTask.claim!.actor });
     expect(html).toContain("via Jonas Weber");
     expect(html.match(/>codex</g)).toHaveLength(1);
-    expect(html).toContain("49m left");
+    expect(html).toContain("Claim expires in 49m");
     expect(html).toContain("in another tab");
     expect(html).not.toContain("Held by");
   });
@@ -381,7 +381,7 @@ function action(id: TaskAction["id"], label: string, destructive = false): TaskA
 describe("visible task actions", () => {
   it("places only non-destructive actions under properties before Details", () => {
     actions.mine = true;
-    actions.primary = action("complete", "Complete");
+    actions.primary = action("complete", "Mark done");
     actions.secondary = action("release", "Release");
     actions.more = [action("renew", "Renew lease"), action("pause", "Ask for input")];
     actions.destructive = [action("fail", "Fail", true), action("cancel", "Cancel task", true)];
@@ -410,7 +410,7 @@ describe("visible task actions", () => {
     expect(html).not.toContain(">Cancel task</button>");
     expect(html).not.toContain("data-task-actions");
     const assignee = /Assignee<\/dt><dd[^>]*>(.*?)<\/dd>/.exec(html)![1]!;
-    expect(assignee).toContain("49m left");
+    expect(assignee).toContain("Claim expires in 49m");
     expect(assignee).not.toContain(">Only codex can complete or release it.<");
     expect(assignee).toMatch(/<svg(?=[^>]*class="[^"]*lucide-lock)[^>]*aria-hidden="true"/);
     expect(assignee).toContain('aria-label="Only codex can complete or release it."');
@@ -510,5 +510,21 @@ describe("Claim controls", () => {
     const pending = renderToStaticMarkup(<ClaimButton action={claim} pending variant="primary" />);
     expect(pending).toContain('disabled=""');
     expect(pending).not.toContain("lucide-zap");
+  });
+});
+
+describe("embedded task properties", () => {
+  it("lets the header own state while the standalone details retain it", () => {
+    expect(panel(baseTask, undefined, undefined, false, true)).not.toContain("Status</dt>");
+    expect(panel()).toContain("Status</dt>");
+  });
+  it("uses the shared panel inset and one wrapping assignee line", () => {
+    const html = panel(baseTask, undefined, undefined, false, true);
+    expect(html).toContain("px-4");
+    expect(html).not.toContain("px-5");
+    const assignee = /Assignee<\/dt><dd[^>]*>(.*?)<\/dd>/.exec(html)![1]!;
+    expect(assignee).toContain("flex-wrap items-center gap-x-1.5 gap-y-1");
+    expect(assignee).toContain("Claim expires in 49m");
+    expect(assignee).toContain("lucide-timer");
   });
 });

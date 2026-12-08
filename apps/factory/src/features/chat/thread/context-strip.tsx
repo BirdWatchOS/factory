@@ -34,7 +34,9 @@ export function ContextStrip({
       <Button
         variant="ghost"
         aria-label={
-          opening.kind === "task" ? "Back to the task details" : "Back to the opening post"
+          opening.kind === "task"
+            ? "Back to the task details"
+            : `Back to the opening post by ${opening.author}`
         }
         className="min-w-0 flex-1 justify-start"
         // The whole row lights up while this part is hovered; the Linked jump keeps its own hover.
@@ -45,17 +47,20 @@ export function ContextStrip({
         <ChevronUpIcon aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
         {opening.kind === "task" ? (
           <>
+            <span className="shrink-0 text-sm leading-5 font-medium text-foreground">
+              Task details
+            </span>
             <TaskStateGlyph state={opening.state} tooltip={false} />
-            <span className="min-w-0 truncate text-sm leading-5 font-medium text-foreground">
+            <span className="min-w-0 truncate text-sm leading-5 text-muted-foreground">
               {opening.title}
             </span>
           </>
         ) : (
           <>
-            <Avatar actor={opening.actor} size="2xs" />
-            <span className="max-w-[45%] shrink-0 truncate text-sm leading-5 font-medium text-foreground">
-              {opening.author}
+            <span className="shrink-0 text-sm leading-5 font-medium text-foreground">
+              Opening post
             </span>
+            <Avatar actor={opening.actor} size="2xs" />
             <span className="min-w-0 truncate text-sm leading-5 text-muted-foreground">
               {opening.preview}
             </span>

@@ -2,6 +2,7 @@
 // A clicked row turns active at once, while its page loads, so the click always answers.
 // After t3code@cba2f06 apps/web/src/components/Sidebar.tsx (top navigation rows) and
 // apps/web/src/components/settings/SettingsSidebarNav.tsx (stock navigation rows).
+import { cn } from "@birdwatch/factory-ui/src/lib/utils";
 import {
   SidebarGroup,
   SidebarMenu,
@@ -36,35 +37,59 @@ export function NavItems() {
   const pendingRoute = usePendingRoute();
   const inbox = sidebar.needsYou + sidebar.unreadMentions;
   const openTasks = sidebar.openTasks.open;
+  const activityActive = pendingRoute("/board/$board", board) ?? section === "activity";
+  const inboxActive = pendingRoute("/board/$board/inbox", board) ?? section === "inbox";
+  const tasksActive = pendingRoute("/board/$board/tasks", board) ?? section === "tasks";
   return (
     <SidebarGroup>
       <SidebarMenu>
         <SidebarMenuItem>
           <SidebarMenuButton
-            isActive={pendingRoute("/board/$board", board) ?? section === "activity"}
+            isActive={activityActive}
             render={<Link activeOptions={{ exact: true }} params={{ board }} to="/board/$board" />}
           >
             <ActivityIcon />
-            <span>Activity</span>
+            <span
+              className={cn(
+                "text-sidebar-foreground",
+                activityActive ? "font-medium" : "font-normal",
+              )}
+            >
+              Activity
+            </span>
           </SidebarMenuButton>
         </SidebarMenuItem>
         <SidebarMenuItem>
           <SidebarMenuButton
-            isActive={pendingRoute("/board/$board/inbox", board) ?? section === "inbox"}
+            isActive={inboxActive}
             render={<Link params={{ board }} to="/board/$board/inbox" />}
           >
             <InboxIcon />
-            <span className="min-w-0 flex-1 truncate">Inbox</span>
+            <span
+              className={cn(
+                "min-w-0 flex-1 truncate text-sidebar-foreground",
+                inboxActive ? "font-medium" : inbox > 0 ? "font-semibold" : "font-normal",
+              )}
+            >
+              Inbox
+            </span>
             <BadgeTooltip count={inbox} label={`${inbox} unread`} />
           </SidebarMenuButton>
         </SidebarMenuItem>
         <SidebarMenuItem>
           <SidebarMenuButton
-            isActive={pendingRoute("/board/$board/tasks", board) ?? section === "tasks"}
+            isActive={tasksActive}
             render={<Link params={{ board }} to="/board/$board/tasks" />}
           >
             <ListTodoIcon />
-            <span className="min-w-0 flex-1 truncate">Tasks</span>
+            <span
+              className={cn(
+                "min-w-0 flex-1 truncate text-sidebar-foreground",
+                tasksActive ? "font-medium" : "font-normal",
+              )}
+            >
+              Tasks
+            </span>
             <BadgeTooltip
               count={openTasks}
               label={`${openTasks} open ${openTasks === 1 ? "task" : "tasks"}`}

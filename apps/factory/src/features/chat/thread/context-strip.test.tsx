@@ -43,7 +43,9 @@ describe("panel context strip", () => {
 
   it("names the opening post and keeps the Linked jump as a sibling button", () => {
     const html = strip(true);
-    expect(html).toContain("Jonas Weber");
+    expect(html).toContain(">Opening post</span>");
+    expect(html).toContain('aria-label="Back to the opening post by Jonas Weber"');
+    expect(html).not.toContain(">Jonas Weber</span>");
     expect(html).toContain("Proposal: move the timeline");
     expect(html).toContain("lucide-chevron-up");
     expect(html).toContain('data-slot="avatar"');
@@ -54,6 +56,8 @@ describe("panel context strip", () => {
 
   it("shows task state and title in place of the author's avatar", () => {
     const html = strip(false, true);
+    expect(html).toContain(">Task details</span>");
+    expect(html).toContain('aria-label="Back to the task details"');
     expect(html).toContain("Move the timeline");
     expect(html).toContain('aria-label="In progress"');
     expect(html).not.toContain('data-slot="avatar"');

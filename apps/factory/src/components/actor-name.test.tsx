@@ -7,6 +7,7 @@ import {
   IdentityBadge,
   IDENTITY_BADGE_CLASS,
   authorDisplay,
+  shortName,
 } from "./actor-name";
 
 vi.mock("~/features/chat/queries", () => ({
@@ -142,5 +143,12 @@ describe("ActorName", () => {
   it("falls back to readable names while the directory is unavailable", () => {
     expect(authorDisplay("user:jonas+codex", new Map())).toEqual({ name: "codex", via: "jonas" });
     expect(authorDisplay("service:deploy", new Map())).toEqual({ name: "deploy", via: null });
+  });
+
+  it("shortens a display name to its first word", () => {
+    expect(shortName("Jonas Weber")).toBe("Jonas");
+    expect(shortName("  Sofia   Alvarez ")).toBe("Sofia");
+    expect(shortName("jonas")).toBe("jonas");
+    expect(shortName("")).toBe("");
   });
 });

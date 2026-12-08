@@ -71,7 +71,7 @@ describe("Inbox controls", () => {
   it("enables Mark all read and uses the existing mutation when items are unread", () => {
     state.data.unreadCount = 3;
     const html = renderToStaticMarkup(<InboxHeaderActions board="main" />);
-    expect(html).toContain("3 unread");
+    expect(html).not.toContain("3 unread");
     expect(html).toContain('role="tooltip">Mark all read');
     const action = state.buttons.get("Mark all read")!;
     expect(action.disabled).toBe(false);

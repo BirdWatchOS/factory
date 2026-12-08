@@ -232,8 +232,24 @@ export function TaskOverflowMenu({
   onEditTitle,
   finalFocus,
   withActionBar = false,
-}: { root: MessageView; rights: TaskRights; withActionBar?: boolean } & TaskTitleActions) {
-  const actions = useTaskActions(root, rights);
+  actions: sharedActions,
+}: {
+  root: MessageView;
+  rights: TaskRights;
+  withActionBar?: boolean;
+  actions?: TaskActions;
+} & TaskTitleActions) {
+  if (!sharedActions)
+    return (
+      <TaskOverflowOwner
+        root={root}
+        rights={rights}
+        onEditTitle={onEditTitle}
+        finalFocus={finalFocus}
+        withActionBar={withActionBar}
+      />
+    );
+  const actions = sharedActions;
   return (
     <>
       <TaskMoreActions
@@ -242,6 +258,36 @@ export function TaskOverflowMenu({
         finalFocus={finalFocus}
         visibleIds={withActionBar ? barActions(actions).map((action) => action.id) : []}
       />
+    </>
+  );
+}
+
+function TaskOverflowOwner(
+  props: { root: MessageView; rights: TaskRights; withActionBar: boolean } & TaskTitleActions,
+) {
+  const actions = useTaskActions(props.root, props.rights);
+  return (
+    <>
+      <TaskOverflowMenu {...props} actions={actions} />
+      {actions.dialog}
+    </>
+  );
+}
+
+/** One dialog owner for the task header's state control and overflow. */
+export function TaskHeaderActions({
+  root,
+  rights,
+  children,
+}: {
+  root: MessageView;
+  rights: TaskRights;
+  children: (actions: TaskActions) => ReactNode;
+}) {
+  const actions = useTaskActions(root, rights);
+  return (
+    <>
+      {children(actions)}
       {actions.dialog}
     </>
   );
@@ -259,7 +305,7 @@ export function TaskStateMenu({ actions, state }: { actions: TaskActions; state:
   );
   if (main.length === 0 && actions.more.length === 0 && destructiveActions(actions).length === 0) {
     return (
-      <span className="-ml-2 inline-flex h-7 items-center gap-1.5 rounded-md border border-transparent px-[calc(--spacing(2)-1px)] text-xs font-medium sm:text-sm">
+      <span className="flex shrink-0 items-center gap-1 font-medium text-foreground">
         <TaskStateGlyph state={state} tooltip={false} />
         {label}
       </span>
@@ -271,17 +317,16 @@ export function TaskStateMenu({ actions, state }: { actions: TaskActions; state:
         render={
           <Button
             aria-label={`State: ${label}. Change it`}
-            className="-ml-2"
             disabled={actions.pending}
-            size="compact"
+            size="xs"
             type="button"
-            variant="ghost"
+            variant="outline"
           />
         }
       >
         <TaskStateGlyph state={state} tooltip={false} />
         {label}
-        <ChevronDownIcon aria-hidden="true" className="size-3 text-muted-foreground" />
+        <ChevronDownIcon aria-hidden="true" className="size-3" />
       </MenuTrigger>
       <MenuPopup align="end">
         {main.map((action) => (
@@ -315,6 +360,7 @@ export function TaskPrimaryAction({
   className,
   variant = "outline",
   compact = false,
+  claimHint,
 }: {
   /** The task's root message. */
   root: MessageView;
@@ -324,6 +370,7 @@ export function TaskPrimaryAction({
   className?: string;
   variant?: "outline" | "ghost";
   compact?: boolean;
+  claimHint?: string;
 }) {
   const actions = useTaskActions(root, rights);
   if (!actions.primary) return actions.dialog;
@@ -333,7 +380,11 @@ export function TaskPrimaryAction({
       data-claim-action={actions.primary.id === "claim" ? "" : undefined}
     >
       {actions.primary.id === "claim" ? (
-        <ClaimButton action={actions.primary} compact={compact} pending={actions.pending} />
+        <ClaimButton
+          action={claimHint ? { ...actions.primary, hint: claimHint } : actions.primary}
+          compact={compact}
+          pending={actions.pending}
+        />
       ) : (
         <ActionButton
           action={actions.primary}

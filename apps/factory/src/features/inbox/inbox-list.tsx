@@ -189,11 +189,6 @@ export function InboxHeaderActions({ board }: { board: string }) {
   const unread = data ? inboxCounts(data).unread : 0;
   return (
     <>
-      {unread > 0 ? (
-        <span className="me-1 hidden text-xs font-normal tabular-nums text-muted-foreground sm:inline">
-          {unread} unread
-        </span>
-      ) : null}
       <Tooltip>
         <TooltipTrigger
           // Disabled buttons receive no pointer events; the wrapper keeps their explanation reachable.

@@ -1,4 +1,4 @@
-// One story in the Activity feed: who did the newest thing and what, the thread it is about,
+// One story in the Activity feed: its substantive update, the thread it is about,
 // what they wrote (rendered, never raw Markdown), and expandable earlier events.
 // The whole row opens the thread in the side panel; links inside the text still work.
 // After t3code@cba2f06 apps/web/src/components/workflows/WorkflowRunFeed.tsx (feed rows).
@@ -216,15 +216,16 @@ export function ActivityStoryRow({
           </span>
         )
       }
-      className="[contain-intrinsic-block-size:80px] [content-visibility:auto]"
+      className="[contain-intrinsic-block-size:54px] [content-visibility:auto]"
       headline={
         <>
           {actor ? (
             <>
-              <StoryActor actor={actor} />{" "}
+              <StoryActor actor={actor} />
+              {" · "}
             </>
           ) : null}
-          {expired && actor ? "· claim expired" : storySentence(headline, glyph)}
+          {expired && actor ? "claim expired" : storySentence(headline, glyph)}
         </>
       }
       me={me}
@@ -248,7 +249,7 @@ export function ActivityStoryRow({
       {earlier.length > 0 && expanded ? (
         // Reaches into the time column (48px + the 12px gap), so earlier times share the row's edge.
         <div className="relative z-10 -me-15">
-          <ol className="mt-2 flex flex-col gap-2 border-s border-border/60 ps-3">
+          <ol className="mt-2 flex flex-col gap-1 border-s border-border/60 ps-3">
             {earlier.map((row) => {
               const previous = eventWords(row, glyph);
               return (

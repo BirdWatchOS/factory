@@ -5,7 +5,7 @@ import { Button } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/bu
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { PlusIcon } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { NotFound } from "~/components/not-found";
 import { Page } from "~/components/page";
@@ -73,6 +73,8 @@ function ChannelView({
 }) {
   const crumbs = useChannelCrumbs(board, channel);
   const [creating, setCreating] = useState(false);
+  // The button that opened the New thread dialog, so closing it returns focus there.
+  const returnFocusRef = useRef<HTMLElement | null>(null);
   const shell = useShell();
   // Whether this view has shown the channel. When it then turns null (you were removed, or it
   // was made private without you), say so instead of claiming it does not exist. Adjusted while
@@ -124,6 +126,7 @@ function ChannelView({
       actions={
         <>
           <ChannelPrimaryAction
+            returnFocusRef={returnFocusRef}
             board={board}
             channel={channel}
             info={info}
@@ -138,13 +141,21 @@ function ChannelView({
       bodyClassName="@container"
     >
       <ChannelBar
+        returnFocusRef={returnFocusRef}
         board={board}
         channel={channel}
         info={info}
         creating={creating}
         setCreating={setCreating}
       />
-      <ChannelTimeline board={board} channel={channel} info={info} creating={creating} />
+      <ChannelTimeline
+        board={board}
+        channel={channel}
+        info={info}
+        creating={creating}
+        setCreating={setCreating}
+        returnFocusRef={returnFocusRef}
+      />
     </Page>
   );
 }

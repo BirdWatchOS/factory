@@ -117,12 +117,13 @@ describe("channel primary action", () => {
     const after = renderToStaticMarkup(<ChannelPrimaryAction {...next} />);
     expect(after).toContain("New thread");
     expect(after).not.toContain("Join channel");
-    // T3's own outline Button at its compact size, with no overrides (D87).
+    // T3's own primary Button at its compact size, with no overrides (D87).
     expect(after).toContain('data-slot="button"');
     expect(after).toContain("h-7 gap-1.5 rounded-md");
     expect(after).not.toContain("h-8 gap-1.5");
-    expect(after).toContain("border-input bg-popover");
-    expect(after).not.toContain("bg-primary");
+    expect(after).toContain("border-primary bg-primary");
+    expect(html).toContain("border-input bg-popover");
+    expect(html).not.toContain("bg-primary");
     expect(after).not.toMatch(/class="[^"]*!/);
     expect(hotkeys).toHaveBeenLastCalledWith(
       "c",

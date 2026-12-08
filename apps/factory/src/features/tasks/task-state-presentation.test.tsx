@@ -172,3 +172,44 @@ describe("plain row lease", () => {
     },
   );
 });
+
+describe("task-specific lease wording", () => {
+  it.each([LeaseChip, LeaseText])(
+    "opts into short or long wording while retaining one spoken expiry",
+    (Component) => {
+      for (const [length, visible] of [
+        ["short", "55m"],
+        ["long", "Claim expires in 55m"],
+      ] as const) {
+        const html = renderToStaticMarkup(<Component until={now + 3300_000} length={length} />);
+        expect(html).toContain(`aria-hidden="true">${visible}</span>`);
+        expect(html.match(/class="sr-only">Claim expires in 55 minutes<\/span>/g)).toHaveLength(1);
+        expect(html).not.toContain("55m left");
+      }
+      expect(renderToStaticMarkup(<Component until={now + 3300_000} />)).toContain("55m left");
+    },
+  );
+  it.each(["short", "long"] as const)(
+    "retains the timer, renewal tooltip and urgency for %s wording",
+    (length) => {
+      const html = renderToStaticMarkup(
+        <LeaseChip
+          actor="user:jonas+codex"
+          until={now + 3300_000}
+          variant="text"
+          length={length}
+        />,
+      );
+      expect(html).toContain("lucide-timer");
+      expect(html).toContain(
+        'data-tooltip="Claim expires in 55 minutes. The agent must renew it or the task returns to Ready."',
+      );
+      expect(
+        renderToStaticMarkup(<LeaseChip until={now + 599_000} variant="text" length={length} />),
+      ).toContain("text-warning-foreground");
+      expect(
+        renderToStaticMarkup(<LeaseChip until={now} variant="text" length={length} />),
+      ).toContain("text-destructive-foreground");
+    },
+  );
+});
