@@ -42,7 +42,7 @@ before you break it.
   Tasks stand alone on the board, outside channels, each with its own chat
   (D82); tasks and threads link many to many (D83); existing tasks move out
   of their channels, linked to their old threads (D84). Proposed for them:
-  P106–P109. The migration has not run yet.
+  P106–P109. The migration ran on dev and production on 2026-12-08.
 - Decided for it on 2026-12-07: Convex is the backend and the database (D66);
   `apps/factory` is the TanStack Start web app, and `packages/backend` holds
   only the Convex code (D67); Better Auth signs people in (D68).

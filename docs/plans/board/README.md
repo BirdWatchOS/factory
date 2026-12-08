@@ -15,7 +15,7 @@ labels and tasks. Channels list titled threads; tasks stand alone with their own
 >   `packages/backend` ([D67](../../design/decisions.md#d67)); people sign in with Better Auth
 >   ([D68](../../design/decisions.md#d68)).
 >
-> **Decided on 2026-12-08 ([D81](../../design/decisions.md#d81)–[D86](../../design/decisions.md#d86)):** titled threads in a Slack-style timeline of topic cards, oldest at the top with replies never moving a card; panels opening at the latest reply or the unread **New** line; standalone board-wide tasks with their own chat, links, and moving existing tasks out of channels while retaining and linking their threads. Details are Proposed ([P106](../../design/decisions.md#p106)–[P109](../../design/decisions.md#p109)); the migration has not run yet.
+> **Decided on 2026-12-08 ([D81](../../design/decisions.md#d81)–[D86](../../design/decisions.md#d86)):** titled threads in a Slack-style timeline of topic cards, oldest at the top with replies never moving a card; panels opening at the latest reply or the unread **New** line; standalone board-wide tasks with their own chat, links, and moving existing tasks out of channels while retaining and linking their threads. Details are Proposed ([P106](../../design/decisions.md#p106)–[P109](../../design/decisions.md#p109)); the migration ran on dev and production on 2026-12-08.
 >
 > **v1 was built on 2026-12-07.** [11](./11-build-plan.md#what-v1-delivered) lists what it has and
 > what it leaves out. These docs describe the target; where v1 differs, they say so. Everything

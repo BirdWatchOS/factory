@@ -28,7 +28,7 @@ Make a task on the Tasks page with **New task**, or use **Create task** in a thr
 
 The future CLI is `tasks create "<title>" [--brief …] [--link #12]` (Proposed, P79; not built, P88).
 
-**Decided ([D84](../../design/decisions.md#d84)).** Tasks made under the old model move out of their channels and link to their original threads, which keep their replies. The [migration](./10-storage.md#moving-tasks-out-of-channels) is Proposed (P106) and has not run as of 2026-12-08.
+**Decided ([D84](../../design/decisions.md#d84)).** Tasks made under the old model move out of their channels and link to their original threads, which keep their replies. The [migration](./10-storage.md#moving-tasks-out-of-channels) is Proposed (P106). It ran on dev and production on 2026-12-08.
 
 ## Task fields
 

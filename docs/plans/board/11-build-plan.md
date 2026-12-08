@@ -32,7 +32,7 @@ read state, mention changes and invitations.
 storage; the CLI; the TypeScript client; `tasks run`; watchers and
 webhooks; schedules; sync ([09](./09-sync.md)); local mode; grants for people and a grants editor
 (people get fixed access by role; only service keys carry their own access); and SSE streams.
-Full-text search was left out at first and came with the rebuild (D74). The redesign target opens a thread with `?thread=<n>` and a task with `?task=<n>`; old task links using `?thread=<n>` remain aliases (Proposed, P109). The migration is not run yet ([10](./10-storage.md#moving-tasks-out-of-channels)).
+Full-text search was left out at first and came with the rebuild (D74). The redesign target opens a thread with `?thread=<n>` and a task with `?task=<n>`; old task links using `?thread=<n>` remain aliases (Proposed, P109). The migration ran on dev and production on 2026-12-08 ([10](./10-storage.md#moving-tasks-out-of-channels)).
 
 Also not built yet: `X-Board-Can`, inbox done, snooze and follows, rate limits, an OpenAPI
 document, and the rebuild tool (the log cannot rebuild the tables yet:
