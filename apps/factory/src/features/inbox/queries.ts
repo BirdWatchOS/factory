@@ -13,11 +13,11 @@ export function inboxQuery(board: string) {
   return convexQuery(api.board.inbox, { board });
 }
 
-export const INBOX_TABS = ["needs", "mentions", "assigned"] as const;
+export const INBOX_TABS = ["unread", "needs", "mentions", "assigned"] as const;
 export type InboxTab = (typeof INBOX_TABS)[number];
 
 export interface InboxSearch {
-  /** Needs you, Mentions or Assigned. Everything when left out. */
+  /** Unread, Needs you, Mentions or Assigned. Everything when left out. */
   tab?: InboxTab;
 }
 
@@ -98,18 +98,19 @@ export function inboxItems(inbox: InboxData, tab: InboxTab | undefined): InboxIt
     seen.add(item.root);
     rest.push(item);
   }
-  return [...needs, ...rest];
+  const all = [...needs, ...rest];
+  return tab === "unread" ? all.filter((item) => item.unread) : all;
 }
 
-/** Counts for the tabs: every item, and how many are unread. */
+/** Unread counts for each tab and for the deduplicated All list. */
 export function inboxCounts(inbox: InboxData) {
   const unread = (list: readonly { unread?: boolean | undefined }[]) =>
     list.filter((item) => item.unread === true).length;
   return {
-    needs: inbox.needsYou.length,
-    mentions: inbox.mentions.length,
+    needs: unread(inbox.needsYou),
+    mentions: unread(inbox.mentions),
     mentionsUnread: unread(inbox.mentions),
-    assigned: inbox.assigned.length,
+    assigned: unread(inbox.assigned),
     unread:
       inbox.unreadCount ??
       new Set([

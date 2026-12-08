@@ -45,7 +45,7 @@ export function CreateBoardDialog({
 }) {
   return (
     <Dialog onOpenChange={onOpenChange} open={open}>
-      <DialogPopup className="max-w-md">
+      <DialogPopup className="max-w-md" closeButtonSize="icon-sm">
         <CreateBoardForm onDone={() => onOpenChange(false)} />
       </DialogPopup>
     </Dialog>
@@ -90,37 +90,43 @@ function CreateBoardForm({ onDone }: { onDone: () => void }) {
         <DialogTitle>New board</DialogTitle>
         <DialogDescription>A board has its own channels and tasks.</DialogDescription>
       </DialogHeader>
-      <DialogPanel className="flex flex-col gap-4">
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor={`${id}-name`}>Name</Label>
-          <Input
-            aria-describedby={error ? `${id}-error` : `${id}-hint`}
-            aria-invalid={error ? true : undefined}
-            autoComplete="off"
-            id={`${id}-name`}
-            maxLength={MAX_BOARD_NAME}
-            name="name"
-            onChange={(event) => setName(event.target.value)}
-            placeholder="design"
-            spellCheck={false}
-            value={name}
-          />
-          <p className="text-muted-foreground text-xs" id={`${id}-hint`}>
-            Up to 64 characters, without /.
-          </p>
+      <DialogPanel>
+        <div className="flex flex-col gap-4">
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor={`${id}-name`}>Name</Label>
+            <Input
+              aria-describedby={error ? `${id}-error` : `${id}-hint`}
+              aria-invalid={error ? true : undefined}
+              autoComplete="off"
+              id={`${id}-name`}
+              maxLength={MAX_BOARD_NAME}
+              name="name"
+              onChange={(event) => setName(event.target.value)}
+              placeholder="design"
+              spellCheck={false}
+              value={name}
+              size="default"
+            />
+            <p className="text-muted-foreground text-xs" id={`${id}-hint`}>
+              Up to 64 characters, without /.
+            </p>
+          </div>
+          {error ? (
+            <Alert id={`${id}-error`} role="alert" variant="error">
+              <CircleAlertIcon />
+              <AlertDescription>{error}</AlertDescription>
+            </Alert>
+          ) : null}
         </div>
-        {error ? (
-          <Alert id={`${id}-error`} role="alert" variant="error">
-            <CircleAlertIcon />
-            <AlertDescription>{error}</AlertDescription>
-          </Alert>
-        ) : null}
       </DialogPanel>
       <DialogFooter>
-        <DialogClose disabled={create.isPending} render={<Button variant="outline" />}>
+        <DialogClose
+          disabled={create.isPending}
+          render={<Button variant="outline" size="default" />}
+        >
           Cancel
         </DialogClose>
-        <Button disabled={create.isPending} type="submit">
+        <Button disabled={create.isPending} type="submit" size="default">
           {create.isPending ? <Spinner className="size-4" /> : null}
           Create board
         </Button>

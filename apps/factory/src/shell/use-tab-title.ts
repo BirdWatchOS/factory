@@ -71,7 +71,9 @@ export function useTabTitle({
     section,
     channel,
     thread:
-      thread === null ? null : { number: thread, title: data ? titleOf(data.root.text) : null },
+      thread === null
+        ? null
+        : { number: thread, title: data ? (data.root.title ?? titleOf(data.root.text)) : null },
     sidebar,
   });
   useEffect(() => {

@@ -20,7 +20,7 @@ import { useResendInvite, useRevokeInvite, useSetDisabled, useSetRole } from "./
 import { RenameDialog } from "./name-editor";
 import { PeopleTable } from "./people-table";
 import { type InviteRow, type Person, type Role, settingsQ } from "./queries";
-import { SETTINGS_TABLE, SettingsEmpty, SettingsSection } from "./settings-section";
+import { SETTINGS_TABLE, SettingsSection } from "./settings-section";
 
 type PendingChange =
   | { kind: "role"; person: Person; role: Role }
@@ -120,14 +120,14 @@ export function PeopleSection() {
                   aria-label="Filter people"
                   onChange={(event) => setFilter(event.currentTarget.value)}
                   placeholder="Filter people"
-                  size="sm"
+                  size="compact"
                   type="search"
                   value={filter}
                 />
               </InputGroup>
             ) : null}
             {owner ? (
-              <Button onClick={() => setInviting(true)} size="xs" variant="outline">
+              <Button onClick={() => setInviting(true)} size="compact" variant="default">
                 <UserPlusIcon aria-hidden="true" />
                 Invite people
               </Button>
@@ -221,11 +221,15 @@ function InvitesSection() {
             resendingId={resend.isPending ? (resend.variables?.id ?? null) : null}
           />
         ) : (
-          <SettingsEmpty
-            description="People you invite show here until they accept."
-            icon={MailIcon}
-            title="No pending invitations"
-          />
+          <div className="flex min-h-18 items-center justify-center gap-3 px-4 py-3">
+            <MailIcon aria-hidden="true" className="size-5 shrink-0 text-muted-foreground" />
+            <div className="flex flex-col gap-0.5">
+              <h3 className="text-sm font-medium">No pending invitations</h3>
+              <p className="text-xs leading-4 text-muted-foreground">
+                People you invite show here until they accept.
+              </p>
+            </div>
+          </div>
         )}
       </SettingsSection>
       <ConfirmDialog

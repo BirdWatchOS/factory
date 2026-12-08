@@ -21,10 +21,10 @@ export function CommandBlock({
         className,
       )}
     >
-      <pre className="min-w-0 flex-1 overflow-x-auto whitespace-pre font-mono text-foreground text-xs leading-relaxed sm:text-[13px]">
+      <pre className="min-w-0 flex-1 overflow-x-auto whitespace-pre font-mono text-foreground text-xs leading-relaxed">
         <code>{value}</code>
       </pre>
-      <CopyButton className="-my-0.5 shrink-0" label={label} value={value} />
+      <CopyButton className="-my-0.5 shrink-0" label={label} size="icon-xs" value={value} />
     </div>
   );
 }

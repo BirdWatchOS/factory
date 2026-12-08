@@ -50,12 +50,12 @@ export function NameEditor({ name, avatar }: { name: string; avatar: ReactNode }
     return (
       <div className="flex min-w-0 items-center gap-2.5">
         {avatar}
-        <span className="truncate font-medium text-sm">{name}</span>
+        <span className="truncate font-normal text-sm">{name}</span>
         <Button
           aria-label="Edit your name"
           autoFocus={edited}
           onClick={() => setDraft(name)}
-          size="xs"
+          size="compact"
           variant="outline"
         >
           <PencilIcon aria-hidden="true" />
@@ -107,10 +107,10 @@ export function NameEditor({ name, avatar }: { name: string; avatar: ReactNode }
           size="sm"
           value={draft}
         />
-        <Button size="xs" type="submit">
+        <Button size="compact" type="submit">
           Save
         </Button>
-        <Button onClick={stop} size="xs" type="button" variant="outline">
+        <Button onClick={stop} size="compact" type="button" variant="outline">
           Cancel
         </Button>
       </div>
@@ -166,33 +166,38 @@ function RenameForm({
   };
 
   return (
-    <DialogPopup className="max-w-sm">
+    <DialogPopup className="max-w-sm" closeButtonSize="icon-sm">
       <form className="contents" noValidate onSubmit={submit} ref={formRef}>
         <DialogHeader>
-          <DialogTitle className="text-lg">Rename {person.name}</DialogTitle>
+          <DialogTitle>Rename {person.name}</DialogTitle>
           <DialogDescription>
             Everyone sees the new name next to @{person.handle}'s messages and tasks.
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>
-          <FormField error={error} id="rename-name" label="Name">
-            <Input
-              {...fieldAria("rename-name", { error })}
-              autoComplete="off"
-              // The dialog's one field takes the keyboard when it opens.
-              autoFocus
-              id="rename-name"
-              onChange={(event) => {
-                setValue(event.currentTarget.value);
-                setError(null);
-              }}
-              value={value}
-            />
-          </FormField>
+          <div className="flex flex-col gap-4">
+            <FormField error={error} id="rename-name" label="Name">
+              <Input
+                {...fieldAria("rename-name", { error })}
+                autoComplete="off"
+                // The dialog's one field takes the keyboard when it opens.
+                autoFocus
+                id="rename-name"
+                onChange={(event) => {
+                  setValue(event.currentTarget.value);
+                  setError(null);
+                }}
+                value={value}
+                size="default"
+              />
+            </FormField>
+          </div>
         </DialogPanel>
         <DialogFooter>
-          <DialogClose render={<Button variant="outline" />}>Cancel</DialogClose>
-          <Button type="submit">Save name</Button>
+          <DialogClose render={<Button variant="outline" size="default" />}>Cancel</DialogClose>
+          <Button type="submit" size="default">
+            Save name
+          </Button>
         </DialogFooter>
       </form>
     </DialogPopup>

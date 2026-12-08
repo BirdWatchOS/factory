@@ -26,6 +26,14 @@ describe("highlightParts", () => {
     ]);
   });
 
+  it("preserves literal angle brackets in server plain-text excerpts", () => {
+    expect(highlightParts("Use <Widget> here", "widget")).toEqual([
+      { start: 0, text: "Use <", match: false },
+      { start: 5, text: "Widget", match: true },
+      { start: 11, text: "> here", match: false },
+    ]);
+  });
+
   it("returns the text whole when nothing can match", () => {
     expect(highlightParts("hello", "x")).toEqual([{ start: 0, text: "hello", match: false }]);
   });

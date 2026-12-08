@@ -2,6 +2,9 @@
 // Every change appends task.* events in the same transaction.
 import { internal } from "../_generated/api";
 import type { Doc } from "../_generated/dataModel";
+import { TASK_SCOPE } from "./scope";
+import { titleOf } from "./text";
+import { linkRoots, taskInScope } from "./links";
 import {
   type BoardWrite,
   findMessage,
@@ -284,7 +287,7 @@ export async function claimNext(
       liveClaim(t, w.now) &&
       t.claim &&
       t.claim.tokenSha256 === hash &&
-      check.inScope(t.channel, scope) &&
+      (await taskInScope(w.db, w.board, w.caller, t.n, scope)) &&
       can(w.caller, t.channel, "read")
     ) {
       return {
@@ -300,10 +303,11 @@ export async function claimNext(
     .withIndex("by_board_state", (q) => q.eq("boardId", w.board._id).eq("state", "ready"))
     .take(1000);
   const candidates = [...ready, ...claimed.filter((t) => !liveClaim(t, w.now))]
-    .filter((t) => check.inScope(t.channel, scope) && can(w.caller, t.channel, "label"))
+    .filter((t) => can(w.caller, t.channel, "label"))
     .sort((a, b) => a.n - b.n);
 
   const matches = async (t: Doc<"tasks">) => {
+    if (!(await taskInScope(w.db, w.board, w.caller, t.n, scope))) return false;
     if (Object.keys(labels).length === 0) return true;
     const root = await findMessage(w.db, w.board, t.n);
     const own = new Map(root.labels.map((l) => [l.key, l.value]));
@@ -523,6 +527,8 @@ export async function cancelTask(w: BoardWrite, n: number, input: { reason: stri
 export interface CreateTaskInput {
   channel?: string;
   re?: number;
+  title?: string;
+  links?: string[];
   text?: string;
   labels?: Record<string, string>;
   needs?: unknown;
@@ -543,38 +549,26 @@ export async function createTask(
   warnings: unknown[];
   notInChannel: string[];
 }> {
+  if (input.channel !== undefined || input.re !== undefined)
+    fail("invalid_request", TASK_CHANNEL_ERROR);
   const labels = check.labelMap(input.labels);
-  let n: number;
-  let channel: string;
-  let warnings: unknown[] = [];
-  let notInChannel: string[] = [];
-  if (input.re !== undefined) {
-    const root = await findMessage(w.db, w.board, input.re);
-    if (!can(w.caller, root.channel, "read")) fail("message_not_found", `No message #${input.re}.`);
-    if (root.re !== null || root.deleted)
-      fail("invalid_request", "Only a live thread root can become a task.");
-    need(w.caller, root.channel, "label");
-    if (root.isTask) fail("already_a_task", `#${root.n} is already a task.`);
-    n = root.n;
-    channel = root.channel;
-    await w.db.patch(root._id, { isTask: true });
-  } else {
-    if (input.channel === undefined)
-      fail("invalid_request", "A task needs a channel and text, or re.");
-    channel = check.channelPath(input.channel);
-    need(w.caller, channel, "post");
-    if (input.claim || Object.keys(labels).length > 0) need(w.caller, channel, "label");
-    const posted = await postMessage(w, {
-      channel,
-      text: input.text ?? "",
-      labels,
-      asTask: true,
-      clientKey: input.clientKey ?? null,
-    });
-    n = posted.message.n;
-    warnings = posted.warnings;
-    notInChannel = posted.notInChannel;
-  }
+  const channel = TASK_SCOPE;
+  const brief = check.text(input.text ?? "", { allowEmpty: true });
+  const title = check.title(input.title ?? titleOf(brief));
+  need(w.caller, channel, "post");
+  if (input.claim || Object.keys(labels).length > 0) need(w.caller, channel, "label");
+  const links = createLinks(input.links);
+  const posted = await postMessage(w, {
+    channel,
+    title,
+    text: brief,
+    labels,
+    asTask: true,
+    clientKey: input.clientKey ?? null,
+  });
+  const n = posted.message.n;
+  const warnings = posted.warnings;
+  const notInChannel = posted.notInChannel;
   const needs = await validateNeeds(w, input.needs, n);
   const forActor = assignee(w, input.for);
   const state = await openStateFor(w, needs);
@@ -597,6 +591,7 @@ export async function createTask(
     updatedAt: w.now,
   });
   await writeNeedEdges(w, n, needs);
+  for (const to of links) await linkRoots(w, n, to, w.caller.actor);
   const task = (await w.db.get(id))!;
   await taskEvent(w, task, "task.created", { needs: needs.map(String), for: forActor });
   if (state === "ready")
@@ -611,9 +606,10 @@ export async function createTask(
 
 export async function createBatch(
   w: BoardWrite,
-  input: { channel: unknown; tasks: unknown },
+  input: { channel?: unknown; tasks: unknown },
 ): Promise<{ tasks: MessageView[] }> {
-  const channel = check.channelPath(input.channel);
+  if (input.channel !== undefined) fail("invalid_request", TASK_CHANNEL_ERROR);
+  const channel = TASK_SCOPE;
   if (
     !Array.isArray(input.tasks) ||
     input.tasks.length < 1 ||
@@ -623,10 +619,16 @@ export async function createBatch(
   }
   need(w.caller, channel, "post");
   const items = input.tasks.map((raw, i) => {
-    const t = check.onlyKeys(raw, ["key", "text", "labels", "needs", "for"], `tasks[${i}]`);
+    const t = check.onlyKeys(
+      raw,
+      ["key", "title", "text", "labels", "needs", "for", "links"],
+      `tasks[${i}]`,
+    );
     return {
       key: t.key === undefined ? null : String(t.key),
-      text: check.text(t.text),
+      text: check.text(t.text, { allowEmpty: true }),
+      title: check.title(t.title ?? titleOf(check.text(t.text, { allowEmpty: true }))),
+      links: createLinks(t.links),
       labels: check.labelMap(t.labels),
       needs: Array.isArray(t.needs)
         ? (t.needs as unknown[])
@@ -671,7 +673,13 @@ export async function createBatch(
 
   const numbers: number[] = [];
   for (const t of items) {
-    const posted = await postMessage(w, { channel, text: t.text, labels: t.labels, asTask: true });
+    const posted = await postMessage(w, {
+      channel,
+      title: t.title,
+      text: t.text,
+      labels: t.labels,
+      asTask: true,
+    });
     numbers.push(posted.message.n);
   }
   const created: Doc<"tasks">[] = [];
@@ -704,6 +712,7 @@ export async function createBatch(
     await taskEvent(w, task, "task.created", { needs: needs.map(String), for: t.for });
     if (state === "ready")
       await taskEvent(w, task, "task.ready", {}, { cause: "created", system: true });
+    for (const to of t.links) await linkRoots(w, n, to, w.caller.actor);
     created.push(task);
   }
   return { tasks: await Promise.all(created.map((t) => rootView(w, t))) };
@@ -743,4 +752,14 @@ export async function onRootDeleted(w: BoardWrite, n: number): Promise<void> {
     reason: "deleted",
   });
   await taskEvent(w, fresh, "task.canceled", { reason: "deleted" });
+}
+
+export const TASK_CHANNEL_ERROR =
+  "Tasks no longer live in channels. Create the task, then link it to a thread.";
+
+function createLinks(raw: unknown): number[] {
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw)) fail("invalid_request", "links must be a list of root IDs.");
+  if (raw.length > check.LIMITS.linksPerCreate) fail("too_large", "A create has at most 10 links.");
+  return [...new Set(raw.map(check.messageNumber))];
 }

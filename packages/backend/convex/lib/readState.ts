@@ -4,6 +4,7 @@
 import type { GenericDatabaseReader, GenericDatabaseWriter } from "convex/server";
 
 import type { DataModel, Doc, Id } from "../_generated/dataModel";
+import { isTaskScope } from "./scope";
 import type { BoardWrite } from "./board";
 import type { Caller } from "./caller";
 
@@ -171,6 +172,7 @@ export async function advanceOwnReads(
     force: false,
     now: w.now,
   };
-  if (input.root === input.n) await setChannelRead(w.db, { ...base, channel: input.channel });
+  if (input.root === input.n && !isTaskScope(input.channel))
+    await setChannelRead(w.db, { ...base, channel: input.channel });
   await setThreadRead(w.db, { ...base, root: input.root });
 }

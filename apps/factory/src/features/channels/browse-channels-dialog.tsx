@@ -2,7 +2,6 @@
 // A search box filters the list as you type. Arrow keys move between rows; Enter opens one.
 // After t3code@cba2f06 apps/web/src/components/ui/dialog.tsx and
 // apps/web/src/components/settings/ArchivedThreadsPanel.tsx (a searchable list of rows).
-import { cn } from "@birdwatch/factory-ui/src/lib/utils";
 import { Button } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/button";
 import {
   Dialog,
@@ -54,7 +53,7 @@ export function BrowseChannelsDialog({
       {...(onOpenChangeComplete ? { onOpenChangeComplete } : {})}
     >
       <DialogPopup className="flex max-h-[min(40rem,calc(100dvh-3rem))] max-w-xl flex-col">
-        <DialogHeader className="pb-3">
+        <DialogHeader>
           <DialogTitle>Browse channels</DialogTitle>
           <DialogDescription>
             Every channel you can see. Join one to post there and keep it in your sidebar.
@@ -132,7 +131,7 @@ function BrowseChannels({ board, onClose }: { board: string; onClose: () => void
           />
         </InputGroup>
       </div>
-      <ScrollArea className="min-h-0 flex-1 border-t" scrollFade>
+      <ScrollArea className="min-h-0 flex-1" scrollFade>
         {isPending ? (
           <RowSkeleton className="p-4" count={5} label="Loading channels" />
         ) : isError || !data ? (
@@ -140,15 +139,13 @@ function BrowseChannels({ board, onClose }: { board: string; onClose: () => void
             Channels could not be loaded. Close this and try again.
           </p>
         ) : shown.length === 0 ? (
-          <Empty className="py-10" size="compact">
+          <Empty size="compact">
             <EmptyHeader>
               <EmptyMedia variant="icon">
                 <CompassIcon />
               </EmptyMedia>
-              <EmptyTitle className="text-sm">
-                {query.trim() ? "No channel matches." : "No channels yet."}
-              </EmptyTitle>
-              <EmptyDescription className="text-xs">
+              <EmptyTitle>{query.trim() ? "No channel matches." : "No channels yet."}</EmptyTitle>
+              <EmptyDescription>
                 {query.trim() ? "Try another name or topic." : "Create one from the sidebar."}
               </EmptyDescription>
             </EmptyHeader>
@@ -200,6 +197,7 @@ function BrowseRow({
       />
       <ChannelIcon
         className="pointer-events-none text-muted-foreground"
+        kind={channel.kind}
         openTo={channel.openTo}
         visibility={channel.visibility}
       />
@@ -222,17 +220,11 @@ function BrowseRow({
           Join
         </Button>
       ) : (
-        <Button
-          className={cn(
-            "relative opacity-0 group-hover/browse:opacity-100 focus-visible:opacity-100",
-          )}
-          onClick={() => onOpen(channel.path)}
-          size="xs"
-          tabIndex={-1}
-          variant="ghost"
-        >
-          Open
-        </Button>
+        <span className="relative inline-flex opacity-0 group-hover/browse:opacity-100 group-focus-within/browse:opacity-100 focus-within:opacity-100">
+          <Button onClick={() => onOpen(channel.path)} size="xs" tabIndex={-1} variant="ghost">
+            Open
+          </Button>
+        </span>
       )}
     </li>
   );

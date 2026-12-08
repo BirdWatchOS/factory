@@ -10,6 +10,7 @@ export interface Shortcut {
   /** The keys as shown: "mod", "alt", "shift", "up", "down", "esc", "enter" or a key. */
   readonly keys: readonly string[];
   readonly label: string;
+  readonly detail?: string;
 }
 
 export const SHORTCUTS = {
@@ -19,7 +20,8 @@ export const SHORTCUTS = {
   escape: {
     hotkey: "esc",
     keys: ["esc"],
-    label: "Close the right panel, or mark the channel read",
+    label: "Close panel or dialog",
+    detail: "With nothing open, it marks the channel read.",
   },
   previousChannel: { hotkey: "alt+up", keys: ["alt", "up"], label: "Previous channel" },
   nextChannel: { hotkey: "alt+down", keys: ["alt", "down"], label: "Next channel" },
@@ -31,6 +33,15 @@ export const MESSAGE_BOX_SHORTCUTS: readonly Pick<Shortcut, "keys" | "label">[] 
   { keys: ["enter"], label: "Send" },
   { keys: ["shift", "enter"], label: "New line" },
   { keys: ["up"], label: "Edit your last message, from an empty box" },
+];
+
+export const NEW_THREAD_SHORTCUT = { hotkey: "c", keys: ["c"], label: "New thread" } as const;
+export const CHANNEL_SHORTCUTS = [NEW_THREAD_SHORTCUT];
+
+export const TASK_SHORTCUTS: readonly Pick<Shortcut, "keys" | "label">[] = [
+  { keys: ["/"], label: "Find tasks" },
+  { keys: ["c"], label: "New task" },
+  { keys: ["n"], label: "Claim next task" },
 ];
 
 const MAC_KEYS: Record<string, string> = {

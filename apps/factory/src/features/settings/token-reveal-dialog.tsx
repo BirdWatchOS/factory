@@ -44,10 +44,10 @@ export function TokenRevealDialog({
         {shown ? (
           <>
             <AlertDialogHeader>
-              <AlertDialogTitle className="text-lg">Copy your new {what} now</AlertDialogTitle>
+              <AlertDialogTitle>Copy your new {what} now</AlertDialogTitle>
               <AlertDialogDescription>
                 “{shown.name}” acts as{" "}
-                <span className="font-medium text-foreground">{shown.principal}</span>. This is the
+                <span className="font-normal text-foreground">{shown.principal}</span>. This is the
                 only time it is shown: Factory keeps only a fingerprint of it. If you lose it,
                 revoke it and make a new one.
               </AlertDialogDescription>
@@ -63,7 +63,7 @@ export function TokenRevealDialog({
               />
             </div>
             <AlertDialogFooter>
-              <AlertDialogClose render={<Button />}>I've copied it</AlertDialogClose>
+              <AlertDialogClose render={<Button size="default" />}>I've copied it</AlertDialogClose>
             </AlertDialogFooter>
           </>
         ) : null}

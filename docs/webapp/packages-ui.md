@@ -42,23 +42,18 @@ ours to edit. [`NOTES.md`](../../packages/ui/src/components/NOTES.md) holds each
 URL, fetch date and hash, and every edit since the copy. [`LICENSES.md`](../../packages/ui/src/components/LICENSES.md)
 holds the MIT texts.
 
-| File                                                     | What it is                                                                                                                                                                                                                                  | Depends on                                                            |
-| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
-| `agent/trace.tsx`                                        | A row for tool calls and work steps: line, icon, title, description, and a collapsible body (`Trace`, `TraceCollapsible`, …). The title can shimmer while running.                                                                          | T3 `collapsible`, `shimmer` utility                                   |
-| `agent/code-block.tsx`                                   | A code or output block: header, title, actions, copy button, content with optional line numbers, footer, and a fade at scroll edges. It does not highlight: call `useHighlightedCode` and render each line it returns in a `CodeBlockLine`. | T3 `button`, `scroll-fade` utility                                    |
-| `agent/highlighter.tsx`, `agent/use-highlighted-code.ts` | Shiki on its JavaScript regex engine. Loads languages on demand. Highlights line by line and can continue from a grammar state, so a growing block need not be re-highlighted from the start.                                               | `shiki/core`, `shiki/engine/javascript`                               |
-| `agent/message.tsx`                                      | Message layout: group, avatar, header, content, footer.                                                                                                                                                                                     | `cn`                                                                  |
-| `agent/bubble.tsx`                                       | A chat bubble with variants, grouping and reactions.                                                                                                                                                                                        | `@base-ui/react` `useRender`                                          |
-| `agent/attachment.tsx`                                   | An attachment card with media, title, description and actions, and a `state` (`uploading`, `processing`, `error`, `done`); the title shimmers while uploading or processing.                                                                | T3 `button`, `shimmer`                                                |
-| `agent/marker.tsx`                                       | A small inline marker (icon and content) in the timeline.                                                                                                                                                                                   | `@base-ui/react` `useRender`                                          |
-| `agent/item.tsx`                                         | A generic list item: media, title, description, actions, header, footer, separators.                                                                                                                                                        | T3 `separator`                                                        |
-| `agent/questionnaire.tsx`                                | One or more questions with options, free text, order, validation and keyboard handling.                                                                                                                                                     | `@shadcn/react/questionnaire`, T3 `button`                            |
-| `agent/message-scroller.tsx`                             | A scroll container that follows new output, keeps its anchor on prepend, and jumps to a message. Renders every row (no virtualization).                                                                                                     | `@shadcn/react/message-scroller`, T3 `button`                         |
-| `toast.tsx`                                              | coss ui's toast on Base UI (`ToastProvider`, `AnchoredToastProvider`): stacked, swipe to dismiss, success and error animations.                                                                                                             | `@base-ui/react/toast`, T3 `buttonVariants`, keyframes in `agent.css` |
+The ten agent files the app never used (Trace, Code Block with its two Shiki highlighter files,
+Message, Bubble, Attachment, Marker, Item and Questionnaire) were deleted on 2026-12-08
+(Decided, D93), so no one builds on a second component system. Two copies remain.
 
-The registry versions were drawn against shadcn's own button. Ours use T3 Code's vendored
-button, which has the variant and size names they use (they typecheck) but a different look.
-Check spacing on the first screen that uses them.
+| File                         | What it is                                                                                                                              | Depends on                                                            |
+| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| `agent/message-scroller.tsx` | A scroll container that follows new output, keeps its anchor on prepend, and jumps to a message. Renders every row (no virtualization). | `@shadcn/react/message-scroller`, T3 `button`                         |
+| `toast.tsx`                  | coss ui's toast on Base UI (`ToastProvider`, `AnchoredToastProvider`): stacked, swipe to dismiss, success and error animations.         | `@base-ui/react/toast`, T3 `buttonVariants`, keyframes in `agent.css` |
+
+The registry version of `message-scroller` was drawn against shadcn's own button. Ours uses T3
+Code's vendored button, which has the variant and size names it uses (it typechecks) but a
+different look.
 
 ## `src/components/markdown.tsx`: ours
 
@@ -85,10 +80,11 @@ and channel settings the `panel` size.
 
 ## `src/styles/agent.css`: owned CSS
 
-The Tailwind utilities the owned copies need: shadcn's `scroll-fade` and `shimmer` (copied from
-the npm package `shadcn@4.24.1`, `dist/tailwind.css`) and coss's toast keyframes. We copied
-these sections instead of importing `shadcn/tailwind.css`, because that package is the shadcn
-CLI and would bring its 32 dependencies. Import it once in the app's CSS, after Tailwind:
+The Tailwind utilities the owned copies need: shadcn's `scroll-fade` (copied from the npm
+package `shadcn@4.24.1`, `dist/tailwind.css`) and coss's toast keyframes. We copied these
+sections instead of importing `shadcn/tailwind.css`, because that package is the shadcn CLI and
+would bring its 32 dependencies. The `shimmer` section, used only by the deleted Trace and
+Attachment, was removed on 2026-12-08 (D93). Import it once in the app's CSS, after Tailwind:
 
 ```css
 @import "@birdwatch/factory-ui/src/styles/agent.css";

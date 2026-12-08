@@ -69,3 +69,58 @@ export async function addPerson(
   });
   return t.withIdentity({ subject: authUserId, name });
 }
+
+/** A pre-redesign task fixture, inserted without using the new create operation. */
+export async function legacyTask(t: Test, principal: string, channel: string, text: string) {
+  return await t.run(async (ctx) => {
+    const board = (await ctx.db
+      .query("boards")
+      .withIndex("by_key", (q) => q.eq("key", "main"))
+      .unique())!;
+    const n = board.nextMessage,
+      now = Date.now();
+    await ctx.db.patch(board._id, { nextMessage: n + 1 });
+    await ctx.db.insert("messages", {
+      boardId: board._id,
+      n,
+      channel,
+      re: null,
+      replyTo: null,
+      text,
+      author: { actor: principal, principal, profile: null },
+      labels: [],
+      reactions: [],
+      mentions: [],
+      createdAt: now,
+      editedAt: null,
+      deleted: false,
+      deletedBy: null,
+      revision: 1,
+      version: 1,
+      replyCount: 0,
+      lastReplyN: null,
+      lastPostN: n,
+      lastActivityAt: now,
+      isTask: true,
+    });
+    await ctx.db.insert("tasks", {
+      boardId: board._id,
+      n,
+      channel,
+      state: "ready",
+      owner: principal,
+      createdBy: principal,
+      assignee: null,
+      assigneePrincipal: null,
+      needs: [],
+      epoch: 0,
+      claim: null,
+      hold: null,
+      result: null,
+      reason: null,
+      createdAt: now,
+      updatedAt: now,
+    });
+    return { id: String(n) };
+  });
+}

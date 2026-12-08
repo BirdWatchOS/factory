@@ -8,6 +8,7 @@
 // After t3code@cba2f06 apps/web/src/components/preview/PreviewPanelShell.tsx (inline panel:
 // width transition, content pinned to the right edge), apps/web/src/components/RightPanelSheet.tsx
 // (the sheet) and apps/web/src/components/threadSidebarWidth.ts (the 640px main column).
+import { PanelHeader } from "./panel-header";
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
 import {
   Sheet,
@@ -163,39 +164,42 @@ function PanelBody({
   const key = content.kind === "thread" ? `thread:${content.thread}` : `details:${content.channel}`;
   // Try again bumps this, which resets the error boundary.
   const [attempt, setAttempt] = useState(0);
+  // Thread headers own their auto height and scroll border; other panels keep the top bar height.
   return (
-    <QueryErrorResetBoundary>
-      {({ reset }) => (
-        <PanelErrorBoundary
-          onClose={onClose}
-          onRetry={() => {
-            // Failed queries load again instead of throwing their old error.
-            reset();
-            setAttempt((current) => current + 1);
-          }}
-          resetKeys={[key, attempt]}
-        >
-          <Suspense fallback={<PanelLoading />}>
-            {content.kind === "thread" ? (
-              <ThreadView
-                board={board}
-                id={String(content.thread)}
-                key={key}
-                onClose={onClose}
-                {...(content.message ? { highlight: String(content.message) } : {})}
-              />
-            ) : (
-              <ChannelDetailsPanel
-                board={board}
-                key={key}
-                onClose={onClose}
-                path={content.channel}
-              />
-            )}
-          </Suspense>
-        </PanelErrorBoundary>
-      )}
-    </QueryErrorResetBoundary>
+    <div className="contents" key={key}>
+      <QueryErrorResetBoundary>
+        {({ reset }) => (
+          <PanelErrorBoundary
+            onClose={onClose}
+            onRetry={() => {
+              // Failed queries load again instead of throwing their old error.
+              reset();
+              setAttempt((current) => current + 1);
+            }}
+            resetKeys={[key, attempt]}
+          >
+            <Suspense fallback={<PanelLoading />}>
+              {content.kind === "thread" ? (
+                <ThreadView
+                  board={board}
+                  id={String(content.thread)}
+                  key={key}
+                  onClose={onClose}
+                  {...(content.message ? { highlight: String(content.message) } : {})}
+                />
+              ) : (
+                <ChannelDetailsPanel
+                  board={board}
+                  key={key}
+                  onClose={onClose}
+                  path={content.channel}
+                />
+              )}
+            </Suspense>
+          </PanelErrorBoundary>
+        )}
+      </QueryErrorResetBoundary>
+    </div>
   );
 }
 
@@ -260,9 +264,9 @@ function PanelLoading() {
   return (
     <div aria-busy="true" className="flex h-full min-h-0 flex-col" role="status">
       <span className="sr-only">Loading</span>
-      <div className="flex h-[var(--workspace-topbar-height)] shrink-0 items-center border-border border-b ps-4 pe-2 [[data-panel-placement=inline]_&]:pe-28">
+      <PanelHeader>
         <Skeleton className="h-4 w-40" />
-      </div>
+      </PanelHeader>
       <div className="flex flex-col gap-4 p-4">
         <Skeleton className="h-4 w-3/4" />
         <Skeleton className="h-4 w-1/2" />
@@ -317,7 +321,7 @@ function InlinePanel({
     <aside
       aria-label={label}
       className={cn(
-        "relative h-full min-h-0 shrink-0 self-stretch overflow-hidden border-border border-l bg-background",
+        "relative h-full min-h-0 shrink-0 self-stretch overflow-hidden border-border border-l bg-background surface-grain",
         // Rendered on the server before the row is measured: a narrow window shows it as a sheet.
         !measured && "max-lg:hidden",
         "[[data-panel-animations=true]_&]:transition-[width] [[data-panel-animations=true]_&]:duration-(--panel-animation-duration) [[data-panel-animations=true]_&]:ease-out",
@@ -393,7 +397,7 @@ function PanelSheet({
       open={open}
     >
       <SheetPopup
-        className="w-[min(92vw,30rem)] max-w-none p-0 max-sm:w-full"
+        className="w-[min(92vw,30rem)] max-w-none max-sm:w-full"
         data-panel-placement="sheet"
         data-right-panel=""
         showCloseButton={false}

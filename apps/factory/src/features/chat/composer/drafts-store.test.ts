@@ -109,7 +109,6 @@ describe("drafts in two tabs", () => {
     // A late, older write of the text cannot bring it back.
     const old = {
       markdown: "almost sent",
-      mode: "message",
       idempotencyKey: null,
       toolbarOpen: false,
       updatedAt: 1,
@@ -143,14 +142,12 @@ describe("drafts in two tabs", () => {
           drafts: {
             [ENG]: {
               markdown: "kept",
-              mode: "task",
               idempotencyKey: null,
               toolbarOpen: true,
               updatedAt: now,
             },
             [GENERAL]: {
               markdown: "too old",
-              mode: "message",
               idempotencyKey: null,
               toolbarOpen: false,
               updatedAt: now - 31 * 24 * 60 * 60 * 1000,
@@ -163,7 +160,6 @@ describe("drafts in two tabs", () => {
     const a = await openTab();
     expect(a.drafts.drafts.get(ENG)).toMatchObject({
       markdown: "kept",
-      mode: "task",
       toolbarOpen: true,
     });
     expect(a.drafts.drafts.get(GENERAL).markdown).toBe("");
@@ -181,7 +177,6 @@ describe("parseDraftEntry", () => {
     });
     expect(parseDraftEntry('{"markdown":"x","updatedAt":5}', 10)).toEqual({
       markdown: "x",
-      mode: "message",
       idempotencyKey: null,
       toolbarOpen: false,
       updatedAt: 5,

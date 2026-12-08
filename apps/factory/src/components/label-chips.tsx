@@ -1,7 +1,8 @@
 // A message's labels as small chips. Keys under board.* are the board's own and stay hidden.
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
-import { Badge } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/badge";
 import { SharedTooltipTrigger } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/shared-tooltip";
+
+import { Chip } from "~/components/chip";
 
 /** The labels people see, in key order. */
 export function visibleLabels(labels: Record<string, string>): [string, string][] {
@@ -31,24 +32,21 @@ export function LabelChips({
   return (
     <span className={cn("inline-flex min-w-0 flex-wrap items-center gap-1", className)}>
       {shown.map(([key, value]) => (
-        <Badge className="max-w-48 font-normal" key={key} size="sm" variant="outline">
+        <Chip aria-label={labelText(key, value)} className="max-w-48" key={key} tone="neutral">
           <span className="truncate">
-            <span className="text-muted-foreground">{value ? `${key}:` : key}</span>
-            {value ? ` ${value}` : null}
+            {key === "kind" && value ? value : labelText(key, value)}
           </span>
-        </Badge>
+        </Chip>
       ))}
       {hidden.length > 0 ? (
         <SharedTooltipTrigger
           label={hidden.map(([key, value]) => labelText(key, value)).join(", ")}
           render={
-            <Badge
+            <Chip
               aria-label={`${hidden.length} more labels: ${hidden
                 .map(([key, value]) => labelText(key, value))
                 .join(", ")}`}
-              className="font-normal text-muted-foreground"
-              size="sm"
-              variant="outline"
+              tone="neutral"
             />
           }
         >

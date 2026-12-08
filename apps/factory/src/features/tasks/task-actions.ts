@@ -1,5 +1,5 @@
-// What you may do to a task right now, as one list both task surfaces share: the task card in
-// the channel and the task panel at the top of its thread. Exactly one main action is picked by
+// What you may do to a task right now, as one list the task rows and task panel share.
+// Exactly one main action is picked by
 // state (ready: Claim, yours: Complete, waiting for approval: Approve, waiting for an answer:
 // Answer, failed: Reopen), one secondary, and the rest go in a menu with destructive ones last.
 // The rules mirror the server's (packages/backend/convex/lib/tasks.ts); the server stays the
@@ -13,7 +13,7 @@ import {
   CirclePlayIcon,
   CircleSlashIcon,
   CircleXIcon,
-  HandIcon,
+  ZapIcon,
   type LucideIcon,
   MessageSquareReplyIcon,
   RotateCcwIcon,
@@ -23,7 +23,7 @@ import {
 } from "lucide-react";
 import { createElement, type ReactNode, useState } from "react";
 
-import { useMe } from "~/data/queries";
+import { type Me, useMe } from "~/data/queries";
 import {
   type HeldClaim,
   type MessageView,
@@ -36,7 +36,7 @@ import { type TaskCommand, useTaskCommand } from "./mutations";
 import { TaskActionDialog } from "./task-action-dialog";
 
 /**
- * The caller's rights on the task's channel. The thread query's rights fit (they carry
+ * The caller's rights on the task. The thread query's rights fit (they carry
  * `owner`); a channel's rights fit too, and then `owner` is worked out from the task.
  */
 export interface TaskRights {
@@ -46,6 +46,11 @@ export interface TaskRights {
   react?: boolean;
   /** May act as the task's owner (the owner, or anyone with manage). */
   owner?: boolean;
+}
+
+/** Person permissions in the task scope, after can() in packages/backend/convex/lib/caller.ts. */
+export function taskScopeRights(me: Pick<Me, "role">): TaskRights {
+  return { post: true, react: true, label: true, manage: me.role === "owner" };
 }
 
 export type TaskActionId =
@@ -105,9 +110,9 @@ export interface TaskActions {
   assign: (actor: string | null) => void;
   /** Sets what the task needs. needsMet: whether every need is completed, when known. */
   setNeeds: (ids: string[], needsMet?: boolean) => void;
-  /** Answers a needs_input hold: posts the answer in the thread, then unblocks. */
+  /** Answers a needs_input hold: posts the answer in the task's chat, then unblocks. */
   answer: (text: string) => void;
-  /** The dialog the asking actions open. Render it once, anywhere under the card. */
+  /** The dialog the asking actions open. Render it once, anywhere under the actions. */
   dialog: ReactNode;
 }
 
@@ -122,7 +127,7 @@ interface ActionInfo {
 }
 
 const ACTIONS: Record<TaskActionId, ActionInfo> = {
-  claim: { label: "Claim", hint: "Take this task and start on it.", icon: HandIcon },
+  claim: { label: "Claim", hint: "Take this task and start on it.", icon: ZapIcon },
   complete: {
     label: "Complete",
     hint: "Mark it done, with an optional result.",
@@ -167,7 +172,7 @@ const ACTIONS: Record<TaskActionId, ActionInfo> = {
   },
   answer: {
     label: "Answer",
-    hint: "Reply in the thread and unblock it.",
+    hint: "Reply in the task's chat and unblock it.",
     icon: MessageSquareReplyIcon,
     asks: true,
   },
@@ -188,8 +193,8 @@ const ACTIONS: Record<TaskActionId, ActionInfo> = {
   },
 };
 
-// Changes on their way, per task and kind, across every card of this tab, so a double click
-// (or the same button in the panel and the channel) sends once.
+// Changes on their way, per task and kind, across this tab, so a double click
+// (or the same button in the panel and the list) sends once.
 const inFlight = new Set<string>();
 
 /** May this person act as the task's owner? Mirrors ownerOf on the server, for a person. */
@@ -201,7 +206,7 @@ function ownsTask(task: TaskView, rights: TaskRights, principal: string): boolea
 
 /**
  * The changes you may make to a task root right now, ready to render. `root` is the task's
- * root message (its `task` must be set); `rights` are yours on its channel. Render
+ * root message (its `task` must be set); `rights` are yours on the task. Render
  * `actions.dialog` once below the buttons.
  */
 export function useTaskActions(

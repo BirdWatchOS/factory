@@ -15,7 +15,7 @@ import {
   ComboboxSearchInput,
   ComboboxTrigger,
 } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/combobox";
-import { CheckIcon, ChevronDownIcon, Link2Icon } from "lucide-react";
+import { CheckIcon, ChevronDownIcon, CornerUpLeftIcon, PencilIcon } from "lucide-react";
 import { matchSorter } from "match-sorter";
 import { useRef, useState } from "react";
 
@@ -27,7 +27,6 @@ export interface TaskOption {
   id: string;
   title: string;
   state: TaskState;
-  channel: string;
 }
 
 const MAX_RESULTS = 50;
@@ -41,10 +40,7 @@ export function rankTasks<T extends TaskOption>(tasks: readonly T[], query: stri
     const rest = tasks.filter((task) => task.id !== number && task.id.startsWith(number));
     return [...exact, ...rest].slice(0, MAX_RESULTS);
   }
-  return matchSorter([...tasks], trimmed, { keys: ["title", "channel", "id"] }).slice(
-    0,
-    MAX_RESULTS,
-  );
+  return matchSorter([...tasks], trimmed, { keys: ["title", "id"] }).slice(0, MAX_RESULTS);
 }
 
 function summary(ids: readonly string[]): string {
@@ -64,6 +60,7 @@ export function TaskCombobox({
   variant = "outline",
   align = "start",
   className,
+  property = false,
 }: {
   tasks: readonly TaskOption[];
   /** The chosen task IDs (message numbers as strings). */
@@ -79,6 +76,7 @@ export function TaskCombobox({
   variant?: "outline" | "ghost" | "ghost-muted";
   align?: "start" | "center" | "end";
   className?: string;
+  property?: boolean;
 }) {
   const triggerRef = useRef<HTMLButtonElement>(null);
   const [query, setQuery] = useState("");
@@ -86,7 +84,7 @@ export function TaskCombobox({
   const byId = new Map(tasks.map((task) => [task.id, task]));
   // A picked task the list does not know (an old or closed one) still shows as picked.
   const selected = value.map(
-    (id): TaskOption => byId.get(id) ?? { id, title: `#${id}`, state: "waiting", channel: "" },
+    (id): TaskOption => byId.get(id) ?? { id, title: `#${id}`, state: "waiting" },
   );
   const filteredItems = rankTasks(pickable, query);
 
@@ -107,21 +105,52 @@ export function TaskCombobox({
       <ComboboxTrigger
         render={
           <Button
-            aria-label={`${label}: ${value.length > 0 ? summary(value) : placeholder}`}
-            className={cn("min-w-0 justify-start", className)}
+            aria-label={
+              property && value.length > 0
+                ? `Edit ${label.toLowerCase()}: ${summary(value)}`
+                : `${label}: ${value.length > 0 ? summary(value) : placeholder}`
+            }
+            className={cn(
+              "min-w-0 justify-start",
+              property && "group/property",
+              property && value.length === 0 && "-ms-2",
+              className,
+            )}
             disabled={disabled}
             ref={triggerRef}
-            size={size}
+            size={property ? "compact" : size}
             type="button"
-            variant={variant}
+            variant={property ? "ghost" : variant}
           />
         }
       >
-        <Link2Icon aria-hidden="true" className="opacity-60" />
-        <span className={cn("min-w-0 truncate", value.length === 0 && "text-muted-foreground")}>
-          {value.length > 0 ? summary(value) : placeholder}
+        {property ? (
+          value.length > 0 ? (
+            <PencilIcon aria-hidden="true" className="size-3.5 text-muted-foreground" />
+          ) : null
+        ) : (
+          <CornerUpLeftIcon aria-hidden="true" className="size-3.5 text-muted-foreground" />
+        )}
+        <span
+          className={cn(
+            "min-w-0 truncate",
+            (value.length === 0 || property) && "text-muted-foreground",
+          )}
+        >
+          {property && value.length > 0 ? "Edit" : value.length > 0 ? summary(value) : placeholder}
         </span>
-        <ChevronDownIcon aria-hidden="true" className="opacity-60" />
+        <ChevronDownIcon
+          aria-hidden="true"
+          className={
+            property
+              ? cn(
+                  "size-3 text-muted-foreground opacity-0 group-hover/property:opacity-100 group-focus-visible/property:opacity-100",
+                  // The pencil already says Edit opens a picker.
+                  value.length > 0 && "hidden",
+                )
+              : "opacity-60"
+          }
+        />
       </ComboboxTrigger>
       <ComboboxPopup align={align} anchor={triggerRef} className="w-80">
         <ComboboxSearchInput

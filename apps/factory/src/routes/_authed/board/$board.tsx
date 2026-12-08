@@ -1,6 +1,6 @@
 // The board layout: loads the signed-in person, the sidebar and the board list, then renders
-// the app shell (shell/app-shell.tsx) around the board's pages. ?thread= and ?message= open a
-// thread in the right panel on any board page.
+// the app shell (shell/app-shell.tsx) around the board's pages. ?task= or ?thread= opens a
+// panel on any board page; ?message= highlights a reply. ?thread= also accepts tasks.
 import { Button } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/button";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
@@ -9,33 +9,11 @@ import { q, throwRouteError } from "~/data/queries";
 import { authClient } from "~/lib/auth-client";
 import { AppShell } from "~/shell/app-shell";
 
-export interface BoardSearch {
-  /** The open thread or task, by message number. */
-  thread?: number;
-  /** A reply to scroll to inside the open thread. */
-  message?: number;
-}
-
-/** "12", "#12" and 12 are message 12; anything else is dropped. */
-function messageNumber(value: unknown): number | undefined {
-  const n =
-    typeof value === "number"
-      ? value
-      : typeof value === "string"
-        ? Number(value.replace(/^#/, ""))
-        : Number.NaN;
-  return Number.isInteger(n) && n > 0 ? n : undefined;
-}
+export type { BoardSearch } from "~/lib/board-search";
+import { validateBoardSearch } from "~/lib/board-search";
 
 export const Route = createFileRoute("/_authed/board/$board")({
-  validateSearch: (search: Record<string, unknown>): BoardSearch => {
-    const out: BoardSearch = {};
-    const thread = messageNumber(search.thread);
-    const message = messageNumber(search.message);
-    if (thread) out.thread = thread;
-    if (message) out.message = message;
-    return out;
-  },
+  validateSearch: validateBoardSearch,
   loader: async ({ context: { queryClient }, params: { board } }) => {
     try {
       const me = await queryClient.ensureQueryData(q.me());

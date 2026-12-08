@@ -3,6 +3,7 @@
 import type { Infer, ObjectType } from "convex/values";
 
 import type { Doc } from "../_generated/dataModel";
+import { linkRoots, unlinkRoots, linkViews } from "./links";
 import {
   boardIdFor,
   BoardWrite,
@@ -157,6 +158,7 @@ export async function post(ctx: WCtx, a: A<"post">): Promise<Infer<typeof postRe
         ...(a.re !== undefined ? { re: num(a.re) } : {}),
         ...(a.after !== undefined ? { after: num(a.after) } : {}),
         text: a.text,
+        ...(a.title !== undefined ? { title: a.title } : {}),
         labels: check.labelMap(a.labels),
         clientKey: check.idempotencyKey(a.idempotencyKey),
       });
@@ -172,7 +174,8 @@ export async function post(ctx: WCtx, a: A<"post">): Promise<Infer<typeof postRe
 export async function edit(ctx: WCtx, a: A<"edit">) {
   return await inBoard(ctx, a.board, (w) =>
     content.editMessage(w, num(a.id), {
-      text: a.text,
+      ...(a.text !== undefined ? { text: a.text } : {}),
+      ...(a.title !== undefined ? { title: a.title } : {}),
       ...(a.revision !== undefined ? { revision: a.revision } : {}),
     }),
   );
@@ -208,7 +211,11 @@ export async function labels(ctx: WCtx, a: A<"labels">) {
 export async function createTask(
   ctx: WCtx,
   a: A<"createTask">,
+  requireTitle = false,
 ): Promise<Infer<typeof taskResultV>> {
+  if (a.channel !== undefined || a.re !== undefined)
+    fail("invalid_request", tasks.TASK_CHANNEL_ERROR);
+  if (requireTitle) check.title(a.title);
   if (a.claim && a.idempotencyKey && !a.token) {
     fail(
       "invalid_request",
@@ -220,6 +227,8 @@ export async function createTask(
       const created = await tasks.createTask(w, {
         ...(a.channel !== undefined ? { channel: a.channel } : {}),
         ...(a.re !== undefined ? { re: num(a.re) } : {}),
+        ...(a.title !== undefined ? { title: a.title } : {}),
+        ...(a.links !== undefined ? { links: a.links } : {}),
         ...(a.text !== undefined ? { text: a.text } : {}),
         ...(a.labels ? { labels: a.labels } : {}),
         ...(a.needs ? { needs: a.needs } : {}),
@@ -242,7 +251,10 @@ export async function createTask(
 export async function createBatch(ctx: WCtx, a: A<"createBatch">) {
   return await inBoard(ctx, a.board, (w) =>
     once(w, `batch ${a.board}`, a, async () =>
-      tasks.createBatch(w, { channel: a.channel, tasks: a.tasks }),
+      tasks.createBatch(w, {
+        channel: a.channel,
+        tasks: a.tasks.map(({ brief, ...task }) => ({ ...task, text: task.text ?? brief ?? "" })),
+      }),
     ),
   );
 }
@@ -373,18 +385,6 @@ export async function inbox(ctx: RCtx, a: A<"inbox">) {
 }
 
 // ---------- viewer reads: timeline, sidebar, search, pickers ----------
-
-export async function channelMessages(ctx: RCtx, a: A<"channelMessages">) {
-  const { board, caller } = await boardFor(ctx, a.board);
-  return await reads.channelMessages(
-    ctx.db,
-    board,
-    caller,
-    a.channel,
-    a.paginationOpts,
-    Date.now(),
-  );
-}
 
 export async function channelInfo(ctx: RCtx, a: A<"channelInfo">) {
   const { board, caller } = await boardFor(ctx, a.board);
@@ -542,4 +542,20 @@ export async function markInboxRead(ctx: WCtx, a: A<"markInboxRead">) {
     });
   }
   return null;
+}
+
+export async function link(ctx: WCtx, a: A<"link">) {
+  return await inBoard(ctx, a.board, async (w) => {
+    const from = num(a.from),
+      to = num(a.to);
+    await linkRoots(w, from, to, w.caller.actor);
+    const link = (await linkViews(w.db, w.board, w.caller, from, w.now)).find(
+      (v) => "id" in v && v.id === String(to),
+    );
+    if (!link) throw new Error("Created link has no readable view.");
+    return { link };
+  });
+}
+export async function unlink(ctx: WCtx, a: A<"unlink">) {
+  return await inBoard(ctx, a.board, (w) => unlinkRoots(w, num(a.from), num(a.to)));
 }

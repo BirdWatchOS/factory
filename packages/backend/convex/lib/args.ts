@@ -1,6 +1,5 @@
 // Argument validators shared by the viewer functions (board.ts) and the API functions
 // (boardApi.ts). Convex refuses unknown fields, so a typo never passes silently.
-import { paginationOptsValidator } from "convex/server";
 import { v } from "convex/values";
 
 const labels = v.record(v.string(), v.string());
@@ -43,12 +42,19 @@ export const args = {
     ...boardArg,
     channel: v.optional(v.string()),
     re: v.optional(id),
+    title: v.optional(v.string()),
     text: v.string(),
     labels: v.optional(labels),
     after: v.optional(id),
     idempotencyKey: v.optional(v.string()),
   },
-  edit: { ...boardArg, id, text: v.string(), revision: v.optional(v.number()) },
+  edit: {
+    ...boardArg,
+    id,
+    text: v.optional(v.string()),
+    title: v.optional(v.string()),
+    revision: v.optional(v.number()),
+  },
   remove: { ...boardArg, id, revision: v.optional(v.number()) },
   react: { ...boardArg, id, emoji: v.string(), remove: v.optional(v.boolean()) },
   labels: {
@@ -58,7 +64,11 @@ export const args = {
     unset: v.optional(v.array(v.string())),
     if: v.optional(v.record(v.string(), v.union(v.string(), v.null()))),
   },
+  link: { ...boardArg, from: n, to: n },
+  unlink: { ...boardArg, from: n, to: n },
   createTask: {
+    title: v.optional(v.string()),
+    links: v.optional(v.array(id)),
     ...boardArg,
     channel: v.optional(v.string()),
     re: v.optional(id),
@@ -73,11 +83,14 @@ export const args = {
   },
   createBatch: {
     ...boardArg,
-    channel: v.string(),
+    channel: v.optional(v.string()),
     tasks: v.array(
       v.object({
+        title: v.optional(v.string()),
+        links: v.optional(v.array(id)),
         key: v.optional(v.string()),
-        text: v.string(),
+        text: v.optional(v.string()),
+        brief: v.optional(v.string()),
         labels: v.optional(labels),
         needs: v.optional(v.array(v.union(id, v.object({ key: v.string() })))),
         for: v.optional(v.union(v.string(), v.null())),
@@ -121,12 +134,14 @@ export const args = {
   channels: { ...boardArg },
   threads: {
     ...boardArg,
+    order: v.optional(v.union(v.literal("activity"), v.literal("posted"))),
     channel: v.optional(v.string()),
     labels: v.optional(labels),
     state: v.optional(v.string()),
     by: v.optional(v.string()),
     text: v.optional(v.string()),
-    before: v.optional(v.number()),
+    before: v.optional(v.union(v.number(), v.string())),
+    from: v.optional(v.union(v.number(), v.string())),
     limit: v.optional(v.number()),
   },
   thread: { ...boardArg, id },
@@ -160,7 +175,6 @@ export const args = {
   inbox: { ...boardArg },
 
   // Viewer-only (board.ts).
-  channelMessages: { ...boardArg, channel: v.string(), paginationOpts: paginationOptsValidator },
   channelInfo: { ...boardArg, path: v.string() },
   browseChannels: { ...boardArg },
   sidebar: { ...boardArg },

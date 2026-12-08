@@ -8,6 +8,8 @@ import { type CommandProps, type Editor, Extension, isActive } from "@tiptap/cor
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 
 export interface SubmitKeyHandlers {
+  /** Dialog fields use Enter for a new line and Mod+Enter to submit. */
+  multiline?: boolean;
   /** Enter or Mod+Enter. Returns whether the key was used. */
   submit: (editor: Editor) => boolean;
   /** Up in an empty editor. */
@@ -86,7 +88,8 @@ export function createSubmitKeys(handlers: SubmitKeyHandlers) {
               if (event.isComposing || event.keyCode === 229) return false;
               if (event.key === "Enter" && !event.shiftKey && !event.altKey) {
                 if (event.metaKey || event.ctrlKey) return handlers.submit(editor);
-                if (coarsePointer() || editor.isActive("codeBlock")) return false;
+                if (handlers.multiline || coarsePointer() || editor.isActive("codeBlock"))
+                  return false;
                 if (editor.commands.command(fenceToCodeBlock)) return true;
                 return handlers.submit(editor);
               }

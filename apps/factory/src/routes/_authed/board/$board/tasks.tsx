@@ -1,7 +1,7 @@
 // Tasks: every task on the board you can read, grouped by state, with find, views, filters
-// and sort kept in the URL. A row opens its thread in the side panel. Keys: / finds, j and k
+// and sort kept in the URL. A row opens the task panel. Keys: / finds, j and k
 // move, o or Enter opens, c makes a new task, n claims the next ready one (a toast offers Undo).
-// The title bar holds only the breadcrumb; "Claim next" and "New task" sit in the toolbar.
+// The title bar holds "Claim next" and "New task"; the body toolbar holds search and filters.
 // After t3code@cba2f06 apps/web/src/components/pullRequest/PullRequestsPage.tsx and
 // apps/web/src/components/issue/IssuesPage.tsx (list page, toolbar, grouped rows).
 import { toastManager } from "@birdwatch/factory-ui/src/components/toast";
@@ -16,10 +16,9 @@ import {
 } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/empty";
 import { Kbd } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/kbd";
 import { SharedTooltipTrigger } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/shared-tooltip";
-import { Spinner } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/spinner";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { ListTodoIcon, PlusIcon, SearchXIcon, ZapIcon } from "lucide-react";
+import { ListTodoIcon, PlusIcon, SearchXIcon } from "lucide-react";
 import { useRef, useState } from "react";
 import { useHotkeys } from "react-hotkeys-hook";
 
@@ -31,6 +30,7 @@ import { useClaimNext, useTaskCommand } from "~/features/tasks/mutations";
 import { NewTaskDialog } from "~/features/tasks/new-task-dialog";
 import { taskQueries } from "~/features/tasks/queries";
 import { keyboardBusy } from "~/features/tasks/list-keys";
+import { ClaimButton } from "~/features/tasks/task-action-buttons";
 import { TaskList } from "~/features/tasks/task-list";
 import {
   activeFilters,
@@ -43,8 +43,9 @@ import {
   validateTasksSearch,
 } from "~/features/tasks/task-list-model";
 import { type FilterActor, TaskToolbar } from "~/features/tasks/task-toolbar";
-import { claims, newClaimToken, titleOf } from "~/lib/board";
-import { threadSearch } from "~/lib/navigation";
+import { claims, newClaimToken } from "~/lib/board";
+import { taskTitle } from "~/features/tasks/task-title";
+import { taskSearch } from "~/lib/navigation";
 
 export const Route = createFileRoute("/_authed/board/$board/tasks")({
   validateSearch: validateTasksSearch,
@@ -61,7 +62,6 @@ export const Route = createFileRoute("/_authed/board/$board/tasks")({
       await Promise.all([
         queryClient.ensureQueryData(list),
         queryClient.ensureQueryData(taskQueries.open(board)),
-        queryClient.ensureQueryData(q.sidebar(board)),
       ]);
     } catch (error) {
       throwRouteError(error);
@@ -84,7 +84,6 @@ function TasksPage() {
     placeholderData: keepPreviousData,
   });
   const openList = useQuery(taskQueries.open(board));
-  const channels = (useQuery(q.sidebar(board)).data?.channels ?? []).map((c) => c.path);
   const actors: FilterActor[] = (useQuery(q.mentionables()).data ?? []).map((option) => ({
     actor: option.actor,
     name: option.name,
@@ -94,14 +93,15 @@ function TasksPage() {
   const view = search.view ?? "open";
   const loaded = list.data?.tasks ?? [];
   const scoped = view === "mine" ? loaded.filter((summary) => isMine(summary.root, me)) : loaded;
-  const shown = sortTasks(filterByText(scoped, search.q, titleOf), search.sort ?? "oldest");
+  const shown = sortTasks(filterByText(scoped, search.q), search.sort ?? "oldest");
   const groups = groupTasks(shown);
   const openTasks = openList.data?.tasks;
   const counts = {
     open: openList.data?.counts.open ?? openTasks?.length ?? null,
     mine: openTasks ? openTasks.filter((summary) => isMine(summary.root, me)).length : null,
   };
-  const selectedId = search.thread === undefined ? null : String(search.thread);
+  const selectedId =
+    (search.task ?? search.thread) === undefined ? null : String(search.task ?? search.thread);
   const narrowed = activeFilters(search) > 0 || Boolean(search.q);
   const cut = loaded.length >= (tasksArgs(search).limit ?? Number.POSITIVE_INFINITY);
 
@@ -114,7 +114,6 @@ function TasksPage() {
   const clearAll = () =>
     change({
       state: undefined,
-      channel: undefined,
       assignee: undefined,
       owner: undefined,
       claimedBy: undefined,
@@ -137,13 +136,13 @@ function TasksPage() {
           const id = result.task.id;
           const epoch = result.claim.epoch;
           claims.set(board, id, { token, epoch });
-          void navigate({ search: threadSearch(id) });
+          void navigate({ search: taskSearch(id) });
           // Claim next takes a task without asking (the bare N key too), so the claim is said out
           // loud and can be undone.
           const toastId = toastManager.add({
             type: "success",
             title: `Claimed #${id}`,
-            description: titleOf(result.task.text),
+            description: taskTitle(result.task),
             actionProps: {
               children: "Undo",
               onClick: () => {
@@ -195,7 +194,7 @@ function TasksPage() {
         <EmptyDescription>
           {view === "mine"
             ? "Tasks you own, or that are assigned to or claimed by you or your agents, show up here."
-            : "A task is a message with a state. People and agents claim it, work on it and finish it."}
+            : "A task is work with a state and its own discussion. People and agents claim it, work on it and finish it."}
         </EmptyDescription>
       </EmptyHeader>
       <EmptyContent>
@@ -209,43 +208,55 @@ function TasksPage() {
 
   const actions = (
     <>
+      <ClaimButton
+        action={{
+          hint: (
+            <span className="flex items-center gap-2">
+              Claim the oldest ready task you may take <Kbd>N</Kbd>
+            </span>
+          ),
+          run: takeNext,
+          label: <span className="max-sm:sr-only">Claim next</span>,
+        }}
+        className="min-w-7"
+        pending={claimNext.isPending}
+        variant="primary"
+      />
       <SharedTooltipTrigger
-        label="Claim the oldest ready task you may take"
+        label={
+          <span className="flex items-center gap-2">
+            New task <Kbd>C</Kbd>
+          </span>
+        }
         render={
           <Button
-            disabled={claimNext.isPending}
-            onClick={takeNext}
-            size="sm"
-            type="button"
+            className="me-1"
+            aria-label="New task"
+            onClick={() => setCreating(true)}
             variant="outline"
+            size="compact"
+            type="button"
           />
         }
       >
-        {claimNext.isPending ? <Spinner className="size-3.5" /> : <ZapIcon aria-hidden="true" />}
-        <span className="max-sm:sr-only">Claim next</span>
-        <Kbd className="max-sm:hidden">N</Kbd>
-      </SharedTooltipTrigger>
-      <Button onClick={() => setCreating(true)} size="sm" type="button">
         <PlusIcon aria-hidden="true" />
         <span className="max-sm:sr-only">New task</span>
-        <Kbd className="bg-white/15 text-current max-sm:hidden">C</Kbd>
-      </Button>
+      </SharedTooltipTrigger>
     </>
   );
 
   return (
     <Page
-      containerClassName="gap-4"
+      actions={actions}
+      containerClassName="max-w-[calc(var(--chat-content-max-width)+3rem)] gap-0 px-6 pb-8"
       crumbs={[
         { key: "board", label: board, link: <Link params={{ board }} to="/board/$board" /> },
         { key: "tasks", label: "Tasks" },
       ]}
-      width="expanded"
+      width="readable"
     >
       <TaskToolbar
-        actions={actions}
         actors={actors}
-        channels={channels}
         counts={counts}
         fetching={list.isPlaceholderData}
         onChange={change}
@@ -267,9 +278,8 @@ function TasksPage() {
           fetching={list.isPlaceholderData}
           footer={
             cut ? (
-              <p className="px-3 text-center text-muted-foreground text-xs">
-                Showing the first {loaded.length} tasks. Filter by channel or person to see the
-                rest.
+              <p className="text-center text-muted-foreground text-xs">
+                Showing the first {loaded.length} tasks. Filter by state or person to see the rest.
               </p>
             ) : null
           }

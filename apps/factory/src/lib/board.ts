@@ -1,6 +1,7 @@
 // Types and small helpers for the board viewer.
 import { randomBytes } from "@noble/hashes/utils.js";
 import { base64urlnopad } from "@scure/base";
+import { MarkdownManager } from "@tiptap/markdown";
 import { ConvexError } from "convex/values";
 import type { FunctionReturnType } from "convex/server";
 import { useSyncExternalStore } from "react";
@@ -109,6 +110,32 @@ export function titleOf(text: string): string {
     if (plain) return mentionNames(plain);
   }
   return "";
+}
+
+let briefLexer: MarkdownManager["instance"]["Lexer"] | undefined;
+
+/** Extract a title only from a prose block, leaving tables, code and other blocks intact. */
+export function splitBrief(text: string): { title: string | null; description: string } {
+  const trimmed = text.trim();
+  if (!trimmed) return { title: null, description: "" };
+  // MarkdownManager and marked's lexer also run without a DOM during server rendering.
+  const tokens = (briefLexer ??= new MarkdownManager().instance.Lexer).lex(trimmed);
+  const index = tokens.findIndex((token) => token.type !== "space");
+  const first = tokens[index];
+  const rest = tokens
+    .slice(index + 1)
+    .map((token) => token.raw)
+    .join("");
+  if (first?.type === "heading") {
+    return { title: first.text.trim(), description: rest.trim() };
+  }
+  if (first?.type === "paragraph") {
+    const title = first.text.split("\n")[0] ?? "";
+    const newline = first.raw.indexOf("\n");
+    const remainingParagraph = newline < 0 ? "" : first.raw.slice(newline + 1);
+    return { title: title.trim(), description: (remainingParagraph + rest).trim() };
+  }
+  return { title: null, description: trimmed };
 }
 
 /**

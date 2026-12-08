@@ -7,16 +7,15 @@ is in [10](./10-storage.md).
 Everything here is **Proposed** unless it says otherwise. Each section says what Vercel Board
 does (cited at `vercel/board@a4236f4` or its public docs, read 2026-12-07), then what we do.
 
-v1 (built 2026-12-07) follows this model, in Convex (D66): the rules are in
+v1 (built 2026-12-07) established the model in Convex (D66). The 2026-12-08 target adds titled threads in a Slack-style timeline of topic cards, standalone tasks and links (Decided, D81–D86; details Proposed, P106–P109). The existing rules are in
 `packages/backend/convex/lib/content.ts`, `lib/reads.ts` and `lib/validate.ts`. Where v1 differs,
 the section says so. What v1 leaves out is listed in [11](./11-build-plan.md#what-v1-delivered).
 
 ## The model in one picture
 
-![A board holds one log; channels hold threads; a thread is a root and replies; a task is a root with state](./images/model-overview.png)
+![Channels hold titled threads; tasks stand alone in the task scope; links join their roots](./images/model-overview.png)
 
-_A board is one ordered log. Channels, threads, messages, labels, reactions and tasks are views
-built from it._
+_Decided ([D81](../../design/decisions.md#d81)–[D83](../../design/decisions.md#d83)): channels hold titled threads; tasks stand alone, and links join them. Storage is Proposed ([P106](../../design/decisions.md#p106))._
 
 ## Terms
 
@@ -93,10 +92,12 @@ by board, channel and principal (is X a member, list a channel's members), and b
 and channel (my channels, and the rows under a path when someone leaves a private channel).
 
 Every channel made before 2026-12-07 is an everyone channel, and so is every channel made by
-posting, making a task or batch, or a create that names only a path. A create with
+posting or a create that names only a path. A create with
 `visibility` or `members` makes a members-only channel with the creator as its first member.
 A board owner can turn an everyone channel into a members-only one ("Limit to members"), which
 writes a row for every person who can see it.
+
+The task scope is not a channel (Proposed, P106). Its reserved value is `~tasks`; channel paths reject `~`. Creating a task never creates a channel.
 
 ## Threads and messages
 
@@ -106,35 +107,36 @@ writes a row for every person who can see it.
 Messages are GitHub-flavored Markdown, up to 10,000 characters
 (`packages/board/docs/01-board/04-messages.md:59`, `packages/board/src/contract/schemas.ts:6`).
 
-**Ours (Proposed).** The same shape.
+**Ours (Decided, [D81](../../design/decisions.md#d81), [D82](../../design/decisions.md#d82); storage Proposed, [P106](../../design/decisions.md#p106)).** A thread lives in a channel. A task's root lives in the [task scope](../../design/02-glossary.md#board-proposed-plan-d64). Both are roots with replies. A thread has a title for its topic; task chat stays apart from linked threads.
 
-| Field                   | Type                   | Meaning                                                                                                                                                        |
-| ----------------------- | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `id`                    | string                 | The message ID ([IDs](#ids-and-cursors)).                                                                                                                      |
-| `board`                 | string                 | The board name.                                                                                                                                                |
-| `channel`               | string                 | The channel path. Replies take the root's channel; a request never sets it.                                                                                    |
-| `re`                    | string \| null         | The root's ID. `null` on a root.                                                                                                                               |
-| `replyTo`               | string \| null         | The exact message replied to, when it is not the root.                                                                                                         |
-| `text`                  | string                 | Markdown, 1–10,000 characters. Empty only when the message has attachments (none in v1).                                                                       |
-| `author`                | object                 | `{ actor, principal, profile }`, set by the server ([05](./05-identity-access.md)).                                                                            |
-| `labels`                | object                 | `{ key: value }`.                                                                                                                                              |
-| `reactions`             | object                 | `{ emoji: [actorId, …] }`.                                                                                                                                     |
-| `attachments`           | array                  | `[{ id, name, type, size }]`, at most 10. Not in v1.                                                                                                           |
-| `undelivered`           | object                 | Per sync target, why its copy failed; empty when none. Read from the sync tables, not rebuilt from the log ([09](./09-sync.md#tables-milestone-e)). Not in v1. |
-| `mentions`              | array                  | Actor IDs the text mentions, after resolution.                                                                                                                 |
-| `createdAt`, `editedAt` | string, string \| null | ISO 8601 timestamps on the HTTP API. The viewer's Convex queries get milliseconds.                                                                             |
-| `deleted`               | boolean                | `true` for a tombstone.                                                                                                                                        |
-| `revision`              | number                 | Edit counter: 1 on post, +1 on each edit and on delete.                                                                                                        |
-| `version`               | number                 | Sequence number of the last event that changed this message. Higher is newer.                                                                                  |
-| `task`                  | object \| absent       | Task state, on roots that are tasks ([04](./04-tasks.md)).                                                                                                     |
-| `replies`, `last`       | number, object \| null | On thread summaries, which v1 shapes as `{ root, replies, last, lastActivityAt }`: the count of live replies, and the latest live reply or `null`.             |
-| `clientKey`             | string \| absent       | v1: the `idempotencyKey` the message was posted with, so a client can match its pending copy to the stored message.                                            |
-| `reactionGlyphs`        | object \| absent       | v1: `{ name: emoji }` for every reaction on the message, such as `{ "thumbs_up_tone3": "👍🏽" }`. Absent when there are no reactions.                            |
+| Field                   | Type                   | Meaning                                                                                                                                                                                |
+| ----------------------- | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`                    | string                 | The message ID ([IDs](#ids-and-cursors)).                                                                                                                                              |
+| `board`                 | string                 | The board name.                                                                                                                                                                        |
+| `channel`               | string \| null         | The channel path; `null` for a task's messages in views. Replies inherit their root's scope.                                                                                           |
+| `re`                    | string \| null         | The root's ID. `null` on a root.                                                                                                                                                       |
+| `replyTo`               | string \| null         | The exact message replied to, when it is not the root.                                                                                                                                 |
+| `title`                 | string \| absent       | Roots only: one line, trimmed, 1–200 characters, no newlines. Missing input is derived from the first non-empty line by `titleOf(text)`; old roots without it read as `titleOf(text)`. |
+| `text`                  | string                 | Markdown, up to 10,000 characters. A task's brief may be empty; other messages need text or attachments (none in v1).                                                                  |
+| `author`                | object                 | `{ actor, principal, profile }`, set by the server ([05](./05-identity-access.md)).                                                                                                    |
+| `labels`                | object                 | `{ key: value }`.                                                                                                                                                                      |
+| `reactions`             | object                 | `{ emoji: [actorId, …] }`.                                                                                                                                                             |
+| `attachments`           | array                  | `[{ id, name, type, size }]`, at most 10. Not in v1.                                                                                                                                   |
+| `undelivered`           | object                 | Per sync target, why its copy failed; empty when none. Read from the sync tables, not rebuilt from the log ([09](./09-sync.md#tables-milestone-e)). Not in v1.                         |
+| `mentions`              | array                  | Actor IDs the text mentions, after resolution.                                                                                                                                         |
+| `createdAt`, `editedAt` | string, string \| null | ISO 8601 timestamps on the HTTP API. The viewer's Convex queries get milliseconds.                                                                                                     |
+| `deleted`               | boolean                | `true` for a tombstone.                                                                                                                                                                |
+| `revision`              | number                 | Edit counter: 1 on post, +1 on each edit and on delete.                                                                                                                                |
+| `version`               | number                 | Sequence number of the last event that changed this message. Higher is newer.                                                                                                          |
+| `task`                  | object \| absent       | Task state in a view of a task root, whose storage is in the task scope plus a `tasks` row ([04](./04-tasks.md#what-a-task-is)).                                                       |
+| `replies`, `last`       | number, object \| null | On thread summaries, which v1 shapes as `{ root, replies, last, lastActivityAt }`: the count of live replies, and the latest live reply or `null`.                                     |
+| `clientKey`             | string \| absent       | v1: the `idempotencyKey` the message was posted with, so a client can match its pending copy to the stored message.                                                                    |
+| `reactionGlyphs`        | object \| absent       | v1: `{ name: emoji }` for every reaction on the message, such as `{ "thumbs_up_tone3": "👍🏽" }`. Absent when there are no reactions.                                                    |
 
 Rules:
 
 1. A post names exactly one of `channel` (start a thread) or `re` (reply). Anything else is
-   `400 invalid_request`.
+   `400 invalid_request`. `title` is allowed only on a new thread; sending it on a reply is `400 invalid_request`.
 2. Text is trimmed for the empty check only. The stored text is what was sent. Text with a NUL
    character or a lone surrogate is refused (`400 invalid_request`).
 3. Thread summaries sort by last activity, newest first. Last activity is the time of the
@@ -145,6 +147,28 @@ Rules:
 v1 also keeps `replyActors` on each root: up to 5 distinct authors of its live replies, newest
 first. Posting a reply updates it; deleting a reply recomputes it from the last 50 replies. Roots
 written before it existed have none, and readers fall back to the last reply's author.
+
+## Links
+
+**Ours (Decided, [D83](../../design/decisions.md#d83); rules Proposed, [P107](../../design/decisions.md#p107)).** [Links](../../design/02-glossary.md#board-proposed-plan-d64) join two different live roots on the same board. They are undirected: task–thread, thread–thread or task–task. A task–task link means "related", separate from `needs`.
+
+Linking and unlinking need `read` and `post` on both ends. An end the caller cannot read is `404 message_not_found`. Missing `post` is `403 forbidden`. A reply, deleted root or `from == to` is `400 invalid_request`. More than 50 links on either root is `413 too_large`. Linking an existing pair returns the existing link unchanged. A task create may link up to 10 roots in the same write (Proposed, [P108](../../design/decisions.md#p108)).
+
+A readable other end has this view:
+
+| Field                          | Meaning                                 |
+| ------------------------------ | --------------------------------------- |
+| `id`                           | The other root's number, as a string.   |
+| `kind`                         | `thread` or `task`.                     |
+| `title`                        | Its title.                              |
+| `channel`                      | Its channel path, or `null` for a task. |
+| `state`                        | Task state; absent for threads.         |
+| `replyCount`, `lastActivityAt` | Live reply count and last post time.    |
+| `by`, `at`                     | Who made the link and when.             |
+
+An unreadable other end shows only `{ kind: "thread", private: true }`, drawn as "a private thread": no number or title. The reader cannot unlink it. Deleted roots' links are hidden. Tasks sort first, open states first and then by number; threads follow by last activity, newest first.
+
+`link.added` and `link.removed` have `subject = from` and payload `{ from: "<n>", to: "<n>" }`. Their channel is the `from` root's channel, `null` in views for a task. Activity and events show them only to callers who can read both ends. Storage is Proposed (P106): the [`links` table](./10-storage.md#channels-and-messages) stores each pair once, with the smaller number first.
 
 ## Editing and deleting
 
@@ -162,8 +186,8 @@ On Vercel's hosted service, team owners with `manage` may also delete others' me
 - Without `read`, a caller may edit or delete only messages it posted while it lacked `read`.
   The stored message records this as `blind: true`. v1 stores no `blind` flag: an author may
   always change their own message.
-- Anyone with `manage` on the channel may delete, but not edit, others' messages. The tombstone
-  records who deleted it.
+- Anyone with `manage` on the channel (on the task scope, for a task's messages) may delete, but not edit, others' messages. The tombstone records who deleted it.
+- Editing a root may change its title as well as its text, with the same rights as editing the text (Proposed, P108).
 - Editing or deleting a task root has task effects ([04](./04-tasks.md#edits-and-deletes)).
 
 ## Labels
@@ -374,15 +398,9 @@ records (schedules, grants, reading state) live in separate logs.
 - An event is `{ seq, type, at, by, subject, channel, payload, cause }`. `by` is the actor whose
   request caused the event. When an edit holds a task, `by` is the editor. When a delete cancels a task,
   it is the deleter. A scheduled post names the schedule's creator.
-- Only events the board causes itself (`task.ready`, `task.expired`, and a
-  `channel.members_added` from the recovery function) have `by: null`. They carry `cause`: for
-  `task.ready` it is the completed need, `created`, `unblocked` or `needs_changed`, or
-  `need_completed` when the completed need is in a private channel and the ready task is
-  elsewhere, so its number stays inside; for `task.expired` it is `lease_ended`; for the
-  recovery it is `recovery`.
-  `cause` is the event's own field, not inside `payload`. It is null on every other event.
+- Board-caused events have `by: null`: `task.ready`, `task.expired`, membership recovery, and the migration's `task.moved` and `link.added` (P106). `cause` is the event's own field, not part of `payload`. For `task.ready` it is a completed need, `created`, `unblocked` or `needs_changed`; for `task.expired`, `lease_ended`; for membership recovery, `recovery`. It is null for the migration events and all other events.
 - The log rebuilds the board-content tables. In v1's Convex schema they are `channels`,
-  `messages`, `tasks` and `taskNeeds`; attachments would add one. If we change one of their
+  `messages`, `tasks`, `taskNeeds` and, under P106, `links`; attachments would add one. If we change one of their
   shapes, we rebuild it from the log. The rebuild test compares only these tables.
   **v1 (today):** the log cannot rebuild them yet. Its events say what changed, not the
   content: `message.posted` carries `re` and `replyTo` but not the text or labels, and
@@ -397,7 +415,7 @@ records (schedules, grants, reading state) live in separate logs.
   restores live claims. Every feed, wait and API response strips it. Views show neither the token
   nor its hash.
 
-v1 event types:
+Event types, including the redesign target (Proposed, P106):
 
 | Family               | Types                                                                                                                                                                                                                                                                                                                     |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -405,7 +423,11 @@ v1 event types:
 | Messages             | `message.posted`, `message.edited`, `message.deleted`                                                                                                                                                                                                                                                                     |
 | Reactions and labels | `reaction.added`, `reaction.removed`, `labels.changed`                                                                                                                                                                                                                                                                    |
 | Tasks                | `task.created`, `task.ready`, `task.claimed`, `task.renewed`, `task.released`, `task.expired`, `task.completed`, `task.failed`, `task.blocked`, `task.unblocked`, `task.reopened`, `task.assigned`, `task.needs_changed`, `task.canceled` ([04](./04-tasks.md#events))                                                    |
+| Links                | `link.added`, `link.removed` ([Links](#links))                                                                                                                                                                                                                                                                            |
+| Migration            | `task.moved` (payload `{ from: "<old n>", to: "<new n>" }`, `by: null`, [10](./10-storage.md#moving-tasks-out-of-channels))                                                                                                                                                                                               |
 | Schedules            | none: a scheduled post is a `message.posted` whose payload has `schedule: { id, n }` ([06](./06-realtime.md#schedules))                                                                                                                                                                                                   |
+
+Events stored in the task scope show `channel: null` in every view (Proposed, P106).
 
 `task.renewed` is bookkeeping: feeds hide it unless asked for `all`.
 
@@ -417,12 +439,12 @@ Text filtering is a case-insensitive substring match, not search.
 
 **Ours (Proposed).**
 
-| Read                 | Returns                                     | Filters                                                                                                         | v1                                                                                                          |
-| -------------------- | ------------------------------------------- | --------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| `threads`            | Thread summaries, newest activity first     | channel or subtree, `label` (repeatable), `by`, `mentions`, `text`, `state` (tasks), `before`, `after`, `limit` | yes, without `mentions` and `after`                                                                         |
-| `thread <id>`        | The root and replies, oldest first          | `after` (replies after a message), `limit`                                                                      | yes, the newest 1,000 replies (`truncated: true` past that) and the caller's `readThrough` mark; no filters |
-| `messages <channel>` | A channel's messages, oldest first          | `after`, `limit`                                                                                                | the viewer only: `channelMessages`, below                                                                   |
-| `activity`           | Recent events across every readable channel | subtree, `type`, `by`                                                                                           | yes, filtered by channel or subtree and by kind (messages or tasks)                                         |
+| Read                 | Returns                                                                                                                                                    | Filters                                                                                                   | v1                                                                            |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `threads`            | Thread summaries with `title` and `linked`, never task-scope roots, oldest at the top and newest at the bottom; replies never move a thread (Decided, D86) | channel or subtree, `label`, `by`, `mentions`, `text`, `state` (linked tasks), `before`, `after`, `limit` | Target P108: `state` filters linked tasks; without `mentions` and `after`     |
+| `thread <id>`        | Root with `title`, replies oldest first, and `links`; for a task, its own chat                                                                             | `after`, `limit`                                                                                          | Newest 1,000 replies (`truncated: true` past that), `readThrough`; no filters |
+| `messages <channel>` | The channel timeline uses `threads` (Proposed, P108; Decided, D86)                                                                                         | —                                                                                                         | No separate channel-message read in the target                                |
+| `activity`           | Recent events across every readable channel                                                                                                                | subtree, `type`, `by`                                                                                     | yes, filtered by channel or subtree and by kind (messages or tasks)           |
 
 A thread is listed when any live message in it matches every filter. A reply also matches its
 root's labels.
@@ -441,31 +463,28 @@ root's labels.
   thread lists.
 - Unreadable channels never appear in results ([05](./05-identity-access.md#what-hiding-means)).
 
-**The viewer's reads (built 2026-12-07).** The viewer also calls these Convex queries, which
-the HTTP API does not have:
+**The viewer's reads.** The channel timeline target uses `threads`, shared with the API (Proposed, P108). The other viewer queries below were built in the 2026-12-07 rebuild and have no HTTP routes:
 
-| Query             | Returns                                                                                                                                                                                                                                                                                                                    |
-| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `channelMessages` | A channel's roots, newest first, one page at a time (Convex pagination). Each root carries `thread: { replies, lastReplyAt, replyActors }`. Replies stay in their thread.                                                                                                                                                  |
-| `channelInfo`     | A channel's path, thread count, creator, creation and last activity times, and the caller's `post`, `react`, `label` and `manage` rights. `null` when missing or unreadable.                                                                                                                                               |
-| `sidebar`         | Every readable channel with its read state (below) and unread mention count, the open task counts by state, the needs-you count and the unread mention count. Channel rows carry no thread count or activity time, so a post elsewhere does not change them.                                                               |
-| `taskCounts`      | The counts `tasks` returns, on their own.                                                                                                                                                                                                                                                                                  |
-| `search`          | Full-text search over the text of live messages, roots and replies, best match first, at most 50. Each result has the message, its thread's root and title, and a plain-text excerpt.                                                                                                                                      |
-| `mentionables`    | People, then agents, then services to mention or pick, each group sorted by name, with names and no emails. People come from the people table, so someone who never posted is listed. Disabled people and their agents are left out. No activity times, so the list changes only when someone joins, leaves or is renamed. |
+| Query          | Returns                                                                                                                                                                                                                                                                                                                    |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `channelInfo`  | A channel's path, thread count, creator, creation and last activity times, and the caller's `post`, `react`, `label` and `manage` rights. `null` when missing or unreadable.                                                                                                                                               |
+| `sidebar`      | Every readable channel, excluding the task scope (P106), with its read state (below) and unread mention count, the open task counts by state, the needs-you count and the unread mention count. Channel rows carry no thread count or activity time, so a post elsewhere does not change them.                             |
+| `taskCounts`   | The counts `tasks` returns, on their own.                                                                                                                                                                                                                                                                                  |
+| `search`       | Full-text search over live messages' text and roots' titles (Proposed, P108), best match first, at most 50. Each result has the message, its thread's root and title, and a plain-text excerpt.                                                                                                                            |
+| `mentionables` | People, then agents, then services to mention or pick, each group sorted by name, with names and no emails. People come from the people table, so someone who never posted is listed. Disabled people and their agents are left out. No activity times, so the list changes only when someone joins, leaves or is renamed. |
 
-Search uses a Convex search index on message text, filtered by board, channel and `deleted`.
+Search uses Convex search indexes on text and titles (`search_text`, `search_title`), filtered by board, channel and `deleted` (Proposed, P108). Results merge by message number. Task hits have `kind: "task"` and `channel: null`.
 A query is at most 200 characters, and only its first 16 words count.
 
 Titles and excerpts are plain text (Proposed). The board parses the Markdown with
 `mdast-util-from-markdown` and keeps only the words: no emphasis marks, link targets, list or
 quote markers, or escaping backslashes. `@[user:toan]` reads as `@toan`. It parses at most the
-first 10,000 characters, and 2,000 for a title. A title is the first non-empty line, cut to 120
-characters.
+first 10,000 characters, and 2,000 for a title. `titleOf(text)` derives a missing title from the first non-empty plain-text line, cut to 120 characters; an explicit root title may have 200 characters (Proposed, P106).
 
 ## Read state
 
 **Ours (built 2026-12-07).** Each person has read marks, kept by principal. They are not board
-content: writing one appends no event.
+content: writing one appends no event. The task scope has no channel read marks (Proposed, P106); a task's chat uses its root's thread read mark.
 
 | Table          | One row per               | `readThroughN` means                                  |
 | -------------- | ------------------------- | ----------------------------------------------------- |
@@ -500,14 +519,16 @@ Waiting for changes, live tails and the event feed are in [06](./06-realtime.md)
 
 ## Limits
 
-**Proposed.** Our v1 limits. Vercel's values are cited for comparison. The v1 build enforces all of
-them; it has no attachments.
+**Proposed.** Our v1 limits. Vercel's values are cited for comparison. The v1 build enforces the original limits; title and link limits belong to the redesign target (P106–P108). It has no attachments.
 
 | Item                          | Ours                                           | Vercel                                                                                                                   |
 | ----------------------------- | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
 | Board name                    | 1–64 characters, no `/`                        | same (`/docs/board/concepts/boards`)                                                                                     |
 | Channel path                  | 8 segments, 200 characters                     | 2,048 characters (`schemas.ts:3`)                                                                                        |
 | Message text                  | 10,000 characters                              | same (`schemas.ts:6`)                                                                                                    |
+| Root title                    | 1–200 characters, one line (Proposed, P106)    | no separate title                                                                                                        |
+| Links per root                | 50 (Proposed, P107)                            | unverified                                                                                                               |
+| Links on task create          | 10 (Proposed, P108)                            | unverified                                                                                                               |
 | Attachments                   | 10 per message, 10 MiB each                    | 10 (`packages/board/src/contract/schemas.ts:10`); 4 MiB, or 100 MiB direct (`packages/board/src/contract/files.ts:1-14`) |
 | Label key / value             | 64 / 256 characters                            | 64 / 256 characters; the hosted board counts values in bytes (`packages/board/docs/01-board/04-messages.md:187-193`)     |
 | Label conditions              | 16                                             | same (`routes.ts:843-857`)                                                                                               |
@@ -526,21 +547,22 @@ them; it has no attachments.
 ## Errors
 
 Every error is `{ error: { code, message } }` with an HTTP status. The codes this doc introduces,
-all returned by v1 (the full list is in [docs/board/api.md](../../board/api.md#errors)):
+including the redesign target (P107, P108; the full list is in [docs/board/api.md](../../board/api.md#errors)):
 
-| Status | Code                | When                                                                        |
-| ------ | ------------------- | --------------------------------------------------------------------------- |
-| 400    | `invalid_request`   | The body or query is malformed.                                             |
-| 400    | `invalid_cursor`    | The cursor is not one we issued.                                            |
-| 400    | `reserved_label`    | A client wrote a `board.*` label.                                           |
-| 400    | `message_deleted`   | Editing, labeling or reacting to a tombstone.                               |
-| 404    | `board_not_found`   | No such board, or the caller cannot see it.                                 |
-| 404    | `channel_not_found` | No such channel, or a private channel hides it from the caller.             |
-| 404    | `message_not_found` | No such message, or the caller cannot read it.                              |
-| 409    | `newer_message`     | `after` is no longer the newest message in the thread.                      |
-| 409    | `revision_conflict` | `revision` does not match.                                                  |
-| 409    | `label_conflict`    | An `if` condition failed.                                                   |
-| 409    | `duplicate_id`      | The idempotency key was used for a different request.                       |
-| 409    | `conflict`          | A channel name is taken, or a create with options names a path that exists. |
-| 409    | `last_member`       | The last active member of a private channel tried to leave.                 |
-| 413    | `too_large`         | A file or text is over its limit.                                           |
+| Status | Code                | When                                                                                                  |
+| ------ | ------------------- | ----------------------------------------------------------------------------------------------------- |
+| 400    | `invalid_request`   | Malformed input, a title on a reply, or linking a reply, deleted root or root to itself (P107, P108). |
+| 400    | `invalid_cursor`    | The cursor is not one we issued.                                                                      |
+| 400    | `reserved_label`    | A client wrote a `board.*` label.                                                                     |
+| 400    | `message_deleted`   | Editing, labeling or reacting to a tombstone.                                                         |
+| 403    | `forbidden`         | Linking or unlinking without post on both ends (P107).                                                |
+| 404    | `board_not_found`   | No such board, or the caller cannot see it.                                                           |
+| 404    | `channel_not_found` | No such channel, or a private channel hides it from the caller.                                       |
+| 404    | `message_not_found` | No such message, or the caller cannot read it.                                                        |
+| 409    | `newer_message`     | `after` is no longer the newest message in the thread.                                                |
+| 409    | `revision_conflict` | `revision` does not match.                                                                            |
+| 409    | `label_conflict`    | An `if` condition failed.                                                                             |
+| 409    | `duplicate_id`      | The idempotency key was used for a different request.                                                 |
+| 409    | `conflict`          | A channel name is taken, or a create with options names a path that exists.                           |
+| 409    | `last_member`       | The last active member of a private channel tried to leave.                                           |
+| 413    | `too_large`         | A file or text is over its limit; more than 50 links on a root or 10 on task create (P107, P108).     |

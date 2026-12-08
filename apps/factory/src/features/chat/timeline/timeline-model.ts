@@ -1,4 +1,4 @@
-// The channel and thread timelines as pure data: which rows show, in what order, which ones
+// The thread discussion as pure data: which rows show, in what order, which ones
 // group under the row above, where the day dividers and the "New" divider go. No React here, so
 // the rules are unit-tested (timeline-model.test.ts).
 import { differenceInMinutes } from "date-fns";
@@ -6,7 +6,7 @@ import { differenceInMinutes } from "date-fns";
 import { isPendingId, rowKey } from "~/data/optimistic";
 import { dayKey } from "~/lib/time";
 
-/** What the timeline needs from a message. MessageView and channel items fit. */
+/** What the discussion needs from a message. */
 export interface TimelineMessage {
   id: string;
   clientKey?: string;
@@ -14,11 +14,8 @@ export interface TimelineMessage {
   author: { actor: string };
   deleted: boolean;
   task?: unknown;
-}
-
-/** A channel item: a root message with its thread's reply count. */
-export interface ChannelTimelineMessage extends TimelineMessage {
-  thread: { replies: number };
+  thread?: { replies: number };
+  reactions?: Readonly<Record<string, readonly string[]>>;
 }
 
 /** Rows by the same person this close together share one header (Slack's rule). */
@@ -57,26 +54,6 @@ export function messageNumber(message: Pick<TimelineMessage, "id">): number | nu
   return Number.isInteger(n) && n > 0 ? n : null;
 }
 
-/**
- * A channel's loaded pages (newest first, pending sends on top) as the timeline shows them:
- * oldest first, pending sends last in the order they were sent. A deleted root without replies
- * disappears; one with replies stays, so its thread can still be opened. A row that shows up
- * twice (a page boundary moving, a pending row next to its stored copy) shows once, preferring
- * the stored copy.
- */
-export function orderChannelMessages<M extends ChannelTimelineMessage>(page: readonly M[]): M[] {
-  const byKey = new Map<string, M>();
-  for (const message of page) {
-    if (message.deleted && message.thread.replies === 0) continue;
-    const key = rowKey(message);
-    const seen = byKey.get(key);
-    if (!seen || (messageNumber(seen) === null && messageNumber(message) !== null)) {
-      byKey.set(key, message);
-    }
-  }
-  return orderMessages([...byKey.values()]);
-}
-
 /** Oldest first: stored messages by number, then pending sends by the time they were sent. */
 export function orderMessages<M extends TimelineMessage>(messages: readonly M[]): M[] {
   return messages.toSorted((a, b) => {
@@ -97,6 +74,8 @@ export function continuesGroup(
 ): boolean {
   if (previous.author.actor !== next.author.actor) return false;
   if (previous.deleted || next.deleted) return false;
+  if ((previous.thread?.replies ?? 0) > 0) return false;
+  if (Object.values(previous.reactions ?? {}).some((actors) => actors.length > 0)) return false;
   if (previous.task !== undefined || next.task !== undefined) return false;
   if (next.createdAt < previous.createdAt) return false;
   if (differenceInMinutes(next.createdAt, previous.createdAt) >= GROUP_WINDOW_MINUTES) return false;
@@ -153,16 +132,6 @@ export function newestNumber(messages: readonly TimelineMessage[]): number | nul
   return newest;
 }
 
-/** The lowest stored message number, or null. */
-export function oldestNumber(messages: readonly TimelineMessage[]): number | null {
-  let oldest: number | null = null;
-  for (const message of messages) {
-    const n = messageNumber(message);
-    if (n !== null && (oldest === null || n < oldest)) oldest = n;
-  }
-  return oldest;
-}
-
 /**
  * The highest stored message number among the rows on screen, by their row keys. Read marks
  * only move to rows the reader has seen, and never to a pending send.
@@ -217,4 +186,9 @@ export function buildTimeline<M extends TimelineMessage>(
   const last = rows.at(-1);
   if (last) last.groupEnd = true;
   return rows;
+}
+
+/** Only show the empty state after every page has confirmed there are no threads. */
+export function showChannelIntro(exhausted: boolean, rowCount: number): boolean {
+  return exhausted && rowCount === 0;
 }

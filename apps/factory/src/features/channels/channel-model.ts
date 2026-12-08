@@ -54,7 +54,7 @@ export function membersText(facts: MembershipFacts): string {
 export function visibilityText(facts: Pick<MembershipFacts, "visibility" | "openTo">): string {
   if (facts.visibility === "private") return "Private: only its members can see it.";
   if (facts.openTo) return `Only members of #${facts.openTo} can see it.`;
-  return "Public: anyone on the board can find it and join.";
+  return "Public · Anyone on this board can join";
 }
 
 /** "December 7, 2026" in the person's time zone. */

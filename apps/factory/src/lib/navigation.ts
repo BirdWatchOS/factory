@@ -1,5 +1,3 @@
-import { useNavigate } from "@tanstack/react-router";
-
 type Search = Record<string, unknown>;
 
 function messageNumber(value: number | string | undefined): number | undefined {
@@ -10,7 +8,7 @@ function messageNumber(value: number | string | undefined): number | undefined {
 
 /**
  * A search updater that opens thread `thread` in the side panel, keeping the rest of the
- * page's search. `message` scrolls to a reply inside it. For Links, so hover preloads the
+ * page's search. `message` scrolls to any valid message, including the opening post. For Links, so hover preloads the
  * thread: <Link to="." search={threadSearch(12)}>.
  */
 export function threadSearch(thread: number | string, message?: number | string) {
@@ -18,19 +16,25 @@ export function threadSearch(thread: number | string, message?: number | string)
   const reply = messageNumber(message);
   return (prev: Search): Search => ({
     ...prev,
+    task: undefined,
     thread: id,
-    message: reply !== undefined && reply !== id ? reply : undefined,
+    message: reply,
+  });
+}
+
+/** Opens a task on the current page, optionally at any message (including its root). Clears the legacy thread alias. */
+export function taskSearch(task: number | string, message?: number | string) {
+  const id = messageNumber(task);
+  const reply = messageNumber(message);
+  return (prev: Search): Search => ({
+    ...prev,
+    task: id,
+    thread: undefined,
+    message: reply,
   });
 }
 
 /** A search updater that closes the side panel. */
 export function closeThreadSearch(prev: Search): Search {
-  return { ...prev, thread: undefined, message: undefined };
-}
-
-/** Opens a thread in the side panel, keeping the current page. */
-export function useOpenThread() {
-  const navigate = useNavigate();
-  return (thread: string, message?: string) =>
-    void navigate({ to: ".", search: threadSearch(thread, message) });
+  return { ...prev, thread: undefined, task: undefined, message: undefined };
 }

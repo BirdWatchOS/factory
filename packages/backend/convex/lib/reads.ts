@@ -1,11 +1,13 @@
 // Reads for the viewer and the HTTP API (docs/plans/board/03-model.md#reading).
 // Unreadable channels never appear in results.
-import type { Nodes } from "mdast";
-import { fromMarkdown } from "mdast-util-from-markdown";
-import type { GenericDatabaseReader, PaginationOptions, PaginationResult } from "convex/server";
+import type { GenericDatabaseReader } from "convex/server";
 import type { Infer } from "convex/values";
 
 import type { DataModel, Doc, Id } from "../_generated/dataModel";
+import { isTaskScope, viewChannel } from "./scope";
+import { linkViews, linkedSummary, taskInScope } from "./links";
+import { plainText, titleOf } from "./text";
+export { plainText, titleOf } from "./text";
 import { openTo } from "./access";
 import {
   cursorFor,
@@ -16,6 +18,7 @@ import {
   type NeedCache,
   parseCursor,
   readableNeeds,
+  recentReplyActors,
   redactNeeds,
   type TaskState,
   taskView,
@@ -23,7 +26,7 @@ import {
 import { can, type Caller } from "./caller";
 import { channelRow } from "./channels";
 import { kindOf, visibilityOf } from "./members";
-import type { sidebarChannelV } from "./validators";
+import type { sidebarChannelV, threadSummaryV, activityRowV } from "./validators";
 import { channelReadsFor, isUnread, threadMarks, threadRead, unreadSince } from "./readState";
 import { fail } from "./errors";
 import * as check from "./validate";
@@ -33,64 +36,6 @@ type Board = Doc<"boards">;
 
 const OPEN: TaskState[] = ["waiting", "ready", "claimed", "blocked"];
 const ALL: TaskState[] = [...OPEN, "completed", "failed", "canceled"];
-
-/** "user:toan+claude" -> "claude"; "user:toan" -> "toan"; "service:ci" -> "ci". */
-function shortName(actor: string): string {
-  const [principal, profile] = actor.split("+", 2) as [string, string | undefined];
-  return (
-    profile ?? (principal.includes(":") ? principal.slice(principal.indexOf(":") + 1) : principal)
-  );
-}
-
-/** Longest text plainText parses: a message's limit. Longer input is cut first. */
-const PLAIN_INPUT = 10_000;
-/** A title comes from the start of a message, so only this much is parsed for one. */
-const TITLE_INPUT = 2_000;
-
-const BLOCKS = new Set(["root", "blockquote", "list", "listItem", "table", "tableRow"]);
-
-/** The text of a Markdown tree: words only, blocks on their own lines. */
-function treeText(node: Nodes): string {
-  switch (node.type) {
-    case "text":
-      // Without the GFM extension, ~~strike~~ arrives as text.
-      return node.value.replace(/~~(?=\S)([^~]*?\S)~~/g, "$1");
-    case "inlineCode":
-    case "code":
-    case "html":
-      return node.value;
-    case "image":
-    case "imageReference":
-      return node.alt ?? "";
-    case "break":
-      return "\n";
-    case "definition":
-    case "thematicBreak":
-      return "";
-  }
-  if (!("children" in node)) return "";
-  const parts = (node.children as Nodes[]).map(treeText);
-  return BLOCKS.has(node.type) ? parts.filter((p) => p.length > 0).join("\n") : parts.join("");
-}
-
-/**
- * A message as plain text: Markdown marks, links, list and quote markers and escaping
- * backslashes are gone, and mention tokens read as names: "@[user:toan]" -> "@toan".
- */
-export function plainText(text: string, limit = PLAIN_INPUT): string {
-  const plain = treeText(fromMarkdown(text.slice(0, limit)));
-  return plain.replace(/@\[([^\]\s]{1,120})\]/g, (_m, actor: string) => `@${shortName(actor)}`);
-}
-
-/** A message's title: its first non-empty line as plain text, at most 120 characters. */
-export function titleOf(text: string): string {
-  const line =
-    plainText(text, TITLE_INPUT)
-      .split("\n")
-      .find((l) => l.trim().length > 0)
-      ?.trim() ?? "";
-  return line.length > 120 ? `${line.slice(0, 119)}…` : line;
-}
 
 /** A message as this caller sees it: task needs they cannot read are left out. */
 export async function viewOf(
@@ -120,11 +65,14 @@ export async function summaryOf(
   root: Doc<"messages">,
   now: number,
   caller: Caller,
-) {
+): Promise<Infer<typeof threadSummaryV>> {
   const last = root.lastReplyN === null ? null : await messageByN(db, board, root.lastReplyN);
   return {
+    title: root.deleted ? "" : (root.title ?? (titleOf(root.text) || `#${root.n}`)),
+    linked: await linkedSummary(db, board, caller, root.n, now),
     root: await viewOf(db, board, root, now, caller),
     replies: root.replyCount,
+    replyActors: root.replyActors ?? (await recentReplyActors(db, board._id, root.n)),
     last: last ? await viewOf(db, board, last, now, caller) : null,
     lastActivityAt: root.lastActivityAt,
   };
@@ -162,13 +110,29 @@ export async function listChannels(db: Reader, board: Board, caller: Caller) {
 // ---------- threads ----------
 
 export interface ThreadFilters {
+  order?: "activity" | "posted";
   channel?: string;
   labels?: Record<string, string>;
   state?: string;
   by?: string;
   text?: string;
-  before?: number;
+  before?: number | string;
+  from?: number | string;
   limit?: number;
+}
+
+function threadBefore(
+  before: number | string | undefined,
+): { at: number; key?: number } | undefined {
+  if (before === undefined) return undefined;
+  const parts = typeof before === "number" ? [before] : before.split(":");
+  if (
+    parts.length <= 2 &&
+    parts.every((part) => String(part).trim() !== "" && Number.isFinite(Number(part)))
+  ) {
+    return { at: Number(parts[0]), key: parts.length === 2 ? Number(parts[1]) : undefined };
+  }
+  return fail("invalid_request", "before must be the older value from the previous page.");
 }
 
 export async function listThreads(
@@ -183,32 +147,84 @@ export async function listThreads(
   const labels = f.labels ?? {};
   const states = f.state === "open" ? OPEN : f.state ? [f.state] : null;
   const needle = f.text?.toLowerCase();
-  const base =
-    scope && !scope.subtree
+  const posted = f.order === "posted";
+  if (f.from !== undefined && !posted)
+    fail("invalid_request", "from is only supported with posted order.");
+  const fromN = f.from !== undefined ? Number(f.from) : undefined;
+  if (fromN !== undefined && (!Number.isSafeInteger(fromN) || fromN <= 0))
+    fail("invalid_request", "from must be a positive integer message number.");
+  const beforeN = posted && f.before !== undefined ? Number(f.before) : undefined;
+  if (beforeN !== undefined && (!Number.isSafeInteger(beforeN) || beforeN <= 0))
+    fail("invalid_request", "before must be a positive integer message number.");
+  const { at, key } = posted ? {} : (threadBefore(f.before) ?? {});
+  const base = posted
+    ? scope && !scope.subtree
+      ? db.query("messages").withIndex("by_board_channel_re_n", (q) => {
+          const r = q.eq("boardId", board._id).eq("channel", scope.path).eq("re", null);
+          const lower = fromN === undefined ? r : r.gte("n", fromN);
+          return beforeN === undefined ? lower : lower.lt("n", beforeN);
+        })
+      : db.query("messages").withIndex("by_board_re_n", (q) => {
+          const r = q.eq("boardId", board._id).eq("re", null);
+          const lower = fromN === undefined ? r : r.gte("n", fromN);
+          return beforeN === undefined ? lower : lower.lt("n", beforeN);
+        })
+    : scope && !scope.subtree
       ? db.query("messages").withIndex("by_board_channel_re_activity", (q) => {
           const r = q.eq("boardId", board._id).eq("channel", scope.path).eq("re", null);
-          return f.before === undefined ? r : r.lt("lastActivityAt", f.before);
+          return at === undefined
+            ? r
+            : key === undefined
+              ? r.lt("lastActivityAt", at)
+              : r.lte("lastActivityAt", at);
         })
       : db.query("messages").withIndex("by_board_re_activity", (q) => {
           const r = q.eq("boardId", board._id).eq("re", null);
-          return f.before === undefined ? r : r.lt("lastActivityAt", f.before);
+          return at === undefined
+            ? r
+            : key === undefined
+              ? r.lt("lastActivityAt", at)
+              : r.lte("lastActivityAt", at);
         });
   const threads = [];
+  let lastRoot: Doc<"messages"> | undefined;
   let scanned = 0;
   for await (const root of base.order("desc")) {
-    if (++scanned > 2000 || threads.length >= limit) break;
-    if (!check.inScope(root.channel, scope) || !can(caller, root.channel, "read")) continue;
+    if (key !== undefined && root.lastActivityAt === at && root._creationTime >= key) continue;
+    if (++scanned > 2000 || (fromN === undefined && threads.length >= limit)) break;
+    if (
+      isTaskScope(root.channel) ||
+      !check.inScope(root.channel, scope) ||
+      !can(caller, root.channel, "read")
+    )
+      continue;
     if (f.by && root.author.actor !== f.by) continue;
-    if (needle && !root.text.toLowerCase().includes(needle)) continue;
+    if (
+      needle &&
+      !root.text.toLowerCase().includes(needle) &&
+      !(root.title ?? "").toLowerCase().includes(needle)
+    )
+      continue;
     const summary = await summaryOf(db, board, root, now, caller);
     if (!labelsMatch(summary.root, labels)) continue;
-    if (states && (!summary.root.task || !states.includes(summary.root.task.state))) continue;
+    if (
+      states &&
+      !(await linkViews(db, board, caller, root.n, now)).some(
+        (v) => "id" in v && v.kind === "task" && v.state && states.includes(v.state),
+      )
+    )
+      continue;
     threads.push(summary);
+    lastRoot = root;
   }
-  const lastThread = threads.at(-1);
   return {
     threads,
-    older: threads.length >= limit && lastThread ? lastThread.lastActivityAt : null,
+    older:
+      fromN === undefined && threads.length >= limit && lastRoot
+        ? posted
+          ? String(lastRoot.n)
+          : `${lastRoot.lastActivityAt}:${lastRoot._creationTime}`
+        : null,
     cursor: cursorFor(board),
   };
 }
@@ -238,9 +254,9 @@ export async function getThread(db: Reader, board: Board, caller: Caller, n: num
     if (!t || !m || !can(caller, m.channel, "read")) return null;
     return {
       id: String(k),
-      title: titleOf(m.text) || `#${k}`,
+      title: m.deleted ? "" : (m.title ?? (titleOf(m.text) || `#${k}`)),
       state: effectiveState(t, now),
-      channel: m.channel,
+      channel: viewChannel(m.channel),
     };
   };
   const needs = task ? (await Promise.all(task.needs.map(ref))).filter((x) => x !== null) : [];
@@ -258,6 +274,7 @@ export async function getThread(db: Reader, board: Board, caller: Caller, n: num
     replies: await Promise.all(replies.map((r) => viewOf(db, board, r, now, caller, cache))),
     needs,
     dependents,
+    links: await linkViews(db, board, caller, root.n, now),
     rights: {
       post: can(caller, root.channel, "post"),
       react: can(caller, root.channel, "react"),
@@ -316,7 +333,7 @@ export async function listTasks(
   for (const s of stored) rows.push(...(await tasksInState(db, board, s)));
   const picked = rows
     .filter((t) => wanted.includes(effectiveState(t, now)))
-    .filter((t) => check.inScope(t.channel, scope) && can(caller, t.channel, "read"))
+    .filter((t) => can(caller, t.channel, "read"))
     .filter((t) => (f.for ? t.assignee === f.for : true))
     .filter((t) => (f.owner ? t.owner === f.owner : true))
     .filter((t) => (f.claimedBy ? liveClaim(t, now) && t.claim?.actor === f.claimedBy : true))
@@ -324,6 +341,7 @@ export async function listTasks(
   const tasks = [];
   for (const t of picked) {
     if (tasks.length >= limit) break;
+    if (!(await taskInScope(db, board, caller, t.n, scope))) continue;
     const root = await messageByN(db, board, t.n);
     if (!root) continue;
     const summary = await summaryOf(db, board, root, now, caller);
@@ -368,7 +386,7 @@ async function publicEvent(
     at: e.at,
     by: e.by,
     subject: e.subject === null ? null : String(e.subject),
-    channel: e.channel,
+    channel: e.channel === null ? null : viewChannel(e.channel),
     payload,
     cause: e.cause,
   };
@@ -399,13 +417,14 @@ export async function activity(
     if (++scanned > 1000 || rows.length >= limit) break;
     lastSeq = e.seq;
     if (!f.all && e.type === "task.renewed") continue;
+    if (!(await eventEndsReadable(db, board, caller, e))) continue;
     if (e.channel !== null && (!can(caller, e.channel, "read") || !check.inScope(e.channel, scope)))
       continue;
     if (e.channel === null && scope) continue;
     if (f.kind === "messages" && !e.type.startsWith("message.") && !e.type.startsWith("reaction."))
       continue;
     if (f.kind === "tasks" && !e.type.startsWith("task.")) continue;
-    let message = null;
+    let message: Infer<typeof activityRowV>["message"] = null;
     if (e.subject !== null) {
       if (!cache.has(e.subject)) cache.set(e.subject, await messageByN(db, board, e.subject));
       const m = cache.get(e.subject);
@@ -418,7 +437,13 @@ export async function activity(
           {
             id: String(m.n),
             re: m.re === null ? null : String(m.re),
-            title: titleOf(m.text),
+            title:
+              m.re === null
+                ? m.deleted
+                  ? ""
+                  : (m.title ?? (titleOf(m.text) || `#${m.n}`))
+                : titleOf(m.text),
+            kind: await activityKind(db, board, m, cache),
             excerpt: m.text.slice(0, 280),
             deleted: m.deleted,
             ...(task ? { task: taskView(task, now) } : {}),
@@ -427,7 +452,12 @@ export async function activity(
         );
       }
     }
-    rows.push({ event: await publicEvent(db, board, caller, e, needCache), message });
+    const other = await activityOther(db, board, caller, e, now);
+    rows.push({
+      event: await publicEvent(db, board, caller, e, needCache),
+      message,
+      ...(other ? { other } : {}),
+    });
   }
   return { rows, older: rows.length >= limit ? lastSeq : null, cursor: cursorFor(board) };
 }
@@ -460,6 +490,7 @@ export async function eventsAfter(
     if (events.length >= limit) break;
     seq = e.seq;
     if (!f.all && e.type === "task.renewed") continue;
+    if (!(await eventEndsReadable(db, board, caller, e))) continue;
     if (e.channel !== null && (!can(caller, e.channel, "read") || !check.inScope(e.channel, scope)))
       continue;
     if (e.channel === null && scope) continue;
@@ -659,57 +690,6 @@ export async function inboxRoots(
 // ---------- the viewer's channel timeline, sidebar and pickers ----------
 
 /** One root in a channel timeline, with its thread summary. */
-async function timelineItem(
-  db: Reader,
-  board: Board,
-  m: Doc<"messages">,
-  now: number,
-  caller: Caller,
-  cache: NeedCache,
-) {
-  let replyActors = m.replyActors;
-  if (replyActors === undefined) {
-    // Roots from before replyActors existed: the last reply's author, read once.
-    const last = m.lastReplyN === null ? null : await messageByN(db, board, m.lastReplyN);
-    replyActors = last && !last.deleted ? [last.author.actor] : [];
-  }
-  return {
-    ...(await viewOf(db, board, m, now, caller, cache)),
-    thread: {
-      replies: m.replyCount,
-      lastReplyAt: m.replyCount > 0 ? m.lastActivityAt : null,
-      replyActors,
-    },
-  };
-}
-
-/** A channel's roots, newest first, one page at a time. Empty when the channel is unreadable. */
-export async function channelMessages(
-  db: Reader,
-  board: Board,
-  caller: Caller,
-  channel: string,
-  paginationOpts: PaginationOptions,
-  now: number,
-) {
-  const path = check.channelPath(channel);
-  if (!can(caller, path, "read")) {
-    return { page: [], isDone: true, continueCursor: "" };
-  }
-  const cache: NeedCache = new Map();
-  const result: PaginationResult<Doc<"messages">> = await db
-    .query("messages")
-    .withIndex("by_board_channel_re_n", (q) =>
-      q.eq("boardId", board._id).eq("channel", path).eq("re", null),
-    )
-    .order("desc")
-    .paginate(paginationOpts);
-  return {
-    ...result,
-    page: await Promise.all(result.page.map((m) => timelineItem(db, board, m, now, caller, cache))),
-  };
-}
-
 /**
  * Everything the sidebar shows, in one query. Channels are the ones you are in: every
  * everyone channel you can read, and the members-only channels you are a member of.
@@ -880,4 +860,49 @@ export async function mentionables(db: Reader) {
       .filter((x) => x !== null)
       .sort(byName);
   return [...persons, ...listed(agentRows), ...listed(serviceRows)];
+}
+
+async function eventEndsReadable(db: Reader, board: Board, caller: Caller, e: Doc<"events">) {
+  if (!["link.added", "link.removed", "task.moved"].includes(e.type)) return true;
+  const payload = e.payload as Record<string, unknown>;
+  for (const value of [payload.from, payload.to]) {
+    const n = Number(value);
+    if (!Number.isSafeInteger(n) || n < 1) return false;
+    const m = await messageByN(db, board, n);
+    if (!m || !can(caller, m.channel, "read")) return false;
+  }
+  return true;
+}
+async function activityOther(
+  db: Reader,
+  board: Board,
+  caller: Caller,
+  e: Doc<"events">,
+  now: number,
+): Promise<Infer<typeof activityRowV>["other"]> {
+  if (!["link.added", "link.removed", "task.moved"].includes(e.type)) return undefined;
+  const payload = e.payload as Record<string, unknown>;
+  const n = Number(payload.from) === e.subject ? Number(payload.to) : Number(payload.from);
+  if (!Number.isSafeInteger(n) || n < 1) return undefined;
+  const m = await messageByN(db, board, n);
+  if (!m || m.deleted || !can(caller, m.channel, "read")) return undefined;
+  const task = m.isTask ? await findTask(db, board, m.n) : null;
+  return {
+    id: String(m.n),
+    kind: m.isTask || isTaskScope(m.channel) ? "task" : "thread",
+    title: m.title ?? (titleOf(m.text) || `#${m.n}`),
+    channel: viewChannel(m.channel),
+    ...(task ? { state: taskView(task, now).state } : {}),
+  };
+}
+
+async function activityKind(
+  db: Reader,
+  board: Board,
+  m: Doc<"messages">,
+  cache: Map<number, Doc<"messages"> | null>,
+): Promise<"task" | "thread"> {
+  if (m.re !== null && !cache.has(m.re)) cache.set(m.re, await messageByN(db, board, m.re));
+  const root = m.re === null ? m : cache.get(m.re);
+  return root && (root.isTask || isTaskScope(root.channel)) ? "task" : "thread";
 }

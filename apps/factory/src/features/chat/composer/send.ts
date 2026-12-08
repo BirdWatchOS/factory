@@ -15,11 +15,10 @@ import { useAddChannelMembers } from "~/features/channels/mutations";
 import { api } from "~/lib/api";
 import { actorParts } from "~/lib/board";
 
-import { type ComposerMode, type ComposerTarget, draftKeyFor, drafts } from "./drafts-store";
+import { type ComposerTarget, draftKeyFor, drafts } from "./drafts-store";
 import { composerHasText, flushComposerDraft } from "./focus-registry";
 
 export type PostArgs = FunctionArgs<typeof api.board.post>;
-export type TaskArgs = FunctionArgs<typeof api.board.createTask>;
 
 /** A bare @handle the server could not turn into a mention. */
 export interface MentionWarning {
@@ -28,13 +27,9 @@ export interface MentionWarning {
   candidates: string[];
 }
 
-/**
- * The mutation key of a target's sends: ["post", board, draftKey, kind]. Without the kind it
- * finds both kinds (TanStack matches key prefixes).
- */
-export function sendMutationKey(target: ComposerTarget, kind?: ComposerMode): readonly string[] {
-  const base = ["post", target.board, draftKeyFor(target)];
-  return kind ? [...base, kind] : base;
+/** The mutation key of this target's message sends. */
+export function sendMutationKey(target: ComposerTarget): readonly string[] {
+  return ["post", target.board, draftKeyFor(target)];
 }
 
 // ---------- what the composer shows after a send ----------
@@ -143,8 +138,8 @@ function warnNotInChannel(
 
 // ---------- the mutations ----------
 
-function replyChannel(store: OptimisticLocalStore, board: string, root: string): string {
-  return findMessage(store, board, root)?.channel ?? "";
+function replyChannel(store: OptimisticLocalStore, board: string, root: string): string | null {
+  return findMessage(store, board, root)?.channel ?? null;
 }
 
 /** Drops this target's finished sends, and failed ones with `idempotencyKey` (resent now). */
@@ -163,22 +158,18 @@ export function pruneSends(
   }
 }
 
-/** The post and createTask mutations for a target, with their optimistic rows. */
+/** The post mutation for a target, with their optimistic rows. */
 export function useSendMutations(target: ComposerTarget) {
   const me = useMe();
   const queryClient = useQueryClient();
   const addMembers = useAddChannelMembers();
   const draftKey = draftKeyFor(target);
-  const restore = (text: string, mode: ComposerMode, idempotencyKey: string | undefined) => {
+  const restore = (text: string, idempotencyKey: string | undefined) => {
     // Only into an empty box; otherwise the failed row's Edit brings the text back. What the
     // open editor holds counts, not only the saved draft, which trails typing by 300ms.
     flushComposerDraft(draftKey);
     if (composerHasText(draftKey) || drafts.get(draftKey).markdown.trim() !== "") return;
-    drafts.restore(
-      draftKey,
-      { markdown: text, mode, idempotencyKey: idempotencyKey ?? null },
-      true,
-    );
+    drafts.restore(draftKey, { markdown: text, idempotencyKey: idempotencyKey ?? null }, true);
   };
   const post = useBoardMutation(
     api.board.post,
@@ -198,76 +189,39 @@ export function useSendMutations(target: ComposerTarget) {
       );
     },
     {
-      mutationKey: sendMutationKey(target, "message"),
+      mutationKey: sendMutationKey(target),
       gcTime: Infinity,
       errorToast: false,
       onSuccess: (result) => {
         lastSent.set(draftKey, result.message.id);
         setMentionWarnings(draftKey, result.warnings);
-        warnNotInChannel(
-          queryClient,
-          addMembers,
-          { board: result.message.board, channel: result.message.channel },
-          result.notInChannel ?? [],
-        );
+        if (result.message.channel !== null)
+          warnNotInChannel(
+            queryClient,
+            addMembers,
+            { board: result.message.board, channel: result.message.channel },
+            result.notInChannel ?? [],
+          );
       },
-      onError: (_error, a) => restore(a.text, "message", a.idempotencyKey),
+      onError: (_error, a) => restore(a.text, a.idempotencyKey),
     },
   );
-  const task = useBoardMutation(
-    api.board.createTask,
-    (store, a) => {
-      addPendingPost(
-        store,
-        {
-          board: a.board,
-          channel: a.channel ?? (a.re ? replyChannel(store, a.board, a.re) : ""),
-          re: a.re ?? null,
-          text: a.text ?? "",
-          ...(a.labels ? { labels: a.labels } : {}),
-          idempotencyKey: a.idempotencyKey ?? "",
-          task: {},
-        },
-        me,
-        Date.now(),
-      );
-    },
-    {
-      mutationKey: sendMutationKey(target, "task"),
-      gcTime: Infinity,
-      errorToast: false,
-      onSuccess: (result) => {
-        lastSent.set(draftKey, result.task.id);
-        setMentionWarnings(draftKey, result.warnings);
-        warnNotInChannel(
-          queryClient,
-          addMembers,
-          { board: result.task.board, channel: result.task.channel },
-          result.notInChannel ?? [],
-        );
-      },
-      onError: (_error, a) => restore(a.text ?? "", "task", a.idempotencyKey),
-    },
-  );
-  return { post, task };
+  return { post };
 }
 
 export interface SendInput {
   text: string;
-  mode: ComposerMode;
   idempotencyKey: string;
 }
 
-/** Sends a message (or creates a task in a channel). Replies leave out `after`. */
+/** Sends a message. Replies leave out `after`. */
 export function useSend(target: ComposerTarget): (input: SendInput) => void {
   const queryClient = useQueryClient();
-  const { post, task } = useSendMutations(target);
-  return ({ text, mode, idempotencyKey }) => {
+  const { post } = useSendMutations(target);
+  return ({ text, idempotencyKey }) => {
     pruneSends(queryClient, target, idempotencyKey);
     if ("root" in target) {
       post.mutate({ board: target.board, re: String(target.root), text, idempotencyKey });
-    } else if (mode === "task") {
-      task.mutate({ board: target.board, channel: target.channel, text, idempotencyKey });
     } else {
       post.mutate({ board: target.board, channel: target.channel, text, idempotencyKey });
     }

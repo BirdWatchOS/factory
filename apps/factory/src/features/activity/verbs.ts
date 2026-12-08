@@ -43,7 +43,10 @@ export function eventWords(
   const { event, message } = row;
   const payload = (event.payload ?? {}) as Record<string, unknown>;
   const isReply = Boolean(message?.re);
-  const isTask = Boolean(message?.task) && !isReply;
+  const isTask =
+    (message?.kind === "task" || (message?.kind === undefined && Boolean(message?.task))) &&
+    !isReply;
+  const task = event.subject ? `task #${event.subject}` : "the task";
   const base = { detail: null, system: event.by === null, quiet: false };
   switch (event.type) {
     case "message.posted":
@@ -68,25 +71,43 @@ export function eventWords(
         sentence: `created #${event.channel ?? text(payload.path) ?? ""}`,
         short: "created",
       };
+    case "link.added":
+      return {
+        ...base,
+        sentence:
+          event.by === null
+            ? "Linked to its original thread"
+            : `linked a ${isTask ? "task" : "thread"}`,
+        short: "linked",
+        quiet: event.by === null,
+      };
+    case "link.removed":
+      return { ...base, sentence: `unlinked a ${isTask ? "task" : "thread"}`, short: "unlinked" };
+    case "task.moved":
+      return {
+        ...base,
+        sentence: `${event.by === null ? "Moved" : "moved"} the task out of ${event.channel ? `#${event.channel}` : "its original channel"}`,
+        short: "moved",
+      };
     case "task.created":
-      return { ...base, sentence: "created the task", short: "created" };
+      return { ...base, sentence: `created ${task}`, short: "created" };
     case "task.claimed":
-      return { ...base, sentence: "claimed it", short: "claimed" };
+      return { ...base, sentence: `claimed ${task}`, short: "claimed" };
     case "task.renewed":
-      return { ...base, sentence: "renewed the claim", short: "renewed", quiet: true };
+      return { ...base, sentence: `renewed the claim on ${task}`, short: "renewed", quiet: true };
     case "task.released":
-      return { ...base, sentence: "released it", short: "released" };
+      return { ...base, sentence: `released ${task}`, short: "released" };
     case "task.completed":
       return {
         ...base,
-        sentence: "completed it",
+        sentence: `completed ${task}`,
         short: "completed",
         detail: text(payload.result),
       };
     case "task.failed":
       return {
         ...base,
-        sentence: "marked it failed",
+        sentence: `failed ${task}`,
         short: "failed",
         detail: text(payload.reason),
       };
@@ -94,30 +115,45 @@ export function eventWords(
       const kind = text(payload.kind);
       const detail = text(payload.reason);
       if (kind === "needs_input")
-        return { ...base, sentence: "asked a question", short: "asked", detail };
+        return { ...base, sentence: `asked a question about ${task}`, short: "asked", detail };
       if (kind === "awaiting_approval")
-        return { ...base, sentence: "asked for approval", short: "asked for approval", detail };
+        return {
+          ...base,
+          sentence: `asked for approval on ${task}`,
+          short: "asked for approval",
+          detail,
+        };
       if (kind === "edited")
-        return { ...base, sentence: "The brief changed, so it is on hold", short: "held", detail };
-      return { ...base, sentence: "put it on hold", short: "held", detail };
+        return {
+          ...base,
+          sentence: `put ${task} on hold after the brief changed`,
+          short: "held",
+          detail,
+        };
+      return { ...base, sentence: `put ${task} on hold`, short: "held", detail };
     }
     case "task.unblocked":
-      return { ...base, sentence: "took it off hold", short: "resumed" };
+      return { ...base, sentence: `resumed ${task}`, short: "resumed" };
     case "task.reopened":
-      return { ...base, sentence: "reopened it", short: "reopened" };
+      return { ...base, sentence: `reopened ${task}`, short: "reopened" };
     case "task.canceled":
       return {
         ...base,
-        sentence: "canceled it",
+        sentence: `canceled ${task}`,
         short: "canceled",
         detail: text(payload.reason),
       };
     case "task.expired":
-      return { ...base, sentence: "The claim ran out", short: "claim ran out", system: true };
+      return {
+        ...base,
+        sentence: `The claim expired for ${task}`,
+        short: "claim ran out",
+        system: true,
+      };
     case "task.ready":
       return {
         ...base,
-        sentence: "Ready to claim",
+        sentence: `Ready to claim ${task}`,
         short: "ready",
         system: true,
         // Ready right after it was created or unblocked is not news of its own.
@@ -126,14 +162,18 @@ export function eventWords(
     case "task.assigned": {
       const to = text(payload.for);
       return to
-        ? { ...base, sentence: `assigned it to ${actorName(to)}`, short: "assigned" }
-        : { ...base, sentence: "removed the assignee", short: "unassigned" };
+        ? { ...base, sentence: `assigned ${task} to ${actorName(to)}`, short: "assigned" }
+        : { ...base, sentence: `removed the assignee from ${task}`, short: "unassigned" };
     }
     case "task.needs_changed": {
       const needs = list(payload.needs);
       return needs.length > 0
-        ? { ...base, sentence: `made it wait for ${numberList(needs)}`, short: "needs changed" }
-        : { ...base, sentence: "removed what it waits for", short: "needs changed" };
+        ? {
+            ...base,
+            sentence: `made ${task} wait for ${numberList(needs)}`,
+            short: "needs changed",
+          }
+        : { ...base, sentence: `removed the dependencies of ${task}`, short: "needs changed" };
     }
     default:
       return {

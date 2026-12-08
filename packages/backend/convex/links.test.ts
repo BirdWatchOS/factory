@@ -1,0 +1,622 @@
+import { ConvexError } from "convex/values";
+import { expect, test } from "vitest";
+import { api, internal } from "./_generated/api";
+import { sha256Hex } from "./lib/hash";
+import { TASK_SCOPE } from "./lib/scope";
+import { addBoard, addPerson, newTest } from "./test.setup";
+
+const board = "main";
+async function setup() {
+  const t = newTest();
+  await addBoard(t);
+  const ada = await addPerson(t, "ada", "owner");
+  const bo = await addPerson(t, "bo");
+  const token = "fpt_links-test";
+  await t.run(async (ctx) => {
+    await ctx.db.insert("tokens", {
+      kind: "person",
+      name: "test",
+      principal: "user:ada",
+      hash: sha256Hex(token),
+      hint: "test",
+      createdBy: "user:ada",
+      createdAt: Date.now(),
+    });
+  });
+  const post = async (text = "Body", channel = "eng") =>
+    (await ada.mutation(api.board.post, { board, channel, text })).message;
+  return { t, ada, bo, post, token, auth: { token, profile: null } };
+}
+async function code(p: Promise<unknown>) {
+  try {
+    await p;
+    return null;
+  } catch (error) {
+    if (error instanceof ConvexError) return (error.data as { code: string }).code;
+    throw error;
+  }
+}
+
+test("task creation links both roots atomically and emits one link event", async () => {
+  const { t, ada, post } = await setup();
+  const thread = await post();
+  const { task } = await ada.mutation(api.board.createTask, {
+    board,
+    title: "Work",
+    links: [thread.id, thread.id],
+  });
+  expect(task).toMatchObject({ channel: null, title: "Work", text: "" });
+  expect((await ada.query(api.board.thread, { board, id: thread.id }))?.links).toEqual([
+    expect.objectContaining({
+      id: task.id,
+      kind: "task",
+      channel: null,
+      title: "Work",
+      state: "ready",
+    }),
+  ]);
+  expect((await ada.query(api.board.thread, { board, id: task.id }))?.links).toEqual([
+    expect.objectContaining({ id: thread.id, kind: "thread", channel: "eng" }),
+  ]);
+  expect(await t.run(async (ctx) => (await ctx.db.query("links").take(100)).length)).toBe(1);
+  const events = await ada.query(api.board.events, { board, after: "main:0", all: true });
+  expect(events.events.filter((e) => e.type === "link.added").map((e) => e.payload)).toEqual([
+    { from: task.id, to: thread.id },
+  ]);
+  const before = await t.run(async (ctx) => (await ctx.db.query("messages").take(100)).length);
+  expect(
+    await code(ada.mutation(api.board.createTask, { board, title: "Rolled back", links: ["999"] })),
+  ).toBe("message_not_found");
+  expect(await t.run(async (ctx) => (await ctx.db.query("messages").take(100)).length)).toBe(
+    before,
+  );
+  expect(
+    await code(
+      ada.mutation(api.board.createTask, {
+        board,
+        title: "Too many",
+        links: Array(11).fill(thread.id),
+      }),
+    ),
+  ).toBe("too_large");
+});
+
+test("links refuse private, reply, deleted, missing and identical ends; duplicates and deletes are idempotent", async () => {
+  const { t, ada, bo, post } = await setup();
+  const a = await post(),
+    b = await post("Second");
+  const reply = (await ada.mutation(api.board.post, { board, re: a.id, text: "Reply" })).message;
+  const gone = await post("Deleted");
+  await ada.mutation(api.board.remove, { board, id: gone.id });
+  await bo.mutation(api.board.createChannel, { board, path: "vault", visibility: "private" });
+  const secret = (await bo.mutation(api.board.post, { board, channel: "vault", text: "Secret" }))
+    .message;
+  for (const [to, expected] of [
+    [secret.id, "message_not_found"],
+    ["999", "message_not_found"],
+    [reply.id, "invalid_request"],
+    [gone.id, "invalid_request"],
+    [a.id, "invalid_request"],
+  ]) {
+    expect(await code(ada.mutation(api.board.link, { board, from: a.id, to: to! }))).toBe(expected);
+  }
+  const first = await ada.mutation(api.board.link, { board, from: `#${a.id}`, to: Number(b.id) });
+  expect(first.link).toMatchObject({ id: b.id });
+  await ada.mutation(api.board.link, { board, from: b.id, to: a.id });
+  expect(await t.run(async (ctx) => (await ctx.db.query("links").take(100)).length)).toBe(1);
+  expect(
+    (await ada.query(api.board.events, { board, after: "main:0", all: true })).events.filter(
+      (e) => e.type === "link.added",
+    ),
+  ).toHaveLength(1);
+  expect(await ada.mutation(api.board.unlink, { board, from: a.id, to: b.id })).toEqual({
+    removed: true,
+  });
+  expect(await ada.mutation(api.board.unlink, { board, from: a.id, to: b.id })).toEqual({
+    removed: false,
+  });
+  expect(
+    (await ada.query(api.board.events, { board, after: "main:0", all: true })).events.filter(
+      (e) => e.type === "link.removed",
+    ),
+  ).toHaveLength(1);
+  await bo.mutation(api.board.link, { board, from: a.id, to: secret.id });
+  expect(await code(ada.mutation(api.board.unlink, { board, from: a.id, to: secret.id }))).toBe(
+    "message_not_found",
+  );
+  expect((await bo.query(api.board.thread, { board, id: a.id }))?.links).toHaveLength(1);
+});
+
+test("both link indexes count toward the 50 link limit", async () => {
+  const { t, ada, post } = await setup();
+  const low = await post("Low"),
+    center = await post("Center");
+  const roots: Array<{ id: string }> = [];
+  for (let i = 0; i < 50; i++) roots.push(await post(`Root ${i}`));
+  await t.run(async (ctx) => {
+    const b = (await ctx.db.query("boards").first())!;
+    await ctx.db.insert("links", {
+      boardId: b._id,
+      a: Number(low.id),
+      b: Number(center.id),
+      by: "user:ada",
+      at: Date.now(),
+    });
+    for (const root of roots.slice(0, 49))
+      await ctx.db.insert("links", {
+        boardId: b._id,
+        a: Number(center.id),
+        b: Number(root.id),
+        by: "user:ada",
+        at: Date.now(),
+      });
+  });
+  expect(
+    await code(ada.mutation(api.board.link, { board, from: center.id, to: roots[49]!.id })),
+  ).toBe("too_large");
+  expect(
+    (await ada.mutation(api.board.link, { board, from: center.id, to: low.id })).link,
+  ).toMatchObject({ id: low.id });
+});
+
+test("private links redact exactly; forum summaries count links and filter by linked task state", async () => {
+  const { ada, bo, post } = await setup();
+  const publicThread = await post();
+  await bo.mutation(api.board.createChannel, { board, path: "vault", visibility: "private" });
+  const secret = (
+    await bo.mutation(api.board.post, {
+      board,
+      channel: "vault",
+      title: "Secret title",
+      text: "Secret body",
+    })
+  ).message;
+  const { task } = await bo.mutation(api.board.createTask, {
+    board,
+    title: "Public work",
+    links: [publicThread.id, secret.id],
+  });
+  await bo.mutation(api.board.link, { board, from: publicThread.id, to: secret.id });
+  expect((await ada.query(api.board.thread, { board, id: task.id }))?.links).toEqual([
+    expect.objectContaining({ id: publicThread.id }),
+    { kind: "thread", private: true },
+  ]);
+  expect(
+    (await bo.query(api.board.thread, { board, id: task.id }))?.links.some(
+      (v) => "id" in v && v.id === secret.id && v.title === "Secret title",
+    ),
+  ).toBe(true);
+  const list = await ada.query(api.board.threads, { board });
+  expect(list.threads.map((r) => r.root.id)).toEqual([publicThread.id]);
+  expect(list.threads[0]).toMatchObject({
+    title: "Body",
+    linked: {
+      taskCount: 1,
+      threadCount: 0,
+      privateCount: 1,
+      tasks: [{ id: task.id, title: "Public work", state: "ready" }],
+    },
+  });
+  expect(
+    (await ada.query(api.board.threads, { board, state: "open" })).threads.map((r) => r.root.id),
+  ).toEqual([publicThread.id]);
+  expect((await ada.query(api.board.threads, { board, state: "completed" })).threads).toEqual([]);
+  expect(
+    (await ada.query(api.board.tasks, { board, channel: "eng" })).tasks.map((r) => r.root.id),
+  ).toEqual([task.id]);
+  expect((await ada.query(api.board.tasks, { board, channel: "vault" })).tasks).toEqual([]);
+  const filtered = await ada.mutation(api.board.claimNext, {
+    board,
+    channel: "vault",
+    token: "x".repeat(43),
+    from: ["user:bo"],
+  });
+  expect(filtered).toBeNull();
+  const visible = await ada.mutation(api.board.claimNext, {
+    board,
+    channel: "eng",
+    token: "x".repeat(43),
+    from: ["user:bo"],
+  });
+  expect(visible?.task.id).toBe(task.id);
+});
+
+test("task chat and all public outputs conceal the stored scope", async () => {
+  const { t, ada, bo, post } = await setup();
+  const thread = await post();
+  const created = await bo.mutation(api.board.createTask, {
+    board,
+    title: "Quasar work",
+    text: "@ada Quasar brief",
+    for: "user:bo",
+    links: [thread.id],
+  });
+  const { message: reply } = await bo.mutation(api.board.post, {
+    board,
+    re: created.task.id,
+    text: "@ada Quasar reply",
+  });
+  const detail = await bo.query(api.board.thread, { board, id: created.task.id });
+  expect(detail?.replies).toEqual([expect.objectContaining({ id: reply.id, channel: null })]);
+  const outputs = [
+    created,
+    detail,
+    await bo.query(api.board.threads, { board }),
+    await bo.query(api.board.tasks, { board }),
+    await bo.query(api.board.inbox, { board }),
+    await bo.query(api.board.activity, { board }),
+    await bo.query(api.board.events, { board, after: "main:0" }),
+    await bo.query(api.board.search, { board, q: "Quasar" }),
+    await bo.query(api.board.sidebar, { board }),
+    await bo.mutation(api.board.link, { board, from: thread.id, to: created.task.id }),
+  ];
+  for (const output of outputs) expect(JSON.stringify(output)).not.toContain(TASK_SCOPE);
+  expect((await bo.query(api.board.tasks, { board })).tasks[0]?.root.channel).toBeNull();
+  expect((await bo.query(api.board.inbox, { board })).assigned[0]?.root.channel).toBeNull();
+  expect((await bo.query(api.board.search, { board, q: "Quasar" }))[0]).toMatchObject({
+    channel: null,
+    kind: "task",
+    rootTitle: "Quasar work",
+  });
+  const marks = await t.run(async (ctx) => await ctx.db.query("channelReads").take(100));
+  expect(marks.some((m) => m.channel === TASK_SCOPE)).toBe(false);
+  expect(
+    await t.run(async (ctx) =>
+      (await ctx.db.query("channels").take(100)).some((c) => c.path === TASK_SCOPE),
+    ),
+  ).toBe(false);
+  expect((await ada.query(api.board.channelInfo, { board, path: "eng" }))?.threadCount).toBe(1);
+});
+
+test("titles are validated, derived, editable without text or mention churn, and searchable", async () => {
+  const { t, ada, auth } = await setup();
+  for (const title of [undefined, "   ", "line\nbreak"])
+    expect(
+      await code(
+        ada.mutation(api.board.createTask, { board, ...(title !== undefined ? { title } : {}) }),
+      ),
+    ).toBe("invalid_request");
+  expect(await code(ada.mutation(api.board.createTask, { board, title: "x".repeat(201) }))).toBe(
+    "too_large",
+  );
+  for (const old of [{ channel: "eng" }, { re: "1" }])
+    expect(await code(ada.mutation(api.board.createTask, { board, title: "No", ...old }))).toBe(
+      "invalid_request",
+    );
+  expect(await code(t.mutation(internal.boardApi.createTask, { auth, board }))).toBe(
+    "invalid_request",
+  );
+  const derived = await t.mutation(internal.boardApi.createTask, {
+    auth,
+    board,
+    text: "**Derived** title\n\nBrief",
+  });
+  expect(derived.task.title).toBe("Derived title");
+  const { message } = await ada.mutation(api.board.post, {
+    board,
+    channel: "eng",
+    text: "**Opening** @bo",
+  });
+  expect(message.title).toBe("Opening @bo");
+  const before = await t.run(async (ctx) => await ctx.db.query("mentions").take(100));
+  const edited = await ada.mutation(api.board.edit, {
+    board,
+    id: message.id,
+    title: "  Nebulastone  ",
+  });
+  expect(edited).toMatchObject({ title: "Nebulastone", text: message.text, revision: 2 });
+  expect(await t.run(async (ctx) => await ctx.db.query("mentions").take(100))).toEqual(before);
+  expect(
+    (await ada.query(api.board.events, { board, after: "main:0" })).events.find(
+      (e) => e.type === "message.edited",
+    )?.payload,
+  ).toEqual({ revision: 2, title: true });
+  expect((await ada.query(api.board.search, { board, q: "Nebulastone" }))[0]).toMatchObject({
+    id: message.id,
+    rootTitle: "Nebulastone",
+    kind: "thread",
+  });
+  expect(await code(ada.mutation(api.board.edit, { board, id: message.id }))).toBe(
+    "invalid_request",
+  );
+  expect(
+    await code(
+      ada.mutation(api.board.post, { board, re: message.id, title: "Reply title", text: "Reply" }),
+    ),
+  ).toBe("invalid_request");
+  const reply = (await ada.mutation(api.board.post, { board, re: message.id, text: "Reply" }))
+    .message;
+  expect(reply.title).toBeUndefined();
+  expect(await code(ada.mutation(api.board.edit, { board, id: reply.id, title: "No" }))).toBe(
+    "invalid_request",
+  );
+  await ada.mutation(api.board.remove, { board, id: message.id });
+  expect((await ada.query(api.board.thread, { board, id: message.id }))?.root.title).toBe("");
+});
+
+test("activity and event feeds require readable ends for link stories", async () => {
+  const { ada, bo, post } = await setup();
+  const root = await post();
+  await bo.mutation(api.board.createChannel, { board, path: "vault", visibility: "private" });
+  const secret = (await bo.mutation(api.board.post, { board, channel: "vault", text: "Hidden" }))
+    .message;
+  await bo.mutation(api.board.link, { board, from: root.id, to: secret.id });
+  expect(
+    (await bo.query(api.board.activity, { board })).rows.some((r) => r.event.type === "link.added"),
+  ).toBe(true);
+  expect(
+    (await ada.query(api.board.activity, { board })).rows.some(
+      (r) => r.event.type === "link.added",
+    ),
+  ).toBe(false);
+  expect(
+    (await ada.query(api.board.events, { board, after: "main:0" })).events.some(
+      (e) => e.type === "link.added",
+    ),
+  ).toBe(false);
+  await bo.mutation(api.board.unlink, { board, from: root.id, to: secret.id });
+  expect(
+    (await ada.query(api.board.events, { board, after: "main:0" })).events.some(
+      (e) => e.type === "link.removed",
+    ),
+  ).toBe(false);
+});
+
+test("HTTP supports adding and deleting links with POST and DELETE", async () => {
+  const { t, post, token } = await setup();
+  const a = await post(),
+    b = await post("Other");
+  const request = async (path: string, method: string, body?: unknown) =>
+    await t.fetch(`/api/v1/boards/main/${path}`, {
+      method,
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+    });
+  const added = await request("links", "POST", { from: a.id, to: b.id });
+  expect(added.status).toBe(200);
+  expect(await added.json()).toMatchObject({ link: { id: b.id } });
+  expect(await (await request("links/delete", "POST", { from: a.id, to: b.id })).json()).toEqual({
+    removed: true,
+  });
+  await request("links", "POST", { from: a.id, to: b.id });
+  expect(await (await request(`links?from=${a.id}&to=${b.id}`, "DELETE")).json()).toEqual({
+    removed: true,
+  });
+  await request("links", "POST", { from: a.id, to: b.id });
+  expect(await (await request("links", "DELETE", { from: a.id, to: b.id })).json()).toEqual({
+    removed: true,
+  });
+  const created = await request("tasks", "POST", {
+    title: "HTTP task",
+    brief: "Alias brief",
+    links: [a.id],
+  });
+  expect(created.status).toBe(201);
+  expect(await created.json()).toMatchObject({
+    task: { channel: null, title: "HTTP task", text: "Alias brief" },
+  });
+});
+
+test("task-only grants work and linking still requires post on both readable ends", async () => {
+  const { t, ada, post } = await setup();
+  const thread = await post();
+  const taskOnly = await ada.action(api.people.createToken, {
+    kind: "service",
+    name: "taskbot",
+    can: [{ channel: TASK_SCOPE, can: ["post", "label"] }],
+  });
+  const taskAuth = { token: taskOnly.token, profile: null };
+  const { task } = await t.mutation(internal.boardApi.createTask, {
+    auth: taskAuth,
+    board,
+    title: "Task-only service",
+  });
+  expect(task.channel).toBeNull();
+  expect(
+    (await t.query(internal.boardApi.tasks, { auth: taskAuth, board })).tasks.map((r) => r.root.id),
+  ).toEqual([task.id]);
+  expect(
+    await code(
+      t.mutation(internal.boardApi.link, { auth: taskAuth, board, from: task.id, to: thread.id }),
+    ),
+  ).toBe("message_not_found");
+  const reader = await ada.action(api.people.createToken, {
+    kind: "service",
+    name: "reader",
+    can: [{ channel: "*", can: ["read"] }],
+  });
+  expect(
+    await code(
+      t.mutation(internal.boardApi.link, {
+        auth: { token: reader.token, profile: null },
+        board,
+        from: task.id,
+        to: thread.id,
+      }),
+    ),
+  ).toBe("forbidden");
+  const noPost = await t
+    .mutation(internal.boardApi.createTask, {
+      auth: { token: reader.token, profile: null },
+      board,
+      title: "No post",
+    })
+    .catch((error) => error);
+  expect(JSON.stringify(noPost)).not.toContain(TASK_SCOPE);
+});
+
+test("links sort open tasks before finished tasks, then threads and private rows; deleted ends disappear", async () => {
+  const { ada, bo, post } = await setup();
+  const root = await post("Root"),
+    related = await post("Related");
+  const done = (
+    await ada.mutation(api.board.createTask, { board, title: "Done", links: [root.id] })
+  ).task;
+  await ada.mutation(api.board.claim, { board, id: done.id, token: "x".repeat(43) });
+  await ada.mutation(api.board.complete, { board, id: done.id, epoch: 1, token: "x".repeat(43) });
+  const open = (
+    await ada.mutation(api.board.createTask, { board, title: "Open", links: [root.id] })
+  ).task;
+  await bo.mutation(api.board.createChannel, { board, path: "vault", visibility: "private" });
+  const secret = (await bo.mutation(api.board.post, { board, channel: "vault", text: "Secret" }))
+    .message;
+  await bo.mutation(api.board.link, { board, from: root.id, to: secret.id });
+  await ada.mutation(api.board.link, { board, from: root.id, to: related.id });
+  expect(
+    (await ada.query(api.board.thread, { board, id: root.id }))?.links.map((v) =>
+      "id" in v ? v.id : "private",
+    ),
+  ).toEqual([open.id, done.id, related.id, "private"]);
+  expect(
+    (await ada.query(api.board.threads, { board, channel: "eng" })).threads.find(
+      (r) => r.root.id === root.id,
+    )?.linked,
+  ).toMatchObject({ taskCount: 2, threadCount: 1, privateCount: 1 });
+  await ada.mutation(api.board.remove, { board, id: related.id });
+  expect(
+    (await ada.query(api.board.thread, { board, id: root.id }))?.links.some(
+      (v) => "id" in v && v.id === related.id,
+    ),
+  ).toBe(false);
+  expect((await ada.query(api.board.thread, { board, id: related.id }))?.links).toEqual([]);
+  const reply = (await bo.mutation(api.board.post, { board, re: open.id, text: "Update" })).message;
+  const activity = await ada.query(api.board.activity, { board });
+  expect(activity.rows.find((r) => r.message?.id === reply.id)?.message?.kind).toBe("task");
+});
+
+test("batches derive titles, keep local needs and link each standalone root", async () => {
+  const { t, ada, post } = await setup();
+  const thread = await post();
+  const batch = await ada.mutation(api.board.createBatch, {
+    board,
+    tasks: [
+      { key: "first", text: "**First** brief", links: [thread.id] },
+      { text: "", title: "Second task", needs: [{ key: "first" }], links: [thread.id] },
+    ],
+  });
+  const first = batch.tasks[0]!,
+    second = batch.tasks[1]!;
+  expect(first).toMatchObject({
+    channel: null,
+    title: "First brief",
+    task: { state: "ready", needs: [] },
+  });
+  expect(second).toMatchObject({
+    channel: null,
+    title: "Second task",
+    task: { state: "waiting", needs: [first.id] },
+  });
+  expect(
+    (await ada.query(api.board.thread, { board, id: thread.id }))?.links.map((v) =>
+      "id" in v ? v.id : null,
+    ),
+  ).toEqual([first.id, second.id]);
+  expect(
+    await code(
+      ada.mutation(api.board.createBatch, { board, channel: "eng", tasks: [{ text: "Legacy" }] }),
+    ),
+  ).toBe("invalid_request");
+  expect(
+    await t.run(async (ctx) => (await ctx.db.query("channels").take(100)).map((c) => c.path)),
+  ).toEqual(["eng"]);
+});
+
+test("a title derived from a brief with a tab still passes the title rules", async () => {
+  const { t, auth } = await setup();
+  const { task } = await t.mutation(internal.boardApi.createTask, {
+    auth,
+    board,
+    text: "Fix\tthe build\n\nDetails",
+  });
+  expect(task.title).toBe("Fix the build");
+});
+
+test("linked tasks keep assignees after completion and search hits carry state", async () => {
+  const { ada, post } = await setup();
+  const thread = await post();
+  const { task, claim } = await ada.mutation(api.board.createTask, {
+    board,
+    title: "Distinctive completion",
+    links: [thread.id],
+    claim: true,
+    token: "a".repeat(43),
+  });
+  const linked = async () =>
+    (await ada.query(api.board.thread, { board, id: thread.id }))!.links[0];
+  await ada.mutation(api.board.assign, { board, id: task.id, for: "user:ada+worker" });
+  expect(await linked()).toMatchObject({ assignee: "user:ada", state: "claimed" });
+  await ada.mutation(api.board.complete, {
+    board,
+    id: task.id,
+    epoch: claim!.epoch,
+    token: "a".repeat(43),
+  });
+  expect(await linked()).toMatchObject({ assignee: "user:ada+worker", state: "completed" });
+  expect(await ada.query(api.board.search, { board, q: "Distinctive" })).toEqual([
+    expect.objectContaining({ id: task.id, kind: "task", channel: null, state: "completed" }),
+  ]);
+});
+
+test("batch accepts brief and text wins, including HTTP callers", async () => {
+  const { ada, t, token } = await setup();
+  const result = await ada.mutation(api.board.createBatch, {
+    board,
+    tasks: [
+      { title: "Brief alias", brief: "Alias body" },
+      { title: "Text wins", text: "Explicit body", brief: "Ignored body" },
+      { title: "Empty brief" },
+    ],
+  });
+  expect(result.tasks.map((m) => m.text)).toEqual(["Alias body", "Explicit body", ""]);
+  const response = await t.fetch("/api/v1/boards/main/tasks/batch", {
+    method: "POST",
+    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+    body: JSON.stringify({ tasks: [{ title: "HTTP brief", brief: "Via HTTP" }] }),
+  });
+  expect(response.status).toBe(201);
+  expect(await response.json()).toMatchObject({ tasks: [{ text: "Via HTTP", channel: null }] });
+});
+
+test("activity includes only readable other ends for link changes", async () => {
+  const { ada, bo, post } = await setup();
+  const thread = await post("Readable thread");
+  const { task } = await ada.mutation(api.board.createTask, {
+    board,
+    title: "Related task",
+    links: [thread.id],
+  });
+  await ada.mutation(api.board.unlink, { board, from: task.id, to: thread.id });
+  const changes = (await ada.query(api.board.activity, { board, all: true })).rows.filter((r) =>
+    r.event.type.startsWith("link."),
+  );
+  expect(changes.map((r) => r.other)).toEqual([
+    { id: thread.id, kind: "thread", title: "Readable thread", channel: "eng" },
+    { id: thread.id, kind: "thread", title: "Readable thread", channel: "eng" },
+  ]);
+  await ada.mutation(api.board.link, { board, from: thread.id, to: task.id });
+  const latest = (await ada.query(api.board.activity, { board, all: true })).rows[0]!;
+  expect(latest.other).toEqual({
+    id: task.id,
+    kind: "task",
+    title: "Related task",
+    channel: null,
+    state: "ready",
+  });
+  await bo.mutation(api.board.createChannel, { board, path: "vault", visibility: "private" });
+  const secret = (
+    await bo.mutation(api.board.post, {
+      board,
+      channel: "vault",
+      title: "Hidden title",
+      text: "Hidden body",
+    })
+  ).message;
+  await bo.mutation(api.board.link, { board, from: task.id, to: secret.id });
+  const hidden = await ada.query(api.board.activity, { board, all: true });
+  expect(JSON.stringify(hidden)).not.toContain("Hidden title");
+  expect(hidden.rows.some((r) => r.other?.id === secret.id)).toBe(false);
+  expect((await bo.query(api.board.activity, { board, all: true })).rows[0]?.other).toMatchObject({
+    id: secret.id,
+    title: "Hidden title",
+  });
+});

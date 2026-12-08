@@ -22,7 +22,7 @@ export {
 } from "./editor-core";
 
 export const EDITOR_CLASS =
-  "composer-tiptap -m-1 block overflow-y-auto p-1 whitespace-pre-wrap wrap-break-word bg-transparent text-sm leading-relaxed text-foreground focus:outline-none max-sm:pointer-coarse:text-base";
+  "composer-tiptap -m-1 block overflow-y-auto p-1 whitespace-pre-wrap wrap-break-word bg-transparent text-sm leading-5 text-foreground focus:outline-none max-sm:pointer-coarse:text-base";
 
 export interface ComposerEditorConfig {
   initialMarkdown: string;
@@ -64,7 +64,7 @@ export function useComposerEditor(config: ComposerEditorConfig): Editor | null {
     let plainPaste = false;
     return {
       content: config.initialMarkdown,
-      autofocus: config.autoFocus && !coarsePointer() ? ("end" as const) : false,
+      autofocus: config.autoFocus && !coarsePointer(),
       extensions: composerExtensions({
         placeholder: config.placeholder,
         trigger: config.trigger,
@@ -117,14 +117,29 @@ export function useComposerEditor(config: ComposerEditorConfig): Editor | null {
     shouldRerenderOnTransaction: false,
     content: setup.content,
     contentType: "markdown",
-    autofocus: setup.autofocus,
+    // Autofocus by hand, so a composer that mounts behind an open modal (a New thread or New
+    // task dialog over the thread panel) never pulls focus out of the dialog.
+    autofocus: false,
     extensions: setup.extensions,
     editorProps: setup.editorProps,
     enableInputRules: INPUT_RULES,
-    onCreate: ({ editor }) => config.onCreate?.(editor),
+    onCreate: ({ editor }) => {
+      if (setup.autofocus) {
+        requestAnimationFrame(() => {
+          if (!editor.isDestroyed && !behindModal(editor.view.dom)) editor.commands.focus("end");
+        });
+      }
+      config.onCreate?.(editor);
+    },
     onUpdate: ({ editor }) => config.onChange(editor),
     onFocus: ({ editor }) => config.onFocus?.(editor),
   });
+}
+
+/** True while `element` sits in the inert background of an open modal dialog. */
+export function behindModal(element: Element): boolean {
+  if (!element.isConnected) return false;
+  return element.closest("[inert], [data-base-ui-inert]") !== null;
 }
 
 export function ComposerEditorContent({ editor }: { editor: Editor | null }) {

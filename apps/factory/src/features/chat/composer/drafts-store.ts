@@ -16,13 +16,9 @@ export type ComposerTarget =
   | { board: string; channel: string }
   | { board: string; root: string | number };
 
-/** What Enter makes: a message, or (in a channel) a task others can claim. */
-export type ComposerMode = "message" | "task";
-
 export interface Draft {
   /** The editor's text as stored Markdown (mentions as @[actor]). */
   markdown: string;
-  mode: ComposerMode;
   /** The key a failed send used, so sending the same text again cannot post it twice. */
   idempotencyKey: string | null;
   toolbarOpen: boolean;
@@ -53,7 +49,6 @@ const MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 
 export const EMPTY_DRAFT: Draft = {
   markdown: "",
-  mode: "message",
   idempotencyKey: null,
   toolbarOpen: false,
   updatedAt: 0,
@@ -101,7 +96,6 @@ export function parseDraftEntry(raw: unknown, now: number): DraftEntry | null {
   if (typeof d.markdown !== "string") return null;
   return {
     markdown: d.markdown,
-    mode: d.mode === "task" ? "task" : "message",
     idempotencyKey: typeof d.idempotencyKey === "string" ? d.idempotencyKey : null,
     toolbarOpen: d.toolbarOpen === true,
     updatedAt,
@@ -213,12 +207,7 @@ function onStorage(event: StorageEvent): void {
 // ---------- writes ----------
 
 function isBlank(draft: Draft): boolean {
-  return (
-    draft.markdown.trim() === "" &&
-    draft.mode === "message" &&
-    draft.idempotencyKey === null &&
-    !draft.toolbarOpen
-  );
+  return draft.markdown.trim() === "" && draft.idempotencyKey === null && !draft.toolbarOpen;
 }
 
 function patchDraft(key: string, patch: Partial<Omit<Draft, "updatedAt">>, restored = false) {
@@ -258,13 +247,10 @@ export const drafts = {
     if (current.markdown === markdown) return;
     patchDraft(key, { markdown, idempotencyKey: null });
   },
-  setMode(key: string, mode: ComposerMode): void {
-    patchDraft(key, { mode });
-  },
   setToolbarOpen(key: string, toolbarOpen: boolean): void {
     patchDraft(key, { toolbarOpen });
   },
-  /** After a send: the box is empty again. The mode and the toolbar stay as they were. */
+  /** After a send: the box is empty again. The toolbar stays as it was. */
   clearText(key: string): void {
     patchDraft(key, { markdown: "", idempotencyKey: null });
   },
@@ -274,7 +260,7 @@ export const drafts = {
    */
   restore(
     key: string,
-    text: { markdown: string; mode?: ComposerMode; idempotencyKey: string | null },
+    text: { markdown: string; idempotencyKey: string | null },
     replace: boolean,
   ): void {
     const current = drafts.get(key);
@@ -287,7 +273,6 @@ export const drafts = {
       {
         markdown,
         idempotencyKey: replace || current.markdown.trim() === "" ? text.idempotencyKey : null,
-        ...(text.mode ? { mode: text.mode } : {}),
       },
       true,
     );

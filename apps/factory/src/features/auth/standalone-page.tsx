@@ -1,5 +1,5 @@
 // The frame for pages people see without the app around them: sign-in, invitations and password
-// resets. A centered glass card with our mark, a title and a short description. A full-card
+// resets. A centered card with our mark, a title and a short description. A full-card
 // message takes focus on its title when it appears, so a screen reader reads the new state.
 // After t3code@cba2f06 apps/web/src/components/ui/standalone-page.tsx (our mark, not theirs).
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
@@ -9,12 +9,11 @@ import { type ReactNode, useEffect, useRef } from "react";
 import { FactoryMark } from "~/components/brand";
 
 export function StandalonePage({
-  width = "sm",
   children,
+  width = "default",
 }: {
-  /** "sm" for short forms (sign-in), "md" for longer ones (accepting an invitation). */
-  width?: "sm" | "md";
   children: ReactNode;
+  width?: "default" | "wide";
 }) {
   return (
     <main
@@ -25,7 +24,7 @@ export function StandalonePage({
       <section
         className={cn(
           "dialog-glass w-full rounded-2xl border p-6",
-          width === "sm" ? "max-w-sm" : "max-w-md",
+          width === "wide" ? "max-w-lg" : "max-w-96",
         )}
       >
         {children}
@@ -48,11 +47,13 @@ export function StandalonePageHeader({
     <header>
       <div className="flex items-center justify-between gap-3 text-muted-foreground">
         <FactoryMark />
-        {context ? <span className="min-w-0 truncate text-sm">{context}</span> : null}
+        {context ? <span className="min-w-0 truncate text-xs leading-4">{context}</span> : null}
       </div>
       <h1 className="mt-6 text-balance font-semibold text-xl leading-tight">{title}</h1>
       {description ? (
-        <p className="mt-2 text-pretty text-muted-foreground text-sm">{description}</p>
+        <p className="mt-2 w-full max-w-none text-sm leading-5 text-muted-foreground [text-wrap:wrap]">
+          {description}
+        </p>
       ) : null}
     </header>
   );
@@ -108,7 +109,9 @@ export function StandaloneMessage({
       >
         {title}
       </h1>
-      <div className="mt-2 text-pretty text-muted-foreground text-sm">{description}</div>
+      <div className="mt-2 w-full max-w-none text-sm leading-5 text-muted-foreground [text-wrap:wrap]">
+        {description}
+      </div>
       {children ? <div className="mt-6 flex flex-col gap-2">{children}</div> : null}
     </div>
   );
@@ -116,5 +119,5 @@ export function StandaloneMessage({
 
 /** The small print under a form, such as "No account? Ask a board owner to invite you." */
 export function StandaloneFooter({ children }: { children: ReactNode }) {
-  return <p className="mt-6 text-center text-muted-foreground text-xs">{children}</p>;
+  return <p className="mt-6 text-center text-muted-foreground text-xs leading-4">{children}</p>;
 }

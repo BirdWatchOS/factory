@@ -74,17 +74,14 @@ export function MemberPicker({
       role="group"
     >
       {me ? (
-        <span className="inline-flex h-7 min-w-0 items-center gap-1.5 rounded-md bg-muted/72 ps-1 pe-2 text-sm">
+        <Badge size="control" variant="secondary" className="min-w-0">
           <Avatar actor={me.actor} kind="person" size="xs" />
           <span className="truncate">{me.name}</span>
           <span className="text-muted-foreground text-xs">you</span>
-        </span>
+        </Badge>
       ) : null}
       {selected.map((option) => (
-        <span
-          className="inline-flex h-7 min-w-0 items-center gap-1.5 rounded-md bg-muted/72 ps-1 pe-0.5 text-sm"
-          key={option.actor}
-        >
+        <Badge size="control" variant="secondary" className="min-w-0" key={option.actor}>
           <Avatar actor={option.actor} kind={option.kind} size="xs" />
           <span className="max-w-40 truncate">{option.name}</span>
           {option.kind === "service" ? (
@@ -92,16 +89,15 @@ export function MemberPicker({
           ) : null}
           <Button
             aria-label={`Remove ${option.name}`}
-            className="size-6"
             disabled={disabled}
             onClick={() => onChange(value.filter((actor) => actor !== option.actor))}
-            size="icon-xs"
+            size="icon-tiny"
             type="button"
             variant="ghost-muted"
           >
             <XIcon />
           </Button>
-        </span>
+        </Badge>
       ))}
       <Combobox
         disabled={disabled}
@@ -117,15 +113,7 @@ export function MemberPicker({
         value={selected}
       >
         <ComboboxTrigger
-          render={
-            <Button
-              className="h-7 text-muted-foreground"
-              disabled={disabled}
-              size="xs"
-              type="button"
-              variant="ghost"
-            />
-          }
+          render={<Button disabled={disabled} size="compact" type="button" variant="ghost-muted" />}
         >
           <PlusIcon aria-hidden />
           {label}

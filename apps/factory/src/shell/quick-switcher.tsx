@@ -4,8 +4,6 @@
 // After t3code@cba2f06 apps/web/src/components/CommandPalette.tsx and CommandPaletteResults.tsx
 // (grouped Autocomplete inside CommandPaletteContent; a row runs on click and on Enter).
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
-import { CommandPaletteContent } from "@birdwatch/factory-ui/src/vendor/t3code/components/CommandPaletteContent";
-import { Badge } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/badge";
 import {
   CommandCollection,
   CommandDialog,
@@ -16,8 +14,9 @@ import {
   CommandList,
   CommandShortcut,
 } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/command";
+import { CommandPaletteContent } from "@birdwatch/factory-ui/src/vendor/t3code/components/CommandPaletteContent";
 import { Spinner } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/spinner";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import {
   ActivityIcon,
@@ -25,26 +24,35 @@ import {
   KeyboardIcon,
   LayoutListIcon,
   ListTodoIcon,
-  MessageSquareIcon,
+  MessagesSquareIcon,
   PlusIcon,
   SettingsIcon,
   SquarePenIcon,
   SunMoonIcon,
 } from "lucide-react";
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 
+import { AgentTag } from "~/components/actor-name";
+import { Chip } from "~/components/chip";
+import { CountBadge } from "~/components/count-badge";
 import { Avatar } from "~/components/avatar";
-import { q } from "~/data/queries";
+import { activityQuery, activityTitleQuery } from "~/features/activity/queries";
+
+import { q, type ThreadData } from "~/data/queries";
 import { ChannelIcon } from "~/features/channels/channel-icon";
 import { openBrowseChannels } from "~/features/channels/channel-dialogs-store";
 import { SearchResultRow } from "~/features/search/search-results";
 import { useMessageSearch } from "~/features/search/queries";
-import { titleOf } from "~/lib/board";
+import { TaskStateGlyph } from "~/components/task-state";
+import { rootTitle, useOpenRoot } from "~/features/search/root-link";
 import { threadSearch } from "~/lib/navigation";
 import { useAppearance } from "~/lib/theme";
 
 import {
   buildSwitcherGroups,
+  pickRecentRoots,
+  type RecentRoot,
+  switcherListHeight,
   type SwitcherAction,
   type SwitcherItem,
   type SwitcherPage,
@@ -64,28 +72,54 @@ export function QuickSwitcher({
 }) {
   return (
     <CommandDialog onOpenChange={onOpenChange} open={open}>
-      <CommandDialogPopup aria-label="Search">
+      {/* Offset T3's viewport padding to 160px at 900px; retain at least 16px on short screens. */}
+      <CommandDialogPopup
+        aria-label="Search"
+        className="sm:mt-[calc(max(16px,min(160px,17.777778vh))-max(min(25vh,calc(90vh-26.25rem)),10vh))] max-h-[min(80dvh,564px)] max-w-[560px]"
+      >
         <SwitcherContent initialQuery={initialQuery} onClose={() => onOpenChange(false)} />
       </CommandDialogPopup>
     </CommandDialog>
   );
 }
 
+function subscribeToResize(onChange: () => void) {
+  window.addEventListener("resize", onChange);
+  return () => window.removeEventListener("resize", onChange);
+}
+
+/**
+ * The stock popup tops out at 564px: 92px go to the input, footer and border, which leaves 472px
+ * for the list, so it ends on a whole row instead of clipping one.
+ */
+function useListMaxHeight(): number {
+  const viewport = useSyncExternalStore(
+    subscribeToResize,
+    () => window.innerHeight,
+    () => 900,
+  );
+  return Math.max(0, Math.min(472, Math.floor(viewport * 0.8) - 92));
+}
+
 function SwitcherContent({ initialQuery, onClose }: { initialQuery: string; onClose: () => void }) {
   const shell = useShell();
   const { board } = shell;
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const openRoot = useOpenRoot();
   const { theme, setTheme } = useAppearance();
   const [query, setQuery] = useState(initialQuery);
   const { data: people = [] } = useQuery(q.mentionables());
   const search = useMessageSearch(board, query);
+  const { data: activity } = useQuery(activityQuery(board, undefined));
+  const listMaxHeight = useListMaxHeight();
   const groups = buildSwitcherGroups({
     query,
     channels: shell.sidebar.channels,
     people,
     messages: search.results,
+    recent: pickRecentRoots(activity?.rows ?? []),
   });
-  const names = new Map(people.map((person) => [person.actor, person.name]));
 
   const openPage = (page: SwitcherPage) => {
     if (page === "activity") void navigate({ to: "/board/$board", params: { board } });
@@ -103,12 +137,22 @@ function SwitcherContent({ initialQuery, onClose }: { initialQuery: string; onCl
   const run = (item: SwitcherItem) => {
     onClose();
     switch (item.kind) {
+      case "recent": {
+        const data = queryClient.getQueryData<ThreadData>(
+          q.thread(board, Number(item.root.id)).queryKey,
+        );
+        openRoot(board, data?.root ?? item.root);
+        return;
+      }
       case "channel":
         void navigate({ to: "/board/$board/c/$", params: { board, _splat: item.channel.path } });
         return;
-      case "thread":
-        void navigate({ to: ".", search: threadSearch(item.number) });
+      case "thread": {
+        const data = queryClient.getQueryData<ThreadData>(q.thread(board, item.number).queryKey);
+        if (data) openRoot(board, data.root);
+        else void navigate({ to: ".", search: threadSearch(item.number) });
         return;
+      }
       case "page":
         openPage(item.page);
         return;
@@ -120,16 +164,9 @@ function SwitcherContent({ initialQuery, onClose }: { initialQuery: string; onCl
           search: { assignee: item.person.actor },
         });
         return;
-      case "message": {
-        // A channel message scrolls to it in the channel; a reply opens its thread in the panel
-        // and flashes there. The same as the channel header's search.
+      case "root": {
         const { root, id, channel } = item.result;
-        void navigate({
-          to: "/board/$board/c/$",
-          params: { board, _splat: channel },
-          search:
-            id === root ? { message: Number(id) } : { thread: Number(root), message: Number(id) },
-        });
+        openRoot(board, { id: root, channel }, id === root ? undefined : id);
         return;
       }
       case "action":
@@ -138,54 +175,75 @@ function SwitcherContent({ initialQuery, onClose }: { initialQuery: string; onCl
     }
   };
 
+  // The spinner sits on the first group the server's results fill.
+  const searchGroup = groups.find(
+    (group) => group.value === "threads" || group.value === "tasks",
+  )?.value;
   const typed = query.trim().length > 0;
   return (
     <CommandPaletteContent
-      footerActionLabel="Open"
-      inputProps={{
-        "aria-label": "Search",
-        placeholder: "Search channels, people and messages, or type #12",
-      }}
       items={groups}
       mode="none"
       onValueChange={(next, details) => {
         if (details.reason !== "item-press") setQuery(next);
       }}
       value={query}
+      inputProps={{
+        "aria-label": "Search",
+        placeholder: "Search channels, threads, tasks and people…",
+      }}
+      panelSize="fill"
+      footerActionLabel="Open"
+      footerTrailing={<span className="hidden shrink-0 sm:inline">Type #17 to open an item</span>}
     >
       {groups.length > 0 ? (
-        <CommandList>
-          {groups.map((group) => (
-            <CommandGroup items={group.items} key={group.value}>
-              <CommandGroupLabel className="flex items-center gap-1.5">
-                {group.label}
-                {group.value === "messages" && search.pending ? (
-                  <Spinner aria-hidden className="size-3" />
-                ) : null}
-              </CommandGroupLabel>
-              <CommandCollection>
-                {(item: SwitcherItem) => (
-                  <CommandItem
-                    className={cn(item.kind === "message" && "items-start py-2")}
-                    key={item.value}
-                    onClick={() => run(item)}
-                    onMouseDown={(event) => event.preventDefault()}
-                    value={item.value}
-                  >
-                    <SwitcherRow board={board} item={item} names={names} query={query} />
-                  </CommandItem>
-                )}
-              </CommandCollection>
-            </CommandGroup>
-          ))}
-        </CommandList>
+        <div
+          className="flex min-h-0 flex-col"
+          style={{ maxHeight: switcherListHeight(groups, listMaxHeight) }}
+        >
+          <CommandList scrollAreaClassName="min-h-0 max-h-[inherit]">
+            {groups.map((group, index) => (
+              // Owned layout keeps the model's 8px gap, 36px heading and 32px rows.
+              <div className={index > 0 ? "mt-2" : undefined} key={group.value}>
+                <CommandGroup items={group.items}>
+                  <div className="flex h-9 items-center">
+                    <CommandGroupLabel>
+                      <span className="flex items-center gap-1.5">
+                        {group.label}
+                        {search.pending && group.value === searchGroup ? (
+                          <Spinner aria-hidden className="size-3" />
+                        ) : null}
+                      </span>
+                    </CommandGroupLabel>
+                  </div>
+                  <CommandCollection>
+                    {(item: SwitcherItem) => (
+                      <CommandItem
+                        key={item.value}
+                        onClick={() => run(item)}
+                        onMouseDown={(event) => event.preventDefault()}
+                        value={item.value}
+                      >
+                        <div className="flex h-5 min-w-0 flex-1 items-center gap-2 text-sm">
+                          <SwitcherRow board={board} item={item} query={query} />
+                        </div>
+                      </CommandItem>
+                    )}
+                  </CommandCollection>
+                </CommandGroup>
+              </div>
+            ))}
+          </CommandList>
+        </div>
       ) : null}
-      <SearchStatus
-        empty={groups.length === 0}
-        failed={search.failed}
-        pending={search.pending && search.results.length === 0}
-        query={typed ? query.trim() : ""}
-      />
+      <div className="shrink-0">
+        <SearchStatus
+          empty={groups.length === 0}
+          failed={search.failed}
+          pending={search.pending && search.results.length === 0}
+          query={typed ? query.trim() : ""}
+        />
+      </div>
     </CommandPaletteContent>
   );
 }
@@ -204,14 +262,14 @@ function SearchStatus({
   if (failed) {
     return (
       <p className="px-4 py-3 text-destructive-foreground text-sm" role="alert">
-        Message search failed. Try again in a moment.
+        Search failed. Try again in a moment.
       </p>
     );
   }
   if (pending) {
     return (
       <p className="px-4 py-3 text-muted-foreground text-sm" role="status">
-        Searching messages…
+        Searching threads and tasks…
       </p>
     );
   }
@@ -240,36 +298,34 @@ const ACTION_ICONS = {
   shortcuts: KeyboardIcon,
 } as const;
 
-function SwitcherRow({
-  board,
-  item,
-  query,
-  names,
-}: {
-  board: string;
-  item: SwitcherItem;
-  query: string;
-  names: ReadonlyMap<string, string>;
-}) {
+function SwitcherRow({ board, item, query }: { board: string; item: SwitcherItem; query: string }) {
   const { theme } = useAppearance();
   switch (item.kind) {
+    case "recent":
+      return <RecentRow board={board} root={item.root} />;
     case "channel": {
       const { channel } = item;
       return (
         <>
-          <ChannelIcon className="size-4" openTo={channel.openTo} visibility={channel.visibility} />
+          <ChannelIcon
+            className="size-4"
+            kind={channel.kind}
+            openTo={channel.openTo}
+            visibility={channel.visibility}
+          />
           <span
             className={cn(
               "min-w-0 flex-1 truncate",
-              (channel.unread || channel.mentions > 0) && "font-semibold",
+              (channel.unread || channel.mentions > 0) && "font-semibold text-foreground",
             )}
           >
             {channel.path}
           </span>
           {channel.mentions > 0 ? (
-            <CommandShortcut className="tracking-normal">
-              {channel.mentions === 1 ? "1 mention" : `${channel.mentions} mentions`}
-            </CommandShortcut>
+            <CountBadge
+              count={channel.mentions}
+              label={`${channel.mentions} unread ${channel.mentions === 1 ? "mention" : "mentions"}`}
+            />
           ) : null}
         </>
       );
@@ -293,23 +349,19 @@ function SwitcherRow({
           <span className="min-w-0 truncate">{person.name}</span>
           {person.kind === "person" ? (
             <span className="shrink-0 text-muted-foreground text-xs">@{person.handle}</span>
+          ) : person.kind === "agent" ? (
+            <AgentTag className="shrink-0" />
           ) : (
-            <Badge size="sm" variant="secondary">
-              {person.kind === "agent" ? "Agent" : "Service"}
-            </Badge>
+            <Chip size="sm" tone="neutral">
+              Service
+            </Chip>
           )}
-          <CommandShortcut className="tracking-normal">Assigned tasks</CommandShortcut>
+          <CommandShortcut>Assigned tasks</CommandShortcut>
         </>
       );
     }
-    case "message":
-      return (
-        <SearchResultRow
-          authorName={names.get(item.result.author.actor) ?? null}
-          query={query}
-          result={item.result}
-        />
-      );
+    case "root":
+      return <SearchResultRow query={query} result={item.result} />;
     case "action": {
       const Icon = ACTION_ICONS[item.action];
       return (
@@ -317,7 +369,7 @@ function SwitcherRow({
           <Icon aria-hidden className="size-4" />
           <span className="min-w-0 flex-1 truncate">{item.label}</span>
           {item.action === "change-theme" ? (
-            <CommandShortcut className="tracking-normal">
+            <CommandShortcut>
               {themeLabel(theme)} → {themeLabel(nextTheme(theme))}
             </CommandShortcut>
           ) : null}
@@ -333,10 +385,58 @@ function ThreadRow({ board, number }: { board: string; number: number }) {
   const { data, isError } = useQuery({ ...q.thread(board, number), gcTime: 5_000 });
   return (
     <>
-      <MessageSquareIcon aria-hidden className="size-4" />
-      <span className="shrink-0 tabular-nums">#{number}</span>
-      <span className="min-w-0 flex-1 truncate text-muted-foreground">
-        {data ? titleOf(data.root.text) : isError ? "No thread with this number" : "Open thread"}
+      {data?.root.channel === null ? (
+        data.root.task ? (
+          <TaskStateGlyph state={data.root.task.state} className="size-4" />
+        ) : (
+          <ListTodoIcon aria-hidden className="size-4 text-muted-foreground" />
+        )
+      ) : (
+        <MessagesSquareIcon aria-hidden className="size-4 text-muted-foreground" />
+      )}
+      <span className="shrink-0 text-xs text-muted-foreground tabular-nums">#{number}</span>
+      <span
+        className={cn(
+          "min-w-0 flex-1 truncate font-normal",
+          data ? "text-foreground" : "text-muted-foreground",
+        )}
+      >
+        {data
+          ? rootTitle(data.root)
+          : isError
+            ? "No thread or task with this number"
+            : "Open thread or task"}
+      </span>
+      {data ? (
+        <span className="max-w-[25%] shrink-0 truncate text-xs text-muted-foreground">
+          {data.root.channel === null ? "Task" : `#${data.root.channel}`}
+        </span>
+      ) : null}
+    </>
+  );
+}
+
+function RecentRow({ board, root }: { board: string; root: RecentRoot }) {
+  const { data } = useQuery(
+    activityTitleQuery(board, root.id, root.channel === null && !root.state ? null : root.title),
+  );
+  const state = data?.root.task?.state ?? root.state;
+  const channel = data ? data.root.channel : root.channel;
+  const title = data
+    ? rootTitle(data.root)
+    : (root.title ?? `Open ${channel === null ? "task" : "thread"}`);
+  return (
+    <>
+      {state ? (
+        <TaskStateGlyph state={state} className="size-4" />
+      ) : channel === null ? (
+        <ListTodoIcon aria-hidden className="size-4 text-muted-foreground" />
+      ) : (
+        <MessagesSquareIcon aria-hidden className="size-4 text-muted-foreground" />
+      )}
+      <span className="min-w-0 flex-1 truncate">{title}</span>
+      <span className="max-w-[25%] shrink-0 truncate text-xs text-muted-foreground tabular-nums">
+        {channel === null ? `#${root.id}` : `#${channel}`}
       </span>
     </>
   );

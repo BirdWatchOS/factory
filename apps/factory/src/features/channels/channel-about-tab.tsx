@@ -85,8 +85,13 @@ export function ChannelAboutTab({ board, path }: { board: string; path: string }
         <SettingsRow
           description={
             <>
-              by <ActorName actor={info.createdBy} name={nameOf(info.createdBy)} /> on{" "}
-              {formatDate(info.createdAt, zone)}
+              by{" "}
+              <ActorName
+                actor={info.createdBy}
+                className="font-normal text-muted-foreground"
+                name={nameOf(info.createdBy)}
+              />{" "}
+              on {formatDate(info.createdAt, zone)}
             </>
           }
           title="Created"

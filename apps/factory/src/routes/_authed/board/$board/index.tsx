@@ -4,8 +4,19 @@ import {
   Toggle,
   ToggleGroup,
 } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/toggle-group";
+import { Button } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/button";
+import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 
+import { useState } from "react";
+import { XIcon } from "lucide-react";
+import { ACTIVITY_FILTER_LABELS, type ActivityFilter } from "~/features/activity/activity-filter";
+
+import { ActivitySummary } from "~/features/activity/activity-summary";
+
+import { CountTotal } from "~/components/count-badge";
+import { dayKey, useTimeZone } from "~/lib/time";
+import { groupEvents } from "~/features/activity/group-events";
 import { Page } from "~/components/page";
 import { throwRouteError } from "~/data/queries";
 import { ActivityFeed } from "~/features/activity/activity-feed";
@@ -44,7 +55,11 @@ const KIND_LABELS: Record<ActivityKind | "all", string> = {
 
 function ActivityPage() {
   const { board } = Route.useParams();
+  const [filter, setFilter] = useState<ActivityFilter>();
   const search = Route.useSearch();
+  const zone = useTimeZone();
+  const { data: all } = useQuery(activityQuery(board, undefined));
+  const count = groupEvents(all?.rows ?? [], (at) => dayKey(at, zone)).length;
   const navigate = useNavigate({ from: Route.fullPath });
   return (
     <Page
@@ -52,7 +67,9 @@ function ActivityPage() {
         { key: "board", label: board, link: <Link params={{ board }} to="/board/$board" /> },
         { key: "activity", label: "Activity" },
       ]}
-      containerClassName="gap-3"
+      // The sticky time labels replace the page's top fade, which would fade them.
+      topFade={false}
+      containerClassName="max-w-[calc(var(--chat-content-max-width)+3rem)] px-6 pb-8 gap-3"
       width="readable"
     >
       <ToggleGroup
@@ -71,13 +88,35 @@ function ActivityPage() {
         {(["all", "messages", "tasks"] as const).map((option) => (
           <Toggle key={option} value={option}>
             {KIND_LABELS[option]}
+            {option === "all" ? <CountTotal count={count} /> : null}
           </Toggle>
         ))}
       </ToggleGroup>
+      <ActivitySummary board={board} filter={filter} onFilterChange={setFilter} />
+      {filter ? (
+        <div
+          className="flex items-center gap-2 text-xs font-medium text-muted-foreground"
+          role="status"
+        >
+          Showing: {ACTIVITY_FILTER_LABELS[filter]}
+          <Button
+            type="button"
+            aria-label="Clear filter"
+            onClick={() => setFilter(undefined)}
+            variant="ghost-muted"
+            size="icon-xs"
+          >
+            <XIcon aria-hidden className="size-3.5" />
+          </Button>
+        </div>
+      ) : null}
       <ActivityFeed
         board={board}
         kind={search.kind}
-        selectedThread={search.thread === undefined ? null : String(search.thread)}
+        filter={filter}
+        selectedThread={
+          (search.task ?? search.thread) === undefined ? null : String(search.task ?? search.thread)
+        }
       />
     </Page>
   );

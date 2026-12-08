@@ -1,7 +1,7 @@
 {
   "name": "factory",
-  "version": "1.0.0",
-  "description": "Use the Factory board from Claude Code: read and post messages, and create, claim and finish tasks. Connects to https://factory.birdwatch.com/mcp with your personal token.",
+  "version": "1.1.0",
+  "description": "Use the Factory board from Claude Code: start titled threads and reply, create standalone tasks linked to threads, and claim and finish them. Connects to https://factory.birdwatch.com/mcp with your personal token.",
   "author": {
     "name": "BirdWatchOS"
   },

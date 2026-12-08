@@ -1,3 +1,4 @@
+import { useQueryClient } from "@tanstack/react-query";
 // Everything a message row can do, created once per timeline instead of once per row: the
 // optimistic writes, the editing state, links, and the two dialogs (delete and labels), which
 // render once here and open for whichever row asked. When a dialog closes, focus goes back to
@@ -22,13 +23,14 @@ import { ConfirmDialog } from "~/components/confirm-dialog";
 import { visibleLabels } from "~/components/label-chips";
 import { appOrigin } from "~/components/message-text";
 import { LabelsEditor } from "~/components/pickers/labels-editor";
-import { type ChannelMessage, isPendingId } from "~/data/optimistic";
-import type { Me } from "~/data/queries";
+import { isPendingId, type ThreadData } from "~/data/optimistic";
+import { q, type Me } from "~/data/queries";
 import { useEditingStore } from "~/features/chat/composer/editing-store";
 import { useMessageMutations } from "~/features/chat/mutations";
 import { useActorNames } from "~/features/chat/queries";
 import { actorParts, type MessageView } from "~/lib/board";
-import { useOpenThread } from "~/lib/navigation";
+import { useNavigate } from "@tanstack/react-router";
+import { taskSearch, threadSearch } from "~/lib/navigation";
 
 /** What the reader may do in this channel or thread (channelInfo.rights, thread.rights). */
 export interface TimelineRights {
@@ -44,7 +46,7 @@ export type TimelineKind = "channel" | "thread";
 export interface TimelineActions {
   board: string;
   /** The conversation's channel path. */
-  channel: string;
+  channel: string | null;
   me: Me;
   rights: TimelineRights;
   kind: TimelineKind;
@@ -95,7 +97,7 @@ function pathSegments(path: string): string {
   return path.split("/").map(encodeURIComponent).join("/");
 }
 
-function isOwn(message: MessageView, me: Me): boolean {
+export function isOwn(message: MessageView, me: Me): boolean {
   return message.author.actor === me.actor || message.author.principal === me.principal;
 }
 
@@ -152,7 +154,7 @@ export function TimelineActionsProvider({
   children,
 }: {
   board: string;
-  channel: string;
+  channel: string | null;
   me: Me;
   rights: TimelineRights;
   kind: TimelineKind;
@@ -165,7 +167,7 @@ export function TimelineActionsProvider({
   const stopEditing = useEditingStore((state) => state.stopEditing);
   const names = useActorNames();
   const coarsePointer = useMediaQuery({ pointer: "coarse" });
-  const openThreadById = useOpenThread();
+  const navigate = useNavigate();
   const [deleting, setDeleting] = useState<MessageView | null>(null);
   const [labelling, setLabelling] = useState<MessageView | null>(null);
   // The row a dialog was opened from, then (once it starts closing) the row to focus when it is
@@ -208,13 +210,20 @@ export function TimelineActionsProvider({
     canEdit: (message) => settled(message) && isOwn(message, me),
     canDelete: (message) => settled(message) && (isOwn(message, me) || rights.manage),
     linkTo: (message) => {
-      const base = `${appOrigin()}/board/${encodeURIComponent(board)}/c/${pathSegments(message.channel)}`;
+      const base = `${appOrigin()}/board/${encodeURIComponent(board)}`;
+      const place =
+        message.channel === null ? `${base}/tasks` : `${base}/c/${pathSegments(message.channel)}`;
+      const key = message.channel === null ? "task" : "thread";
       return message.re
-        ? `${base}?thread=${message.re}&message=${message.id}`
-        : `${base}?message=${message.id}`;
+        ? `${place}?${key}=${message.re}&message=${message.id}`
+        : `${place}?${key}=${message.id}`;
     },
     plainText: (message) => mentionsAsNames(message.text),
-    openThread: (message) => openThreadById(message.re ?? message.id),
+    openThread: (message) =>
+      void navigate({
+        to: ".",
+        search: (message.channel === null ? taskSearch : threadSearch)(message.re ?? message.id),
+      }),
     startEditing: (message) => startEditing(message.id),
     stopEditing,
     requestDelete: (message, origin) => {
@@ -267,6 +276,7 @@ function DeleteMessageDialog({
   /** The dialog has closed and left the page. */
   onGone: () => void;
 }) {
+  const queryClient = useQueryClient();
   // Keep the last message while the dialog animates out.
   const [shown, setShown] = useState<MessageView | null>(message);
   if (message && message !== shown) setShown(message);
@@ -276,7 +286,9 @@ function DeleteMessageDialog({
     ? null
     : (names.get(target.author.actor) ?? actorParts(target.author.actor).name);
   const openTask = target.task && !["completed", "failed", "canceled"].includes(target.task.state);
-  const hasReplies = ((target as Partial<ChannelMessage>).thread?.replies ?? 0) > 0;
+  const hasReplies =
+    (queryClient.getQueryData<ThreadData>(q.thread(target.board, target.id).queryKey)?.replies
+      .length ?? 0) > 0;
   return (
     <ConfirmDialog
       confirmLabel="Delete message"

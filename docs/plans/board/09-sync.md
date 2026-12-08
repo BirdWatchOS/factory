@@ -49,6 +49,10 @@ board thread, reproducing the bug, and posting a link to its PR in the same thre
 ([01](./01-study.md#the-video-a-real-board-in-use)). That is Factory's own job. In our design the
 PR gets its own thread ([Configuration](#configuration)).
 
+**Proposed (P83, P106).** Imports create titled threads in channels. Agents create standalone
+tasks in the task scope and link them to those threads. An import never adopts a thread as a
+task. Task briefs and task chat do not mirror to a platform through a linked thread.
+
 ## How it fits together
 
 ![Webhook intake into the durable `sync_inbox` queue, per-thread import into the board, and outbound delivery with copy receipts](./images/sync-flow.png)

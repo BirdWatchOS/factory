@@ -170,7 +170,7 @@ export function InviteDialog({
 
   return (
     <Dialog onOpenChange={changeOpen} open={open}>
-      <DialogPopup className="max-w-md">
+      <DialogPopup className="max-w-md" closeButtonSize="icon-sm">
         <form
           className="contents"
           noValidate
@@ -178,94 +178,101 @@ export function InviteDialog({
           ref={formRef}
         >
           <DialogHeader>
-            <DialogTitle className="text-lg">Invite people</DialogTitle>
+            <DialogTitle>Invite people</DialogTitle>
             <DialogDescription>
               We email each person a link to join. They choose their own name and password. A link
               works once, for 7 days.
             </DialogDescription>
           </DialogHeader>
           <DialogPanel>
-            <FormField
-              error={emailError}
-              hint="Separate several with commas or new lines, or paste them from a sheet."
-              id="invite-emails"
-              label="Email addresses"
-            >
-              <Textarea
-                {...fieldAria("invite-emails", { error: emailError, hint: true })}
-                autoComplete="off"
-                // The dialog's first field takes the keyboard when it opens.
-                autoFocus
+            <div className="flex flex-col gap-4">
+              <FormField
+                error={emailError}
+                hint="Separate several with commas or new lines, or paste them from a sheet."
                 id="invite-emails"
-                inputMode="email"
-                onChange={(event) => {
-                  setEmails(event.currentTarget.value);
-                  setEmailError(null);
-                }}
-                onKeyDown={onKeyDown}
-                placeholder="jane@example.com, sam@example.com"
-                readOnly={sending}
-                rows={2}
-                spellCheck={false}
-                value={emails}
-              />
-            </FormField>
-            <div className="flex flex-col gap-2">
-              <span className="font-medium text-sm" id="invite-role-label">
-                Role
-              </span>
-              <RadioGroup
-                aria-labelledby="invite-role-label"
-                className="gap-2"
-                disabled={sending}
-                onValueChange={(value) => {
-                  if (value === "member" || value === "owner") setRole(value);
-                }}
-                value={role}
+                label="Email addresses"
               >
-                {(["member", "owner"] as const).map((option) => (
-                  <label
-                    className="flex cursor-pointer items-start gap-3 rounded-lg border border-border/70 p-3 transition-colors hover:bg-accent/30 has-data-checked:border-primary/40 has-data-checked:bg-primary/4"
-                    key={option}
-                  >
-                    <Radio className="mt-0.5" value={option} />
-                    <span className="flex min-w-0 flex-col gap-0.5">
-                      <span className="font-medium text-sm">{ROLE_TEXT[option].label}</span>
-                      <span className="text-muted-foreground text-xs">
-                        {ROLE_TEXT[option].description}
+                <Textarea
+                  {...fieldAria("invite-emails", { error: emailError, hint: true })}
+                  autoComplete="off"
+                  // The dialog's first field takes the keyboard when it opens.
+                  autoFocus
+                  id="invite-emails"
+                  inputMode="email"
+                  onChange={(event) => {
+                    setEmails(event.currentTarget.value);
+                    setEmailError(null);
+                  }}
+                  onKeyDown={onKeyDown}
+                  placeholder="jane@example.com, sam@example.com"
+                  readOnly={sending}
+                  rows={2}
+                  spellCheck={false}
+                  value={emails}
+                  size="default"
+                />
+              </FormField>
+              <div className="flex flex-col gap-2">
+                <span className="font-medium text-sm" id="invite-role-label">
+                  Role
+                </span>
+                <RadioGroup
+                  aria-labelledby="invite-role-label"
+                  disabled={sending}
+                  onValueChange={(value) => {
+                    if (value === "member" || value === "owner") setRole(value);
+                  }}
+                  value={role}
+                >
+                  {(["member", "owner"] as const).map((option) => (
+                    <label
+                      className="flex cursor-pointer items-start gap-3 rounded-lg border border-border/70 p-3 transition-colors hover:bg-accent/30 has-data-checked:border-primary/40 has-data-checked:bg-primary/4"
+                      key={option}
+                    >
+                      <Radio className="mt-0.5" value={option} />
+                      <span className="flex min-w-0 flex-col gap-0.5">
+                        <span className="font-medium text-sm">{ROLE_TEXT[option].label}</span>
+                        <span className="text-muted-foreground text-xs">
+                          {ROLE_TEXT[option].description}
+                        </span>
                       </span>
-                    </span>
-                  </label>
-                ))}
-              </RadioGroup>
+                    </label>
+                  ))}
+                </RadioGroup>
+              </div>
+              {failures.length > 0 ? (
+                <Alert role="alert" variant="error">
+                  <CircleAlertIcon />
+                  <AlertDescription>
+                    <p>These were not sent. They are left in the field to fix or send again.</p>
+                    <ul className="flex flex-col gap-0.5">
+                      {failures.map((failure) => (
+                        <li key={failure.email}>
+                          <span className="font-normal">{failure.email}</span>: {failure.reason}
+                        </li>
+                      ))}
+                    </ul>
+                  </AlertDescription>
+                </Alert>
+              ) : null}
+              {error ? (
+                <Alert role="alert" variant="error">
+                  <CircleAlertIcon />
+                  <AlertDescription>{error}</AlertDescription>
+                </Alert>
+              ) : null}
             </div>
-            {failures.length > 0 ? (
-              <Alert role="alert" variant="error">
-                <CircleAlertIcon />
-                <AlertDescription>
-                  <p>These were not sent. They are left in the field to fix or send again.</p>
-                  <ul className="flex flex-col gap-0.5">
-                    {failures.map((failure) => (
-                      <li key={failure.email}>
-                        <span className="font-medium">{failure.email}</span>: {failure.reason}
-                      </li>
-                    ))}
-                  </ul>
-                </AlertDescription>
-              </Alert>
-            ) : null}
-            {error ? (
-              <Alert role="alert" variant="error">
-                <CircleAlertIcon />
-                <AlertDescription>{error}</AlertDescription>
-              </Alert>
-            ) : null}
           </DialogPanel>
           <DialogFooter>
-            <DialogClose disabled={sending} render={<Button variant="outline" />}>
+            <DialogClose disabled={sending} render={<Button variant="outline" size="default" />}>
               Cancel
             </DialogClose>
-            <Button disabled={sending} type="submit">
+            <Button
+              size="default"
+              variant="default"
+              disabled={sending || count === 0}
+              type="submit"
+            >
               {sending ? <Spinner /> : null}
               {progress && progress.total > 1
                 ? `Sending ${Math.min(progress.done + 1, progress.total)} of ${progress.total}…`

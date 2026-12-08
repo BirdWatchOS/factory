@@ -38,36 +38,34 @@ export function TaskList({
   return (
     <div
       aria-busy={fetching || undefined}
-      className={cn("flex flex-col gap-4 transition-opacity", fetching && "opacity-60")}
+      className={cn("@container flex flex-col transition-opacity", fetching && "opacity-60")}
       ref={listRef}
     >
-      {groups.map((group) => {
-        const headingId = `${baseId}-${group.key}`;
-        return (
-          <section
-            aria-label={group.label ? undefined : "Tasks"}
-            aria-labelledby={group.label ? headingId : undefined}
-            key={group.key}
-          >
-            {group.label ? (
-              <TaskGroupHeader
-                count={group.entries.length}
-                id={headingId}
-                label={group.label}
-                state={group.key}
-              />
-            ) : null}
-            <ul className="flex flex-col gap-px">
-              {group.entries.map((summary) => (
-                <li key={summary.root.id}>
-                  <TaskRow selected={summary.root.id === selectedId} summary={summary} />
-                </li>
-              ))}
-            </ul>
-          </section>
-        );
-      })}
-      {footer}
+      <div className="mt-4 overflow-clip rounded-[10px] border border-border bg-card">
+        {groups.map((group) => {
+          const headingId = `${baseId}-${group.key}`;
+          return (
+            <section
+              aria-label={group.label ? undefined : "Tasks"}
+              aria-labelledby={group.label ? headingId : undefined}
+              className="not-first:border-t not-first:border-border/60"
+              key={group.key}
+            >
+              {group.label ? (
+                <TaskGroupHeader count={group.entries.length} id={headingId} label={group.label} />
+              ) : null}
+              <ul className="divide-y divide-border/60">
+                {group.entries.map((summary) => (
+                  <li key={summary.root.id}>
+                    <TaskRow selected={summary.root.id === selectedId} summary={summary} />
+                  </li>
+                ))}
+              </ul>
+            </section>
+          );
+        })}
+      </div>
+      {footer ? <div className="mt-4">{footer}</div> : null}
     </div>
   );
 }

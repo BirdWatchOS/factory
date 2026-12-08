@@ -1,8 +1,13 @@
-// The Inbox list: All, Needs you, Mentions and Assigned as tabs (kept in the URL), "Mark all
+// The Inbox list: All, Unread, Needs you, Mentions and Assigned as tabs (kept in the URL), "Mark all
 // read", and the items. j and k move between items, o or Enter opens one, e marks it read.
 // After t3code@cba2f06 apps/web/src/components/workflows/WorkflowInbox.tsx.
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
 import { Button } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/button";
+import {
+  Tooltip,
+  TooltipTrigger,
+  TooltipPopup,
+} from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/tooltip";
 import {
   Empty,
   EmptyDescription,
@@ -21,7 +26,7 @@ import { useHotkeys } from "react-hotkeys-hook";
 
 import { ErrorState } from "~/components/error-state";
 import { RowSkeleton } from "~/components/row-skeleton";
-import { useMe } from "~/data/queries";
+import { q, useMe } from "~/data/queries";
 import { useMarkInboxRead, useMarkThreadRead } from "~/data/read-state";
 
 import { keyboardBusy, useListKeys } from "../tasks/list-keys";
@@ -37,6 +42,7 @@ import {
 
 const TAB_LABELS: Record<InboxTab | "all", string> = {
   all: "All",
+  unread: "Unread",
   needs: "Needs you",
   mentions: "Mentions",
   assigned: "Assigned",
@@ -46,6 +52,10 @@ const EMPTY_TEXT: Record<InboxTab | "all", { title: string; description: string 
   all: {
     title: "You're all caught up.",
     description: "Tasks waiting on you, mentions of you and tasks assigned to you show up here.",
+  },
+  unread: {
+    title: "No unread items",
+    description: "You’re all caught up.",
   },
   needs: {
     title: "Nothing is waiting on you.",
@@ -74,14 +84,14 @@ export function InboxList({
   selectedThread: string | null;
 }) {
   const me = useMe();
+  const { data: mentionables = [] } = useQuery(q.mentionables());
+  const mentionActors = [...mentionables.map((person) => person.actor), me.actor];
   const inbox = useQuery({ ...inboxQuery(board), placeholderData: keepPreviousData });
   const markThread = useMarkThreadRead();
-  const markAll = useMarkInboxRead();
   const listRef = useRef<HTMLDivElement>(null);
   useListKeys(listRef, "a[data-inbox-row]");
 
   const items = inbox.data ? inboxItems(inbox.data, tab) : [];
-  const counts = inbox.data ? inboxCounts(inbox.data) : null;
   const markRead = (item: InboxItem) =>
     markThread({ board, root: Number(item.root), through: newestInThread(item) });
 
@@ -97,13 +107,6 @@ export function InboxList({
   );
 
   const view = tab ?? "all";
-  const tabCount = (option: InboxTab | "all"): number | null => {
-    if (!counts) return null;
-    if (option === "needs") return counts.needs;
-    if (option === "mentions") return counts.mentions;
-    if (option === "assigned") return counts.assigned;
-    return null;
-  };
 
   return (
     <div className="flex flex-col gap-3">
@@ -118,28 +121,22 @@ export function InboxList({
           value={[view]}
           variant="segmented"
         >
-          {(["all", "needs", "mentions", "assigned"] as const).map((option) => {
-            const count = tabCount(option);
+          {(["all", "unread", "needs", "mentions", "assigned"] as const).map((option) => {
+            const count = inbox.data
+              ? inboxItems(inbox.data, option === "all" ? undefined : option).length
+              : 0;
             return (
               <Toggle key={option} value={option}>
                 {TAB_LABELS[option]}
-                {count !== null && count > 0 ? (
-                  <span className="text-muted-foreground tabular-nums">{count}</span>
+                {count > 0 ? (
+                  <span className="min-w-[1ch] font-medium text-muted-foreground text-xs tabular-nums">
+                    {count}
+                  </span>
                 ) : null}
               </Toggle>
             );
           })}
         </ToggleGroup>
-        <Button
-          className="ms-auto"
-          disabled={!counts || counts.unread === 0}
-          onClick={() => markAll(board)}
-          size="sm"
-          variant="outline"
-        >
-          <CheckCheckIcon aria-hidden="true" />
-          Mark all read
-        </Button>
       </div>
 
       {inbox.isPending ? (
@@ -166,10 +163,11 @@ export function InboxList({
           className={cn("transition-opacity", inbox.isPlaceholderData && "opacity-60")}
           ref={listRef}
         >
-          <ul aria-label={TAB_LABELS[view]} className="flex flex-col gap-px">
+          <ul aria-label={TAB_LABELS[view]} className="flex flex-col gap-0.5">
             {items.map((item) => (
               <li key={item.key}>
                 <InboxRow
+                  mentionActors={mentionActors}
                   item={item}
                   me={me}
                   onMarkRead={markRead}
@@ -181,5 +179,44 @@ export function InboxList({
         </div>
       )}
     </div>
+  );
+}
+
+// After t3code@cba2f06 apps/web/src/components/workflows/WorkflowsPage.tsx.
+export function InboxHeaderActions({ board }: { board: string }) {
+  const { data } = useQuery(inboxQuery(board));
+  const markAll = useMarkInboxRead();
+  const unread = data ? inboxCounts(data).unread : 0;
+  return (
+    <>
+      {unread > 0 ? (
+        <span className="me-1 hidden text-xs font-normal tabular-nums text-muted-foreground sm:inline">
+          {unread} unread
+        </span>
+      ) : null}
+      <Tooltip>
+        <TooltipTrigger
+          // Disabled buttons receive no pointer events; the wrapper keeps their explanation reachable.
+          render={
+            <span
+              className="me-1 inline-flex rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              tabIndex={unread === 0 ? 0 : undefined}
+            />
+          }
+        >
+          <Button
+            aria-label="Mark all read"
+            disabled={unread === 0}
+            onClick={() => markAll(board)}
+            size="compact"
+            variant="outline"
+          >
+            <CheckCheckIcon aria-hidden="true" />
+            <span className="max-sm:hidden">Mark all read</span>
+          </Button>
+        </TooltipTrigger>
+        <TooltipPopup>{unread > 0 ? "Mark all read" : "Nothing unread"}</TooltipPopup>
+      </Tooltip>
+    </>
   );
 }

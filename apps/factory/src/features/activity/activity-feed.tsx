@@ -2,8 +2,7 @@
 // headings. The newest page is live; "Show older" pins older pages below it. When new events
 // push the live page past the first pinned one, a bridge page fills the gap, so nothing is
 // skipped. While the kind changes, the old rows stay, dimmed. Stories are grouped by calendar
-// day, so the feed re-renders when the day changes, not every minute; each row's age keeps
-// itself current.
+// day, then time bucket. Minute ticks move stories out of Just now; each row keeps its age current.
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
 import { Button } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/button";
 import {
@@ -16,23 +15,26 @@ import {
 } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/empty";
 import { Spinner } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/spinner";
 import { minuteTick } from "@birdwatch/factory-ui/src/vendor/t3code/client-runtime/clock";
-import { TZDate } from "@date-fns/tz";
 import { convexQuery } from "@convex-dev/react-query";
 import { keepPreviousData, useQueries, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { startOfDay } from "date-fns";
 import { ActivityIcon, HashIcon, PlusIcon, UserPlusIcon } from "lucide-react";
 import { useRef, useState, useSyncExternalStore } from "react";
 
 import { ErrorState } from "~/components/error-state";
 import { RowSkeleton } from "~/components/row-skeleton";
-import { useMe } from "~/data/queries";
+import { q, useMe } from "~/data/queries";
 import { api } from "~/lib/api";
 import type { ActivityRow } from "~/lib/board";
-import { dayKey, formatDay, useTimeZone } from "~/lib/time";
+import { dayKey, useTimeZone } from "~/lib/time";
 import { useShell } from "~/shell/shell-context";
 
+import { taskQueries, TASKS_LIMIT } from "~/features/tasks/queries";
+import { activityTimeBucket } from "./activity-time";
+import { filterActivityStories, type ActivityFilter } from "./activity-filter";
+
 import { useListKeys } from "../tasks/list-keys";
+import { activityRoots } from "./story-links";
 import { ActivityStoryRow } from "./activity-row";
 import { groupEvents, mergePages, storiesByDay } from "./group-events";
 import { type ActivityKind, activityQuery } from "./queries";
@@ -55,12 +57,9 @@ const EMPTY_TEXT: Record<ActivityKind | "all", { title: string; description: str
   },
 };
 
-/**
- * The start of today in `zone`, as epoch milliseconds. The clock ticks every minute, but the
- * value, and so the render, changes only when the day does.
- */
-function useStartOfToday(zone: string): number {
-  const read = () => startOfDay(new TZDate(Date.now(), zone)).getTime();
+/** Minute snapshots let fresh stories move out of Just now without changing their order. */
+function useActivityMinute(): number {
+  const read = () => Math.floor(Date.now() / 60_000) * 60_000;
   return useSyncExternalStore(minuteTick.subscribe, read, read);
 }
 
@@ -84,16 +83,26 @@ export function ActivityFeed({
   board,
   kind,
   selectedThread,
+  filter,
 }: {
   board: string;
+  filter?: ActivityFilter;
   kind: ActivityKind | undefined;
   /** The thread open in the side panel, marked in the list. */
   selectedThread: string | null;
 }) {
   const me = useMe();
+  const { data: mentionables = [] } = useQuery(q.mentionables());
+  const mentionActors = [...mentionables.map((person) => person.actor), me.actor];
   const shell = useShell();
   const zone = useTimeZone();
-  const today = useStartOfToday(zone);
+  const now = useActivityMinute();
+  // Read each filter's state directly: open() caps all open states at 200 and can omit counted tasks.
+  const tasks = useQuery(
+    filter
+      ? taskQueries.list(board, { state: filter, limit: TASKS_LIMIT })
+      : taskQueries.open(board),
+  );
   const dayOf = (at: number) => dayKey(at, zone);
   const listRef = useRef<HTMLDivElement>(null);
   useListKeys(listRef, "a[data-activity-row]");
@@ -127,9 +136,11 @@ export function ActivityFeed({
     bridgeRows,
     ...pages.map((page) => page.data?.rows ?? []),
   ]);
+  const knownRoots = activityRoots(rows);
   const hasReactions = rows.some((row) => row.event.type === "reaction.added");
   const glyph = useEmojiGlyph(hasReactions);
-  const days = storiesByDay(groupEvents(rows, dayOf), dayOf);
+  const stories = filterActivityStories(groupEvents(rows, dayOf), filter, tasks.data?.tasks ?? []);
+  const days = storiesByDay(stories, (at) => activityTimeBucket(at, now, zone));
 
   const lastPage = pages.at(-1);
   const nextBefore = befores.length === 0 ? headOlder : (lastPage?.data?.older ?? null);
@@ -154,40 +165,42 @@ export function ActivityFeed({
   if (rows.length === 0) {
     const text = EMPTY_TEXT[kind ?? "all"];
     return (
-      <Empty className={cn(fetching && "opacity-60")} size="compact">
-        <EmptyHeader>
-          <EmptyMedia variant="icon">
-            <ActivityIcon />
-          </EmptyMedia>
-          <EmptyTitle>{text.title}</EmptyTitle>
-          <EmptyDescription>{text.description}</EmptyDescription>
-        </EmptyHeader>
-        <EmptyContent>
-          <div className="flex flex-wrap justify-center gap-2">
-            {kind === "tasks" ? (
-              <Button onClick={shell.openNewTask} size="sm">
-                <PlusIcon aria-hidden="true" />
-                New task
-              </Button>
-            ) : (
-              <Button onClick={() => shell.openCreateChannel()} size="sm">
-                <HashIcon aria-hidden="true" />
-                Create a channel
-              </Button>
-            )}
-            {kind === undefined && me.role === "owner" ? (
-              <Button
-                render={<Link params={{ board }} to="/board/$board/settings/people" />}
-                size="sm"
-                variant="outline"
-              >
-                <UserPlusIcon aria-hidden="true" />
-                Invite people
-              </Button>
-            ) : null}
-          </div>
-        </EmptyContent>
-      </Empty>
+      <div className={cn(fetching && "opacity-60")}>
+        <Empty size="compact">
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              <ActivityIcon />
+            </EmptyMedia>
+            <EmptyTitle>{text.title}</EmptyTitle>
+            <EmptyDescription>{text.description}</EmptyDescription>
+          </EmptyHeader>
+          <EmptyContent>
+            <div className="flex flex-wrap justify-center gap-2">
+              {kind === "tasks" ? (
+                <Button onClick={shell.openNewTask} size="sm">
+                  <PlusIcon aria-hidden="true" />
+                  New task
+                </Button>
+              ) : (
+                <Button onClick={() => shell.openCreateChannel()} size="sm">
+                  <HashIcon aria-hidden="true" />
+                  Create a channel
+                </Button>
+              )}
+              {kind === undefined && me.role === "owner" ? (
+                <Button
+                  render={<Link params={{ board }} to="/board/$board/settings/people" />}
+                  size="sm"
+                  variant="outline"
+                >
+                  <UserPlusIcon aria-hidden="true" />
+                  Invite people
+                </Button>
+              ) : null}
+            </div>
+          </EmptyContent>
+        </Empty>
+      </div>
     );
   }
 
@@ -197,20 +210,43 @@ export function ActivityFeed({
       className={cn("flex flex-col gap-4 transition-opacity", fetching && "opacity-60")}
       ref={listRef}
     >
-      {days.map(({ day, stories }) => {
-        const label = formatDay(stories[0]!.at, zone, today);
+      {filter && tasks.isError ? (
+        <ErrorState
+          error={tasks.error}
+          onRetry={() => void tasks.refetch()}
+          title="Task filter could not load"
+        />
+      ) : filter && tasks.isPending ? (
+        <RowSkeleton count={2} label="Loading filtered activity" variant="message" />
+      ) : filter && stories.length === 0 ? (
+        <p className="py-6 text-sm text-muted-foreground" role="status">
+          No activity matches this filter.
+        </p>
+      ) : null}
+      {days.map(({ day: label, stories }, index) => {
         return (
-          <section aria-label={label} key={`${day}-${stories[0]!.key}`}>
-            <h2 className="sticky top-0 z-20 bg-background/95 px-3 py-1.5 font-medium text-muted-foreground text-xs backdrop-blur-sm">
-              <span suppressHydrationWarning>{label}</span>
+          <section aria-label={label} key={`${label}-${stories[0]!.key}`}>
+            {/* Opaque, with the body's grain pinned to the viewport so the band matches the page;
+                the short gradient below softens rows sliding under it. The Activity route turns
+                off the page's top fade, which would otherwise fade this label. */}
+            <h2
+              className={cn(
+                "sticky top-0 z-20 mb-0 bg-background bg-fixed pb-1 text-xs font-medium leading-4 text-muted-foreground surface-grain after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:h-2 after:bg-background after:bg-fixed after:surface-grain after:[mask-image:linear-gradient(to_bottom,black,transparent)]",
+                index === 0 ? "pt-0" : "pt-4",
+              )}
+              suppressHydrationWarning
+            >
+              {label}
             </h2>
-            <ol className="flex flex-col gap-px">
+            <ol className="flex flex-col">
               {stories.map((story) => (
                 <li key={story.key}>
                   <ActivityStoryRow
                     board={board}
+                    knownRoots={knownRoots}
                     glyph={glyph}
                     me={me.actor}
+                    mentionActors={mentionActors}
                     selected={story.thread !== null && story.thread === selectedThread}
                     story={story}
                   />

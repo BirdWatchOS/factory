@@ -5,6 +5,12 @@ its geometry, its glass surfaces, its fonts and its chat typography. Branding ne
 names, logos, wordmark, app copy or named themes. The CSS is written as our own, with an
 `After` link to `t3code@cba2f06 apps/web/src/index.css`.
 
+T3 Code's tokens and UI components stay the base (Decided, [D87](../design/decisions.md#d87)),
+so T3 Code's coding features can be brought over later and fit. Keep T3's token names and
+values, and list every value that differs in "Where we differ from T3" below. Build screens
+from the copied T3 components in `packages/ui/src/vendor/t3code` before an owned copy or
+hand-written code.
+
 `packages/ui` imports no CSS from its components. The app that uses it sets up Tailwind and
 defines the theme. In `apps/factory/src/styles/` three files do that:
 
@@ -21,17 +27,17 @@ defines the theme. In `apps/factory/src/styles/` three files do that:
   a mouse) and `wco` (a desktop window variant, kept so copied classes stay valid).
 - **Scan the package and the libraries** with `@source`: `packages/ui/src`, and Streamdown's
   and `@streamdown/code`'s `dist/` files (see [libraries.md](./libraries.md#streamdown-markdown)).
-  `@source not` lines in `app.css` leave out 18 files and folders of `packages/ui` that the app
-  never imports (unused agent components, the diff and work-log code, and five primitives), which
-  keeps the stylesheet smaller. `styles/sources.test.ts` fails if the app starts importing one of
+  `@source not` lines in `app.css` leave out 9 files and folders of `packages/ui` that the app
+  never imports (the diff and work-log code, and five primitives), which keeps the stylesheet
+  smaller. The unused agent components were deleted instead (D93). `styles/sources.test.ts` fails if the app starts importing one of
   them; then delete that file's `@source not` line.
-- **Container queries**: the channel column is an `@container`, so the timeline's side gutter and
-  the composer's padding widen at the column's width (640px), not the window's.
+- **Container queries**: chat lanes use their containing width to size gutters and composer padding. In the redesign the channel column holds a Slack-style timeline of topic cards, oldest at the top; replies never move a card (Decided, [D86](../design/decisions.md#d86)). Composers belong to thread and task panels and the create popups (Proposed, [P109](../design/decisions.md#p109)).
 - **Base rules**: `* { @apply border-border outline-ring/50; }` and `outline-offset: -2px`, so
   focus outlines stay inside controls at clipped edges. Lucide icons draw with a 1.75 stroke.
   The page background is `--app-chrome-background`, and the page does not bounce at its edges
   (`overscroll-behavior: none`).
-- **Owned CSS**: `agent.css` adds `scroll-fade`, `shimmer` and the toast animations.
+- **Owned CSS**: `agent.css` adds `scroll-fade` and the toast animations. Its `shimmer` section
+  went with the deleted agent components (D93).
 - **React Compiler**: on in the app's build. T3 Code builds with it, and its copies assume it.
 
 ## Fonts (Proposed, P105)
@@ -55,31 +61,39 @@ range downloads only when a page shows a character in it. The `font-emoji` utili
 
 ## Palette (D73)
 
-| Part    | Light                                     | Dark                                   |
-| ------- | ----------------------------------------- | -------------------------------------- |
-| Page    | `--background`: zinc 25 (near white)      | `--background`: `#000` (true black)    |
-| Primary | Blue, `oklch(0.488 0.217 264)`            | Blue, `oklch(0.571 0.21 264)`          |
-| Greys   | Tailwind's zinc and neutral scales        | The same scales, with soft white fills |
-| Corners | `--radius: 0.5rem`, `--radius-sm` … `3xl` | the same                               |
-| Texture | A faint grain (`surface-grain`)           | the same                               |
+| Part    | Light                                     | Dark                                                      |
+| ------- | ----------------------------------------- | --------------------------------------------------------- |
+| Page    | `--background`: zinc 25 (near white)      | `--background`: `#000` (true black)                       |
+| Primary | Blue, `oklch(0.488 0.217 264)`            | Blue, `oklch(0.571 0.21 264)`                             |
+| Greys   | Tailwind's zinc and neutral scales        | Tailwind's neutral scale on black, with white-alpha fills |
+| Corners | `--radius: 0.5rem`, `--radius-sm` … `3xl` | the same                                                  |
+| Texture | A faint grain (`surface-grain`)           | the same                                                  |
 
 - **The sidebar** keeps its own quiet palette. The shell sets `data-app-sidebar` on the
   sidebar element, and `theme.css` overrides the tokens inside it.
+- **Dark surfaces** follow T3 (Decided, [D88](../design/decisions.md#d88)). The canvas and sidebar
+  are `#000`. Cards, popovers and the raised surface mix neutral-950 with 3% white. Secondary
+  and muted fills are white at 3%; accent is 4%, border 8% and input 11%. Sidebar rows use
+  white-alpha fills at 8% on hover, 11% when pressed and 7% when selected. Row metadata is
+  `#8f8f8f`. Alpha fills stack on any surface.
 - **Contrast aliases** (`--contrast-foreground`, `--contrast-muted-foreground`,
-  `--contrast-accent`, `--contrast-placeholder`) are plain aliases of the palette. The copied
-  T3 primitives read them.
+  `--contrast-accent`, `--contrast-placeholder`) are computed as T3 does from
+  `--appearance-contrast-*`: base 100%, text and border boosts 0%. At these defaults they
+  equal the palette. The copied T3 primitives read them.
 - **Status colors**: `success`, `info`, `warning` and `error`, each with `-foreground`, and
   `warning-surface` and `error-surface` for banners.
 
 ## Theme variables (P49, Proposed)
 
 Our tokens use shadcn's CSS variable names. T3 Code's stylesheet uses the same names, so the
-copied primitives, the owned copies and Streamdown all pick up one theme with no overrides.
+copied primitives, the owned copies and Streamdown all pick up one theme. No global CSS
+restyles the copied primitives. Screens reach a look through their variant and size props
+(Decided, [D87](../design/decisions.md#d87), [D89](../design/decisions.md#d89)).
 
 | Group                  | Variables                                                                                                                                                                                                                                              |
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | shadcn core            | `--background`, `--foreground`, `--card`, `--popover`, `--primary`, `--secondary`, `--muted`, `--accent`, `--destructive` (each with `-foreground`), `--border`, `--input`, `--ring`, `--radius`                                                       |
-| Extra colors (T3)      | `success`, `info`, `warning` (each with `-foreground`), `warning-surface`, `error`, `error-foreground`, `error-surface`, `code`, `placeholder`, `secondary-label`, `icon-muted`, `surface-raised`, the `message*` and `sidebar*` colors                |
+| Extra colors (T3)      | `success`, `info`, `warning` (each with `-foreground`), `warning-surface`, `error`, `error-foreground`, `error-surface`, `code`, `placeholder`, `secondary-label`, `icon-muted`, the `message*` and `sidebar*` colors                                  |
 | Sizes                  | `--radius-sm` … `--radius-3xl`, `--text-2xs` … `--text-5xs` (each with its `--text-*--line-height`), `--control-radius`, `--font-size-code` (13px)                                                                                                     |
 | Layout                 | `--workspace-topbar-height` (52px), `--workspace-gutter` (0.75rem, 1.25rem from `sm`), `--chat-content-max-width` (46rem), `--chat-composer-drawer-inset`, `--thread-details-panel-width` (17.5rem), `--panel-animation-duration` (180ms), `--z-sheet` |
 | Read raw by T3 copies  | `--contrast-*`, `--command-shell-inset`, `--command-content-inset`, `--app-scrollbar-*`, `--glass-blur`, `--glass-opacity`, `--glass-saturation`, `--alert-glass-tint`                                                                                 |
@@ -87,6 +101,23 @@ copied primitives, the owned copies and Streamdown all pick up one theme with no
 
 `cn` in `packages/ui/src/lib/utils.ts` must know every custom `--text-*` size (today `2xs`
 to `5xs`). Keep the two in step.
+
+## Type scale (D89)
+
+Decided ([D89](../design/decisions.md#d89)): use T3's registered type scale and stock control sizes.
+
+| Text class | Size | Role                          |
+| ---------- | ---- | ----------------------------- |
+| `text-sm`  | 14px | Body and control text         |
+| `text-xs`  | 12px | Metadata and compact controls |
+| `text-2xs` | 11px | Small badges and counters     |
+| `text-3xs` | 10px | Small badges and counters     |
+
+Buttons use `compact` (28px), `sm` (28px on desktop), `xs` (24px on desktop), `icon-sm`
+(28px on desktop) and `icon-xs` (24px on desktop). As in T3, the button's base `sm:text-sm`
+wins over `compact`'s `text-xs`: a compact button shows 12px text on phones and 14px from
+`sm` up. Use the size props for each copied control.
+Do not add `text-[Npx]` classes or force heights on copied components.
 
 ## Utilities and global rules
 
@@ -96,7 +127,7 @@ to `5xs`). Keep the two in step.
 | Phones             | `pt-safe`, `pb-safe`, `pl-safe`, `pr-safe`: padding for the screen's safe areas                                                                                                                                                                                   |
 | Status dots        | `animate-status-pulse` and `animate-status-ping`                                                                                                                                                                                                                  |
 | T3 composer copies | Theme tokens `--shadow-composer`, `--shadow-composer-dark` and `--background-image-composer-seam-above` (in `@theme inline`: the seam reads `--chat-composer-attached-tint` and `--chat-composer-attachment-overlap`, which `ComposerBanner` sets on the element) |
-| Owned copies       | `scroll-fade`, `shimmer`, toast keyframes: all in `agent.css`                                                                                                                                                                                                     |
+| Owned copies       | `scroll-fade`, toast keyframes: all in `agent.css`                                                                                                                                                                                                                |
 | Base UI            | Suppress focus rings on menu, select and popover popups; stack modal backdrops (`[data-base-ui-inert]:has(+ [data-slot$="-positioner"])`)                                                                                                                         |
 | Theme switching    | `.no-transitions` turns transitions off while the theme changes, so colors do not fade                                                                                                                                                                            |
 
@@ -105,7 +136,7 @@ to `5xs`). Keep the two in step.
 `chat.css` is after `t3code@cba2f06 apps/web/src/index.css` (its `.chat-markdown`,
 `.composer-tiptap` and chat lane rules).
 
-- **Lanes**: `.chat-content-lane` centers the timeline at `--chat-content-max-width`;
+- **Lanes**: `.chat-content-lane` centers thread and task chat replies at `--chat-content-max-width`;
   `.chat-composer-lane`, `.chat-banner-lane` and `.chat-scroll-to-bottom` line up with it.
 - **Message text**: the `Markdown` component adds `.chat-markdown`. It styles headings, lists
   (nested lists change their markers), task lists, links, quotes, inline code, Streamdown's code
@@ -118,14 +149,67 @@ to `5xs`). Keep the two in step.
 
 ## Avatars (Proposed, P96)
 
-`components/avatar.tsx` draws the first letter of the actor's name on one of 12 tones. The tone
-comes from a hash of the actor ID, so an actor has the same tone everywhere. People are round;
-agents and services are rounded squares, and agents carry a small bot badge.
+`components/avatar.tsx` draws people as round initials on one of 12 tones, hashed from the
+actor ID. Agents and services share a bot icon on a rounded-square tile (8px radius at 32px).
+Their name selects a stable tint from lime through fuchsia, avoiding error-like red and amber.
+
+Initials use weight 600, line-height 1 and cap-height trimming where supported. The 16, 20,
+24, 32 and 40px avatars use 10, 10, 11, 12 and 14px text. Stacks overlap by 6px, with a 2px
+ring matching `--row-bg` or the page background. They show up to three faces by default,
+then a neutral +N disc of the same size that touches the last face without overlapping it, so
+the "+" stays readable. Set `showOverflow={false}` when a caller supplies its own count.
 
 ## Old names
 
-Every variable, utility and class the first version's CSS defined still exists, so screens
-written before D73 keep working.
+Unused color aliases (`--subtle-foreground`, the `--color-zinc-*` dark surfaces, the
+`info`, `success` and self-mention surfaces, the neutral chip and completed-task colors),
+`--shadow-overlay` and the global control overrides were removed under [D87](../design/decisions.md#d87) to
+[D91](../design/decisions.md#d91). The raw `--surface-raised` variable stays: the composer
+copies read it.
+
+## Where we differ from T3
+
+These are the values Factory keeps that differ from T3. The reference is
+`t3code@cba2f06 apps/web/src/index.css`, read on 2026-12-08. Owned files keep Factory's
+kebab-case names. Copied and ported T3 files keep T3's names and exports
+(Decided, [D90](../design/decisions.md#d90)).
+
+| Token or rule                                                                                                         | T3 value                                                                             | Factory value                                                                                         | Reason                                                                                                             |
+| --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `--font-sans`                                                                                                         | `-apple-system`, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif | The same, then Apple Color Emoji, Segoe UI Emoji, Segoe UI Symbol, Noto Color Emoji and Factory Emoji | Emoji draw in color on systems without a color emoji font ([P105](../design/decisions.md#p105)).                   |
+| `--font-emoji` (ours)                                                                                                 | None                                                                                 | Apple, Segoe and Noto Color Emoji, Factory Emoji                                                      | Reactions and the emoji picker never fall back to a text font's symbols.                                           |
+| `--muted-foreground`, light, in the root and sidebar (`--sidebar-muted-foreground` follows)                           | zinc-500, `#71717b`                                                                  | `#6b6b73`                                                                                             | Muted text clears 4.5:1 on the canvas, the sidebar and the accent.                                                 |
+| `--placeholder`                                                                                                       | `var(--muted-foreground)`                                                            | `#8a8a90` light, `#8a8a8f` dark                                                                       | Muted text is darker here for contrast, so placeholders keep their own lighter value and still look empty.         |
+| `--selection-surface` (ours)                                                                                          | None                                                                                 | Primary at 6% over the background (16% in dark)                                                       | Selected task, message, topic and activity rows. T3 has selection tokens only for the sidebar.                     |
+| `--animate-message-flash` (ours, `chat.css`)                                                                          | None                                                                                 | `message-flash 2.5s ease-out`                                                                         | Lights up a message you jump to.                                                                                   |
+| `.header-scroll-fade` (ours; T3's `topbar-scroll-fade` stays too)                                                     | `topbar-scroll-fade` mask                                                            | An eased top fade, combined with the message scroller's bottom fade                                   | A glyph at the header edge fades out instead of being cut, and the scrollbar lane stays opaque.                    |
+| `--panel-animation-duration`, `--font-size-code`, `--workspace-titlebar-content-left`, `--chat-composer-drawer-inset` | Set at run time from settings or by the component                                    | Fixed in `theme.css`: 180ms, 13px, the computed default and 0px                                       | Factory has no client settings yet (the stand-in is `client-settings.ts`). The names match, so T3 code reads them. |
+| Avatar tones (`components/avatar.tsx`)                                                                                | No avatar component                                                                  | 12 hashed tones: palette 100 and 700 in light; palette 400 at 22% over the background in dark         | Factory's people and agents have no pictures ([P96](../design/decisions.md#p96)), and T3 has no avatar to follow.  |
+| `chat.css` inline code                                                                                                | `0.85em` text, `0.35em` padding                                                      | 12px text, 3px padding                                                                                | Tuned for the board's chat ([D74](../design/decisions.md#d74)); review against T3 when its chat is ported.         |
+| `chat.css` strong text                                                                                                | Weight 700                                                                           | Weight 600                                                                                            | Tuned for the board's chat ([D74](../design/decisions.md#d74)); review against T3 when its chat is ported.         |
+| `chat.css` block spacing                                                                                              | `0.65rem` margins                                                                    | 8px between blocks                                                                                    | Tuned for the board's chat ([D74](../design/decisions.md#d74)); review against T3 when its chat is ported.         |
+| Markdown table controls                                                                                               | T3's table wrapper and plain table                                                   | Streamdown's table controls                                                                           | Tuned for the board's chat ([D74](../design/decisions.md#d74)); review against T3 when its chat is ported.         |
+| Markdown task-list items                                                                                              | Plain input                                                                          | T3's Checkbox                                                                                         | Tuned for the board's chat ([D74](../design/decisions.md#d74)); review against T3 when its chat is ported.         |
+
+**Left out on purpose:**
+
+- Branding: the named themes and the `data-theme-id` rules, the stage art (`--stage-*`,
+  `--sidebar-stage-fade`) and the ultrathink spectrum.
+- No desktop client yet: the Electron and WCO rules (`--desktop-window-right-resize-inset`,
+  `--native-titlebar-height`, `--workspace-controls-right` and the `.wco` geometry).
+- Not ported yet: the diff, terminal, agent-timeline, guest, update and settings-slider tokens.
+  They come in unchanged with their feature.
+
+## Restyle guard (D92)
+
+`pnpm lint` runs T3 Code's `shadcn/no-restyle` rule from `@shadcn/lint` 0.1.5 as a warning
+(Decided, [D92](../design/decisions.md#d92)). A call site may add only layout classes, such as
+`mt-4`, `w-full` or `shrink-0`, to a copied T3 Code primitive (an import from
+`packages/ui/src/vendor/t3code/components/ui`). Color, type, spacing, shape, effects and motion
+stay in the primitive and its variants. `CollapsibleTrigger` may take all of them, as in T3 Code.
+The rule covers `apps/factory/src` and `packages/ui/src`, but not `packages/ui/src/vendor`. Its
+settings are in `.oxlintrc.json`, after `t3code@cba2f06 vite.config.ts`. On 2026-12-08 it
+reported 73 warnings in 26 files.
 
 ## Avoid
 

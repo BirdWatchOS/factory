@@ -1,0 +1,267 @@
+// Topic cards as pure data, shared by cards and announcements.
+import { isPendingId, rowKey } from "~/data/optimistic";
+import type { TopicThread, Linked } from "~/data/queries";
+import { MarkdownManager } from "@tiptap/markdown";
+
+import { titleOf } from "~/lib/board";
+import { formatAgo } from "~/lib/time";
+
+import { messageNumber } from "./timeline-model";
+
+export function mergeTimelinePages(pages: TopicThread[][]): TopicThread[] {
+  const byKey = new Map<string, TopicThread>();
+  for (const thread of pages.flat()) {
+    const key = rowKey(thread.root);
+    const previous = byKey.get(key);
+    if (!previous || (isPendingId(previous.root.id) && !isPendingId(thread.root.id)))
+      byKey.set(key, thread);
+  }
+  return [...byKey.values()]
+    .filter((thread) => !thread.root.deleted || thread.replies > 0)
+    .sort((a, b) => {
+      const na = messageNumber(a.root),
+        nb = messageNumber(b.root);
+      if (na !== null && nb !== null) return na - nb;
+      if (na !== null) return -1;
+      if (nb !== null) return 1;
+      return a.root.createdAt - b.root.createdAt;
+    });
+}
+
+export function topicTitle(thread: TopicThread): string {
+  return thread.title || titleOf(thread.root.text) || `#${thread.root.id}`;
+}
+
+type Lexer = MarkdownManager["instance"]["Lexer"];
+type Token = ReturnType<Lexer["lex"]>[number];
+let previewLexer: Lexer | undefined;
+
+export type TopicPreview = {
+  markdown: string;
+  table: { rows: number } | null;
+  rich: boolean;
+  cut: boolean;
+};
+
+/** Remove image tokens without flattening the surrounding inline Markdown. */
+function withoutImages(token: Token): string {
+  if (token.type === "image") return "";
+  if (!("tokens" in token) || !token.tokens) return token.raw;
+  let offset = 0;
+  let result = "";
+  for (const child of token.tokens) {
+    const at = token.raw.indexOf(child.raw, offset);
+    if (at < 0) continue;
+    result += token.raw.slice(offset, at) + withoutImages(child);
+    offset = at + child.raw.length;
+  }
+  return result + token.raw.slice(offset);
+}
+
+function codeLine(line: string): string {
+  const longest = Math.max(0, ...[...line.matchAll(/`+/g)].map((match) => match[0].length));
+  const fence = "`".repeat(longest + 1);
+  const padding = line.startsWith("`") || line.endsWith("`") ? " " : "";
+  return `${fence}${padding}${line}${padding}${fence}`;
+}
+
+function normalizedTitle(text: string): string {
+  return text
+    .replace(/\p{Extended_Pictographic}|\p{Emoji_Modifier}|\u200d|\ufe0f|\p{P}/gu, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+}
+
+function sameTitle(line: string, title: string): boolean {
+  const want = normalizedTitle(title);
+  return want !== "" && normalizedTitle(line) === want;
+}
+
+/** A bounded, structural preview. The package lexer owns all Markdown parsing. */
+export function previewMarkdown(text: string, title: string): TopicPreview {
+  const tokens = (previewLexer ??= new MarkdownManager().instance.Lexer).lex(text);
+  const blocks: string[] = [];
+  let table: TopicPreview["table"] = null;
+  let rich = false;
+  let cut = false;
+  function blockOf(token: Token, skipTitle: boolean): string {
+    let block = "";
+    switch (token.type) {
+      case "paragraph": {
+        const raw = withoutImages(token).trim();
+        const [head = "", ...rest] = raw.split("\n");
+        block = skipTitle && sameTitle(titleOf(head), title) ? rest.join("\n").trim() : raw;
+        break;
+      }
+      case "heading": {
+        const heading = token as Extract<Token, { type: "heading" }>;
+        if (!skipTitle) {
+          const inline = heading.tokens.map(withoutImages).join("").trim();
+          if (inline) block = `**${inline}**`;
+        }
+        break;
+      }
+      case "list": {
+        const list = token as Extract<Token, { type: "list" }>;
+        const offset = skipTitle ? 1 : 0;
+        if (list.items.length > offset + 3) cut = true;
+        // The skipped title item may also carry sub-items, paragraphs, code or a table.
+        const skipped = skipTitle ? list.items[0] : undefined;
+        if (skipped?.text.trim().includes("\n")) cut = true;
+        for (const part of skipped?.tokens ?? []) if (part.type === "table") blockOf(part, false);
+        block = list.items
+          .slice(offset, offset + 3)
+          .map((item, index) => {
+            if (item.tokens.some((part) => part.type === "list" && withoutImages(part).trim()))
+              cut = true;
+            let content = item.tokens
+              .filter(
+                (part) => part.type !== "list" && part.type !== "checkbox" && part.type !== "space",
+              )
+              .map((part) =>
+                part.type === "text" ? withoutImages(part).trim() : blockOf(part, false),
+              )
+              .filter(Boolean)
+              .join(item.loose ? "\n\n" : "\n");
+            if (item.task) content = content.replace(/^\[[ xX]\][ \t]+/, "");
+            if (!content) return "";
+            const marker = list.ordered ? `${Number(list.start) + offset + index}.` : "-";
+            const task = item.task ? `[${item.checked ? "x" : " "}] ` : "";
+            return `${marker} ${task}${content.replaceAll("\n", `\n${" ".repeat(marker.length + 1)}`)}`;
+          })
+          .filter(Boolean)
+          .join("\n");
+        if (block) rich = true;
+        break;
+      }
+      case "blockquote": {
+        const quote = token as Extract<Token, { type: "blockquote" }>;
+        const content = quote.tokens
+          .map((part) => blockOf(part, false))
+          .filter(Boolean)
+          .join("\n\n");
+        if (content)
+          block = content
+            .split("\n")
+            .map((line) => `> ${line}`)
+            .join("\n");
+        if (block) rich = true;
+        break;
+      }
+      case "code": {
+        const code = token as Extract<Token, { type: "code" }>;
+        const lines = code.text.split("\n").filter((line) => line.trim());
+        if (skipTitle) lines.shift();
+        if (lines.length > 1) cut = true;
+        if (lines[0]) {
+          block = codeLine(lines[0]) + (lines.length > 1 ? " …" : "");
+          rich = true;
+        }
+        break;
+      }
+      case "table": {
+        const dropped = token as Extract<Token, { type: "table" }>;
+        table ??= { rows: dropped.rows.length };
+        cut = true;
+        break;
+      }
+    }
+    return block;
+  }
+  let first = true;
+  for (const token of tokens) {
+    if (token.type === "space" || token.type === "def") continue;
+    const block = blockOf(token, first && sameTitle(titleOf(token.raw), title));
+    first = false;
+    if (block) blocks.push(block);
+    if (blocks.length >= 4) {
+      cut ||= tokens
+        .slice(tokens.indexOf(token) + 1)
+        .some(
+          (remaining) =>
+            remaining.type !== "space" &&
+            remaining.type !== "def" &&
+            Boolean(withoutImages(remaining).trim()),
+        );
+      break;
+    }
+  }
+  // Definitions may follow the visible blocks; retain them for reference links.
+  const definitions = tokens.filter((token) => token.type === "def").map((token) => token.raw);
+  return {
+    markdown: blocks.length ? [...blocks, ...definitions].join("\n\n") : "",
+    table,
+    rich,
+    cut,
+  };
+}
+
+export function topicPreviewMarkdown(thread: TopicThread): TopicPreview {
+  return thread.root.deleted
+    ? { markdown: "", table: null, rich: false, cut: false }
+    : previewMarkdown(thread.root.text, topicTitle(thread));
+}
+
+export type LinkChip =
+  | ({ kind: "task" } & Linked["tasks"][number])
+  | ({ kind: "thread" } & Linked["threads"][number]);
+
+export function linkChips(linked: Linked, max = 2): { chips: LinkChip[]; more: number } {
+  const chips: LinkChip[] = [
+    ...linked.tasks.map((task) => ({ kind: "task" as const, ...task })),
+    ...linked.threads.map((thread) => ({ kind: "thread" as const, ...thread })),
+  ].slice(0, max);
+  return {
+    chips,
+    more: Math.max(0, linked.taskCount + linked.threadCount + linked.privateCount - chips.length),
+  };
+}
+
+/** Known hidden titles, plus counts the server did not include in its short link preview. */
+export function hiddenLinks(linked: Linked, chips: readonly LinkChip[]) {
+  const shown = new Set(chips.map((chip) => `${chip.kind}:${chip.id}`));
+  const items: LinkChip[] = [
+    ...linked.tasks.map((task) => ({ kind: "task" as const, ...task })),
+    ...linked.threads.map((thread) => ({ kind: "thread" as const, ...thread })),
+  ].filter((item) => !shown.has(`${item.kind}:${item.id}`));
+  return {
+    items,
+    unlisted: Math.max(0, linked.taskCount + linked.threadCount - chips.length - items.length),
+    privateCount: linked.privateCount,
+  };
+}
+
+export function moreLinksLabel(more: number, hidden: ReturnType<typeof hiddenLinks>): string {
+  const details = hidden.items.map((item) => `#${item.id} ${item.title}`);
+  if (hidden.unlisted) details.push(`${hidden.unlisted} more`);
+  if (hidden.privateCount) details.push(`${hidden.privateCount} private`);
+  return `${more} more linked ${more === 1 ? "item" : "items"}${details.length ? `: ${details.join(", ")}` : ""}`;
+}
+
+export function lastReplyText(at: number, now: number, timeZone: string): string {
+  const age = formatAgo(at, now, timeZone);
+  if (age === "now") return "Last reply just now";
+  return `Last reply ${age}${/^\d+[mhd]$/.test(age) ? " ago" : ""}`;
+}
+
+export function recentRepliers(thread: TopicThread): string[] {
+  const actors = thread.replyActors;
+  return actors ?? (thread.last ? [thread.last.author.actor] : []);
+}
+
+export function repliesText(n: number): string {
+  return n === 0 ? "" : `${n} ${n === 1 ? "reply" : "replies"}`;
+}
+
+export function titleCounterVisible(length: number): boolean {
+  return length >= 160;
+}
+
+export const EMPTY_LINKED: Linked = {
+  tasks: [],
+  threads: [],
+  taskCount: 0,
+  threadCount: 0,
+  privateCount: 0,
+};

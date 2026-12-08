@@ -11,6 +11,7 @@ import {
   AutocompletePopup,
 } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/autocomplete";
 import { Badge } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/badge";
+import { Button } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/button";
 import { XIcon } from "lucide-react";
 import { matchSorter } from "match-sorter";
 import { useId, useState } from "react";
@@ -82,24 +83,21 @@ export function LabelsEditor({
         <ul aria-label={label} className="flex flex-wrap gap-1">
           {shown.map(([key, text]) => (
             <li key={key}>
-              <Badge
-                className="max-w-60 gap-0.5 pe-0.5 font-normal"
-                size="default"
-                variant="outline"
-              >
+              <Badge className="max-w-60" size="default" variant="outline">
                 <span className="truncate">
                   <span className="text-muted-foreground">{text ? `${key}:` : key}</span>
                   {text ? ` ${text}` : null}
                 </span>
-                <button
+                <Button
                   aria-label={`Remove label ${labelText(key, text)}`}
-                  className="inline-flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-sm text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none"
+                  variant="ghost-muted"
+                  size="icon-tiny"
                   disabled={disabled}
                   onClick={() => remove(key)}
                   type="button"
                 >
                   <XIcon className="size-3" />
-                </button>
+                </Button>
               </Badge>
             </li>
           ))}

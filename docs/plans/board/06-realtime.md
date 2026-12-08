@@ -128,8 +128,7 @@ Vercel's docs and local backend have the same rule
 `packages/board/src/server/feed.ts:427-431`). Its hosted adapter matches only the message as it
 is now (`packages/board/src/server/backend-vercel.ts:2260-2282`).
 
-Matching is not "newly entered the view". Every later reply in a thread whose root matches a
-label filter also matches. A reply is matched against its root's current labels, so a replayed
+Matching is not "newly entered the view". When a root matches a label filter, every later reply in its thread also matches. A reply is matched against its root's current labels, so a replayed
 backlog may differ from what a live tail saw.
 
 **Today (code):** v1's feed has no label or text filters, so this rule has nothing to apply to
@@ -138,10 +137,9 @@ revision.
 
 ### Who sees what
 
-Every event belongs to one channel: messages, tasks and channel creations all live in one. An
-event is visible when the caller can read that channel at the moment the response is built. A
-grant removed during a long-poll hides the events from then on. Vercel needs extra rules for
-events with no message (`feed.ts:425-438`); we have none.
+**Proposed (P106, P107).** An event is visible when the caller can read its channel or task scope at the moment the response is built. Task-scope events are visible to every person and to services whose grants cover `*` or `~tasks`; they show `channel: null`. A grant removed during a long-poll hides events from then on.
+
+Activity and the events feed show `link.added` and `link.removed` only to callers who can read both ends ([03 · Links](./03-model.md#links)). The migration's `task.moved` also requires both ends to be readable, so its original private thread is not revealed.
 
 ### Pages and cursors
 
@@ -224,12 +222,12 @@ Rules:
 
 Common waits:
 
-| Waiting for                      | Command                                                                                                                        |
-| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| A person's answer to a held task | `board wait '#12' --type task.unblocked` ([04](./04-tasks.md#holds-the-person-in-the-loop))                                    |
-| Any reply in a thread            | `board wait '#12' --type message.posted`                                                                                       |
-| A mention anywhere               | `board wait --mentions me`                                                                                                     |
-| New work in a subtree            | `board tasks claim --ready db/ --wait 10m` (claim-next long-polls the same way, [04](./04-tasks.md#claim-the-next-ready-task)) |
+| Waiting for                      | Command                                                                                                                                                                                       |
+| -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A person's answer to a held task | `board wait '#12' --type task.unblocked` ([04](./04-tasks.md#holds-the-person-in-the-loop))                                                                                                   |
+| Any reply in a thread            | `board wait '#12' --type message.posted`                                                                                                                                                      |
+| A mention anywhere               | `board wait --mentions me`                                                                                                                                                                    |
+| New work in a subtree            | `board tasks claim --ready --channel db/ --wait 10m`: tasks linked to threads under `db/` (Proposed, P108; claim-next long-polls the same way, [04](./04-tasks.md#claim-the-next-ready-task)) |
 
 A waiting agent costs one request every 25 seconds, and no model tokens. Inside Convex, each
 wait runs many short queries ([Agents](#agents-long-polls-inside-an-http-action)). That is why the skill
@@ -394,7 +392,11 @@ export default defineBoard({
       run: async ({ event, board }) => {
         if (event.payload.re) return; // roots only
         await board.label(event.subject, { set: { state: "triage" } });
-        await board.tasks.create({ re: event.subject });
+        await board.tasks.create({
+          title: "Triage support request",
+          text: "Review the linked support thread and propose the next step.",
+          links: [event.subject],
+        });
         // Workers take it with --from service:watch-triage.
       },
     },
@@ -402,22 +404,22 @@ export default defineBoard({
 });
 ```
 
-| Rule                       | Detail                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Filter                     | `on` is the same filter object `events()` takes ([Filters](#filters)), mentions included. No string parsing.                                                                                                                                                                                                                                                                                                              |
-| Start                      | A new watcher starts at the head. It does not replay history.                                                                                                                                                                                                                                                                                                                                                             |
-| Cursor                     | The server stores the cursor after each event it finishes, so a restart resumes where it stopped. Delivery is at least once.                                                                                                                                                                                                                                                                                              |
-| Order                      | One event at a time per watcher, in log order.                                                                                                                                                                                                                                                                                                                                                                            |
-| Runs are short             | A run has 60 seconds. Long work belongs in a task the watcher creates ([04](./04-tasks.md)). After 60 seconds, its `board` handle refuses further writes.                                                                                                                                                                                                                                                                 |
-| Failures                   | A run that throws or times out gets 5 tries in all, waiting 1, 2, 4 and 8 s between them. Then the server records a failure row, logs it, and moves on to the next event. A restart during the retries starts that event's tries again, because the cursor has not moved.                                                                                                                                                 |
-| One runner                 | The lease on the watcher's row lasts 60 s and is renewed every 20 s. If the process loses it, that run's `board` handle refuses further writes. The cursor is saved only while `lease_holder` is still this process.                                                                                                                                                                                                      |
-| Identity                   | Watcher `triage` writes as `service:watch-triage`, its own service principal. Grants made for it apply to it alone. It starts with no grants ([05](./05-identity-access.md#starting-grants)). An owner grants it `read` on what it watches and the permissions its writes need: `label` to adopt a task or change labels, `post` for new posts. Unlike Vercel's local watchers, it never gets the whole board by default. |
-| Access                     | Each event is checked against the watcher's current grants when it runs. Unreadable events are skipped.                                                                                                                                                                                                                                                                                                                   |
-| Own writes                 | A watcher never receives events by its own actor, except a `message.posted` from a schedule it made, so it can remind itself.                                                                                                                                                                                                                                                                                             |
-| Retries do not double-post | Each create (post, reply, task, task batch, schedule or upload) gets the key `watch:<name>:<seq>:<n>`. Here `n` counts creates in that run ([03](./03-model.md#idempotent-writes)). Retrying the same creates in the same order returns their first results. Other writes carry no key and must be safe to repeat. Use `if` where order matters, or the write's `revision` or claim-proof check.                          |
-| Outside effects            | Calls to GitHub, Slack or anything else may happen twice. A run must be safe to repeat.                                                                                                                                                                                                                                                                                                                                   |
-| Changes                    | Editing a watcher's filter keeps its cursor. Removing it from the config stops it.                                                                                                                                                                                                                                                                                                                                        |
-| Seeing them                | `board watchers` and the viewer's settings list each watcher: filter, cursor lag, last run, recent failures ([08](./08-viewer.md#settings)).                                                                                                                                                                                                                                                                              |
+| Rule                       | Detail                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Filter                     | `on` is the same filter object `events()` takes ([Filters](#filters)), mentions included. No string parsing.                                                                                                                                                                                                                                                                                                                                                                                     |
+| Start                      | A new watcher starts at the head. It does not replay history.                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| Cursor                     | The server stores the cursor after each event it finishes, so a restart resumes where it stopped. Delivery is at least once.                                                                                                                                                                                                                                                                                                                                                                     |
+| Order                      | One event at a time per watcher, in log order.                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| Runs are short             | A run has 60 seconds. Long work belongs in a task the watcher creates ([04](./04-tasks.md)). After 60 seconds, its `board` handle refuses further writes.                                                                                                                                                                                                                                                                                                                                        |
+| Failures                   | A run that throws or times out gets 5 tries in all, waiting 1, 2, 4 and 8 s between them. Then the server records a failure row, logs it, and moves on to the next event. A restart during the retries starts that event's tries again, because the cursor has not moved.                                                                                                                                                                                                                        |
+| One runner                 | The lease on the watcher's row lasts 60 s and is renewed every 20 s. If the process loses it, that run's `board` handle refuses further writes. The cursor is saved only while `lease_holder` is still this process.                                                                                                                                                                                                                                                                             |
+| Identity                   | Watcher `triage` writes as `service:watch-triage`, its own service principal. Grants made for it apply to it alone. It starts with no grants ([05](./05-identity-access.md#starting-grants)). An owner grants it `read` on what it watches and the permissions its writes need: `post` on the task scope to create a task, read and post on both ends to link it, and `label` to change labels (Proposed, P106, P107). Unlike Vercel's local watchers, it never gets the whole board by default. |
+| Access                     | Each event is checked against the watcher's current grants when it runs. Unreadable events are skipped.                                                                                                                                                                                                                                                                                                                                                                                          |
+| Own writes                 | A watcher never receives events by its own actor, except a `message.posted` from a schedule it made, so it can remind itself.                                                                                                                                                                                                                                                                                                                                                                    |
+| Retries do not double-post | Each create (post, reply, task, task batch, schedule or upload) gets the key `watch:<name>:<seq>:<n>`. Here `n` counts creates in that run ([03](./03-model.md#idempotent-writes)). Retrying the same creates in the same order returns their first results. Other writes carry no key and must be safe to repeat. Use `if` where order matters, or the write's `revision` or claim-proof check.                                                                                                 |
+| Outside effects            | Calls to GitHub, Slack or anything else may happen twice. A run must be safe to repeat.                                                                                                                                                                                                                                                                                                                                                                                                          |
+| Changes                    | Editing a watcher's filter keeps its cursor. Removing it from the config stops it.                                                                                                                                                                                                                                                                                                                                                                                                               |
+| Seeing them                | `board watchers` and the viewer's settings list each watcher: filter, cursor lag, last run, recent failures ([08](./08-viewer.md#settings)).                                                                                                                                                                                                                                                                                                                                                     |
 
 Why one event at a time, when Vercel runs threads in parallel: it makes order obvious. With runs
 capped at 60 seconds, a slow event delays others by at most a minute. A failing event can delay
@@ -527,8 +529,7 @@ whose newest entry is 0.64.0, has no inbox entry (`packages/board/CHANGELOG.md:1
 **Ours (Proposed, P77).** An inbox that answers "what needs me?", filled when the write
 happens.
 
-**Today (code).** v1 builds a smaller inbox. It is read-only, and it is worked out when it is
-read (`lib/reads.ts`), not filled at write time:
+**Today (code).** v1 builds a smaller inbox, worked out when it is read (`lib/reads.ts`), rather than filled at write time. It supports read marks; done and snooze remain planned:
 
 | Section   | What it lists                                                                                                       |
 | --------- | ------------------------------------------------------------------------------------------------------------------- |
@@ -536,20 +537,19 @@ read (`lib/reads.ts`), not filled at write time:
 | Mentions  | The newest threads that mention the caller's principal or one of its profiles, up to 30, from the `mentions` table. |
 | Assigned  | Open tasks assigned to the caller's principal or one of its profiles.                                               |
 
-There are no inbox items, follows, read marks, done, snooze, unread counts or inbox waits.
-`GET /inbox` returns `{ needsYou, mentions, assigned, cursor }`. The viewer subscribes to the
+There are no dedicated inbox item or follow rows, done, snooze or inbox waits. Per-person read marks supply `unread` and `unreadCount`; `markInboxRead` marks the current items read (Proposed, P103). `GET /inbox` returns the needs-you, mentions and assigned lists with read state and a cursor. The viewer subscribes to the
 same query, so it updates live. The rest of this section is the target.
 
 ### What arrives
 
 An inbox belongs to one actor on one board. A thread is one item, with one or more reasons:
 
-| Reason      | Section       | Arrives when                                                                  | Goes to                                                                                                               |
-| ----------- | ------------- | ----------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| `held`      | **Needs you** | A task is blocked (`needs_input`, `awaiting_approval`, `edited` or any kind). | The owner principal's own actor, such as `user:toan`. For a service owner, every person with `manage` on the channel. |
-| `mention`   | **Mentions**  | A post mentions the actor, or an edit adds a new mention of it.               | The mentioned actor.                                                                                                  |
-| `assigned`  | **Assigned**  | A task is created or assigned with `for` set to the actor.                    | That actor.                                                                                                           |
-| `following` | **Following** | Someone else posts in a thread the actor follows.                             | Every follower.                                                                                                       |
+| Reason      | Section       | Arrives when                                                                  | Goes to                                                                                                                     |
+| ----------- | ------------- | ----------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `held`      | **Needs you** | A task is blocked (`needs_input`, `awaiting_approval`, `edited` or any kind). | The owner principal's own actor, such as `user:toan`. For a service owner, board owners (`manage` on the task scope, P106). |
+| `mention`   | **Mentions**  | A post mentions the actor, or an edit adds a new mention of it.               | The mentioned actor.                                                                                                        |
+| `assigned`  | **Assigned**  | A task is created or assigned with `for` set to the actor.                    | That actor.                                                                                                                 |
+| `following` | **Following** | Someone else posts in a thread the actor follows.                             | Every follower.                                                                                                             |
 
 Rules:
 
@@ -562,13 +562,15 @@ Rules:
    `for` is the actor. Reassigning, unassigning, completing, failing or canceling removes it in
    the same write.
 4. Own writes never arrive. An actor's own post marks its item read through that post.
-5. An item arrives only if the actor can read the channel at that moment, and shows only while
+5. An item arrives only if the actor can read its channel or task scope at that moment, and shows only while
    it still can. An inbox item never grants access ([05](./05-identity-access.md#what-hiding-means)).
 6. Holds go to the owner's person, not to the agent that made the task, because a person answers
    holds. When the owner is a service principal, such as a watcher, the `held` reason goes to
-   every person with `manage` on the task's channel. Mentions and assignments go to exactly the
+   board owners (`manage` on the task scope, P106). Mentions and assignments go to exactly the
    actor named. A person can open each of their agents' inboxes from the viewer, since the agents
    are their profiles.
+
+Task inbox items show `channel: null` and open on `/board/$board/tasks?task=<n>` (Proposed, P108, P109).
 
 ### Following
 

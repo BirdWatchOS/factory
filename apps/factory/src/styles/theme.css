@@ -1,7 +1,7 @@
 /* Factory's design tokens, glass surfaces, scrollbars and base rules.
-   After t3code@cba2f06 apps/web/src/index.css: T3 Code's default look (its zinc and neutral
-   scales, blue primary, geometry and glass), written as our own CSS (D73). T3's named themes,
-   stage art, wordmark and Electron, Clerk and diff rules are left out. */
+   After t3code@cba2f06 apps/web/src/index.css: T3 Code's default look (zinc in light, true
+   black in dark, a blue primary, its geometry and glass), written as our own CSS (D73, D88).
+   T3's named themes, stage art, wordmark and Electron, Clerk and diff rules are left out. */
 
 /* Resizing panels changes this every frame; only width consumers inherit it. */
 @property --resizable-width {
@@ -26,6 +26,10 @@
 /* Geometry. Keep these semantic so the sidebar, palette, tooltips and toolbars stay in step. */
 :root {
   --app-scrollbar-width: 6px;
+  --appearance-contrast-base: 100%;
+  --appearance-contrast-boost: 0%;
+  --appearance-contrast-border-boost: 0%;
+  --appearance-contrast-target: black;
   --app-scrollbar-thumb: rgb(217 217 217);
   --app-scrollbar-thumb-hover: rgb(191 191 191);
   --control-radius: 0.5rem;
@@ -49,7 +53,6 @@
   --workspace-topbar-height: 52px;
   --workspace-controls-top: 0px;
   --workspace-controls-left: calc(env(safe-area-inset-left) + 0.75rem);
-  --workspace-controls-right: calc(env(safe-area-inset-right) + 0.75rem);
   --workspace-native-controls-inset: 0px;
   --workspace-titlebar-control-size: 1.75rem;
   --workspace-titlebar-control-gap: 0.75rem;
@@ -73,6 +76,7 @@
   }
 
   @variant dark {
+    --appearance-contrast-target: white;
     /* Keeps the idle thumb above 3:1 (WCAG 1.4.11) on black. */
     --app-scrollbar-thumb: rgb(255 255 255 / 36%);
     --app-scrollbar-thumb-hover: rgb(255 255 255 / 45%);
@@ -167,10 +171,8 @@
   --color-warning-surface: var(--warning-surface);
   --color-success: var(--success);
   --color-success-foreground: var(--success-foreground);
-  --color-success-surface: var(--success-surface);
   --color-info: var(--info);
   --color-info-foreground: var(--info-foreground);
-  --color-info-surface: var(--info-surface);
   --color-border: var(--contrast-border);
   --color-input: var(--contrast-input);
   --color-ring: var(--ring);
@@ -178,8 +180,7 @@
   --color-secondary-label: var(--contrast-secondary-label);
   --color-icon-muted: var(--contrast-icon-muted);
   --color-code: var(--code-background);
-  --color-code-foreground: var(--code-foreground);
-  --color-surface-raised: var(--surface-raised);
+  --color-selection-surface: var(--selection-surface);
   --color-message: var(--message-surface);
   --color-message-foreground: var(--contrast-message-foreground);
   --color-message-action: var(--message-action);
@@ -333,7 +334,7 @@
   }
 }
 
-/* Content scrolling under the 52px header fades out; the scrollbar lane stays opaque. */
+/* T3's top-bar mask keeps scrolling content and the scrollbar lane aligned. */
 @utility topbar-scroll-fade {
   -webkit-mask-image:
     linear-gradient(
@@ -429,7 +430,7 @@
   animation-duration: 0s !important;
 }
 
-/* The palette: zinc in light, neutral on true black in dark, with a blue primary. */
+/* The palette: light zinc and true black dark mode, with a blue primary. */
 :root {
   color-scheme: light;
   --radius: 0.5rem;
@@ -452,12 +453,13 @@
   --secondary: var(--color-zinc-50);
   --secondary-foreground: var(--color-zinc-800);
   --muted: var(--color-zinc-50);
-  --muted-foreground: var(--color-zinc-500);
-  --placeholder: var(--muted-foreground);
+  --muted-foreground: #6b6b73;
+  --placeholder: #8a8a90;
   --secondary-label: var(--muted-foreground);
   --icon-muted: var(--muted-foreground);
   /* One step past the accent, so a message surface stands off the near-white canvas. */
   --message-surface: color-mix(in srgb, var(--color-zinc-200) 55%, var(--color-zinc-100));
+  --selection-surface: color-mix(in oklab, var(--primary) 6%, var(--background));
   --message-foreground: var(--foreground);
   --message-action: var(--primary);
   --message-action-foreground: var(--primary-foreground);
@@ -474,10 +476,8 @@
   --ring: var(--primary);
   --info: var(--color-blue-500);
   --info-foreground: var(--color-blue-700);
-  --info-surface: color-mix(in srgb, var(--info) 8%, transparent);
   --success: var(--color-emerald-500);
   --success-foreground: var(--color-emerald-700);
-  --success-surface: color-mix(in srgb, var(--success) 8%, transparent);
   --warning: var(--color-amber-500);
   --warning-foreground: var(--color-amber-700);
   --warning-surface: color-mix(in srgb, var(--warning) 8%, transparent);
@@ -486,6 +486,7 @@
   --sidebar-foreground: var(--foreground);
   --sidebar-muted-foreground: var(--muted-foreground);
   --sidebar-control-surface: var(--color-zinc-100);
+  /* As in T3: a sidebar row lightens on hover, toward the white selected row. */
   --sidebar-row-hover: var(--color-zinc-25);
   --sidebar-row-active: var(--color-white);
   --sidebar-row-selected: var(--color-white);
@@ -497,8 +498,9 @@
 
   @variant dark {
     color-scheme: dark;
-    /* The canvas is true black. Raised surfaces keep a lifted tone; borders and hover states
-       separate them without milky grey fills. */
+    /* The canvas is true black, matching the sidebar. Raised surfaces keep the tone they had
+       over neutral-950, so cards, popovers, and the composer still lift. Borders and hover
+       states provide separation without milky gray fills. */
     --background: #000;
     --surface-raised: color-mix(in srgb, var(--color-neutral-950) 97%, var(--color-white));
     --foreground: var(--color-neutral-100);
@@ -511,8 +513,11 @@
     --secondary-foreground: var(--color-neutral-100);
     --muted: --alpha(var(--color-white) / 3%);
     --muted-foreground: var(--color-neutral-400);
+    --placeholder: #8a8a8f;
     --accent: --alpha(var(--color-white) / 4%);
     --accent-foreground: var(--color-neutral-100);
+    --selection-surface: color-mix(in oklab, var(--primary) 16%, var(--background));
+    /* A user turn sits above the composer tone, level with the selected sidebar row. */
     --message-surface: color-mix(in srgb, var(--color-neutral-950) 92%, var(--color-white));
     --error: color-mix(in srgb, var(--color-red-500) 90%, var(--color-white));
     --error-foreground: var(--color-red-400);
@@ -520,9 +525,7 @@
     --border: --alpha(var(--color-white) / 8%);
     --input: --alpha(var(--color-white) / 11%);
     --info-foreground: var(--color-blue-400);
-    --info-surface: color-mix(in srgb, var(--info) 16%, transparent);
     --success-foreground: var(--color-emerald-400);
-    --success-surface: color-mix(in srgb, var(--success) 16%, transparent);
     --warning-foreground: var(--color-amber-400);
     --warning-surface: color-mix(in srgb, var(--warning) 16%, transparent);
     --sidebar: var(--card);
@@ -533,8 +536,8 @@
   }
 }
 
-/* The app sidebar (`data-app-sidebar` on the Sidebar) keeps a quiet zinc hierarchy: zinc-50
-   navigation, zinc-25 hover, white selected rows; in dark, black with soft white fills. */
+/* The app sidebar keeps T3's quiet zinc hierarchy: zinc-50 navigation, zinc-25 hover,
+   and white selected/raised surfaces; in dark, black with white-alpha rows. */
 [data-app-sidebar] {
   --background: var(--color-zinc-25);
   --foreground: var(--color-zinc-900);
@@ -543,12 +546,12 @@
   --accent: var(--color-zinc-100);
   --accent-foreground: var(--color-zinc-900);
   --muted: var(--color-zinc-50);
-  --muted-foreground: var(--color-zinc-500);
+  --muted-foreground: #6b6b73;
   --border: var(--color-zinc-200);
   --input: var(--color-zinc-300);
   --sidebar: var(--color-zinc-50);
   --sidebar-foreground: var(--color-zinc-900);
-  --sidebar-muted-foreground: var(--color-zinc-500);
+  --sidebar-muted-foreground: var(--muted-foreground);
   --sidebar-control-surface: var(--color-zinc-100);
   --sidebar-row-hover: var(--color-zinc-25);
   --sidebar-row-active: var(--color-white);
@@ -574,34 +577,130 @@
     --sidebar-row-active: color-mix(in srgb, var(--contrast-foreground) 11%, transparent);
     --sidebar-row-selected: color-mix(in srgb, var(--contrast-foreground) 7%, transparent);
     --sidebar-border: var(--border);
-    /* Row metadata sits a step below read titles. */
+    /* Row metadata sits a step below read titles (75% white). */
     --secondary-label: #8f8f8f;
   }
 }
 
-/* The copied T3 primitives read these names. T3 can raise contrast here; we keep plain
-   aliases, recomputed wherever a subtree owns its own palette. */
+/* Copied primitives read these colors, computed as T3 does. At the default contrast
+   settings they equal the palette; recompute wherever a subtree owns its palette. */
 :root,
 [data-app-sidebar] {
-  --contrast-foreground: var(--foreground);
-  --contrast-muted-foreground: var(--muted-foreground);
-  --contrast-accent: var(--accent);
-  --contrast-accent-foreground: var(--accent-foreground);
-  --contrast-border: var(--border);
-  --contrast-input: var(--input);
-  --contrast-placeholder: var(--placeholder);
-  --contrast-secondary-label: var(--secondary-label);
-  --contrast-icon-muted: var(--icon-muted);
-  --contrast-secondary-foreground: var(--secondary-foreground);
-  --contrast-popover-foreground: var(--popover-foreground);
-  --contrast-card-foreground: var(--card-foreground);
-  --contrast-message-foreground: var(--message-foreground);
-  --contrast-sidebar-foreground: var(--sidebar-foreground);
-  --contrast-sidebar-muted-foreground: var(--sidebar-muted-foreground);
-  --contrast-sidebar-border: var(--sidebar-border);
-  --contrast-toolbar-foreground: var(--toolbar-foreground);
-  --contrast-toolbar-border: var(--toolbar-border);
-  --contrast-toolbar-control-foreground: var(--toolbar-control-foreground);
+  --contrast-toolbar-foreground: color-mix(
+    in oklab,
+    color-mix(
+      in oklab,
+      var(--toolbar-foreground) var(--appearance-contrast-base),
+      var(--toolbar-background)
+    ),
+    var(--appearance-contrast-target) var(--appearance-contrast-boost)
+  );
+  --contrast-toolbar-border: color-mix(
+    in srgb,
+    color-mix(in srgb, var(--toolbar-border) var(--appearance-contrast-base), transparent),
+    var(--toolbar-foreground) var(--appearance-contrast-border-boost)
+  );
+  --contrast-toolbar-control-foreground: color-mix(
+    in oklab,
+    color-mix(
+      in oklab,
+      var(--toolbar-control-foreground) var(--appearance-contrast-base),
+      var(--toolbar-control)
+    ),
+    var(--appearance-contrast-target) var(--appearance-contrast-boost)
+  );
+  --contrast-input: color-mix(
+    in srgb,
+    color-mix(in srgb, var(--input) var(--appearance-contrast-base), transparent),
+    var(--foreground) var(--appearance-contrast-border-boost)
+  );
+  --contrast-accent: color-mix(
+    in srgb,
+    color-mix(in srgb, var(--accent) var(--appearance-contrast-base), transparent),
+    var(--foreground) var(--appearance-contrast-border-boost)
+  );
+  --contrast-border: color-mix(
+    in srgb,
+    color-mix(in srgb, var(--border) var(--appearance-contrast-base), transparent),
+    var(--foreground) var(--appearance-contrast-border-boost)
+  );
+  --contrast-foreground: color-mix(
+    in oklab,
+    color-mix(in oklab, var(--foreground) var(--appearance-contrast-base), var(--background)),
+    var(--appearance-contrast-target) var(--appearance-contrast-boost)
+  );
+  --contrast-muted-foreground: color-mix(
+    in oklab,
+    color-mix(in oklab, var(--muted-foreground) var(--appearance-contrast-base), var(--background)),
+    var(--appearance-contrast-target) var(--appearance-contrast-boost)
+  );
+  --contrast-placeholder: color-mix(
+    in oklab,
+    color-mix(in oklab, var(--placeholder) var(--appearance-contrast-base), var(--background)),
+    var(--appearance-contrast-target) var(--appearance-contrast-boost)
+  );
+  --contrast-secondary-label: color-mix(
+    in oklab,
+    color-mix(in oklab, var(--secondary-label) var(--appearance-contrast-base), var(--background)),
+    var(--appearance-contrast-target) var(--appearance-contrast-boost)
+  );
+  --contrast-icon-muted: color-mix(
+    in oklab,
+    color-mix(in oklab, var(--icon-muted) var(--appearance-contrast-base), var(--background)),
+    var(--appearance-contrast-target) var(--appearance-contrast-boost)
+  );
+  --contrast-card-foreground: color-mix(
+    in oklab,
+    color-mix(in oklab, var(--card-foreground) var(--appearance-contrast-base), var(--card)),
+    var(--appearance-contrast-target) var(--appearance-contrast-boost)
+  );
+  --contrast-popover-foreground: color-mix(
+    in oklab,
+    color-mix(in oklab, var(--popover-foreground) var(--appearance-contrast-base), var(--popover)),
+    var(--appearance-contrast-target) var(--appearance-contrast-boost)
+  );
+  --contrast-accent-foreground: color-mix(
+    in oklab,
+    color-mix(in oklab, var(--accent-foreground) var(--appearance-contrast-base), var(--accent)),
+    var(--appearance-contrast-target) var(--appearance-contrast-boost)
+  );
+  --contrast-secondary-foreground: color-mix(
+    in oklab,
+    color-mix(
+      in oklab,
+      var(--secondary-foreground) var(--appearance-contrast-base),
+      var(--secondary)
+    ),
+    var(--appearance-contrast-target) var(--appearance-contrast-boost)
+  );
+  --contrast-message-foreground: color-mix(
+    in oklab,
+    color-mix(
+      in oklab,
+      var(--message-foreground) var(--appearance-contrast-base),
+      var(--message-surface)
+    ),
+    var(--appearance-contrast-target) var(--appearance-contrast-boost)
+  );
+  --contrast-sidebar-foreground: color-mix(
+    in oklab,
+    color-mix(in oklab, var(--sidebar-foreground) var(--appearance-contrast-base), var(--sidebar)),
+    var(--appearance-contrast-target) var(--appearance-contrast-boost)
+  );
+  --contrast-sidebar-muted-foreground: color-mix(
+    in oklab,
+    color-mix(
+      in oklab,
+      var(--sidebar-muted-foreground) var(--appearance-contrast-base),
+      var(--sidebar)
+    ),
+    var(--appearance-contrast-target) var(--appearance-contrast-boost)
+  );
+  --contrast-sidebar-border: color-mix(
+    in srgb,
+    color-mix(in srgb, var(--sidebar-border) var(--appearance-contrast-base), transparent),
+    var(--sidebar-foreground) var(--appearance-contrast-border-boost)
+  );
 }
 
 @layer base {
@@ -667,4 +766,63 @@
 
 :where(:not(iframe))::-webkit-scrollbar-thumb:hover {
   background: var(--app-scrollbar-thumb-hover);
+}
+
+/* After t3code@cba2f06 apps/web/src/index.css (topbar-scroll-fade) and
+   apps/web/src/components/chat/MessagesTimeline.tsx (the 24px header fade).
+   Unlayered so the viewport's scroll-fade-b utility cannot replace the combined mask.
+   The opaque second layer preserves the scrollbar lane. */
+.header-scroll-fade,
+[data-slot="message-scroller-viewport"] {
+  --scroll-fade-t-size: var(--workspace-titlebar-scroll-fade-height);
+  --_scroll-fade-size-t: var(--scroll-fade-t-size);
+  /* Eased in, so a glyph straddling the header edge is nearly gone rather than sliced. */
+  --scroll-fade-mask: linear-gradient(
+    to bottom,
+    transparent,
+    rgb(0 0 0 / 6%) calc(var(--scroll-fade-t, 0px) * 0.25),
+    rgb(0 0 0 / 25%) calc(var(--scroll-fade-t, 0px) * 0.5),
+    rgb(0 0 0 / 56%) calc(var(--scroll-fade-t, 0px) * 0.75),
+    var(--color-black) var(--scroll-fade-t, 0px),
+    var(--color-black) calc(100% - var(--scroll-fade-b, 0px)),
+    transparent
+  );
+  -webkit-mask-image:
+    var(--scroll-fade-mask), linear-gradient(var(--color-black), var(--color-black));
+  mask-image: var(--scroll-fade-mask), linear-gradient(var(--color-black), var(--color-black));
+  -webkit-mask-position: left, right;
+  mask-position: left, right;
+  -webkit-mask-size:
+    calc(100% - var(--app-scrollbar-width)) 100%,
+    var(--app-scrollbar-width) 100%;
+  mask-size:
+    calc(100% - var(--app-scrollbar-width)) 100%,
+    var(--app-scrollbar-width) 100%;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-composite: source-over;
+  mask-composite: add;
+
+  @supports (animation-timeline: scroll()) {
+    animation: scroll-fade-reveal-t 1ms ease-in-out both;
+    animation-timeline: scroll(self y);
+    animation-range: 0 var(--workspace-titlebar-scroll-fade-height);
+  }
+
+  /* A static top mask would fade the first row even at rest in older browsers. */
+  @supports not (animation-timeline: scroll()) {
+    --scroll-fade-t: 0px;
+  }
+}
+
+[data-slot="message-scroller-viewport"] {
+  @supports (animation-timeline: scroll()) {
+    animation:
+      scroll-fade-reveal-t 1ms ease-in-out both,
+      scroll-fade-reveal-b 1ms ease-in-out both;
+    animation-timeline: scroll(self y), scroll(self y);
+    animation-range:
+      0 var(--workspace-titlebar-scroll-fade-height),
+      calc(100% - var(--scroll-fade-reveal, calc(var(--spacing) * 24))) 100%;
+  }
 }

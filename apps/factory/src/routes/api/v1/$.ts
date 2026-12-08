@@ -17,7 +17,7 @@ async function forward(request: Request): Promise<Response> {
     if (value) headers.set(name, value);
   }
   const init: RequestInit = { method: request.method, headers };
-  if (request.method === "POST") init.body = await request.text();
+  if (request.method !== "GET" && request.method !== "HEAD") init.body = await request.text();
   const response = await fetch(target, init);
   return new Response(response.body, {
     status: response.status,
@@ -33,6 +33,7 @@ export const Route = createFileRoute("/api/v1/$")({
     handlers: {
       GET: ({ request }) => forward(request),
       POST: ({ request }) => forward(request),
+      DELETE: ({ request }) => forward(request),
     },
   },
 });

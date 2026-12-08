@@ -81,7 +81,7 @@ export function TokensSection({ kind }: { kind: "person" | "service" }) {
                 Show revoked ({revokedCount})
               </label>
             ) : null}
-            <Button onClick={() => setCreating(true)} size="xs" variant="outline">
+            <Button onClick={() => setCreating(true)} size="compact" variant="outline">
               <PlusIcon aria-hidden="true" />
               {copy.newLabel}
             </Button>
@@ -93,7 +93,7 @@ export function TokensSection({ kind }: { kind: "person" | "service" }) {
           <TokensTable kind={kind} onRevoke={setRevoking} tokens={rows} />
         ) : (
           <SettingsEmpty description={copy.emptyDescription} icon={Icon} title={copy.emptyTitle}>
-            <Button onClick={() => setCreating(true)} size="sm">
+            <Button onClick={() => setCreating(true)} size="compact">
               <PlusIcon aria-hidden="true" />
               {copy.newLabel}
             </Button>

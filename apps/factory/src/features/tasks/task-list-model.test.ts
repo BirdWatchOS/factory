@@ -1,15 +1,15 @@
 import { describe, expect, it } from "vitest";
 
-import { titleOf } from "~/lib/board";
-
 import type { TaskSummary } from "./queries";
 import {
+  activeFilters,
   filterByText,
   groupTasks,
   isMine,
   isOwnActor,
   sortTasks,
   tasksArgs,
+  taskRowReason,
   validateTasksSearch,
 } from "./task-list-model";
 
@@ -24,7 +24,7 @@ function summary(
     root: {
       id,
       board: "main",
-      channel: "eng",
+      channel: null,
       re: null,
       replyTo: null,
       text: `Task ${id} title\n\nbody`,
@@ -71,7 +71,7 @@ describe("validateTasksSearch", () => {
         owner: 4,
         assignee: "",
       }),
-    ).toEqual({ state: "blocked", channel: "eng", q: "login" });
+    ).toEqual({ state: "blocked", q: "login" });
     expect(validateTasksSearch({ view: "mine", sort: "lease", state: "nope" })).toEqual({
       view: "mine",
       sort: "lease",
@@ -80,11 +80,19 @@ describe("validateTasksSearch", () => {
 });
 
 describe("tasksArgs", () => {
+  it("leaves panel search to the layout and counts only task filters", () => {
+    expect(validateTasksSearch({ task: "#12", thread: 5, q: "login" })).toEqual({ q: "login" });
+    expect(activeFilters({ state: "ready", owner: "user:ada", q: "login" })).toBe(2);
+  });
   it("asks for the view's states in one key order", () => {
     expect(tasksArgs({})).toEqual({ state: "open", limit: 200 });
-    expect(
-      Object.keys(tasksArgs({ claimedBy: "a", channel: "eng", owner: "b", assignee: "c" })),
-    ).toEqual(["state", "channel", "for", "owner", "claimedBy", "limit"]);
+    expect(Object.keys(tasksArgs({ claimedBy: "a", owner: "b", assignee: "c" }))).toEqual([
+      "state",
+      "for",
+      "owner",
+      "claimedBy",
+      "limit",
+    ]);
     expect(tasksArgs({ view: "done" }).state).toBe("completed");
     expect(tasksArgs({ view: "all" }).state).toBe("all");
     expect(tasksArgs({ view: "done", state: "failed" }).state).toBe("failed");
@@ -111,13 +119,34 @@ describe("isMine", () => {
 });
 
 describe("filterByText", () => {
-  it("matches every word against number, title, channel, labels and people", () => {
+  it("matches every word against number, title, labels and people", () => {
     const rows = [summary("1"), summary("22", { for: "user:ann" })];
-    expect(filterByText(rows, "task 22", titleOf).map((s) => s.root.id)).toEqual(["22"]);
-    expect(filterByText(rows, "#1", titleOf).map((s) => s.root.id)).toEqual(["1"]);
-    expect(filterByText(rows, "ANN", titleOf).map((s) => s.root.id)).toEqual(["22"]);
-    expect(filterByText(rows, "area=db eng", titleOf)).toHaveLength(2);
-    expect(filterByText(rows, "", titleOf)).toHaveLength(2);
+    expect(filterByText(rows, "task 22").map((s) => s.root.id)).toEqual(["22"]);
+    expect(filterByText(rows, "#1").map((s) => s.root.id)).toEqual(["1"]);
+    expect(filterByText(rows, "ANN").map((s) => s.root.id)).toEqual(["22"]);
+    expect(filterByText(rows, "area=db")).toHaveLength(2);
+    expect(filterByText(rows, "")).toHaveLength(2);
+  });
+
+  it("finds stored and summary titles and linked thread titles, without matching a channel", () => {
+    const first = summary("1");
+    first.root.title = "Fix login";
+    first.root.channel = "eng/web";
+    first.title = "Stale summary";
+    first.linked = {
+      tasks: [],
+      threads: [{ id: "9", title: "Release planning", channel: "eng/web" }],
+      taskCount: 0,
+      threadCount: 1,
+      privateCount: 1,
+    };
+    const second = summary("2", {}, { title: "Build search" });
+    const rows = [first, second];
+    expect(filterByText(rows, "fix LOGIN")).toEqual([first]);
+    expect(filterByText(rows, "search")).toEqual([second]);
+    expect(filterByText(rows, "release planning")).toEqual([first]);
+    expect(filterByText(rows, "eng/web")).toEqual([]);
+    expect(filterByText(rows, "stale")).toEqual([]);
   });
 });
 
@@ -153,5 +182,28 @@ describe("groupTasks", () => {
     const groups = groupTasks([summary("1"), summary("2")]);
     expect(groups).toHaveLength(1);
     expect(groups[0]!.label).toBe("");
+  });
+});
+
+describe("taskRowReason", () => {
+  it("explains dependencies, holds and failures without stale reasons on active work", () => {
+    expect(taskRowReason(summary("22", { state: "waiting", needs: ["17", "18"] }).root)).toBe(
+      "Waiting for #17, #18",
+    );
+    expect(
+      taskRowReason(
+        summary("20", {
+          state: "blocked",
+          hold: { reason: "Need the failing trace", kind: "needs_input", by: "user:toan", at: 1 },
+        }).root,
+      ),
+    ).toBe("Need the failing trace");
+    expect(taskRowReason(summary("21", { state: "failed", reason: "Build failed" }).root)).toBe(
+      "Build failed",
+    );
+    expect(
+      taskRowReason(summary("17", { state: "claimed", reason: "Old failure" }).root),
+    ).toBeNull();
+    expect(taskRowReason(summary("16").root)).toBeNull();
   });
 });

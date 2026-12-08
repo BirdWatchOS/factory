@@ -62,7 +62,9 @@ export function RouteError({ error, reset }: ErrorComponentProps) {
           </EmptyDescription>
         </EmptyHeader>
         <EmptyContent>
-          <Button onClick={() => void signOutAndBack(pathname)}>Sign in again</Button>
+          <Button size="sm" onClick={() => void signOutAndBack(pathname)}>
+            Sign in again
+          </Button>
         </EmptyContent>
       </Frame>
     );
@@ -79,7 +81,9 @@ export function RouteError({ error, reset }: ErrorComponentProps) {
           <EmptyDescription>Reload the page to get the new version.</EmptyDescription>
         </EmptyHeader>
         <EmptyContent>
-          <Button onClick={() => window.location.reload()}>Reload</Button>
+          <Button size="sm" onClick={() => window.location.reload()}>
+            Reload
+          </Button>
         </EmptyContent>
       </Frame>
     );
@@ -103,8 +107,10 @@ export function RouteError({ error, reset }: ErrorComponentProps) {
       </EmptyHeader>
       <EmptyContent>
         <div className="flex flex-wrap justify-center gap-2">
-          <Button onClick={tryAgain}>Try again</Button>
-          <Button variant="outline" render={<Link to="/board" />}>
+          <Button size="sm" onClick={tryAgain}>
+            Try again
+          </Button>
+          <Button size="sm" variant="outline" render={<Link to="/board" />}>
             Go to the main board
           </Button>
         </div>

@@ -19,6 +19,7 @@ import { sha256Hex } from "./lib/hash";
 import { dropMemberships, liveServiceKey } from "./lib/members";
 import { checkPassword, insertPersonRow, normalizeEmail, personName } from "./lib/people";
 import { channelScope } from "./lib/validate";
+import { isTaskScope } from "./lib/scope";
 import { grantEntry, permission } from "./schema";
 
 const role = v.union(v.literal("owner"), v.literal("member"));
@@ -450,7 +451,8 @@ export const storeToken = internalMutation({
         .take(50);
       if (active.some((t) => !t.revokedAt))
         fail("conflict", `service:${name} already has a live key.`);
-      for (const g of a.can ?? []) if (g.channel !== "*") channelScope(g.channel);
+      for (const g of a.can ?? [])
+        if (g.channel !== "*" && !isTaskScope(g.channel)) channelScope(g.channel);
     }
     await ctx.db.insert("tokens", {
       kind: a.kind,

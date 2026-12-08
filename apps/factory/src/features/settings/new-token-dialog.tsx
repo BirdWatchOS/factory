@@ -77,45 +77,51 @@ export function NewTokenDialog({
 
   return (
     <Dialog onOpenChange={changeOpen} open={open}>
-      <DialogPopup className="max-w-md">
+      <DialogPopup className="max-w-md" closeButtonSize="icon-sm">
         <form className="contents" noValidate onSubmit={(event) => void submit(event)}>
           <DialogHeader>
-            <DialogTitle className="text-lg">New personal token</DialogTitle>
+            <DialogTitle>New personal token</DialogTitle>
             <DialogDescription>
               It acts as you, with your access. Name it after the machine or agent that uses it.
             </DialogDescription>
           </DialogHeader>
           <DialogPanel>
-            <FormField
-              error={nameError}
-              hint="Only you see this name."
-              id="token-name"
-              label="Name"
-            >
-              <Input
-                {...fieldAria("token-name", { error: nameError, hint: true })}
-                autoComplete="off"
-                // The dialog has one field; it takes the keyboard when the dialog opens.
-                autoFocus
+            <div className="flex flex-col gap-4">
+              <FormField
+                error={nameError}
+                hint="Only you see this name."
                 id="token-name"
-                maxLength={NAME_MAX}
-                onChange={(event) => setName(event.currentTarget.value)}
-                placeholder="laptop claude"
-                value={name}
-              />
-            </FormField>
-            {error ? (
-              <Alert role="alert" variant="error">
-                <CircleAlertIcon />
-                <AlertDescription>{error}</AlertDescription>
-              </Alert>
-            ) : null}
+                label="Name"
+              >
+                <Input
+                  {...fieldAria("token-name", { error: nameError, hint: true })}
+                  autoComplete="off"
+                  // The dialog has one field; it takes the keyboard when the dialog opens.
+                  autoFocus
+                  id="token-name"
+                  maxLength={NAME_MAX}
+                  onChange={(event) => setName(event.currentTarget.value)}
+                  placeholder="laptop claude"
+                  value={name}
+                  size="default"
+                />
+              </FormField>
+              {error ? (
+                <Alert role="alert" variant="error">
+                  <CircleAlertIcon />
+                  <AlertDescription>{error}</AlertDescription>
+                </Alert>
+              ) : null}
+            </div>
           </DialogPanel>
           <DialogFooter>
-            <DialogClose disabled={create.isPending} render={<Button variant="outline" />}>
+            <DialogClose
+              disabled={create.isPending}
+              render={<Button variant="outline" size="default" />}
+            >
               Cancel
             </DialogClose>
-            <Button disabled={create.isPending} type="submit">
+            <Button disabled={create.isPending} type="submit" size="default">
               {create.isPending ? <Spinner /> : null}
               Make token
             </Button>

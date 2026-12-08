@@ -8,6 +8,8 @@ import type {
 } from "convex/server";
 
 import type { DataModel, Doc, Id } from "../_generated/dataModel";
+import { viewChannel } from "./scope";
+import { titleOf } from "./text";
 import { hidesAnything, systemAccess } from "./access";
 import { can, type Caller } from "./caller";
 import { reactionGlyphs } from "./emoji";
@@ -253,7 +255,8 @@ export function taskView(task: Doc<"tasks">, now: number): TaskView {
 export interface MessageView {
   id: string;
   board: string;
-  channel: string;
+  channel: string | null;
+  title?: string;
   re: string | null;
   replyTo: string | null;
   text: string;
@@ -282,7 +285,7 @@ export function messageView(
   const view: MessageView = {
     id: String(m.n),
     board: board.name,
-    channel: m.channel,
+    channel: viewChannel(m.channel),
     re: m.re === null ? null : String(m.re),
     replyTo: m.replyTo === null ? null : String(m.replyTo),
     text: m.text,
@@ -296,6 +299,7 @@ export function messageView(
     revision: m.revision,
     version: m.version,
   };
+  if (m.re === null) view.title = m.deleted ? "" : (m.title ?? (titleOf(m.text) || `#${m.n}`));
   if (m.clientKey !== undefined) view.clientKey = m.clientKey;
   if (m.reactions.length > 0) view.reactionGlyphs = reactionGlyphs(m.reactions.map((r) => r.emoji));
   if (task) {

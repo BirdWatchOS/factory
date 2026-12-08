@@ -127,6 +127,19 @@ describe("typing", () => {
     expect(sent).toEqual(["run `pnpm test` first"]);
   });
 
+  it("adds lines with Enter in a dialog field and submits with Mod+Enter", () => {
+    const sent: string[] = [];
+    const editor = makeEditor("First line", sent, { multiline: true });
+    press(editor, "Enter");
+    typeText(editor, "Second line");
+    expect(sent).toEqual([]);
+    expect(getComposerMarkdown(editor)).toContain("Second line");
+    expect(press(editor, "Enter", { ctrl: true })).toBe(true);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toContain("First line");
+    expect(sent[0]).toContain("Second line");
+  });
+
   it("turns typed marks into formatting", () => {
     const cases: Array<[string, string]> = [
       ["an *italic* word", "an *italic* word"],

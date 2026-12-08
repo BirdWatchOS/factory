@@ -17,7 +17,7 @@ function InvitePage() {
   const { token } = Route.useParams();
   const { isAuthenticated } = Route.useRouteContext();
   return (
-    <StandalonePage width="md">
+    <StandalonePage width="wide">
       <InviteAccept signedIn={isAuthenticated} token={token} />
     </StandalonePage>
   );

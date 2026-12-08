@@ -4,6 +4,7 @@
 import { TASK_STATES, type MessageView, type TaskState } from "~/lib/board";
 
 import { TASKS_LIMIT, type TaskSummary, type TasksArgs } from "./queries";
+import { taskTitle } from "./task-title";
 
 export const TASK_VIEWS = ["open", "mine", "done", "all"] as const;
 export type TaskListView = (typeof TASK_VIEWS)[number];
@@ -24,8 +25,6 @@ export interface TasksSearch {
   view?: Exclude<TaskListView, "open">;
   /** One exact state, from the Filter menu. Wins over the view's states. */
   state?: TaskState;
-  /** A channel path; "eng/" means eng and everything under it. */
-  channel?: string;
   /** Assigned to this actor. */
   assignee?: string;
   /** Owned by this principal. */
@@ -57,8 +56,6 @@ export function validateTasksSearch(raw: Record<string, unknown>): TasksSearch {
   if (view && view !== "open") out.view = view;
   const state = oneOf(raw.state, TASK_STATES);
   if (state) out.state = state;
-  const channel = text(raw.channel, 200);
-  if (channel) out.channel = channel.replace(/^#/, "");
   const assignee = text(raw.assignee, 200);
   if (assignee) out.assignee = assignee;
   const owner = text(raw.owner, 200);
@@ -76,7 +73,6 @@ export function validateTasksSearch(raw: Record<string, unknown>): TasksSearch {
 export const TASKS_SEARCH_KEYS = [
   "view",
   "state",
-  "channel",
   "assignee",
   "owner",
   "claimedBy",
@@ -86,7 +82,7 @@ export const TASKS_SEARCH_KEYS = [
 
 /** The server-side filters in use (not the view, the text or the sort). */
 export function activeFilters(search: TasksSearch): number {
-  return [search.state, search.channel, search.assignee, search.owner, search.claimedBy].filter(
+  return [search.state, search.assignee, search.owner, search.claimedBy].filter(
     (value) => value !== undefined,
   ).length;
 }
@@ -99,7 +95,6 @@ export function tasksArgs(search: TasksSearch): TasksArgs {
   const view = search.view ?? "open";
   const state = search.state ?? (view === "done" ? "completed" : view === "all" ? "all" : "open");
   const args: TasksArgs = { state };
-  if (search.channel) args.channel = search.channel;
   if (search.assignee) args.for = search.assignee;
   if (search.owner) args.owner = search.owner;
   if (search.claimedBy) args.claimedBy = search.claimedBy;
@@ -123,8 +118,8 @@ export function isMine(root: MessageView, me: { principal: string }): boolean {
   );
 }
 
-/** Words a row can be found by: its number, title, channel, labels and people. */
-function haystack(summary: TaskSummary, title: string): string {
+/** Words a row can be found by: its number, title, linked thread titles, labels and people. */
+function haystack(summary: TaskSummary): string {
   const { root } = summary;
   const task = root.task;
   const labels = Object.entries(root.labels)
@@ -132,8 +127,8 @@ function haystack(summary: TaskSummary, title: string): string {
     .map(([key, value]) => `${key}=${value}`);
   return [
     `#${root.id}`,
-    title,
-    root.channel,
+    taskTitle(root, summary.title),
+    ...(summary.linked?.threads.map((thread) => thread.title) ?? []),
     ...labels,
     task?.owner ?? "",
     task?.for ?? "",
@@ -143,16 +138,15 @@ function haystack(summary: TaskSummary, title: string): string {
     .toLowerCase();
 }
 
-/** Rows whose number, title, channel, labels or people contain every word of the query. */
+/** Rows whose number, title, linked thread titles, labels or people contain every query word. */
 export function filterByText(
   list: readonly TaskSummary[],
   query: string | undefined,
-  titleOf: (text: string) => string,
 ): TaskSummary[] {
   const words = (query ?? "").toLowerCase().split(/\s+/).filter(Boolean);
   if (words.length === 0) return [...list];
   return list.filter((summary) => {
-    const hay = haystack(summary, titleOf(summary.root.text));
+    const hay = haystack(summary);
     return words.every((word) => hay.includes(word));
   });
 }
@@ -215,4 +209,16 @@ export function groupTasks(list: readonly TaskSummary[]): TaskGroup[] {
   })).filter((group) => group.entries.length > 0);
   if (groups.length === 1) return [{ ...groups[0]!, label: "" }];
   return groups;
+}
+
+/** The state-specific context shown below a task's title. */
+export function taskRowReason(root: MessageView): string | null {
+  const task = root.task;
+  if (!task) return null;
+  if (task.state === "waiting" && task.needs.length > 0) {
+    return `Waiting for ${task.needs.map((id) => `#${id}`).join(", ")}`;
+  }
+  if (task.state === "blocked") return task.hold?.reason || null;
+  if (task.state === "failed") return task.reason || null;
+  return null;
 }

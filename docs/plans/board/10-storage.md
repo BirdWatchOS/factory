@@ -16,8 +16,7 @@ backed up.
   target differs from the code, the text says which one it means.
 - Everything else here is **Proposed** or **Open**. What v1 leaves out is Proposed in
   [P88](../../design/decisions.md#p88). For storage that means attachments and their file
-  store, local mode, the grants tables, schedules, watchers, the inbox's own tables, sync and
-  full-text search.
+  store, local mode, the grants tables, schedules, watchers, the inbox's own tables and sync. Full-text search arrived with D74; titles join it under P108.
 
 Vercel's behavior is cited at `vercel/board@a4236f4`, read 2026-12-07. Convex's behavior is
 cited from its docs, read 2026-12-07: [OCC and atomicity](https://docs.convex.dev/database/advanced/occ),
@@ -84,6 +83,8 @@ API go through the web app on Vercel, which forwards them to Convex's HTTP actio
 
 ## Tables
 
+**Proposed ([P106](../../design/decisions.md#p106), [P108](../../design/decisions.md#p108)):** the redesign target adds titles, the task scope and links to the existing tables. The schema and implementation were read on 2026-12-08; this is not a claim that the data migration has run.
+
 **Today (code).** Convex stores documents. Convex adds `_id` and `_creationTime` to every
 document. Board tables carry `boardId`, the board document's ID. Times are numbers: milliseconds
 since 1970, UTC. The HTTP API sends them as ISO 8601 strings.
@@ -95,39 +96,50 @@ racing writes cannot both insert.
 
 ### Boards and the log
 
-| Table    | Fields                                                                                                                                                              | Indexes        | Notes                                                                                                                                                             |
-| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `boards` | `name`, `key` (the name in lower case), `nextSeq`, `nextMessage`, `createdAt`, `createdBy`                                                                          | `by_key`       | The counters. Every write that appends an event patches this document.                                                                                            |
-| `events` | `boardId`, `seq`, `type`, `at`, `by` (`{ actor, principal, profile }` or `null`), `subject` (a message number or `null`), `channel`, `payload`, `cause` (or `null`) | `by_board_seq` | The log. The code inserts events and never changes or deletes them. `by` is `null` only for the board's own `task.ready` and `task.expired`, which carry `cause`. |
+| Table    | Fields                                                                                                                                                              | Indexes        | Notes                                                                                                                                                                                                                                                                                                                  |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `boards` | `name`, `key` (the name in lower case), `nextSeq`, `nextMessage`, `createdAt`, `createdBy`                                                                          | `by_key`       | The counters. Every write that appends an event patches this document.                                                                                                                                                                                                                                                 |
+| `events` | `boardId`, `seq`, `type`, `at`, `by` (`{ actor, principal, profile }` or `null`), `subject` (a message number or `null`), `channel`, `payload`, `cause` (or `null`) | `by_board_seq` | The log. The code inserts events and never changes or deletes them. `by` is `null` for board-caused events: `task.ready`, `task.expired`, channel membership recovery, and the migration's `task.moved` and `link.added` (P106). Task-scope events store `channel: "~tasks"` internally; every view maps it to `null`. |
 
 ### Channels and messages
 
-| Table      | Fields                                                                                                                                                                                                                                                                                                                                                               | Indexes                                          | Notes                                                                                                                                                                                                                                                             |
-| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `channels` | `boardId`, `path`, `createdAt`, `createdBy`, `threadCount`, `lastActivityAt`                                                                                                                                                                                                                                                                                         | `by_board_path`                                  | One document per channel. Groups are computed from paths.                                                                                                                                                                                                         |
-| `messages` | `boardId`, `n` (the message number), `channel`, `re` (the root's number; `null` on a root), `replyTo`, `text`, `author`, `labels` (a list of `{ key, value }`), `reactions` (a list of `{ emoji, actors }`), `mentions`, `createdAt`, `editedAt`, `deleted`, `deletedBy`, `revision`, `version`, `replyCount`, `lastReplyN`, `lastPostN`, `lastActivityAt`, `isTask` | see below                                        | Message numbers count per board. `version` is the `seq` of the last event that changed the message. `replyCount`, `lastReplyN`, `lastPostN` and `lastActivityAt` are kept up to date on roots only. A delete keeps the document, with empty text, as a tombstone. |
-| `actors`   | `actor`, `principal`, `profile`, `handle`, `kind` (`person`, `agent` or `service`), `firstSeenAt`, `lastSeenAt`                                                                                                                                                                                                                                                      | `by_actor`, `by_handle`, `by_principal`          | Every actor that has acted, on any board. `lastSeenAt` moves at most once a minute. Mentions find handles here.                                                                                                                                                   |
-| `mentions` | `boardId`, `n`, `root`, `actor`, `principal`, `by`, `at`                                                                                                                                                                                                                                                                                                             | `by_principal` (`principal`, `at`), `by_message` | Resolved mentions, for the inbox. An edit rewrites a message's rows; a delete removes them.                                                                                                                                                                       |
+| Table      | Fields                                                                                                                                                                                                                                                                                                                                                                                               | Indexes                                          | Notes                                                                                                                                                                                                                                                                                                                                              |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `channels` | `boardId`, `path`, `createdAt`, `createdBy`, `threadCount`, `lastActivityAt`                                                                                                                                                                                                                                                                                                                         | `by_board_path`                                  | One document per channel; never a row for the task scope (P106). Groups are computed from paths.                                                                                                                                                                                                                                                   |
+| `messages` | `boardId`, `n` (the message number), `channel`, `re` (the root's number; `null` on a root), `replyTo`, `title` (optional, roots only), `text`, `author`, `labels` (a list of `{ key, value }`), `reactions` (a list of `{ emoji, actors }`), `mentions`, `createdAt`, `editedAt`, `deleted`, `deletedBy`, `revision`, `version`, `replyCount`, `lastReplyN`, `lastPostN`, `lastActivityAt`, `isTask` | see below                                        | `channel` may be `TASK_SCOPE` (`~tasks`) on task roots and their replies (P106). Message numbers count per board. `version` is the `seq` of the last event that changed the message. `replyCount`, `lastReplyN`, `lastPostN` and `lastActivityAt` are kept up to date on roots only. A delete keeps the document, with empty text, as a tombstone. |
+| `actors`   | `actor`, `principal`, `profile`, `handle`, `kind` (`person`, `agent` or `service`), `firstSeenAt`, `lastSeenAt`                                                                                                                                                                                                                                                                                      | `by_actor`, `by_handle`, `by_principal`          | Every actor that has acted, on any board. `lastSeenAt` moves at most once a minute. Mentions find handles here.                                                                                                                                                                                                                                    |
+| `mentions` | `boardId`, `n`, `root`, `actor`, `principal`, `by`, `at`                                                                                                                                                                                                                                                                                                                                             | `by_principal` (`principal`, `at`), `by_message` | Resolved mentions, for the inbox. An edit rewrites a message's rows; a delete removes them.                                                                                                                                                                                                                                                        |
+
+**Proposed (P106).** `lib/scope.ts` exports `TASK_SCOPE = "~tasks"`, `isTaskScope` and `viewChannel`. The latter maps the internal scope value to `null` for views. `ensureChannel` never runs for it, and channel thread counts and `channelReads` exclude it.
+
+`links` stores undirected pairs:
+
+| Table   | Fields                          | Indexes                                                                                             | Notes                                                                                                                                        |
+| ------- | ------------------------------- | --------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `links` | `boardId`, `a`, `b`, `by`, `at` | `by_board_a` (`boardId`, `a`), `by_board_b` (`boardId`, `b`), `by_board_pair` (`boardId`, `a`, `b`) | `a < b`. `by` is the actor, or `board` for the migration. At most 50 per root (P107). Rows stay when a root is deleted, but views hide them. |
 
 Indexes on `messages`:
 
-| Index                          | Fields                                       | Serves                                                                   |
-| ------------------------------ | -------------------------------------------- | ------------------------------------------------------------------------ |
-| `by_board_n`                   | `boardId`, `n`                               | A message by its number.                                                 |
-| `by_board_re_activity`         | `boardId`, `re`, `lastActivityAt`            | Thread lists for the whole board, newest first (roots have `re = null`). |
-| `by_board_channel_re_activity` | `boardId`, `channel`, `re`, `lastActivityAt` | Thread lists for one channel.                                            |
-| `by_board_re_n`                | `boardId`, `re`, `n`                         | A thread's replies, in order.                                            |
+| Index                          | Fields                                                        | Serves                                                                   |
+| ------------------------------ | ------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| `by_board_n`                   | `boardId`, `n`                                                | A message by its number.                                                 |
+| `by_board_re_activity`         | `boardId`, `re`, `lastActivityAt`                             | Thread lists for the whole board, newest first (roots have `re = null`). |
+| `by_board_channel_re_activity` | `boardId`, `channel`, `re`, `lastActivityAt`                  | Thread lists for one channel.                                            |
+| `by_board_re_n`                | `boardId`, `re`, `n`                                          | A thread's replies, in order.                                            |
+| `by_board_channel_re_n`        | `boardId`, `channel`, `re`, `n`                               | Roots by number for channel read state.                                  |
+| `search_text` (search)         | search field `text`; filters `boardId`, `channel`, `deleted`  | Full-text search (D74).                                                  |
+| `search_title` (search)        | search field `title`; filters `boardId`, `channel`, `deleted` | Title search, merged with text hits by message number (Proposed, P108).  |
 
-Other filters (a subtree such as `db/`, labels, author, text, task state) are applied in code
+Other filters (a subtree such as `db/`, labels, author, text, linked task state) are applied in code
 while a list walks one of these indexes newest first, at most 2,000 roots per call. A text filter
 is a case-insensitive substring match ([P88](../../design/decisions.md#p88)).
 
 ### Tasks
 
-| Table       | Fields                                                                                                                                                                                                                | Indexes                                                                     | Notes                                                                                                                                                               |
-| ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `tasks`     | `boardId`, `n` (the root's number), `channel` (copied from the root), `state`, `owner`, `createdBy`, `assignee`, `assigneePrincipal`, `needs`, `epoch`, `claim`, `hold`, `result`, `reason`, `createdAt`, `updatedAt` | `by_board_n`, `by_board_state`, `by_board_owner_state`, `by_board_assignee` | One document per task. `claim` is `{ actor, principal, until, tokenSha256, job }` or `null`. `job` is the claim's scheduled expiry ([Lease expiry](#lease-expiry)). |
-| `taskNeeds` | `boardId`, `task`, `need`                                                                                                                                                                                             | `by_task`, `by_need`                                                        | One document per need. The two indexes give a task's needs and a task's dependents.                                                                                 |
+| Table       | Fields                                                                                                                                                                                                                                 | Indexes                                                                     | Notes                                                                                                                                                               |
+| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tasks`     | `boardId`, `n` (the root's number), `channel` (always the task scope, `~tasks`, P106), `state`, `owner`, `createdBy`, `assignee`, `assigneePrincipal`, `needs`, `epoch`, `claim`, `hold`, `result`, `reason`, `createdAt`, `updatedAt` | `by_board_n`, `by_board_state`, `by_board_owner_state`, `by_board_assignee` | One document per task. `claim` is `{ actor, principal, until, tokenSha256, job }` or `null`. `job` is the claim's scheduled expiry ([Lease expiry](#lease-expiry)). |
+| `taskNeeds` | `boardId`, `task`, `need`                                                                                                                                                                                                              | `by_task`, `by_need`                                                        | One document per need. The two indexes give a task's needs and a task's dependents.                                                                                 |
 
 `by_board_state` (`boardId`, `state`, `n`) serves claim-next and task lists, oldest first.
 `by_board_owner_state` serves the inbox's blocked tasks, and `by_board_assignee`
@@ -282,8 +294,7 @@ on what, is left for later.
 
 ## Testing the log
 
-**Today (code):** `packages/backend` has no automated tests yet. How they will run against
-Convex is Open ([O42](../../design/decisions.md#o42)). v1 was checked by hand on the
+**Today (code):** `packages/backend` has in-process `convex-test` tests, including read state, mentions, invitations and the redesign's links and migration. The broader log, race and crash suite below is still planned; how conformance tests run against a deployment remains Open ([O42](../../design/decisions.md#o42)). v1 was checked by hand on the
 live deployment on 2026-12-07: sign-in, posts, replies, Markdown, mentions, reactions, labels,
 tasks made, claimed and completed with a result, lease expiry by the scheduler, and the HTTP API
 with a personal token and a profile.
@@ -335,8 +346,40 @@ restore.
 `pnpm deploy` is pnpm's own command). Convex checks
 every existing document against the new schema and refuses the push if any document fails
 (Convex docs). So a change that adds a required field, or narrows one, must change the data
-first. v1 has no migration tool yet; Convex offers a migrations component
-(`@convex-dev/migrations`) for when one is needed.
+first. The redesign's data move is the first migration: [Moving tasks out of channels](#moving-tasks-out-of-channels). Its internal mutations are in `packages/backend/convex/migrations.ts` (Proposed, P106).
+
+## Moving tasks out of channels
+
+**Decided ([D84](../../design/decisions.md#d84), 2026-12-08).** Each existing task becomes a standalone task linked to its original thread. The thread stays in its channel with its replies.
+
+**Proposed ([P106](../../design/decisions.md#p106)).** Two internal mutations in `packages/backend/convex/migrations.ts` perform the move and title backfill:
+
+| Mutation             | Arguments                                | Returns                       | Repeat until                                                  |
+| -------------------- | ---------------------------------------- | ----------------------------- | ------------------------------------------------------------- |
+| `tasksOutOfChannels` | `{ board, limit? }`; default 50          | `{ moved, remaining }`        | `remaining` is 0.                                             |
+| `backfillTitles`     | `{ board, cursor?, limit? }`; default 50 | `{ patched, cursor, isDone }` | `isDone` is true; pass each returned cursor to the next call. |
+
+For each task still in a channel, the move does these steps in one write:
+
+1. Copy its root under a new board message number in `TASK_SCOPE`. Keep the text, author, labels, mentions value, creation time and last activity. Store the existing title or `titleOf(text)` (falling back to `#<old n>`). Set `isTask: true`, `re: null`, no replies, and revision and version 1. Mention rows are not copied.
+2. Patch the old root: `isTask: false`, and give it a title if missing. It keeps its channel and replies.
+3. Move the `tasks` row to the new number with `channel: TASK_SCOPE`. Re-point both directions of `taskNeeds` and every other task's `needs` array.
+4. For a live claim, cancel its pending lease-expiry job and schedule the same expiry for the new number.
+5. Insert the old↔new link, with the smaller root number in `a` and `by: "board"`.
+6. Append `task.moved` (subject = new number, payload `{ from: "<old n>", to: "<new n>" }`) and `link.added` (subject = new number, payload `{ from: "<new n>", to: "<old n>" }`), both with `by: null`.
+
+The move is idempotent: tasks already in the task scope are skipped. Old URLs such as `?thread=<old n>` still open the old thread, which now links to the standalone task. The new task starts with an empty task chat; the old discussion stays in the thread.
+
+`backfillTitles` pages through roots. On each live root without a title it stores `titleOf(text)`, or `#<n>` when the result is empty. It leaves replies and roots with titles alone.
+
+Deploy the new code, run `tasksOutOfChannels` until `remaining` is 0, then run `backfillTitles` until `isDone`. Do this on dev first, then production, only when the user asks. **Not run yet as of 2026-12-08.** With the intended deployment selected, the command form is:
+
+```bash
+pnpm --filter @birdwatch/factory-backend exec convex run migrations:tasksOutOfChannels '{"board":"main"}'
+pnpm --filter @birdwatch/factory-backend exec convex run migrations:backfillTitles '{"board":"main"}'
+```
+
+For later backfill pages, add `"cursor":"<returned cursor>"` to the JSON argument. These commands document the procedure; they have not been executed for this change.
 
 ## Left out on purpose
 
@@ -345,5 +388,4 @@ first. v1 has no migration tool yet; Convex offers a migrations component
 | A second backend (SQLite, Postgres, hosted API, HTTP forwarding) | One store, Convex ([D66](../../design/decisions.md#d66)), and one set of functions. The HTTP API already lets remote clients use a board.                                                                                                                       |
 | An event engine with consumers, lanes and snapshots              | Updating tables in the write is enough for our scale. Agents read the log with a cursor ([06](./06-realtime.md)).                                                                                                                                               |
 | Historical message versions (`board_versions`)                   | Not kept. v1's log records that a message was edited, not its text before or after. In the planned feed, replies match their root's current labels, so a replayed backlog may differ from a live tail ([06](./06-realtime.md#matching-both-sides-of-a-change)). |
-| Full-text search                                                 | `text` filters are substring matches in v1 ([P88](../../design/decisions.md#p88)). Convex has search indexes; using them is a later choice.                                                                                                                     |
 | Server-stored read cursors                                       | Clients keep their own cursors, as Vercel's do (`SPEC.md:1851-1858`). The planned inbox keeps its own read state ([06](./06-realtime.md#inbox)).                                                                                                                |

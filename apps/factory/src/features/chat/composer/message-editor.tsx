@@ -3,7 +3,6 @@
 // opens again with your text and the reason.
 import { toastManager } from "@birdwatch/factory-ui/src/components/toast";
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
-import { ComposerPromptLengthValidation } from "@birdwatch/factory-ui/src/vendor/t3code/components/chat/ComposerPromptLengthValidation";
 import { Button } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/button";
 import { useStableCallback } from "@birdwatch/factory-ui/src/vendor/t3code/hooks/useStableCallback";
 import { useDebouncer } from "@tanstack/react-pacer";
@@ -16,6 +15,7 @@ import { editedMessage, patchMessageEverywhere } from "~/data/optimistic";
 import { api } from "~/lib/api";
 import { errorText, type MessageView } from "~/lib/board";
 
+import { ComposerCard } from "./composer";
 import {
   ComposerEditorContent,
   EDITOR_CLASS,
@@ -34,7 +34,7 @@ import { createTriggerStore } from "./use-trigger-state";
 
 export interface MessageEditorProps {
   /** `channel` lets the @ menu put the channel's members first. */
-  message: Pick<MessageView, "id" | "board" | "text" | "revision"> &
+  message: Pick<MessageView, "id" | "board" | "text" | "revision" | "re" | "task"> &
     Partial<Pick<MessageView, "channel">>;
   /** Called when the editor closes (saved or canceled). */
   onDone?: () => void;
@@ -43,6 +43,7 @@ export interface MessageEditorProps {
 const EDITOR_HEIGHT = "max-h-80 min-h-[1lh]";
 
 export function MessageEditor({ message, onDone }: MessageEditorProps) {
+  const allowEmpty = message.re === null && message.task != null;
   const reopen = useEditingStore((state) =>
     state.reopen?.id === message.id ? state.reopen : null,
   );
@@ -66,12 +67,14 @@ export function MessageEditor({ message, onDone }: MessageEditorProps) {
   const edit = useBoardMutation(
     api.board.edit,
     (store, a) =>
-      patchMessageEverywhere(store, a.board, a.id, (m) => editedMessage(m, a.text, Date.now())),
+      patchMessageEverywhere(store, a.board, a.id, (m) =>
+        a.text === undefined ? m : editedMessage(m, a.text, Date.now()),
+      ),
     {
       errorToast: false,
       onError: (error, a) => {
         // Runs after this editor has closed, so it opens a fresh one with the text.
-        if (reopenEditor(a.id, a.text, errorText(error))) return;
+        if (a.text !== undefined && reopenEditor(a.id, a.text, errorText(error))) return;
         toastManager.add({
           type: "error",
           title: "Your edit wasn't saved.",
@@ -96,7 +99,7 @@ export function MessageEditor({ message, onDone }: MessageEditorProps) {
 
   const save = useStableCallback((editor: Editor): boolean => {
     const text = getComposerMarkdown(editor);
-    if (text.trim() === "" || isTooLong(text.length)) return true;
+    if ((!allowEmpty && text.trim() === "") || isTooLong(text.length)) return true;
     baseline.current ??= normalizeMarkdown(editor, message.text);
     if (text === baseline.current || text === tidyMarkdown(message.text)) {
       close();
@@ -140,65 +143,76 @@ export function MessageEditor({ message, onDone }: MessageEditorProps) {
   const tooLong = isTooLong(length);
 
   return (
-    <div
-      className="mt-1 rounded-xl bg-message p-2 ring-1 ring-inset ring-ring/40 [--chat-composer-drawer-inset:0.75rem]"
-      data-chat-composer-form="true"
-    >
-      {reopen ? (
-        <p className="px-1 pb-1.5 text-destructive-foreground text-xs" role="alert">
-          Not saved: {reopen.error}
-        </p>
-      ) : null}
-      {loses.length > 0 ? (
-        <p className="px-1 pb-1.5 text-warning-foreground text-xs">
-          This message has {joinNames(loses)}. Saving it here removes{" "}
-          {loses.length === 1 && loses[0] !== "checkboxes" ? "it" : "them"}.
-        </p>
-      ) : null}
-      <div className="relative px-1" ref={setAnchor}>
-        <SuggestionMenu
-          anchor={anchor}
-          editor={editor}
-          scope={message.channel ? { board: message.board, channel: message.channel } : null}
-          trigger={trigger}
-        />
-        {editor ? (
-          <ComposerEditorContent editor={editor} />
-        ) : (
-          <div aria-hidden="true" className={cn(EDITOR_CLASS, EDITOR_HEIGHT)}>
-            {initial}
-          </div>
-        )}
-      </div>
-      <ComposerPromptLengthValidation message={lengthError(length)} />
-      <div className="flex items-center gap-2 px-1 pt-1.5">
-        <span className="min-w-0 flex-1 truncate text-2xs text-muted-foreground">
-          Escape to cancel · Enter to save
-        </span>
-        <LengthCounter length={length} />
-        <Button onClick={close} size="xs" type="button" variant="ghost">
-          Cancel
-        </Button>
-        <Button
-          disabled={!editor || isEmpty || tooLong}
-          onClick={() => {
-            if (editor) save(editor);
-          }}
-          size="xs"
-          type="button"
-        >
-          Save
-        </Button>
-      </div>
-      <LinkPopover
-        anchor={anchor}
-        draft={linkDraft}
-        editor={editor}
-        onClose={() => {
-          setLinkDraft(null);
-          editor?.commands.focus();
+    <div className="mt-1">
+      <ComposerCard
+        banners={[]}
+        bodyRef={setAnchor}
+        body={
+          <>
+            {reopen ? (
+              <p className="px-1 pb-1.5 text-destructive-foreground text-xs" role="alert">
+                Not saved: {reopen.error}
+              </p>
+            ) : null}
+            {loses.length > 0 ? (
+              <p className="px-1 pb-1.5 text-warning-foreground text-xs">
+                This message has {joinNames(loses)}. Saving it here removes{" "}
+                {loses.length === 1 && loses[0] !== "checkboxes" ? "it" : "them"}.
+              </p>
+            ) : null}
+            <SuggestionMenu
+              anchor={anchor}
+              editor={editor}
+              scope={message.channel ? { board: message.board, channel: message.channel } : null}
+              trigger={trigger}
+            />
+            {editor ? (
+              <ComposerEditorContent editor={editor} />
+            ) : (
+              <div aria-hidden="true" className={cn(EDITOR_CLASS, EDITOR_HEIGHT)}>
+                {initial}
+              </div>
+            )}
+          </>
+        }
+        validation={lengthError(length)}
+        footerStart={
+          <span className="min-w-0 flex-1 truncate text-2xs text-muted-foreground">
+            Escape to cancel · Enter to save
+          </span>
+        }
+        footerEnd={
+          <>
+            <LengthCounter length={length} />
+            <Button onClick={close} size="xs" type="button" variant="ghost">
+              Cancel
+            </Button>
+            <Button
+              disabled={!editor || (!allowEmpty && isEmpty) || tooLong}
+              onClick={() => {
+                if (editor) save(editor);
+              }}
+              size="xs"
+              type="button"
+            >
+              Save
+            </Button>
+          </>
+        }
+        onSubmit={() => {
+          if (editor) save(editor);
         }}
-      />
+      >
+        <LinkPopover
+          anchor={anchor}
+          draft={linkDraft}
+          editor={editor}
+          onClose={() => {
+            setLinkDraft(null);
+            editor?.commands.focus();
+          }}
+        />
+      </ComposerCard>
     </div>
   );
 }

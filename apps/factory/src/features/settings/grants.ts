@@ -30,7 +30,7 @@ export function parseGrants(text: string): GrantEntry[] {
     if (words.length === 0) continue;
     const where = lines.length > 1 ? `Line ${index + 1}: ` : "";
     const [channel, ...rest] = words as [string, ...string[]];
-    if (channel.length > 200 || !CHANNEL.test(channel)) {
+    if (channel.length > 200 || (channel !== "~tasks" && !CHANNEL.test(channel))) {
       throw new Error(
         `${where}"${channel}" is not a channel. Use * for every channel, a channel such as eng, or eng/ for it and its subchannels.`,
       );
@@ -61,6 +61,7 @@ export function formatGrants(
 
 /** "every channel", "#eng" or "#eng and below". */
 export function channelScopeText(channel: string): string {
+  if (channel === "~tasks") return "Tasks";
   if (channel === "*") return "Every channel";
   return channel.endsWith("/") ? `#${channel.slice(0, -1)} and below` : `#${channel}`;
 }

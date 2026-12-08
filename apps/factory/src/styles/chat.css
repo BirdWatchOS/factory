@@ -77,13 +77,6 @@
   white-space: pre-line;
 }
 
-.chat-markdown p,
-.chat-markdown ul,
-.chat-markdown ol,
-.chat-markdown blockquote,
-.chat-markdown pre,
-.chat-markdown [data-streamdown="code-block"],
-.chat-markdown [data-streamdown="table-wrapper"],
 .composer-tiptap ul,
 .composer-tiptap ol,
 .composer-tiptap blockquote,
@@ -91,8 +84,11 @@
   margin: 0.65rem 0;
 }
 
-:is(.chat-markdown, .composer-tiptap) :is(h1, h2, h3, h4, h5, h6) {
+.composer-tiptap :is(h1, h2, h3, h4, h5, h6) {
   margin: 1.25rem 0 0.5rem;
+}
+
+:is(.chat-markdown, .composer-tiptap) :is(h1, h2, h3, h4, h5, h6) {
   font-weight: 600;
   line-height: 1.3;
   color: var(--contrast-foreground);
@@ -179,7 +175,8 @@
   list-style-type: none;
 }
 
-.chat-markdown li.task-list-item input[type="checkbox"] {
+.chat-markdown .markdown-task-checkbox {
+  display: inline-flex;
   margin-block: 0 0.15em;
   margin-inline: -1.25rem 0.35em;
   vertical-align: middle;
@@ -211,8 +208,11 @@
   font-style: normal;
 }
 
-:is(.chat-markdown, .composer-tiptap) hr {
+.composer-tiptap hr {
   margin: 1rem 0;
+}
+
+:is(.chat-markdown, .composer-tiptap) hr {
   border-color: var(--contrast-border);
 
   @variant dark {
@@ -223,7 +223,7 @@
 .chat-markdown strong,
 .chat-markdown [data-streamdown="strong"],
 .composer-tiptap strong {
-  font-weight: 700;
+  font-weight: 600;
 }
 
 :is(.chat-markdown, .composer-tiptap) :not(pre) > code {
@@ -232,10 +232,10 @@
   box-decoration-break: clone;
   -webkit-box-decoration-break: clone;
   background: color-mix(in srgb, var(--contrast-foreground) 10%, transparent);
-  padding: 0.1em 0.35em;
+  padding: 0.1em 3px;
   color: var(--contrast-foreground);
   font-family: var(--font-mono);
-  font-size: 0.85em;
+  font-size: 12px;
 }
 
 /* Plain fenced code (and the composer's code blocks). */
@@ -299,16 +299,81 @@
 
 /* Tables: row separators only, cells that wrap at word boundaries, flush outer columns. */
 .chat-markdown [data-streamdown="table-wrapper"] {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  width: 100%;
+  max-width: 100%;
   border: none;
+  border-radius: 0;
+  background: transparent;
+  padding: 0;
+  padding-inline-end: 28px;
 }
 
+.chat-markdown [data-streamdown="table-scroll"] {
+  overflow-x: auto;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  padding: 0;
+}
+
+.chat-markdown [data-streamdown="table-controls"] {
+  position: absolute;
+  inset-block-start: 2px;
+  inset-inline-end: 0;
+  z-index: 1;
+  height: 24px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 150ms;
+}
+
+.chat-markdown
+  [data-streamdown="table-wrapper"]:is(:hover, :focus-within)
+  > [data-streamdown="table-controls"] {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.chat-markdown [data-streamdown="table-controls"] > div > button {
+  display: grid;
+  width: 24px;
+  height: 24px;
+  place-items: center;
+  border-radius: 4px;
+  background: transparent;
+  padding: 0;
+  color: var(--muted-foreground);
+}
+
+.chat-markdown [data-streamdown="table-controls"] > div > button:hover {
+  background: var(--accent);
+  color: var(--foreground);
+}
+
+.chat-markdown [data-streamdown="table-controls"] > div > button > svg {
+  width: 16px;
+  height: 16px;
+}
+
+.chat-markdown [data-streamdown="table-controls"] > div > div {
+  background: var(--popover);
+}
+
+/* After t3code@cba2f06 apps/web/src/index.css */
 .chat-markdown table {
   width: 100%;
+  max-width: 100%;
   border: none;
   border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
   overflow-wrap: normal;
   word-break: normal;
   font-size: 0.875rem;
+  line-height: 20px;
 }
 
 .chat-markdown :is(th, td) {
@@ -329,18 +394,39 @@
   padding-inline-end: 0;
 }
 
+.chat-markdown thead {
+  background: transparent;
+}
+
 .chat-markdown thead th {
-  border-bottom: 1px solid color-mix(in srgb, var(--contrast-border) 60%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
   padding-block: 0.55rem;
+  color: var(--foreground);
   font-weight: 600;
 }
 
 .chat-markdown tbody td {
-  border-bottom: 1px solid color-mix(in srgb, var(--contrast-border) 60%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
 }
 
 .chat-markdown tr {
   border: none;
+}
+
+/* Streamdown's space-y utilities and block defaults share one message rhythm. */
+.chat-markdown > * {
+  margin-block: 0;
+}
+
+.chat-markdown > * + * {
+  margin-top: 8px;
+}
+
+.chat-markdown
+  :is(li, blockquote)
+  > *
+  + :is(p, pre, blockquote, table, div, h1, h2, h3, h4, h5, h6, hr) {
+  margin-top: 8px;
 }
 
 /* The composer editor (Tiptap). The stored text stays Markdown; only the surface is styled. */

@@ -150,7 +150,7 @@ export const labels = viewerMutation({
 export const createTask = viewerMutation({
   args: args.createTask,
   returns: returns.createTask,
-  handler: async (ctx, a) => await ops.createTask(ctx, a),
+  handler: async (ctx, a) => await ops.createTask(ctx, a, true),
 });
 
 export const createBatch = viewerMutation({
@@ -276,13 +276,6 @@ export const inbox = viewerQuery({
 // ---------- the viewer's chat reads ----------
 
 /** A channel's thread roots, newest first, as pages for usePaginatedQuery. */
-export const channelMessages = viewerQuery({
-  args: args.channelMessages,
-  returns: returns.channelMessages,
-  handler: async (ctx, a) => await ops.channelMessages(ctx, a),
-});
-
-/** A channel's header facts and your rights there; null when it is missing or unreadable. */
 export const channelInfo = viewerQuery({
   args: args.channelInfo,
   returns: returns.channelInfo,
@@ -338,4 +331,15 @@ export const markInboxRead = viewerMutation({
   args: args.markInboxRead,
   returns: returns.mark,
   handler: async (ctx, a) => await ops.markInboxRead(ctx, a),
+});
+
+export const link = viewerMutation({
+  args: args.link,
+  returns: returns.link,
+  handler: async (ctx, a) => await ops.link(ctx, a),
+});
+export const unlink = viewerMutation({
+  args: args.unlink,
+  returns: returns.unlink,
+  handler: async (ctx, a) => await ops.unlink(ctx, a),
 });

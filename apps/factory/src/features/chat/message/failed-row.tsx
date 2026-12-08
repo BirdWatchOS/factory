@@ -42,33 +42,15 @@ export function FailedRow({
             Not sent
           </SharedTooltipTrigger>
           <span aria-hidden="true">·</span>
-          <Button
-            className="h-6 px-1.5"
-            onClick={send.retry}
-            size="xs"
-            type="button"
-            variant="ghost"
-          >
+          <Button onClick={send.retry} size="xs" type="button" variant="ghost">
             Retry
           </Button>
           <span aria-hidden="true">·</span>
-          <Button
-            className="h-6 px-1.5"
-            onClick={send.edit}
-            size="xs"
-            type="button"
-            variant="ghost"
-          >
+          <Button onClick={send.edit} size="xs" type="button" variant="ghost">
             Edit
           </Button>
           <span aria-hidden="true">·</span>
-          <Button
-            className="h-6 px-1.5"
-            onClick={send.discard}
-            size="xs"
-            type="button"
-            variant="ghost"
-          >
+          <Button onClick={send.discard} size="xs" type="button" variant="ghost">
             Discard
           </Button>
         </div>

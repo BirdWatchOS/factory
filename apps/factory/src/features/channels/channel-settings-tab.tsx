@@ -96,7 +96,7 @@ function VisibilityRow({ board, info }: { board: string; info: Info }) {
       <RadioGroup
         aria-describedby={why ? `${id}-why` : undefined}
         aria-label="Visibility"
-        className="grid grid-cols-1 gap-2 sm:grid-cols-2"
+        className="grid grid-cols-1 sm:grid-cols-2"
         disabled={!canChange || update.isPending}
         onValueChange={(next) => {
           if ((next === "public" || next === "private") && next !== current) setWanted(next);

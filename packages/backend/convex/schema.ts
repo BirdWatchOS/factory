@@ -143,6 +143,7 @@ export default defineSchema({
     channel: v.string(),
     re: v.union(v.number(), v.null()),
     replyTo: v.union(v.number(), v.null()),
+    title: v.optional(v.string()),
     text: v.string(),
     author,
     labels: v.array(v.object({ key: v.string(), value: v.string() })),
@@ -169,10 +170,25 @@ export default defineSchema({
     .index("by_board_channel_re_activity", ["boardId", "channel", "re", "lastActivityAt"])
     .index("by_board_re_n", ["boardId", "re", "n"])
     .index("by_board_channel_re_n", ["boardId", "channel", "re", "n"])
+    .searchIndex("search_title", {
+      searchField: "title",
+      filterFields: ["boardId", "channel", "deleted"],
+    })
     .searchIndex("search_text", {
       searchField: "text",
       filterFields: ["boardId", "channel", "deleted"],
     }),
+
+  links: defineTable({
+    boardId: v.id("boards"),
+    a: v.number(),
+    b: v.number(),
+    by: v.string(),
+    at: v.number(),
+  })
+    .index("by_board_a", ["boardId", "a"])
+    .index("by_board_b", ["boardId", "b"])
+    .index("by_board_pair", ["boardId", "a", "b"]),
 
   /** Task state for roots that are tasks. n is the root's message number. */
   tasks: defineTable({

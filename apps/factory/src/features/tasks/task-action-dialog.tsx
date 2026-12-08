@@ -1,5 +1,6 @@
 // The one dialog a task change opens when it needs words first: a result, a reason or an
 // answer. Release has nothing to type, so it is a plain confirmation. Cmd/Ctrl+Enter sends.
+import { ButtonKbd } from "~/components/button-kbd";
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
 import { Button } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/button";
 import {
@@ -12,7 +13,6 @@ import {
   DialogPopup,
   DialogTitle,
 } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/dialog";
-import { Kbd, KbdGroup } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/kbd";
 import { Label } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/label";
 import { Textarea } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/textarea";
 import { type FormEvent, type KeyboardEvent, useId, useState } from "react";
@@ -71,7 +71,7 @@ const ASKS: Partial<Record<TaskActionId, Ask>> = {
   },
   answer: {
     title: (id) => `Answer #${id}`,
-    description: "Your answer is posted in the thread, and the task can be claimed again.",
+    description: "Your answer is posted in the task's chat, and the task can be claimed again.",
     field: "Your answer",
     placeholder: "Write your answer",
     required: true,
@@ -205,40 +205,42 @@ function AskForm({
           <DialogTitle>{ask.title(id)}</DialogTitle>
           <DialogDescription>{ask.description}</DialogDescription>
         </DialogHeader>
-        <DialogPanel className="flex flex-col gap-3">
-          {hold ? (
-            <blockquote className="rounded-lg border border-warning/32 bg-warning-surface px-3 py-2 text-sm text-warning-foreground">
-              <p className="whitespace-pre-wrap break-words">{hold.reason}</p>
-              <footer className="mt-1 text-warning-foreground/80 text-xs">
-                Asked by <ActorName actor={hold.by} className="text-current" />
-              </footer>
-            </blockquote>
-          ) : null}
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor={fieldId}>{ask.field}</Label>
-            <Textarea
-              aria-describedby={tooLong ? countId : undefined}
-              aria-invalid={tooLong || undefined}
-              autoFocus
-              id={fieldId}
-              onChange={(event) => setValue(event.target.value)}
-              onKeyDown={onKeyDown}
-              placeholder={ask.placeholder}
-              required={ask.required}
-              rows={3}
-              value={value}
-            />
-            {value.length > ask.max * 0.9 ? (
-              <p
-                className={cn(
-                  "text-end text-xs tabular-nums",
-                  tooLong ? "text-destructive-foreground" : "text-muted-foreground",
-                )}
-                id={countId}
-              >
-                {value.length.toLocaleString("en-US")} / {ask.max.toLocaleString("en-US")}
-              </p>
+        <DialogPanel>
+          <div className="flex flex-col gap-4">
+            {hold ? (
+              <blockquote className="rounded-lg border border-warning/32 bg-warning-surface px-3 py-2 text-sm text-warning-foreground">
+                <p className="whitespace-pre-wrap break-words">{hold.reason}</p>
+                <footer className="mt-1 text-warning-foreground/80 text-xs">
+                  Asked by <ActorName actor={hold.by} className="text-current" />
+                </footer>
+              </blockquote>
             ) : null}
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor={fieldId}>{ask.field}</Label>
+              <Textarea
+                aria-describedby={tooLong ? countId : undefined}
+                aria-invalid={tooLong || undefined}
+                autoFocus
+                id={fieldId}
+                onChange={(event) => setValue(event.target.value)}
+                onKeyDown={onKeyDown}
+                placeholder={ask.placeholder}
+                required={ask.required}
+                rows={3}
+                value={value}
+              />
+              {value.length > ask.max * 0.9 ? (
+                <p
+                  className={cn(
+                    "text-end text-xs tabular-nums",
+                    tooLong ? "text-destructive-foreground" : "text-muted-foreground",
+                  )}
+                  id={countId}
+                >
+                  {value.length.toLocaleString("en-US")} / {ask.max.toLocaleString("en-US")}
+                </p>
+              ) : null}
+            </div>
           </div>
         </DialogPanel>
         <DialogFooter>
@@ -251,10 +253,7 @@ function AskForm({
             variant={ask.destructive ? "destructive" : "default"}
           >
             {ask.submit}
-            <KbdGroup className="ms-1 hidden sm:inline-flex">
-              <Kbd className="bg-white/15 text-current">{modKeyLabel()}</Kbd>
-              <Kbd className="bg-white/15 text-current">↵</Kbd>
-            </KbdGroup>
+            <ButtonKbd keys={[modKeyLabel(), "↵"]} />
           </Button>
         </DialogFooter>
       </form>

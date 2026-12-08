@@ -39,7 +39,11 @@ export function NotFound({
           <EmptyDescription>{description}</EmptyDescription>
         </EmptyHeader>
         <EmptyContent>
-          {action ?? <Button render={<Link to="/board" replace />}>Go to the main board</Button>}
+          {action ?? (
+            <Button size="sm" render={<Link to="/board" replace />}>
+              Go to the main board
+            </Button>
+          )}
         </EmptyContent>
       </Empty>
     </div>

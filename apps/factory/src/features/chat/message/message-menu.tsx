@@ -92,11 +92,12 @@ export function MessageMenu({
               {QUICK_REACTIONS.map((quick) => (
                 <MenuItem
                   aria-label={`React with ${quick.label}`}
-                  className="size-10 justify-center p-0 font-emoji text-xl"
+                  className="w-10 justify-center"
+                  density="touch"
                   key={quick.emoji}
                   onClick={() => actions.react(message, quick.emoji)}
                 >
-                  {quick.emoji}
+                  <span className="font-emoji text-xl">{quick.emoji}</span>
                 </MenuItem>
               ))}
             </div>

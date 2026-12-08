@@ -1,9 +1,11 @@
-// A message search result as the quick switcher shows it: who wrote it, where and when, and the
-// excerpt with the matched words marked.
+// Compact title and match context for a root in the quick switcher.
+// After t3code@cba2f06 apps/web/src/components/CommandPaletteResults.tsx.
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
 
-import { ActorName } from "~/components/actor-name";
-import { Avatar } from "~/components/avatar";
+import { MessagesSquareIcon, ListTodoIcon } from "lucide-react";
+
+import { rootTitle } from "./root-target";
+import { TaskStateGlyph } from "~/components/task-state";
 import { RelativeTime } from "~/components/time";
 
 import { highlightParts } from "./highlight";
@@ -37,45 +39,50 @@ export function HighlightedText({
 export function SearchResultRow({
   result,
   query,
-  authorName,
   className,
 }: {
   result: SearchResult;
   query: string;
-  /** The author's display name, when known (from mentionables). */
-  authorName?: string | null;
   className?: string;
 }) {
-  const reply = result.id !== result.root;
+  const title = rootTitle({ title: result.rootTitle, text: "", channel: result.channel });
+  // Search excerpts are already plain text; preserve literal code such as <Widget>.
+  const excerpt = result.excerpt;
+  const showExcerpt =
+    result.id !== result.root ||
+    (excerpt !== title && highlightParts(excerpt, query).some((part) => part.match));
+  const Icon = result.kind === "task" ? ListTodoIcon : MessagesSquareIcon;
   return (
-    <div className={cn("flex min-w-0 flex-1 items-start gap-2.5", className)}>
-      <Avatar actor={result.author.actor} className="mt-0.5" size="sm" />
-      <div className="min-w-0 flex-1">
-        <div className="flex min-w-0 items-baseline gap-1.5 text-xs">
-          <ActorName
-            actor={result.author.actor}
-            className="min-w-0 shrink truncate font-medium text-foreground"
-            name={authorName ?? null}
-            showVia={false}
-          />
-          <span className="shrink-0 text-muted-foreground">#{result.channel}</span>
-          {reply ? (
-            <span className="min-w-0 truncate text-muted-foreground">
-              · reply in #{result.root} {result.rootTitle}
-            </span>
-          ) : null}
-          <RelativeTime
-            at={result.createdAt}
-            className="ms-auto shrink-0 text-muted-foreground"
-            tooltip={false}
-          />
-        </div>
+    <div className={cn("flex min-w-0 flex-1 items-center gap-2", className)}>
+      {result.kind === "task" && result.state ? (
+        <TaskStateGlyph state={result.state} className="size-4" />
+      ) : (
+        <Icon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+      )}
+      <div className="flex min-w-0 flex-1 items-center gap-2">
         <HighlightedText
-          className="mt-0.5 line-clamp-2 text-foreground/90 text-sm"
+          className={cn(
+            "min-w-0 truncate text-sm font-medium text-foreground",
+            showExcerpt ? "max-w-[55%] shrink-0" : "flex-1",
+          )}
+          text={title}
           query={query}
-          text={result.excerpt}
         />
+        {showExcerpt && excerpt ? (
+          <HighlightedText
+            className="min-w-0 flex-1 truncate text-xs text-muted-foreground"
+            text={excerpt}
+            query={query}
+          />
+        ) : null}
       </div>
+      <span className="max-w-[25%] shrink-0 truncate text-xs text-muted-foreground tabular-nums">
+        {result.channel === null ? `#${result.root}` : `#${result.channel}`}
+      </span>
+      <RelativeTime
+        at={result.createdAt}
+        className="shrink-0 text-xs text-muted-foreground tabular-nums max-sm:hidden"
+      />
     </div>
   );
 }

@@ -1,7 +1,6 @@
 // Task writes. Every task change is a Convex optimistic update (data/optimistic.ts), so the
-// state, the lease pill, the lists and every count move the moment you act, and roll back if
-// the server refuses. One TanStack mutation carries every change of one task card, so a timeline
-// full of task cards holds one observer per card, not one per kind of change.
+// state, lease, lists and counts move when you act and roll back if the server refuses.
+// One TanStack mutation carries every change of one task.
 import { toastManager } from "@birdwatch/factory-ui/src/components/toast";
 import { useMutation, type UseMutationResult } from "@tanstack/react-query";
 import type { OptimisticLocalStore } from "convex/browser";
@@ -10,6 +9,10 @@ import { type ConvexReactClient, useConvex } from "convex/react";
 import { useBoardMutation } from "~/data/mutations";
 import {
   type Actor,
+  pendingMessage,
+  addTaskEverywhere,
+  applyTaskTransition,
+  withTask,
   addPendingPost,
   patchMessageEverywhere,
   labelledMessage,
@@ -56,7 +59,7 @@ export type TaskCommand = TaskRef &
     | { kind: "needs"; needs: string[]; needsMet?: boolean }
     | { kind: "cancel"; reason: string }
     /** Answers a needs_input hold: posts the answer as a reply, then unblocks. */
-    | { kind: "answer"; channel: string; text: string; needsMet?: boolean }
+    | { kind: "answer"; channel: string | null; text: string; needsMet?: boolean }
   );
 
 export type TaskCommandKind = TaskCommand["kind"];
@@ -287,7 +290,7 @@ export function useTaskCommand(): UseMutationResult<unknown, Error, TaskCommand>
 }
 
 /**
- * Creates a task. The new row shows at once in the channel and in every task list, already
+ * Creates a task. The new row shows at once in every task list, already
  * claimed by you when the create claims it. A claiming create keeps its token here, so the claim
  * is this tab's even if the dialog has closed.
  */
@@ -296,27 +299,82 @@ export function useCreateTask() {
   return useBoardMutation(
     api.board.createTask,
     (store, args) => {
-      if (!args.channel || !args.text || !args.idempotencyKey) return;
-      const now = Date.now();
-      const root = addPendingPost(
-        store,
-        {
-          board: args.board,
-          channel: args.channel,
-          text: args.text,
-          idempotencyKey: args.idempotencyKey,
-          ...(args.labels ? { labels: args.labels } : {}),
-          task: {
-            ...(args.needs ? { needs: args.needs } : {}),
-            ...(args.for !== undefined ? { for: args.for } : {}),
+      if (!args.title || !args.idempotencyKey) return;
+      const now = Date.now(),
+        title = args.title.trim();
+      let root = {
+        ...pendingMessage(
+          {
+            board: args.board,
+            channel: null,
+            text: args.text ?? "",
+            idempotencyKey: args.idempotencyKey,
+            ...(args.labels ? { labels: args.labels } : {}),
+            task: {
+              ...(args.needs ? { needs: args.needs } : {}),
+              ...(args.for !== undefined ? { for: args.for } : {}),
+            },
           },
-        },
-        me,
-        now,
-      );
-      if (args.claim) {
-        const lease = args.lease === undefined ? {} : { lease: args.lease };
-        patchTaskEverywhere(store, args.board, root.id, { kind: "claim", ...lease }, me, now);
+          me,
+          now,
+        ),
+        channel: null,
+        title,
+      };
+      if (args.claim && root.task) {
+        const claimed = withTask(
+          root,
+          applyTaskTransition(
+            root.task,
+            { kind: "claim", ...(args.lease !== undefined ? { lease: args.lease } : {}) },
+            me,
+            now,
+          ),
+        );
+        root = { ...claimed, channel: null, title };
+      }
+      addTaskEverywhere(store, args.board, root);
+      const ids = new Set((args.links ?? []).map((id) => id.replace(/^#/, "")));
+      const state = root.task!.state;
+      for (const { args: queryArgs, value } of store.getAllQueries(api.board.thread)) {
+        if (!value || queryArgs.board !== args.board || !ids.has(queryArgs.id.replace(/^#/, "")))
+          continue;
+        const link = {
+          id: root.id,
+          kind: "task" as const,
+          title,
+          channel: null,
+          state,
+          replyCount: 0,
+          lastActivityAt: now,
+          by: me.actor,
+          at: now,
+        };
+        store.setQuery(api.board.thread, queryArgs, { ...value, links: [...value.links, link] });
+      }
+      for (const { args: queryArgs, value } of store.getAllQueries(api.board.threads)) {
+        if (!value || queryArgs.board !== args.board) continue;
+        store.setQuery(api.board.threads, queryArgs, {
+          ...value,
+          threads: value.threads.map((item) => {
+            if (!ids.has(item.root.id)) return item;
+            const linked = item.linked ?? {
+              tasks: [],
+              threads: [],
+              taskCount: 0,
+              threadCount: 0,
+              privateCount: 0,
+            };
+            return {
+              ...item,
+              linked: {
+                ...linked,
+                taskCount: linked.taskCount + 1,
+                tasks: [{ id: root.id, title, state }, ...linked.tasks].slice(0, 3),
+              },
+            };
+          }),
+        });
       }
     },
     {

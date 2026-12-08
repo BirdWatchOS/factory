@@ -10,7 +10,20 @@ import type { FunctionReturnType } from "convex/server";
 import { api } from "~/lib/api";
 import { errorCode } from "~/lib/board";
 
+/** Topic cards per posted-order channel page. */
+export const TIMELINE_PAGE = 50;
+
 export const q = {
+  /** Newest roots first; `before` pages backward, `from` includes every root at or above a pinned boundary. */
+  timeline: (board: string, channel: string, before?: string, from?: string) =>
+    convexQuery(api.board.threads, {
+      board,
+      channel,
+      order: "posted",
+      limit: TIMELINE_PAGE,
+      ...(before !== undefined ? { before } : {}),
+      ...(from !== undefined ? { from } : {}),
+    }),
   /** The signed-in person, or null without a Factory profile. */
   me: () => convexQuery(api.board.me, {}),
   /** Every board, for the switcher. */
@@ -57,3 +70,18 @@ export function throwRouteError(error: unknown): never {
   if (code && NOT_FOUND_CODES.has(code)) throw notFound();
   throw error;
 }
+
+/** A thread or task with its replies and links (q.thread). */
+export type ThreadData = NonNullable<FunctionReturnType<typeof api.board.thread>>;
+/** One linked root: readable, or only "a private thread" (no id, no title). */
+export type LinkView = ThreadData["links"][number];
+export type PrivateLink = Extract<LinkView, { private: true }>;
+export type ReadableLink = Exclude<LinkView, PrivateLink>;
+export function isPrivateLink(link: LinkView): link is PrivateLink {
+  return "private" in link;
+}
+/** One page of `board.threads`: topic summaries, in activity or posted order. */
+export type TimelinePage = FunctionReturnType<typeof api.board.threads>;
+/** A thread's summary: its title, root, reply count and linked tasks and threads. */
+export type TopicThread = TimelinePage["threads"][number];
+export type Linked = NonNullable<TopicThread["linked"]>;

@@ -121,7 +121,7 @@ test("a toned reaction is accepted and comes back with its glyph", async () => {
   expect(removed.reactionGlyphs).toBeUndefined();
 });
 
-test("the channel timeline pages roots newest first, with thread summaries", async () => {
+test("the forum pages roots by activity, with recent repliers", async () => {
   const { toan, ana, bo } = await setup();
   const { message: first } = await toan.mutation(api.board.post, {
     board,
@@ -130,45 +130,91 @@ test("the channel timeline pages roots newest first, with thread summaries", asy
     idempotencyKey: "draft-1",
   });
   expect(first.clientKey).toBe("draft-1");
-  const { message: second } = await toan.mutation(api.board.post, {
-    board,
-    channel: "general",
-    text: "Second",
-  });
   await toan.mutation(api.board.post, { board, channel: "other", text: "Elsewhere" });
   const { message: r1 } = await ana.mutation(api.board.post, { board, re: first.id, text: "a" });
   await bo.mutation(api.board.post, { board, re: first.id, text: "b" });
   await ana.mutation(api.board.post, { board, re: first.id, text: "c" });
 
-  const page1 = await ana.query(api.board.channelMessages, {
+  vi.setSystemTime(Date.now() + 1000);
+  const { message: second } = await toan.mutation(api.board.post, {
     board,
     channel: "general",
-    paginationOpts: { numItems: 1, cursor: null },
+    text: "Second",
   });
-  expect(page1.page.map((m) => m.id)).toEqual([second.id]);
-  expect(page1.isDone).toBe(false);
-  const page2 = await ana.query(api.board.channelMessages, {
+  const page1 = await ana.query(api.board.threads, { board, channel: "general", limit: 1 });
+  expect(page1.threads.map((s) => s.root.id)).toEqual([second.id]);
+  expect(page1.older).not.toBeNull();
+  const page2 = await ana.query(api.board.threads, {
     board,
     channel: "general",
-    paginationOpts: { numItems: 10, cursor: page1.continueCursor },
+    limit: 10,
+    before: page1.older!,
   });
-  expect(page2.page.map((m) => m.id)).toEqual([first.id]);
-  const root = page2.page[0]!;
-  expect(root.clientKey).toBe("draft-1");
-  expect(root.thread.replies).toBe(3);
-  expect(root.thread.replyActors).toEqual(["user:ana", "user:bo"]);
-  expect(root.thread.lastReplyAt).toBe(root.createdAt);
-  expect(page1.page[0]!.thread).toEqual({ replies: 0, lastReplyAt: null, replyActors: [] });
-
+  expect(page2.threads.map((s) => s.root.id)).toEqual([first.id]);
+  const summary = page2.threads[0]!;
+  expect(summary.root.clientKey).toBe("draft-1");
+  expect(summary.replies).toBe(3);
+  expect(summary.replyActors).toEqual(["user:ana", "user:bo"]);
+  expect(page1.threads[0]!.replyActors).toEqual([]);
   await ana.mutation(api.board.remove, { board, id: r1.id });
-  const again = await ana.query(api.board.channelMessages, {
-    board,
-    channel: "general",
-    paginationOpts: { numItems: 10, cursor: null },
+  const again = await ana.query(api.board.threads, { board, channel: "general" });
+  const updated = again.threads.find((s) => s.root.id === first.id)!;
+  expect(updated.replies).toBe(2);
+  expect(updated.replyActors).toEqual(["user:ana", "user:bo"]);
+});
+
+test("forum paging keeps every root when activity timestamps tie", async () => {
+  const { t, toan } = await setup();
+  const at = Date.now();
+  const ids = [];
+  for (let i = 0; i < 51; i++) {
+    const { message } = await toan.mutation(api.board.post, {
+      board,
+      channel: "general",
+      text: `Thread ${i}`,
+    });
+    ids.push(message.id);
+  }
+  await t.run(async (ctx) => {
+    for (const root of await ctx.db.query("messages").take(100)) {
+      await ctx.db.patch(root._id, { lastActivityAt: at });
+    }
   });
-  const updated = again.page.find((m) => m.id === first.id)!;
-  expect(updated.thread.replies).toBe(2);
-  expect(updated.thread.replyActors).toEqual(["user:ana", "user:bo"]);
+  for (const channel of ["general", undefined]) {
+    const page1 = await toan.query(api.board.threads, { board, channel, limit: 50 });
+    expect(page1.threads).toHaveLength(50);
+    expect(page1.threads.every((s) => s.lastActivityAt === at)).toBe(true);
+    expect(page1.older).toBeTypeOf("string");
+    const page2 = await toan.query(api.board.threads, {
+      board,
+      channel,
+      limit: 50,
+      before: page1.older!,
+    });
+    expect(page2.threads).toHaveLength(1);
+    expect(page2.older).toBeNull();
+    const found = [...page1.threads, ...page2.threads].map((s) => s.root.id);
+    expect(found.toSorted()).toEqual(ids.toSorted());
+    expect(new Set(found).size).toBe(51);
+  }
+  for (const before of [at + 1, String(at + 1)]) {
+    const page = await toan.query(api.board.threads, {
+      board,
+      channel: "general",
+      before,
+      limit: 100,
+    });
+    expect(page.threads).toHaveLength(51);
+  }
+  const excluded = await toan.query(api.board.threads, { board, channel: "general", before: at });
+  expect(excluded.threads).toEqual([]);
+});
+
+test("forum paging refuses invalid boundaries", async () => {
+  const { toan } = await setup();
+  for (const before of ["", " ", "nope", "1:", ":2", "1:2:3", "Infinity", "1:Infinity"]) {
+    expect(await codeOf(toan.query(api.board.threads, { board, before }))).toBe("invalid_request");
+  }
 });
 
 test("channel info gives rights, and null for a missing or invalid channel", async () => {
@@ -189,7 +235,7 @@ test("channel info gives rights, and null for a missing or invalid channel", asy
 
 test("task counts match the counts the task list returns", async () => {
   const { toan } = await setup();
-  await toan.mutation(api.board.createTask, { board, channel: "work", text: "Do the thing" });
+  await toan.mutation(api.board.createTask, { board, title: "Do the thing" });
   const counts = await toan.query(api.board.taskCounts, { board });
   const list = await toan.query(api.board.tasks, { board });
   expect(counts).toEqual(list.counts);

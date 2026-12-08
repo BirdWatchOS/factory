@@ -20,6 +20,7 @@
     "upstream": "node scripts/upstream/sync.ts"
   },
   "devDependencies": {
+    "@shadcn/lint": "0.1.5",
     "@types/node": "^24.19.4",
     "oxfmt": "0.79.0",
     "oxlint": "1.94.0",

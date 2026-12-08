@@ -3,7 +3,6 @@
 // window who sent it and when fold under the email, and on a phone each invitation is a card
 // (SETTINGS_TABLE).
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
-import { Badge } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/badge";
 import { Button } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/button";
 import { SharedTooltipTrigger } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/shared-tooltip";
 import { Spinner } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/spinner";
@@ -18,6 +17,7 @@ import {
 import { useNowMinute } from "@birdwatch/factory-ui/src/vendor/t3code/hooks/useNowMinute";
 import { formatDistanceStrict } from "date-fns";
 
+import { Chip } from "~/components/chip";
 import { RelativeTime } from "~/components/time";
 import { formatFull, useTimeZone } from "~/lib/time";
 
@@ -33,10 +33,7 @@ function Expiry({ invite }: { invite: InviteRow }) {
   const label = formatFull(invite.expiresAt, zone);
   if (expired) {
     return (
-      <SharedTooltipTrigger
-        label={`Expired ${label}`}
-        render={<Badge size="sm" variant="warning" />}
-      >
+      <SharedTooltipTrigger label={`Expired ${label}`} render={<Chip tone="warning" />}>
         Expired
       </SharedTooltipTrigger>
     );
@@ -73,15 +70,15 @@ export function InvitesTable({
     <div className={SETTINGS_TABLE.container}>
       <Table className={SETTINGS_TABLE.table}>
         <TableHeader className={SETTINGS_TABLE.header}>
-          <TableRow className="hover:bg-transparent">
-            <TableHead className={SETTINGS_TABLE.head}>Email</TableHead>
-            <TableHead className={SETTINGS_TABLE.head}>Role</TableHead>
-            <TableHead className={cn(SETTINGS_TABLE.head, SETTINGS_TABLE.wide)}>
-              Invited by
+          <TableRow>
+            <TableHead>Email</TableHead>
+            <TableHead>Role</TableHead>
+            <TableHead className={SETTINGS_TABLE.wide}>Invited by</TableHead>
+            <TableHead className={SETTINGS_TABLE.wide}>
+              <span className="block text-right">Sent</span>
             </TableHead>
-            <TableHead className={cn(SETTINGS_TABLE.head, SETTINGS_TABLE.wide)}>Sent</TableHead>
-            <TableHead className={SETTINGS_TABLE.head}>Expires</TableHead>
-            <TableHead className={cn(SETTINGS_TABLE.head, SETTINGS_TABLE.actions)}>
+            <TableHead>Expires</TableHead>
+            <TableHead className={SETTINGS_TABLE.actions}>
               <span className="sr-only">Actions</span>
             </TableHead>
           </TableRow>
@@ -92,7 +89,7 @@ export function InvitesTable({
             return (
               <TableRow className={SETTINGS_TABLE.row} key={invite.id}>
                 <TableCell className={cn(SETTINGS_TABLE.cell, SETTINGS_TABLE.main, "max-w-64")}>
-                  <span className="block truncate font-medium text-foreground text-sm">
+                  <span className="block truncate font-normal text-foreground text-sm">
                     {invite.email}
                   </span>
                   <span
@@ -102,30 +99,32 @@ export function InvitesTable({
                   </span>
                 </TableCell>
                 <TableCell className={cn(SETTINGS_TABLE.cell, SETTINGS_TABLE.line)}>
-                  <span aria-hidden="true" className={SETTINGS_TABLE.cardLabel}>
-                    Role
+                  <div className={SETTINGS_TABLE.lineContent}>
+                    <span aria-hidden="true" className={SETTINGS_TABLE.cardLabel}>
+                      Role
+                    </span>
+                    {ROLE_TEXT[invite.role].label}
+                  </div>
+                </TableCell>
+                <TableCell className={cn(SETTINGS_TABLE.cell, SETTINGS_TABLE.wide)}>
+                  <span className="text-muted-foreground">{invite.invitedByName}</span>
+                </TableCell>
+                <TableCell className={cn(SETTINGS_TABLE.cell, SETTINGS_TABLE.wide)}>
+                  <span className="block text-right text-xs text-muted-foreground tabular-nums">
+                    <RelativeTime at={invite.lastSentAt} />
                   </span>
-                  {ROLE_TEXT[invite.role].label}
                 </TableCell>
-                <TableCell
-                  className={cn(SETTINGS_TABLE.cell, SETTINGS_TABLE.wide, "text-muted-foreground")}
-                >
-                  {invite.invitedByName}
+                <TableCell className={cn(SETTINGS_TABLE.cell, SETTINGS_TABLE.line)}>
+                  <div className={SETTINGS_TABLE.lineContent}>
+                    <span aria-hidden="true" className={SETTINGS_TABLE.cardLabel}>
+                      Expires
+                    </span>
+                    <span className="text-muted-foreground">
+                      <Expiry invite={invite} />
+                    </span>
+                  </div>
                 </TableCell>
-                <TableCell
-                  className={cn(SETTINGS_TABLE.cell, SETTINGS_TABLE.wide, "text-muted-foreground")}
-                >
-                  <RelativeTime at={invite.lastSentAt} />
-                </TableCell>
-                <TableCell
-                  className={cn(SETTINGS_TABLE.cell, SETTINGS_TABLE.line, "text-muted-foreground")}
-                >
-                  <span aria-hidden="true" className={SETTINGS_TABLE.cardLabel}>
-                    Expires
-                  </span>
-                  <Expiry invite={invite} />
-                </TableCell>
-                <TableCell className={cn(SETTINGS_TABLE.cell, SETTINGS_TABLE.actions, "text-end")}>
+                <TableCell className={cn(SETTINGS_TABLE.cell, SETTINGS_TABLE.actions)}>
                   <div className="flex items-center justify-end gap-1">
                     <SharedTooltipTrigger
                       label="Email a new link. The old link stops working."
@@ -134,7 +133,7 @@ export function InvitesTable({
                           aria-label={`Resend the invitation to ${invite.email}`}
                           disabled={resending}
                           onClick={() => onResend(invite)}
-                          size="xs"
+                          size="compact"
                           variant="outline"
                         />
                       }
@@ -145,7 +144,7 @@ export function InvitesTable({
                     <Button
                       aria-label={`Revoke the invitation to ${invite.email}`}
                       onClick={() => onRevoke(invite)}
-                      size="xs"
+                      size="compact"
                       variant="ghost-destructive"
                     >
                       Revoke

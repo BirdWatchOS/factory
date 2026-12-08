@@ -20,7 +20,9 @@ import { CheckIcon, ChevronDownIcon, UserIcon, UserXIcon } from "lucide-react";
 import { matchSorter } from "match-sorter";
 import { useState } from "react";
 
-import { type ActorKind, Avatar } from "~/components/avatar";
+import { ActorName } from "~/components/actor-name";
+import { actorKind, type ActorKind, Avatar } from "~/components/avatar";
+import { actorName } from "~/lib/board";
 
 /** One choice. The mentionables query returns this shape. */
 export interface ActorOption {
@@ -56,6 +58,10 @@ export function ActorCombobox({
   variant = "outline",
   align = "start",
   className,
+  property = false,
+  triggerLabel,
+  displayActor,
+  showChevron = false,
 }: {
   actors: readonly ActorOption[];
   /** The chosen actor ID, or null for no one. */
@@ -71,6 +77,12 @@ export function ActorCombobox({
   variant?: "outline" | "ghost" | "ghost-muted";
   align?: "start" | "center" | "end";
   className?: string;
+  property?: boolean;
+  /** A compact assignment-edit trigger when the claim holder is already shown beside it. */
+  triggerLabel?: string;
+  /** Show the claim holder while the picked value remains the task's assignment. */
+  displayActor?: string | null;
+  showChevron?: boolean;
 }) {
   const [query, setQuery] = useState("");
   const none: ActorOption = { actor: NONE, name: clearLabel, kind: "person" };
@@ -80,11 +92,19 @@ export function ActorCombobox({
       ? allowClear
         ? none
         : null
-      : (known ?? { actor: value, name: value, kind: "person" });
+      : (known ?? { actor: value, name: actorName(value), kind: actorKind(value) });
   const items = allowClear ? [none, ...actors] : [...actors];
   const ranked = rankActors(actors, query);
   const filteredItems = allowClear && !query.trim() ? [none, ...ranked] : ranked;
-  const current = value !== null ? selected : null;
+  const shownActor = displayActor === undefined ? value : displayActor;
+  const shownOption = actors.find((option) => option.actor === shownActor);
+  const current = shownActor
+    ? (shownOption ?? {
+        actor: shownActor,
+        name: actorName(shownActor),
+        kind: actorKind(shownActor),
+      })
+    : null;
 
   return (
     <Combobox
@@ -107,23 +127,45 @@ export function ActorCombobox({
         render={
           <Button
             aria-label={`${label}: ${current ? current.name : placeholder}`}
-            className={cn("min-w-0 justify-start", className)}
+            className={cn("min-w-0 justify-start", property && "group/property -ms-2", className)}
             disabled={disabled}
-            size={size}
+            size={property ? "compact" : size}
             type="button"
-            variant={variant}
+            variant={property ? "ghost" : variant}
           />
         }
       >
-        {current ? (
+        {triggerLabel ? null : current ? (
           <Avatar actor={current.actor} kind={current.kind} size="xs" />
         ) : (
           <UserIcon aria-hidden="true" className="opacity-60" />
         )}
         <span className={cn("min-w-0 truncate", !current && "text-muted-foreground")}>
-          {current ? current.name : placeholder}
+          {triggerLabel ??
+            (current ? (
+              <ActorName
+                actor={current.actor}
+                name={shownOption?.name}
+                compact={property}
+                showVia={!property}
+                weight="medium"
+              />
+            ) : (
+              placeholder
+            ))}
         </span>
-        <ChevronDownIcon aria-hidden="true" className="opacity-60" />
+        <ChevronDownIcon
+          aria-hidden="true"
+          className={
+            property
+              ? cn(
+                  "size-3 text-muted-foreground",
+                  !showChevron &&
+                    "opacity-0 group-hover/property:opacity-100 group-focus-visible/property:opacity-100",
+                )
+              : "opacity-60"
+          }
+        />
       </ComboboxTrigger>
       <ComboboxPopup align={align} className="w-64">
         <ComboboxSearchInput
@@ -141,7 +183,13 @@ export function ActorCombobox({
               ) : (
                 <Avatar actor={option.actor} kind={option.kind} size="xs" />
               )}
-              <span className="min-w-0 truncate">{option.name}</span>
+              <span className="min-w-0 truncate">
+                {option.actor ? (
+                  <ActorName actor={option.actor} name={option.name} className="font-normal" />
+                ) : (
+                  option.name
+                )}
+              </span>
               {option.handle ? (
                 <span className="min-w-0 shrink truncate text-muted-foreground text-xs">
                   @{option.handle}

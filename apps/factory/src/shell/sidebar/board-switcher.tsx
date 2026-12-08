@@ -1,6 +1,7 @@
 // The board switcher in the sidebar's top row: the board's name opens a menu of boards, and
 // "New board" for owners.
 // After t3code@cba2f06 apps/web/src/components/Sidebar.tsx (the workspace switcher row).
+import { Button } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/button";
 import {
   Menu,
   MenuGroup,
@@ -36,14 +37,7 @@ export function BoardSwitcher() {
   return (
     <>
       <Menu>
-        <MenuTrigger
-          render={
-            <button
-              className="flex h-7 min-w-0 items-center gap-1.5 rounded-md px-1.5 font-medium text-sidebar-foreground text-sm tracking-tight outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset data-popup-open:bg-sidebar-row-hover"
-              type="button"
-            />
-          }
-        >
+        <MenuTrigger render={<Button variant="ghost" size="sm" className="min-w-0 shrink" />}>
           <span className="flex size-4 shrink-0 items-center justify-center [&_svg]:size-4">
             <FactoryMark compact />
           </span>

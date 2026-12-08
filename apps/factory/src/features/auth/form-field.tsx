@@ -64,13 +64,13 @@ export function FormField({
       </div>
       {children}
       {error ? (
-        <p className="text-destructive-foreground text-xs" id={`${id}-error`}>
+        <p className="text-destructive-foreground text-xs leading-4" id={`${id}-error`}>
           {error}
         </p>
       ) : hint ? (
         <p
           className={cn(
-            "text-xs transition-colors",
+            "text-xs leading-4 transition-colors",
             hintMet ? "text-success-foreground" : "text-muted-foreground",
           )}
           id={`${id}-hint`}
