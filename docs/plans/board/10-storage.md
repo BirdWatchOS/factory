@@ -372,14 +372,14 @@ The move is idempotent: tasks already in the task scope are skipped. Old URLs su
 
 `backfillTitles` pages through roots. On each live root without a title it stores `titleOf(text)`, or `#<n>` when the result is empty. It leaves replies and roots with titles alone.
 
-Deploy the new code, run `tasksOutOfChannels` until `remaining` is 0, then run `backfillTitles` until `isDone`. Do this on dev first, then production, only when the user asks. **Not run yet as of 2026-12-08.** With the intended deployment selected, the command form is:
+Deploy the new code, run `tasksOutOfChannels` until `remaining` is 0, then run `backfillTitles` until `isDone`. Do this on dev first, then production, only when the user asks. **Run on 2026-12-08**, from the Convex dashboard's function runner, with no task claimed. On dev, `backfillTitles` titled 6 roots and `tasksOutOfChannels` moved none, because dev had no tasks. On production, `backfillTitles` titled 10 roots and `tasksOutOfChannels` moved 6 tasks; a second call reported 0 moved and 0 remaining. `backfillTitles` ran first that day. The order does not change the result: both store the same derived title. With the intended deployment selected, the command form is:
 
 ```bash
 pnpm --filter @birdwatch/factory-backend exec convex run migrations:tasksOutOfChannels '{"board":"main"}'
 pnpm --filter @birdwatch/factory-backend exec convex run migrations:backfillTitles '{"board":"main"}'
 ```
 
-For later backfill pages, add `"cursor":"<returned cursor>"` to the JSON argument. These commands document the procedure; they have not been executed for this change.
+For later backfill pages, add `"cursor":"<returned cursor>"` to the JSON argument. These are the CLI form of the same calls.
 
 ## Left out on purpose
 
