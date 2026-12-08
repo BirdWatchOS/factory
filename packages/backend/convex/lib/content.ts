@@ -4,6 +4,8 @@ import type { Nodes } from "mdast";
 import { fromMarkdown } from "mdast-util-from-markdown";
 
 import type { Doc } from "../_generated/dataModel";
+import { isTaskScope } from "./scope";
+import { titleOf } from "./text";
 import { principalPasses, privateOnPath } from "./access";
 import {
   type BoardWrite,
@@ -266,6 +268,7 @@ export interface PostInput {
   channel?: string;
   re?: number;
   text: string;
+  title?: string;
   labels?: Record<string, string>;
   after?: number;
   /** For task creates: post a root as a task in the same write. */
@@ -285,7 +288,9 @@ export async function postMessage(w: BoardWrite, input: PostInput): Promise<Post
   if ((input.channel === undefined) === (input.re === undefined)) {
     fail("invalid_request", "A post names exactly one of channel (a new thread) or re (a reply).");
   }
-  check.text(input.text);
+  check.text(input.text, { allowEmpty: Boolean(input.asTask && input.re === undefined) });
+  if (input.re !== undefined && input.title !== undefined)
+    fail("invalid_request", "Replies cannot have a title.");
   const labels = input.labels ?? {};
   if (Object.keys(labels).length > check.LIMITS.labels) {
     fail("too_large", `A message has at most ${check.LIMITS.labels} labels.`);
@@ -299,9 +304,10 @@ export async function postMessage(w: BoardWrite, input: PostInput): Promise<Post
   let root: Doc<"messages"> | null = null;
 
   if (input.channel !== undefined) {
-    channel = check.channelPath(input.channel);
+    channel =
+      input.asTask && isTaskScope(input.channel) ? input.channel : check.channelPath(input.channel);
     need(w.caller, channel, "post");
-    await ensureChannel(w, channel);
+    if (!isTaskScope(channel)) await ensureChannel(w, channel);
   } else {
     const target = await findMessage(w.db, w.board, input.re!);
     if (!can(w.caller, target.channel, "read"))
@@ -324,6 +330,14 @@ export async function postMessage(w: BoardWrite, input: PostInput): Promise<Post
     channel,
     re,
     replyTo,
+    ...(re === null
+      ? {
+          title:
+            input.title === undefined
+              ? titleOf(resolved.text) || `#${n}`
+              : check.title(input.title),
+        }
+      : {}),
     text: resolved.text,
     author: w.by,
     labels: Object.entries(labels).map(([key, value]) => ({ key, value })),
@@ -411,7 +425,7 @@ async function viewAfter(w: BoardWrite, m: Doc<"messages">, n: number): Promise<
 export async function editMessage(
   w: BoardWrite,
   n: number,
-  input: { text: string; revision?: number },
+  input: { text?: string; title?: string; revision?: number },
 ): Promise<MessageView> {
   const m = await readableMessage(w, n);
   if (m.deleted) fail("message_deleted", `#${n} was deleted.`);
@@ -419,12 +433,17 @@ export async function editMessage(
   if (input.revision !== undefined && input.revision !== m.revision) {
     fail("revision_conflict", `#${n} is at revision ${m.revision}, not ${input.revision}.`);
   }
-  check.text(input.text);
-  const resolved = await resolveMentions(w, input.text);
+  if (input.text === undefined && input.title === undefined)
+    fail("invalid_request", "Send text or title to edit.");
+  if (input.title !== undefined && m.re !== null)
+    fail("invalid_request", "Replies cannot have a title.");
+  const title = input.title === undefined ? undefined : check.title(input.title);
+  if (input.text !== undefined) check.text(input.text, { allowEmpty: m.isTask && m.re === null });
+  const resolved = input.text === undefined ? null : await resolveMentions(w, input.text);
   const seq = w.peekSeq();
   await w.db.patch(m._id, {
-    text: resolved.text,
-    mentions: resolved.mentions,
+    ...(resolved ? { text: resolved.text, mentions: resolved.mentions } : {}),
+    ...(title !== undefined ? { title } : {}),
     editedAt: w.now,
     revision: m.revision + 1,
     version: seq,
@@ -432,9 +451,10 @@ export async function editMessage(
   await w.event("message.edited", {
     subject: n,
     channel: m.channel,
-    payload: { revision: m.revision + 1 },
+    payload: { revision: m.revision + 1, ...(title !== undefined ? { title: true } : {}) },
   });
-  await syncMentions(w, { n, root: m.re ?? n, channel: m.channel }, resolved.mentions);
+  if (resolved)
+    await syncMentions(w, { n, root: m.re ?? n, channel: m.channel }, resolved.mentions);
   if (m.re === null && m.isTask) await onRootEdited(w, n);
   return await viewAfter(w, m, n);
 }
@@ -456,6 +476,7 @@ export async function deleteMessage(
   const seq = w.peekSeq();
   await w.db.patch(m._id, {
     text: "",
+    ...(m.re === null ? { title: undefined } : {}),
     labels: [],
     reactions: [],
     mentions: [],

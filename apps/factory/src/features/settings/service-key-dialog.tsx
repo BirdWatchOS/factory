@@ -5,7 +5,6 @@ import {
   Alert,
   AlertDescription,
 } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/alert";
-import { Badge } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/badge";
 import { Button } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/button";
 import {
   Dialog,
@@ -27,6 +26,7 @@ import { Textarea } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/
 import { CircleAlertIcon } from "lucide-react";
 import { type FormEvent, useState } from "react";
 
+import { Chip } from "~/components/chip";
 import { fieldAria, FormField } from "~/features/auth/form-field";
 import { errorText } from "~/lib/board";
 
@@ -64,9 +64,9 @@ export function GrantList({
         <li className="flex flex-wrap items-center gap-1" key={grant.channel}>
           <span className="me-1 text-foreground">{channelScopeText(grant.channel)}</span>
           {grant.can.map((permission) => (
-            <Badge key={permission} size="sm" variant="secondary">
+            <Chip key={permission} tone="neutral">
               {permission}
-            </Badge>
+            </Chip>
           ))}
         </li>
       ))}
@@ -124,83 +124,91 @@ export function ServiceKeyDialog({
 
   return (
     <Dialog onOpenChange={changeOpen} open={open}>
-      <DialogPopup className="max-w-lg">
+      <DialogPopup className="max-w-lg" closeButtonSize="icon-sm">
         <form className="contents" noValidate onSubmit={(event) => void submit(event)}>
           <DialogHeader>
-            <DialogTitle className="text-lg">New service key</DialogTitle>
+            <DialogTitle>New service key</DialogTitle>
             <DialogDescription>
               A service key acts as a service, such as CI or a bot, with only the access you list
               here. Each service has one live key.
             </DialogDescription>
           </DialogHeader>
           <DialogPanel>
-            <FormField
-              error={nameError}
-              hint="Its messages show as service:name."
-              id="service-name"
-              label="Service name"
-            >
-              <InputGroup>
-                <InputGroupAddon>
-                  <span className="font-mono text-muted-foreground text-sm">service:</span>
-                </InputGroupAddon>
-                <InputGroupInput
-                  {...fieldAria("service-name", { error: nameError, hint: true })}
-                  autoCapitalize="none"
-                  autoComplete="off"
-                  // The dialog's first field takes the keyboard when it opens.
-                  autoFocus
-                  className="font-mono"
-                  id="service-name"
-                  maxLength={32}
-                  onChange={(event) => setName(event.currentTarget.value.toLowerCase())}
-                  placeholder="ci"
-                  spellCheck={false}
-                  value={name}
-                />
-              </InputGroup>
-            </FormField>
-            <FormField
-              error={accessError}
-              hint={
-                <>
-                  One line per channel: <code className="font-mono">*</code> for every channel,{" "}
-                  <code className="font-mono">eng</code> for one channel, or{" "}
-                  <code className="font-mono">eng/</code> for it and its subchannels. Then any of
-                  read, post, react, label and manage.
-                </>
-              }
-              id="service-access"
-              label="Access"
-            >
-              <Textarea
-                {...fieldAria("service-access", { error: accessError, hint: true })}
-                className="font-mono"
+            <div className="flex flex-col gap-4">
+              <FormField
+                error={nameError}
+                hint="Its messages show as service:name."
+                id="service-name"
+                label="Service name"
+              >
+                <InputGroup>
+                  <InputGroupAddon>
+                    <span className="font-mono text-muted-foreground text-sm">service:</span>
+                  </InputGroupAddon>
+                  <InputGroupInput
+                    {...fieldAria("service-name", { error: nameError, hint: true })}
+                    autoCapitalize="none"
+                    autoComplete="off"
+                    // The dialog's first field takes the keyboard when it opens.
+                    autoFocus
+                    font="mono"
+                    id="service-name"
+                    maxLength={32}
+                    onChange={(event) => setName(event.currentTarget.value.toLowerCase())}
+                    placeholder="ci"
+                    spellCheck={false}
+                    value={name}
+                    size="default"
+                  />
+                </InputGroup>
+              </FormField>
+              <FormField
+                error={accessError}
+                hint={
+                  <>
+                    One line per channel: <code className="font-mono">*</code> for every channel,{" "}
+                    <code className="font-mono">eng</code> for one channel, or{" "}
+                    <code className="font-mono">eng/</code> for it and its subchannels. Then any of
+                    read, post, react, label and manage.
+                  </>
+                }
                 id="service-access"
-                onChange={(event) => setAccess(event.currentTarget.value)}
-                rows={3}
-                spellCheck={false}
-                value={access}
-              />
-            </FormField>
-            {grants ? (
-              <div className="rounded-lg border border-border/60 bg-muted/30 px-3 py-2.5 text-xs">
-                <p className="mb-1.5 text-muted-foreground">This key can:</p>
-                <GrantList grants={grants} />
-              </div>
-            ) : null}
-            {error ? (
-              <Alert role="alert" variant="error">
-                <CircleAlertIcon />
-                <AlertDescription>{error}</AlertDescription>
-              </Alert>
-            ) : null}
+                label="Access"
+              >
+                <div className="font-mono">
+                  <Textarea
+                    {...fieldAria("service-access", { error: accessError, hint: true })}
+                    id="service-access"
+                    onChange={(event) => setAccess(event.currentTarget.value)}
+                    rows={3}
+                    spellCheck={false}
+                    value={access}
+                    size="default"
+                  />
+                </div>
+              </FormField>
+              {grants ? (
+                <div className="rounded-lg border border-border/60 bg-muted/30 px-3 py-2.5 text-xs">
+                  <p className="mb-1.5 text-muted-foreground">This key can:</p>
+                  <GrantList grants={grants} />
+                </div>
+              ) : null}
+              {error ? (
+                <Alert role="alert" variant="error">
+                  <CircleAlertIcon />
+                  <AlertDescription>{error}</AlertDescription>
+                </Alert>
+              ) : null}
+            </div>
           </DialogPanel>
           <DialogFooter>
-            <DialogClose disabled={create.isPending} render={<Button variant="outline" />}>
+            <DialogClose
+              disabled={create.isPending}
+              render={<Button variant="outline" size="default" />}
+            >
               Cancel
             </DialogClose>
-            <Button disabled={create.isPending} type="submit">
+            <Button disabled={create.isPending} type="submit" size="default">
               {create.isPending ? <Spinner /> : null}
               Make key
             </Button>

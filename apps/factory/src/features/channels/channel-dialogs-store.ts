@@ -1,6 +1,6 @@
 // Which channel popup is open: the channel settings popup (with its tab) or Browse channels.
 // A tiny zustand store, so any part of the app (the sidebar, the channel header, the quick
-// switcher, the Details panel, the Join bar) can open them without importing the dialogs.
+// switcher, the Details panel) can open them without importing the dialogs.
 // ChannelDialogsHost (channel-dialogs.tsx) renders what is here. A closed popup stays in the
 // store until its closing animation ends, so it does not vanish mid-animation.
 import { create } from "zustand";

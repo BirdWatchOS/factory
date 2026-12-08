@@ -1,9 +1,16 @@
 import { describe, expect, it } from "vitest";
 
+import type { ActivityRow } from "~/lib/board";
 import type { Mentionable, SidebarChannel } from "~/data/queries";
+import { rootTarget } from "~/features/search/root-target";
 import type { SearchResult } from "~/features/search/queries";
 
-import { buildSwitcherGroups, threadNumber } from "./quick-switcher-model";
+import {
+  buildSwitcherGroups,
+  pickRecentRoots,
+  switcherListHeight,
+  threadNumber,
+} from "./quick-switcher-model";
 
 function channel(path: string, extra: Partial<SidebarChannel> = {}): SidebarChannel {
   return {
@@ -36,6 +43,7 @@ const people: Mentionable[] = [
 ];
 
 const result: SearchResult = {
+  kind: "thread",
   id: "14",
   root: "12",
   channel: "eng",
@@ -64,20 +72,49 @@ describe("threadNumber", () => {
 });
 
 describe("buildSwitcherGroups", () => {
-  it("lists unread channels first when nothing is typed", () => {
+  it("lists only mentions first and keeps other channels in sidebar order", () => {
     const groups = buildSwitcherGroups({ query: "", channels, people, messages: [] });
-    expect(groups.map((group) => group.value)).toEqual(["unread", "channels", "pages", "actions"]);
-    expect(groups[0]?.items.map((item) => item.value)).toEqual(["channel:eng/db", "channel:eng"]);
-    expect(groups[1]?.items.map((item) => item.value)).toEqual(["channel:general"]);
+    expect(groups.map((group) => group.value)).toEqual([
+      "mentions",
+      "channels",
+      "pages",
+      "actions",
+    ]);
+    expect(groups[0]?.items.map((item) => item.value)).toEqual(["channel:eng/db"]);
+    expect(groups[1]?.items.map((item) => item.value)).toEqual(["channel:general", "channel:eng"]);
+  });
+
+  it("leaves out the Mentions section when no channel mentions you", () => {
+    const groups = buildSwitcherGroups({
+      query: "",
+      channels: [channel("general")],
+      people,
+      messages: [],
+    });
+    expect(groups.map((group) => group.value)).toEqual(["channels", "pages", "actions"]);
   });
 
   it("puts the thread first for a number", () => {
     expect(groupIds("#12")[0]).toBe("thread");
+    expect(buildSwitcherGroups({ query: "#12", channels, people, messages: [] })[0]?.label).toBe(
+      "Jump to",
+    );
   });
 
   it("matches channels with or without #", () => {
     const groups = buildSwitcherGroups({ query: "#db", channels, people, messages: [] });
     expect(groups[0]?.items.map((item) => item.value)).toEqual(["channel:eng/db"]);
+  });
+
+  it("finds a sub-channel by its leaf prefix and preserves the full path", () => {
+    const groups = buildSwitcherGroups({
+      query: "back",
+      channels: [channel("eng/backend"), channel("eng/web")],
+      people: [],
+      messages: [],
+    });
+    const item = groups.find((group) => group.value === "channels")?.items[0];
+    expect(item?.kind === "channel" && item.channel.path).toBe("eng/backend");
   });
 
   it("matches people by handle, name or agent profile", () => {
@@ -86,9 +123,23 @@ describe("buildSwitcherGroups", () => {
     expect(found?.items.map((item) => item.value)).toEqual(["person:user:toan+claude"]);
   });
 
-  it("adds messages from the server and matching actions", () => {
-    expect(groupIds("deploy", [result])).toEqual(["messages"]);
+  it("adds threads from the server and matching actions", () => {
+    expect(groupIds("deploy", [result])).toEqual(["threads"]);
     expect(groupIds("new")).toEqual(["actions"]);
+  });
+
+  it("splits Threads and Tasks after pages and keeps the first hit per root", () => {
+    const first = { ...result, rootTitle: "Task results" };
+    const task = { ...result, kind: "task" as const, id: "36", root: "36", channel: null };
+    const groups = buildSwitcherGroups({
+      query: "tasks",
+      channels: [],
+      people: [],
+      messages: [first, { ...result, id: "15" }, task, { ...task, id: "37" }],
+    });
+    expect(groups.map((group) => group.label)).toEqual(["Go to", "Threads", "Tasks"]);
+    expect(groups[1]?.items).toEqual([{ kind: "root", value: "root:12", result: first }]);
+    expect(groups[2]?.items).toEqual([{ kind: "root", value: "root:36", result: task }]);
   });
 
   it("offers Browse channels with the actions", () => {
@@ -105,5 +156,177 @@ describe("buildSwitcherGroups", () => {
     expect(typed.find((group) => group.value === "actions")?.items[0]?.value).toBe(
       "action:browse-channels",
     );
+  });
+});
+
+describe("switcherListHeight", () => {
+  it("gives every result 32px and stays below its cap", () => {
+    const groups = [
+      {
+        value: "messages",
+        label: "Messages",
+        items: Array.from({ length: 20 }, (_, index) => ({
+          kind: "root" as const,
+          value: `root:${index}`,
+          result,
+        })),
+      },
+    ];
+    expect(switcherListHeight([{ ...groups[0]!, items: groups[0]!.items.slice(0, 1) }])).toBe(
+      16 + 36 + 32,
+    );
+    expect(switcherListHeight(groups, 400)).toBe(16 + 36 + 10 * 32);
+  });
+
+  it("ends at the destination group so Activity, Inbox and Tasks are all visible", () => {
+    const groups = buildSwitcherGroups({
+      query: "",
+      channels: Array.from({ length: 8 }, (_, i) => channel(`channel-${i}`)),
+      people: [],
+      messages: [],
+    });
+    expect(switcherListHeight(groups)).toBe(16 + 36 + 8 * 32 + 8 + 36 + 4 * 32);
+    const pages = groups.find((group) => group.value === "pages")!;
+    expect(pages.items.slice(0, 3).map((item) => item.value)).toEqual([
+      "page:activity",
+      "page:inbox",
+      "page:tasks",
+    ]);
+    expect(switcherListHeight(groups, 400)).toBe(16 + 36 + 8 * 32);
+  });
+
+  it("ends after a complete row when whole groups would leave the list mostly empty", () => {
+    const groups = [
+      {
+        value: "mentions",
+        label: "Mentions",
+        items: [{ kind: "channel" as const, value: "channel:design", channel: channel("design") }],
+      },
+      {
+        value: "messages",
+        label: "Messages",
+        items: Array.from({ length: 20 }, (_, index) => ({
+          kind: "root" as const,
+          value: `root:${index}`,
+          result,
+        })),
+      },
+    ];
+    expect(switcherListHeight(groups, 400)).toBe(16 + 36 + 32 + 8 + 36 + 8 * 32);
+  });
+  it("keeps a complete first result after a heading and shrinks short lists", () => {
+    expect(
+      switcherListHeight([
+        {
+          value: "pages",
+          label: "Go to",
+          items: [{ kind: "page", value: "page:inbox", page: "inbox", label: "Inbox" }],
+        },
+      ]),
+    ).toBe(16 + 36 + 32);
+    expect(switcherListHeight([])).toBe(16);
+  });
+});
+
+it("preserves membership and visibility metadata for switcher channel icons", () => {
+  const membersOnly = channel("design", { kind: "members", visibility: "public" });
+  const groups = buildSwitcherGroups({
+    query: "",
+    channels: [membersOnly],
+    people: [],
+    messages: [],
+  });
+  const item = groups
+    .flatMap((group) => group.items)
+    .find((candidate) => candidate.kind === "channel");
+  expect(item?.kind === "channel" && item.channel).toEqual(membersOnly);
+});
+
+it("search hits open the matching task or channel and highlight replies", () => {
+  const hit = { ...result, kind: "task" as const, channel: null, root: "21", id: "22" };
+  expect(rootTarget("main", { id: hit.root, channel: hit.channel }, hit.id)).toEqual({
+    to: "/board/$board/tasks",
+    params: { board: "main" },
+    search: { task: 21, message: 22 },
+  });
+  expect(rootTarget("main", { id: result.root, channel: result.channel }, result.id)).toEqual({
+    to: "/board/$board/c/$",
+    params: { board: "main", _splat: "eng" },
+    search: { thread: 12, message: 14 },
+  });
+});
+
+function recentEvent(id: string, at: number, extra: Partial<ActivityRow> = {}): ActivityRow {
+  return {
+    event: {
+      seq: at,
+      at,
+      subject: id,
+      channel: "eng",
+      type: "message.posted",
+      by: null,
+      cause: null,
+      payload: {},
+    },
+    message: { id, re: null, kind: "thread", title: `Thread ${id}`, excerpt: "", deleted: false },
+    ...extra,
+  };
+}
+
+describe("pickRecentRoots", () => {
+  it("picks five distinct roots by latest activity, including replies and tasks", () => {
+    const task = recentEvent("21", 2, {
+      event: { ...recentEvent("21", 2).event, channel: null },
+      message: {
+        id: "21",
+        re: null,
+        kind: "task",
+        title: "Fix login",
+        excerpt: "",
+        deleted: false,
+      },
+      other: undefined,
+    });
+    const rows = [
+      recentEvent("1", 1),
+      task,
+      recentEvent("2", 3),
+      recentEvent("3", 4),
+      recentEvent("4", 5),
+      recentEvent("5", 6),
+      recentEvent("6", 7),
+      recentEvent("22", 9, {
+        event: { ...recentEvent("22", 9).event, channel: null },
+        message: { id: "22", re: "21", title: "", excerpt: "reply", deleted: false },
+      }),
+    ];
+    const recent = pickRecentRoots(rows);
+    expect(recent.map((root) => root.id)).toEqual(["21", "6", "5", "4", "3"]);
+    expect(recent[0]).toMatchObject({ channel: null, title: "Fix login" });
+    expect(rows[0]!.event.at).toBe(1);
+  });
+  it("ignores channel events and deleted messages, and hydrates missing titles later", () => {
+    const row = recentEvent("8", 1);
+    expect(
+      pickRecentRoots([
+        { ...row, message: { ...row.message!, deleted: true } },
+        { ...row, event: { ...row.event, type: "channel.created" } },
+      ]),
+    ).toEqual([]);
+    expect(pickRecentRoots([{ ...row, message: null }])[0]).toMatchObject({ id: "8", title: null });
+  });
+  it("puts Recent first only for an empty query and opens the root itself", () => {
+    const recent = pickRecentRoots([recentEvent("8", 1)]);
+    const groups = buildSwitcherGroups({ query: "", channels, people, messages: [], recent });
+    expect(groups[0]!.value).toBe("recent");
+    const item = groups[0]!.items[0]!;
+    expect(item.kind === "recent" && rootTarget("main", item.root)).toMatchObject({
+      search: { thread: 8 },
+    });
+    expect(
+      buildSwitcherGroups({ query: "eng", channels, people, messages: [], recent }).some(
+        (g) => g.value === "recent",
+      ),
+    ).toBe(false);
   });
 });

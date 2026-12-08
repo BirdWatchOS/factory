@@ -1,14 +1,13 @@
 // Return validators for each operation, shared by board.ts and boardApi.ts.
-import { paginationResultValidator } from "convex/server";
 import { v } from "convex/values";
 
 import {
   activityRowV,
+  linkViewV,
   addMembersResultV,
   browseChannelV,
   channelInfoV,
   channelMembersV,
-  channelMessageV,
   channelV,
   claimResultV,
   createChannelV,
@@ -26,6 +25,8 @@ import {
 } from "./validators";
 
 const older = v.union(v.number(), v.null());
+/** The threads cursor: "<lastActivityAt>:<_creationTime>", so roots that tie on time still page. */
+const olderThread = v.union(v.string(), v.null());
 
 export const returns = {
   createBoard: v.object({ name: v.string() }),
@@ -40,17 +41,24 @@ export const returns = {
   browseChannels: v.object({ channels: v.array(browseChannelV), more: v.boolean() }),
   post: postResultV,
   message: messageViewV,
+  link: v.object({ link: linkViewV }),
+  unlink: v.object({ removed: v.boolean() }),
   createTask: taskResultV,
   createBatch: v.object({ tasks: v.array(messageViewV), replayed: v.optional(v.boolean()) }),
   claim: claimResultV,
   claimNext: v.union(claimResultV, v.null()),
   channels: v.object({ channels: v.array(channelV) }),
-  threads: v.object({ threads: v.array(threadSummaryV), older, cursor: v.string() }),
+  threads: v.object({
+    threads: v.array(threadSummaryV),
+    older: olderThread,
+    cursor: v.string(),
+  }),
   thread: v.union(
     v.null(),
     v.object({
       root: messageViewV,
       replies: v.array(messageViewV),
+      links: v.array(linkViewV),
       needs: v.array(taskRefV),
       dependents: v.array(taskRefV),
       rights: v.object({
@@ -84,7 +92,6 @@ export const returns = {
   }),
 
   // Viewer-only reads (board.ts).
-  channelMessages: paginationResultValidator(channelMessageV),
   channelInfo: v.union(v.null(), channelInfoV),
   sidebar: sidebarV,
   taskCounts: v.record(v.string(), v.number()),

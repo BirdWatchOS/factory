@@ -3,6 +3,10 @@ import { describe, expect, it } from "vitest";
 import { channelScopeText, formatGrants, parseGrants } from "./grants";
 
 describe("parseGrants", () => {
+  it("accepts grants limited to the task scope", () =>
+    expect(parseGrants("~tasks read post")).toEqual([
+      { channel: "~tasks", can: ["read", "post"] },
+    ]));
   it("reads one line per channel", () => {
     expect(parseGrants("* read post\neng/ read post label")).toEqual([
       { channel: "*", can: ["read", "post"] },
@@ -46,6 +50,7 @@ describe("parseGrants", () => {
 describe("channelScopeText", () => {
   it("describes the three kinds of scope", () => {
     expect(channelScopeText("*")).toBe("Every channel");
+    expect(channelScopeText("~tasks")).toBe("Tasks");
     expect(channelScopeText("eng")).toBe("#eng");
     expect(channelScopeText("eng/")).toBe("#eng and below");
   });

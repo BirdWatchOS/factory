@@ -1,18 +1,16 @@
 // The shell's header controls. Back and forward go into every page header, before the
-// breadcrumb (through PageChromeProvider). The right panel toggles are fixed to the window's top
-// right corner, once for the whole board: they stay put when the panel opens, and sit over the
-// panel's header while it is open inline.
+// breadcrumb (through PageChromeProvider). The panel toggles share the main page header
+// so an open panel keeps its full header width.
 // After t3code@cba2f06 apps/web/src/components/chat/PanelLayoutControls.tsx (ghost toggles with a
-// pressed state and shortcut tooltips; a toggle that does not apply is disabled, not hidden;
-// WorkspaceTitlebarControls fixed to the window corner) and apps/web/src/components/SidebarChrome.tsx
+// pressed state and shortcut tooltips; a toggle that does not apply is disabled, not hidden)
+// and apps/web/src/components/sidebar/SidebarChrome.tsx
 // (the history buttons).
-import { cn } from "@birdwatch/factory-ui/src/lib/utils";
 import { Button } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/button";
+import { Kbd } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/kbd";
 import { SharedTooltipTrigger } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/shared-tooltip";
-import { useMobileSidebarSheetMounted } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/sidebar";
 import { Toggle } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/toggle";
 import { useCanGoBack, useHydrated, useRouter } from "@tanstack/react-router";
-import { ArrowLeftIcon, ArrowRightIcon, PanelRightIcon, SquareMenuIcon } from "lucide-react";
+import { ArrowLeftIcon, ArrowRightIcon, InfoIcon, PanelRightIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { useShell } from "./shell-context";
@@ -62,10 +60,16 @@ export function HistoryButtons() {
   const hydrated = useHydrated();
   const canGoBack = useCanGoBack() && hydrated;
   const canGoForward = useCanGoForward() && hydrated;
+  // The browser's own history keys.
+  const mac = useIsMac();
   return (
     <>
       <SharedTooltipTrigger
-        label="Back"
+        label={
+          <span className="flex items-center gap-2">
+            Back <Kbd>{shortcutText(mac ? ["mod", "["] : ["alt", "←"], mac)}</Kbd>
+          </span>
+        }
         render={<span className="flex shrink-0 max-sm:hidden" />}
         side="bottom"
       >
@@ -76,11 +80,15 @@ export function HistoryButtons() {
           size="icon-sm"
           variant="ghost"
         >
-          <ArrowLeftIcon className="size-3.5" />
+          <ArrowLeftIcon className="size-4" />
         </Button>
       </SharedTooltipTrigger>
       <SharedTooltipTrigger
-        label="Forward"
+        label={
+          <span className="flex items-center gap-2">
+            Forward <Kbd>{shortcutText(mac ? ["mod", "]"] : ["alt", "→"], mac)}</Kbd>
+          </span>
+        }
         render={<span className="flex shrink-0 max-sm:hidden" />}
         side="bottom"
       >
@@ -91,7 +99,7 @@ export function HistoryButtons() {
           size="icon-sm"
           variant="ghost"
         >
-          <ArrowRightIcon className="size-3.5" />
+          <ArrowRightIcon className="size-4" />
         </Button>
       </SharedTooltipTrigger>
     </>
@@ -99,83 +107,65 @@ export function HistoryButtons() {
 }
 
 /**
- * The right panel toggles, always both: channel details, then the thread panel at the far right.
+ * The right panel toggles, always both: channel details, then the general right-panel toggle.
+ * The second hides any open panel, or reopens the last thread, or opens details on a channel page.
  * A toggle that does not apply here is disabled and says why.
  */
 export function PanelToggles() {
-  const { panel, section, canReopenThread, toggleThreadPanel, toggleDetails } = useShell();
+  const { panel, section, channel, canReopenThread, togglePanel, toggleDetails } = useShell();
   const mac = useIsMac();
-  const threadOpen = panel?.kind === "thread";
   const detailsOpen = panel?.kind === "details";
-  const threadAvailable = threadOpen || canReopenThread;
+  const panelOpen = panel !== null;
+  const panelAvailable = panelOpen || canReopenThread || channel !== null;
+  const panelLabel = panelOpen
+    ? "Hide panel"
+    : panelAvailable
+      ? "Show panel"
+      : "Show panel (open a thread or task first)";
   const detailsAvailable = section === "channel";
+  const detailsLabel = detailsAvailable
+    ? "Channel details"
+    : "Channel details (only on channel pages)";
   return (
     <div className="flex h-full shrink-0 items-center gap-1" data-panel-layout-controls="">
       <SharedTooltipTrigger
-        label={
-          detailsAvailable
-            ? `${detailsOpen ? "Hide" : "Show"} channel details`
-            : "Only on channel pages"
-        }
+        label={detailsLabel}
         render={<span className="flex shrink-0" />}
         side="bottom"
       >
         <Toggle
-          aria-label="Channel details"
-          className="shrink-0"
+          aria-label={detailsLabel}
           disabled={!detailsAvailable}
           onPressedChange={toggleDetails}
           pressed={detailsOpen}
           size="sm"
           variant="ghost"
         >
-          <SquareMenuIcon className="size-4" />
+          <InfoIcon aria-hidden className="size-4" />
         </Toggle>
       </SharedTooltipTrigger>
       <SharedTooltipTrigger
         label={
-          threadAvailable
-            ? `${threadOpen ? "Hide" : "Show"} thread (${shortcutText(SHORTCUTS.panel.keys, mac)})`
-            : "Open a thread first"
+          <span className="flex items-center gap-2">
+            {panelLabel}
+            <Kbd>{shortcutText(SHORTCUTS.panel.keys, mac)}</Kbd>
+          </span>
         }
         render={<span className="flex shrink-0" />}
         side="bottom"
       >
         <Toggle
-          aria-label="Thread panel"
-          className="shrink-0"
+          aria-label={panelLabel}
           data-right-panel-toggle=""
-          disabled={!threadAvailable}
-          onPressedChange={toggleThreadPanel}
-          pressed={threadOpen}
+          disabled={!panelAvailable}
+          onPressedChange={togglePanel}
+          pressed={panelOpen}
           size="sm"
           variant="ghost"
         >
           <PanelRightIcon className="size-4" />
         </Toggle>
       </SharedTooltipTrigger>
-    </div>
-  );
-}
-
-/**
- * The panel toggles' place: fixed to the window's top right corner, in the 52px top bar. Hidden
- * while the phone sidebar or the right panel sheet covers that corner (the sheet has its own X).
- * After t3code@cba2f06 apps/web/src/components/chat/PanelLayoutControls.tsx (WorkspaceTitlebarControls).
- */
-export function WorkspaceTitlebarControls({ hidden = false }: { hidden?: boolean }) {
-  const mobileSidebarSheetMounted = useMobileSidebarSheetMounted();
-  return (
-    <div
-      className={cn(
-        "pointer-events-none fixed top-[var(--workspace-controls-top)] right-[var(--workspace-controls-right)] z-50 mr-px flex h-[var(--workspace-topbar-height)] items-center gap-1",
-        (hidden || mobileSidebarSheetMounted) && "hidden",
-      )}
-      data-workspace-titlebar-controls=""
-    >
-      <div className="pointer-events-auto flex h-full items-center">
-        <PanelToggles />
-      </div>
     </div>
   );
 }

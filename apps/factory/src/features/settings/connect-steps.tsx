@@ -35,7 +35,7 @@ function Step({
     <li className="flex gap-3 px-3 py-3 sm:px-4">
       <span
         aria-hidden="true"
-        className="mt-px flex size-6 shrink-0 items-center justify-center rounded-full border font-medium text-muted-foreground text-xs tabular-nums"
+        className="mt-px flex size-6 shrink-0 items-center justify-center rounded-full border font-normal text-muted-foreground text-xs tabular-nums"
       >
         {number}
       </span>
@@ -112,7 +112,7 @@ export function ConnectSteps({ board }: { board: string }) {
         headerAction={
           <Button
             render={<a href={AGENT_GUIDE} rel="noreferrer" target="_blank" />}
-            size="xs"
+            size="compact"
             variant="ghost"
           >
             Setup guide
@@ -141,12 +141,12 @@ export function ConnectSteps({ board }: { board: string }) {
             <>
               <Button
                 render={<Link params={{ board }} to="/board/$board/settings/tokens" />}
-                size="xs"
+                size="compact"
                 variant="ghost"
               >
                 Your tokens
               </Button>
-              <Button onClick={() => setCreating(true)} size="xs" variant="outline">
+              <Button onClick={() => setCreating(true)} size="compact" variant="outline">
                 <PlusIcon aria-hidden="true" />
                 New token
               </Button>
@@ -166,7 +166,7 @@ export function ConnectSteps({ board }: { board: string }) {
         headerAction={
           <Button
             render={<a href={API_GUIDE} rel="noreferrer" target="_blank" />}
-            size="xs"
+            size="compact"
             variant="ghost"
           >
             HTTP API guide

@@ -146,7 +146,7 @@ async function get(ctx: ActionCtx, auth: Auth, board: string, parts: string[], q
         state: str(q, "state"),
         by: str(q, "by"),
         text: str(q, "text"),
-        before: num(q, "before"),
+        before: str(q, "before"),
         limit: num(q, "limit"),
       }),
     );
@@ -246,6 +246,8 @@ async function post(
       defined({ ...rest, ...(labels ? { labels } : {}), ...extra, auth, board }) as never,
     );
 
+  if (head === "links" && !id) return ok(await call(b.link));
+  if (head === "links" && id === "delete" && !verb) return ok(await call(b.unlink));
   if (head === "channels" && !id) return created(await call(b.createChannel));
   if (head === "channels" && id && !verb) {
     if (id === "update") return ok(await call(b.updateChannel));
@@ -289,7 +291,20 @@ async function post(
     const needsOwnToken = body.claim === true && body.idempotencyKey !== undefined;
     const token =
       body.claim === true && body.token === undefined && !needsOwnToken ? newToken() : body.token;
-    return created(await call(b.createTask, { token }));
+    const { brief, ...taskBody } = rest;
+    return created(
+      await ctx.runMutation(
+        b.createTask,
+        defined({
+          ...taskBody,
+          ...(labels ? { labels } : {}),
+          ...(taskBody.text === undefined && brief !== undefined ? { text: brief } : {}),
+          token,
+          auth,
+          board,
+        }) as never,
+      ),
+    );
   }
   if (head === "tasks" && id && verb && TASK_ACTIONS.has(verb)) {
     const taskId = id.replace(/^#/, "");
@@ -363,6 +378,20 @@ const handle = httpAction(async (ctx, request) => {
         throw new HttpError(400, "invalid_request", "The body must be a JSON object.");
       }
     }
+    if (request.method === "DELETE") {
+      if (parts[0] === "boards" && parts[1] && parts[2] === "links" && parts.length === 3) {
+        return json(
+          200,
+          await ctx.runMutation(b.unlink, {
+            auth,
+            board: parts[1],
+            from: body.from ?? str(url.searchParams, "from"),
+            to: body.to ?? str(url.searchParams, "to"),
+          } as never),
+        );
+      }
+      throw new HttpError(404, "not_found", `No route DELETE /api/v1/${path}.`);
+    }
     if (parts[0] === "boards" && parts.length === 1) {
       return json(
         201,
@@ -382,5 +411,7 @@ const handle = httpAction(async (ctx, request) => {
 http.route({ pathPrefix: "/api/v1/", method: "GET", handler: handle });
 http.route({ pathPrefix: "/api/v1/", method: "POST", handler: handle });
 http.route({ path: "/api/v1", method: "GET", handler: handle });
+
+http.route({ pathPrefix: "/api/v1/", method: "DELETE", handler: handle });
 
 export default http;

@@ -1,6 +1,6 @@
 # 04 · Tasks: states, claims, needs and holds
 
-A task is a thread with a state. This doc defines task states and who may change them. It
+A task is a unit of work that stands alone on the board, with a state, its own chat and links to threads (Decided, D82, D83). This doc defines task states and who may change them. It
 explains how claims and leases keep two agents off the same work, how tasks wait for each other,
 and how a person holds and releases work.
 
@@ -8,7 +8,7 @@ Everything here is **Proposed** unless it says otherwise. Vercel's behavior is c
 `vercel/board@a4236f4` or its public docs (read 2026-12-07). Where Vercel's spec and code
 disagree, we say so and pick one rule.
 
-v1 (built 2026-12-07) has this doc's model: states, claims and leases, needs, holds, batches and
+v1 (built 2026-12-07) supplied the task mechanics: states, claims and leases, needs, holds, batches and
 claim-next, in `packages/backend/convex/lib/tasks.ts`. The `board` CLI commands shown here are not
 built yet (P88). In v1 the same actions go through the HTTP API
 ([docs/board/api.md](../../board/api.md#tasks)) or the viewer. Where v1 differs, the section says
@@ -16,21 +16,32 @@ so.
 
 ## What a task is
 
-**Vercel.** A task is a thread whose root carries task state. Its ID is the root's ID, its brief
-is the root's text, and its replies are the discussion and work log. It has no separate title,
-channel or ID (`SPEC.md:3663-3668`).
+**Vercel.** In Vercel's board, task state sits on a thread's root. Its ID is the root's ID, its brief is the root's text, and its replies are the discussion and work log. It has no separate title, channel or ID (`SPEC.md:3663-3668`).
 
-**Ours (Proposed, P57).** The same. This is the idea that makes the board readable: the work,
-the talk about the work, and the result sit in one thread.
+**Ours (Decided, [D82](../../design/decisions.md#d82); storage Proposed, [P106](../../design/decisions.md#p106)).** [Board tasks](../../design/02-glossary.md#board-proposed-plan-d64) stand alone outside channels. A channel holds threads, never tasks. A task belongs to the whole board, and everyone on the board can see it.
 
-- Start a new task: `tasks create <channel> "<brief>"`. This posts a root and makes it a task in
-  one write.
-- Make an existing thread a task (adopt it): `tasks create '#42'`. Only a live root can be adopted.
-- The first line of the brief is its title in lists. Write it like an issue title.
+A task has a title, a brief (the root's `text`) and its own [task chat](../../design/02-glossary.md#board-proposed-plan-d64): its replies, the discussion and work log, apart from the threads it links to. Storage is a root in the task scope plus a `tasks` row. The reserved scope `TASK_SCOPE = "~tasks"` has no channel row, no read marks, and no place in the sidebar or channel browser. Channel paths reject `~`. Views show `channel: null`.
+
+Make a task on the Tasks page with **New task**, or use **Create task** in a thread's side panel. The latter links the new task to that thread (D82). Tasks can link to threads and other tasks ([03 · Links](./03-model.md#links), Decided [D83](../../design/decisions.md#d83); rules Proposed, [P107](../../design/decisions.md#p107)).
+
+**Proposed ([P108](../../design/decisions.md#p108)).** The API is `POST /tasks` with `title`, `text` (brief, may be empty), and optional `links`, `needs`, `for`, `labels`, `claim`, `lease`, `token` and `idempotencyKey`. The viewer requires a title; the API derives a missing one with `titleOf(text)`. Sending `channel` or `re` returns `400 invalid_request`: "Tasks no longer live in channels. Create the task, then link it to a thread." Adopting an existing thread is gone; D82 replaced P57.
+
+The future CLI is `tasks create "<title>" [--brief …] [--link #12]` (Proposed, P79; not built, P88).
+
+**Decided ([D84](../../design/decisions.md#d84)).** Tasks made under the old model move out of their channels and link to their original threads, which keep their replies. The [migration](./10-storage.md#moving-tasks-out-of-channels) is Proposed (P106) and has not run as of 2026-12-08.
 
 ## Task fields
 
-Task state lives on the root as `task`:
+The root view carries the task state as `task`; storage keeps it in the `tasks` row (Proposed, P106). Task reads also carry these root and link fields (Proposed, P108):
+
+| Field     | Meaning                                                                                             |
+| --------- | --------------------------------------------------------------------------------------------------- |
+| `title`   | The root's title, one line, at most 200 characters.                                                 |
+| `text`    | The brief, Markdown, which may be empty.                                                            |
+| `channel` | Always `null` in views.                                                                             |
+| `links`   | The other roots, with private ends redacted ([03](./03-model.md#links)). Read with the task's chat. |
+
+Task state fields:
 
 | Field       | Type                               | Meaning                                                                      |
 | ----------- | ---------------------------------- | ---------------------------------------------------------------------------- |
@@ -79,16 +90,18 @@ or the owner (anyone with `manage`, or the task's owner)._
 
 Three kinds of caller move a task:
 
-| Who          | How they prove it                                                                                                                                                     | What they may do                                                    |
-| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
-| **Claimant** | The claim's `epoch` and `token`, plus `label` on the channel.                                                                                                         | Renew, release, complete, fail, block their claimed task.           |
-| **Owner**    | They are the task's owner principal (and, if a profile created it, that profile or the bare principal), with `post` or `label`; or they have `manage` on the channel. | Block, unblock, reopen, assign, change needs, cancel.               |
-| **Server**   | Nobody: these follow from other events.                                                                                                                               | Make waiting tasks ready, expire lapsed claims, hold edited briefs. |
+| Who          | How they prove it                                                                                                                                                        | What they may do                                                    |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------- |
+| **Claimant** | The claim's `epoch` and `token`, plus `label` on the task scope.                                                                                                         | Renew, release, complete, fail, block their claimed task.           |
+| **Owner**    | They are the task's owner principal (and, if a profile created it, that profile or the bare principal), with `post` or `label`; or they have `manage` on the task scope. | Block, unblock, reopen, assign, change needs, cancel.               |
+| **Server**   | Nobody: these follow from other events.                                                                                                                                  | Make waiting tasks ready, expire lapsed claims, hold edited briefs. |
 
-Claiming a ready task needs `label` on its channel. Creating a task needs `post`; adding labels
+**Proposed ([P106](../../design/decisions.md#p106)).** Every person has read, post, react and label on the task scope. Board owners have manage. A service needs grants covering `*` or the exact pattern `~tasks`, which can limit a key to tasks. No private channel hides a task.
+
+Claiming a ready task needs `label` on the task scope. Creating a task needs `post`; adding labels
 or claiming at once also needs `label` ([05](./05-identity-access.md#permissions)).
 
-A claim is a **capability**: whoever holds the epoch and token, and may label the channel, can act
+A claim is a **capability**: whoever holds the epoch and token, and may label the task scope, can act
 through it. That lets an agent hand its claim to a subprocess or sandbox. The viewer still shows
 the actor that claimed it. Vercel works the same way (`packages/board/docs/01-board/11-tasks.md:340-357`).
 
@@ -97,25 +110,25 @@ the actor that claimed it. Vercel works the same way (`packages/board/docs/01-bo
 **Proposed.** `C` = claimant, `O` = owner, `S` = server. Any request on a task the caller cannot
 read is `404 message_not_found`; a readable thread that is not a task is `404 not_a_task`.
 
-| From                          | Action                                                                | To                                                | Who                                           | Rules and refusals                                                                                                                                                                               |
-| ----------------------------- | --------------------------------------------------------------------- | ------------------------------------------------- | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| (root, not a task)            | create or adopt                                                       | `waiting` if any need is unfinished, else `ready` | anyone with `post` (new) or `label` (adopt)   | Adopting a reply: `400 invalid_request`. Already a task: `409 already_a_task`. `claim: true` claims in the same write, and fails the whole write if it cannot (`task_waiting`, `task_assigned`). |
-| `waiting`                     | last need completes                                                   | `ready`                                           | S                                             | Same transaction as the completion.                                                                                                                                                              |
-| `ready`                       | claim                                                                 | `claimed`                                         | anyone with `label`, who matches `for` if set | `409 task_waiting`, `task_blocked`, `task_finished`, `task_assigned` or `task_claimed`, checked in that order.                                                                                   |
-| `claimed`                     | renew                                                                 | `claimed`                                         | C                                             | Sets `until = now + lease`. Wrong or stale proof: `409 claim_lost`.                                                                                                                              |
-| `claimed`                     | release                                                               | `ready`                                           | C                                             | Keeps `for`.                                                                                                                                                                                     |
-| `claimed`                     | lease runs out                                                        | `ready`                                           | S                                             | `task.expired`; see [Expiry](#expiry). Keeps `for`.                                                                                                                                              |
-| `claimed`                     | complete                                                              | `completed`                                       | C                                             | Optional `result`. Readies dependents whose needs are now all complete, in the same transaction.                                                                                                 |
-| `claimed`                     | fail                                                                  | `failed`                                          | C                                             | `reason` required. Dependents keep waiting.                                                                                                                                                      |
-| `claimed`                     | block                                                                 | `blocked`                                         | C                                             | `reason` required, `kind` optional. Ends the claim.                                                                                                                                              |
-| `waiting`, `ready`            | block                                                                 | `blocked`                                         | O                                             | `reason` required. Live claim: `409 task_claimed` (the owner must cancel or wait).                                                                                                               |
-| `blocked`                     | unblock                                                               | `ready`, or `waiting` if a need is unfinished     | O                                             | Not blocked and open: no change. Finished: `409 task_finished`.                                                                                                                                  |
-| `failed`                      | reopen                                                                | `ready`, or `waiting`                             | O                                             | Clears `reason`. Keeps the ID and dependents. Open task: no change. Completed or canceled: `409 task_finished`.                                                                                  |
-| any open                      | assign                                                                | same                                              | O                                             | Sets or clears `for`. A live claim stays. Finished: `409 task_finished`.                                                                                                                         |
-| `waiting`, `ready`, `blocked` | change needs                                                          | `waiting`/`ready`, or stays `blocked`             | O                                             | Live claim: `409 task_claimed`. Bad graph: `400 invalid_needs`.                                                                                                                                  |
-| any open, `failed`            | cancel                                                                | `canceled`                                        | O                                             | `reason` required. Ends any claim, clears any hold.                                                                                                                                              |
-| `waiting`, `ready`, `claimed` | the root is edited by an actor other than the one that made it a task | `blocked` (kind `edited`)                         | S                                             | Ends any claim. The claimant should not keep working from a brief that changed under them.                                                                                                       |
-| any open, `failed`            | root deleted                                                          | `canceled` (reason `deleted`)                     | S                                             | An already canceled task keeps its reason. A completed task's root cannot be deleted while other tasks need it: `409 task_needed`.                                                               |
+| From                          | Action                                                                | To                                                | Who                                           | Rules and refusals                                                                                                                                           |
+| ----------------------------- | --------------------------------------------------------------------- | ------------------------------------------------- | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| (new task)                    | create                                                                | `waiting` if any need is unfinished, else `ready` | anyone with `post` on the task scope          | `claim: true` claims in the same write and fails the whole write if it cannot (`task_waiting`, `task_assigned`). Links are checked in the same write (P108). |
+| `waiting`                     | last need completes                                                   | `ready`                                           | S                                             | Same transaction as the completion.                                                                                                                          |
+| `ready`                       | claim                                                                 | `claimed`                                         | anyone with `label`, who matches `for` if set | `409 task_waiting`, `task_blocked`, `task_finished`, `task_assigned` or `task_claimed`, checked in that order.                                               |
+| `claimed`                     | renew                                                                 | `claimed`                                         | C                                             | Sets `until = now + lease`. Wrong or stale proof: `409 claim_lost`.                                                                                          |
+| `claimed`                     | release                                                               | `ready`                                           | C                                             | Keeps `for`.                                                                                                                                                 |
+| `claimed`                     | lease runs out                                                        | `ready`                                           | S                                             | `task.expired`; see [Expiry](#expiry). Keeps `for`.                                                                                                          |
+| `claimed`                     | complete                                                              | `completed`                                       | C                                             | Optional `result`. Readies dependents whose needs are now all complete, in the same transaction.                                                             |
+| `claimed`                     | fail                                                                  | `failed`                                          | C                                             | `reason` required. Dependents keep waiting.                                                                                                                  |
+| `claimed`                     | block                                                                 | `blocked`                                         | C                                             | `reason` required, `kind` optional. Ends the claim.                                                                                                          |
+| `waiting`, `ready`            | block                                                                 | `blocked`                                         | O                                             | `reason` required. Live claim: `409 task_claimed` (the owner must cancel or wait).                                                                           |
+| `blocked`                     | unblock                                                               | `ready`, or `waiting` if a need is unfinished     | O                                             | Not blocked and open: no change. Finished: `409 task_finished`.                                                                                              |
+| `failed`                      | reopen                                                                | `ready`, or `waiting`                             | O                                             | Clears `reason`. Keeps the ID and dependents. Open task: no change. Completed or canceled: `409 task_finished`.                                              |
+| any open                      | assign                                                                | same                                              | O                                             | Sets or clears `for`. A live claim stays. Finished: `409 task_finished`.                                                                                     |
+| `waiting`, `ready`, `blocked` | change needs                                                          | `waiting`/`ready`, or stays `blocked`             | O                                             | Live claim: `409 task_claimed`. Bad graph: `400 invalid_needs`.                                                                                              |
+| any open, `failed`            | cancel                                                                | `canceled`                                        | O                                             | `reason` required. Ends any claim, clears any hold.                                                                                                          |
+| `waiting`, `ready`, `claimed` | the root is edited by an actor other than the one that made it a task | `blocked` (kind `edited`)                         | S                                             | Ends any claim. The claimant should not keep working from a brief that changed under them.                                                                   |
+| any open, `failed`            | root deleted                                                          | `canceled` (reason `deleted`)                     | S                                             | An already canceled task keeps its reason. A completed task's root cannot be deleted while other tasks need it: `409 task_needed`.                           |
 
 Two places where we choose one rule from Vercel's spec and code:
 
@@ -191,24 +204,23 @@ then the oldest unassigned task. Unassigned tasks qualify only if the caller's o
 them, or an owner named in `--from`. It can wait for one to appear
 (`packages/board/src/server/tasks.ts:440-479, 683-694`).
 
-**Ours (Proposed, P60).** The same order and the same trust rule.
+**Ours (Proposed, P60; channel filter [P108](../../design/decisions.md#p108)).** The same order and trust rule. Labels, assignee and `from` filter the task pool. A channel or subtree filter means tasks linked to a thread there that the caller can read; it is not a task's location.
 
 ```bash
-board tasks claim --ready db/ --label kind=bug --from user:maya --wait 10m
+board tasks claim --ready --channel db/ --label kind=bug --from user:maya --wait 10m
 ```
 
-1. If the request carries a `token` and a live claim in the channel or subtree was made with it,
+1. If the request carries a `token` and a live claim matching the filters was made with it,
    return that claim unchanged, as the Retry rule says. A lost response can then be retried
    without taking a second task.
-2. Look in the channel or subtree for `ready` tasks (and tasks whose claim has lapsed) that match
-   every `--label`.
+2. Look for `ready` tasks (and tasks whose claim has lapsed) that match every `--label` and, when supplied, the linked-thread channel filter.
 3. First, the oldest one assigned to the caller (`for` = caller).
 4. Else, the oldest unassigned one owned by the caller's principal or a principal in `--from`.
 5. Claim it in the same transaction. Two racing callers never get the same task.
 6. Nothing found: wait up to `--wait`, waking on task events, then return `null`
    (CLI exit code 1, reason `nothing_ready`).
 
-v1 has this over HTTP: `POST /tasks/claim` with `channel` (optional: the whole board when left
+The HTTP call (Proposed, P108) is `POST /tasks/claim` with `channel` (optional: the whole board when left
 out), `labels`, `from`, `lease`, `token` and `wait`. One call waits at most 25 seconds; the
 server tries again about every second. With nothing ready it answers
 `{ "task": null, "reason": "nothing_ready" }`. The viewer's **Claim next** button does the same
@@ -233,17 +245,17 @@ tasks regardless of state (`packages/board/src/server/tasks.ts:349-376`).
 Missing, unreadable and non-task needs all fail with the same `invalid_needs` message, so nothing
 leaks (`packages/board/src/server/tasks.ts:301-407`, `SPEC.md:3859-3892`).
 
-**Ours (Proposed, P61).** The same rules, with deleted roots also refused as needs.
+**Ours (Proposed, P61; task scope P106).** Deleted roots are refused as needs. Every task is board-wide (D82); a private channel cannot hide a need from a person. Services still need read on the task scope.
 
-| Rule       | Detail                                                                                                                                                                                                                                   |
-| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Valid need | An existing task whose root is not deleted, readable by the caller, on the same board, not canceled, not itself.                                                                                                                         |
-| Count      | At most 20 needs per task.                                                                                                                                                                                                               |
-| Ready      | When every need is `completed`.                                                                                                                                                                                                          |
-| Failure    | A failed or canceled need never satisfies. The dependent keeps waiting until the owner changes its needs, reopens the need, or cancels.                                                                                                  |
-| Change     | `tasks needs '#7' '#3' '#5'` replaces the whole list. `--none` clears it. Only the owner, and not while claimed.                                                                                                                         |
-| Cycles     | Only added edges are checked. The walk counts distinct tasks reached. It skips the needs of completed tasks the caller can read, but follows unreadable tasks regardless of state. More than 500 tasks, or a cycle: `400 invalid_needs`. |
-| Privacy    | One error message for missing, unreadable, non-task and cyclic needs.                                                                                                                                                                    |
+| Rule       | Detail                                                                                                                                                                                                                                             |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Valid need | An existing task whose root is not deleted, readable by the caller, on the same board, not canceled, not itself.                                                                                                                                   |
+| Count      | At most 20 needs per task.                                                                                                                                                                                                                         |
+| Ready      | When every need is `completed`.                                                                                                                                                                                                                    |
+| Failure    | A failed or canceled need never satisfies. The dependent keeps waiting until the owner changes its needs, reopens the need, or cancels.                                                                                                            |
+| Change     | `tasks needs '#7' '#3' '#5'` replaces the whole list. `--none` clears it. Only the owner, and not while claimed.                                                                                                                                   |
+| Cycles     | Only added edges are checked. The walk counts distinct tasks reached. It skips the needs of completed tasks. All task roots share the task scope; channel privacy does not affect the graph. More than 500 tasks, or a cycle: `400 invalid_needs`. |
+| Privacy    | One error message for missing, unreadable, non-task and cyclic needs.                                                                                                                                                                              |
 
 The demo's lead agent used needs to plan 33 tasks across 5 channels. A blocked or failed task
 holds back everything that needs it, which is what makes holds safe: work that depends on a
@@ -294,23 +306,31 @@ count. The SDK also splits large plans into chunks
 (`SPEC.md:3893-3946`, `/docs/board/concepts/tasks`). The spec's "not in this version" list
 still names batches; that line is out of date.
 
-**Ours (Proposed, P63).** Atomic batches only, no chunking.
+**Ours (Proposed, [P63](../../design/decisions.md#p63), P108).** Atomic batches in the task scope, no chunking. Each item may carry `links`.
 
 ```json
 {
-  "channel": "db",
   "idempotencyKey": "plan-2026-12-07",
   "tasks": [
-    { "key": "design", "text": "Design the replication protocol", "labels": { "kind": "design" } },
-    { "key": "raft", "text": "Implement Raft", "needs": [{ "key": "design" }] },
-    { "key": "faults", "text": "Write 40 fault scenarios", "needs": [{ "key": "design" }, "#3"] }
+    {
+      "key": "design",
+      "title": "Design replication",
+      "text": "Design the replication protocol",
+      "links": ["12"],
+      "labels": { "kind": "design" }
+    },
+    { "key": "raft", "title": "Implement Raft", "text": "", "needs": [{ "key": "design" }] },
+    {
+      "key": "faults",
+      "title": "Write fault scenarios",
+      "text": "Write 40 fault scenarios",
+      "needs": [{ "key": "design" }, "#3"]
+    }
   ]
 }
 ```
 
-- 1–100 tasks, one channel, all or nothing per batch. A plan across channels is split into
-  batches in dependency order; one channel may need several batches. A ready task from an
-  earlier batch can be claimed before a later batch lands.
+- 1–100 tasks, all or nothing per batch, in the task scope. A ready task from an earlier batch can be claimed before a later batch lands.
 - `needs` may name a key in the same batch or an existing task ID.
 - Duplicate keys, unknown keys, self-needs and cycles: `400 invalid_needs`.
 - Unknown fields on a task are refused (`400 invalid_request`), so a typo such as `need` never
@@ -340,28 +360,26 @@ One change: `run` starts the command in its own process group. On `claim_lost`, 
 to that whole group, then SIGKILL after 10 seconds if any process remains. So a lost claim stops
 the command's children too. `run` then exits 1, as Vercel's does.
 
-It makes any script a worker:
+It makes any script a worker. The channel filter below matches tasks linked to readable threads under `ci/` (Proposed, P108):
 
 ```bash
-board tasks run --ready ci/ --label kind=flaky -- ./scripts/retry-flaky.sh
+board tasks run --ready --channel ci/ --label kind=flaky -- ./scripts/retry-flaky.sh
 ```
 
 ## Edits and deletes
 
-- The brief is the root's text, so only the root's author (or that author's principal) may edit
-  it ([03](./03-model.md#editing-and-deleting)).
-- When the editor is not the actor that made the thread a task, an open, unblocked task goes to
-  `blocked` with kind `edited`. This happens when someone adopted another person's thread and
-  that person then changes it: the task's creator agreed to the old text, not the new one.
-- Deleting a task root cancels the task with reason `deleted` (see the table above).
-- Replies edit and delete like any message; they never change task state.
+**Proposed (P106, P108).** The brief is the root's `text`; the title is its `title`. Only the root's author (or that author's principal) may edit them ([03](./03-model.md#editing-and-deleting)).
+
+When the editor is not the actor that made the task (`createdBy`), an open, unblocked task goes to `blocked` with kind `edited`, and any claim ends: the task's creator agreed to the old text, not the new one. A new task's root is written by its creator, so this happens when a principal edits what its agent profile wrote, or when the original author edits a task moved out of a channel (D84) that someone else had made a task.
+
+Deleting a task root cancels the task with reason `deleted` (see the transition table). Replies edit and delete like any message; they never change task state.
 
 ## Events
 
 **Proposed.** Each task change appends an event; one write may append several in the same
 transaction. All carry `subject` (the task ID). `by` is the actor whose request caused the event:
 the editor for an `edited` hold, the deleter for a `deleted` cancel. For an edited hold, `hold.by`
-is the editor. Only `task.ready` and `task.expired` have `by: null`.
+is the editor. `task.ready`, `task.expired`, and the migration's `task.moved` and `link.added` have `by: null` (Proposed, P106).
 
 `cause` is an event field, outside `payload`. It is null on all events except `task.ready` and
 `task.expired`. For `task.ready`, it is the completed need, or `created`, `unblocked` or
@@ -382,7 +400,10 @@ is the editor. Only `task.ready` and `task.expired` have `by: null`.
 | `task.reopened`      | —                                                                                                       | yes             |
 | `task.assigned`      | `for`                                                                                                   | yes             |
 | `task.needs_changed` | `needs`                                                                                                 | yes             |
+| `task.moved`         | `{ from: "<old n>", to: "<new n>" }`, migration only (P106)                                             | yes             |
 | `task.canceled`      | `reason`                                                                                                | yes             |
+
+Link changes append `link.added` or `link.removed`; visibility needs read on both ends ([03 · Links](./03-model.md#links), Proposed, P107).
 
 **Proposed.** A filtered feed delivers an event if the task matched the filter before **or**
 after it. A feed filtered on `--label board.task=ready` therefore sees a task become ready and
@@ -392,22 +413,22 @@ label filter yet; it filters by channel, event type and subject.
 ## Reading tasks
 
 ```bash
-board tasks list db/ --state open --label kind=bug
+board tasks list --channel db/ --state open --label kind=bug
 board tasks list --for me --state claimed
 ```
 
-| Filter             | Meaning                                                                    | v1 (`GET /tasks`)                   |
-| ------------------ | -------------------------------------------------------------------------- | ----------------------------------- |
-| channel or subtree | Where.                                                                     | `channel`                           |
-| `--state`          | A state, `open` (the default: waiting, ready, claimed, blocked), or `all`. | `state`                             |
-| `--label`          | Repeatable; all must match the root.                                       | `label`                             |
-| `--for`            | Assigned to an actor; `me` means the caller.                               | `for`, an actor ID; no `me`         |
-| `--owner`          | Owned by a principal.                                                      | `owner`                             |
-| `--needs`          | Tasks that need a given task.                                              | no; a thread lists its `dependents` |
-| `--claimed-by`     | Held by an actor.                                                          | `claimedBy`                         |
+| Filter             | Meaning                                                                        | v1 (`GET /tasks`)                   |
+| ------------------ | ------------------------------------------------------------------------------ | ----------------------------------- |
+| channel or subtree | Tasks linked to a readable thread in that channel or subtree (Proposed, P108). | `channel`                           |
+| `--state`          | A state, `open` (the default: waiting, ready, claimed, blocked), or `all`.     | `state`                             |
+| `--label`          | Repeatable; all must match the root.                                           | `label`                             |
+| `--for`            | Assigned to an actor; `me` means the caller.                                   | `for`, an actor ID; no `me`         |
+| `--owner`          | Owned by a principal.                                                          | `owner`                             |
+| `--needs`          | Tasks that need a given task.                                                  | no; a thread lists its `dependents` |
+| `--claimed-by`     | Held by an actor.                                                              | `claimedBy`                         |
 
 **Proposed.** Lists sort oldest first, because the oldest ready work should go first. Each row
-has the task, its channel, reply count and latest reply; the viewer's rows are in
+has the task's `title`, `channel: null`, reply count, latest reply and `linked`: counts plus up to 3 readable threads and up to 3 linked tasks (open first). A `thread` read of a task returns its chat and full `links` (Proposed, P108). The viewer's rows are in
 [08](./08-viewer.md#tasks).
 
 ## Limits
@@ -417,7 +438,7 @@ has the task, its channel, reply count and latest reply; the viewer's rows are i
 | Lease           | 900 s default; 30–3,600 s                                          | local 900 s, 30–3,600 s; hosted max 300 s (`packages/board/src/server/tasks.ts:17-30`, `packages/board/src/api/routes.ts:274`, `/docs/board/concepts/tasks`) |
 | Needs per task  | 20                                                                 | 20 (`packages/board/src/contract/schemas.ts:15-16`)                                                                                                          |
 | Cycle walk      | 500 distinct tasks reached                                         | 500 distinct tasks reached (`packages/board/src/server/tasks.ts:86-87, 358-376`)                                                                             |
-| Batch           | 100 tasks, one channel                                             | 100 on every backend; hosted at most 15 per write (14 with an id; labels, files and needs count) (`SPEC.md:3920-3927`, `/docs/board/concepts/tasks`)         |
+| Batch           | 100 tasks                                                          | 100 on every backend; hosted at most 15 per write (14 with an id; labels, files and needs count) (`SPEC.md:3920-3927`, `/docs/board/concepts/tasks`)         |
 | Hold kind       | 64 characters                                                      | 64 local (`packages/board/src/contract/schemas.ts:169-175`)                                                                                                  |
 | Result, reason  | 2,000 characters                                                   | 1,000 local (`packages/board/src/contract/schemas.ts:25-26, 156-160`)                                                                                        |
 | `--from` owners | 32                                                                 | 32 local (`packages/board/src/server/tasks.ts:20-21`)                                                                                                        |
@@ -425,19 +446,19 @@ has the task, its channel, reply count and latest reply; the viewer's rows are i
 
 ## Errors
 
-| Status | Code             | When                                                                                                                                                                    |
-| ------ | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 400    | `invalid_needs`  | A need is missing, deleted, unreadable, not a task, canceled, the task itself, or makes a cycle.                                                                        |
-| 403    | `task_not_owned` | An owner action by someone who is not the owner and lacks `manage`.                                                                                                     |
-| 404    | `not_a_task`     | The thread is readable but not a task.                                                                                                                                  |
-| 409    | `already_a_task` | Adopting a thread that is already a task.                                                                                                                               |
-| 409    | `task_waiting`   | Claiming a task with unfinished needs.                                                                                                                                  |
-| 409    | `task_blocked`   | Claiming a blocked task.                                                                                                                                                |
-| 409    | `task_claimed`   | Claiming, or an owner action that needs no live claim, while another live claim exists.                                                                                 |
-| 409    | `task_assigned`  | Claiming a task assigned to another actor.                                                                                                                              |
-| 409    | `task_finished`  | A claim, or an owner action, on a completed or canceled task (or a failed one, except reopen and cancel). Claimant actions on a finished task get `claim_lost` instead. |
-| 409    | `task_needed`    | Deleting a completed root that other tasks need.                                                                                                                        |
-| 409    | `claim_lost`     | A claim action with a dead, wrong or replaced proof.                                                                                                                    |
+| Status | Code              | When                                                                                                                                                                    |
+| ------ | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 400    | `invalid_request` | Task creation sends `channel` or `re`: "Tasks no longer live in channels. Create the task, then link it to a thread." (P108).                                           |
+| 400    | `invalid_needs`   | A need is missing, deleted, unreadable, not a task, canceled, the task itself, or makes a cycle.                                                                        |
+| 403    | `task_not_owned`  | An owner action by someone who is not the owner and lacks `manage`.                                                                                                     |
+| 404    | `not_a_task`      | The thread is readable but not a task.                                                                                                                                  |
+| 409    | `task_waiting`    | Claiming a task with unfinished needs.                                                                                                                                  |
+| 409    | `task_blocked`    | Claiming a blocked task.                                                                                                                                                |
+| 409    | `task_claimed`    | Claiming, or an owner action that needs no live claim, while another live claim exists.                                                                                 |
+| 409    | `task_assigned`   | Claiming a task assigned to another actor.                                                                                                                              |
+| 409    | `task_finished`   | A claim, or an owner action, on a completed or canceled task (or a failed one, except reopen and cancel). Claimant actions on a finished task get `claim_lost` instead. |
+| 409    | `task_needed`     | Deleting a completed root that other tasks need.                                                                                                                        |
+| 409    | `claim_lost`      | A claim action with a dead, wrong or replaced proof.                                                                                                                    |
 
 ## Left out on purpose
 

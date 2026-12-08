@@ -7,12 +7,12 @@ import {
   addReplyEverywhere,
   addTaskEverywhere,
   applyTaskTransition,
-  type ChannelMessage,
   channelMarkChanges,
   deletedMessage,
   editedMessage,
+  findMessage,
   type InboxData,
-  insertAtTopAll,
+  addPendingThread,
   isPendingId,
   labelledMessage,
   mapMessage,
@@ -21,7 +21,7 @@ import {
   newTaskView,
   patchMessageEverywhere,
   patchTaskEverywhere,
-  pendingChannelMessage,
+  pendingTopicThread,
   pendingMessage,
   removeMessageEverywhere,
   rowKey,
@@ -40,6 +40,7 @@ import {
 } from "~/data/optimistic";
 import { api } from "~/lib/api";
 import type { MessageView, TaskView } from "~/lib/board";
+import type { TimelinePage, TopicThread } from "~/data/queries";
 
 const me = { actor: "user:toan", principal: "user:toan" };
 const NOW = 1_765_000_000_000;
@@ -70,15 +71,23 @@ function task(over: Partial<TaskView> = {}): TaskView {
 }
 
 function taskMessage(id: string, t: TaskView): MessageView {
-  return message(id, { task: t, labels: { "board.task": t.state } });
-}
-
-function channelItem(m: MessageView, replies = 0): ChannelMessage {
-  return { ...m, thread: { replies, lastReplyAt: null, replyActors: [] } };
+  return message(id, {
+    channel: null,
+    title: "Task title",
+    task: t,
+    labels: { "board.task": t.state },
+  });
 }
 
 function summary(root: MessageView, replies = 0) {
-  return { root, replies, last: null, lastActivityAt: root.createdAt };
+  return {
+    root,
+    title: root.title ?? root.text,
+    linked: { tasks: [], threads: [], taskCount: 0, threadCount: 0, privateCount: 0 },
+    replies,
+    last: null,
+    lastActivityAt: root.createdAt,
+  };
 }
 
 /** An in-memory OptimisticLocalStore, keyed by function name and arguments. */
@@ -114,15 +123,15 @@ function thread(root: MessageView, replies: MessageView[] = []): ThreadData {
     replies,
     needs: [],
     dependents: [],
+    links: [],
     rights: { post: true, react: true, label: true, manage: false, owner: false },
     cursor: "main:1",
     readThrough: null,
   };
 }
 
-const firstPage = { numItems: 50, cursor: null };
-function page(items: ChannelMessage[]) {
-  return { page: items, isDone: false, continueCursor: "c1" };
+function page(threads: TopicThread[]): TimelinePage {
+  return { threads, older: `${NOW - 60_000}:1`, cursor: "main:1" };
 }
 
 describe("mapMessage", () => {
@@ -141,31 +150,16 @@ describe("mapMessage", () => {
     const data = thread(message("1"));
     expect(mapMessage(data, "9", (m) => ({ ...m, text: "x" }))).toBe(data);
   });
-
-  it("keeps a channel item's thread info", () => {
-    const item = channelItem(message("4"), 3);
-    const [next] = mapMessage([item], "4", (m) => editedMessage(m, "new", NOW));
-    expect(next!.text).toBe("new");
-    expect(next!.thread.replies).toBe(3);
-  });
 });
 
 describe("patchMessageEverywhere", () => {
-  it("patches the thread, the task list and both channel pages of the same board", () => {
+  it("patches the thread and both thread lists of the same board", () => {
     const { store, set, get } = fakeStore();
     const root = message("5");
     set(api.board.thread, { board: "main", id: "5" }, thread(root));
     set(api.board.thread, { board: "other", id: "5" }, thread({ ...root, board: "other" }));
-    set(
-      api.board.channelMessages,
-      { board: "main", channel: "general", paginationOpts: firstPage },
-      page([channelItem(root)]),
-    );
-    set(
-      api.board.channelMessages,
-      { board: "main", channel: "general", paginationOpts: { ...firstPage, id: 3 } },
-      page([channelItem(root)]),
-    );
+    set(api.board.threads, { board: "main", channel: "general", limit: 50 }, page([summary(root)]));
+    set(api.board.threads, { board: "main", channel: "general", limit: 25 }, page([summary(root)]));
     patchMessageEverywhere(store, "main", "5", (m) => toggleReaction(m, "thumbs_up", me.actor));
     expect(get<ThreadData>(api.board.thread, { board: "main", id: "5" }).root.reactions).toEqual({
       thumbs_up: [me.actor],
@@ -173,48 +167,97 @@ describe("patchMessageEverywhere", () => {
     expect(get<ThreadData>(api.board.thread, { board: "other", id: "5" }).root.reactions).toEqual(
       {},
     );
-    for (const opts of [firstPage, { ...firstPage, id: 3 }]) {
-      const value = get<{ page: ChannelMessage[] }>(api.board.channelMessages, {
+    for (const limit of [50, 25]) {
+      const value = get<TimelinePage>(api.board.threads, {
         board: "main",
         channel: "general",
-        paginationOpts: opts,
+        limit,
       });
-      expect(value.page[0]!.reactions.thumbs_up).toEqual([me.actor]);
+      expect(value.threads[0]!.root.reactions.thumbs_up).toEqual([me.actor]);
     }
   });
 });
 
-describe("insertAtTopAll", () => {
-  it("adds the item to every matching first page, once", () => {
-    const { store, set, get } = fakeStore();
-    const serverPage = { board: "main", channel: "general", paginationOpts: firstPage };
-    const livePage = { board: "main", channel: "general", paginationOpts: { ...firstPage, id: 1 } };
-    const olderPage = {
-      board: "main",
-      channel: "general",
-      paginationOpts: { numItems: 50, cursor: "c1", id: 1 },
-    };
-    const otherChannel = { board: "main", channel: "random", paginationOpts: firstPage };
-    for (const args of [serverPage, livePage, olderPage, otherChannel]) {
-      set(api.board.channelMessages, args, page([channelItem(message("1"))]));
-    }
-    const item = pendingChannelMessage(
-      { board: "main", channel: "general", text: "hi", idempotencyKey: "k1" },
+describe("pendingTopicThread", () => {
+  it("keeps the trimmed title on both summary and root, with no activity or links yet", () => {
+    const item = pendingTopicThread(
+      {
+        board: "main",
+        channel: "general",
+        title: "  A topic  ",
+        text: "The first post",
+        idempotencyKey: "k",
+      },
       me,
       NOW,
     );
-    const match = { board: "main", channel: "general" };
-    insertAtTopAll(store, api.board.channelMessages, match, item);
-    insertAtTopAll(store, api.board.channelMessages, match, item);
-    const ids = (args: object) =>
-      get<{ page: ChannelMessage[] }>(
-        api.board.channelMessages,
-        args as Record<string, unknown>,
-      ).page.map((m) => m.id);
-    expect(ids(serverPage)).toEqual(["pending:k1", "1"]);
-    expect(ids(livePage)).toEqual(["pending:k1", "1"]);
-    expect(ids(olderPage)).toEqual(["1"]);
-    expect(ids(otherChannel)).toEqual(["1"]);
+    expect(item).toMatchObject({
+      title: "A topic",
+      root: { title: "A topic", clientKey: "k", text: "The first post" },
+      replies: 0,
+      last: null,
+      lastActivityAt: NOW,
+    });
+    expect(item.linked).toEqual({
+      tasks: [],
+      threads: [],
+      taskCount: 0,
+      threadCount: 0,
+      privateCount: 0,
+    });
+  });
+});
+
+describe("addPendingThread", () => {
+  it("prepends to every matching unfiltered first page once, leaving other lists untouched", () => {
+    const { store, set, get } = fakeStore();
+    const matching = [
+      { board: "main", channel: "general", limit: 50 },
+      { board: "main", channel: "general", limit: 25 },
+      { board: "main", channel: "general", order: "posted", limit: 50 },
+    ];
+    const other = [
+      { board: "other", channel: "general" },
+      { board: "main", channel: "random" },
+      { board: "main", channel: "general", before: 42 },
+      { board: "main", channel: "general", order: "posted", before: "42", limit: 50 },
+      ...["labels", "state", "by", "text"].map((key) => ({
+        board: "main",
+        channel: "general",
+        [key]: key === "labels" ? {} : "x",
+      })),
+    ];
+    const original = page([summary(message("1"))]);
+    for (const args of [...matching, ...other]) set(api.board.threads, args, original);
+    const post = {
+      board: "main",
+      channel: "general",
+      title: "Topic",
+      text: "hi",
+      idempotencyKey: "k1",
+    };
+    const item = addPendingThread(store, post, me, NOW);
+    addPendingThread(store, post, me, NOW);
+    expect(item.root.id).toBe("pending:k1");
+    for (const args of matching)
+      expect(get<TimelinePage>(api.board.threads, args).threads.map((row) => row.root.id)).toEqual([
+        "pending:k1",
+        "1",
+      ]);
+    for (const args of other) expect(get(api.board.threads, args)).toBe(original);
+  });
+  it("recognizes a stored row with the same client key as the pending send", () => {
+    const { store, set, get } = fakeStore();
+    const args = { board: "main", channel: "general", order: "posted" as const, limit: 50 };
+    const original = page([summary(message("8", { clientKey: "same" }))]);
+    set(api.board.threads, args, original);
+    addPendingThread(
+      store,
+      { ...args, title: "Topic", text: "hi", idempotencyKey: "same" },
+      me,
+      NOW,
+    );
+    expect(get(api.board.threads, args)).toBe(original);
   });
 });
 
@@ -232,6 +275,18 @@ describe("pendingMessage", () => {
     expect(m.author).toEqual({ actor: me.actor, principal: me.principal, profile: null });
     expect(m.mentions).toEqual(["user:ana+claude"]);
     expect(m.task).toBeUndefined();
+  });
+
+  it("trims a root title and leaves reply titles out", () => {
+    const post = {
+      board: "main",
+      channel: "general",
+      title: "  A topic  ",
+      text: "Body",
+      idempotencyKey: "title",
+    };
+    expect(pendingMessage(post, me, NOW).title).toBe("A topic");
+    expect(pendingMessage({ ...post, re: "3" }, me, NOW).title).toBeUndefined();
   });
 
   it("makes a waiting task when it needs others, else a ready one", () => {
@@ -526,8 +581,8 @@ describe("addReplyEverywhere", () => {
     const { store, set, get } = fakeStore();
     const root = message("3");
     set(api.board.thread, { board: "main", id: "3" }, thread(root));
-    const pageArgs = { board: "main", channel: "general", paginationOpts: firstPage };
-    set(api.board.channelMessages, pageArgs, page([channelItem(root, 1)]));
+    const pageArgs = { board: "main", channel: "general", limit: 50 };
+    set(api.board.threads, pageArgs, page([summary(root, 1)]));
     set(api.board.tasks, { board: "main" }, { tasks: [summary(root, 1)], cursor: "c", counts: {} });
     const reply = pendingMessage(
       { board: "main", channel: "general", re: "3", text: "yes", idempotencyKey: "r1" },
@@ -539,15 +594,15 @@ describe("addReplyEverywhere", () => {
     expect(
       get<ThreadData>(api.board.thread, { board: "main", id: "3" }).replies.map((r) => r.id),
     ).toEqual(["pending:r1"]);
-    const item = get<{ page: ChannelMessage[] }>(api.board.channelMessages, pageArgs).page[0]!;
-    expect(item.thread.replies).toBe(3);
-    expect(item.thread.lastReplyAt).toBe(NOW);
-    expect(item.thread.replyActors).toEqual([me.actor]);
+    const item = get<TimelinePage>(api.board.threads, pageArgs).threads[0]!;
+    expect(item.replies).toBe(2);
+    expect(item.lastActivityAt).toBe(NOW);
+    expect(item.last?.author.actor).toBe(me.actor);
     const s = get<{ tasks: Array<{ replies: number; last: MessageView | null }> }>(
       api.board.tasks,
       { board: "main" },
     ).tasks[0]!;
-    expect(s.replies).toBe(3);
+    expect(s.replies).toBe(2);
     expect(s.last?.id).toBe("pending:r1");
   });
 
@@ -719,35 +774,75 @@ describe("addPendingPost", () => {
     };
   }
 
-  it("puts a new task root on top of the channel and counts it, keeping the channel read", () => {
+  it("puts a titled non-task root first in the newest thread page", () => {
     const { store, set, get } = fakeStore();
-    const pageArgs = { board: "main", channel: "tasks", paginationOpts: firstPage };
-    set(
-      api.board.channelMessages,
-      pageArgs,
-      page([channelItem(message("3", { channel: "tasks" }))]),
-    );
-    set(api.board.sidebar, { board: "main" }, sidebarWith("tasks"));
-    const row = addPendingPost(
+    const args = { board: "main", channel: "general" };
+    set(api.board.threads, args, page([summary(message("3"))]));
+    const root = addPendingPost(
       store,
-      { board: "main", channel: "tasks", text: "do it", idempotencyKey: "k", task: {} },
+      { ...args, title: "  A topic ", text: "Body", idempotencyKey: "k" },
       me,
       NOW,
     );
-    expect(row.id).toBe("pending:k");
+    expect(root.title).toBe("A topic");
+    expect(get<TimelinePage>(api.board.threads, args).threads.map((row) => row.root.id)).toEqual([
+      "pending:k",
+      "3",
+    ]);
+  });
+
+  it("derives the title for legacy callers", () => {
+    const { store } = fakeStore();
     expect(
-      get<{ page: ChannelMessage[] }>(api.board.channelMessages, pageArgs).page.map((m) => m.id),
-    ).toEqual(["pending:k", "3"]);
-    const s = get<SidebarData>(api.board.sidebar, { board: "main" });
-    expect(s.channels[0]).toMatchObject({ unread: false, readThroughN: 3 });
-    expect(s.openTasks).toMatchObject({ ready: 1, open: 1 });
+      addPendingPost(
+        store,
+        { board: "main", channel: "general", text: "# Topic\n\nBody", idempotencyKey: "k" },
+        me,
+        NOW,
+      ).title,
+    ).toBe("Topic");
+  });
+
+  it("keeps a standalone task out of thread lists and counts it", () => {
+    const { store, set, get } = fakeStore();
+    const args = { board: "main", channel: "general" };
+    const original = page([summary(message("3"))]);
+    set(api.board.threads, args, original);
+    set(api.board.sidebar, { board: "main" }, sidebarWith("general"));
+    set(
+      api.board.tasks,
+      { board: "main" },
+      { tasks: [], cursor: "c", counts: { open: 0, ready: 0 } },
+    );
+    const row = addPendingPost(
+      store,
+      { board: "main", channel: null, title: "Task", text: "do it", idempotencyKey: "k", task: {} },
+      me,
+      NOW,
+    );
+    expect(row).toMatchObject({ id: "pending:k", channel: null, title: "Task" });
+    expect(get(api.board.threads, args)).toBe(original);
+    expect(get<SidebarData>(api.board.sidebar, { board: "main" }).openTasks).toMatchObject({
+      ready: 1,
+      open: 1,
+    });
+    const tasks = get<{ tasks: TopicThread[] }>(api.board.tasks, { board: "main" }).tasks;
+    expect(tasks[0]?.root).toBe(row);
+    expect(tasks[0]).toMatchObject({
+      title: "Task",
+      linked: { tasks: [], threads: [], taskCount: 0, threadCount: 0, privateCount: 0 },
+    });
+    patchMessageEverywhere(store, "main", row.id, (m) => editedMessage(m, "new", NOW));
+    expect(
+      get<{ tasks: TopicThread[] }>(api.board.tasks, { board: "main" }).tasks[0]?.root.text,
+    ).toBe("new");
   });
 
   it("puts a reply in its thread, not on the channel", () => {
     const { store, set, get } = fakeStore();
     set(api.board.thread, { board: "main", id: "3" }, thread(message("3")));
-    const pageArgs = { board: "main", channel: "general", paginationOpts: firstPage };
-    set(api.board.channelMessages, pageArgs, page([channelItem(message("3"))]));
+    const pageArgs = { board: "main", channel: "general", limit: 50 };
+    set(api.board.threads, pageArgs, page([summary(message("3"))]));
     addPendingPost(
       store,
       { board: "main", channel: "general", re: "3", text: "ok", idempotencyKey: "r" },
@@ -755,9 +850,9 @@ describe("addPendingPost", () => {
       NOW,
     );
     expect(get<ThreadData>(api.board.thread, { board: "main", id: "3" }).replies).toHaveLength(1);
-    const items = get<{ page: ChannelMessage[] }>(api.board.channelMessages, pageArgs).page;
-    expect(items.map((m) => m.id)).toEqual(["3"]);
-    expect(items[0]!.thread.replies).toBe(1);
+    const items = get<TimelinePage>(api.board.threads, pageArgs).threads;
+    expect(items.map((m) => m.root.id)).toEqual(["3"]);
+    expect(items[0]!.replies).toBe(1);
   });
 
   it("adds a new channel to the sidebar once, in path order", () => {
@@ -775,17 +870,15 @@ describe("removeMessageEverywhere", () => {
     const root = message("3");
     const reply = message("4", { re: "3" });
     set(api.board.thread, { board: "main", id: "3" }, thread(root, [reply]));
-    const pageArgs = { board: "main", channel: "general", paginationOpts: firstPage };
-    set(api.board.channelMessages, pageArgs, page([channelItem(root, 1)]));
+    const pageArgs = { board: "main", channel: "general", limit: 50 };
+    set(api.board.threads, pageArgs, page([summary(root, 1)]));
     removeMessageEverywhere(store, "main", "4", me, NOW);
     removeMessageEverywhere(store, "main", "4", me, NOW);
     expect(get<ThreadData>(api.board.thread, { board: "main", id: "3" }).replies[0]).toMatchObject({
       deleted: true,
       text: "",
     });
-    expect(
-      get<{ page: ChannelMessage[] }>(api.board.channelMessages, pageArgs).page[0]!.thread.replies,
-    ).toBe(0);
+    expect(get<TimelinePage>(api.board.threads, pageArgs).threads[0]!.replies).toBe(0);
   });
 
   it("cancels an open task root and moves its counts", () => {
@@ -802,5 +895,42 @@ describe("removeMessageEverywhere", () => {
       ready: 0,
       canceled: 1,
     });
+  });
+});
+
+describe("task scope optimistic changes", () => {
+  it("finds, claims, edits and reacts to task roots and their chat with channel null", () => {
+    const { store, set, get } = fakeStore();
+    const root = taskMessage("21", task());
+    const reply = message("22", { channel: null, re: "21" });
+    const args = { board: "main", id: "21" };
+    set(api.board.thread, args, thread(root, [reply]));
+    expect(findMessage(store, "main", "22")).toBe(reply);
+    patchTaskEverywhere(store, "main", "21", { kind: "claim" }, me, NOW);
+    for (const id of ["21", "22"]) {
+      patchMessageEverywhere(store, "main", id, (m) =>
+        toggleReaction(editedMessage(m, "Updated", NOW), "👍", me.actor),
+      );
+    }
+    const data = get<ThreadData>(api.board.thread, args);
+    expect(data.root.task?.state).toBe("claimed");
+    for (const m of [data.root, ...data.replies])
+      expect(m).toMatchObject({ channel: null, text: "Updated", reactions: { "👍": [me.actor] } });
+  });
+  it("clears deleted root and summary titles like server views", () => {
+    const { store, set, get } = fakeStore();
+    const root = taskMessage("21", task());
+    set(api.board.thread, { board: "main", id: "21" }, thread(root));
+    set(
+      api.board.tasks,
+      { board: "main", state: "all" },
+      { tasks: [summary(root)], counts: {}, cursor: "c" },
+    );
+    removeMessageEverywhere(store, "main", "21", me, NOW);
+    expect(get<ThreadData>(api.board.thread, { board: "main", id: "21" }).root.title).toBe("");
+    expect(
+      get<{ tasks: TopicThread[] }>(api.board.tasks, { board: "main", state: "all" }).tasks[0]
+        ?.title,
+    ).toBe("");
   });
 });

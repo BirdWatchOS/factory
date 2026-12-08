@@ -7,6 +7,8 @@ import {
 } from "@birdwatch/factory-ui/src/vendor/t3code/components/chat/composerFocusRedirect";
 import type { Editor } from "@tiptap/core";
 
+import { behindModal } from "./editor";
+
 interface Entry {
   editor: Editor;
   draftKey: string;
@@ -19,7 +21,13 @@ const mounted: Entry[] = [];
 let lastFocused: Entry | null = null;
 
 function usable(entry: Entry | null): entry is Entry {
-  return entry !== null && !entry.editor.isDestroyed && entry.editor.isEditable;
+  return (
+    entry !== null &&
+    !entry.editor.isDestroyed &&
+    entry.editor.isEditable &&
+    // A composer behind an open modal dialog never takes focus from it.
+    !behindModal(entry.editor.view.dom)
+  );
 }
 
 function currentTarget(): Entry | null {

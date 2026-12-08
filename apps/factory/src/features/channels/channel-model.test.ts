@@ -61,7 +61,9 @@ describe("words", () => {
     expect(visibilityText({ visibility: "public", openTo: "eng" })).toBe(
       "Only members of #eng can see it.",
     );
-    expect(visibilityText({ visibility: "public", openTo: null })).toMatch(/^Public/);
+    expect(visibilityText({ visibility: "public", openTo: null })).toBe(
+      "Public · Anyone on this board can join",
+    );
   });
 });
 

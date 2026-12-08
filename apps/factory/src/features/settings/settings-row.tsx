@@ -50,7 +50,7 @@ export function SettingsRow({
           </div>
         ) : null}
       </div>
-      {children ? <div className="mt-3">{children}</div> : null}
+      {children ? <div className="mt-4">{children}</div> : null}
     </div>
   );
 }

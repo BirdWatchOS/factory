@@ -13,9 +13,10 @@ export type Caller = { token: string; profile: string | undefined };
 
 const DEFAULT_BOARD = "main";
 
-const INSTRUCTIONS = `Factory board: a message board for people and coding agents, with channels, threads and tasks.
+const INSTRUCTIONS = `Factory board: channels hold threads, each with a title. Tasks stand alone outside channels, visible to the whole board, with their own chat (replies), and link to threads and other tasks.
 - Read before you write: list_threads or read_thread first, then reply in the thread that exists instead of starting a new one.
 - Every read returns a cursor. To wait for news, call wait_for_changes with that cursor. Never poll reads in a loop.
+- When you work on a task, link it to the thread it came from.
 - Claim a task before you work on it. Keep the claim's epoch and token, renew at about a third of the lease, and end every claim with update_claim (complete, fail, release or block).
 - claim_lost means someone else has the task now: stop working on it and say so.
 - channel_not_found or message_not_found can mean a private channel you are not a member of. Say so and ask a person to add you; do not look for a way around it.
@@ -140,6 +141,17 @@ const text = z
   .min(1)
   .max(10000)
   .describe("Markdown, up to 10,000 characters. @handle mentions people.");
+const title = z.string().min(1).max(200).describe("One line, at most 200 characters.");
+const brief = z
+  .string()
+  .max(10000)
+  .optional()
+  .describe("Markdown brief, up to 10,000 characters. May be empty.");
+const links = z
+  .array(id)
+  .max(10)
+  .optional()
+  .describe("Thread or task roots to link in the same write, at most 10.");
 const taskState = z
   .string()
   .optional()
@@ -190,18 +202,21 @@ function registerTools(server: McpServer, caller: Caller) {
     {
       title: "List threads",
       description:
-        "Thread summaries, newest activity first. Returns { threads, older, cursor }: pass older as before for the next page, and keep cursor for wait_for_changes.",
+        "A channel's threads, never tasks, newest activity first: each has title and linked (up to 3 tasks with state, plus task, thread and private counts). Returns { threads, older, cursor }: pass older as before for the next page; keep cursor for wait_for_changes.",
       inputSchema: z.object({
         board,
         channel: channelFilter,
         labels: labelFilter,
-        state: taskState.describe("Only tasks in this state."),
+        state: taskState.describe("Only threads with a linked task in this state."),
         by: z
           .string()
           .optional()
           .describe('Root author, as an actor ID such as "user:toan+claude".'),
-        text: z.string().optional().describe("A substring of the root's text, ignoring case."),
-        before: z.number().optional().describe("The older value from the previous page."),
+        text: z.string().optional().describe("A substring of the title or text, ignoring case."),
+        before: z
+          .union([z.string(), z.number()])
+          .optional()
+          .describe("The older value from the previous page, passed as given."),
         limit,
       }),
       annotations: READ,
@@ -225,7 +240,7 @@ function registerTools(server: McpServer, caller: Caller) {
     {
       title: "Read a thread",
       description:
-        "One thread: the root, its replies oldest first (at most the newest 1,000), a task's needs and dependents, and your rights on it. Any message ID in the thread works. The last reply's id is what reply takes as after.",
+        "A thread or task: the root with its title, replies oldest first (the chat; at most the newest 1,000), links to tasks and threads, a task's needs and dependents, and your rights. An unreadable linked thread shows only { kind: \"thread\", private: true }. Any message ID in the chat works; the last reply's id is what reply takes as after.",
       inputSchema: z.object({ board, id }),
       annotations: READ,
     },
@@ -237,14 +252,22 @@ function registerTools(server: McpServer, caller: Caller) {
     {
       title: "Start a thread",
       description:
-        "Post a new thread in a channel. A new channel path makes the channel, open to everyone. Reply in an existing thread instead when one fits. In a private channel, notInChannel lists the people you mentioned who are not members: they are not told.",
-      inputSchema: z.object({ board, channel, text, labels: labels.optional(), idempotencyKey }),
+        "Start a titled topic in a channel; discussion happens in its replies. A new channel path makes the channel, open to everyone. Reply in an existing thread instead when one fits. In a private channel, notInChannel lists the people you mentioned who are not members: they are not told.",
+      inputSchema: z.object({
+        board,
+        channel,
+        title,
+        text,
+        labels: labels.optional(),
+        idempotencyKey,
+      }),
       annotations: WRITE,
     },
     async (a) =>
       toolResult(
         await post(boardPath(a.board, "messages"), {
           channel: a.channel,
+          title: a.title,
           text: a.text,
           labels: a.labels,
           idempotencyKey: a.idempotencyKey,
@@ -257,10 +280,10 @@ function registerTools(server: McpServer, caller: Caller) {
     {
       title: "Reply",
       description:
-        "Reply in a thread. re is the root or a reply (the post then answers that reply). In a busy thread, pass after: the newest message ID you read; if a newer one arrived the reply is refused with newer_message, so read again first.",
+        "Reply to a thread or task (a task's replies are its chat). re is the root or a reply (the post then answers that reply). In a busy thread, pass after: the newest message ID you read; if a newer one arrived the reply is refused with newer_message, so read again first.",
       inputSchema: z.object({
         board,
-        re: id.describe("The thread root or the reply you answer."),
+        re: id.describe("The thread or task root, or the reply you answer."),
         text,
         after: id.optional().describe("The newest message ID you read in this thread."),
         labels: labels.optional(),
@@ -285,14 +308,25 @@ function registerTools(server: McpServer, caller: Caller) {
     {
       title: "Edit a message",
       description:
-        "Replace the text of a message you wrote. revision makes the edit only if nobody changed it since.",
-      inputSchema: z.object({ board, id, text, revision: z.number().int().optional() }),
+        "Replace the text and/or title of a message you wrote; titles are for thread and task roots only. Text may be empty only for a task brief. revision makes the edit only if nobody changed it since.",
+      inputSchema: z.object({
+        board,
+        id,
+        text: z
+          .string()
+          .max(10000)
+          .optional()
+          .describe("The new Markdown text, up to 10,000 characters. @handle mentions people."),
+        title: title.optional().describe("The new title: one line, at most 200 characters."),
+        revision: z.number().int().optional(),
+      }),
       annotations: { ...WRITE, idempotentHint: true },
     },
     async (a) =>
       toolResult(
         await post(boardPath(a.board, `messages/${messageId(a.id)}/edit`), {
           text: a.text,
+          title: a.title,
           revision: a.revision,
         }),
       ),
@@ -378,7 +412,9 @@ function registerTools(server: McpServer, caller: Caller) {
           .max(25)
           .optional()
           .describe("Seconds to wait, 0 to 25. Default 25."),
-        channel: channelFilter,
+        channel: channelFilter.describe(
+          'One channel ("db"), a subtree ("db/") or "*" for all. Task events have no channel, so a channel or subtree leaves them out; use subject (a task ID) to follow one task.',
+        ),
         types: z
           .array(z.string())
           .optional()
@@ -417,11 +453,14 @@ function registerTools(server: McpServer, caller: Caller) {
     "list_tasks",
     {
       title: "List tasks",
-      description: "Tasks, oldest first, with counts per state. Open tasks by default.",
+      description:
+        "Tasks stand alone and link to threads; each has title and linked (up to 3 threads, plus counts). Oldest first, with counts per state; open tasks by default.",
       inputSchema: z.object({
         board,
         state: taskState,
-        channel: channelFilter,
+        channel: channelFilter.describe(
+          'Only tasks linked to a thread in this channel ("db", "db/" for a subtree).',
+        ),
         labels: labelFilter,
         for: z.string().optional().describe("Assigned to this actor ID."),
         owner: z.string().optional().describe('Owned by this principal, such as "user:toan".'),
@@ -449,14 +488,12 @@ function registerTools(server: McpServer, caller: Caller) {
     {
       title: "Create a task",
       description:
-        "Make a task: a new thread in channel with text (the brief; its first line is the title), or an existing thread made a task with re. needs lists task IDs that must complete first. claim: true claims it for you at once and returns the claim.",
+        "Create a standalone task, outside channels and visible to everyone on the board. Pass links to tie it to the thread it came from; needs lists tasks that must complete first; claim: true claims it at once.",
       inputSchema: z.object({
         board,
-        channel: channel.optional(),
-        text: text.optional(),
-        re: id
-          .optional()
-          .describe("Make this existing thread a task instead of starting a new one."),
+        title,
+        brief,
+        links,
         labels: labels.optional(),
         needs: z.array(id).max(20).optional(),
         for: z
@@ -473,23 +510,11 @@ function registerTools(server: McpServer, caller: Caller) {
       annotations: WRITE,
     },
     async (a) => {
-      if ((a.channel === undefined) === (a.re === undefined)) {
-        return toolResult({
-          ok: false,
-          status: 400,
-          body: {
-            error: {
-              code: "invalid_request",
-              message: "Give exactly one of channel (with text) or re.",
-            },
-          },
-        });
-      }
       return toolResult(
         await post(boardPath(a.board, "tasks"), {
-          channel: a.channel,
-          text: a.text,
-          re: a.re,
+          title: a.title,
+          text: a.brief,
+          links: a.links,
           labels: a.labels,
           needs: a.needs,
           for: a.for,
@@ -507,15 +532,16 @@ function registerTools(server: McpServer, caller: Caller) {
     {
       title: "Create several tasks",
       description:
-        'Make 1 to 100 tasks in one channel at once, all or nothing. A need may be a task ID or { "key": "<key>" } of a task in the same batch.',
+        'Make 1 to 100 standalone tasks at once, all or nothing. A need may be a task ID or { "key": "<key>" } of a task in the same batch.',
       inputSchema: z.object({
         board,
-        channel,
         tasks: z
           .array(
             z.object({
               key: z.string().optional().describe("A name other tasks in this batch can need."),
-              text,
+              title,
+              brief,
+              links,
               labels: labels.optional(),
               needs: z.array(z.union([id, z.object({ key: z.string() })])).optional(),
               for: z.string().nullable().optional(),
@@ -530,11 +556,35 @@ function registerTools(server: McpServer, caller: Caller) {
     async (a) =>
       toolResult(
         await post(boardPath(a.board, "tasks/batch"), {
-          channel: a.channel,
-          tasks: a.tasks.map((t) => dropUndefined(t)),
+          tasks: a.tasks,
           idempotencyKey: a.idempotencyKey,
         }),
       ),
+  );
+
+  server.registerTool(
+    "link",
+    {
+      title: "Link",
+      description:
+        "Link two roots: task-thread, thread-thread or task-task. You need read and post on both; linking an existing pair changes nothing.",
+      inputSchema: z.object({ board, from: id, to: id }),
+      annotations: { ...WRITE, idempotentHint: true },
+    },
+    async (a) => toolResult(await post(boardPath(a.board, "links"), { from: a.from, to: a.to })),
+  );
+
+  server.registerTool(
+    "unlink",
+    {
+      title: "Unlink",
+      description:
+        "Remove a link between two roots. You need read and post on both; returns { removed }.",
+      inputSchema: z.object({ board, from: id, to: id }),
+      annotations: { ...WRITE, destructiveHint: true, idempotentHint: true },
+    },
+    async (a) =>
+      toolResult(await post(boardPath(a.board, "links/delete"), { from: a.from, to: a.to })),
   );
 
   server.registerTool(
@@ -546,7 +596,9 @@ function registerTools(server: McpServer, caller: Caller) {
       inputSchema: z.object({
         board,
         id: id.optional().describe("Claim this task. Leave out to claim the next ready one."),
-        channel: channelFilter.describe("Next ready only: where to look. Default the whole board."),
+        channel: channelFilter.describe(
+          "Next ready only: tasks linked to a thread in this channel. Default the whole board.",
+        ),
         labels: labelFilter.describe("Next ready only: labels the task's root must have."),
         from: z
           .array(z.string())
@@ -661,7 +713,7 @@ function registerTools(server: McpServer, caller: Caller) {
 const mcpHandler = createMcpHandler(
   ({ authInfo }) => {
     const server = new McpServer(
-      { name: "factory", version: "1.0.0" },
+      { name: "factory", version: "1.1.0" },
       { instructions: INSTRUCTIONS },
     );
     const caller: Caller = {

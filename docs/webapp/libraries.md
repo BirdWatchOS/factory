@@ -10,16 +10,17 @@ below is our recommendation, it is labeled Proposed.
 | `streamdown`              | 2.8.1          | Apache-2.0 | All markdown: board messages today; later assistant text, plans, question text (D58). |
 | `@streamdown/code`        | 2.0.1          | Apache-2.0 | Code highlighting inside Streamdown, on Shiki.                                        |
 | `rehype-harden`           | 1.1.9          | MIT        | The URL rules in our hardened Streamdown config. Streamdown uses the same version.    |
-| `shiki`                   | 4.6.0          | MIT        | Highlighting in the owned `code-block` and inside `@pierre/diffs`.                    |
+| `shiki`                   | 4.6.0          | MIT        | The one Shiki under `@streamdown/code` and `@pierre/diffs`; nothing imports it (D93). |
 | `@pierre/diffs`           | 1.7.2          | Apache-2.0 | The diff viewer (P31).                                                                |
 | `@pierre/trees`           | 1.1.1          | Apache-2.0 | The diff panel's file tree (D58, P31).                                                |
 | `anser`                   | 2.3.6          | MIT        | ANSI escape codes in command output (D58).                                            |
-| `@shadcn/react`           | 0.3.1          | MIT        | Headless Message Scroller and Questionnaire under the owned copies.                   |
+| `@shadcn/react`           | 0.3.1          | MIT        | The headless Message Scroller under the owned copy.                                   |
 | `unified`, `remark-parse` | 11.0.5, 11.0.0 | MIT        | Needed by the vendored `shared/proposedPlanText.ts`.                                  |
 | `@base-ui/react`          | ^1.9.0         | MIT        | Under every T3 Code primitive and the owned copies (already there).                   |
 
-One Shiki (4.6.0) is installed. `@streamdown/code`, `@pierre/diffs` and the owned highlighter
-share it.
+One Shiki (4.6.0) is installed. `@streamdown/code` and `@pierre/diffs` share it, and it fills
+`@pierre/trees`' optional `shiki` peer. The direct dependency stays for that pin, though no file
+imports Shiki since the owned highlighter was deleted (D93).
 
 ## In the web app
 
@@ -152,13 +153,11 @@ A single newline in a message shows as a line break (`white-space: pre-line` on 
 - One highlighter engine for markdown and diffs (Pierre's) is a later choice. For now we use
   `@streamdown/code`.
 
-## Shiki and the owned highlighter
+## Shiki outside Streamdown
 
-`components/agent/highlighter.tsx` builds a Shiki core highlighter on the JavaScript regex
-engine (no WASM) and loads each language on first use. `use-highlighted-code.ts` wraps it for
-React. It can highlight a block line by line and continue from the last grammar state, so a
-growing command output need not be highlighted again from the start. Use it for Code Block;
-Streamdown has its own through `@streamdown/code`.
+The owned Shiki highlighter (`components/agent/highlighter.tsx` and `use-highlighted-code.ts`)
+and the Code Block it fed were deleted on 2026-12-08 with the other unused agent copies (D93).
+Streamdown highlights message code through `@streamdown/code`.
 
 ## `@pierre/diffs` (diff viewer)
 
@@ -186,13 +185,14 @@ the bundle cost when the diff panel is built. T3 pins 1.0, so check the API chan
 Parse with `Anser.ansiToJson(text, { json: true, remove_empty: true })` and render each entry as
 a React `<span>` with classes or styles for its colors. Never use `ansiToHtml` with
 `innerHTML`. An escape code split across two chunks does not matter, because the full output
-is fetched when a row is expanded (09). Render it inside the owned Code Block.
+is fetched when a row is expanded (09). The owned Code Block meant to hold it was deleted
+(D93).
 
 ## `@shadcn/react`
 
-Two headless primitives: `@shadcn/react/message-scroller` and `@shadcn/react/questionnaire`.
-The owned copies style them. The Questionnaire logic handles order, validation and keyboard
-input. The package is 0.x; it is pinned exactly.
+We use one headless primitive, `@shadcn/react/message-scroller`, which the owned copy styles.
+The package also has `@shadcn/react/questionnaire`, whose owned copy was deleted (D93). The
+package is 0.x; it is pinned exactly.
 
 ## Legend List or Message Scroller
 

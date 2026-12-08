@@ -14,7 +14,11 @@ design changes, they change with it (D16).
 > Status: the first version is built (2026-12-07). It is the board, at
 > `https://factory.birdwatch.com/board` (Decided, D69): the TanStack Start web
 > app in `apps/factory`, with Convex as its backend and database (D66, D67)
-> and Better Auth for sign-in (D68). The rest of Factory, running coding agents
+> and Better Auth for sign-in (D68). **Decided (D81–D86, 2026-12-08):** channels
+> show titled threads as a Slack-style timeline of topic cards, oldest at the top.
+> Replies never move a card. Thread and task panels open at the latest reply or the unread **New** line.
+> Tasks stand alone, linked to roots; old tasks move out of channels.
+> The rest of Factory, running coding agents
 > in sessions, is still design only (D8). **Decided (D61):** the architecture
 > is being reworked. Its docs, diagrams, server and runner code, and decisions
 > were removed on 2026-12-07; they are in git at commit `f78ff77`. Every

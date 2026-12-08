@@ -70,7 +70,9 @@ const ASK_FOR_A_NEW_LINK = "Ask the person who invited you for a new link.";
 
 function InviteUnusable({ state, email }: { state: Unusable; email: string | null }) {
   const signIn = (
-    <Button render={<Link search={email ? { email } : {}} to="/sign-in" />}>Go to sign in</Button>
+    <Button render={<Link search={email ? { email } : {}} to="/sign-in" />} size="default">
+      Go to sign in
+    </Button>
   );
   switch (state) {
     case "used":
@@ -82,7 +84,7 @@ function InviteUnusable({ state, email }: { state: Unusable; email: string | nul
               {email ? (
                 <>
                   {" "}
-                  for <span className="font-medium text-foreground">{email}</span>
+                  for <span className="font-normal text-foreground">{email}</span>
                 </>
               ) : null}
               . Sign in with that email and the password chosen then.
@@ -99,7 +101,7 @@ function InviteUnusable({ state, email }: { state: Unusable; email: string | nul
         <StandaloneMessage
           description={
             <>
-              {email ? <span className="font-medium text-foreground">{email}</span> : "This email"}{" "}
+              {email ? <span className="font-normal text-foreground">{email}</span> : "This email"}{" "}
               already has a Factory account. Sign in with it, or reset its password if you forgot
               it.
             </>
@@ -111,6 +113,7 @@ function InviteUnusable({ state, email }: { state: Unusable; email: string | nul
           <Button
             render={<Link search={email ? { email } : {}} to="/forgot-password" />}
             variant="ghost"
+            size="default"
           >
             Reset password
           </Button>
@@ -159,7 +162,7 @@ function SignedInNotice({ email }: { email: string }) {
     <StandaloneMessage
       description={
         <>
-          This invitation is for <span className="font-medium text-foreground">{email}</span>. You
+          This invitation is for <span className="font-normal text-foreground">{email}</span>. You
           are signed in to another account in this browser. Sign out to accept it.
         </>
       }
@@ -173,11 +176,12 @@ function SignedInNotice({ email }: { email: string }) {
           await authClient.signOut().catch(() => undefined);
           window.location.reload();
         }}
+        size="default"
       >
         {pending ? <Spinner /> : null}
         Sign out and continue
       </Button>
-      <Button render={<a href="/board" />} variant="ghost">
+      <Button render={<a href="/board" />} variant="ghost" size="default">
         Go to the board
       </Button>
     </StandaloneMessage>
@@ -223,7 +227,7 @@ export function InviteAccept({ token, signedIn }: { token: string; signedIn: boo
       <StandaloneMessage
         description={
           <>
-            Your account for <span className="font-medium text-foreground">{phase.email}</span> is
+            Your account for <span className="font-normal text-foreground">{phase.email}</span> is
             ready, but signing in did not finish. Sign in with the password you just chose.
           </>
         }
@@ -231,7 +235,9 @@ export function InviteAccept({ token, signedIn }: { token: string; signedIn: boo
         title="Welcome to Factory"
         tone="success"
       >
-        <Button render={<Link search={{ email: phase.email }} to="/sign-in" />}>Sign in</Button>
+        <Button render={<Link search={{ email: phase.email }} to="/sign-in" />} size="default">
+          Sign in
+        </Button>
       </StandaloneMessage>
     );
   }
@@ -311,12 +317,12 @@ export function InviteAccept({ token, signedIn }: { token: string; signedIn: boo
           <Input
             aria-describedby="invite-email-hint"
             autoComplete="username"
-            className="text-muted-foreground"
             id="invite-email"
             name="email"
             readOnly
             type="email"
             value={details.email}
+            size="default"
           />
         </FormField>
         <FormField error={nameError} id="invite-name" label="Your name">
@@ -331,6 +337,7 @@ export function InviteAccept({ token, signedIn }: { token: string; signedIn: boo
             onChange={(event) => setName(event.currentTarget.value)}
             placeholder="Jane Doe"
             value={name}
+            size="default"
           />
         </FormField>
         <FormField
@@ -364,7 +371,7 @@ export function InviteAccept({ token, signedIn }: { token: string; signedIn: boo
             {error}
           </p>
         ) : null}
-        <Button className="mt-2 w-full" disabled={accept.isPending} type="submit">
+        <Button className="mt-2 w-full" disabled={accept.isPending} type="submit" size="default">
           {accept.isPending ? <Spinner /> : null}
           Accept invitation
         </Button>

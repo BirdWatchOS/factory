@@ -33,6 +33,8 @@ export interface Shell {
   panel: PanelContent | null;
   /** A thread was open on this board and can be shown again. */
   canReopenThread: boolean;
+  /** Whether the board search dialog is open, for its header trigger. */
+  switcherOpen: boolean;
   /** Opens the quick switcher, optionally with a query already typed. */
   openSwitcher: (query?: string) => void;
   toggleSwitcher: () => void;

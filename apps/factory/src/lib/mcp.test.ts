@@ -86,6 +86,7 @@ describe.each([
         "edit_message",
         "inbox",
         "label_message",
+        "link",
         "list_channels",
         "list_tasks",
         "list_threads",
@@ -94,6 +95,7 @@ describe.each([
         "read_thread",
         "reply",
         "start_thread",
+        "unlink",
         "update_claim",
         "wait_for_changes",
         "whoami",
@@ -123,6 +125,17 @@ describe.each([
 });
 
 describe("tool requests", () => {
+  it.each(["1765000000000:1765000000000.001", 1765000000000])(
+    "passes thread paging boundary %s unchanged",
+    async (before) => {
+      reply = () => ({ status: 200, body: { threads: [], older: null, cursor: "c1" } });
+      const client = await connect(false);
+      const result = await client.callTool({ name: "list_threads", arguments: { before } });
+      expect(result.isError).toBeFalsy();
+      expect(calls[0]!.query.get("before")).toBe(String(before));
+    },
+  );
+
   it("sends label filters as key=value query parameters", async () => {
     reply = () => ({ status: 200, body: { threads: [], older: null, cursor: "c1" } });
     const client = await connect(false);
@@ -134,6 +147,108 @@ describe("tool requests", () => {
     expect(calls[0]!.query.getAll("label")).toEqual(["kind=bug"]);
     expect(calls[0]!.query.get("channel")).toBe("db/");
     expect(calls[0]!.query.get("limit")).toBe("5");
+  });
+
+  it("starts a titled thread with only the fields given", async () => {
+    const client = await connect(false);
+    const result = await client.callTool({
+      name: "start_thread",
+      arguments: { channel: "db", title: "Compaction failures", text: "What is failing?" },
+    });
+    expect(result.isError).toBeFalsy();
+    expect(calls[0]!.method).toBe("POST");
+    expect(calls[0]!.path).toBe("/api/v1/boards/main/messages");
+    expect(calls[0]!.body).toEqual({
+      channel: "db",
+      title: "Compaction failures",
+      text: "What is failing?",
+    });
+  });
+
+  it("creates a standalone task and maps its brief to text", async () => {
+    const client = await connect(false);
+    await client.callTool({
+      name: "create_task",
+      arguments: {
+        title: "Fix compaction",
+        brief: "Reproduce the failure",
+        links: ["#42"],
+        lease: 60,
+      },
+    });
+    expect(calls[0]!.method).toBe("POST");
+    expect(calls[0]!.path).toBe("/api/v1/boards/main/tasks");
+    expect(calls[0]!.body).toEqual({
+      title: "Fix compaction",
+      text: "Reproduce the failure",
+      links: ["#42"],
+    });
+  });
+
+  it("forwards batch briefs to the HTTP API", async () => {
+    const client = await connect(false);
+    await client.callTool({
+      name: "create_tasks",
+      arguments: {
+        tasks: [
+          { key: "first", title: "Reproduce", brief: "Run the failing case", links: ["42"] },
+          { title: "Fix", needs: [{ key: "first" }] },
+        ],
+        idempotencyKey: "batch-1",
+      },
+    });
+    expect(calls[0]!.method).toBe("POST");
+    expect(calls[0]!.path).toBe("/api/v1/boards/main/tasks/batch");
+    expect(calls[0]!.body).toEqual({
+      tasks: [
+        { key: "first", title: "Reproduce", brief: "Run the failing case", links: ["42"] },
+        { title: "Fix", needs: [{ key: "first" }] },
+      ],
+      idempotencyKey: "batch-1",
+    });
+  });
+
+  it.each([
+    ["link", "links"],
+    ["unlink", "links/delete"],
+  ])("%s posts the two root IDs", async (name, route) => {
+    reply = () => ({
+      status: 200,
+      body: name === "link" ? { link: { id: "43" } } : { removed: true },
+    });
+    const client = await connect(false);
+    const result = await client.callTool({ name, arguments: { from: "#42", to: "43" } });
+    expect(result.isError).toBeFalsy();
+    expect(calls[0]!.method).toBe("POST");
+    expect(calls[0]!.path).toBe(`/api/v1/boards/main/${route}`);
+    expect(calls[0]!.body).toEqual({ from: "#42", to: "43" });
+    expect(text(result)).toEqual(name === "link" ? { link: { id: "43" } } : { removed: true });
+  });
+
+  it.each(["link", "unlink"])("%s passes on an unreadable end's 404", async (name) => {
+    const error = { code: "message_not_found", message: "No message #43." };
+    reply = () => ({ status: 404, body: { error } });
+    const client = await connect(false);
+    const result = await client.callTool({ name, arguments: { from: "42", to: "43" } });
+    expect(result.isError).toBe(true);
+    expect(text(result)).toEqual({ status: 404, error });
+  });
+
+  it("edits only a title without sending text", async () => {
+    const client = await connect(false);
+    await client.callTool({
+      name: "edit_message",
+      arguments: { id: "#42", title: "A clearer title" },
+    });
+    expect(calls[0]!.method).toBe("POST");
+    expect(calls[0]!.path).toBe("/api/v1/boards/main/messages/42/edit");
+    expect(calls[0]!.body).toEqual({ title: "A clearer title" });
+  });
+
+  it("allows an empty task brief on edit", async () => {
+    const client = await connect(false);
+    await client.callTool({ name: "edit_message", arguments: { id: "42", text: "" } });
+    expect(calls[0]!.body).toEqual({ text: "" });
   });
 
   it("posts a reply with only the fields given", async () => {
@@ -154,26 +269,34 @@ describe("tool requests", () => {
     const client = await connect(false);
     await client.callTool({
       name: "create_task",
-      arguments: { channel: "eng", text: "Fix it", claim: true, idempotencyKey: "k1" },
+      arguments: {
+        title: "Fix it",
+        brief: "The brief",
+        links: ["4"],
+        claim: true,
+        idempotencyKey: "k1",
+      },
     });
     const body = calls[0]!.body as Record<string, unknown>;
+    expect(body).not.toHaveProperty("channel");
+    expect(body).not.toHaveProperty("brief");
     expect(body.token).toMatch(/^[A-Za-z0-9_-]{43}$/);
     expect(body).toMatchObject({
-      channel: "eng",
-      text: "Fix it",
+      title: "Fix it",
+      text: "The brief",
+      links: ["4"],
       claim: true,
       idempotencyKey: "k1",
     });
   });
 
-  it("refuses a task with both channel and re, without calling the API", async () => {
+  it("refuses a task without a title, without calling the API", async () => {
     const client = await connect(false);
     const result = await client.callTool({
       name: "create_task",
-      arguments: { channel: "eng", text: "x", re: "4" },
+      arguments: { brief: "Fix it" },
     });
     expect(result.isError).toBe(true);
-    expect(text(result)).toMatchObject({ error: { code: "invalid_request" } });
     expect(calls).toEqual([]);
   });
 
@@ -204,7 +327,7 @@ describe("tool requests", () => {
     const client = await connect(false);
     const result = await client.callTool({
       name: "start_thread",
-      arguments: { channel: "secret", text: "Hello" },
+      arguments: { channel: "secret", title: "Hello", text: "Hello" },
     });
     expect(calls[0]!.path).toBe("/api/v1/boards/main/messages");
     expect(result.isError).toBe(true);

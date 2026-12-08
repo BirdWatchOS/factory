@@ -46,7 +46,7 @@ export function ForgotPasswordForm({ initialEmail = "" }: { initialEmail?: strin
       <StandaloneMessage
         description={
           <>
-            If <span className="font-medium text-foreground">{sentTo}</span> has a Factory account,
+            If <span className="font-normal text-foreground">{sentTo}</span> has a Factory account,
             we sent it a link to choose a new password. The link works for 1 hour. Check your spam
             folder if it does not arrive in a few minutes.
           </>
@@ -55,8 +55,10 @@ export function ForgotPasswordForm({ initialEmail = "" }: { initialEmail?: strin
         title="Check your email"
         tone="success"
       >
-        <Button render={<Link search={{ email: sentTo }} to="/sign-in" />}>Back to sign in</Button>
-        <Button onClick={() => setSentTo(null)} variant="ghost">
+        <Button render={<Link search={{ email: sentTo }} to="/sign-in" />} size="default">
+          Back to sign in
+        </Button>
+        <Button onClick={() => setSentTo(null)} variant="ghost" size="default">
           Use a different email
         </Button>
       </StandaloneMessage>
@@ -82,6 +84,7 @@ export function ForgotPasswordForm({ initialEmail = "" }: { initialEmail?: strin
             required
             type="email"
             value={email}
+            size="default"
           />
         </FormField>
         {error ? (
@@ -89,7 +92,7 @@ export function ForgotPasswordForm({ initialEmail = "" }: { initialEmail?: strin
             {error}
           </span>
         ) : null}
-        <Button className="mt-2 w-full" disabled={pending} type="submit">
+        <Button className="mt-2 w-full" disabled={pending} type="submit" size="default">
           {pending ? <Spinner /> : null}
           Send reset link
         </Button>

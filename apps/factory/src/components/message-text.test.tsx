@@ -2,6 +2,8 @@
 // and the lazy code highlighter matches the real one. No DOM package is installed, so markup is
 // compared with react-dom/server.
 import {
+  InlineMarkdown,
+  numericColumns,
   isPlainText,
   PlainMarkdown,
   RichMarkdown,
@@ -12,7 +14,43 @@ import {
   loadCodeHighlighter,
 } from "@birdwatch/factory-ui/src/components/markdown-code";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+import { DescriptionText, MessageText, ThreadLink } from "./message-text";
+
+vi.mock("~/features/chat/queries", () => ({
+  useActorNames: () =>
+    new Map([
+      ["user:avery", "Avery Chen"],
+      ["user:sofia", "Sofia Alvarez"],
+    ]),
+}));
+vi.mock("@tanstack/react-start/server", () => ({
+  getRequestUrl: () => new URL("https://factory.test"),
+}));
+vi.mock("@tanstack/react-router", () => ({
+  Link: ({
+    children,
+    search,
+  }: {
+    children: React.ReactNode;
+    search: (prev: Record<string, unknown>) => Record<string, unknown>;
+  }) => {
+    const next = search({ task: 42, message: 43 });
+    const params = new URLSearchParams(
+      Object.entries(next).flatMap(([key, value]) =>
+        value === undefined ? [] : [[key, String(value)]],
+      ),
+    );
+    return <a href={`?${params}`}>{children}</a>;
+  },
+}));
+
+describe("ThreadLink", () => {
+  it("clears the selected task and message when opening a thread", () => {
+    expect(renderToStaticMarkup(<ThreadLink number={17} />)).toBe('<a href="?thread=17">#17</a>');
+  });
+});
 
 const renderers = {
   origin: "https://factory.test",
@@ -141,5 +179,179 @@ describe("code blocks", () => {
       if (now) resolve(now);
     });
     expect(tokens).toMatchObject({ tokens: expect.any(Array) });
+  });
+});
+
+describe("inline message titles", () => {
+  it("renders mention chips inside a title link without paragraphs or nested links", () => {
+    const html = renderToStaticMarkup(
+      <a href="?thread=17">
+        <InlineMarkdown {...renderers} renderThreadLink={(number) => `#${number}`}>
+          {"@[user:avery] can you approve #17?"}
+        </InlineMarkdown>
+      </a>,
+    );
+    expect(html).toContain(
+      '<span data-mention="user:avery">@user:avery</span> can you approve #17?',
+    );
+    expect(html).not.toContain("<p");
+    expect(html.match(/<a /g)).toHaveLength(1);
+  });
+});
+
+describe("Markdown tables", () => {
+  it("puts the copy control after the scrollable table", () => {
+    const html = rich("| Name | A long last header |\n| --- | --- |\n| Factory | Ready |");
+    expect(html).toContain('data-streamdown="table-scroll"');
+    expect(html).toContain('data-streamdown="table-controls"');
+    expect(html.indexOf("</table>")).toBeLessThan(html.indexOf('data-streamdown="table-controls"'));
+    expect(html).toContain('title="Copy table"');
+    expect(html).not.toContain('title="Download table"');
+  });
+});
+
+describe("MessageText inline", () => {
+  it.each(["/board/main/c/eng", "https://factory.test/board/main/c/eng"])(
+    "keeps internal link %s in the current tab",
+    (href) => {
+      const html = renderToStaticMarkup(<MessageText inline text={`[channel](${href})`} />);
+      expect(html).toContain(`href="${href}"`);
+      expect(html).not.toContain("target=");
+      expect(html).not.toContain("rel=");
+    },
+  );
+
+  it("opens external links in a separate tab with opener protection", () => {
+    const html = renderToStaticMarkup(<MessageText inline text="[docs](https://example.com)" />);
+    expect(html).toContain('target="_blank"');
+    expect(html).toContain('rel="noopener noreferrer"');
+  });
+
+  it("keeps Markdown links, emphasis, mentions and thread references without block wrappers", () => {
+    const html = renderToStaticMarkup(
+      <MessageText inline text={"**Fix** [docs](https://example.com) for @[user:avery] in #17"} />,
+    );
+    expect(html).toContain("<strong><span>Fix</span></strong>");
+    expect(html).toContain('href="https://example.com"');
+    expect(html).toContain('data-slot="mention"');
+    expect(html).toContain("@avery");
+    expect(html).toContain('href="?thread=17"');
+    expect(html).not.toMatch(/<(?:p|div)[ >]/);
+  });
+
+  it("renders only the first line and keeps references literal inside code and links", () => {
+    const html = renderToStaticMarkup(
+      <MessageText inline text={"`#12` [#13](https://example.com)\nBody"} />,
+    );
+    expect(html).toContain("<code>#12</code>");
+    expect(html).not.toContain("?thread=");
+    expect(html).not.toContain("Body");
+  });
+
+  it("resolves reference links from definitions after the title and body", () => {
+    const html = renderToStaticMarkup(
+      <MessageText
+        inline
+        text={
+          'Fix [the docs][1] and [guide]\n\nHidden body\n\n[1]: https://example.com "Docs"\n[guide]: https://example.com/guide'
+        }
+      />,
+    );
+    expect(html).toContain('href="https://example.com" title="Docs"');
+    expect(html).toContain(">the docs</a>");
+    expect(html).toContain('href="https://example.com/guide"');
+    expect(html).not.toContain("Hidden body");
+    expect(html).not.toContain("[1]");
+  });
+
+  it("drops a heading marker from the title line", () => {
+    const html = renderToStaticMarkup(<MessageText inline text={"## Ship **it**\nBody"} />);
+    expect(html).toContain("<strong><span>it</span></strong>");
+    expect(html).not.toContain("#");
+  });
+
+  it("decodes reference destinations and refuses unsafe reference links", () => {
+    const html = renderToStaticMarkup(
+      <MessageText
+        inline
+        text={
+          "[safe][1] [unsafe][2] #12\n\n[1]: https://example.com?a=1&amp;b=2\n[2]: javascript&#58;alert"
+        }
+      />,
+    );
+    expect(html).toContain('href="https://example.com?a=1&amp;b=2"');
+    expect(html).not.toContain("javascript");
+    expect(html).not.toContain(">unsafe</a>");
+    expect(html).toContain('href="?thread=12"');
+  });
+
+  it("does not create links for unsafe destinations or render raw HTML", () => {
+    const html = renderToStaticMarkup(
+      <MessageText inline text={"[click](javascript:alert) <img src=x onerror=alert(1)>"} />,
+    );
+    expect(html).not.toContain("href=");
+    expect(html).not.toContain("<img");
+  });
+});
+
+describe("channel description mentions", () => {
+  it("reuses message chips for readable handles and stored actor references", () => {
+    const html = renderToStaticMarkup(
+      <DescriptionText text="Ask @sofia or @[user:avery]." me="user:avery" />,
+    );
+    expect(html.match(/data-slot="mention"/g)).toHaveLength(2);
+    expect(html).toContain("bg-info/10 text-info-foreground");
+    expect(html).toContain("bg-warning/20 text-warning-foreground");
+    expect(html).toContain("@sofia");
+    expect(html).toContain("@avery");
+    expect(html).not.toContain("<p");
+  });
+
+  it("leaves unknown handles and email addresses as written", () => {
+    const html = renderToStaticMarkup(
+      <DescriptionText text="Ask @unknown or email help@sofia.example." />,
+    );
+    expect(html).not.toContain('data-slot="mention"');
+    expect(html).toContain("Ask @unknown or email help@sofia.example.");
+  });
+});
+
+describe("inline entities", () => {
+  it("decodes text once and refuses encoded unsafe protocols", () => {
+    const html = renderToStaticMarkup(
+      <MessageText inline text={"Tom &amp; Jerry [click](javascript&#58;alert)"} />,
+    );
+    expect(html).toContain("Tom &amp; Jerry");
+    expect(html).not.toContain("&amp;amp;");
+    expect(html).not.toContain("href=");
+  });
+});
+
+describe("numeric table columns", () => {
+  it("accepts quantities only when every body cell is numeric", () => {
+    expect(
+      numericColumns([
+        ["Paint", "180 ms", "9 kB", "40%", "1.2s"],
+        ["Resize", "95 ms", "14 kB", "0%", "2s"],
+      ]),
+    ).toEqual([false, true, true, true, true]);
+  });
+  it("rejects blanks, missing cells, mixed text and empty tables", () => {
+    expect(
+      numericColumns([
+        ["1", "2"],
+        ["", "Ready"],
+      ]),
+    ).toEqual([false, false]);
+    expect(numericColumns([["1", "2"], ["3"]])).toEqual([true, false]);
+    expect(numericColumns([])).toEqual([]);
+  });
+  it("aligns both headers and quantities but leaves a mixed column alone", () => {
+    const html = rich(
+      "| Name | Time | Mixed |\n| --- | --- | --- |\n| Paint | 180 ms | 2 |\n| Resize | 6 ms | Ready |",
+    );
+    expect(html.match(/text-align:right/g)).toHaveLength(3);
+    expect(html).not.toContain("font-size:13px");
+    expect(html).not.toContain("padding-block:6px");
   });
 });

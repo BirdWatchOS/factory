@@ -4,14 +4,13 @@ import { type Mutation, useMutationState, useQueryClient } from "@tanstack/react
 
 import { errorCode, errorText } from "~/lib/board";
 
-import { type ComposerMode, type ComposerTarget, draftKeyFor, drafts } from "./drafts-store";
+import { type ComposerTarget, draftKeyFor, drafts } from "./drafts-store";
 import { flushComposerDraft, focusComposer } from "./focus-registry";
-import { type PostArgs, sendMutationKey, type TaskArgs, useSendMutations } from "./send";
+import { type PostArgs, sendMutationKey, useSendMutations } from "./send";
 
 export interface FailedSend {
   /** The send's idempotency key: a stable React key, and the key Retry sends again with. */
   key: string;
-  mode: ComposerMode;
   text: string;
   /** Why the server refused it, in words. */
   error: string;
@@ -29,8 +28,7 @@ export interface FailedSend {
 
 interface FailedEntry {
   id: number;
-  mode: ComposerMode;
-  args: PostArgs | TaskArgs;
+  args: PostArgs;
   error: unknown;
   at: number;
 }
@@ -38,8 +36,7 @@ interface FailedEntry {
 function selectFailed(mutation: Mutation<unknown, Error, unknown>): FailedEntry {
   return {
     id: mutation.mutationId,
-    mode: mutation.options.mutationKey?.[3] === "task" ? "task" : "message",
-    args: mutation.state.variables as PostArgs | TaskArgs,
+    args: mutation.state.variables as PostArgs,
     error: mutation.state.error,
     at: mutation.state.submittedAt,
   };
@@ -48,7 +45,7 @@ function selectFailed(mutation: Mutation<unknown, Error, unknown>): FailedEntry 
 /** The target's failed sends, oldest first. */
 export function useFailedSends(target: ComposerTarget): FailedSend[] {
   const queryClient = useQueryClient();
-  const { post, task } = useSendMutations(target);
+  const { post } = useSendMutations(target);
   const draftKey = draftKeyFor(target);
   const failed = useMutationState({
     filters: { mutationKey: sendMutationKey(target), status: "error" },
@@ -71,7 +68,6 @@ export function useFailedSends(target: ComposerTarget): FailedSend[] {
     const text = entry.args.text ?? "";
     return {
       key,
-      mode: entry.mode,
       text,
       error: errorText(entry.error),
       code: errorCode(entry.error),
@@ -79,19 +75,14 @@ export function useFailedSends(target: ComposerTarget): FailedSend[] {
       retry: () => {
         forget(entry.id);
         releaseDraft(key);
-        if (entry.mode === "task") task.mutate(entry.args as TaskArgs);
-        else post.mutate(entry.args as PostArgs);
+        post.mutate(entry.args);
       },
       edit: () => {
         forget(entry.id);
         // The box may hold text typed in the last 300ms that is not saved yet: add after it.
         flushComposerDraft(draftKey);
         if (drafts.get(draftKey).idempotencyKey !== key) {
-          drafts.restore(
-            draftKey,
-            { markdown: text, mode: entry.mode, idempotencyKey: null },
-            false,
-          );
+          drafts.restore(draftKey, { markdown: text, idempotencyKey: null }, false);
         }
         focusComposer(draftKey);
       },

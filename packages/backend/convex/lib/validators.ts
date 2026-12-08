@@ -32,7 +32,8 @@ export const taskViewV = v.object({
 export const messageViewV = v.object({
   id: v.string(),
   board: v.string(),
-  channel: v.string(),
+  channel: nullableString,
+  title: v.optional(v.string()),
   re: nullableString,
   replyTo: nullableString,
   text: v.string(),
@@ -52,24 +53,39 @@ export const messageViewV = v.object({
   reactionGlyphs: v.optional(v.record(v.string(), v.string())),
 });
 
+export const linkViewV = v.union(
+  v.object({
+    id: v.string(),
+    kind: v.union(v.literal("thread"), v.literal("task")),
+    title: v.string(),
+    channel: nullableString,
+    state: v.optional(taskState),
+    assignee: v.optional(v.string()),
+    replyCount: v.number(),
+    lastActivityAt: v.number(),
+    by: v.string(),
+    at: v.number(),
+  }),
+  v.object({ kind: v.literal("thread"), private: v.literal(true) }),
+);
+export const linkedV = v.object({
+  tasks: v.array(v.object({ id: v.string(), title: v.string(), state: taskState })),
+  threads: v.array(v.object({ id: v.string(), title: v.string(), channel: nullableString })),
+  taskCount: v.number(),
+  threadCount: v.number(),
+  privateCount: v.number(),
+});
+
 export const threadSummaryV = v.object({
+  title: v.optional(v.string()),
+  linked: v.optional(linkedV),
+  /** Up to five distinct repliers, newest first. */
+  replyActors: v.optional(v.array(v.string())),
   root: messageViewV,
   replies: v.number(),
   last: v.union(messageViewV, v.null()),
   lastActivityAt: v.number(),
 });
-
-/** A root's thread, as the channel timeline shows it under the message. */
-export const threadInfoV = v.object({
-  replies: v.number(),
-  /** When the newest reply was posted; null when the thread has no replies. */
-  lastReplyAt: v.union(v.number(), v.null()),
-  /** Up to 5 distinct reply authors, newest first. */
-  replyActors: v.array(v.string()),
-});
-
-/** One root in a channel timeline (board.channelMessages). */
-export const channelMessageV = v.object({ ...messageViewV.fields, thread: threadInfoV });
 
 /** needsYou and assigned items in the inbox. unread follows the person's thread mark. */
 export const inboxThreadV = v.object({
@@ -201,9 +217,11 @@ export const sidebarV = v.object({
 });
 
 export const searchResultV = v.object({
+  state: v.optional(taskState),
+  kind: v.union(v.literal("thread"), v.literal("task")),
   id: v.string(),
   root: v.string(),
-  channel: v.string(),
+  channel: nullableString,
   author,
   createdAt: v.number(),
   /** Plain text around the first match, up to about 200 characters. */
@@ -255,7 +273,7 @@ export const taskRefV = v.object({
   id: v.string(),
   title: v.string(),
   state: taskState,
-  channel: v.string(),
+  channel: nullableString,
 });
 
 export const eventV = v.object({
@@ -271,11 +289,22 @@ export const eventV = v.object({
 
 export const activityRowV = v.object({
   event: eventV,
+  /** The other readable root in a link or move event. Missing in older responses. */
+  other: v.optional(
+    v.object({
+      id: v.string(),
+      kind: v.union(v.literal("thread"), v.literal("task")),
+      title: v.string(),
+      channel: nullableString,
+      state: v.optional(taskState),
+    }),
+  ),
   message: v.union(
     v.null(),
     v.object({
       id: v.string(),
       re: nullableString,
+      kind: v.optional(v.union(v.literal("thread"), v.literal("task"))),
       title: v.string(),
       excerpt: v.string(),
       deleted: v.boolean(),

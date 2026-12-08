@@ -1,9 +1,11 @@
 // The Details panel for a channel, in the right panel: its topic and description, who made it,
 // who is in it and who can see it, the first members, and a way into the channel settings.
-// Inline beside the page, its close button is hidden: the window's fixed panel toggle closes it.
+// Its close button shows inline too, just before the window's fixed panel toggles.
 // After t3code@cba2f06 apps/web/src/components/chat/ThreadDetailsSection.tsx (the sections) and
 // apps/web/src/components/chat/ChatRightPanel.tsx (the panel header).
+import { PanelHeader } from "~/shell/panel-header";
 import { Button } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/button";
+import { Kbd } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/kbd";
 import { SharedTooltipTrigger } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/shared-tooltip";
 import { Skeleton } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/skeleton";
 import { ThreadDetailsSection } from "@birdwatch/factory-ui/src/vendor/t3code/components/chat/ThreadDetailsSection";
@@ -16,6 +18,7 @@ import { Avatar } from "~/components/avatar";
 import { q, useMe } from "~/data/queries";
 import { useTimeZone } from "~/lib/time";
 import type { ChannelDetailsPanelProps } from "~/shell/shell-context";
+import { SHORTCUTS, shortcutText, useIsMac } from "~/shell/shortcuts";
 
 import { openChannelSettings } from "./channel-dialogs-store";
 import { ChannelIcon } from "./channel-icon";
@@ -28,16 +31,18 @@ const PREVIEW = 8;
 
 export function ChannelDetailsPanel({ board, path, onClose }: ChannelDetailsPanelProps) {
   const id = useId();
+  const mac = useIsMac();
   const { data: info } = useSuspenseQuery(q.channelInfo(board, path));
   const zone = useTimeZone();
   const nameOf = useNameOf();
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <header className="flex h-[var(--workspace-topbar-height)] shrink-0 items-center gap-2 border-b ps-4 pe-2 [[data-panel-placement=inline]_&]:pe-28">
-        <h2 className="flex min-w-0 flex-1 items-center gap-1.5 font-medium text-sm">
+      <PanelHeader>
+        <h2 className="flex min-w-0 flex-1 items-center gap-1.5 font-semibold text-sm">
           <ChannelIcon
             className="text-muted-foreground"
+            kind={info?.membership.kind}
             openTo={info?.membership.openTo}
             visibility={info?.membership.visibility}
           />
@@ -51,24 +56,32 @@ export function ChannelDetailsPanel({ board, path, onClose }: ChannelDetailsPane
                 aria-label="Channel settings"
                 onClick={() => openChannelSettings(path, "about")}
                 size="icon-sm"
-                variant="ghost"
+                variant="ghost-muted"
               />
             }
           >
-            <Settings2Icon />
+            <Settings2Icon className="size-4" />
           </SharedTooltipTrigger>
         ) : null}
-        <Button
-          aria-label="Close details"
-          className="[[data-panel-placement=inline]_&]:hidden"
-          onClick={onClose}
-          size="icon-sm"
-          variant="ghost"
+        <SharedTooltipTrigger
+          label={
+            <span className="flex items-center gap-2">
+              Close panel <Kbd>{shortcutText(SHORTCUTS.escape.keys, mac)}</Kbd>
+            </span>
+          }
+          render={
+            <Button
+              aria-label="Close panel"
+              onClick={onClose}
+              size="icon-sm"
+              variant="ghost-muted"
+            />
+          }
         >
-          <XIcon />
-        </Button>
-      </header>
-      <div className="min-h-0 flex-1 overflow-y-auto">
+          <XIcon aria-hidden className="size-4" />
+        </SharedTooltipTrigger>
+      </PanelHeader>
+      <div className="header-scroll-fade min-h-0 flex-1 overflow-y-auto">
         {info ? (
           <>
             <ThreadDetailsSection
@@ -89,7 +102,7 @@ export function ChannelDetailsPanel({ board, path, onClose }: ChannelDetailsPane
               title="About"
             >
               <div className="flex flex-col gap-2 px-2.5 text-sm">
-                {info.topic ? <p className="text-pretty font-medium">{info.topic}</p> : null}
+                {info.topic ? <p className="text-pretty">{info.topic}</p> : null}
                 {info.description ? (
                   <p className="line-clamp-6 whitespace-pre-wrap text-pretty text-muted-foreground">
                     {info.description}
@@ -102,7 +115,7 @@ export function ChannelDetailsPanel({ board, path, onClose }: ChannelDetailsPane
                   Created by{" "}
                   <ActorName
                     actor={info.createdBy}
-                    className="text-xs"
+                    className="font-normal text-muted-foreground text-xs"
                     name={nameOf(info.createdBy)}
                   />{" "}
                   on {formatDate(info.createdAt, zone)}
@@ -116,7 +129,7 @@ export function ChannelDetailsPanel({ board, path, onClose }: ChannelDetailsPane
             </ThreadDetailsSection>
             <ThreadDetailsSection headingId={`${id}-access`} title="Who can see it">
               <div className="flex flex-col gap-1 px-2.5 text-sm">
-                <p className="font-medium">{membersText(info.membership)}</p>
+                <p>{membersText(info.membership)}</p>
                 <p className="text-muted-foreground text-xs">{visibilityText(info.membership)}</p>
               </div>
             </ThreadDetailsSection>
@@ -143,9 +156,8 @@ export function ChannelDetailsPanel({ board, path, onClose }: ChannelDetailsPane
             >
               <MembersPreview board={board} path={path} />
             </ThreadDetailsSection>
-            <div className="px-4 pt-1 pb-4">
+            <div className="px-4.5 pt-1 pb-4">
               <Button
-                className="w-full"
                 onClick={() => openChannelSettings(path, "about")}
                 size="sm"
                 variant="outline"
@@ -174,7 +186,7 @@ function MembersPreview({ board, path }: { board: string; path: string }) {
         <span className="sr-only">Loading members</span>
         {["a", "b", "c"].map((key) => (
           <div className="flex h-8 items-center gap-2" key={key}>
-            <Skeleton className="size-5 rounded-full" />
+            <Skeleton className="size-5" />
             <Skeleton className="h-3.5 w-32" />
           </div>
         ))}
@@ -197,7 +209,7 @@ function MembersPreview({ board, path }: { board: string; path: string }) {
         ))}
       </ul>
       <Button
-        className="mx-1 mt-1 justify-start"
+        className="mt-1 justify-start"
         onClick={() => openChannelSettings(path, "members")}
         size="sm"
         variant="ghost"

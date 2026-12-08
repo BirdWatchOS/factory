@@ -8,6 +8,7 @@ import {
   channelOrder,
   descendantActivity,
   isAncestor,
+  rowActivity,
 } from "./channel-tree-model";
 
 function channel(path: string, extra: Partial<SidebarChannel> = {}): SidebarChannel {
@@ -63,6 +64,55 @@ describe("activity", () => {
     ]);
     expect(eng && descendantActivity(eng)).toEqual({ unread: true, mentions: 3 });
     expect(activityOf([channel("a"), channel("b")])).toEqual({ unread: false, mentions: 0 });
+  });
+
+  it("excludes the open channel from a collapsed section's activity", () => {
+    expect(activityOf([channel("eng", { unread: true, mentions: 5 })], "eng")).toEqual({
+      unread: false,
+      mentions: 0,
+    });
+    expect(
+      activityOf(
+        [
+          channel("eng", { unread: true, mentions: 5 }),
+          channel("eng/web", { unread: true, mentions: 2 }),
+        ],
+        "eng",
+      ),
+    ).toEqual({ unread: true, mentions: 2 });
+  });
+
+  it("suppresses the active row's own unread and mentions", () => {
+    const own = { unread: true, mentions: 5 };
+    expect(rowActivity(own, true, null)).toEqual({ unread: false, mentions: 0 });
+    expect(rowActivity(own, false, null)).toEqual(own);
+    expect(rowActivity(own, true, { unread: true, mentions: 2 })).toEqual({
+      unread: true,
+      mentions: 2,
+    });
+    expect(rowActivity(own, false, { unread: true, mentions: 2 })).toEqual({
+      unread: true,
+      mentions: 7,
+    });
+  });
+
+  it("represents unread children on a folded read parent", () => {
+    const [eng] = buildChannelTree([channel("eng"), channel("eng/db", { unread: true })]);
+    expect(rowActivity(eng!.channel!, false, descendantActivity(eng!))).toEqual({
+      unread: true,
+      mentions: 0,
+    });
+  });
+
+  it("keeps child mentions on an active folded parent", () => {
+    const [parent] = buildChannelTree([
+      channel("eng", { unread: true, mentions: 5 }),
+      channel("eng/db", { unread: true, mentions: 2 }),
+    ]);
+    expect(rowActivity(parent!.channel!, true, descendantActivity(parent!))).toEqual({
+      unread: true,
+      mentions: 2,
+    });
   });
 
   it("knows ancestors", () => {

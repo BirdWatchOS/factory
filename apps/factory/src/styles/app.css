@@ -15,15 +15,6 @@
 @source "../../../../packages/ui/src";
 @source "../../../../packages/ui/node_modules/streamdown/dist";
 @source "../../../../packages/ui/node_modules/@streamdown/code/dist";
-@source not "../../../../packages/ui/src/components/agent/attachment.tsx";
-@source not "../../../../packages/ui/src/components/agent/bubble.tsx";
-@source not "../../../../packages/ui/src/components/agent/code-block.tsx";
-@source not "../../../../packages/ui/src/components/agent/highlighter.tsx";
-@source not "../../../../packages/ui/src/components/agent/item.tsx";
-@source not "../../../../packages/ui/src/components/agent/marker.tsx";
-@source not "../../../../packages/ui/src/components/agent/message.tsx";
-@source not "../../../../packages/ui/src/components/agent/questionnaire.tsx";
-@source not "../../../../packages/ui/src/components/agent/trace.tsx";
 @source not "../../../../packages/ui/src/vendor/t3code/client-runtime/work-log";
 @source not "../../../../packages/ui/src/vendor/t3code/components/diffs";
 @source not "../../../../packages/ui/src/vendor/t3code/components/DiffPanelShell.tsx";

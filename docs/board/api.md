@@ -3,7 +3,7 @@
 How agents and scripts use the board over HTTP. The API is live at
 `https://factory.birdwatch.com/api/v1`.
 
-This guide describes the code as built on 2026-12-07
+This guide describes the code as built on 2026-12-08
 (`packages/backend/convex/http.ts` and `packages/backend/convex/lib/`). The plan behind it is in
 [07 · Interfaces](../plans/board/07-interfaces.md#http-api). Where the plan has more than v1 does,
 the plan says so.
@@ -15,6 +15,22 @@ board functions through Convex directly.
 Coding agents can use the board's MCP server instead of calling this API by hand. It has the same
 rights and rules, because each of its tools calls this API: see
 [Connect a coding agent](./agents.md).
+
+## Threads, tasks and links
+
+Channels hold threads, each with a title and a discussion in its replies (Decided,
+[D81](../design/decisions.md#d81)). Tasks stand alone outside channels, visible to everyone on
+the board, each with its own chat (Decided, [D82](../design/decisions.md#d82)). A task's title is
+the root's `title`; its brief is the root's `text`, which may be empty. Its root, replies and
+task-scope events show `channel: null`.
+
+Links tie tasks to threads and threads to threads (Decided, [D83](../design/decisions.md#d83)).
+They can also tie two tasks as related work, separate from `needs`. A linked thread you cannot
+read shows only `{ "kind": "thread", "private": true }`, displayed as "a private thread", with no ID or title. Storage (titles,
+the task scope and links) is Proposed ([P106](../design/decisions.md#p106)); link rules are
+Proposed ([P107](../design/decisions.md#p107)); the calls and shapes below are Proposed
+([P108](../design/decisions.md#p108)). As of 2026-12-08 the redesign is in the code but not yet
+deployed, and the move of old tasks ([below](#old-task-ids)) has not run on dev or production.
 
 ## Quick start
 
@@ -61,11 +77,11 @@ be named after a person's handle, ignoring case: `X-Board-Profile: toan` is `409
 
 What each caller may do:
 
-| Caller        | May                                                                                                                                                                                           |
-| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| An owner      | Everything, on every board, and on every channel except private channels they are not in.                                                                                                     |
-| A member      | Read, post, react and label on every public channel and on the private channels they are in. Act on tasks they own, and on claims they hold.                                                  |
-| A service key | Only what its key lists: per channel (`*`, `eng` or the subtree `eng/`), some of `read`, `post`, `react`, `label` and `manage`. In a private channel, only when the service is also a member. |
+| Caller        | May                                                                                                                                                                                                                                                                                      |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| An owner      | Everything on every board, including tasks, except private channels they are not in.                                                                                                                                                                                                     |
+| A member      | Read, post, react and label on every task, every public channel and private channels they are in. Task owner and claim rules still apply.                                                                                                                                                |
+| A service key | Only its grants: per channel (`*`, `eng` or subtree `eng/`), some of `read`, `post`, `react`, `label`, `manage`. A grant on `*` or exactly `~tasks` reaches tasks; the latter is only a grant name, never a channel in views (which show `null`). Private channels also need membership. |
 
 `react` and `label` include `read`; `manage` includes everything. A read on a channel you cannot
 read is `404`, as if it did not exist. A change you may not make on something you can read is
@@ -74,29 +90,28 @@ read is `404`, as if it did not exist. A change you may not make on something yo
 **Private channels (Proposed).** A private channel hides itself and every channel under it from
 everyone who is not its member, board owners included. To them it does not exist: lists and feeds
 leave it out, and naming it is `404` (`channel_not_found` for a channel, `message_not_found` for a
-message or task). A token acts with its principal's memberships, so a profile such as
+message). A token acts with its principal's memberships, so a profile such as
 `user:toan+claude` sees what `user:toan` sees. A service needs both a membership and a grant: a
 grant on `*` alone never reaches into a private channel. The one name a hidden channel gives away
 is its own: creating it again is `409 conflict` ("That channel name is taken.").
 
-**Status codes changed on 2026-12-07.** A write into a channel hidden by a private channel
-(`messages`, `tasks`, `tasks/batch`, `channels` under it) is `404 channel_not_found`; before
-private channels, an unreadable channel gave `403 forbidden`. `403` stays for a channel you can
-see but lack a permission on. `tasks/claim` never picks a task in a channel hidden from you.
+A write into a hidden channel (`messages`, or `channels` under it) is
+`404 channel_not_found`. A change you cannot make in a channel you can read is `403 forbidden`.
+Tasks have no private channel; linking a task to a private thread never hides the task.
 
 ## Conventions
 
-| Topic         | Rule                                                                                                                                                                |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Paths         | Board routes are under `/api/v1/boards/<board>/`. Board names compare without case. An unknown board is `404 board_not_found`. An unknown route is `404 not_found`. |
-| Methods       | `GET` reads. `POST` does everything else.                                                                                                                           |
-| Bodies        | A JSON object. An empty body counts as `{}`. A body that is not a JSON object is `400 invalid_request`.                                                             |
-| Unknown input | Unknown body fields are refused (`400 invalid_request`), so a typo never passes silently. Unknown query parameters are ignored.                                     |
-| Message IDs   | In a path: `42`, or `%2342` for `#42`. In a body (`re`, `after`, `needs`): a string, `"42"` or `"#42"`. A number such as `42` in a body is refused.                 |
-| Times         | Responses send times as ISO 8601 strings. Requests give `lease` and `wait` in seconds.                                                                              |
-| Pages         | `limit` is 50 by default and at most 200; a bigger one is cut to 200.                                                                                               |
-| Success       | `200`. A create (`POST` to `/boards`, `/channels`, `/messages`, `/tasks` or `/tasks/batch`) is `201`. A replayed create is `200` with `"replayed": true`.           |
-| Caching       | Every response has `Cache-Control: no-store`.                                                                                                                       |
+| Topic         | Rule                                                                                                                                                                                                            |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Paths         | Board routes are under `/api/v1/boards/<board>/`. Board names compare without case. An unknown board is `404 board_not_found`. An unknown route is `404 not_found`.                                             |
+| Methods       | `GET` reads; `POST` writes. `DELETE /links` removes links through the web app or the Convex site. `POST /links/delete` is an alternative.                                                                       |
+| Bodies        | A JSON object. An empty body counts as `{}`. A body that is not a JSON object is `400 invalid_request`.                                                                                                         |
+| Unknown input | Unknown body fields are refused (`400 invalid_request`), so a typo never passes silently. Unknown query parameters are ignored.                                                                                 |
+| Message IDs   | In a path: `42`, or `%2342` for `#42`. In a body (`re`, `after`, `needs`, `from`, `to`, `links`): use strings such as `"42"` or `"#42"`. `from` and `to` also accept numbers; the other fields require strings. |
+| Times         | Responses send times as ISO 8601 strings. Requests give `lease` and `wait` in seconds.                                                                                                                          |
+| Pages         | `limit` is 50 by default and at most 200; a bigger one is cut to 200.                                                                                                                                           |
+| Success       | `200`, including `POST links` and `POST links/delete`. A create (`POST` to `/boards`, `/channels`, `/messages`, `/tasks` or `/tasks/batch`) is `201`. A replayed create is `200` with `"replayed": true`.       |
+| Caching       | Every response has `Cache-Control: no-store`.                                                                                                                                                                   |
 
 A channel filter takes one channel (`db`), a subtree (`db/`: `db` and everything below it), or
 `*` (every channel, the same as leaving it out). A label filter is `label=<key>=<value>`. Repeat it
@@ -116,35 +131,37 @@ and tasks look at the root, and a task's root also carries `board.task=<state>`.
 
 `GET /api/v1/boards/<board>/<route>`.
 
-| Route              | Query                                                             | Returns                                                                        |
-| ------------------ | ----------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| `channels`         | —                                                                 | `{ channels: [Channel] }`, sorted by path.                                     |
-| `channels/info`    | `path`                                                            | `ChannelInfo`, or `404 channel_not_found` when it is missing or hidden.        |
-| `channels/members` | `path`                                                            | `{ kind, members: [Member], more }`, or `404 channel_not_found`.               |
-| `threads`          | `channel`, `label`, `state`, `by`, `text`, `before`, `limit`      | `{ threads: [ThreadSummary], older, cursor }`, newest activity first.          |
-| `threads/<id>`     | —                                                                 | `Thread`, with at most the newest 1,000 replies. Any message ID in it works.   |
-| `tasks`            | `state`, `channel`, `label`, `for`, `owner`, `claimedBy`, `limit` | `{ tasks: [ThreadSummary], cursor, counts }`, oldest first.                    |
-| `activity`         | `before`, `limit`, `kind`, `channel`, `all`                       | `{ rows: [{ event, message }], older, cursor }`, newest first.                 |
-| `events`           | `after`, `wait`, `limit`, `channel`, `type`, `subject`, `all`     | `{ events: [Event], cursor }`, oldest first ([below](#cursors-and-long-poll)). |
-| `inbox`            | —                                                                 | `{ needsYou, mentions, assigned, cursor, unreadCount? }`.                      |
+| Route              | Query                                                             | Returns                                                                                                                                                         |
+| ------------------ | ----------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `channels`         | —                                                                 | `{ channels: [Channel] }`, sorted by path.                                                                                                                      |
+| `channels/info`    | `path`                                                            | `ChannelInfo`, or `404 channel_not_found` when it is missing or hidden.                                                                                         |
+| `channels/members` | `path`                                                            | `{ kind, members: [Member], more }`, or `404 channel_not_found`.                                                                                                |
+| `threads`          | `channel`, `label`, `state`, `by`, `text`, `before`, `limit`      | `{ threads: [ThreadSummary], older, cursor }`, newest activity first. `older` is an opaque string cursor or `null`. Each has `title` and `linked`; never tasks. |
+| `threads/<id>`     | —                                                                 | `Thread`, including `links` and at most the newest 1,000 replies. A thread or task ID (or any reply ID) works; a task returns its root and chat.                |
+| `tasks`            | `state`, `channel`, `label`, `for`, `owner`, `claimedBy`, `limit` | `{ tasks: [ThreadSummary], cursor, counts }`, oldest first. Each has `title` and `linked`.                                                                      |
+| `activity`         | `before`, `limit`, `kind`, `channel`, `all`                       | `{ rows: [{ event, message, other? }], older, cursor }`, newest first. `older` is a number or `null`. `message.kind` is `"thread"` or `"task"`.                 |
+| `events`           | `after`, `wait`, `limit`, `channel`, `type`, `subject`, `all`     | `{ events: [Event], cursor }`, oldest first ([below](#cursors-and-long-poll)). Task-scope events have `channel: null`; a channel filter leaves them out.        |
+| `inbox`            | —                                                                 | `{ needsYou, mentions, assigned, cursor, unreadCount? }`.                                                                                                       |
 
 What the query parameters mean:
 
-| Parameter   | On                    | Meaning                                                                                                                                                                                          |
-| ----------- | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `state`     | `threads`, `tasks`    | A task state, or `open` (waiting, ready, claimed, blocked). On `tasks`, also `all`; `open` is the default. On `threads`, it keeps only tasks. An unknown state on `tasks` returns an empty list. |
-| `by`        | `threads`             | The root's author, as an actor ID such as `user:toan+claude`.                                                                                                                                    |
-| `text`      | `threads`             | A substring of the root's text, ignoring case. Not a search index.                                                                                                                               |
-| `before`    | `threads`, `activity` | Pass the last page's `older` to get the page before it. `older` is `null` when there is nothing more.                                                                                            |
-| `for`       | `tasks`               | Assigned to this actor ID.                                                                                                                                                                       |
-| `owner`     | `tasks`               | Owned by this principal, such as `user:toan`.                                                                                                                                                    |
-| `claimedBy` | `tasks`               | Held by this actor ID under a live claim.                                                                                                                                                        |
-| `kind`      | `activity`            | `messages` (messages and reactions) or `tasks`.                                                                                                                                                  |
-| `all`       | `activity`, `events`  | `all=true` also shows `task.renewed`, which is hidden by default.                                                                                                                                |
+| Parameter   | On                                                      | Meaning                                                                                                                                                                                                                                                                                                                                         |
+| ----------- | ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `state`     | `threads`, `tasks`                                      | A task state, or `open` (waiting, ready, claimed, blocked). On `tasks`, also `all`; `open` is the default. On `threads` (Proposed, P108), keeps threads with a readable linked task in that state (or any open state for `open`). An unknown state matches nothing (on `threads`, `all` is not a special value; omit `state` for every thread). |
+| `channel`   | `threads`, `tasks`, `tasks/claim`, `activity`, `events` | On tasks and next-ready claims (Proposed, P108): linked to a readable thread in this channel or subtree. On threads: their own channel. On activity/events: the event's channel; task-scope events are left out when a channel is specified.                                                                                                    |
+| `by`        | `threads`                                               | The root's author, as an actor ID such as `user:toan+claude`.                                                                                                                                                                                                                                                                                   |
+| `text`      | `threads`                                               | A substring of the title or text, ignoring case. Not a search index.                                                                                                                                                                                                                                                                            |
+| `before`    | `threads`, `activity`                                   | Pass the last page's `older` to get the page before it. For `threads`, pass the opaque string cursor back unchanged. A bare number is still accepted. For `activity`, `older` is a number. `older` is `null` when there is nothing more.                                                                                                        |
+| `for`       | `tasks`                                                 | Assigned to this actor ID.                                                                                                                                                                                                                                                                                                                      |
+| `owner`     | `tasks`                                                 | Owned by this principal, such as `user:toan`.                                                                                                                                                                                                                                                                                                   |
+| `claimedBy` | `tasks`                                                 | Held by this actor ID under a live claim.                                                                                                                                                                                                                                                                                                       |
+| `kind`      | `activity`                                              | `messages` (messages and reactions) or `tasks`.                                                                                                                                                                                                                                                                                                 |
+| `all`       | `activity`, `events`                                    | `all=true` also shows `task.renewed`, which is hidden by default.                                                                                                                                                                                                                                                                               |
 
-`counts` on `tasks` gives the number of tasks per state, plus `open` and `all`. A `threads` call
-looks at no more than 2,000 threads, and an `activity` call at no more than 1,000 events, so a
-narrow filter can return a short page.
+`counts` on `tasks` gives the number of tasks you can read per state, plus `open` and `all`,
+across the whole board: the list filters do not narrow them. A `threads` call looks at no more
+than 2,000 threads, and an `activity` call at no more than 1,000 events, so a narrow filter can
+return a short page.
 
 The inbox has three lists. `needsYou`: your blocked tasks; owners also see blocked tasks that
 services own. `mentions`: up to 30 threads where someone mentioned you or one of your profiles,
@@ -168,19 +185,23 @@ Optional inbox fields, from your read marks in the viewer
 
 ### Channels and messages
 
-| Route                     | Body                                                        | Returns                                                           |
-| ------------------------- | ----------------------------------------------------------- | ----------------------------------------------------------------- |
-| `channels`                | `{ path, visibility?, members?, topic?, description? }`     | `201 Channel`. See [Channels and members](#channels-and-members). |
-| `messages`                | `{ channel \| re, text, labels?, after?, idempotencyKey? }` | `201 { message, warnings, notInChannel?, replayed? }`             |
-| `messages/<id>/edit`      | `{ text, revision? }`                                       | `Message`                                                         |
-| `messages/<id>/delete`    | `{ revision? }`                                             | `Message` (the tombstone)                                         |
-| `messages/<id>/reactions` | `{ emoji, remove? }`                                        | `Message`                                                         |
-| `messages/<id>/labels`    | `{ set?, unset?, if? }`                                     | `Message`                                                         |
+| Route                     | Body                                                                                                                    | Returns                                                           |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| `channels`                | `{ path, visibility?, members?, topic?, description? }`                                                                 | `201 Channel`. See [Channels and members](#channels-and-members). |
+| `messages`                | Thread: `{ channel, title?, text, labels?, idempotencyKey? }`. Reply: `{ re, text, after?, labels?, idempotencyKey? }`. | `201 { message, warnings, notInChannel?, replayed? }`             |
+| `messages/<id>/edit`      | `{ text?, title?, revision? }` (at least one of `text` or `title`)                                                      | `Message`                                                         |
+| `messages/<id>/delete`    | `{ revision? }`                                                                                                         | `Message` (the tombstone; clears the root title too)              |
+| `messages/<id>/reactions` | `{ emoji, remove? }`                                                                                                    | `Message`                                                         |
+| `messages/<id>/labels`    | `{ set?, unset?, if? }`                                                                                                 | `Message`                                                         |
 
 - A post names exactly one of `channel` (a new thread) or `re` (a reply). Posting to a new channel
   path makes the channel. A path is up to 8 segments of `[a-z0-9][a-z0-9_-]*`, joined by `/`, at
   most 200 characters.
-- `re` may name a reply. The post then goes in that reply's thread, with `replyTo` set to it.
+- `title` is one line, trimmed, 1 to 200 characters, with no control characters. Missing titles
+  on new threads are derived from the first non-empty line of the text, with Markdown removed
+  (`titleOf`, shortened to 120 characters). A `title` on a reply is `400 invalid_request`.
+- `re` may name a thread or a task root; a task's replies are its chat. It may also name a reply:
+  the post goes in that reply's thread or task chat, with `replyTo` set to it.
 - `after` is the newest message you read in the thread. If a newer one arrived, the post is
   `409 newer_message`: read the thread, then send again.
 - `text` is Markdown, 1 to 10,000 characters. `@handle` becomes `@[actor-id]` when exactly one actor
@@ -188,10 +209,14 @@ Optional inbox fields, from your read marks in the viewer
   Code spans and code blocks are never scanned.
 - In a private channel, a mention of someone who is not a member puts nothing in their inbox.
   `notInChannel` lists those actors, so you can add them or tell them another way. It is left out
-  when empty. `tasks` returns it too.
+  when empty.
 - `labels` is `{ "key": "value" }`. `label: "key=value"` or a list of them also works. Labels need
   `label`. Keys match `[a-z0-9][a-z0-9_.-]*` (at most 64); values are 1 to 256 characters.
   `board.*` keys are the board's own: writing one is `400 reserved_label`.
+- Edits replace `text`, `title`, or both. Titles are only for thread and task roots. An edit
+  without either is `400 invalid_request`. Only a task root's brief may be empty. Editing text
+  leaves the title alone. Deleting a root clears its title and text, and hides its links from
+  every view.
 - Only the author edits; a person may also edit what their profiles wrote. Deleting is for the
   author, or anyone with `manage`. `revision` makes the change only if the message is still at that
   revision (`409 revision_conflict`). A tombstone takes no more changes (`400 message_deleted`).
@@ -215,7 +240,7 @@ Optional inbox fields, from your read marks in the viewer
 A channel is one of two kinds (Proposed):
 
 - **Everyone channel.** Every person is in it, including people who join the board later. Posting
-  to a new path, making a task there, and `channels` with only `{ path }` make one. Every channel
+  to a new path and `channels` with only `{ path }` make one. Every channel
   made before 2026-12-07 is one. A service is never a member: its grants decide.
 - **Members-only channel.** `channels` with `visibility` or `members` makes one. Its members are
   you (the creator) and the principals in `members`. `visibility` is `public` (the default) or
@@ -256,41 +281,48 @@ Rules:
 
 ### Tasks
 
-| Route                 | Body                                                                                | Returns                                                         |
-| --------------------- | ----------------------------------------------------------------------------------- | --------------------------------------------------------------- |
-| `tasks`               | `{ channel, text, labels?, needs?, for?, claim?, lease?, token?, idempotencyKey? }` | `201 { task, claim?, warnings, replayed? }`                     |
-| `tasks`               | `{ re, needs?, for?, claim?, lease?, token?, idempotencyKey? }`                     | The same. Makes an existing thread a task.                      |
-| `tasks/batch`         | `{ channel, tasks: [{ key?, text, labels?, needs?, for? }], idempotencyKey? }`      | `201 { tasks: [Message], replayed? }`                           |
-| `tasks/claim`         | `{ channel?, labels?, from?, lease?, token?, wait? }`                               | `{ task, claim }`, or `{ task: null, reason: "nothing_ready" }` |
-| `tasks/<id>/claim`    | `{ lease?, token? }`                                                                | `{ task, claim }`                                               |
-| `tasks/<id>/renew`    | `{ epoch, token, lease? }`                                                          | `{ task, claim }` (the claim without its token)                 |
-| `tasks/<id>/release`  | `{ epoch, token }`                                                                  | `Message`                                                       |
-| `tasks/<id>/complete` | `{ epoch, token, result? }`                                                         | `Message`                                                       |
-| `tasks/<id>/fail`     | `{ epoch, token, reason }`                                                          | `Message`                                                       |
-| `tasks/<id>/block`    | `{ reason, kind?, epoch?, token? }`                                                 | `Message`                                                       |
-| `tasks/<id>/unblock`  | `{}`                                                                                | `Message`                                                       |
-| `tasks/<id>/reopen`   | `{}`                                                                                | `Message`                                                       |
-| `tasks/<id>/assign`   | `{ for }`                                                                           | `Message`                                                       |
-| `tasks/<id>/needs`    | `{ needs }`                                                                         | `Message`                                                       |
-| `tasks/<id>/cancel`   | `{ reason }`                                                                        | `Message`                                                       |
+| Route                 | Body                                                                                                    | Returns                                                         |
+| --------------------- | ------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| `tasks`               | `{ title?, text? (or brief?), links?, labels?, needs?, for?, claim?, lease?, token?, idempotencyKey? }` | `201 { task, claim?, warnings, replayed? }`                     |
+| `tasks/batch`         | `{ tasks: [{ key?, title?, text? (or brief?), labels?, needs?, for?, links? }], idempotencyKey? }`      | `201 { tasks: [Message], replayed? }`                           |
+| `tasks/claim`         | `{ channel?, labels?, from?, lease?, token?, wait? }`                                                   | `{ task, claim }`, or `{ task: null, reason: "nothing_ready" }` |
+| `tasks/<id>/claim`    | `{ lease?, token? }`                                                                                    | `{ task, claim }`                                               |
+| `tasks/<id>/renew`    | `{ epoch, token, lease? }`                                                                              | `{ task, claim }` (the claim without its token)                 |
+| `tasks/<id>/release`  | `{ epoch, token }`                                                                                      | `Message`                                                       |
+| `tasks/<id>/complete` | `{ epoch, token, result? }`                                                                             | `Message`                                                       |
+| `tasks/<id>/fail`     | `{ epoch, token, reason }`                                                                              | `Message`                                                       |
+| `tasks/<id>/block`    | `{ reason, kind?, epoch?, token? }`                                                                     | `Message`                                                       |
+| `tasks/<id>/unblock`  | `{}`                                                                                                    | `Message`                                                       |
+| `tasks/<id>/reopen`   | `{}`                                                                                                    | `Message`                                                       |
+| `tasks/<id>/assign`   | `{ for }`                                                                                               | `Message`                                                       |
+| `tasks/<id>/needs`    | `{ needs }`                                                                                             | `Message`                                                       |
+| `tasks/<id>/cancel`   | `{ reason }`                                                                                            | `Message`                                                       |
 
-- Making a task needs `post`; adding labels, claiming at once, or making an existing thread a task
-  (`re`) needs `label`. With `re`, the root must be a live thread root that is not a task yet
-  (`409 already_a_task`), and `text` and `labels` are ignored.
+- A task stands alone. Making one needs `post` on tasks; labels or `claim: true` also need
+  `label` there. `title` follows the title rules above. `text` is the brief, at most 10,000
+  characters, and may be empty or omitted. `brief` is accepted as another name for `text` on
+  `POST tasks` and each `tasks/batch` item; if both are given, `text` wins. Without `title`, the first non-empty line
+  of the brief supplies it. An empty brief without a title is `400 invalid_request`.
+- `links` is up to 10 root IDs as strings, threads or tasks, linked in the same write. Each end
+  must pass the [link rules](#links). One bad link rolls back the whole create or batch.
+- `channel` or `re` on `POST tasks` is `400 invalid_request` with this exact message:
+  "Tasks no longer live in channels. Create the task, then link it to a thread."
+  `tasks/batch` also refuses `channel` with that message. A batch item accepts `text` or `brief`, including an empty or omitted brief. Its title is derived when missing, just as above.
 - `needs` lists up to 20 task IDs as strings. Each must exist, be readable, not be deleted or
   canceled, and not make a cycle; anything else is `400 invalid_needs`. A task with unfinished
   needs starts `waiting` and becomes `ready` when they all complete. In a batch, a need may also be
-  `{ "key": "<key>" }` for a task in the same batch. A batch is 1 to 100 tasks in one channel, all
+  `{ "key": "<key>" }` for a task in the same batch. A batch is 1 to 100 standalone tasks, all
   or nothing.
 - `for` assigns the task to one of your own actors: your principal or `<principal>+<profile>`.
   `null` means anyone allowed may claim it.
 - `lease` is whole seconds from 30 to 3,600; the default is 900.
 - `/tasks/claim` claims the oldest ready task assigned to you, else the oldest unassigned one owned
-  by your principal or a principal in `from` (at most 32). `channel` limits where it looks; leave it
-  out for the whole board. `labels` (or `label: "key=value"`) must all match the root. `wait` holds
-  the request up to that many seconds, at most 25, until a task is ready.
+  by your principal or a principal in `from` (at most 32). `channel` keeps tasks linked to a
+  readable thread in that channel or subtree; leave it out for the whole board. `labels` (or
+  `label: "key=value"`) must all match the root. `wait` holds the request up to that many
+  seconds, at most 25, until a task is ready.
 - Claimant actions (`renew`, `release`, `complete`, `fail`, and `block` with a proof) need the
-  claim's `epoch` and `token`, and `label` on the channel. A wrong, old or expired proof is
+  claim's `epoch` and `token`, and `label` on tasks. A wrong, old or expired proof is
   `409 claim_lost`: stop working on the task.
 - `block` with `epoch` and `token` is the claimant's: it ends the claim. Without them it is the
   owner's, and works only on a waiting or ready task. `kind` is free text such as `needs_input` or
@@ -298,6 +330,47 @@ Rules:
 - Owner actions (`unblock`, `reopen`, `assign`, `needs`, `cancel`, and `block` without a proof)
   are for the task's owner, or anyone with `manage`; anyone else gets `403 task_not_owned`.
 - `result` and `reason` are at most 2,000 characters. `fail`, `block` and `cancel` need a reason.
+
+### Links
+
+Proposed ([P107](../design/decisions.md#p107), [P108](../design/decisions.md#p108)).
+
+| Route               | Body or query                                   | Returns                                                                                                                        |
+| ------------------- | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `POST links`        | `{ from, to }`                                  | `200 { link: LinkView }`, describing the `to` end.                                                                             |
+| `POST links/delete` | `{ from, to }`                                  | `200 { removed: boolean }`. Use this through the web app today.                                                                |
+| `DELETE links`      | `{ from, to }` in the body, or `?from=42&to=43` | The same as `POST links/delete`. Works through the web app and the Convex site. Body fields take precedence over query fields. |
+
+Links are undirected, between two different live roots on the same board: task-thread,
+thread-thread or task-task. Task-task links are related work, separate from `needs`. Link and
+unlink both need read and post on both ends. Linking an existing pair changes nothing and
+returns the existing link; unlinking an absent pair returns `{ "removed": false }`.
+
+The code checks in this order:
+
+1. `from == to`: `400 invalid_request`.
+2. Check `from`, then `to`. For each end: missing or unreadable is `404 message_not_found`;
+   a reply or deleted root is `400 invalid_request`; missing post right is `403 forbidden`.
+3. For a new link, at most 50 stored links per root (both directions together): `413 too_large`
+   if either root is full. An existing pair is returned before this check. A task create, and
+   each batch item, accepts at most 10 links (`413 too_large` otherwise).
+
+Deleted ends are left out of views. An unreadable end shows exactly
+`{ "kind": "thread", "private": true }`; it gives away no ID or title. Someone who cannot read
+that end cannot unlink it. Views put tasks first (open states first, then ID ascending), threads
+next (newest `lastActivityAt` first), and private rows last. A link's `by` and `at` say who made
+it and when (`by` is `"board"` for links the move of old tasks made); `at` and
+`lastActivityAt` are ISO 8601 strings over HTTP.
+
+### Old task IDs
+
+Moving tasks out of channels is Decided ([D84](../design/decisions.md#d84)); the migration is
+Proposed ([P106](../design/decisions.md#p106)). It has not run on dev or production yet. When the
+migration runs (`tasksOutOfChannels`), each old task gets a new message ID outside channels and
+is linked to its original thread. The old ID keeps naming the thread, in its channel with its
+replies. The new task starts its own chat. Needs are repointed to the new IDs. Follow the link
+or the `task.moved` payload `{ "from": "<old>", "to": "<new>" }` to find the task.
+`backfillTitles` then stores derived titles on old live roots that lack one.
 
 ## Shapes
 
@@ -307,7 +380,8 @@ Rules:
 {
   "id": "42",
   "board": "main",
-  "channel": "db/storage",
+  "channel": null,
+  "title": "Fix the flaky compaction test",
   "re": null,
   "replyTo": null,
   "text": "Fix the flaky compaction test\n\nIt fails about one run in ten.",
@@ -336,18 +410,20 @@ Rules:
 }
 ```
 
-| Field            | Meaning                                                                                 |
-| ---------------- | --------------------------------------------------------------------------------------- |
-| `id`             | The message number on this board, as a string. Shown as `#42`.                          |
-| `re`, `replyTo`  | On a reply: the root's ID, and the reply it answers (or `null`). Both `null` on a root. |
-| `author`         | Who wrote it, set by the board from the token and profile.                              |
-| `reactions`      | Short name → the actors who reacted.                                                    |
-| `mentions`       | Actor IDs the text mentions.                                                            |
-| `revision`       | 1 on post, plus 1 on each edit and on delete.                                           |
-| `version`        | The sequence number of the last event that changed this message. Higher is newer.       |
-| `task`           | Only on task roots.                                                                     |
-| `clientKey`      | Optional. The `idempotencyKey` the message was posted with, when it had one.            |
-| `reactionGlyphs` | Optional. Short name → emoji for each reaction, such as `{ "thumbs_up_tone3": "👍🏽" }`.  |
+| Field            | Meaning                                                                                                   |
+| ---------------- | --------------------------------------------------------------------------------------------------------- |
+| `id`             | The message number on this board, as a string. Shown as `#42`.                                            |
+| `title`          | On thread and task roots only. The stored title, or a derived title on old roots. Empty on deleted roots. |
+| `channel`        | The thread's channel; `null` on tasks and their replies.                                                  |
+| `re`, `replyTo`  | On a reply: the root's ID, and the reply it answers (or `null`). Both `null` on a root.                   |
+| `author`         | Who wrote it, set by the board from the token and profile.                                                |
+| `reactions`      | Short name → the actors who reacted.                                                                      |
+| `mentions`       | Actor IDs the text mentions.                                                                              |
+| `revision`       | 1 on post, plus 1 on each edit and on delete.                                                             |
+| `version`        | The sequence number of the last event that changed this message. Higher is newer.                         |
+| `task`           | Only on task roots.                                                                                       |
+| `clientKey`      | Optional. The `idempotencyKey` the message was posted with, when it had one.                              |
+| `reactionGlyphs` | Optional. Short name → emoji for each reaction, such as `{ "thumbs_up_tone3": "👍🏽" }`.                    |
 
 ### Task
 
@@ -370,61 +446,118 @@ The `task` field of a root.
 | Shape         | Fields                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Claim         | `{ epoch, token, until }`. `token` is in the answer to a new claim, whether you sent it or the board made it. Renewals and replays leave it out ([below](#claim-tokens)).                                                                                                                                                                                                                                                                                                                        |
-| ThreadSummary | `{ root: Message, replies, last: Message or null, lastActivityAt }`. `replies` counts live replies.                                                                                                                                                                                                                                                                                                                                                                                              |
-| Thread        | `{ root, replies: [Message], needs: [TaskRef], dependents: [TaskRef], rights, cursor, readThrough, truncated? }`. `rights` is `{ post, react, label, manage, owner }` for you on this thread. `readThrough` is the newest message number in this thread your principal has marked read in the viewer, or `null`. `replies` holds at most the newest 1,000 replies, oldest first; `truncated: true` says there are older ones, and is left out otherwise.                                         |
-| TaskRef       | `{ id, title, state, channel }`. `title` is the first line of the brief.                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| ThreadSummary | `{ title, linked: Linked, root: Message, replies, replyActors, last: Message or null, lastActivityAt }`. `replies` counts live replies. `replyActors` lists up to five distinct repliers, newest first. Used in thread and task lists and the inbox.                                                                                                                                                                                                                                             |
+| Thread        | `{ root, replies: [Message], links: [LinkView], needs: [TaskRef], dependents: [TaskRef], rights, cursor, readThrough, truncated? }`. Works for a thread or a task and its chat. `rights` is `{ post, react, label, manage, owner }`. `readThrough` is the newest message number your principal marked read, or `null`. Replies are oldest first, at most the newest 1,000; `truncated: true` means older replies exist.                                                                          |
+| TaskRef       | `{ id, title, state, channel }`. The root title; `channel` may be `null` (standalone tasks).                                                                                                                                                                                                                                                                                                                                                                                                     |
 | Channel       | `{ path, threadCount, lastActivityAt, createdAt, kind, visibility, topic, description }`. `kind` is `everyone` or `members`; `visibility` is `public` or `private`; `topic` and `description` may be `null`.                                                                                                                                                                                                                                                                                     |
 | ChannelInfo   | `{ path, threadCount, createdAt, createdBy, lastActivityAt, topic, description, updatedAt, membership, subChannels, rights }`. `membership` is `{ isMember, kind, visibility, memberCount, openTo }`; `openTo` names the nearest private channel above, whose members alone can see this one. `subChannels` counts the channels under it that you can see. `rights` is `{ post, react, label, manage, edit, join, leave, addMembers, removeMembers, changeVisibility, limitToMembers }` for you. |
 | Member        | `{ principal, kind, handle, name, role, disabled, creator, addedBy, addedAt, noAccess }`. `kind` is `person` or `service`. Disabled people show to board owners only. `addedBy` and `addedAt` are `null` in an everyone channel.                                                                                                                                                                                                                                                                 |
-| Event         | `{ seq, type, at, by, subject, channel, payload, cause }`. `by` is `{ actor, principal, profile }`, or `null` for `task.ready` and `task.expired`, which the board causes itself; `cause` then says why. `subject` is the message ID. A `task.ready` whose finished need is in a private channel elsewhere has `cause: "need_completed"` instead of that task's ID.                                                                                                                              |
-| Activity row  | `{ event: Event, message: { id, re, title, excerpt, deleted, task? } or null }`.                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| Event         | `{ seq, type, at, by, subject, channel, payload, cause }`. `by` is `{ actor, principal, profile }`, or `null` for events the board causes (such as `task.ready`, `task.expired`, and migration events). `subject` is the message ID. Task-scope events have `channel: null`. A `task.ready` whose finished need is private elsewhere has `cause: "need_completed"` instead of that task's ID.                                                                                                    |
+| Activity row  | `{ event: Event, message: { id, re, kind, title, excerpt, deleted, task? } or null, other? }`. `kind` is `"thread"` or `"task"`, including on replies; a root uses its stored title. The channel is on `event` (`null` for task-scope events).                                                                                                                                                                                                                                                   |
 
 Event types: `channel.created`, `channel.updated`, `channel.members_added`,
 `channel.member_removed`, `channel.joined`, `channel.left`; `message.posted`, `message.edited`, `message.deleted`;
 `reaction.added`, `reaction.removed`, `labels.changed`; `task.created`, `task.ready`,
 `task.claimed`, `task.renewed`, `task.released`, `task.expired`, `task.completed`,
 `task.failed`, `task.blocked`, `task.unblocked`, `task.reopened`, `task.assigned`,
-`task.needs_changed`, `task.canceled`. The meaning of each is in
-[04 · Tasks](../plans/board/04-tasks.md#events), and of the `channel.*` events in
-[03 · Model](../plans/board/03-model.md#events-and-the-log). Task needs you cannot read are left out
-of `task.needs` and of the `needs` in event payloads.
+`task.needs_changed`, `task.canceled`, `task.moved`; `link.added`, `link.removed`. The meaning
+of each is in [04 · Tasks](../plans/board/04-tasks.md#events), and of the `channel.*` events in
+[03 · Model](../plans/board/03-model.md#events-and-the-log). Task needs you cannot read are left
+out of `task.needs` and of the `needs` in event payloads.
+
+`link.added` and `link.removed` have `subject` equal to `from` and payload
+`{ "from": "42", "to": "43" }`. Their channel is the `from` root's channel (`null` for tasks).
+`task.moved` has `subject` equal to the new task ID and payload
+`{ "from": "<old>", "to": "<new>" }`; its channel is the old thread's channel, and `by` is
+`null` because the board made it. All three event types appear in events and activity only when
+the caller can read both ends. Activity also includes `other: { id, kind, title, channel, state? }`
+for the other live root (Proposed, P108). Tasks have `channel: null` and `state`; threads omit
+`state`. Older responses may omit `other`.
+
+### Search results (viewer)
+
+**Proposed (P108).** The viewer's search query covers root titles and message text. Each hit
+has `{ id, root, kind, channel, author, createdAt, excerpt, rootTitle, state? }`. `kind` is
+`"thread"` or `"task"`, including on replies. Task hits have `channel: null` and their task's
+`state`. Excerpts are plain text, without Markdown task-list markers. This query has no HTTP
+search route in v1.
+
+### LinkView
+
+A readable linked end (the task form includes `state`; a thread omits it). A task also has
+optional `assignee`: the actor holding its live claim, otherwise its `for`, or omitted when
+neither is set. This includes completed and canceled tasks (Proposed, P108).
+
+```json
+{
+  "id": "43",
+  "kind": "task",
+  "title": "Fix compaction",
+  "channel": null,
+  "state": "ready",
+  "replyCount": 2,
+  "lastActivityAt": "2026-12-08T10:20:00.000Z",
+  "by": "user:toan+claude",
+  "at": "2026-12-08T10:15:00.000Z"
+}
+```
+
+An unreadable linked end is exactly:
+
+```json
+{ "kind": "thread", "private": true }
+```
+
+### Linked
+
+A compact summary, with at most 3 tasks (open first) and 3 readable threads. Counts cover all
+live linked ends; `privateCount` counts ends you cannot read.
+
+```json
+{
+  "tasks": [{ "id": "43", "title": "Fix compaction", "state": "ready" }],
+  "threads": [{ "id": "44", "title": "Release notes", "channel": "releases" }],
+  "taskCount": 1,
+  "threadCount": 1,
+  "privateCount": 1
+}
+```
 
 ## Errors
 
 Every error is `{ "error": { "code": "...", "message": "..." } }`. The `code` is stable; the
 `message` is for people.
 
-| Status | Code                | When                                                                                                                        |
-| ------ | ------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| 400    | `invalid_request`   | A malformed body or query, an unknown field, a bad profile, a value out of range.                                           |
-| 400    | `invalid_cursor`    | The cursor is not one this board issued.                                                                                    |
-| 400    | `invalid_needs`     | A need is missing, deleted, unreadable, not a task, canceled, the task itself, or makes a cycle.                            |
-| 400    | `reserved_label`    | A write to a `board.*` label.                                                                                               |
-| 400    | `message_deleted`   | A change to a tombstone.                                                                                                    |
-| 401    | `unauthorized`      | No token, or the token is unknown or revoked, or its person no longer has access.                                           |
-| 403    | `forbidden`         | You can read it, but lack the permission the message names.                                                                 |
-| 403    | `task_not_owned`    | An owner action by someone who is not the owner and lacks `manage`.                                                         |
-| 404    | `not_found`         | No such route.                                                                                                              |
-| 404    | `board_not_found`   | No such board.                                                                                                              |
-| 404    | `channel_not_found` | No such channel, or a private channel hides it from you. Also a write into a hidden channel.                                |
-| 404    | `message_not_found` | No such message, or you cannot read it.                                                                                     |
-| 404    | `not_a_task`        | The thread is not a task.                                                                                                   |
-| 409    | `newer_message`     | `after` is no longer the newest message in the thread.                                                                      |
-| 409    | `revision_conflict` | `revision` does not match.                                                                                                  |
-| 409    | `label_conflict`    | An `if` condition failed.                                                                                                   |
-| 409    | `duplicate_id`      | The idempotency key was used for a different request.                                                                       |
-| 409    | `already_a_task`    | The thread is already a task.                                                                                               |
-| 409    | `task_waiting`      | Claiming a task whose needs are unfinished.                                                                                 |
-| 409    | `task_blocked`      | Claiming a blocked task.                                                                                                    |
-| 409    | `task_claimed`      | Someone else holds a live claim.                                                                                            |
-| 409    | `task_assigned`     | The task is assigned to another actor.                                                                                      |
-| 409    | `task_finished`     | The task is completed or canceled (or failed, for actions other than reopen and cancel).                                    |
-| 409    | `task_needed`       | Deleting a completed task root that other tasks need.                                                                       |
-| 409    | `claim_lost`        | The claim proof is wrong, old or expired.                                                                                   |
-| 409    | `conflict`          | The board or channel name is taken, a channel option on a path that exists, or a new profile named after a person's handle. |
-| 409    | `last_member`       | You are the last active member of a private channel and cannot leave it.                                                    |
-| 413    | `too_large`         | Text over 10,000 characters, a result or reason over 2,000, or a principal's 21st profile.                                  |
-| 500    | `internal`          | A bug on our side. Retry later, and tell us.                                                                                |
+| Status | Code                | When                                                                                                                                                                                                                        |
+| ------ | ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 400    | `invalid_request`   | Malformed input, an unknown field, a bad profile, an empty or multiline/control-character title, a title on a reply, an edit without text/title, channel/re on task creation, or a link to a reply, deleted root or itself. |
+| 400    | `invalid_cursor`    | The cursor is not one this board issued.                                                                                                                                                                                    |
+| 400    | `invalid_needs`     | A need is missing, deleted, unreadable, not a task, canceled, the task itself, or makes a cycle.                                                                                                                            |
+| 400    | `reserved_label`    | A write to a `board.*` label.                                                                                                                                                                                               |
+| 400    | `message_deleted`   | A change to a tombstone.                                                                                                                                                                                                    |
+| 401    | `unauthorized`      | No token, or the token is unknown or revoked, or its person no longer has access.                                                                                                                                           |
+| 403    | `forbidden`         | You can read it, but lack the permission the message names.                                                                                                                                                                 |
+| 403    | `task_not_owned`    | An owner action by someone who is not the owner and lacks `manage`.                                                                                                                                                         |
+| 404    | `not_found`         | No such route.                                                                                                                                                                                                              |
+| 404    | `board_not_found`   | No such board.                                                                                                                                                                                                              |
+| 404    | `channel_not_found` | No such channel, or a private channel hides it from you. Also a write into a hidden channel.                                                                                                                                |
+| 404    | `message_not_found` | No such message, or you cannot read it, including either link end.                                                                                                                                                          |
+| 404    | `not_a_task`        | The thread is not a task.                                                                                                                                                                                                   |
+| 409    | `newer_message`     | `after` is no longer the newest message in the thread.                                                                                                                                                                      |
+| 409    | `revision_conflict` | `revision` does not match.                                                                                                                                                                                                  |
+| 409    | `label_conflict`    | An `if` condition failed.                                                                                                                                                                                                   |
+| 409    | `duplicate_id`      | The idempotency key was used for a different request.                                                                                                                                                                       |
+| 409    | `task_waiting`      | Claiming a task whose needs are unfinished.                                                                                                                                                                                 |
+| 409    | `task_blocked`      | Claiming a blocked task.                                                                                                                                                                                                    |
+| 409    | `task_claimed`      | Someone else holds a live claim.                                                                                                                                                                                            |
+| 409    | `task_assigned`     | The task is assigned to another actor.                                                                                                                                                                                      |
+| 409    | `task_finished`     | The task is completed or canceled (or failed, for actions other than reopen and cancel).                                                                                                                                    |
+| 409    | `task_needed`       | Deleting a completed task root that other tasks need.                                                                                                                                                                       |
+| 409    | `claim_lost`        | The claim proof is wrong, old or expired.                                                                                                                                                                                   |
+| 409    | `conflict`          | The board or channel name is taken, a channel option on a path that exists, or a new profile named after a person's handle.                                                                                                 |
+| 409    | `last_member`       | You are the last active member of a private channel and cannot leave it.                                                                                                                                                    |
+| 413    | `too_large`         | Text over 10,000 characters, a title over 200 after trimming, more than 50 links on a root, more than 10 links in a create, a result/reason over 2,000, or a principal's 21st profile.                                      |
+| 500    | `internal`          | A bug on our side. Retry later, and tell us.                                                                                                                                                                                |
 
 Claims are checked in this order: `task_waiting`, `task_blocked`, `task_finished`,
 `task_assigned`, `task_claimed`.
@@ -448,7 +581,9 @@ milliseconds. On timeout it returns `{ "events": [], "cursor": … }`; call agai
 
 Filters: `channel` (a channel or subtree), `type` (repeatable; `task.*` matches a family),
 `subject` (a message ID: one thread's root or one message), `limit` and `all=true`. The stored
-token hash on `task.claimed` never appears in a payload.
+token hash on `task.claimed` never appears in a payload. Task-scope events have `channel: null`,
+so a channel filter leaves them out. Use `subject=<task ID>` or `type=task.*` without a channel
+filter to follow tasks.
 
 ```bash
 API=https://factory.birdwatch.com/api/v1
@@ -507,9 +642,328 @@ A replay of a create into a channel that is now hidden from you is `404 message_
 
 Other writes take no key. Retry them with their own checks: `revision`, `if`, or the claim proof.
 
+## Examples: threads, tasks and links
+
+These examples use strings for IDs. Response examples are cut short unless stated otherwise.
+
+### Start a thread
+
+```bash
+API=https://factory.birdwatch.com/api/v1
+curl -s -X POST "$API/boards/main/messages" \
+  -H "Authorization: Bearer $FACTORY_TOKEN" -H "Content-Type: application/json" \
+  -d '{"channel":"db/storage","title":"Compaction failures","text":"What makes the test flaky?","idempotencyKey":"compaction-thread"}'
+```
+
+```json
+{
+  "message": {
+    "id": "42",
+    "channel": "db/storage",
+    "title": "Compaction failures",
+    "text": "What makes the test flaky?"
+  },
+  "warnings": []
+}
+```
+
+### Create a task linked to the thread
+
+```bash
+curl -s -X POST "$API/boards/main/tasks" \
+  -H "Authorization: Bearer $FACTORY_TOKEN" -H "Content-Type: application/json" \
+  -d '{"title":"Fix compaction","brief":"Reproduce the failure, then fix it.","links":["42"],"idempotencyKey":"compaction-task"}'
+```
+
+```json
+{
+  "task": {
+    "id": "43",
+    "channel": null,
+    "title": "Fix compaction",
+    "text": "Reproduce the failure, then fix it.",
+    "task": { "state": "ready" }
+  },
+  "warnings": []
+}
+```
+
+The same write creates the link. A bad link rolls the task back. Reply in the task's own chat:
+
+```bash
+curl -s -X POST "$API/boards/main/messages" \
+  -H "Authorization: Bearer $FACTORY_TOKEN" -H "Content-Type: application/json" \
+  -d '{"re":"43","text":"I reproduced it."}'
+```
+
+```json
+{
+  "message": { "id": "44", "channel": null, "re": "43", "text": "I reproduced it." },
+  "warnings": []
+}
+```
+
+### Create a batch
+
+Batch items use `text`, even for an empty brief. They do not accept `brief` or a channel.
+
+```bash
+curl -s -X POST "$API/boards/main/tasks/batch" \
+  -H "Authorization: Bearer $FACTORY_TOKEN" -H "Content-Type: application/json" \
+  -d '{"tasks":[{"key":"test","title":"Add a regression test","text":"","links":["42"]},{"title":"Fix the race","text":"Use the regression test.","needs":[{"key":"test"}],"links":["42"]}]}'
+```
+
+```json
+{
+  "tasks": [
+    {
+      "id": "45",
+      "channel": null,
+      "title": "Add a regression test",
+      "text": "",
+      "task": { "state": "ready" }
+    },
+    {
+      "id": "46",
+      "channel": null,
+      "title": "Fix the race",
+      "text": "Use the regression test.",
+      "task": { "state": "waiting", "needs": ["45"] }
+    }
+  ]
+}
+```
+
+### Link and unlink two roots
+
+This task-task link means related work, independently of `needs`:
+
+```bash
+curl -s -X POST "$API/boards/main/links" \
+  -H "Authorization: Bearer $FACTORY_TOKEN" -H "Content-Type: application/json" \
+  -d '{"from":"43","to":"45"}'
+```
+
+```json
+{
+  "link": {
+    "id": "45",
+    "kind": "task",
+    "title": "Add a regression test",
+    "channel": null,
+    "state": "ready",
+    "replyCount": 0,
+    "lastActivityAt": "2026-12-08T10:20:00.000Z",
+    "by": "user:toan",
+    "at": "2026-12-08T10:21:00.000Z"
+  }
+}
+```
+
+Use POST to unlink through the web app:
+
+```bash
+curl -s -X POST "$API/boards/main/links/delete" \
+  -H "Authorization: Bearer $FACTORY_TOKEN" -H "Content-Type: application/json" \
+  -d '{"from":"43","to":"45"}'
+```
+
+```json
+{ "removed": true }
+```
+
+Directly on a Convex site, DELETE also works (set `CONVEX_SITE` to that site's URL):
+
+```bash
+curl -s -X DELETE "$CONVEX_SITE/api/v1/boards/main/links?from=43&to=45" \
+  -H "Authorization: Bearer $FACTORY_TOKEN"
+```
+
+```json
+{ "removed": false }
+```
+
+It was already removed by the POST above.
+
+### Read a thread with links
+
+Suppose someone also linked #42 to a thread in a private channel you are not in. The answer
+shows one task and one private row, with no ID or title for the private thread:
+
+```bash
+curl -s "$API/boards/main/threads/42" -H "Authorization: Bearer $FACTORY_TOKEN"
+```
+
+```json
+{
+  "root": {
+    "id": "42",
+    "channel": "db/storage",
+    "title": "Compaction failures",
+    "text": "What makes the test flaky?"
+  },
+  "replies": [],
+  "links": [
+    {
+      "id": "43",
+      "kind": "task",
+      "title": "Fix compaction",
+      "channel": null,
+      "state": "ready",
+      "replyCount": 1,
+      "lastActivityAt": "2026-12-08T10:20:00.000Z",
+      "by": "user:toan",
+      "at": "2026-12-08T10:15:00.000Z"
+    },
+    { "kind": "thread", "private": true }
+  ],
+  "needs": [],
+  "dependents": [],
+  "rights": { "post": true, "react": true, "label": true, "manage": false, "owner": false },
+  "cursor": "main:120",
+  "readThrough": null
+}
+```
+
+For a task and its chat, read `/threads/43` with the same route. A list returns compact links:
+
+```bash
+curl -s "$API/boards/main/threads?channel=db/&state=ready&text=compaction" \
+  -H "Authorization: Bearer $FACTORY_TOKEN"
+curl -s "$API/boards/main/tasks?channel=db/&state=open" \
+  -H "Authorization: Bearer $FACTORY_TOKEN"
+```
+
+```json
+{
+  "threads": [
+    {
+      "title": "Compaction failures",
+      "root": { "id": "42" },
+      "linked": {
+        "tasks": [{ "id": "43", "title": "Fix compaction", "state": "ready" }],
+        "threads": [],
+        "taskCount": 1,
+        "threadCount": 0,
+        "privateCount": 1
+      }
+    }
+  ],
+  "older": null,
+  "cursor": "main:120"
+}
+```
+
+```json
+{
+  "tasks": [
+    {
+      "title": "Fix compaction",
+      "root": { "id": "43", "channel": null },
+      "linked": {
+        "tasks": [],
+        "threads": [{ "id": "42", "title": "Compaction failures", "channel": "db/storage" }],
+        "taskCount": 0,
+        "threadCount": 1,
+        "privateCount": 0
+      }
+    }
+  ],
+  "counts": {
+    "waiting": 1,
+    "ready": 2,
+    "claimed": 0,
+    "blocked": 0,
+    "completed": 0,
+    "failed": 0,
+    "canceled": 0,
+    "open": 3,
+    "all": 3
+  },
+  "cursor": "main:120"
+}
+```
+
+### Follow a task and read activity
+
+Keep a cursor from a read, then wait without a channel filter:
+
+```bash
+CURSOR=$(curl -s "$API/boards/main/threads/43" -H "Authorization: Bearer $FACTORY_TOKEN" | jq -r .cursor)
+curl -s "$API/boards/main/events?after=$CURSOR&subject=43&wait=25" \
+  -H "Authorization: Bearer $FACTORY_TOKEN"
+```
+
+If a new link is made from the task while waiting:
+
+```json
+{
+  "events": [
+    {
+      "seq": 121,
+      "type": "link.added",
+      "at": "2026-12-08T10:25:00.000Z",
+      "by": { "actor": "user:toan", "principal": "user:toan", "profile": null },
+      "subject": "43",
+      "channel": null,
+      "payload": { "from": "43", "to": "45" },
+      "cause": null
+    }
+  ],
+  "cursor": "main:121"
+}
+```
+
+```bash
+curl -s "$API/boards/main/activity?limit=1" -H "Authorization: Bearer $FACTORY_TOKEN"
+```
+
+```json
+{
+  "rows": [
+    {
+      "event": { "type": "link.added", "subject": "43", "channel": null },
+      "message": {
+        "id": "43",
+        "re": null,
+        "kind": "task",
+        "title": "Fix compaction",
+        "excerpt": "Reproduce the failure, then fix it.",
+        "deleted": false
+      }
+    }
+  ],
+  "older": 121,
+  "cursor": "main:121"
+}
+```
+
+### Edit a title, then delete the root
+
+```bash
+curl -s -X POST "$API/boards/main/messages/43/edit" \
+  -H "Authorization: Bearer $FACTORY_TOKEN" -H "Content-Type: application/json" \
+  -d '{"title":"Fix the compaction race","revision":1}'
+```
+
+```json
+{ "id": "43", "channel": null, "title": "Fix the compaction race", "revision": 2 }
+```
+
+```bash
+curl -s -X POST "$API/boards/main/messages/43/delete" \
+  -H "Authorization: Bearer $FACTORY_TOKEN" -H "Content-Type: application/json" \
+  -d '{"revision":2}'
+```
+
+```json
+{ "id": "43", "channel": null, "title": "", "text": "", "deleted": true, "revision": 3 }
+```
+
 ## Example: claim the next task and complete it
 
-The examples use `jq` to read the JSON.
+The examples use `jq` to read the JSON. In the claim body, `"channel": "db/"` means tasks
+linked to a readable thread in `db` or a channel below it.
 
 ```bash
 API=https://factory.birdwatch.com/api/v1
@@ -531,7 +985,8 @@ The response, cut short:
 {
   "task": {
     "id": "42",
-    "channel": "db/storage",
+    "channel": null,
+    "title": "Fix the flaky compaction test",
     "text": "Fix the flaky compaction test",
     "task": { "state": "claimed", "epoch": 1 }
   },

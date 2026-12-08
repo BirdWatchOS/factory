@@ -9,10 +9,11 @@
 // Ours: written for Factory, not copied. The root class is the chat-markdown style (D73).
 import { createContext, type ComponentProps, Fragment, type ReactNode, use } from "react";
 import { harden } from "rehype-harden";
-import { defaultRehypePlugins, Streamdown, type Components } from "streamdown";
+import { defaultRehypePlugins, Streamdown, TableCopyDropdown, type Components } from "streamdown";
 import type { Pluggable, PluggableList } from "unified";
 
 import { cn } from "../lib/utils";
+import { CheckboxMark } from "../vendor/t3code/components/ui/checkbox";
 import { lazyCodeHighlighter } from "./markdown-code";
 
 function required(name: string): Pluggable {
@@ -124,6 +125,7 @@ function replaceReferences(parent: HastParent): void {
 function rehypeBoardReferences() {
   return (tree: unknown) => {
     replaceReferences(tree as HastParent);
+    alignNumericTables(tree as HastParent);
   };
 }
 
@@ -179,7 +181,7 @@ const RenderersContext = createContext<Renderers>({
 });
 
 /** True for an http(s) link to another site. Those open in a new tab. */
-function isExternal(href: string, origin: string): boolean {
+export function isExternalMarkdownLink(href: string, origin: string): boolean {
   try {
     const url = new URL(href, origin || undefined);
     return (url.protocol === "https:" || url.protocol === "http:") && url.origin !== origin;
@@ -195,7 +197,7 @@ function MarkdownLink({
   ...props
 }: ComponentProps<"a"> & { node?: unknown }) {
   const { origin } = use(RenderersContext);
-  const external = typeof href === "string" && isExternal(href, origin);
+  const external = typeof href === "string" && isExternalMarkdownLink(href, origin);
   return (
     <a
       href={href}
@@ -227,8 +229,115 @@ function threadReference(
   return Number.isSafeInteger(number) && number > 0 ? renderThreadLink(number) : `#${digits}`;
 }
 
+/** Columns containing only numbers, optionally followed by a unit, align as quantities. */
+export function numericColumns(rows: readonly (readonly string[])[]): boolean[] {
+  const width = Math.max(0, ...rows.map((row) => row.length));
+  const quantity =
+    /^[+−-]?(?:(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?|\.\d+)\s*(?:%|[\p{L}µμ°]+(?:\/[\p{L}]+)?)?$/u;
+  return Array.from(
+    { length: width },
+    (_, column) => rows.length > 0 && rows.every((row) => quantity.test(row[column]?.trim() ?? "")),
+  );
+}
+
+function nodeText(node: HastNode): string {
+  if (isText(node)) return node.value;
+  return (node.children ?? []).map(nodeText).join("");
+}
+
+function alignNumericTables(parent: HastParent): void {
+  for (const child of parent.children) {
+    if (!isElement(child)) continue;
+    if (child.tagName === "table") {
+      const sections = child.children.filter(isElement);
+      const body = sections.find((section) => section.tagName === "tbody");
+      const rows = body?.children.filter(isElement) ?? [];
+      const numeric = numericColumns(
+        rows.map((row) => row.children.filter(isElement).map(nodeText)),
+      );
+      for (const section of sections) {
+        for (const row of section.children.filter(isElement)) {
+          row.children.filter(isElement).forEach((cell, column) => {
+            if (numeric[column]) cell.properties["data-numeric"] = "true";
+          });
+        }
+      }
+    } else alignNumericTables(child);
+  }
+}
+
+function MarkdownCell({
+  node,
+  ...props
+}: ComponentProps<"td"> & { node?: { properties: Record<string, unknown> } | undefined }) {
+  return (
+    <td
+      {...props}
+      style={{
+        ...props.style,
+        ...(node?.properties["data-numeric"] === "true" ? { textAlign: "right" } : {}),
+      }}
+    />
+  );
+}
+
+function MarkdownHeaderCell({
+  node,
+  ...props
+}: ComponentProps<"th"> & { node?: { properties: Record<string, unknown> } | undefined }) {
+  return (
+    <th
+      {...props}
+      style={{
+        ...props.style,
+        ...(node?.properties["data-numeric"] === "true" ? { textAlign: "right" } : {}),
+      }}
+    />
+  );
+}
+
+function MarkdownTable({
+  children,
+  node: _node,
+  ...props
+}: ComponentProps<"table"> & { node?: unknown }) {
+  return (
+    <div data-streamdown="table-wrapper">
+      <div data-streamdown="table-scroll">
+        <table data-streamdown="table" {...props}>
+          {children}
+        </table>
+      </div>
+      <div className="flex items-center justify-end" data-streamdown="table-controls">
+        <TableCopyDropdown />
+      </div>
+    </div>
+  );
+}
+
+// After t3code@cba2f06 apps/web/src/components/ui/checkbox.tsx: keep task states legible
+// while the stored Markdown remains a read-only native checkbox.
+function MarkdownInput({
+  node: _node,
+  type,
+  checked,
+  ...props
+}: ComponentProps<"input"> & { node?: unknown }) {
+  if (type !== "checkbox") return <input type={type} {...props} />;
+  return (
+    <span className="markdown-task-checkbox">
+      <input {...props} checked={checked === true} className="sr-only" readOnly type="checkbox" />
+      <CheckboxMark checked={checked === true} />
+    </span>
+  );
+}
+
 const COMPONENTS: Components = {
   a: MarkdownLink,
+  input: MarkdownInput,
+  table: MarkdownTable,
+  td: MarkdownCell,
+  th: MarkdownHeaderCell,
   [MENTION_TAG]: MentionElement,
   [THREAD_TAG]: ThreadElement,
 };
@@ -263,8 +372,10 @@ export function RichMarkdown({
   return (
     <RenderersContext value={{ origin, renderMention, renderThreadLink }}>
       <Streamdown
-        className={cn("chat-markdown", className)}
+        className={cn("chat-markdown", MARKDOWN_RHYTHM, className)}
         mode="static"
+        controls={{ table: { copy: true, download: false, fullscreen: false } }}
+        tableMaxHeight="none"
         {...(CODE_FENCE.test(children) ? { plugins: CODE_PLUGINS } : {})}
         rehypePlugins={rehypeFor(origin, children.includes("<"))}
         components={COMPONENTS}
@@ -279,6 +390,9 @@ export function RichMarkdown({
 
 // Streamdown's own root classes; its className prop is merged after them, as here.
 // message-text.test.tsx checks that both paths still render the same markup.
+const MARKDOWN_RHYTHM =
+  "[&_p]:my-2! [&_li+li]:mt-1! [&_li>:first-child]:mt-0! [&_li>:last-child]:mb-0! [&_[data-streamdown=table-wrapper]]:my-3! [&_:is(p,ul,ol,h1,h2,h3,h4,h5,h6,blockquote)]:max-w-[640px] [&>:first-child]:mt-0! [&>:last-child]:mb-0!";
+
 const STREAMDOWN_ROOT = "space-y-4 whitespace-normal [&>*:first-child]:mt-0 [&>*:last-child]:mb-0";
 
 const MENTION = /@\[([^\]\s]{1,120})\]/g;
@@ -349,6 +463,17 @@ function referenceNodes(
   return out;
 }
 
+export function InlineMarkdown({
+  children,
+  renderMention,
+  renderThreadLink = defaultThreadLink,
+  className,
+}: Omit<MarkdownProps, "origin">) {
+  return (
+    <span className={className}>{referenceNodes(children, renderMention, renderThreadLink)}</span>
+  );
+}
+
 /**
  * Text with no Markdown syntax as paragraphs, without the parser: the markup Streamdown renders
  * for it, mentions and #12 references included. Callers make sure the text is plain
@@ -362,7 +487,7 @@ export function PlainMarkdown({
 }: Omit<MarkdownProps, "origin"> & { origin?: string }) {
   const parts = paragraphs(children);
   return (
-    <div className={cn(STREAMDOWN_ROOT, "chat-markdown", className)}>
+    <div className={cn(STREAMDOWN_ROOT, "chat-markdown", MARKDOWN_RHYTHM, className)}>
       {parts.map((part, index) => (
         <Fragment key={part.at}>
           {index > 0 ? "\n" : null}

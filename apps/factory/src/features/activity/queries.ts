@@ -33,3 +33,12 @@ export function activityQuery(board: string, kind: ActivityKind | undefined, bef
     ...(before !== undefined ? { before } : {}),
   });
 }
+
+/** Only fetch a thread when the story still needs its title. Shares q.thread's cache key. */
+export function activityTitleQuery(board: string, thread: string | null, title: string | null) {
+  // After shell/use-tab-title.ts: disabled queries still subscribe in the Convex query client.
+  return convexQuery(
+    api.board.thread,
+    thread === null || title !== null ? "skip" : { board, id: String(thread) },
+  );
+}

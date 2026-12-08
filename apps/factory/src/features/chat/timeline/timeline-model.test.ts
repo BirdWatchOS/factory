@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   buildTimeline,
-  type ChannelTimelineMessage,
+  type TimelineMessage,
   continuesGroup,
   countNew,
   firstNewIndex,
@@ -10,9 +10,8 @@ import {
   messageNumber,
   newAfterMark,
   newestNumber,
-  oldestNumber,
-  orderChannelMessages,
   orderMessages,
+  showChannelIntro,
 } from "./timeline-model";
 
 const MINUTE = 60_000;
@@ -23,8 +22,8 @@ function msg(
   id: string,
   actor: string,
   at: number,
-  extra: Partial<ChannelTimelineMessage> = {},
-): ChannelTimelineMessage {
+  extra: Partial<TimelineMessage> = {},
+): TimelineMessage {
   return {
     id,
     createdAt: at,
@@ -35,7 +34,7 @@ function msg(
   };
 }
 
-function pending(key: string, actor: string, at: number): ChannelTimelineMessage {
+function pending(key: string, actor: string, at: number): TimelineMessage {
   return msg(`pending:${key}`, actor, at, { clientKey: key });
 }
 
@@ -47,40 +46,6 @@ describe("messageNumber", () => {
     expect(messageNumber({ id: "pending:abc" })).toBeNull();
     expect(messageNumber({ id: "nope" })).toBeNull();
     expect(messageNumber({ id: "0" })).toBeNull();
-  });
-});
-
-describe("orderChannelMessages", () => {
-  it("turns newest-first pages into oldest first, with pending sends last", () => {
-    const page = [
-      pending("k2", "user:toan", T0 + 3 * MINUTE),
-      pending("k1", "user:toan", T0 + 2 * MINUTE),
-      msg("12", "user:ana", T0 + MINUTE),
-      msg("10", "user:ana", T0),
-    ];
-    expect(orderChannelMessages(page).map((m) => m.id)).toEqual([
-      "10",
-      "12",
-      "pending:k1",
-      "pending:k2",
-    ]);
-  });
-
-  it("hides deleted roots without replies and keeps those with replies", () => {
-    const page = [
-      msg("3", "user:ana", T0, { deleted: true }),
-      msg("2", "user:ana", T0, { deleted: true, thread: { replies: 2 } }),
-      msg("1", "user:ana", T0),
-    ];
-    expect(orderChannelMessages(page).map((m) => m.id)).toEqual(["1", "2"]);
-  });
-
-  it("shows a row once, preferring the stored copy over its pending one", () => {
-    const stored = msg("7", "user:toan", T0, { clientKey: "k" });
-    const page = [pending("k", "user:toan", T0), stored, msg("7", "user:toan", T0)];
-    const out = orderChannelMessages(page);
-    expect(out).toHaveLength(2);
-    expect(out.find((m) => m.clientKey === "k")).toBe(stored);
   });
 });
 
@@ -211,9 +176,8 @@ describe("counting and marks", () => {
     expect(firstNewIndex(messages, 15, "user:toan")).toBe(-1);
   });
 
-  it("finds the newest and oldest stored numbers", () => {
+  it("finds the newest stored number", () => {
     expect(newestNumber(messages)).toBe(15);
-    expect(oldestNumber(messages)).toBe(10);
     expect(newestNumber([pending("k", "user:toan", T0)])).toBeNull();
   });
 
@@ -244,4 +208,35 @@ describe("newAfterMark", () => {
     expect(newAfterMark(undefined, 12)).toBeNull();
     expect(newAfterMark(10, null)).toBeNull();
   });
+});
+
+describe("rich rows end a group", () => {
+  it.each([
+    { thread: { replies: 2 } },
+    { reactions: { "👍": ["user:bo"] } },
+    { task: { state: "ready" } },
+  ])("restores the next author after %j", (extra) => {
+    const rows = buildTimeline(
+      [msg("1", "user:ana", T0, extra), msg("2", "user:ana", T0 + MINUTE)],
+      options,
+    );
+    expect(rows[1]?.grouped).toBe(false);
+    expect(rows[0]?.groupEnd).toBe(true);
+  });
+  it("keeps grouping after empty reaction entries and reply counts", () => {
+    expect(
+      continuesGroup(
+        msg("1", "user:ana", T0, { reactions: { "👍": [] } }),
+        msg("2", "user:ana", T0 + MINUTE),
+        "UTC",
+      ),
+    ).toBe(true);
+  });
+});
+
+it("shows the intro only for a confirmed empty channel", () => {
+  expect(showChannelIntro(true, 0)).toBe(true);
+  expect(showChannelIntro(true, 1)).toBe(false);
+  expect(showChannelIntro(false, 0)).toBe(false);
+  expect(showChannelIntro(false, 1)).toBe(false);
 });

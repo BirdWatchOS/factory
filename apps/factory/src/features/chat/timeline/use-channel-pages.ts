@@ -1,41 +1,61 @@
-// A channel's messages as live pages (Convex pagination: each page is its own subscription, so
-// a new message re-sends one small page). Older pages load as you scroll up. Before the first
-// rows show, it keeps loading until the "New" point is on screen, so the channel can open there.
-// Rows that did not change keep their identity across updates, so a new message re-renders one
-// row instead of the whole page.
+// Live pages pin their boundaries when requested, like Convex pagination.
+// The newest range grows down to the first boundary so arriving roots leave no gaps.
 import { useStableCallback } from "@birdwatch/factory-ui/src/vendor/t3code/hooks/useStableCallback";
-import { useConvexPaginatedQuery } from "@convex-dev/react-query";
-import { replaceEqualDeep } from "@tanstack/react-query";
+import { replaceEqualDeep, useQueries, useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 
-import type { ChannelMessage } from "~/data/optimistic";
-import { api } from "~/lib/api";
+import { type TimelinePage, q } from "~/data/queries";
 
-import { oldestNumber, orderChannelMessages } from "./timeline-model";
+import { mergeTimelinePages } from "./topic-card-model";
+import { messageNumber } from "./timeline-model";
 
-/** Messages per page. */
-export const PAGE_SIZE = 50;
-
-/** How far it loads on its own to reach the "New" point (or a linked message). */
-export const MAX_AUTO_LOAD = 300;
-
-export interface ChannelPages {
-  /** Oldest first, pending sends last, deleted roots without replies left out. */
-  messages: ChannelMessage[];
-  /** The first rows are ready to show (false while the first page or the catch-up loads). */
-  ready: boolean;
-  /** Every older page is loaded. */
-  exhausted: boolean;
-  /** An older page is on its way. */
-  loadingOlder: boolean;
-  /** How many messages the loaded pages hold (before filtering). */
-  loaded: number;
-  /**
-   * Loads the next older page; does nothing while one is loading or when all are loaded. The
-   * same function on every render, so effects that call it do not re-run.
-   */
-  loadOlder: () => void;
+/** Older pages keep the boundary captured when requested, as in Convex pagination. */
+export function timelinePageQueries(board: string, channel: string, cursors: string[]) {
+  return cursors.map((cursor) => ({
+    ...q.timeline(board, channel, cursor),
+    throwOnError: true,
+  }));
 }
+
+/** The newest range grows above the first pinned boundary without a page-size cutoff. */
+export function timelineNewestQuery(board: string, channel: string, cursors: string[]) {
+  return {
+    ...q.timeline(board, channel, undefined, cursors[0]),
+    enabled: cursors.length > 0,
+    throwOnError: true,
+  };
+}
+
+export function timelinePageState(
+  first: TimelinePage,
+  newest: TimelinePage | undefined,
+  cursors: string[],
+  older: (TimelinePage | undefined)[],
+) {
+  const last = cursors.length === 0 ? first : older[cursors.length - 1];
+  const nextCursor = last?.older ?? null;
+  const threads = mergeTimelinePages(
+    [first, ...(cursors.length > 0 && newest ? [newest] : []), ...older].flatMap((page) =>
+      page ? [page.threads] : [],
+    ),
+  );
+  return {
+    threads,
+    exhausted: last?.older === null,
+    nextCursor: nextCursor !== null && !cursors.includes(nextCursor) ? nextCursor : null,
+    loaded: threads.length,
+  };
+}
+
+function loadedTimelinePages(results: { data: TimelinePage | undefined; isPending: boolean }[]) {
+  return {
+    pages: results.map((result) => result.data),
+    loadingOlder: results.some((result) => result.isPending),
+  };
+}
+
+/** Stop initial catch-up after six pages even when the read mark is very old. */
+export const MAX_AUTO_LOAD = 300;
 
 export function useChannelPages({
   board,
@@ -44,53 +64,51 @@ export function useChannelPages({
 }: {
   board: string;
   channel: string;
-  /** The read mark when the channel opened: rows above it are new. */
   newAfter: number | null;
-}): ChannelPages {
-  const { results, status, loadMore } = useConvexPaginatedQuery(
-    api.board.channelMessages,
-    { board, channel },
-    { initialNumItems: PAGE_SIZE },
+}) {
+  const { data: first } = useSuspenseQuery(q.timeline(board, channel));
+  const [cursors, setCursors] = useState<string[]>([]);
+  const newest = useQuery({
+    ...timelineNewestQuery(board, channel, cursors),
+    placeholderData: first,
+  });
+  const later = useQueries({
+    queries: timelinePageQueries(board, channel, cursors),
+    combine: loadedTimelinePages,
+  });
+  const {
+    threads: ordered,
+    exhausted,
+    nextCursor,
+    loaded,
+  } = useMemo(
+    () => timelinePageState(first, newest.data, cursors, later.pages),
+    [first, newest.data, cursors, later.pages],
   );
-  const ordered = useMemo(() => orderChannelMessages(results), [results]);
-  // Any change to the newest page hands back fresh objects for all of it. Keep the previous
-  // object for every row that is equal, adjusted while rendering so no frame sees the copies.
-  const [kept, setKept] = useState({ source: ordered, messages: ordered });
-  let messages = kept.messages;
+  const [kept, setKept] = useState({ source: ordered, threads: ordered });
+  let threads = kept.threads;
   if (kept.source !== ordered) {
-    messages = replaceEqualDeep(kept.messages, ordered);
-    setKept({ source: ordered, messages });
+    threads = replaceEqualDeep(kept.threads, ordered);
+    setKept({ source: ordered, threads });
   }
-  const oldest = oldestNumber(messages);
+  const loadingOlder = later.loadingOlder;
+  const loadOlder = useStableCallback(() => {
+    if (nextCursor !== null && !loadingOlder)
+      setCursors((current) => (current.includes(nextCursor) ? current : [...current, nextCursor]));
+  });
+  const oldest = threads.map((t) => messageNumber(t.root)).find((n) => n !== null) ?? null;
   const [ready, setReady] = useState(false);
-
-  // The first new root may be older than the first page: keep loading (up to MAX_AUTO_LOAD)
-  // until a loaded root is at or below the mark.
   const catchingUp =
     !ready &&
     newAfter !== null &&
     oldest !== null &&
     oldest > newAfter &&
-    results.length < MAX_AUTO_LOAD &&
-    (status === "CanLoadMore" || status === "LoadingMore");
-  const canShow = status !== "LoadingFirstPage" && !catchingUp;
-  // Once shown, rows never go back to the loading state (older pages load above them).
+    loaded < MAX_AUTO_LOAD &&
+    !exhausted;
+  const canShow = !catchingUp && !loadingOlder;
   if (canShow && !ready) setReady(true);
-
   useEffect(() => {
-    if (catchingUp && status === "CanLoadMore") loadMore(PAGE_SIZE);
-  }, [catchingUp, status, loadMore]);
-
-  const loadOlder = useStableCallback(() => {
-    if (status === "CanLoadMore") loadMore(PAGE_SIZE);
-  });
-
-  return {
-    messages,
-    ready: ready || canShow,
-    exhausted: status === "Exhausted",
-    loadingOlder: status === "LoadingMore",
-    loaded: results.length,
-    loadOlder,
-  };
+    if (catchingUp && !loadingOlder) loadOlder();
+  }, [catchingUp, loadingOlder, loadOlder]);
+  return { threads, ready: ready || canShow, exhausted, loadingOlder, loaded, loadOlder };
 }

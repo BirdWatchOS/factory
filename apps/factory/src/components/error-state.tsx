@@ -24,7 +24,7 @@ export function ErrorDetails({ error, report }: { error: unknown; report?: strin
       <summary className="cursor-pointer text-muted-foreground text-xs">Error details</summary>
       <pre
         suppressHydrationWarning
-        className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap rounded-lg border bg-muted/40 px-3 py-2 font-mono text-xs"
+        className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap rounded-lg border border-border bg-muted/40 px-3 py-2 font-mono text-xs"
       >
         {report ?? errorDetails(error)}
       </pre>

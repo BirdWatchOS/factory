@@ -108,7 +108,7 @@ export function CreateChannelDialog({
 }) {
   return (
     <Dialog onOpenChange={onOpenChange} open={open}>
-      <DialogPopup className="max-w-lg">
+      <DialogPopup className="max-w-lg" closeButtonSize="icon-sm">
         <CreateChannelForm name={name} onDone={() => onOpenChange(false)} parent={parent} />
       </DialogPopup>
     </Dialog>
@@ -209,97 +209,100 @@ function CreateChannelForm({
           Channels hold threads and tasks. Use / to put a channel under another, as in eng/db.
         </DialogDescription>
       </DialogHeader>
-      <DialogPanel className="flex flex-col gap-5">
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor={`${id}-path`}>Name</Label>
-          <InputGroup>
-            <InputGroupAddon>
-              <ChannelIcon visibility={visibility} />
-            </InputGroupAddon>
-            <InputGroupInput
-              aria-describedby={error ? `${id}-error` : `${id}-hint`}
-              aria-invalid={error ? true : undefined}
-              autoCapitalize="off"
-              autoComplete="off"
+      <DialogPanel>
+        <div className="flex flex-col gap-4">
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor={`${id}-path`}>Name</Label>
+            <InputGroup>
+              <InputGroupAddon>
+                <ChannelIcon visibility={visibility} />
+              </InputGroupAddon>
+              <InputGroupInput
+                aria-describedby={error ? `${id}-error` : `${id}-hint`}
+                aria-invalid={error ? true : undefined}
+                autoCapitalize="off"
+                autoComplete="off"
+                disabled={pending}
+                id={`${id}-path`}
+                maxLength={MAX_LENGTH}
+                name="path"
+                onChange={(event) => {
+                  setPath(normalizeChannelInput(event.target.value));
+                  if (error) setError(null);
+                }}
+                placeholder="eng/db"
+                spellCheck={false}
+                value={path}
+                size="default"
+              />
+            </InputGroup>
+            <p className="text-muted-foreground text-xs" id={`${id}-hint`}>
+              Lowercase letters, digits, - and _.
+            </p>
+          </div>
+          <div className="flex flex-col gap-2">
+            <span className="font-medium text-sm" id={`${id}-visibility`}>
+              Who can see it
+            </span>
+            <RadioGroup
+              aria-labelledby={`${id}-visibility`}
+              className="grid grid-cols-1 sm:grid-cols-2"
               disabled={pending}
-              id={`${id}-path`}
-              maxLength={MAX_LENGTH}
-              name="path"
-              onChange={(event) => {
-                setPath(normalizeChannelInput(event.target.value));
-                if (error) setError(null);
+              onValueChange={(next) => {
+                if (next === "public" || next === "private") setVisibility(next);
               }}
-              placeholder="eng/db"
-              spellCheck={false}
-              value={path}
-            />
-          </InputGroup>
-          <p className="text-muted-foreground text-xs" id={`${id}-hint`}>
-            Lowercase letters, digits, - and _.
-          </p>
-        </div>
-        <div className="flex flex-col gap-2">
-          <span className="font-medium text-sm" id={`${id}-visibility`}>
-            Who can see it
-          </span>
-          <RadioGroup
-            aria-labelledby={`${id}-visibility`}
-            className="grid grid-cols-1 gap-2 sm:grid-cols-2"
-            disabled={pending}
-            onValueChange={(next) => {
-              if (next === "public" || next === "private") setVisibility(next);
-            }}
-            value={visibility}
-          >
-            {VISIBILITY_CHOICES.map((choice) => {
-              const Icon = choice.icon;
-              return (
-                <label
-                  className="flex cursor-pointer items-start gap-3 rounded-lg border border-border/70 p-3 transition-colors hover:bg-accent/30 has-data-checked:border-primary/40 has-data-checked:bg-primary/4 has-data-disabled:cursor-default has-data-disabled:opacity-64"
-                  key={choice.value}
-                >
-                  <Radio className="mt-0.5" value={choice.value} />
-                  <span className="flex min-w-0 flex-col gap-0.5">
-                    <span className="flex items-center gap-1.5 font-medium text-sm">
-                      <Icon aria-hidden className="size-3.5 text-muted-foreground" />
-                      {choice.label}
+              value={visibility}
+            >
+              {VISIBILITY_CHOICES.map((choice) => {
+                const Icon = choice.icon;
+                return (
+                  <label
+                    className="flex cursor-pointer items-start gap-3 rounded-lg border border-input p-3 transition-colors hover:bg-accent/30 has-data-checked:border-primary/40 has-data-checked:bg-primary/4 has-data-disabled:cursor-default has-data-disabled:opacity-64"
+                    key={choice.value}
+                  >
+                    <Radio className="mt-0.5" value={choice.value} />
+                    <span className="flex min-w-0 flex-col gap-0.5">
+                      <span className="flex items-center gap-1.5 font-medium text-sm">
+                        <Icon aria-hidden className="size-3.5 text-muted-foreground" />
+                        {choice.label}
+                      </span>
+                      <span className="text-muted-foreground text-xs">{choice.description}</span>
                     </span>
-                    <span className="text-muted-foreground text-xs">{choice.description}</span>
-                  </span>
-                </label>
-              );
-            })}
-          </RadioGroup>
+                  </label>
+                );
+              })}
+            </RadioGroup>
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <span className="font-medium text-sm" id={`${id}-members`}>
+              Members
+            </span>
+            <MemberPicker
+              aria-describedby={`${id}-members-hint`}
+              aria-labelledby={`${id}-members`}
+              disabled={pending}
+              me={{ actor: me.principal, name: me.name }}
+              onChange={setMembers}
+              options={options}
+              value={members}
+            />
+            <p className="text-muted-foreground text-xs" id={`${id}-members-hint`}>
+              {membersHint}
+            </p>
+          </div>
+          {error ? (
+            <Alert id={`${id}-error`} role="alert" variant="error">
+              <CircleAlertIcon />
+              <AlertDescription>{error}</AlertDescription>
+            </Alert>
+          ) : null}
         </div>
-        <div className="flex flex-col gap-1.5">
-          <span className="font-medium text-sm" id={`${id}-members`}>
-            Members
-          </span>
-          <MemberPicker
-            aria-describedby={`${id}-members-hint`}
-            aria-labelledby={`${id}-members`}
-            disabled={pending}
-            me={{ actor: me.principal, name: me.name }}
-            onChange={setMembers}
-            options={options}
-            value={members}
-          />
-          <p className="text-muted-foreground text-xs" id={`${id}-members-hint`}>
-            {membersHint}
-          </p>
-        </div>
-        {error ? (
-          <Alert id={`${id}-error`} role="alert" variant="error">
-            <CircleAlertIcon />
-            <AlertDescription>{error}</AlertDescription>
-          </Alert>
-        ) : null}
       </DialogPanel>
       <DialogFooter>
-        <DialogClose disabled={pending} render={<Button variant="outline" />}>
+        <DialogClose disabled={pending} render={<Button variant="outline" size="default" />}>
           Cancel
         </DialogClose>
-        <Button disabled={pending} type="submit">
+        <Button disabled={pending} type="submit" size="default">
           {pending ? <Spinner className="size-4" /> : null}
           Create channel
         </Button>

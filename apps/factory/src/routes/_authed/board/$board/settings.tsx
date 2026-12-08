@@ -74,7 +74,7 @@ function SettingsLayout() {
           if (!open) goBack();
         }}
         open={closedOn !== pathname}
-        size="page"
+        size="content"
       >
         <div className="relative flex min-h-0 flex-1">
           <SettingsNav board={board} owner={me.role === "owner"} />
@@ -90,7 +90,7 @@ function SettingsLayout() {
                   </>
                 ) : null}
                 <WorkspaceBreadcrumbItem current>
-                  <h1 className="min-w-0 font-medium text-sm">
+                  <h1 className="min-w-0 font-semibold text-sm">
                     <WorkspaceBreadcrumbText>
                       {section?.label ?? "Settings"}
                     </WorkspaceBreadcrumbText>
@@ -101,8 +101,9 @@ function SettingsLayout() {
                 <AppModalClose />
               </div>
             </header>
-            <div className="topbar-scroll-fade min-h-0 flex-1 overflow-y-auto overscroll-y-contain">
-              <WorkspacePageContainer className="gap-8" width="readable">
+            <div className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain">
+              {/* After t3code@cba2f06 apps/web/src/components/WorkspacePageContainer.tsx and components/settings/settingsLayout.tsx. */}
+              <WorkspacePageContainer className="gap-6 p-8 sm:px-8" width="readable">
                 <Outlet />
               </WorkspacePageContainer>
             </div>

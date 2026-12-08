@@ -13,7 +13,7 @@ import { useAppearance } from "~/lib/theme";
 
 import { useShell } from "../shell-context";
 import { nextTheme, THEME_CHOICES, themeLabel } from "../theme-choice";
-import { ACTIVE_ROW_RING, usePendingRoute } from "./nav-items";
+import { usePendingRoute } from "./nav-items";
 import { UserMenu } from "./user-menu";
 
 export function BoardSidebarFooter() {
@@ -28,12 +28,11 @@ export function BoardSidebarFooter() {
         <SharedTooltipTrigger label="Settings" render={<span className="flex" />} side="top">
           <SidebarMenuButton
             aria-label="Settings"
-            className={ACTIVE_ROW_RING}
             isActive={pendingRoute("/board/$board/settings", board, true) ?? section === "settings"}
             render={<Link params={{ board }} to="/board/$board/settings" />}
             size="icon"
           >
-            <SettingsIcon />
+            <SettingsIcon aria-hidden className="size-4" />
           </SidebarMenuButton>
         </SharedTooltipTrigger>
         <SharedTooltipTrigger
@@ -46,7 +45,7 @@ export function BoardSidebarFooter() {
             onClick={() => setTheme(following)}
             size="icon"
           >
-            {choice ? <choice.icon /> : null}
+            {choice ? <choice.icon aria-hidden className="size-4" /> : null}
           </SidebarMenuButton>
         </SharedTooltipTrigger>
         <div className="flex-1" />

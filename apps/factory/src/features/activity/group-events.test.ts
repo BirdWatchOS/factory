@@ -87,6 +87,17 @@ describe("groupEvents", () => {
     expect(trail.map((step) => step.short)).toEqual(["ready", "replied", "claimed", "created"]);
   });
 
+  it("heads migrated tasks with the move and keeps the system link quiet", () => {
+    const rows = [
+      row("link.added", { by: null, task: true, payload: { from: "12", to: "5" } }),
+      row("task.moved", { by: null, task: true, payload: { from: "5", to: "12" } }),
+    ];
+    const stories = groupEvents(rows, dayOf);
+    expect(stories).toHaveLength(1);
+    expect(stories[0]!.headline.event.type).toBe("task.moved");
+    expect(storyTrail(stories[0]!)).toEqual([]);
+  });
+
   it("opens the newest reply when the news is a reply", () => {
     const stories = groupEvents(
       [row("message.posted", { subject: "20", re: "12" }), row("task.claimed", { task: true })],
@@ -160,18 +171,49 @@ describe("mergePages", () => {
 
 describe("eventWords", () => {
   it("reads like a sentence", () => {
-    expect(eventWords(row("task.claimed", { task: true })).sentence).toBe("claimed it");
+    expect(eventWords(row("task.claimed", { task: true })).sentence).toBe("claimed task #12");
     expect(eventWords(row("message.posted", { re: "3", subject: "9" })).sentence).toBe("replied");
     expect(
       eventWords(
         row("task.blocked", { task: true, payload: { kind: "needs_input", reason: "Which DB?" } }),
       ),
-    ).toMatchObject({ sentence: "asked a question", detail: "Which DB?" });
+    ).toMatchObject({ sentence: "asked a question about task #12", detail: "Which DB?" });
     expect(
       eventWords(row("task.assigned", { task: true, payload: { for: "user:toan+claude" } }))
         .sentence,
-    ).toBe("assigned it to claude via toan");
+    ).toBe("assigned task #12 to claude via toan");
     expect(eventWords(row("task.expired", { by: null, task: true })).system).toBe(true);
+  });
+
+  it("names personal link changes by the subject's kind and migration events as system news", () => {
+    expect(eventWords(row("link.added", { task: true }))).toMatchObject({
+      sentence: "linked a task",
+      short: "linked",
+      quiet: false,
+    });
+    expect(eventWords(row("link.added"))).toMatchObject({
+      sentence: "linked a thread",
+      short: "linked",
+    });
+    expect(eventWords(row("link.removed", { task: true })).sentence).toBe("unlinked a task");
+    expect(eventWords(row("link.removed")).sentence).toBe("unlinked a thread");
+    expect(eventWords(row("link.added", { by: null, task: true }))).toMatchObject({
+      sentence: "Linked to its original thread",
+      quiet: true,
+      system: true,
+    });
+    expect(eventWords(row("task.moved", { by: null, task: true }))).toMatchObject({
+      sentence: "Moved the task out of #eng",
+      short: "moved",
+      system: true,
+    });
+    expect(eventWords(row("task.moved", { task: true })).sentence).toBe(
+      "moved the task out of #eng",
+    );
+    const typed = row("link.added");
+    expect(eventWords({ ...typed, message: { ...typed.message!, kind: "task" } }).sentence).toBe(
+      "linked a task",
+    );
   });
 
   it("shows a reaction's emoji when it is known, else its name", () => {

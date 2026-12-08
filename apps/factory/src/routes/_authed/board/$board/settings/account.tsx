@@ -1,11 +1,11 @@
 // Account: who you are on the board, how Factory looks, your password, and signing out.
-import { Badge } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/badge";
 import { Button } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/button";
 import { Spinner } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/spinner";
 import { createFileRoute } from "@tanstack/react-router";
 import { LogOutIcon } from "lucide-react";
 import { useState } from "react";
 
+import { Chip } from "~/components/chip";
 import { Avatar } from "~/components/avatar";
 import { q, throwRouteError, useMe } from "~/data/queries";
 import { AppearanceTiles } from "~/features/settings/appearance-row";
@@ -74,9 +74,7 @@ function AccountPage() {
         />
         <SettingsRow
           control={
-            <Badge variant={me.role === "owner" ? "info" : "secondary"}>
-              {ROLE_TEXT[me.role].label}
-            </Badge>
+            <Chip tone={me.role === "owner" ? "info" : "neutral"}>{ROLE_TEXT[me.role].label}</Chip>
           }
           description={ROLE_TEXT[me.role].description}
           title="Role"

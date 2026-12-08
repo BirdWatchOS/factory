@@ -36,7 +36,7 @@ type ToastManager = ReturnType<typeof Toast.createToastManager>;
 const CLOSE_CORNER_CLASS =
   "absolute z-20 -top-1.5 -right-1.5 transition-opacity duration-250 [[data-slot=toast-content][data-behind]:not([data-expanded])~&]:pointer-events-none [[data-slot=toast-content][data-behind]:not([data-expanded])~&]:opacity-0";
 const CLOSE_BUTTON_CLASS = cn(
-  "inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-full border border-border/60 bg-popover/92 text-muted-foreground shadow-sm outline-none backdrop-blur-sm",
+  "inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-full border border-input bg-popover/92 text-muted-foreground shadow-sm outline-none backdrop-blur-sm",
   "transition-[color,background-color,box-shadow] hover:bg-popover hover:text-foreground",
   "focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background",
 );

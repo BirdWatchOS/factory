@@ -2,9 +2,13 @@
 // an icon rail. Moving between sections replaces the history entry, so Back closes Settings.
 // After t3code@cba2f06 apps/web/src/components/settings/SettingsSidebarNav.tsx (groups, rows,
 // icon rail, replace on navigate), without search.
-import { cn } from "@birdwatch/factory-ui/src/lib/utils";
 import { SharedTooltipTrigger } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/shared-tooltip";
-import { Link } from "@tanstack/react-router";
+import {
+  SidebarMenu,
+  SidebarMenuItem,
+  SidebarMenuButton,
+} from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/sidebar";
+import { Link, useLocation } from "@tanstack/react-router";
 import {
   CircleUserRoundIcon,
   KeyRoundIcon,
@@ -32,7 +36,7 @@ export const SETTINGS_GROUPS: readonly {
   links: readonly SettingsSectionLink[];
 }[] = [
   {
-    heading: "Account",
+    heading: "You",
     links: [
       {
         segment: "account",
@@ -84,14 +88,13 @@ export function settingsSectionFor(pathname: string): SettingsSectionLink | null
   return null;
 }
 
-const ROW =
-  "flex h-8 w-full min-w-0 items-center gap-2 rounded-[var(--control-radius)] px-2 font-medium text-sidebar-muted-foreground text-sm outline-hidden ring-ring transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-inset active:bg-sidebar-row-active aria-[current=page]:bg-sidebar-row-selected aria-[current=page]:text-sidebar-foreground light:aria-[current=page]:ring-1 light:aria-[current=page]:ring-sidebar-border/70 light:aria-[current=page]:ring-inset max-md:justify-center max-md:px-0 pointer-coarse:h-10 [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-(--sidebar-icon-color) hover:[&>svg]:text-sidebar-foreground aria-[current=page]:[&>svg]:text-sidebar-foreground";
-
 export function SettingsNav({ board, owner }: { board: string; owner: boolean }) {
+  const pathname = useLocation({ select: (location) => location.pathname });
+  const activeSection = settingsSectionFor(pathname);
   return (
     <nav
       aria-label="Settings sections"
-      className="flex w-60 shrink-0 flex-col overflow-y-auto border-e bg-sidebar p-2 text-sidebar-foreground max-lg:w-52 max-md:w-14"
+      className="flex w-46 shrink-0 flex-col overflow-y-auto border-e bg-sidebar p-2 text-sidebar-foreground max-md:w-14"
     >
       <div className="flex flex-col gap-4">
         {SETTINGS_GROUPS.map((group) => {
@@ -104,26 +107,33 @@ export function SettingsNav({ board, owner }: { board: string; owner: boolean })
               key={group.heading}
             >
               <h3
-                className="px-2 font-medium text-sidebar-muted-foreground text-xs max-md:sr-only"
+                className="px-2 text-xs font-medium text-sidebar-muted-foreground/80 max-md:sr-only"
                 id={headingId}
               >
                 {group.heading}
               </h3>
-              <ul aria-labelledby={headingId} className="flex flex-col gap-0.5">
+              <SidebarMenu aria-labelledby={headingId}>
                 {links.map((link) => {
                   const Icon = link.icon;
+                  const active = activeSection?.to === link.to;
                   return (
-                    <li key={link.segment}>
+                    <SidebarMenuItem key={link.segment}>
                       <SharedTooltipTrigger
                         className="md:hidden"
                         label={link.label}
                         render={
-                          <Link
-                            activeOptions={{ exact: true }}
-                            className={cn(ROW)}
-                            params={{ board }}
-                            replace
-                            to={link.to}
+                          <SidebarMenuButton
+                            aria-current={active ? "page" : undefined}
+                            className="max-md:justify-center"
+                            isActive={active}
+                            render={
+                              <Link
+                                activeOptions={{ exact: true }}
+                                params={{ board }}
+                                replace
+                                to={link.to}
+                              />
+                            }
                           />
                         }
                         side="right"
@@ -131,10 +141,10 @@ export function SettingsNav({ board, owner }: { board: string; owner: boolean })
                         <Icon aria-hidden="true" />
                         <span className="truncate max-md:sr-only">{link.label}</span>
                       </SharedTooltipTrigger>
-                    </li>
+                    </SidebarMenuItem>
                   );
                 })}
-              </ul>
+              </SidebarMenu>
             </div>
           );
         })}

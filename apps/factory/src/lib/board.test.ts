@@ -1,7 +1,48 @@
 import { ConvexError } from "convex/values";
 import { describe, expect, it } from "vitest";
 
-import { errorDetails, errorReference, errorText, previewOf, titleOf } from "~/lib/board";
+import {
+  errorDetails,
+  errorReference,
+  errorText,
+  previewOf,
+  splitBrief,
+  titleOf,
+} from "~/lib/board";
+
+describe("splitBrief", () => {
+  it.each([
+    ["Title\n\nBody", "Title", "Body"],
+    ["Title\nsecond line", "Title", "second line"],
+    ["Title\nsecond line\n\nBody", "Title", "second line\n\nBody"],
+    ["Title\nsecond line\n# Heading", "Title", "second line\n# Heading"],
+    ["Title\n```js\ncode\n```", "Title", "```js\ncode\n```"],
+    ["# Title\n\nBody", "Title", "Body"],
+    ["## Title ##\n\nBody", "Title", "Body"],
+    ["Title\n=====\n\nBody", "Title", "Body"],
+    ["Title\n-----\n\nBody", "Title", "Body"],
+    [
+      "\n\n  **Fix** `login` for @[user:jonas]\n\nBody  ",
+      "**Fix** `login` for @[user:jonas]",
+      "Body",
+    ],
+    ["", null, ""],
+    [" \n\t", null, ""],
+  ])("splits %j into its prose title and remaining source", (text, title, description) => {
+    expect(splitBrief(text)).toEqual({ title, description });
+  });
+
+  it.each([
+    "| a | b |\n|---|---|\n| c | d |\n\nBody",
+    "```ts\nconst a = 1;\n```\n\nBody",
+    "- first\n- second\n\nBody",
+    "> quoted\n\nBody",
+    "<div>HTML</div>\n\nBody",
+    "---\n\nBody",
+  ])("keeps a leading non-prose block intact: %j", (text) => {
+    expect(splitBrief(`\n${text}\n `)).toEqual({ title: null, description: text });
+  });
+});
 
 describe("titleOf", () => {
   it.each([

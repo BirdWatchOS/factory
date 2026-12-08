@@ -3,10 +3,8 @@
 // and its callers (breadcrumb title, actions on the right, no subtitle).
 //
 // The app shell fills in what every header shares through PageChromeProvider: the history
-// buttons before the breadcrumb, room at the end for the right panel toggles (they are fixed to
-// the window's top right corner, so they never move with the page), and the reconnecting banner
-// under the header. Pages never pass these themselves.
-// After t3code@cba2f06 apps/web/src/components/chat/ChatHeader.tsx (pr-24 for the fixed toggles).
+// buttons before the breadcrumb, panel toggles after the page actions, and the reconnecting
+// banner under the header. Pages never pass these themselves.
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
 import {
   WorkspaceBreadcrumb,
@@ -19,12 +17,21 @@ import {
   type WorkspacePageWidth,
 } from "@birdwatch/factory-ui/src/vendor/t3code/components/WorkspacePageContainer";
 import { WorkspacePageHeader } from "@birdwatch/factory-ui/src/vendor/t3code/components/WorkspacePageHeader";
-import { cloneElement, createContext, type ReactElement, type ReactNode, use } from "react";
+import {
+  cloneElement,
+  createContext,
+  type CSSProperties,
+  type ReactElement,
+  type ReactNode,
+  use,
+} from "react";
 
 export interface PageCrumb {
   /** Stable key, e.g. the board name or the route segment. */
   key: string;
   label: ReactNode;
+  /** Keep channel path segments together, without breadcrumb spacing. */
+  joinPrevious?: boolean;
   /**
    * A link element for an earlier crumb, e.g. <Link to="/board/$board" params={{ board }} />.
    * The label becomes its content. The last crumb is the page's title and never links.
@@ -41,11 +48,8 @@ export interface PageCrumb {
 export interface PageChrome {
   /** Before the breadcrumb, such as the back and forward buttons. */
   leading?: ReactNode;
-  /**
-   * Leave room at the header's end for the panel toggles fixed at the window's top right. Off
-   * while the inline right panel is open: the toggles then sit over the panel's header.
-   */
-  reserveEnd?: boolean;
+  /** Global layout toggles, grouped after page actions. */
+  controls?: ReactNode;
   /** Under the header, such as the reconnecting banner. Renders nothing when it has nothing. */
   banner?: ReactNode;
 }
@@ -55,29 +59,37 @@ const PageChromeContext = createContext<PageChrome>({});
 /** Gives every Page below it the shell's header controls. The board layout renders this once. */
 export function PageChromeProvider({
   leading,
-  reserveEnd,
+  controls,
   banner,
   children,
 }: PageChrome & { children: ReactNode }) {
-  return <PageChromeContext value={{ leading, reserveEnd, banner }}>{children}</PageChromeContext>;
+  return <PageChromeContext value={{ leading, controls, banner }}>{children}</PageChromeContext>;
 }
 
 const CRUMB_LINK_CLASS =
   "min-w-0 rounded-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2";
 
-function Crumb({ crumb, current }: { crumb: PageCrumb; current: boolean }) {
+function Crumb({
+  crumb,
+  current,
+  hideOnMobile,
+}: {
+  crumb: PageCrumb;
+  current: boolean;
+  hideOnMobile: boolean;
+}) {
   const text = <WorkspaceBreadcrumbText>{crumb.label}</WorkspaceBreadcrumbText>;
   if (current) {
     return (
       <WorkspaceBreadcrumbItem current>
-        <h1 className="min-w-0 font-medium text-sm">
+        <h1 className="min-w-0 font-medium text-sm leading-4.5">
           {crumb.renderTitle ? crumb.renderTitle(text) : text}
         </h1>
       </WorkspaceBreadcrumbItem>
     );
   }
   return (
-    <WorkspaceBreadcrumbItem>
+    <WorkspaceBreadcrumbItem className={hideOnMobile ? "max-sm:hidden" : undefined}>
       {crumb.link
         ? cloneElement(crumb.link, {
             className: cn(CRUMB_LINK_CLASS, crumb.link.props.className),
@@ -91,8 +103,8 @@ function Crumb({ crumb, current }: { crumb: PageCrumb; current: boolean }) {
 export function Page({
   crumbs,
   actions,
-  border = true,
   scroll = true,
+  topFade = true,
   width,
   className,
   headerClassName,
@@ -104,10 +116,10 @@ export function Page({
   crumbs: readonly PageCrumb[];
   /** Buttons on the right of the header, in reading order. */
   actions?: ReactNode;
-  /** A line under the header. List pages keep it; the chat page drops it. */
-  border?: boolean;
   /** The body scrolls (lists, settings). Off for pages that bring their own scroller. */
   scroll?: boolean;
+  /** Turn off the top scroll fade when the body has sticky headings. */
+  topFade?: boolean;
   /**
    * Wrap the body in the page container: "readable" (max-w-4xl), "wide" (max-w-5xl) or
    * "expanded" (max-w-6xl).
@@ -123,34 +135,34 @@ export function Page({
   const chrome = use(PageChromeContext);
   return (
     <div className={cn("flex h-full min-h-0 min-w-0 flex-1 flex-col", className)}>
-      <WorkspacePageHeader
-        className={cn(
-          border && "border-border border-b",
-          // pr, not pe: it replaces the header's own pr-(--workspace-gutter-end).
-          chrome.reserveEnd && "pr-24",
-          headerClassName,
-        )}
-      >
+      <WorkspacePageHeader className={headerClassName}>
         {chrome.leading ? (
-          <div className="-ms-1 flex shrink-0 items-center gap-0.5">{chrome.leading}</div>
+          <div className="-ms-1 flex shrink-0 items-center gap-1">{chrome.leading}</div>
         ) : null}
-        <WorkspaceBreadcrumb ariaLabel="Breadcrumb" className="flex-1">
+        <WorkspaceBreadcrumb ariaLabel="Breadcrumb" className="flex-1 [&>ol]:gap-0">
           {crumbs.map((crumb, index) => (
             <Crumbs
               crumb={crumb}
               first={index === 0}
               key={crumb.key}
               last={index === crumbs.length - 1}
+              second={index === 1}
             />
           ))}
         </WorkspaceBreadcrumb>
-        {actions ? <div className="flex shrink-0 items-center gap-1.5">{actions}</div> : null}
+        {actions || chrome.controls ? (
+          <div className="flex shrink-0 items-center gap-1">
+            {actions ? <div className="flex items-center gap-1">{actions}</div> : null}
+            {chrome.controls}
+          </div>
+        ) : null}
       </WorkspacePageHeader>
       {chrome.banner}
       <div
+        style={topFade ? undefined : ({ "--scroll-fade-t-size": "0px" } as CSSProperties)}
         className={cn(
           scroll
-            ? "topbar-scroll-fade min-h-0 flex-1 overflow-y-auto overscroll-y-contain"
+            ? "header-scroll-fade min-h-0 flex-1 overflow-y-auto overscroll-y-contain"
             : "relative flex min-h-0 flex-1 flex-col",
           bodyClassName,
         )}
@@ -167,11 +179,25 @@ export function Page({
   );
 }
 
-function Crumbs({ crumb, first, last }: { crumb: PageCrumb; first: boolean; last: boolean }) {
+function Crumbs({
+  crumb,
+  first,
+  last,
+  second,
+}: {
+  crumb: PageCrumb;
+  first: boolean;
+  last: boolean;
+  second: boolean;
+}) {
   return (
     <>
-      {first ? null : <WorkspaceBreadcrumbSeparator />}
-      <Crumb crumb={crumb} current={last} />
+      {first ? null : (
+        <WorkspaceBreadcrumbSeparator
+          className={cn(!crumb.joinPrevious && "mx-2 sm:mx-3", second && "max-sm:hidden")}
+        />
+      )}
+      <Crumb crumb={crumb} current={last} hideOnMobile={first && !last} />
     </>
   );
 }

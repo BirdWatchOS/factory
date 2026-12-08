@@ -1,11 +1,13 @@
-// The Channels section: the channel tree with unread channels in bold, mention pills and a mark
+// The Channels section: the channel tree with bold unread labels and dots, mention pills and a mark
 // on channels with a draft. Sub-channels sit under their parent and can be folded away; a folded
 // parent shows the unread state of what it hides. Arrow keys move between rows.
 // A channel being created shows at once but is not a link until the server confirms it. The
 // section's + opens a small menu: create a channel, or browse the channels you are not in.
-// After t3code@cba2f06 apps/web/src/components/Sidebar.tsx (section header with a hover add
+// After t3code@cba2f06 apps/web/src/components/Sidebar.tsx (section header with an add
 // button, folder rows with a chevron, nested rows, the keyboard tree from lib/sidebarTree) and
-// apps/web/src/components/sidebar/SidebarThreadRow.tsx (the selected row's hairline in light mode).
+// apps/web/src/components/sidebar/SidebarThreadRow.tsx (flat selected rows, quieter read titles).
+// After t3code@cba2f06 apps/web/src/components/sidebar/SidebarProjectFolderHeader.tsx
+// (the header action before its chevron, kept visible at rest here).
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
 import { Button } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/button";
 import { CollapsibleSectionHeader } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/collapsible-section-header";
@@ -21,8 +23,6 @@ import {
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
-  SidebarMenuSub,
-  SidebarMenuSubButton,
   SidebarMenuSubItem,
 } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/sidebar";
 import { Spinner } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/spinner";
@@ -38,6 +38,7 @@ import { setUiCookie, UI_COOKIES, useUi } from "~/lib/session";
 
 import { usePendingChannels } from "../pending-channels";
 import { useShell } from "../shell-context";
+import { BadgeTooltip } from "./badge-tooltip";
 import {
   type Activity,
   activityOf,
@@ -45,6 +46,7 @@ import {
   type ChannelNode,
   descendantActivity,
   isAncestor,
+  rowActivity,
 } from "./channel-tree-model";
 
 interface TreeState {
@@ -63,7 +65,8 @@ export function ChannelTree() {
   const pending = usePendingChannels(board);
   const tree = buildChannelTree(sidebar.channels);
   const empty = tree.length === 0;
-  const hidden = channelsOpen ? null : activityOf(sidebar.channels);
+  const hidden = channelsOpen ? null : activityOf(sidebar.channels, active);
+  const hiddenActivity = hidden !== null && (hidden.unread || hidden.mentions > 0);
   const state: TreeState = {
     board,
     active,
@@ -80,22 +83,31 @@ export function ChannelTree() {
 
   return (
     <SidebarGroup>
-      <div className="group/channels relative">
-        <CollapsibleSectionHeader
-          accessory={hidden ? <ActivityMark activity={hidden} /> : undefined}
-          expanded={channelsOpen}
-          onClick={() => setUiCookie(UI_COOKIES.channelsOpen, !channelsOpen)}
+      <div className="relative">
+        <SharedTooltipTrigger
+          label={channelsOpen ? "Collapse channels" : "Expand channels"}
+          render={<span className="flex w-full" />}
+          side="right"
         >
-          Channels
-        </CollapsibleSectionHeader>
-        <div
-          className={cn(
-            "absolute inset-y-0 end-6 flex items-center has-[[data-popup-open]]:opacity-100",
-            empty
-              ? "opacity-100"
-              : "opacity-0 focus-within:opacity-100 group-hover/channels:opacity-100 pointer-coarse:opacity-100",
-          )}
-        >
+          <CollapsibleSectionHeader
+            accessory={<span className="me-6 shrink-0" />}
+            expanded={channelsOpen}
+            onClick={() => setUiCookie(UI_COOKIES.channelsOpen, !channelsOpen)}
+          >
+            {/* A folded section marks what it hides next to its label, so the add and fold
+              buttons never move. */}
+            <span
+              className={cn(
+                "inline-flex items-center gap-1.5",
+                hidden?.unread && "font-semibold text-foreground",
+              )}
+            >
+              Channels
+              {hiddenActivity ? <ActivityMark activity={hidden} inline /> : null}
+            </span>
+          </CollapsibleSectionHeader>
+        </SharedTooltipTrigger>
+        <span className="absolute inset-y-0 right-6 flex items-center">
           <Menu>
             <SharedTooltipTrigger
               label="Add channels"
@@ -105,7 +117,7 @@ export function ChannelTree() {
               <MenuTrigger
                 render={<Button aria-label="Add channels" size="icon-xs" variant="ghost-muted" />}
               >
-                <PlusIcon />
+                <PlusIcon aria-hidden />
               </MenuTrigger>
             </SharedTooltipTrigger>
             <MenuPopup align="start">
@@ -119,7 +131,7 @@ export function ChannelTree() {
               </MenuItem>
             </MenuPopup>
           </Menu>
-        </div>
+        </span>
       </div>
       {channelsOpen ? (
         empty ? (
@@ -150,9 +162,23 @@ export function ChannelTree() {
   );
 }
 
+// T3's SidebarMenuSub spends 49px per level (mx-3.5, px-2.5, border-l), and upstream
+// never nests it. Channel paths nest up to 8 segments, so each level indents 16px here.
+// After t3code@cba2f06 apps/web/src/components/ui/sidebar.tsx (SidebarMenuSub)
+function ChannelSubList({ children }: { children: ReactNode }) {
+  return (
+    <ul
+      data-sidebar="menu-sub"
+      data-slot="sidebar-menu-sub"
+      className="mt-1 flex min-w-0 flex-col gap-1 ps-4 group-data-[collapsible=icon]:hidden"
+    >
+      {children}
+    </ul>
+  );
+}
+
 /** A node's own row, then its children (unless folded) in a nested list. */
 function ChannelNodeRows({ node, state }: { node: ChannelNode; state: TreeState }) {
-  const nested = node.parent !== null;
   const hasChildren = node.children.length > 0;
   // The open channel's parents stay unfolded, so the open channel is always in view.
   const expanded = !state.folded.has(node.path) || isAncestor(node.path, state.active);
@@ -164,21 +190,20 @@ function ChannelNodeRows({ node, state }: { node: ChannelNode; state: TreeState 
           expanded={expanded}
           hasChildren={hasChildren}
           hidden={shown}
-          nested={nested}
           node={node}
           state={state}
         />
       ) : (
-        <FolderRow activity={shown} expanded={expanded} nested={nested} node={node} state={state} />
+        <FolderRow activity={shown} expanded={expanded} node={node} state={state} />
       )}
       {hasChildren && expanded ? (
-        <SidebarMenuSub>
+        <ChannelSubList>
           {node.children.map((child) => (
             <SidebarMenuSubItem key={child.path}>
               <ChannelNodeRows node={child} state={state} />
             </SidebarMenuSubItem>
           ))}
-        </SidebarMenuSub>
+        </ChannelSubList>
       ) : null}
     </>
   );
@@ -186,14 +211,12 @@ function ChannelNodeRows({ node, state }: { node: ChannelNode; state: TreeState 
 
 function ChannelRow({
   node,
-  nested,
   expanded,
   hasChildren,
   hidden,
   state,
 }: {
   node: ChannelNode;
-  nested: boolean;
   expanded: boolean;
   hasChildren: boolean;
   /** Unread state of folded sub-channels, shown on this row. */
@@ -205,60 +228,54 @@ function ChannelRow({
   const hasDraft = useHasDraft(`${state.board}/c/${node.path}`);
   if (!channel) return null;
   if (state.pending.has(node.path)) {
-    return <PendingChannelRow nested={nested} node={node} />;
+    return <PendingChannelRow node={node} />;
   }
-  const unread = channel.unread || (hidden?.unread ?? false);
-  const mentions = channel.mentions + (hidden?.mentions ?? 0);
+  const { unread, mentions } = rowActivity(channel, active, hidden);
   const link = <Link params={{ board: state.board, _splat: node.path }} to="/board/$board/c/$" />;
-  const className = cn(
-    "light:data-[active=true]:ring-1 light:data-[active=true]:ring-inset light:data-[active=true]:ring-sidebar-border/70",
-    unread && "font-semibold text-sidebar-foreground",
-    hasChildren && "pe-8",
-  );
   const content = (
     <>
       <ChannelIcon
-        className={nested ? "size-3.5" : "size-4"}
+        className={cn(
+          "size-4",
+          hasChildren &&
+            "group-hover/channel:invisible group-focus-within/channel:invisible pointer-coarse:invisible",
+        )}
+        kind={channel.kind}
         openTo={channel.openTo}
         visibility={channel.visibility}
       />
-      <span className="min-w-0 flex-1 truncate">{node.name}</span>
-      {unread && mentions === 0 ? <span className="sr-only">, unread</span> : null}
+      <span
+        className={cn(
+          "min-w-0 flex-1 truncate",
+          unread && !active && "font-semibold text-sidebar-foreground",
+        )}
+      >
+        {node.name}
+      </span>
       {hasDraft && !active ? (
         <>
           <PencilLineIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
           <span className="sr-only">, draft</span>
         </>
       ) : null}
-      {mentions > 0 ? <MentionPill count={mentions} /> : null}
+      <ActivityMark
+        activity={{ unread, mentions }}
+        srLabel={active ? ", unread sub-channels" : undefined}
+      />
     </>
   );
   return (
-    <>
-      {nested ? (
-        <SidebarMenuSubButton
-          className={className}
-          data-sidebar-parent={node.parent ?? undefined}
-          data-sidebar-row={node.path}
-          isActive={active}
-          render={link}
-        >
-          {content}
-        </SidebarMenuSubButton>
-      ) : (
-        <SidebarMenuButton
-          className={className}
-          data-sidebar-row={node.path}
-          isActive={active}
-          render={link}
-        >
-          {content}
-        </SidebarMenuButton>
-      )}
-      {hasChildren ? (
-        <FoldButton expanded={expanded} nested={nested} node={node} toggle={state.toggle} />
-      ) : null}
-    </>
+    <div className="group/channel relative">
+      <SidebarMenuButton
+        data-sidebar-parent={node.parent ?? undefined}
+        data-sidebar-row={node.path}
+        isActive={active}
+        render={link}
+      >
+        {content}
+      </SidebarMenuButton>
+      {hasChildren ? <FoldButton expanded={expanded} node={node} toggle={state.toggle} /> : null}
+    </div>
   );
 }
 
@@ -266,25 +283,12 @@ function ChannelRow({
  * A channel the server has not confirmed yet: shown where it will be, with a spinner, but not a
  * link, so nobody opens a channel that does not exist yet.
  */
-function PendingChannelRow({ node, nested }: { node: ChannelNode; nested: boolean }) {
-  const content = (
-    <>
-      <Spinner className={nested ? "size-3.5" : "size-4"} />
+function PendingChannelRow({ node }: { node: ChannelNode }) {
+  return (
+    <SidebarMenuButton aria-disabled render={<div />}>
+      <Spinner className="size-4 shrink-0" />
       <span className="min-w-0 flex-1 truncate">{node.name}</span>
       <span className="sr-only">, being created</span>
-    </>
-  );
-  const className = "cursor-default text-sidebar-muted-foreground hover:bg-transparent";
-  if (nested) {
-    return (
-      <SidebarMenuSubButton aria-disabled className={className} render={<div />}>
-        {content}
-      </SidebarMenuSubButton>
-    );
-  }
-  return (
-    <SidebarMenuButton aria-disabled className={className} render={<div />}>
-      {content}
     </SidebarMenuButton>
   );
 }
@@ -292,13 +296,11 @@ function PendingChannelRow({ node, nested }: { node: ChannelNode; nested: boolea
 /** A parent that is not a channel itself: a row that folds its channels. */
 function FolderRow({
   node,
-  nested,
   expanded,
   activity,
   state,
 }: {
   node: ChannelNode;
-  nested: boolean;
   expanded: boolean;
   activity: Activity | null;
   state: TreeState;
@@ -307,31 +309,23 @@ function FolderRow({
     <>
       <ChevronDownIcon
         aria-hidden
-        className={cn("size-3.5 transition-transform", !expanded && "-rotate-90")}
+        className={cn("size-4 shrink-0 transition-transform", !expanded && "-rotate-90")}
       />
-      <span className="min-w-0 flex-1 truncate">{node.name}</span>
-      {activity ? <ActivityMark activity={activity} /> : null}
+      <span
+        className={cn(
+          "min-w-0 flex-1 truncate",
+          activity?.unread && "font-semibold text-sidebar-foreground",
+        )}
+      >
+        {node.name}
+      </span>
+      <ActivityMark activity={activity} />
     </>
   );
-  const className = cn(activity?.unread && "font-semibold text-sidebar-foreground");
-  if (nested) {
-    return (
-      <SidebarMenuSubButton
-        aria-expanded={expanded}
-        className={className}
-        data-sidebar-parent={node.parent ?? undefined}
-        data-sidebar-row={node.path}
-        onClick={() => state.toggle(node.path)}
-        render={<button type="button" />}
-      >
-        {content}
-      </SidebarMenuSubButton>
-    );
-  }
   return (
     <SidebarMenuButton
       aria-expanded={expanded}
-      className={className}
+      data-sidebar-parent={node.parent ?? undefined}
       data-sidebar-row={node.path}
       onClick={() => state.toggle(node.path)}
       type="button"
@@ -341,54 +335,76 @@ function FolderRow({
   );
 }
 
+// Centers the 32px (28px on desktop) control over the row's 16px icon, which sits at
+// --sidebar-row-content-inset on every row.
+// After t3code@cba2f06 apps/web/src/components/ui/sidebar.tsx (stock row geometry).
 function FoldButton({
   node,
-  nested,
   expanded,
   toggle,
 }: {
   node: ChannelNode;
-  nested: boolean;
   expanded: boolean;
   toggle: (path: string) => void;
 }) {
   return (
-    <button
-      aria-expanded={expanded}
-      aria-label={expanded ? `Fold #${node.path}` : `Unfold #${node.path}`}
-      className={cn(
-        "absolute end-1 flex size-6 items-center justify-center rounded-md text-(--sidebar-icon-color) outline-none hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
-        nested ? "top-0.5" : "top-1",
-      )}
-      data-sidebar-action-for={node.path}
-      onClick={() => toggle(node.path)}
-      type="button"
-    >
-      <ChevronDownIcon
-        aria-hidden
-        className={cn("size-3.5 transition-transform", !expanded && "-rotate-90")}
-      />
-    </button>
-  );
-}
-
-function MentionPill({ count }: { count: number }) {
-  return (
-    <span className="ms-auto flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-destructive px-1.5 font-semibold text-2xs text-white tabular-nums">
-      {count > 99 ? "99+" : count}
-      <span className="sr-only">{count === 1 ? " mention" : " mentions"}</span>
+    <span className="absolute start-[calc(var(--sidebar-row-content-inset)-8px)] top-1/2 inline-flex -translate-y-1/2 opacity-0 group-hover/channel:opacity-100 group-focus-within/channel:opacity-100 pointer-coarse:opacity-100 sm:start-[calc(var(--sidebar-row-content-inset)-6px)]">
+      <SharedTooltipTrigger
+        label={expanded ? `Fold #${node.path}` : `Unfold #${node.path}`}
+        render={
+          <Button
+            variant="ghost-muted"
+            size="icon-sm"
+            aria-expanded={expanded}
+            aria-label={expanded ? `Fold #${node.path}` : `Unfold #${node.path}`}
+            data-sidebar-action-for={node.path}
+            onClick={() => toggle(node.path)}
+            type="button"
+          />
+        }
+        side="right"
+      >
+        <ChevronDownIcon
+          aria-hidden
+          className={cn("size-4 shrink-0 transition-transform", !expanded && "-rotate-90")}
+        />
+      </SharedTooltipTrigger>
     </span>
   );
 }
 
-/** What a folded section or parent hides: a mention pill, or a dot for unread. */
-function ActivityMark({ activity }: { activity: Activity }) {
-  if (activity.mentions > 0) return <MentionPill count={activity.mentions} />;
-  if (!activity.unread) return null;
+function MentionPill({ count }: { count: number }) {
+  return <BadgeTooltip count={count} label={`${count} ${count === 1 ? "mention" : "mentions"}`} />;
+}
+
+/**
+ * A row's reserved trailing column: mentions win over the unread dot, including folded children.
+ * `inline` sits it right after a label instead (the folded Channels section).
+ */
+function ActivityMark({
+  activity,
+  inline = false,
+  srLabel = ", unread",
+}: {
+  activity: Activity | null;
+  inline?: boolean;
+  srLabel?: string;
+}) {
   return (
-    <span className="ms-auto flex shrink-0 items-center">
-      <span aria-hidden className="size-1.5 rounded-full bg-sidebar-foreground" />
-      <span className="sr-only">unread</span>
+    <span
+      className={cn(
+        "inline-flex h-[18px] shrink-0 items-center",
+        inline ? "font-normal" : "ms-auto min-w-[18px] justify-end",
+      )}
+    >
+      {activity && activity.mentions > 0 ? (
+        <MentionPill count={activity.mentions} />
+      ) : activity?.unread ? (
+        <>
+          <span aria-hidden className="size-1.5 rounded-full bg-foreground/60" />
+          <span className="sr-only">{srLabel}</span>
+        </>
+      ) : null}
     </span>
   );
 }

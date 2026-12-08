@@ -1,43 +1,59 @@
 // One Inbox item: a task that waits on you (with Approve, Reject or Answer right here), a
-// mention of you, or a task assigned to you. Unread items are bold with a dot. The row opens
+// mention of you, or a task assigned to you. Unread items have a semibold title and a dot. The row opens
 // its thread in the side panel; buttons inside it act without opening anything.
 // After t3code@cba2f06 apps/web/src/components/workflows/WorkflowInbox.tsx (one decision per
 // item, acted on in place).
-import { cn } from "@birdwatch/factory-ui/src/lib/utils";
 import { Button } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/button";
 import { SharedTooltipTrigger } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/shared-tooltip";
 import { Spinner } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/spinner";
 import { Link } from "@tanstack/react-router";
-import { CheckIcon, MessageSquareReplyIcon } from "lucide-react";
+import {
+  CornerUpRightIcon,
+  MessagesSquareIcon,
+  CheckIcon,
+  MailIcon,
+  MessageSquareReplyIcon,
+  PanelRightOpenIcon,
+} from "lucide-react";
 import { useState } from "react";
 
-import { ActorName } from "~/components/actor-name";
+import { MessageTitle } from "~/components/message-text";
 import { Avatar } from "~/components/avatar";
-import { MessageText } from "~/components/message-text";
-import { LeasePill, TaskStateChip, TaskStateGlyph } from "~/components/task-state";
-import { RelativeTime } from "~/components/time";
+import { AssigneeChip, LeaseChip, TaskStateGlyph } from "~/components/task-state";
+import { useMarkChannelRead, useMarkThreadRead } from "~/data/read-state";
 import type { Me } from "~/data/queries";
-import { actorName, type MessageView, titleOf } from "~/lib/board";
-import { threadSearch } from "~/lib/navigation";
+import type { MessageView } from "~/lib/board";
+import { taskSearch, threadSearch } from "~/lib/navigation";
 
+import { STORY_LINK, StoryActor, StoryRow } from "../activity/story-row";
+import { restorePreviewMentions } from "../activity/story-text";
 import { InlineAnswer } from "../tasks/task-details";
 import { type TaskRights, useTaskActions } from "../tasks/task-actions";
-import type { InboxItem } from "./queries";
-
-const STRETCH =
-  "outline-none after:absolute after:inset-0 after:rounded-md focus-visible:after:ring-1 focus-visible:after:ring-ring focus-visible:after:ring-inset";
+import { newestInThread, type InboxItem } from "./queries";
+import { RootLink, rootOpenLabel, rootTitle } from "../search/root-link";
 
 function rootOf(item: InboxItem): MessageView {
   return item.kind === "mention" ? item.mention.thread.root : item.thread.root;
 }
 
+/**
+ * Where the item lives, after the verb. A task has no channel, and its subject line already shows
+ * the task icon and number, so it needs no place here.
+ */
+function where(root: MessageView, task: string = ""): string {
+  return root.channel === null ? task : ` in #${root.channel}`;
+}
+
 /** The first line: who did what, in plain words. */
 function Headline({ item }: { item: InboxItem }) {
+  const weight = "medium";
   if (item.kind === "mention") {
     return (
       <>
-        <ActorName actor={item.mention.by} />{" "}
-        <span className="text-muted-foreground">mentioned you</span>
+        <StoryActor actor={item.mention.by} weight={weight} />{" "}
+        <span className="text-muted-foreground">
+          mentioned you{where(rootOf(item), " in a task")}
+        </span>
       </>
     );
   }
@@ -53,14 +69,19 @@ function Headline({ item }: { item: InboxItem }) {
             : "put it on hold";
     return (
       <>
-        <ActorName actor={task.hold.by} /> <span className="text-muted-foreground">{words}</span>
+        <StoryActor actor={task.hold.by} weight={weight} />{" "}
+        <span className="text-muted-foreground">
+          {words}
+          {where(item.thread.root)}
+        </span>
       </>
     );
   }
   if (item.kind === "assigned" && task?.for) {
     return (
       <span className="text-muted-foreground">
-        Assigned to <ActorName actor={task.for} />
+        Assigned to <StoryActor actor={task.for} weight={weight} />
+        {where(item.thread.root)}
       </span>
     );
   }
@@ -88,7 +109,7 @@ function NeedsYouActions({ root, me }: { root: MessageView; me: Me }) {
             variant="default"
           >
             {actions.pending && !answerFirst ? (
-              <Spinner className="size-3" />
+              <Spinner />
             ) : answerFirst ? (
               <MessageSquareReplyIcon aria-hidden="true" />
             ) : primary.id === "approve" ? (
@@ -133,19 +154,28 @@ export function InboxRow({
   me,
   selected,
   onMarkRead,
+  mentionActors,
 }: {
   item: InboxItem;
+  mentionActors: readonly string[];
   me: Me;
   selected: boolean;
   onMarkRead: (item: InboxItem) => void;
 }) {
+  const markThread = useMarkThreadRead();
+  const markChannel = useMarkChannelRead();
   const root = rootOf(item);
   const task = root.task;
-  const title = titleOf(root.text) || (task ? "Untitled task" : "Message");
+  const summary = item.kind === "mention" ? item.mention.thread : item.thread;
+  const title = rootTitle(root, summary.title);
   const message = item.kind === "mention" ? item.mention.message : undefined;
   const body =
     item.kind === "mention"
-      ? (item.mention.excerpt ?? null)
+      ? item.mention.message === root.id
+        ? root.text
+        : item.mention.thread.last?.id === item.mention.message
+          ? item.mention.thread.last.text
+          : restorePreviewMentions(item.mention.excerpt ?? "", mentionActors)
       : item.kind === "needs"
         ? (task?.hold?.reason ?? null)
         : null;
@@ -153,99 +183,138 @@ export function InboxRow({
     item.kind === "mention" ? item.mention.by : item.kind === "needs" ? task?.hold?.by : null;
 
   return (
-    <article
-      aria-current={selected ? "true" : undefined}
-      className={cn(
-        "group/inbox relative flex gap-3 rounded-md py-2.5 ps-5 pe-3",
-        selected ? "bg-accent" : "hover:bg-accent/60",
-      )}
-      data-inbox-root={item.root}
-    >
-      {item.unread ? (
-        <span
-          aria-hidden="true"
-          className="absolute start-1.5 top-4 size-2 rounded-full bg-primary"
-        />
-      ) : null}
-      {who ? (
-        <Avatar actor={who} className="mt-0.5" size="sm" />
-      ) : task ? (
-        <span className="mt-1 grid size-7 shrink-0 place-items-center">
-          <TaskStateGlyph state={task.state} />
-        </span>
-      ) : (
-        <span aria-hidden="true" className="size-7 shrink-0" />
-      )}
-      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <p className="flex min-w-0 items-baseline gap-1.5 text-sm">
-          <span className="min-w-0 truncate">
-            <Headline item={item} />
+    <StoryRow
+      actions={
+        <>
+          <SharedTooltipTrigger
+            label={item.unread ? "Mark read (E)" : "Mark unread"}
+            render={
+              <Button
+                aria-label={`Mark #${root.id} ${item.unread ? "read" : "unread"}`}
+                className="relative z-10"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  if (item.unread) onMarkRead(item);
+                  else {
+                    const through =
+                      item.kind === "mention" ? Number(item.mention.message) : newestInThread(item);
+                    markThread({
+                      board: root.board,
+                      root: Number(item.root),
+                      through,
+                      unread: true,
+                    });
+                    if (
+                      item.kind === "mention" &&
+                      item.mention.message === item.root &&
+                      typeof root.channel === "string"
+                    ) {
+                      markChannel({
+                        board: root.board,
+                        channel: root.channel,
+                        through: Number(item.root),
+                        unread: true,
+                      });
+                    }
+                  }
+                }}
+                size="icon-xs"
+                variant="ghost-muted"
+              />
+            }
+          >
+            {item.unread ? <CheckIcon aria-hidden="true" /> : <MailIcon aria-hidden="true" />}
+          </SharedTooltipTrigger>
+          <SharedTooltipTrigger
+            label="Open in panel"
+            render={
+              <Button
+                aria-label="Open in panel"
+                className="relative z-10"
+                size="icon-xs"
+                variant="ghost-muted"
+                render={
+                  <Link
+                    to="."
+                    search={(root.channel === null ? taskSearch : threadSearch)(root.id, message)}
+                  />
+                }
+              />
+            }
+          >
+            <PanelRightOpenIcon aria-hidden="true" />
+          </SharedTooltipTrigger>
+          <SharedTooltipTrigger
+            label={rootOpenLabel(root)}
+            render={
+              <Button
+                aria-label={rootOpenLabel(root)}
+                onClick={(event) => event.stopPropagation()}
+                className="relative z-10"
+                size="icon-xs"
+                variant="ghost-muted"
+                render={<RootLink board={root.board} root={root} message={message} />}
+              />
+            }
+          >
+            <CornerUpRightIcon aria-hidden="true" />
+          </SharedTooltipTrigger>
+        </>
+      }
+      at={item.at}
+      avatar={
+        who ? (
+          <Avatar actor={who} className="size-6" size="sm" />
+        ) : task ? (
+          <span className="grid size-6 shrink-0 place-items-center">
+            <TaskStateGlyph state={task.state} />
           </span>
-          {item.unread ? <span className="sr-only">Unread.</span> : null}
-          <RelativeTime className="ms-auto shrink-0 text-muted-foreground text-xs" at={item.at} />
-        </p>
-        <p className="flex min-w-0 items-center gap-1.5 text-sm">
-          {task ? <TaskStateGlyph className="size-3.5" state={task.state} /> : null}
+        ) : (
+          <span aria-hidden="true" className="size-6 shrink-0" />
+        )
+      }
+      headline={<Headline item={item} />}
+      inboxRoot={item.root}
+      me={me.actor}
+      preview={body ? restorePreviewMentions(body, mentionActors) : null}
+      selected={selected}
+      subject={
+        <>
+          {task ? (
+            <TaskStateGlyph className="size-3.5" state={task.state} />
+          ) : (
+            <MessagesSquareIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+          )}
           <Link
-            className={cn(
-              "min-w-0 truncate text-foreground",
-              item.unread ? "font-semibold" : "font-medium",
-              STRETCH,
-            )}
+            className={`${STORY_LINK} flex min-w-0 flex-1 items-center gap-2 ${item.unread ? "font-semibold text-foreground" : "font-medium text-foreground/80"}`}
             data-inbox-row=""
-            search={threadSearch(root.id, message)}
+            search={(root.channel === null ? taskSearch : threadSearch)(root.id, message)}
             to="."
           >
-            <span className="me-1 font-mono font-normal text-muted-foreground tabular-nums">
-              #{root.id}
+            <span className="min-w-0 truncate">
+              <MessageTitle text={restorePreviewMentions(title, mentionActors)} me={me.actor} />
             </span>
-            {title}
-          </Link>
-          <span className="shrink-0 text-muted-foreground text-xs">in #{root.channel}</span>
-        </p>
-        {item.kind === "assigned" && task ? (
-          <p className="flex flex-wrap items-center gap-1.5 text-xs">
-            <TaskStateChip state={task.state} />
-            {task.claim ? (
-              <>
-                <span className="text-muted-foreground">
-                  claimed by {actorName(task.claim.actor)}
-                </span>
-                <LeasePill until={task.claim.until} />
-              </>
+            {root.channel === null ? (
+              <span className="shrink-0 text-xs font-normal text-muted-foreground tabular-nums">
+                #{root.id}
+              </span>
             ) : null}
-          </p>
-        ) : null}
-        {body ? (
-          <div className="line-clamp-3 max-h-[3.6lh] max-w-full overflow-hidden [&_a]:relative [&_a]:z-10">
-            <MessageText
-              className="text-[13px] text-muted-foreground"
-              me={me.actor}
-              preview
-              text={body}
-            />
-          </div>
-        ) : null}
-        {item.kind === "needs" && task?.state === "blocked" ? (
-          <NeedsYouActions me={me} root={root} />
-        ) : null}
-      </div>
-      {item.unread ? (
-        <SharedTooltipTrigger
-          label="Mark read (E)"
-          render={
-            <Button
-              aria-label={`Mark #${root.id} read`}
-              className="relative z-10 shrink-0 self-start opacity-0 focus-visible:opacity-100 group-hover/inbox:opacity-100 group-focus-within/inbox:opacity-100 max-sm:opacity-100"
-              onClick={() => onMarkRead(item)}
-              size="icon-xs"
-              variant="ghost-muted"
-            />
-          }
-        >
-          <CheckIcon aria-hidden="true" />
-        </SharedTooltipTrigger>
+          </Link>
+        </>
+      }
+      title={title}
+      unread={item.unread}
+    >
+      {/* The state already shows as the named glyph before the title; only the claim adds chips. */}
+      {item.kind === "assigned" && task?.claim ? (
+        <div className="flex flex-wrap items-center gap-1.5">
+          <AssigneeChip actor={task.claim.actor} />
+          <LeaseChip actor={task.claim.actor} until={task.claim.until} variant="text" />
+        </div>
       ) : null}
-    </article>
+      {item.kind === "needs" && task?.state === "blocked" ? (
+        <NeedsYouActions me={me} root={root} />
+      ) : null}
+    </StoryRow>
   );
 }

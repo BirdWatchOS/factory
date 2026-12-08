@@ -9,7 +9,8 @@ import { SmilePlusIcon } from "lucide-react";
 import { useState } from "react";
 
 import { EmojiPicker } from "~/components/emoji-picker";
-import { actorName, type MessageView } from "~/lib/board";
+import { authorDisplay } from "~/components/actor-name";
+import { type MessageView } from "~/lib/board";
 
 import { useTimelineActions } from "./timeline-actions";
 
@@ -22,6 +23,10 @@ export interface ReactionGroup {
   name: string | null;
   actors: string[];
 }
+
+// After t3code@cba2f06 apps/web/src/components/pullRequest/PullRequestReactions.tsx (ReactionBar)
+const PILL_CLASS =
+  "inline-flex h-6 shrink-0 items-center gap-1 rounded-full border px-2 text-xs outline-none transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";
 
 const NAME = /^[\w+-]+$/;
 
@@ -56,9 +61,11 @@ export function reactorsText(
   names: ReadonlyMap<string, string>,
 ): string {
   const ordered = actors.includes(me) ? [me, ...actors.filter((a) => a !== me)] : [...actors];
-  const shown = ordered
-    .slice(0, 8)
-    .map((actor) => (actor === me ? "You" : (names.get(actor) ?? actorName(actor))));
+  const shown = ordered.slice(0, 8).map((actor) => {
+    if (actor === me) return "You";
+    const author = authorDisplay(actor, names);
+    return `${author.name}${author.via ? ` via ${author.via}` : ""}`;
+  });
   const rest = ordered.length - shown.length;
   if (rest > 0) return `${shown.join(", ")} and ${rest} ${rest === 1 ? "other" : "others"}`;
   if (shown.length <= 1) return shown.join("");
@@ -73,8 +80,8 @@ export function Reactions({ message, className }: { message: MessageView; classN
   const actions = useTimelineActions();
   const [pickerOpen, setPickerOpen] = useState(false);
   const groups = reactionGroups(message);
-  if (groups.length === 0) return null;
   const canReact = actions.canReact(message);
+  if (groups.length === 0) return null;
   const me = actions.me.actor;
 
   return (
@@ -105,12 +112,11 @@ export function Reactions({ message, className }: { message: MessageView; classN
                 aria-pressed={mine}
                 aria-disabled={canReact ? undefined : true}
                 className={cn(
-                  "inline-flex h-6 cursor-pointer items-center gap-1 rounded-full border px-2 text-xs tabular-nums outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring aria-disabled:cursor-default pointer-coarse:h-8",
+                  PILL_CLASS,
                   mine
-                    ? "border-primary/40 bg-primary/10 text-foreground"
-                    : "border-border/70 text-muted-foreground",
-                  canReact &&
-                    (mine ? "hover:bg-primary/15" : "hover:bg-accent hover:text-foreground"),
+                    ? "border-primary/60 bg-primary/10 text-foreground"
+                    : "border-border/70 bg-muted/40 text-muted-foreground",
+                  canReact ? "hover:border-primary/60" : "cursor-default",
                 )}
                 onClick={() => {
                   if (canReact) actions.react(message, group.emoji);
@@ -119,31 +125,40 @@ export function Reactions({ message, className }: { message: MessageView; classN
               />
             }
           >
-            <span aria-hidden="true" className="font-emoji text-[15px] leading-none">
+            <span aria-hidden="true" className="font-emoji text-sm leading-none">
               {group.glyph ?? `:${group.name ?? group.emoji}:`}
             </span>
-            <span aria-hidden="true">{count}</span>
+            <span aria-hidden="true" className="tabular-nums">
+              {count}
+            </span>
           </SharedTooltipTrigger>
         );
       })}
       {canReact ? (
-        <EmojiPicker
-          onOpenChange={setPickerOpen}
-          onPick={(emoji) => actions.react(message, emoji)}
-          open={pickerOpen}
-          trigger={
-            <button
-              aria-label="Add reaction"
-              className={cn(
-                "inline-flex size-6 cursor-pointer items-center justify-center rounded-full border border-border/70 text-muted-foreground opacity-0 outline-none transition-opacity hover:bg-accent hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring group-hover/timeline-row:opacity-100 group-focus-within/timeline-row:opacity-100 pointer-coarse:size-8 pointer-coarse:opacity-100",
-                pickerOpen && "opacity-100",
-              )}
-              type="button"
-            >
-              <SmilePlusIcon aria-hidden="true" className="size-3.5" />
-            </button>
-          }
-        />
+        <span
+          className={cn(
+            "inline-flex opacity-0 group-hover/timeline-row:opacity-100 group-focus-within/timeline-row:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100",
+            pickerOpen && "opacity-100",
+          )}
+        >
+          <EmojiPicker
+            onOpenChange={setPickerOpen}
+            onPick={(emoji) => actions.react(message, emoji)}
+            open={pickerOpen}
+            trigger={
+              <button
+                aria-label="Add reaction"
+                className={cn(
+                  PILL_CLASS,
+                  "border-border/70 px-1.5 text-muted-foreground hover:border-primary/60 hover:text-foreground",
+                )}
+                type="button"
+              >
+                <SmilePlusIcon aria-hidden="true" className="size-3.5" />
+              </button>
+            }
+          />
+        </span>
       ) : null}
     </div>
   );

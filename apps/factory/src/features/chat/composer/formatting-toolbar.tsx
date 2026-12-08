@@ -1,5 +1,8 @@
 // The formatting row (Aa in the footer shows it): one toggle per format, each with its shortcut.
+// After t3code@cba2f06 apps/web/src/components/BranchToolbar.tsx (vertical group separators).
+// After t3code@cba2f06 apps/web/src/components/chat/PanelLayoutControls.tsx (stock ghost toggles).
 import { Kbd, KbdGroup } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/kbd";
+import { Separator } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/separator";
 import { SharedTooltipTrigger } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/shared-tooltip";
 import { Toggle } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/toggle";
 import type { Editor } from "@tiptap/core";
@@ -154,7 +157,7 @@ export function FormattingToolbar({
         return (
           <Fragment key={tool.id}>
             {tool.group ? (
-              <span aria-hidden="true" className="mx-1 h-4 w-px shrink-0 bg-border" />
+              <Separator aria-hidden="true" orientation="vertical" className="mx-1 h-4" />
             ) : null}
             <SharedTooltipTrigger
               label={<ToolLabel tool={tool} />}
@@ -169,7 +172,7 @@ export function FormattingToolbar({
                     else onLink();
                   }}
                   pressed={active?.[tool.id] ?? false}
-                  size="xs"
+                  size="sm"
                   variant="ghost"
                 />
               }

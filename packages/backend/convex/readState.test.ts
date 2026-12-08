@@ -238,8 +238,7 @@ test("marks find the board without its doc, and mark all read covers assigned ta
   const { t, toan, ana } = await setup();
   const { task } = await ana.mutation(api.board.createTask, {
     board,
-    channel: "build",
-    text: "Fix the build",
+    title: "Fix the build",
     for: "user:ana",
   });
   await toan.mutation(api.board.post, { board, re: task.id, text: "Any news?" });

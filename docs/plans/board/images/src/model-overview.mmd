@@ -2,16 +2,28 @@ flowchart LR
   subgraph B["Board: main"]
     LOG[("Log<br/>seq 1, 2, 3 …")]
     subgraph C1["Channel: db/storage"]
-      subgraph T1["Thread #12"]
-        R1["Root #12<br/>labels: kind=feature<br/>task: claimed"]
+      subgraph T1["Titled thread #12: Storage plan"]
+        R1["Root #12<br/>title + body"]
         P1["Reply #14"]
         P2["Reply #17<br/>replyTo #14"]
       end
-      T2["Thread #20<br/>(not a task)"]
+      R2["Titled thread #20<br/>Release notes"]
     end
-    C2["Channel: db/general"]
+    C2["Channel: db/general<br/>titled threads"]
+    subgraph TS["Task scope: board-wide, no channel"]
+      subgraph TASK1["Task #21: Implement storage"]
+        Q1["Root #21<br/>title + brief<br/>state: claimed"]
+        QP["Task chat reply #22"]
+      end
+      Q2["Task #24<br/>Review storage"]
+    end
   end
   LOG -. "builds" .-> C1
   LOG -. "builds" .-> C2
+  LOG -. "builds" .-> TS
   R1 --- P1
   R1 --- P2
+  Q1 --- QP
+  Q1 -- "task-thread link" --- R1
+  R1 -- "thread-thread link" --- R2
+  Q1 -- "task-task link" --- Q2

@@ -240,3 +240,14 @@ export const inbox = apiQuery({
   returns: returns.inbox,
   handler: async (ctx, a) => await ops.inbox(ctx, a),
 });
+
+export const link = apiMutation({
+  args: args.link,
+  returns: returns.link,
+  handler: async (ctx, a) => await ops.link(ctx, a),
+});
+export const unlink = apiMutation({
+  args: args.unlink,
+  returns: returns.unlink,
+  handler: async (ctx, a) => await ops.unlink(ctx, a),
+});

@@ -1,10 +1,9 @@
 // Everyone with access: name and handle, email (owners only), role, their agents, and when they
 // were last active. Owners change roles, rename people and disable access from here; their own
-// row is fixed. In a narrow window the email and agents fold under the name, and on a phone each
+// role is disabled and locked. In a narrow window the email and agents fold under the name, and on a phone each
 // person is a card (SETTINGS_TABLE). A disabled person keeps full contrast: a badge and a muted
 // name say it.
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
-import { Badge } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/badge";
 import { Button } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/button";
 import {
   Menu,
@@ -28,9 +27,17 @@ import {
   TableHeader,
   TableRow,
 } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/table";
-import { MoreHorizontalIcon, PencilIcon, UserCheckIcon, UserXIcon } from "lucide-react";
+import {
+  ChevronDownIcon,
+  LockIcon,
+  MoreHorizontalIcon,
+  PencilIcon,
+  UserCheckIcon,
+  UserXIcon,
+} from "lucide-react";
 
 import { Avatar } from "~/components/avatar";
+import { Chip } from "~/components/chip";
 import { RelativeTime } from "~/components/time";
 
 import { ROLE_TEXT } from "./invite-dialog";
@@ -45,10 +52,6 @@ export interface PersonActions {
   onRename?: (person: Person) => void;
 }
 
-function agentsText(agents: readonly string[]): string {
-  return agents.length === 1 ? `agent ${agents[0]}` : `${agents.length} agents`;
-}
-
 function RoleCell({
   person,
   editable,
@@ -61,19 +64,54 @@ function RoleCell({
   onRoleChange: PersonActions["onRoleChange"];
 }) {
   const label = ROLE_TEXT[person.role].label;
-  if (isMe && editable) {
+  const disabled = !editable;
+  if (isMe) {
+    const lockReason =
+      person.role === "owner"
+        ? "The board owner's role can't be changed"
+        : "Members can't change their own role";
     return (
       <SharedTooltipTrigger
-        label="You can't change your own role. Ask another owner."
-        render={<span className="cursor-default text-foreground" tabIndex={0} />}
+        label={lockReason}
+        render={
+          <span
+            aria-label={`Role of ${person.name}: ${label}. ${lockReason}`}
+            role="group"
+            className="-ml-2 inline-flex h-7 items-center gap-1 rounded-md border border-transparent px-[calc(--spacing(2)-1px)] text-xs text-secondary-label outline-none sm:text-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+            tabIndex={0}
+          />
+        }
       >
         {label}
+        <LockIcon aria-hidden="true" className="size-3.5 text-muted-foreground" />
       </SharedTooltipTrigger>
     );
   }
-  if (!editable) return <span className="text-foreground">{label}</span>;
+  // After t3code@cba2f06 apps/web/src/components/ui/select.tsx (compact ghost trigger).
+  // The value starts 12px in: 1px border, 7px compact padding, and a 4px gap after the trigger's
+  // empty ::before (its before:rounded utility makes one; the ghost variant leaves it in the flex
+  // row). Cancel those 12px so the value shares the stock cell's text edge.
+  const trigger = (
+    <SelectTrigger
+      aria-label={`Role of ${person.name}`}
+      className="-ms-3 w-auto min-w-0"
+      disabled={disabled}
+      icon={
+        editable ? (
+          <ChevronDownIcon aria-hidden="true" className="size-3 text-muted-foreground" />
+        ) : (
+          false
+        )
+      }
+      size="compact"
+      variant="ghost"
+    >
+      <SelectValue>{label}</SelectValue>
+    </SelectTrigger>
+  );
   return (
     <Select
+      disabled={disabled}
       onValueChange={(value) => {
         if ((value === "owner" || value === "member") && value !== person.role) {
           onRoleChange(person, value);
@@ -81,9 +119,7 @@ function RoleCell({
       }}
       value={person.role}
     >
-      <SelectTrigger aria-label={`Role of ${person.name}`} className="w-26 min-w-0" size="xs">
-        <SelectValue>{label}</SelectValue>
-      </SelectTrigger>
+      {trigger}
       <SelectPopup align="start" alignItemWithTrigger={false}>
         <SelectItem value="member">{ROLE_TEXT.member.label}</SelectItem>
         <SelectItem value="owner">{ROLE_TEXT.owner.label}</SelectItem>
@@ -112,19 +148,17 @@ export function PeopleTable({
     <div className={SETTINGS_TABLE.container}>
       <Table className={SETTINGS_TABLE.table}>
         <TableHeader className={SETTINGS_TABLE.header}>
-          <TableRow className="hover:bg-transparent">
-            <TableHead className={SETTINGS_TABLE.head}>Person</TableHead>
-            {owner ? (
-              <TableHead className={cn(SETTINGS_TABLE.head, SETTINGS_TABLE.wide)}>Email</TableHead>
-            ) : null}
-            <TableHead className={SETTINGS_TABLE.head}>Role</TableHead>
-            <TableHead className={cn(SETTINGS_TABLE.head, SETTINGS_TABLE.wide)}>Agents</TableHead>
-            <TableHead className={SETTINGS_TABLE.head}>Last active</TableHead>
-            {owner ? (
-              <TableHead className={cn(SETTINGS_TABLE.head, SETTINGS_TABLE.actions)}>
-                <span className="sr-only">Actions</span>
-              </TableHead>
-            ) : null}
+          <TableRow>
+            <TableHead>Person</TableHead>
+            {owner ? <TableHead className={SETTINGS_TABLE.wide}>Email</TableHead> : null}
+            <TableHead>Role</TableHead>
+            <TableHead className={SETTINGS_TABLE.wide}>Connected agents</TableHead>
+            <TableHead>
+              <span className="block text-right">Last active</span>
+            </TableHead>
+            <TableHead className={cn(SETTINGS_TABLE.actions, "w-8 min-w-8")}>
+              <span className="sr-only">Actions</span>
+            </TableHead>
           </TableRow>
         </TableHeader>
         <TableBody className={SETTINGS_TABLE.body}>
@@ -132,10 +166,6 @@ export function PeopleTable({
             const isMe = person.handle === me;
             const disabled = person.disabledAt !== undefined;
             const agents = agentsOf(person.handle);
-            const folded = [
-              owner && person.email ? person.email : null,
-              agents.length > 0 ? agentsText(agents) : null,
-            ].filter((part) => part !== null);
             return (
               <TableRow className={SETTINGS_TABLE.row} key={person.handle}>
                 <TableCell className={cn(SETTINGS_TABLE.cell, SETTINGS_TABLE.main, "max-w-72")}>
@@ -156,79 +186,102 @@ export function PeopleTable({
                         >
                           {person.name}
                         </span>
-                        {isMe ? (
-                          <Badge size="sm" variant="secondary">
-                            You
-                          </Badge>
-                        ) : null}
+                        {isMe ? <Chip size="sm">You</Chip> : null}
                         {disabled ? (
-                          <Badge size="sm" variant="outline">
+                          <Chip size="sm" tone="neutral">
                             Disabled
-                          </Badge>
+                          </Chip>
                         ) : null}
                       </div>
                       <span className="truncate text-muted-foreground">
                         @{person.handle}
-                        {folded.length > 0 ? (
-                          <span className={SETTINGS_TABLE.folded}> · {folded.join(" · ")}</span>
+                        {owner && person.email ? (
+                          <span className={SETTINGS_TABLE.folded}> · {person.email}</span>
                         ) : null}
                       </span>
+                      {agents.length > 0 ? (
+                        <span
+                          className={cn(SETTINGS_TABLE.folded, "flex flex-wrap items-center gap-1")}
+                        >
+                          {agents.map((agent) => (
+                            <Chip size="sm" key={agent}>
+                              <Avatar
+                                actor={`user:${person.handle}+${agent}`}
+                                kind="agent"
+                                size="xs"
+                                className="size-3.5 text-3xs"
+                              />
+                              <span className="min-w-0 truncate">{agent}</span>
+                            </Chip>
+                          ))}
+                        </span>
+                      ) : null}
                     </div>
                   </div>
                 </TableCell>
                 {owner ? (
-                  <TableCell
-                    className={cn(
-                      SETTINGS_TABLE.cell,
-                      SETTINGS_TABLE.wide,
-                      "max-w-56 text-muted-foreground",
-                    )}
-                  >
-                    <span className="block truncate">{person.email ?? ""}</span>
+                  <TableCell className={cn(SETTINGS_TABLE.cell, SETTINGS_TABLE.wide, "max-w-56")}>
+                    <span className="block truncate text-muted-foreground">
+                      {person.email || "—"}
+                    </span>
                   </TableCell>
                 ) : null}
                 <TableCell className={cn(SETTINGS_TABLE.cell, SETTINGS_TABLE.line)}>
-                  <span aria-hidden="true" className={SETTINGS_TABLE.cardLabel}>
-                    Role
-                  </span>
-                  <RoleCell
-                    editable={owner}
-                    isMe={isMe}
-                    onRoleChange={actions.onRoleChange}
-                    person={person}
-                  />
+                  <div className={SETTINGS_TABLE.lineContent}>
+                    <span aria-hidden="true" className={SETTINGS_TABLE.cardLabel}>
+                      Role
+                    </span>
+                    <RoleCell
+                      editable={owner}
+                      isMe={isMe}
+                      onRoleChange={actions.onRoleChange}
+                      person={person}
+                    />
+                  </div>
                 </TableCell>
-                <TableCell
-                  className={cn(SETTINGS_TABLE.cell, SETTINGS_TABLE.wide, "text-muted-foreground")}
-                >
+                <TableCell className={cn(SETTINGS_TABLE.cell, SETTINGS_TABLE.wide)}>
                   {agents.length === 0 ? (
-                    "None"
+                    <span className="text-muted-foreground">—</span>
                   ) : (
-                    <SharedTooltipTrigger
-                      label={agents.join(", ")}
-                      render={<span className="cursor-default tabular-nums" tabIndex={0} />}
-                    >
-                      {agents.length === 1 ? agents[0] : `${agents.length} agents`}
-                    </SharedTooltipTrigger>
+                    <div className="flex flex-wrap gap-1">
+                      {agents.map((agent) => (
+                        <Chip size="sm" key={agent}>
+                          <Avatar
+                            actor={`user:${person.handle}+${agent}`}
+                            kind="agent"
+                            size="xs"
+                            className="size-3.5 text-3xs"
+                          />
+                          <span className="min-w-0 truncate">{agent}</span>
+                        </Chip>
+                      ))}
+                    </div>
                   )}
+                </TableCell>
+                <TableCell className={cn(SETTINGS_TABLE.cell, SETTINGS_TABLE.line)}>
+                  <div
+                    className={cn(
+                      SETTINGS_TABLE.lineContent,
+                      "@max-[30rem]/settings-table:justify-end",
+                    )}
+                  >
+                    <span aria-hidden="true" className={SETTINGS_TABLE.cardLabel}>
+                      Last active
+                    </span>
+                    <span className="block text-right text-xs text-muted-foreground tabular-nums">
+                      {person.lastSeenAt !== undefined ? (
+                        <RelativeTime at={person.lastSeenAt} />
+                      ) : (
+                        "—"
+                      )}
+                    </span>
+                  </div>
                 </TableCell>
                 <TableCell
-                  className={cn(SETTINGS_TABLE.cell, SETTINGS_TABLE.line, "text-muted-foreground")}
+                  className={cn(SETTINGS_TABLE.cell, SETTINGS_TABLE.actions, "w-8 min-w-8")}
                 >
-                  <span aria-hidden="true" className={SETTINGS_TABLE.cardLabel}>
-                    Last active
-                  </span>
-                  {person.lastSeenAt !== undefined ? (
-                    <RelativeTime at={person.lastSeenAt} />
-                  ) : (
-                    "Never"
-                  )}
-                </TableCell>
-                {owner ? (
-                  <TableCell
-                    className={cn(SETTINGS_TABLE.cell, SETTINGS_TABLE.actions, "text-end")}
-                  >
-                    {isMe ? null : (
+                  <div className="text-end">
+                    {!owner || isMe ? null : (
                       <Menu>
                         <MenuTrigger
                           render={
@@ -239,7 +292,7 @@ export function PeopleTable({
                             />
                           }
                         >
-                          <MoreHorizontalIcon aria-hidden="true" />
+                          <MoreHorizontalIcon aria-hidden="true" className="size-4" />
                         </MenuTrigger>
                         <MenuPopup align="end">
                           {actions.onRename ? (
@@ -265,8 +318,8 @@ export function PeopleTable({
                         </MenuPopup>
                       </Menu>
                     )}
-                  </TableCell>
-                ) : null}
+                  </div>
+                </TableCell>
               </TableRow>
             );
           })}

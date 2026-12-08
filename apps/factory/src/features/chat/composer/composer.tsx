@@ -1,14 +1,18 @@
 // The composer: a Tiptap editor in the composer card. Enter sends at once (the message shows
-// dimmed until the server has it); drafts are kept per channel and per thread.
+// dimmed until the server has it); drafts are kept per thread or task.
 // After t3code@cba2f06 apps/web/src/components/chat/ChatComposer.tsx (the form, banner dock and
-// footer) and apps/web/src/components/ChatView.tsx (the surface around it).
+// footer), apps/web/src/components/ChatView.tsx (the surface around it), and
+// apps/web/src/components/ui/shared-tooltip.tsx (the emoji trigger).
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
 import { ComposerBanner } from "@birdwatch/factory-ui/src/vendor/t3code/components/chat/ComposerBanner";
 import {
   ComposerBannerStack,
   type ComposerBannerStackItem,
 } from "@birdwatch/factory-ui/src/vendor/t3code/components/chat/ComposerBannerStack";
-import { ComposerControl } from "@birdwatch/factory-ui/src/vendor/t3code/components/chat/ComposerControl";
+import {
+  ComposerControl,
+  ComposerControlIcon,
+} from "@birdwatch/factory-ui/src/vendor/t3code/components/chat/ComposerControl";
 import { ComposerPromptLengthValidation } from "@birdwatch/factory-ui/src/vendor/t3code/components/chat/ComposerPromptLengthValidation";
 import {
   composerMainSurfaceClassName,
@@ -18,7 +22,11 @@ import {
   ReadOnlyComposerBar,
   ReadOnlyComposerLead,
 } from "@birdwatch/factory-ui/src/vendor/t3code/components/chat/ReadOnlyComposerBar";
-import { SharedTooltipTrigger } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/shared-tooltip";
+import {
+  SharedTooltipTrigger,
+  useSharedTooltip,
+} from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/shared-tooltip";
+import { Kbd } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/kbd";
 import { useStableCallback } from "@birdwatch/factory-ui/src/vendor/t3code/hooks/useStableCallback";
 import { useDebouncer } from "@tanstack/react-pacer";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -26,17 +34,16 @@ import { useNavigate } from "@tanstack/react-router";
 import type { Editor } from "@tiptap/core";
 import type { Node as PMNode } from "@tiptap/pm/model";
 import { useEditorState } from "@tiptap/react";
-import { AtSignIcon, LockIcon, SmileIcon, TypeIcon } from "lucide-react";
+import { ALargeSmall, AtSignIcon, LockIcon, SmileIcon } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import { EmojiPicker } from "~/components/emoji-picker";
 import { q, useMe } from "~/data/queries";
 import { newKey } from "~/lib/board";
-import { threadSearch } from "~/lib/navigation";
+import { taskSearch, threadSearch } from "~/lib/navigation";
 
 import { useComposerBanners } from "./banners";
 import {
-  type ComposerMode,
   type ComposerTarget,
   draftKeyFor,
   drafts,
@@ -48,7 +55,6 @@ import {
   EDITOR_CLASS,
   getComposerMarkdown,
   loadMarkdown,
-  refreshPlaceholder,
   serializeDoc,
   useComposerEditor,
 } from "./editor";
@@ -58,20 +64,17 @@ import { FormattingToolbar } from "./formatting-toolbar";
 import { fetchLastOwnMessage, lastOwnMessageInCache } from "./last-message";
 import { isTooLong, LengthCounter, lengthError } from "./length-counter";
 import { type LinkDraft, linkDraftAt, LinkPopover } from "./link-popover";
-import { ModeSelect } from "./mode-select";
 import { dismissMentionWarnings, lastSentId, useSend } from "./send";
 import { SendButton } from "./send-button";
 import { type MentionScope, SuggestionMenu } from "./suggestion-menu";
 import { createTriggerStore } from "./use-trigger-state";
 
 export interface ComposerProps {
-  target: ComposerTarget;
-  /** "Message #general" or "Reply…". Task mode shows "Describe the task…" instead. */
+  target: Extract<ComposerTarget, { root: string | number }>;
+  /** The reply field's placeholder. */
   placeholder: string;
   /** Focus on mount (not on touch screens, where it would open the keyboard). */
   autoFocus?: boolean;
-  /** Offer "Task" next to "Message". Channels only. */
-  allowTask?: boolean;
   /**
    * Esc in the composer when none of its own menus or popups is open. `empty`: the box holds
    * no text. Return true when the key was used (marking the channel read, closing the thread);
@@ -80,11 +83,17 @@ export interface ComposerProps {
   onEscape?: (state: { empty: boolean }) => boolean;
 }
 
-const EDITOR_HEIGHT = "max-h-52 min-h-[calc(2lh+--spacing(2))]";
-const TASK_PLACEHOLDER = "Describe the task…";
-
+const EDITOR_HEIGHT = "max-h-[max(36px,calc(40vh-4rem))] min-h-7 text-sm leading-5";
+const ADD_EMOJI_TIP = { render: () => "Add emoji", contentKey: "add-emoji" } as const;
+/** Typing @ does the same as the button; the tooltip teaches it. A constant, so the open tooltip is stable. */
+const MENTION_TIP = (
+  <span className="flex items-center gap-2">
+    Mention someone
+    <Kbd>@</Kbd>
+  </span>
+);
 /** The composer card: banners, optional formatting row, the editor and the footer. */
-function ComposerCard({
+export function ComposerCard({
   banners,
   toolbar,
   body,
@@ -106,7 +115,8 @@ function ComposerCard({
   children?: ReactNode;
 }) {
   return (
-    <ComposerSurface.Shell>
+    <ComposerSurface.Shell className="group/composer">
+      {/* After t3code@cba2f06 apps/web/src/components/chat/ComposerSurface.tsx */}
       <ComposerSurface.Host>
         <form
           className="mx-auto w-full min-w-0 max-w-(--chat-content-max-width)"
@@ -126,7 +136,7 @@ function ComposerCard({
               <div className="rounded-2xl" data-chat-composer-surface="true">
                 {toolbar}
                 <div
-                  className="relative px-4 pt-3.5 pb-2 sm:pt-4"
+                  className="relative px-4 pt-3 pb-2"
                   data-chat-composer-body="true"
                   ref={bodyRef}
                 >
@@ -134,7 +144,7 @@ function ComposerCard({
                 </div>
                 <ComposerPromptLengthValidation message={validation ?? null} />
                 <div
-                  className="flex min-w-0 flex-nowrap items-center gap-1 overflow-visible px-2 pb-2"
+                  className="relative flex min-w-0 flex-wrap items-center gap-1 overflow-visible px-2 pb-2"
                   data-chat-composer-footer="true"
                 >
                   <div className="flex min-w-0 flex-1 items-center gap-0.5">{footerStart}</div>
@@ -161,12 +171,12 @@ function PlaceholderBody({ text }: { text: string }) {
 
 const NO_BANNERS: ComposerBannerStackItem[] = [];
 
-function ComposerPlaceholder({ placeholder }: { placeholder: string }) {
+function ComposerPlaceholder({ placeholder, reply }: { placeholder: string; reply: boolean }) {
   return (
     <ComposerCard
       banners={NO_BANNERS}
       body={<PlaceholderBody text={placeholder} />}
-      footerEnd={<SendButton disabled mode="message" />}
+      footerEnd={<SendButton disabled reply={reply} />}
     />
   );
 }
@@ -187,27 +197,13 @@ function ReadOnlyComposer({ text }: { text: string }) {
 }
 
 interface ReadyProps {
-  target: ComposerTarget;
+  target: Extract<ComposerTarget, { root: string | number }>;
   draftKey: string;
   placeholder: string;
   autoFocus: boolean;
-  allowTask: boolean;
   onEscape?: ((state: { empty: boolean }) => boolean) | undefined;
-  /** The channel written in: the target's, or a thread root's once it has loaded. */
+  /** The root's channel, or null for a task. */
   channel?: string | null;
-}
-
-type Search = Record<string, unknown>;
-
-/**
- * Where to go to see message `id` when no row on screen shows it: in a thread, the reply in the
- * thread panel; in a channel, ?message= (the timeline loads older pages to find it), or the
- * message as a thread when a thread panel is open (?message= would point into that thread).
- */
-function revealSearch(target: ComposerTarget, id: string): (prev: Search) => Search {
-  if ("root" in target) return threadSearch(target.root, id);
-  const open = threadSearch(id);
-  return (prev) => (prev.thread === undefined ? { ...prev, message: Number(id) } : open(prev));
 }
 
 /** The newer of two message ids (message numbers grow). */
@@ -221,7 +217,6 @@ function LiveComposer({
   draftKey,
   placeholder,
   autoFocus,
-  allowTask,
   onEscape,
   channel = null,
 }: ReadyProps) {
@@ -230,9 +225,6 @@ function LiveComposer({
   const navigate = useNavigate();
   const send = useSend(target);
   const startEditing = useEditingStore((state) => state.startEditing);
-  const taskAllowed = allowTask && "channel" in target;
-  const storedMode = useDraftsStore((state) => state.drafts[draftKey]?.mode ?? "message");
-  const mode: ComposerMode = taskAllowed ? storedMode : "message";
   const toolbarOpen = useDraftsStore((state) => state.drafts[draftKey]?.toolbarOpen ?? false);
   const draftLength = useDraftsStore((state) => state.drafts[draftKey]?.markdown.length ?? 0);
   const restoredCount = useDraftsStore((state) => state.restored[draftKey] ?? 0);
@@ -241,11 +233,9 @@ function LiveComposer({
   const [trigger] = useState(createTriggerStore);
   const [anchor, setAnchor] = useState<HTMLDivElement | null>(null);
   const [linkDraft, setLinkDraft] = useState<LinkDraft | null>(null);
-  const [modeOpen, setModeOpen] = useState(false);
   const [emojiOpen, setEmojiOpen] = useState(false);
   const scope: MentionScope | null = channel ? { board: target.board, channel } : null;
-  const shownPlaceholder = mode === "task" ? TASK_PLACEHOLDER : placeholder;
-  const banners = useComposerBanners({ target, draftKey, mode });
+  const banners = useComposerBanners({ draftKey });
 
   // Saves the draft 300ms after typing stops; leaving the channel saves at once.
   const saveDraft = useDebouncer(
@@ -264,7 +254,7 @@ function LiveComposer({
     loadMarkdown(editor, "");
     drafts.clearText(draftKey);
     dismissMentionWarnings(draftKey);
-    send({ text, mode: taskAllowed ? current.mode : "message", idempotencyKey });
+    send({ text, idempotencyKey });
     return true;
   });
 
@@ -277,7 +267,10 @@ function LiveComposer({
       requestAnimationFrame(() => {
         if (useEditingStore.getState().editingId !== id || isEditorShown(id)) return;
         if (document.querySelector(`[data-row-id="${CSS.escape(id)}"]`)) return;
-        void navigate({ to: ".", search: revealSearch(target, id) });
+        void navigate({
+          to: ".",
+          search: (channel === null ? taskSearch : threadSearch)(target.root, id),
+        });
       }),
     );
   });
@@ -299,7 +292,7 @@ function LiveComposer({
 
   // Esc goes to the composer's own menus and popups first, then to the page.
   const escape = useStableCallback((editor: Editor): boolean => {
-    if (trigger.get() !== null || linkDraft !== null || modeOpen || emojiOpen) return false;
+    if (trigger.get() !== null || linkDraft !== null || emojiOpen) return false;
     return onEscape?.({ empty: editor.isEmpty }) === true;
   });
 
@@ -310,10 +303,7 @@ function LiveComposer({
   const onChange = useStableCallback((editor: Editor) => {
     saveDraft.maybeExecute(editor, editor.state.doc);
   });
-  // Read from the store, so a mode change shows its placeholder before React re-renders.
-  const getPlaceholder = useStableCallback(() =>
-    taskAllowed && drafts.get(draftKey).mode === "task" ? TASK_PLACEHOLDER : placeholder,
-  );
+  const getPlaceholder = useStableCallback(() => placeholder);
 
   const editor = useComposerEditor({
     initialMarkdown: initial.markdown,
@@ -328,6 +318,7 @@ function LiveComposer({
     onFocus: noteComposerFocus,
   });
   const isEmpty = useEditorState({ editor, selector: ({ editor: e }) => e?.isEmpty ?? true });
+  const pickerTip = useSharedTooltip(ADD_EMOJI_TIP, !!editor);
 
   // Typing or pasting with nothing focused comes here; Edit on a failed send focuses it. A send
   // that fails saves the draft first, so it sees text typed in the last 300ms.
@@ -398,7 +389,7 @@ function LiveComposer({
           {editor ? (
             <ComposerEditorContent editor={editor} />
           ) : (
-            <PlaceholderBody text={shownPlaceholder} />
+            <PlaceholderBody text={placeholder} />
           )}
         </>
       }
@@ -406,7 +397,7 @@ function LiveComposer({
       footerEnd={
         <>
           <LengthCounter length={draftLength} />
-          <SendButton disabled={isEmpty || tooLong} mode={mode} />
+          <SendButton disabled={isEmpty || tooLong} reply={"root" in target} />
         </>
       }
       footerStart={
@@ -422,10 +413,10 @@ function LiveComposer({
               />
             }
           >
-            <TypeIcon />
+            <ComposerControlIcon icon={ALargeSmall} />
           </SharedTooltipTrigger>
           <SharedTooltipTrigger
-            label="Mention someone"
+            label={MENTION_TIP}
             render={
               <ComposerControl
                 aria-label="Mention someone"
@@ -435,28 +426,22 @@ function LiveComposer({
               />
             }
           >
-            <AtSignIcon />
+            <ComposerControlIcon icon={AtSignIcon} />
           </SharedTooltipTrigger>
           <EmojiPicker
             onOpenChange={setEmojiOpen}
             onPick={insertEmoji}
             trigger={
-              <ComposerControl aria-label="Add emoji" disabled={!editor} size="sm">
-                <SmileIcon />
+              <ComposerControl
+                {...(pickerTip ?? {})}
+                aria-label="Add emoji"
+                disabled={!editor}
+                size="sm"
+              >
+                <ComposerControlIcon icon={SmileIcon} />
               </ComposerControl>
             }
           />
-          {taskAllowed ? (
-            <ModeSelect
-              mode={mode}
-              onOpenChange={setModeOpen}
-              onChange={(next) => {
-                drafts.setMode(draftKey, next);
-                // The placeholder only repaints on a transaction.
-                if (editor) refreshPlaceholder(editor);
-              }}
-            />
-          ) : null}
         </>
       }
       onSubmit={() => {
@@ -493,16 +478,8 @@ function ReadyComposer(props: ReadyProps) {
   return hydrated ? (
     <LiveComposer {...props} />
   ) : (
-    <ComposerPlaceholder placeholder={props.placeholder} />
+    <ComposerPlaceholder placeholder={props.placeholder} reply={"root" in props.target} />
   );
-}
-
-function ChannelComposer(props: ReadyProps & { board: string; channel: string }) {
-  const { data } = useQuery(q.channelInfo(props.board, props.channel));
-  if (data && !data.rights.post) {
-    return <ReadOnlyComposer text={`You can read #${props.channel} but not post here.`} />;
-  }
-  return <ReadyComposer {...props} />;
 }
 
 function ThreadComposer(props: ReadyProps & { board: string; root: string | number }) {
@@ -514,29 +491,17 @@ function ThreadComposer(props: ReadyProps & { board: string; root: string | numb
 }
 
 /**
- * The composer for a channel (new threads, or tasks with `allowTask`) or a thread (replies).
- * It remounts per target, so a draft never follows you to another channel.
+ * Reply composer for a thread or task. Remounts per root to keep its draft separate.
  */
-export function Composer({
-  target,
-  placeholder,
-  autoFocus = false,
-  allowTask = false,
-  onEscape,
-}: ComposerProps) {
+export function Composer({ target, placeholder, autoFocus = false, onEscape }: ComposerProps) {
   const draftKey = draftKeyFor(target);
   const props: ReadyProps = {
     target,
     draftKey,
     placeholder,
     autoFocus,
-    allowTask,
     onEscape,
-    channel: "channel" in target ? target.channel : null,
+    channel: null,
   };
-  return "root" in target ? (
-    <ThreadComposer key={draftKey} {...props} board={target.board} root={target.root} />
-  ) : (
-    <ChannelComposer key={draftKey} {...props} board={target.board} channel={target.channel} />
-  );
+  return <ThreadComposer key={draftKey} {...props} board={target.board} root={target.root} />;
 }

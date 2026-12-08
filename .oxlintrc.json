@@ -1,7 +1,7 @@
 // Lint rules, after t3code@cba2f06 vite.config.ts (the `lint` block, run there by vite-plus 1.8.0,
 // which pins oxlint 1.94.0). Same plugins, categories, rules and options, so code we copy passes
-// unchanged and code we write follows the same rules. Left out: T3 Code's own lint plugins (its
-// local plugin and @shadcn/lint), their rules, and import bans that name T3 Code's own modules.
+// unchanged and code we write follows the same rules. Left out: T3 Code's local lint plugin, the
+// @shadcn/lint rules other than no-restyle, and import bans that name T3 Code's own modules.
 // Design: docs/design/11-upstream-vendoring.md.
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
@@ -13,6 +13,15 @@
     "**/.nitro/**"
   ],
   "plugins": ["eslint", "oxc", "react", "unicorn", "typescript"],
+  "jsPlugins": ["@shadcn/lint"],
+  // Upstream: shadcn: { ui: "~/components/ui" }. Our copies of T3 Code's primitives, imported by
+  // package path from the app and by relative path from packages/ui/src/components.
+  "settings": {
+    "shadcn": {
+      "ui": "@birdwatch/factory-ui/src/vendor/t3code/components/ui",
+      "componentImports": ["^(\\.\\./)+vendor/t3code/components/ui(/|$)"]
+    }
+  },
   "categories": {
     "correctness": "warn",
     "suspicious": "warn",
@@ -126,6 +135,28 @@
       "files": ["apps/factory/src/data/**/*.{ts,tsx}"],
       "rules": {
         "eslint/no-restricted-imports": "off"
+      }
+    },
+    // Upstream: apps/web/src/** without apps/web/src/components/ui/**, as an error. Call sites
+    // may add only layout classes to the copied T3 Code primitives; the rest of the look stays in
+    // the primitive. A warning for now (Decided, D92).
+    {
+      "files": ["apps/factory/src/**/*.{ts,tsx}", "packages/ui/src/**/*.{ts,tsx}"],
+      "excludeFiles": ["packages/ui/src/vendor/**", "_references/**"],
+      "rules": {
+        "shadcn/no-restyle": [
+          "warn",
+          {
+            "allow": ["layout"],
+            "contracts": [
+              {
+                // CollapsibleTrigger has no styled counterpart; other triggers use render={<Button …/>}.
+                "pattern": "^CollapsibleTrigger$",
+                "allow": ["layout", "color", "typography", "spacing", "shape", "effects", "motion"]
+              }
+            ]
+          }
+        ]
       }
     }
   ],

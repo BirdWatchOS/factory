@@ -1,7 +1,6 @@
-// A channel: its threads' first messages as a Slack-like timeline, newest at the bottom, with the
-// composer under them. A row's replies open in the right panel (?thread=n); a linked message
-// (?message=n) scrolls into view and flashes.
-// After t3code@cba2f06 apps/web/src/components/ChatView.tsx (header, timeline and composer).
+// A channel's topic-card timeline: posted order, oldest at the top. Discussions open in the panel.
+// The primary action and search share the top bar; channel facts and members sit above the timeline.
+// After t3code@cba2f06 apps/web/src/components/ChatView.tsx (header and readable content lane).
 import { Button } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/button";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
@@ -12,6 +11,7 @@ import { NotFound } from "~/components/not-found";
 import { Page } from "~/components/page";
 import { type ChannelInfo, q, throwRouteError } from "~/data/queries";
 import { ChannelHeaderActions, useChannelCrumbs } from "~/features/chat/channel-header";
+import { ChannelBar, ChannelPrimaryAction } from "~/features/chat/timeline/channel-bar";
 import { ChannelTimeline } from "~/features/chat/timeline/channel-timeline";
 import { useShell } from "~/shell/shell-context";
 
@@ -31,11 +31,16 @@ export const Route = createFileRoute("/_authed/board/$board/c/$")({
     // board layout has already loaded the sidebar and you.
     if (cause === "preload") {
       void queryClient.prefetchQuery({ ...info, gcTime: PRELOAD_GC_MS });
+      void queryClient.prefetchQuery({
+        ...q.timeline(params.board, channelOf(params._splat)),
+        gcTime: PRELOAD_GC_MS,
+      });
       return;
     }
     try {
       await Promise.all([
         queryClient.ensureQueryData(info),
+        queryClient.ensureQueryData(q.timeline(params.board, channelOf(params._splat))),
         queryClient.ensureQueryData(q.sidebar(params.board)),
         queryClient.ensureQueryData(q.me()),
       ]);
@@ -53,7 +58,7 @@ function ChannelPage() {
   const { board, _splat } = Route.useParams();
   const channel = channelOf(_splat);
   const { data: info } = useSuspenseQuery(q.channelInfo(board, channel));
-  // A fresh view per channel: its scroll position, "New" divider and read marks start over.
+  // A fresh view per channel: unread dots, opened rows and read marks start over.
   return <ChannelView board={board} channel={channel} info={info} key={`${board}/${channel}`} />;
 }
 
@@ -67,6 +72,7 @@ function ChannelView({
   info: ChannelInfo;
 }) {
   const crumbs = useChannelCrumbs(board, channel);
+  const [creating, setCreating] = useState(false);
   const shell = useShell();
   // Whether this view has shown the channel. When it then turns null (you were removed, or it
   // was made private without you), say so instead of claiming it does not exist. Adjusted while
@@ -115,12 +121,30 @@ function ChannelView({
   }
   return (
     <Page
-      actions={<ChannelHeaderActions board={board} channel={channel} />}
-      border={false}
+      actions={
+        <>
+          <ChannelPrimaryAction
+            board={board}
+            channel={channel}
+            info={info}
+            creating={creating}
+            setCreating={setCreating}
+          />
+          <ChannelHeaderActions board={board} channel={channel} />
+        </>
+      }
       crumbs={crumbs}
       scroll={false}
+      bodyClassName="@container"
     >
-      <ChannelTimeline board={board} channel={channel} info={info} />
+      <ChannelBar
+        board={board}
+        channel={channel}
+        info={info}
+        creating={creating}
+        setCreating={setCreating}
+      />
+      <ChannelTimeline board={board} channel={channel} info={info} creating={creating} />
     </Page>
   );
 }

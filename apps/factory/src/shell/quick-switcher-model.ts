@@ -3,6 +3,10 @@
 import { matchSorter } from "match-sorter";
 
 import type { Mentionable, SidebarChannel } from "~/data/queries";
+import type { ActivityRow, TaskState } from "~/lib/board";
+import { activityRoots } from "~/features/activity/story-links";
+import { rootTitle } from "~/features/search/root-target";
+
 import type { SearchResult } from "~/features/search/queries";
 
 export type SwitcherPage = "activity" | "inbox" | "tasks" | "settings";
@@ -13,12 +17,43 @@ export type SwitcherAction =
   | "change-theme"
   | "shortcuts";
 
+export interface RecentRoot {
+  id: string;
+  channel: string | null;
+  title: string | null;
+  state?: TaskState;
+}
+
+/** Most recent visible activity per root; replies update the root, without adding duplicates. */
+export function pickRecentRoots(rows: readonly ActivityRow[]): RecentRoot[] {
+  const sorted = [...rows].sort((a, b) => b.event.at - a.event.at || b.event.seq - a.event.seq);
+  const roots = activityRoots(sorted);
+  const seen = new Set<string>();
+  const recent: RecentRoot[] = [];
+  for (const row of sorted) {
+    if (row.message?.deleted || row.event.type.startsWith("channel.")) continue;
+    const id = row.message ? (row.message.re ?? row.message.id) : row.event.subject;
+    if (!id || !/^\d+$/.test(id) || seen.has(id)) continue;
+    seen.add(id);
+    const root = roots.get(id);
+    recent.push({
+      id,
+      channel: root?.kind === "task" || root?.task || root?.state ? null : row.event.channel,
+      title: root ? rootTitle({ title: root.title, text: root.excerpt, kind: root.kind }) : null,
+      state: root?.task?.state ?? root?.state,
+    });
+    if (recent.length === 5) break;
+  }
+  return recent;
+}
+
 export type SwitcherItem =
+  | { kind: "recent"; value: string; root: RecentRoot }
   | { kind: "channel"; value: string; channel: SidebarChannel }
   | { kind: "thread"; value: string; number: number }
   | { kind: "page"; value: string; page: SwitcherPage; label: string }
   | { kind: "person"; value: string; person: Mentionable }
-  | { kind: "message"; value: string; result: SearchResult }
+  | { kind: "root"; value: string; result: SearchResult }
   | { kind: "action"; value: string; action: SwitcherAction; label: string };
 
 export interface SwitcherGroup {
@@ -76,29 +111,29 @@ const personItem = (person: Mentionable): SwitcherItem => ({
   value: `person:${person.actor}`,
   person,
 });
-const messageItem = (result: SearchResult): SwitcherItem => ({
-  kind: "message",
-  value: `message:${result.id}`,
+const rootItem = (result: SearchResult): SwitcherItem => ({
+  kind: "root",
+  value: `root:${result.root}`,
   result,
 });
 
-const isUnread = (channel: SidebarChannel) => channel.unread || channel.mentions > 0;
-
 /**
- * The groups for a query. Empty: unread channels, the other channels, the pages and the
- * actions. Typed: the thread for "#12", then matching channels, people and agents, pages,
- * messages (from the server) and actions. Empty groups are left out.
+ * The groups for a query. Empty: recent roots, channels with a mention, the other channels in sidebar order,
+ * pages and actions. Typed: the thread for "#12", then matching channels, people and agents, pages,
+ * threads and tasks (from the server) and actions. Empty groups are left out.
  */
 export function buildSwitcherGroups({
   query,
   channels,
   people,
   messages,
+  recent = [],
 }: {
   query: string;
   channels: readonly SidebarChannel[];
   people: readonly Mentionable[];
   messages: readonly SearchResult[];
+  recent?: readonly RecentRoot[];
 }): SwitcherGroup[] {
   const text = query.trim();
   const groups: SwitcherGroup[] = [];
@@ -107,11 +142,14 @@ export function buildSwitcherGroups({
   };
 
   if (!text) {
-    const unread = channels
-      .filter(isUnread)
-      .toSorted((a, b) => b.mentions - a.mentions || (a.path < b.path ? -1 : 1));
-    add("unread", "Unread", unread.map(channelItem));
-    add("channels", "Channels", channels.filter((c) => !isUnread(c)).map(channelItem));
+    add(
+      "recent",
+      "Recent",
+      recent.map((root) => ({ kind: "recent", value: `recent:${root.id}`, root })),
+    );
+    const mentioned = (channel: SidebarChannel) => channel.mentions > 0;
+    add("mentions", "Mentions", channels.filter(mentioned).map(channelItem));
+    add("channels", "Channels", channels.filter((c) => !mentioned(c)).map(channelItem));
     add("pages", "Go to", SWITCHER_PAGES.map(pageItem));
     add("actions", "Actions", SWITCHER_ACTIONS.map(actionItem));
     return groups;
@@ -119,7 +157,7 @@ export function buildSwitcherGroups({
 
   const thread = threadNumber(text);
   if (thread !== null) {
-    add("thread", "Thread", [{ kind: "thread", value: `thread:${thread}`, number: thread }]);
+    add("thread", "Jump to", [{ kind: "thread", value: `thread:${thread}`, number: thread }]);
   }
   const channelQuery = text.replace(/^#/, "");
   add(
@@ -140,11 +178,44 @@ export function buildSwitcherGroups({
       .map(personItem),
   );
   add("pages", "Go to", matchSorter([...SWITCHER_PAGES], text, { keys: ["label"] }).map(pageItem));
-  add("messages", "Messages", messages.map(messageItem));
+  const seen = new Set<string>();
+  const roots = messages.filter((result) => {
+    if (seen.has(result.root)) return false;
+    seen.add(result.root);
+    return true;
+  });
+  add("threads", "Threads", roots.filter((result) => result.kind === "thread").map(rootItem));
+  add("tasks", "Tasks", roots.filter((result) => result.kind === "task").map(rootItem));
   add(
     "actions",
     "Actions",
     matchSorter([...SWITCHER_ACTIONS], text, { keys: ["label"] }).map(actionItem),
   );
   return groups;
+}
+
+/** Heights the switcher renders: a group heading and one result row (quick-switcher.tsx). */
+export const SWITCHER_LABEL_HEIGHT = 36;
+export const SWITCHER_ROW_HEIGHT = 32;
+/** Room above each group's top rule, so a list cut after a whole group never shows the next rule. */
+export const SWITCHER_GROUP_GAP = 8;
+
+/**
+ * End the initial viewport after a whole group. When whole groups would leave most of the space
+ * empty, end after a complete row instead, never after a group heading.
+ */
+export function switcherListHeight(groups: readonly SwitcherGroup[], maxHeight = 480): number {
+  let height = 16;
+  let lastResult = height;
+  let lastGroup = height;
+  for (const [index, group] of groups.entries()) {
+    height += (index > 0 ? SWITCHER_GROUP_GAP : 0) + SWITCHER_LABEL_HEIGHT;
+    for (const _item of group.items) {
+      height += SWITCHER_ROW_HEIGHT;
+      if (height > maxHeight) return lastGroup >= maxHeight * 0.6 ? lastGroup : lastResult;
+      lastResult = height;
+    }
+    lastGroup = height;
+  }
+  return lastResult;
 }

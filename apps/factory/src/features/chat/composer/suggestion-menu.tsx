@@ -4,7 +4,6 @@
 import { ComposerBanner } from "@birdwatch/factory-ui/src/vendor/t3code/components/chat/ComposerBanner";
 import { DeferredComposerCommandMenuLayer } from "@birdwatch/factory-ui/src/vendor/t3code/components/chat/ComposerCommandMenuLayer";
 import { resolveComposerMenuActiveItemId } from "@birdwatch/factory-ui/src/vendor/t3code/components/chat/composerMenuHighlight";
-import { Badge } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/badge";
 import {
   Command,
   CommandGroup,
@@ -18,6 +17,7 @@ import type { Editor } from "@tiptap/core";
 import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 
 import { Avatar } from "~/components/avatar";
+import { ActorName, AgentTag } from "~/components/actor-name";
 import { type Mentionable, q } from "~/data/queries";
 import { channelQueries } from "~/features/channels/queries";
 import { actorParts } from "~/lib/board";
@@ -164,7 +164,6 @@ function MenuList({
                     <CommandItem
                       active={entry.id === activeId}
                       aria-selected={entry.id === activeId}
-                      className="flex h-8 items-center gap-2 px-3 text-xs font-medium"
                       data-composer-item-id={entry.id}
                       key={entry.id}
                       onClick={() => onPick(entry.id)}
@@ -175,7 +174,9 @@ function MenuList({
                       render={<div id={optionId(listId, entry.id)} />}
                       value={entry.id}
                     >
-                      {entry.content}
+                      <span className="flex min-w-0 flex-1 items-center gap-2 text-xs">
+                        {entry.content}
+                      </span>
                     </CommandItem>
                   ))}
                 </CommandGroup>
@@ -208,7 +209,6 @@ function MentionRow({
   mentionable: Mentionable;
   outside: string | null;
 }) {
-  const { via } = actorParts(mentionable.actor);
   return (
     <>
       <Avatar
@@ -217,20 +217,15 @@ function MentionRow({
         kind={mentionable.kind}
         size="xs"
       />
-      <span
-        className={cn("min-w-0 truncate", outside ? "text-muted-foreground" : "text-foreground")}
-      >
-        {mentionable.name}
-      </span>
+      {/* compact: one Agent tag per row, after the handle, even for agents without a "via". */}
+      <ActorName
+        actor={mentionable.actor}
+        compact
+        name={mentionable.name}
+        className={cn("font-medium", outside && "text-muted-foreground")}
+      />
       <span className="min-w-0 truncate text-muted-foreground">@{mentionable.handle}</span>
-      {mentionable.kind === "agent" ? (
-        <>
-          <Badge size="sm" variant="secondary">
-            agent
-          </Badge>
-          {via ? <span className="truncate text-muted-foreground">via {via}</span> : null}
-        </>
-      ) : null}
+      {mentionable.kind === "agent" ? <AgentTag className="shrink-0" /> : null}
       {outside ? (
         <span className="ms-auto shrink-0 font-normal text-2xs text-muted-foreground">
           not in {outside}
@@ -250,7 +245,7 @@ interface MentionMenuProps {
 /** The @ menu inside a channel: its members come first. */
 function ChannelMentionMenu({ scope, ...props }: MentionMenuProps & { scope: MentionScope }) {
   const { data } = useQuery(channelQueries.members(scope.board, scope.channel));
-  return <MentionMenu {...props} channel={`# ${scope.channel}`} members={memberPrincipals(data)} />;
+  return <MentionMenu {...props} channel={`#${scope.channel}`} members={memberPrincipals(data)} />;
 }
 
 function MentionMenu({
@@ -325,7 +320,7 @@ function EmojiMenu({
         <span aria-hidden="true" className="font-emoji text-base leading-none">
           {item.glyph}
         </span>
-        <span className="min-w-0 truncate">:{item.id}:</span>
+        <span className="min-w-0 truncate font-medium">:{item.id}:</span>
       </>
     ),
   }));

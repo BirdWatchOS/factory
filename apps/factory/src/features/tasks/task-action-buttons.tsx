@@ -1,5 +1,5 @@
 // Buttons for the changes useTaskActions allows: the panel's action bar, the state menu in the
-// panel's title row, and the one main button on a task card in the channel.
+// panel's title row, and the one main button on a task row.
 // After t3code@cba2f06 apps/web/src/components/issue/IssueDetailPanel.tsx (state menu) and
 // apps/web/src/components/pullRequest/PullRequestDetailLayout.tsx (one primary action).
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
@@ -16,12 +16,51 @@ import {
 } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/menu";
 import { SharedTooltipTrigger } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/shared-tooltip";
 import { Spinner } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/spinner";
-import { ChevronDownIcon, EllipsisIcon } from "lucide-react";
+import { ChevronDownIcon, EllipsisIcon, PencilIcon, ZapIcon } from "lucide-react";
 
-import { TASK_STATE_STYLES, TaskStateChip } from "~/components/task-state";
+import type { ComponentProps, ReactNode } from "react";
+
+import { TASK_STATE_STYLES, TaskStateGlyph } from "~/components/task-state";
 import type { MessageView, TaskState } from "~/lib/board";
 
+import { taskActionBarVisible } from "./task-action-note";
 import { type TaskAction, type TaskActions, type TaskRights, useTaskActions } from "./task-actions";
+
+// After t3code@cba2f06 apps/web/src/components/ui/button.tsx (compact control spacing).
+export function ClaimButton({
+  action,
+  pending,
+  panel = false,
+  compact = false,
+  variant = "outline",
+  className,
+}: {
+  action: Pick<TaskAction, "run"> & { hint: ReactNode; label: ReactNode };
+  pending: boolean;
+  panel?: boolean;
+  compact?: boolean;
+  variant?: "outline" | "primary";
+  className?: string;
+}) {
+  return (
+    <SharedTooltipTrigger
+      label={action.hint}
+      render={
+        <Button
+          className={cn(panel && "w-full", className)}
+          disabled={pending}
+          onClick={action.run}
+          size={compact ? "xs" : "compact"}
+          type="button"
+          variant={variant === "primary" ? "default" : "outline"}
+        />
+      }
+    >
+      {pending ? <Spinner /> : <ZapIcon aria-hidden="true" />}
+      {panel ? "Claim task" : action.label}
+    </SharedTooltipTrigger>
+  );
+}
 
 function ActionButton({
   action,
@@ -30,7 +69,7 @@ function ActionButton({
   pending,
 }: {
   action: TaskAction;
-  variant: "default" | "outline" | "destructive-outline";
+  variant: "default" | "outline" | "destructive-outline" | "secondary" | "ghost";
   size: ButtonSize;
   pending: boolean;
 }) {
@@ -48,27 +87,52 @@ function ActionButton({
         />
       }
     >
-      {pending && variant === "default" ? (
-        <Spinner className="size-3.5" />
-      ) : (
-        <Icon aria-hidden="true" />
-      )}
+      {pending && variant === "default" ? <Spinner /> : <Icon aria-hidden="true" />}
       {action.label}
     </SharedTooltipTrigger>
   );
 }
 
-function MenuItems({ actions }: { actions: TaskActions }) {
+// Reject can be the secondary action; keep every destructive action reachable in overflow.
+function destructiveActions(actions: TaskActions) {
+  return [
+    ...new Map(
+      [...actions.all.filter((action) => action.destructive), ...actions.destructive].map(
+        (action) => [action.id, action],
+      ),
+    ).values(),
+  ];
+}
+
+function overflowActions(actions: TaskActions, visibleIds: readonly TaskAction["id"][]) {
+  return actions.more.filter((action) => !visibleIds.includes(action.id));
+}
+
+function barActions(actions: TaskActions) {
+  return actions.all.filter(
+    (action) => !action.destructive && (action.id !== "answer" || !actions.canAnswer),
+  );
+}
+
+function MenuItems({
+  actions,
+  visibleIds = [],
+}: {
+  actions: TaskActions;
+  visibleIds?: readonly TaskAction["id"][];
+}) {
+  const destructive = destructiveActions(actions);
+  const more = overflowActions(actions, visibleIds);
   return (
     <>
-      {actions.more.map((action) => (
+      {more.map((action) => (
         <MenuItem disabled={actions.pending} key={action.id} onClick={action.run}>
           <action.icon aria-hidden="true" />
           {action.label}
         </MenuItem>
       ))}
-      {actions.more.length > 0 && actions.destructive.length > 0 ? <MenuSeparator /> : null}
-      {actions.destructive.map((action) => (
+      {more.length > 0 && destructive.length > 0 ? <MenuSeparator /> : null}
+      {destructive.map((action) => (
         <MenuItem
           disabled={actions.pending}
           key={action.id}
@@ -83,66 +147,123 @@ function MenuItems({ actions }: { actions: TaskActions }) {
   );
 }
 
-/**
- * The task panel's action bar: one main button, one secondary, and a menu for the rest with
- * destructive changes last. Nothing renders when you may not change the task.
- */
+/** Non-destructive actions stay visible; destructive changes live in the overflow menu. */
 export function TaskActionBar({
   actions,
   className,
+  showOverflow = true,
 }: {
   actions: TaskActions;
   className?: string;
+  showOverflow?: boolean;
 }) {
-  const { primary, secondary, more, destructive, pending } = actions;
-  if (!primary && !secondary && more.length === 0 && destructive.length === 0) return null;
+  const visible = barActions(actions);
+  const visibleIds = visible.map((action) => action.id);
+  const hasOverflow =
+    showOverflow &&
+    (overflowActions(actions, visibleIds).length > 0 || destructiveActions(actions).length > 0);
+  if (!taskActionBarVisible(actions) && !hasOverflow) return null;
   return (
-    <div className={cn("flex items-center gap-2", className)}>
-      {primary ? (
-        <ActionButton action={primary} pending={pending} size="sm" variant="default" />
-      ) : null}
-      {secondary ? (
+    <div className={cn("flex flex-wrap items-center gap-2", className)} data-task-actions="">
+      {visible.map((action) => (
         <ActionButton
-          action={secondary}
-          pending={pending}
+          action={action.id === "claim" ? { ...action, label: "Claim task" } : action}
+          key={action.id}
+          pending={actions.pending}
           size="sm"
-          variant={secondary.destructive ? "destructive-outline" : "outline"}
+          variant={action === actions.primary ? "default" : "outline"}
         />
-      ) : null}
-      {more.length > 0 || destructive.length > 0 ? (
-        <Menu>
+      ))}
+      {hasOverflow ? <TaskMoreActions actions={actions} visibleIds={visibleIds} /> : null}
+    </div>
+  );
+}
+
+type TaskTitleActions = {
+  onEditTitle?: () => void;
+  finalFocus?: ComponentProps<typeof MenuPopup>["finalFocus"];
+};
+
+function TaskMoreActions({
+  actions,
+  onEditTitle,
+  finalFocus,
+  visibleIds = [],
+}: { actions: TaskActions; visibleIds?: readonly TaskAction["id"][] } & TaskTitleActions) {
+  const hasOtherActions =
+    overflowActions(actions, visibleIds).length > 0 || destructiveActions(actions).length > 0;
+  if (!onEditTitle && !hasOtherActions) return null;
+  return (
+    <Menu>
+      <SharedTooltipTrigger
+        label="More task actions"
+        render={
           <MenuTrigger
             render={
               <Button
                 aria-label="More task actions"
-                className="ms-auto"
                 size="icon-sm"
                 type="button"
-                variant="ghost"
+                variant="ghost-muted"
               />
             }
-          >
-            <EllipsisIcon aria-hidden="true" />
-          </MenuTrigger>
-          <MenuPopup align="end">
-            <MenuItems actions={actions} />
-          </MenuPopup>
-        </Menu>
-      ) : null}
-    </div>
+          />
+        }
+      >
+        <EllipsisIcon aria-hidden="true" />
+      </SharedTooltipTrigger>
+      <MenuPopup align="end" finalFocus={finalFocus}>
+        {onEditTitle ? (
+          <MenuItem onClick={onEditTitle}>
+            <PencilIcon aria-hidden="true" />
+            Edit title
+          </MenuItem>
+        ) : null}
+        {onEditTitle && hasOtherActions ? <MenuSeparator /> : null}
+        <MenuItems actions={actions} visibleIds={visibleIds} />
+      </MenuPopup>
+    </Menu>
+  );
+}
+
+export function TaskOverflowMenu({
+  root,
+  rights,
+  onEditTitle,
+  finalFocus,
+  withActionBar = false,
+}: { root: MessageView; rights: TaskRights; withActionBar?: boolean } & TaskTitleActions) {
+  const actions = useTaskActions(root, rights);
+  return (
+    <>
+      <TaskMoreActions
+        actions={actions}
+        onEditTitle={onEditTitle}
+        finalFocus={finalFocus}
+        visibleIds={withActionBar ? barActions(actions).map((action) => action.id) : []}
+      />
+      {actions.dialog}
+    </>
   );
 }
 
 /**
  * The task's state as a menu button: its items are the changes you may make. With none, it is
- * a plain state chip.
+ * a plain state value.
  */
 export function TaskStateMenu({ actions, state }: { actions: TaskActions; state: TaskState }) {
-  const { icon: Icon, label, tone } = TASK_STATE_STYLES[state];
+  const { label } = TASK_STATE_STYLES[state];
   const { primary, secondary } = actions;
-  const main = [primary, secondary].filter((action): action is TaskAction => action !== null);
-  if (main.length === 0 && actions.more.length === 0 && actions.destructive.length === 0) {
-    return <TaskStateChip state={state} />;
+  const main = [primary, secondary].filter(
+    (action): action is TaskAction => action !== null && !action.destructive,
+  );
+  if (main.length === 0 && actions.more.length === 0 && destructiveActions(actions).length === 0) {
+    return (
+      <span className="-ml-2 inline-flex h-7 items-center gap-1.5 rounded-md border border-transparent px-[calc(--spacing(2)-1px)] text-xs font-medium sm:text-sm">
+        <TaskStateGlyph state={state} tooltip={false} />
+        {label}
+      </span>
+    );
   }
   return (
     <Menu>
@@ -150,15 +271,17 @@ export function TaskStateMenu({ actions, state }: { actions: TaskActions; state:
         render={
           <Button
             aria-label={`State: ${label}. Change it`}
-            size="xs"
+            className="-ml-2"
+            disabled={actions.pending}
+            size="compact"
             type="button"
-            variant="outline"
+            variant="ghost"
           />
         }
       >
-        <Icon aria-hidden="true" className={cn("size-3.5", tone)} />
+        <TaskStateGlyph state={state} tooltip={false} />
         {label}
-        <ChevronDownIcon aria-hidden="true" className="size-3 opacity-60" />
+        <ChevronDownIcon aria-hidden="true" className="size-3 text-muted-foreground" />
       </MenuTrigger>
       <MenuPopup align="end">
         {main.map((action) => (
@@ -172,7 +295,7 @@ export function TaskStateMenu({ actions, state }: { actions: TaskActions; state:
             {action.label}
           </MenuItem>
         ))}
-        {main.length > 0 && (actions.more.length > 0 || actions.destructive.length > 0) ? (
+        {main.length > 0 && (actions.more.length > 0 || destructiveActions(actions).length > 0) ? (
           <MenuSeparator />
         ) : null}
         <MenuItems actions={actions} />
@@ -182,7 +305,7 @@ export function TaskStateMenu({ actions, state }: { actions: TaskActions; state:
 }
 
 /**
- * The one main change for a task card in the channel (Claim, Complete, Approve, Answer or
+ * The one main change for a task row (Claim, Complete, Approve, Answer or
  * Reopen), with the dialog it may open. Renders nothing when there is none.
  */
 export function TaskPrimaryAction({
@@ -190,24 +313,35 @@ export function TaskPrimaryAction({
   rights,
   size = "xs",
   className,
+  variant = "outline",
+  compact = false,
 }: {
   /** The task's root message. */
   root: MessageView;
-  /** Your rights on its channel. */
+  /** Your rights on the task. */
   rights: TaskRights;
   size?: ButtonSize;
   className?: string;
+  variant?: "outline" | "ghost";
+  compact?: boolean;
 }) {
   const actions = useTaskActions(root, rights);
   if (!actions.primary) return actions.dialog;
   return (
-    <span className={cn("inline-flex", className)}>
-      <ActionButton
-        action={actions.primary}
-        pending={actions.pending}
-        size={size}
-        variant="outline"
-      />
+    <span
+      className={cn("inline-flex", className)}
+      data-claim-action={actions.primary.id === "claim" ? "" : undefined}
+    >
+      {actions.primary.id === "claim" ? (
+        <ClaimButton action={actions.primary} compact={compact} pending={actions.pending} />
+      ) : (
+        <ActionButton
+          action={actions.primary}
+          pending={actions.pending}
+          size={compact ? "xs" : size}
+          variant={variant}
+        />
+      )}
       {actions.dialog}
     </span>
   );

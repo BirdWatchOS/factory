@@ -1,12 +1,70 @@
-// An actor's name as people read it: "toan", or "claude via toan" for an agent.
+// An actor's name as people read it: "Avery Chen", or "codex via Jonas Weber" for an agent.
+// It looks up display names itself, so every caller shows the same name and never a raw ID.
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
+import { Badge } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/badge";
+import { SharedTooltipTrigger } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/shared-tooltip";
+import type { ReactNode } from "react";
 
+import { useActorNames } from "~/features/chat/queries";
 import { actorParts } from "~/lib/board";
+
+/** A person's display name, or an agent's name and the display name of the person it acts for. */
+export function authorDisplay(
+  actor: string,
+  names: ReadonlyMap<string, string>,
+  name?: string | null,
+): { name: string; via: string | null } {
+  const parts = actorParts(actor);
+  const explicit = name?.trim();
+  const display = explicit && explicit !== actor ? explicit : null;
+  if (parts.via) {
+    const principal = actor.slice(0, actor.indexOf("+"));
+    return {
+      name: display?.split(" via ")[0] || parts.name,
+      via: names.get(principal)?.trim() || parts.via,
+    };
+  }
+  return { name: display || names.get(actor)?.trim() || parts.name, via: null };
+}
+
+export const IDENTITY_BADGE_CLASS = "self-center";
+
+export function IdentityBadge({
+  children,
+  className,
+}: {
+  children: ReactNode;
+  className?: string;
+}) {
+  return (
+    <Badge variant="secondary" size="sm" className={cn(IDENTITY_BADGE_CLASS, className)}>
+      {children}
+    </Badge>
+  );
+}
+
+export function AgentTag({ className }: { className?: string }) {
+  return (
+    <Badge
+      variant="secondary"
+      size="sm"
+      data-slot="agent-tag"
+      className={cn(IDENTITY_BADGE_CLASS, className)}
+    >
+      Agent
+    </Badge>
+  );
+}
 
 export function ActorName({
   actor,
   name,
   showVia = true,
+  compact = false,
+  weight = "semibold",
+  layout = "inline",
+  meta,
+  viaSize = "meta",
   className,
 }: {
   actor: string;
@@ -14,15 +72,72 @@ export function ActorName({
   name?: string | null;
   /** Off where space is tight; the agent's own name stays. */
   showVia?: boolean;
+  /** "inherit" keeps "via …" at the surrounding size, for sentences such as Activity's first line. */
+  viaSize?: "meta" | "inherit";
+  /** Hide the visible Agent tag while keeping its identity accessible. */
+  compact?: boolean;
+  weight?: "medium" | "semibold";
+  /** Panel agents put their principal and optional clock on a second line. */
+  layout?: "inline" | "stacked";
+  meta?: ReactNode;
   className?: string;
 }) {
-  const parts = actorParts(actor);
-  return (
-    <span className={cn("min-w-0 truncate font-medium text-foreground", className)}>
-      {name?.trim() || parts.name}
-      {showVia && parts.via && !name ? (
-        <span className="font-normal text-muted-foreground"> via {parts.via}</span>
+  const names = useActorNames();
+  const author = authorDisplay(actor, names, name);
+  if (layout === "stacked" && showVia && author.via) {
+    return (
+      <span className="flex min-w-0 flex-col">
+        <ActorName
+          actor={actor}
+          name={name}
+          showVia={false}
+          compact={compact}
+          weight={weight}
+          className={className}
+        />
+        <span className="flex min-w-0 items-baseline gap-1 text-xs leading-4 font-normal text-muted-foreground">
+          <span className="min-w-0 truncate">via {author.via}</span>
+          {meta ? (
+            <>
+              <span aria-hidden="true">·</span>
+              {meta}
+            </>
+          ) : null}
+        </span>
+      </span>
+    );
+  }
+  const identity = (
+    <span
+      className={cn(
+        "inline-flex min-w-0 max-w-full items-baseline gap-1 whitespace-nowrap align-baseline text-foreground",
+        weight === "medium" ? "font-medium" : "font-semibold",
+        className,
+      )}
+    >
+      <span className={showVia && author.via ? "shrink-0" : "min-w-0 truncate"}>{author.name}</span>
+      {author.via && !compact ? (
+        <AgentTag className="shrink-0" />
+      ) : author.via ? (
+        <span className="sr-only"> (agent)</span>
+      ) : null}
+      {showVia && author.via ? (
+        <span
+          className={
+            viaSize === "meta"
+              ? "min-w-0 truncate text-xs leading-4 font-normal text-muted-foreground"
+              : "min-w-0 truncate font-normal text-muted-foreground"
+          }
+        >
+          {" "}
+          via {author.via}
+        </span>
       ) : null}
     </span>
+  );
+  return author.via ? (
+    <SharedTooltipTrigger label={`${author.name} (agent) via ${author.via}`} render={identity} />
+  ) : (
+    identity
   );
 }

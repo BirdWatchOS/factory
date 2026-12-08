@@ -1,5 +1,5 @@
 // The board's app shell: the resizable sidebar, the page column with the header controls every
-// page shares, the right panel with its toggles fixed at the window's top right, and the shell's
+// page shares, the right panel with its toggles in the main page header, and the shell's
 // dialogs and keyboard shortcuts. The dialogs load their code the first time they open.
 // After t3code@cba2f06 apps/web/src/components/AppSidebarLayout.tsx (the provider with cookie
 // state, the resizable offcanvas sidebar, the one fixed sidebar toggle, panel animations) and
@@ -12,6 +12,7 @@ import {
   resolveThreadSidebarMinimumWidth,
 } from "@birdwatch/factory-ui/src/vendor/t3code/components/threadSidebarWidth";
 import { RenderErrorBoundary } from "@birdwatch/factory-ui/src/vendor/t3code/components/RenderErrorBoundary";
+import { Kbd } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/kbd";
 import { SharedTooltipTrigger } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/shared-tooltip";
 import {
   SidebarInset,
@@ -44,7 +45,7 @@ import { PageChromeProvider } from "~/components/page";
 import { type Me, q } from "~/data/queries";
 import { useMarkChannelRead } from "~/data/read-state";
 import { useChannelDialogs } from "~/features/channels/channel-dialogs-store";
-import { closeThreadSearch, threadSearch } from "~/lib/navigation";
+import { closeThreadSearch, taskSearch, threadSearch } from "~/lib/navigation";
 import { useUi } from "~/lib/session";
 
 import { ConnectionAnnouncer, ConnectionBanner } from "./connection-status";
@@ -59,7 +60,7 @@ import {
 } from "./lazy-dialogs";
 import { NavigationProgress } from "./navigation-progress";
 import { usePanelAnimations } from "./panel-animations";
-import { HistoryButtons, WorkspaceTitlebarControls } from "./panel-controls";
+import { HistoryButtons, PanelToggles } from "./panel-controls";
 import { RightPanel, usePanelPlacement } from "./right-panel";
 import {
   type PanelContent,
@@ -104,7 +105,7 @@ export function AppShell({ board, me }: { board: string; me: Me }) {
   );
   return (
     <SidebarProvider
-      className="h-dvh! min-h-0!"
+      className="h-dvh min-h-0"
       data-panel-animations={animate ? "true" : "false"}
       defaultOpen={ui.sidebarOpen}
       style={{ "--sidebar-width": `${width}px` } as CSSProperties}
@@ -145,7 +146,8 @@ function ShellProvider({ board, me, children }: { board: string; me: Me; childre
   const router = useRouter();
   const { toggleSidebar, setOpenMobile } = useSidebar();
   const markChannelRead = useMarkChannelRead();
-  const thread = search.thread ?? null;
+  const thread = search.task ?? search.thread ?? null;
+  const task = search.task !== undefined;
 
   const [switcher, setSwitcher] = useState({ open: false, query: "" });
   const [createChannel, setCreateChannel] = useState({ open: false, parent: "", name: "" });
@@ -162,13 +164,14 @@ function ShellProvider({ board, me, children }: { board: string; me: Me; childre
     useChannelDialogs((state) => state.settings !== null || state.browse !== null),
   );
   const [detailsOpen, setDetailsOpen] = useState(false);
-  const [lastThread, setLastThread] = useState(thread === null ? null : { board, thread });
-  const [seen, setSeen] = useState({ thread, channel });
+  const [lastThread, setLastThread] = useState(thread === null ? null : { board, thread, task });
+  const [seen, setSeen] = useState({ thread, channel, task });
   // Adjusted while rendering, not in an effect, so the panel never shows a stale kind for a
   // frame: a newly opened thread replaces the details, and so does another channel.
-  if (seen.thread !== thread || seen.channel !== channel) {
-    setSeen({ thread, channel });
-    if (thread !== null && seen.thread !== thread) setLastThread({ board, thread });
+  if (seen.thread !== thread || seen.channel !== channel || seen.task !== task) {
+    setSeen({ thread, channel, task });
+    if (thread !== null && (seen.thread !== thread || seen.task !== task))
+      setLastThread({ board, thread, task });
     if ((thread !== null && seen.thread !== thread) || seen.channel !== channel) {
       setDetailsOpen(false);
     }
@@ -181,7 +184,11 @@ function ShellProvider({ board, me, children }: { board: string; me: Me; childre
         ? { kind: "details", channel }
         : null;
 
-  const openThread = (number: number) => void navigate({ to: ".", search: threadSearch(number) });
+  const openThread = (number: number) =>
+    void navigate({
+      to: ".",
+      search: lastThread?.task ? taskSearch(number) : threadSearch(number),
+    });
   const closeThread = () => void navigate({ to: ".", search: closeThreadSearch });
   const closePanel = () => {
     if (thread !== null) closeThread();
@@ -261,6 +268,7 @@ function ShellProvider({ board, me, children }: { board: string; me: Me; childre
     channel,
     panel,
     canReopenThread: reopenable !== null,
+    switcherOpen: switcher.open,
     openSwitcher: (query = "") => setSwitcher({ open: true, query }),
     toggleSwitcher,
     openCreateChannel: (parent = "", name = "") => setCreateChannel({ open: true, parent, name }),
@@ -295,12 +303,7 @@ function ShellProvider({ board, me, children }: { board: string; me: Me; childre
       ) : null}
       {newTaskLoaded ? (
         <LazyMount>
-          <NewTaskDialog
-            board={board}
-            onOpenChange={setNewTaskOpen}
-            open={newTaskOpen}
-            {...(channel !== null ? { channel } : {})}
-          />
+          <NewTaskDialog board={board} onOpenChange={setNewTaskOpen} open={newTaskOpen} />
         </LazyMount>
       ) : null}
       {shortcutsLoaded ? (
@@ -338,35 +341,29 @@ function LazyMount({ children }: { children: ReactNode }) {
 
 /**
  * The page column and the right panel, side by side, inside the page's <main>. The panel
- * toggles are fixed at the window's top right; page headers leave room for them except while
- * the inline panel is open, when they sit over the panel's header instead.
+ * toggles stay in the page header, leaving the panel header's full width for its own content.
  */
 function ShellMain() {
-  const { panel } = useShell();
   const rowRef = useRef<HTMLDivElement>(null);
   const { placement, measured } = usePanelPlacement(rowRef);
-  const inlineOpen = placement === "inline" && panel !== null;
   return (
-    <SidebarInset
-      className="h-dvh min-h-0 overflow-hidden overscroll-y-none outline-none"
-      id="main"
-      tabIndex={-1}
-    >
-      <NavigationProgress />
-      <ConnectionAnnouncer />
-      <div className="flex min-h-0 min-w-0 flex-1" ref={rowRef}>
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-          <PageChromeProvider
-            banner={<ConnectionBanner />}
-            leading={<HistoryButtons />}
-            reserveEnd={!inlineOpen}
-          >
-            <Outlet />
-          </PageChromeProvider>
+    <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none">
+      <div className="flex min-h-0 flex-1 flex-col outline-none" id="main" tabIndex={-1}>
+        <NavigationProgress />
+        <ConnectionAnnouncer />
+        <div className="flex min-h-0 min-w-0 flex-1" ref={rowRef}>
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+            <PageChromeProvider
+              banner={<ConnectionBanner />}
+              leading={<HistoryButtons />}
+              controls={<PanelToggles />}
+            >
+              <Outlet />
+            </PageChromeProvider>
+          </div>
+          <RightPanel measured={measured} placement={placement} rowRef={rowRef} />
         </div>
-        <RightPanel measured={measured} placement={placement} rowRef={rowRef} />
       </div>
-      <WorkspaceTitlebarControls hidden={placement === "sheet" && panel !== null} />
     </SidebarInset>
   );
 }
@@ -387,11 +384,15 @@ function FloatingSidebarTrigger() {
   return (
     <div className="pointer-events-none fixed top-[var(--workspace-controls-top)] left-[var(--workspace-controls-left)] z-50 ms-px flex h-[var(--workspace-topbar-height)] items-center">
       <SharedTooltipTrigger
-        label={`Toggle sidebar (${shortcutText(SHORTCUTS.sidebar.keys, mac)})`}
+        label={
+          <span className="flex items-center gap-2">
+            Toggle sidebar <Kbd>{shortcutText(SHORTCUTS.sidebar.keys, mac)}</Kbd>
+          </span>
+        }
         render={<span className="pointer-events-auto relative flex" />}
         side="bottom"
       >
-        <SidebarTrigger />
+        <SidebarTrigger aria-label="Toggle sidebar" />
         {!visible && unread ? (
           <span
             aria-hidden

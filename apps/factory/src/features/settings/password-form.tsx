@@ -145,7 +145,7 @@ export function PasswordForm({ email }: { email: string | null }) {
         </p>
       ) : null}
       <div>
-        <Button disabled={pending} size="sm" type="submit">
+        <Button disabled={pending} size="compact" type="submit">
           {pending ? <Spinner /> : null}
           Change password
         </Button>

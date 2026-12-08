@@ -35,6 +35,14 @@ before you break it.
   through SendGrid (D76). Channels have members, managed in a popup (D78),
   and every page has T3 Code's top bar (D79). Proposed while rebuilding:
   P94–P105; Open: O45–O46.
+- **Threads got topics and tasks left channels (Decided, D81–D86, 2026-12-08).**
+  Each thread has a topic and opens as a chat in the right panel (D81, D85).
+  A channel is a Slack-style timeline of topic cards, oldest at the top;
+  replies never move a card (D86).
+  Tasks stand alone on the board, outside channels, each with its own chat
+  (D82); tasks and threads link many to many (D83); existing tasks move out
+  of their channels, linked to their old threads (D84). Proposed for them:
+  P106–P109. The migration has not run yet.
 - Decided for it on 2026-12-07: Convex is the backend and the database (D66);
   `apps/factory` is the TanStack Start web app, and `packages/backend` holds
   only the Convex code (D67); Better Auth signs people in (D68).
@@ -63,7 +71,13 @@ before you break it.
   `.envs/.env.production` (D71), TanStack Query with Convex (D72), T3 Code's
   look (D73), Slack-grade chat (D74), the dev environment (D75), email
   invitations (D76), the board's MCP server and plugin for coding agents (D77),
-  channel members (D78), T3 Code's top bar (D79) and deploying on merge (D80).
+  channel members (D78), T3 Code's top bar (D79), deploying on merge (D80),
+  titled threads (D81), standalone tasks (D82), links (D83), moving tasks
+  out of channels (D84), where a thread opens (D85), topic cards (D86) and
+  T3 Code's tokens and UI components as the base (D87), with true black dark
+  mode (D88), T3's type scale (D89), our conventions for owned code (D90), T3's
+  stock overlays (D91), a restyle lint guard (D92) and the unused agent copies
+  deleted (D93).
   See `decisions.md` for
   the rest.
 - The docs describe the target. The code describes today. When they disagree,
@@ -84,13 +98,14 @@ apps/factory/                The web app (@birdwatch/factory-app, D67): TanStack
                              the board's HTTP API to Convex) and /mcp (the board's MCP server
                              for coding agents, src/lib/mcp.ts, D77). src/shell/: the board's
                              frame (sidebar, top bar, right panel, Mod+K). src/features/: chat,
-                             tasks, activity, inbox, search, settings, auth. src/data/: the data
-                             layer (TanStack Query with Convex, optimistic updates, D72).
+                             forum, links, tasks, activity, inbox, search, settings, auth. src/data/:
+                             the data layer (TanStack Query with Convex, optimistic updates, D72).
                              src/styles/: T3 Code's look (D73). vitest tests sit next to the code.
                              Hosted on Vercel (Proposed, P85): production at
                              factory.birdwatch.com, dev at dev.factory.birdwatch.com (D75).
 packages/backend/            Convex code only (@birdwatch/factory-backend, D66, D67). convex/
-                             holds the schema, the board functions, the HTTP API (http.ts),
+                             holds the schema, the board functions, links, migrations.ts (moving tasks
+                             out of channels, D84), the HTTP API (http.ts),
                              Better Auth (auth.ts), people and tokens, invitations (invites.ts),
                              email through SendGrid (emails.ts, D76), seed.ts, timers.ts (lease
                              expiry, old idempotency keys) and crons.ts (the daily cleanup job).

@@ -13,7 +13,7 @@ export type { Theme };
 export type ResolvedTheme = "light" | "dark";
 
 const DARK_QUERY = "(prefers-color-scheme: dark)";
-const THEME_COLORS: Record<ResolvedTheme, string> = { light: "#ffffff", dark: "#000000" };
+const THEME_COLORS: Record<ResolvedTheme, string> = { light: "#fcfcfc", dark: "#000000" };
 
 // Kept tiny and dependency free: it runs inline before anything else on the page.
 export const THEME_SCRIPT = `(function(){var d=document.documentElement,m=window.matchMedia("${DARK_QUERY}");function c(){var r=document.cookie.match(/(?:^|;\\s*)${UI_COOKIES.theme}=([^;]*)/);return r?decodeURIComponent(r[1]):"system"}function a(){var t=c(),k=t==="dark"||(t!=="light"&&m.matches);d.classList.toggle("dark",k);d.style.colorScheme=k?"dark":"light";var e=document.querySelector('meta[name="theme-color"]');if(!e){e=document.createElement("meta");e.name="theme-color";document.head.appendChild(e)}e.content=k?"${THEME_COLORS.dark}":"${THEME_COLORS.light}"}a();m.addEventListener("change",a);try{var z=Intl.DateTimeFormat().resolvedOptions().timeZone;if(z)document.cookie="${UI_COOKIES.tz}="+encodeURIComponent(z)+"; path=/; max-age=31536000; samesite=lax"+(location.protocol==="https:"?"; secure":"")}catch(_){}})();`;
@@ -52,9 +52,14 @@ export function applyTheme(theme: Theme): void {
     meta.name = "theme-color";
     document.head.append(meta);
   }
-  meta.content = THEME_COLORS[resolved];
   // Force a style flush so the no-transitions rule applies before it is removed.
   void root.offsetHeight;
+  const background = getComputedStyle(document.body).backgroundColor.trim();
+  meta.content =
+    background &&
+    !["transparent", "rgba(0, 0, 0, 0)", "rgba(0 0 0 / 0)"].includes(background.toLowerCase())
+      ? background
+      : THEME_COLORS[resolved];
   window.requestAnimationFrame(() => root.classList.remove("no-transitions"));
 }
 

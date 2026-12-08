@@ -8,6 +8,7 @@
 import type { GenericDatabaseReader, GenericDatabaseWriter } from "convex/server";
 
 import type { DataModel, Doc } from "../_generated/dataModel";
+import { isTaskScope } from "./scope";
 import { type ChannelAccess, hiddenBy, loadAccess } from "./access";
 import { fail } from "./errors";
 import { sha256Hex } from "./hash";
@@ -192,7 +193,7 @@ export function canReadSomewhere(caller: Caller): boolean {
 export function need(caller: Caller, channel: string, perm: Perm): void {
   if (!can(caller, channel, perm)) {
     if (hidden(caller, channel)) fail("channel_not_found", `No channel #${channel}.`);
-    fail("forbidden", `You need ${perm} on ${channel}.`);
+    fail("forbidden", `You need ${perm} on ${isTaskScope(channel) ? "tasks" : channel}.`);
   }
 }
 

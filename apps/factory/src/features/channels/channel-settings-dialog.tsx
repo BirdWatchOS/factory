@@ -6,6 +6,7 @@
 // apps/web/src/components/settings/SettingsSidebarNav.tsx (the rows).
 import { AppModal, AppModalClose } from "@birdwatch/factory-ui/src/components/app-modal";
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
+import { SharedTooltipTrigger } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/shared-tooltip";
 import { RenderErrorBoundary } from "@birdwatch/factory-ui/src/vendor/t3code/components/RenderErrorBoundary";
 import { useQuery } from "@tanstack/react-query";
 import { InfoIcon, type LucideIcon, Settings2Icon, UsersIcon } from "lucide-react";
@@ -26,10 +27,9 @@ const TABS: readonly { tab: ChannelSettingsTab; label: string; icon: LucideIcon 
   { tab: "settings", label: "Settings", icon: Settings2Icon },
 ];
 
-// The settings nav's row (features/settings/settings-nav.tsx), for tabs: aria-selected marks
-// the open one.
+// Tabs keep their own row because T3 has no Tabs primitive. aria-selected marks the open one.
 const ROW =
-  "flex h-8 w-full min-w-0 items-center gap-2 rounded-[var(--control-radius)] px-2 font-medium text-sidebar-muted-foreground/80 text-sm outline-hidden ring-ring transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-inset active:bg-sidebar-row-active aria-selected:bg-sidebar-row-selected aria-selected:text-sidebar-foreground light:aria-selected:ring-1 light:aria-selected:ring-sidebar-border/70 light:aria-selected:ring-inset max-md:justify-center max-md:px-0 pointer-coarse:h-10 [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-(--sidebar-icon-color) hover:[&>svg]:text-sidebar-foreground aria-selected:[&>svg]:text-sidebar-foreground";
+  "flex h-8 w-full min-w-0 items-center gap-2 rounded-[var(--control-radius)] px-2 font-medium text-sidebar-muted-foreground text-sm outline-hidden ring-ring transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-inset active:bg-sidebar-row-active aria-selected:bg-sidebar-row-selected aria-selected:text-sidebar-foreground light:aria-selected:ring-1 light:aria-selected:ring-sidebar-border/70 light:aria-selected:ring-inset max-md:justify-center max-md:px-0 pointer-coarse:h-10 [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-(--sidebar-icon-color) hover:[&>svg]:text-sidebar-foreground aria-selected:[&>svg]:text-sidebar-foreground";
 
 export function ChannelSettingsDialog({
   board,
@@ -83,6 +83,7 @@ export function ChannelSettingsDialog({
           <div className="flex h-8 min-w-0 items-center gap-2 px-2 font-semibold text-sm max-md:justify-center max-md:px-0">
             <ChannelIcon
               className="text-(--sidebar-icon-color)"
+              kind={info?.membership.kind}
               openTo={info?.membership.openTo}
               visibility={info?.membership.visibility}
             />
@@ -102,17 +103,23 @@ export function ChannelSettingsDialog({
                   ? info.membership.memberCount
                   : null;
               return (
-                <button
-                  aria-controls={panelId}
-                  aria-selected={selected}
-                  className={cn(ROW)}
-                  id={tabId(each.tab)}
+                <SharedTooltipTrigger
                   key={each.tab}
-                  onClick={() => setChannelSettingsTab(each.tab)}
-                  role="tab"
-                  tabIndex={selected ? 0 : -1}
-                  title={each.label}
-                  type="button"
+                  label={each.label}
+                  className="md:hidden"
+                  side="right"
+                  render={
+                    <button
+                      aria-controls={panelId}
+                      aria-selected={selected}
+                      className={cn(ROW)}
+                      id={tabId(each.tab)}
+                      onClick={() => setChannelSettingsTab(each.tab)}
+                      role="tab"
+                      tabIndex={selected ? 0 : -1}
+                      type="button"
+                    />
+                  }
                 >
                   <Icon aria-hidden="true" />
                   <span className="truncate max-md:sr-only">{each.label}</span>
@@ -121,7 +128,7 @@ export function ChannelSettingsDialog({
                       {count.toLocaleString("en-US")}
                     </span>
                   ) : null}
-                </button>
+                </SharedTooltipTrigger>
               );
             })}
           </div>
@@ -131,11 +138,12 @@ export function ChannelSettingsDialog({
             <h2 className="flex min-w-0 items-center gap-1.5 text-sm">
               <ChannelIcon
                 className="text-muted-foreground"
+                kind={info?.membership.kind}
                 openTo={info?.membership.openTo}
                 visibility={info?.membership.visibility}
               />
               <span className="min-w-0 truncate text-muted-foreground">{path}</span>
-              <span aria-hidden className="text-muted-foreground/60">
+              <span aria-hidden className="text-muted-foreground">
                 /
               </span>
               <span className="shrink-0 font-medium text-foreground">{current.label}</span>
@@ -146,7 +154,7 @@ export function ChannelSettingsDialog({
           </header>
           <div
             aria-labelledby={tabId(current.tab)}
-            className="topbar-scroll-fade min-h-0 flex-1 overflow-y-auto"
+            className="min-h-0 flex-1 overflow-y-auto"
             id={panelId}
             role="tabpanel"
           >

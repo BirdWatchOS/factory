@@ -8,7 +8,7 @@ import * as boardFns from "./board";
 import * as apiFns from "./boardApi";
 import { sha256Hex } from "./lib/hash";
 import { READS_EPOCH_MS } from "./lib/readState";
-import { addBoard, addPerson, newTest, type Test } from "./test.setup";
+import { addBoard, addPerson, newTest, legacyTask, type Test } from "./test.setup";
 
 const board = "main";
 const SECRET = "CLASSIFIED";
@@ -74,13 +74,13 @@ const sidebarPaths = async (who: { query: Test["query"] }) =>
   (await who.query(api.board.sidebar, { board })).channels.map((c) => c.path);
 
 describe("everyone channels", () => {
-  test("a bare create, a post and a task make channels everyone is in", async () => {
+  test("a bare create and a post make everyone channels; tasks make none", async () => {
     const { toan, ana, bo } = await setup();
     await toan.mutation(api.board.createChannel, { board, path: "general" });
     await ana.mutation(api.board.post, { board, channel: "random", text: "hi" });
-    await ana.mutation(api.board.createTask, { board, channel: "work", text: "do it" });
+    await ana.mutation(api.board.createTask, { board, title: "do it" });
     for (const who of [toan, ana, bo]) {
-      expect(await sidebarPaths(who)).toEqual(["general", "random", "work"]);
+      expect(await sidebarPaths(who)).toEqual(["general", "random"]);
     }
     const info = await bo.query(api.board.channelInfo, { board, path: "general" });
     expect(info?.membership).toEqual({
@@ -502,7 +502,7 @@ describe("agents, services and mentions", () => {
     await ana.mutation(api.board.createChannel, { board, path: "vault", visibility: "private" });
     const ci = await addToken(t, "service:ci", [{ channel: "*", can: ["read", "post", "label"] }]);
     await ana.mutation(api.board.addMembers, { board, path: "vault", members: ["service:ci"] });
-    await ana.mutation(api.board.createTask, { board, channel: "vault", text: "secret work" });
+    await legacyTask(t, "user:ana", "vault", "secret work");
     const auth = { token: ci, profile: null };
     const next = { auth, board, token: CLAIM, from: ["user:ana"] };
     const claimed = await t.mutation(internal.boardApi.claimNext, next);
@@ -543,22 +543,15 @@ describe("a private channel leaks nothing", () => {
     await cy.mutation(api.board.react, { board, id: root.id, emoji: "eyes" });
     await ana.mutation(api.board.labels, { board, id: root.id, set: { kind: "secret" } });
     await ana.mutation(api.board.post, { board, channel: "vault/inner", text: SECRET + " inner" });
-    const task = (
-      await ana.mutation(api.board.createTask, { board, channel: "vault", text: SECRET + " task" })
-    ).task;
-    const blocked = (
-      await ana.mutation(api.board.createTask, {
-        board,
-        channel: "vault",
-        text: SECRET + " blocked",
-      })
-    ).task;
+    const task = await legacyTask(t, "user:ana", "vault", SECRET + " task");
+    const blocked = await legacyTask(t, "user:ana", "vault", SECRET + " blocked");
+    await ana.mutation(api.board.post, { board, channel: "general", text: "Public discussion" });
     await ana.mutation(api.board.block, { board, id: blocked.id, reason: SECRET + " reason" });
     const open = (
       await ana.mutation(api.board.createTask, {
         board,
-        channel: "general",
-        text: "Public task",
+        title: "Public task",
+        links: [root.id],
         needs: [task.id],
       })
     ).task;
@@ -609,14 +602,12 @@ describe("a private channel leaks nothing", () => {
       remove: (x) => v(x).mutation(api.board.remove, { board, id: x.reply.id }),
       react: (x) => v(x).mutation(api.board.react, { board, id: x.root.id, emoji: "eyes" }),
       labels: (x) => v(x).mutation(api.board.labels, { board, id: x.root.id, set: { a: "b" } }),
-      createTask: async (x) => {
-        expect(await codeOf(v(x).mutation(api.board.createTask, { board, re: x.root.id }))).toBe(
-          "message_not_found",
-        );
-        return await v(x).mutation(api.board.createTask, { board, channel: "vault", text: "x" });
-      },
+      link: (x) => v(x).mutation(api.board.link, { board, from: x.open.id, to: x.root.id }),
+      unlink: (x) => v(x).mutation(api.board.unlink, { board, from: x.open.id, to: x.root.id }),
+      createTask: (x) =>
+        v(x).mutation(api.board.createTask, { board, title: "x", links: [x.root.id] }),
       createBatch: (x) =>
-        v(x).mutation(api.board.createBatch, { board, channel: "vault", tasks: [{ text: "x" }] }),
+        v(x).mutation(api.board.createBatch, { board, tasks: [{ text: "x", links: [x.root.id] }] }),
       claim: (x) => v(x).mutation(api.board.claim, { board, id: x.task.id, token: CLAIM }),
       claimNext: (x) =>
         v(x).mutation(api.board.claimNext, { board, token: CLAIM, channel: "vault" }),
@@ -648,18 +639,12 @@ describe("a private channel leaks nothing", () => {
       },
       cancel: (x) => v(x).mutation(api.board.cancel, { board, id: x.task.id, reason: "r" }),
       channels: (x) => v(x).query(api.board.channels, { board }),
-      threads: (x) => v(x).query(api.board.threads, { board }),
+      threads: (x) => v(x).query(api.board.threads, { board, channel: "vault" }),
       thread: (x) => v(x).query(api.board.thread, { board, id: x.reply.id }),
       tasks: (x) => v(x).query(api.board.tasks, { board, state: "all" }),
       activity: (x) => v(x).query(api.board.activity, { board, all: true }),
       events: (x) => v(x).query(api.board.events, { board, after: x.start, all: true, limit: 200 }),
       inbox: (x) => v(x).query(api.board.inbox, { board }),
-      channelMessages: (x) =>
-        v(x).query(api.board.channelMessages, {
-          board,
-          channel: "vault",
-          paginationOpts: { numItems: 50, cursor: null },
-        }),
       channelInfo: async (x) => {
         expect(await v(x).query(api.board.channelInfo, { board, path: "vault/inner" })).toBeNull();
         return await v(x).query(api.board.channelInfo, { board, path: "vault" });
@@ -711,14 +696,16 @@ describe("a private channel leaks nothing", () => {
       react: (x) => x.t.mutation(b.react, { auth: auth(x), board, id: x.root.id, emoji: "eyes" }),
       labels: (x) =>
         x.t.mutation(b.labels, { auth: auth(x), board, id: x.root.id, unset: ["kind"] }),
+      link: (x) => x.t.mutation(b.link, { auth: auth(x), board, from: x.open.id, to: x.root.id }),
+      unlink: (x) =>
+        x.t.mutation(b.unlink, { auth: auth(x), board, from: x.open.id, to: x.root.id }),
       createTask: (x) =>
-        x.t.mutation(b.createTask, { auth: auth(x), board, channel: "vault", text: "x" }),
+        x.t.mutation(b.createTask, { auth: auth(x), board, title: "x", links: [x.root.id] }),
       createBatch: (x) =>
         x.t.mutation(b.createBatch, {
           auth: auth(x),
           board,
-          channel: "vault",
-          tasks: [{ text: "x" }],
+          tasks: [{ text: "x", links: [x.root.id] }],
         }),
       claim: (x) => x.t.mutation(b.claim, { auth: auth(x), board, id: x.task.id, token: CLAIM }),
       claimNext: (x) => x.t.mutation(b.claimNext, { auth: auth(x), board, token: CLAIM }),
@@ -772,6 +759,7 @@ describe("a private channel leaks nothing", () => {
         continue;
       }
       const json = JSON.stringify(out.ok ?? null);
+      expect(json).not.toContain("~tasks");
       expect(json, `${name} returned private text`).not.toContain(SECRET);
       expect(json, `${name} returned the private channel`).not.toMatch(/"(channel|path)":"vault/);
       expect(json, `${name} returned a private task number`).not.toContain(
@@ -794,8 +782,10 @@ describe("a private channel leaks nothing", () => {
     remove: "message_not_found",
     react: "message_not_found",
     labels: "message_not_found",
-    createTask: "channel_not_found",
-    createBatch: "channel_not_found",
+    link: "message_not_found",
+    unlink: "message_not_found",
+    createTask: "message_not_found",
+    createBatch: "message_not_found",
     claim: "message_not_found",
     renew: "message_not_found",
     release: "message_not_found",

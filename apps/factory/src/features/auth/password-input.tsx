@@ -11,6 +11,7 @@ import { useState } from "react";
 
 export function PasswordInput({
   className,
+  size = "default",
   ...props
 }: Omit<InputProps, "type" | "className"> & { className?: string }) {
   const [shown, setShown] = useState(false);
@@ -22,6 +23,7 @@ export function PasswordInput({
         autoCorrect="off"
         spellCheck={false}
         type={shown ? "text" : "password"}
+        size={size}
       />
       <InputGroupAddon align="inline-end">
         <Button

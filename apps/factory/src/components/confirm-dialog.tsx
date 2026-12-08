@@ -88,7 +88,7 @@ export function ConfirmDialog({
     <AlertDialog onOpenChange={changeOpen} open={open}>
       <AlertDialogPopup className={cn("max-w-md", className)} initialFocus={cancelRef}>
         <AlertDialogHeader>
-          <AlertDialogTitle className="text-lg">{title}</AlertDialogTitle>
+          <AlertDialogTitle>{title}</AlertDialogTitle>
           {description ? <AlertDialogDescription>{description}</AlertDialogDescription> : null}
           {children}
           {error ? (
@@ -101,7 +101,7 @@ export function ConfirmDialog({
         <AlertDialogFooter>
           <AlertDialogClose
             disabled={pending}
-            render={<Button disabled={pending} ref={cancelRef} variant="outline" />}
+            render={<Button disabled={pending} ref={cancelRef} variant="outline" size="default" />}
           >
             {cancelLabel}
           </AlertDialogClose>
@@ -109,6 +109,7 @@ export function ConfirmDialog({
             disabled={pending}
             onClick={() => void confirm()}
             variant={destructive ? "destructive" : "default"}
+            size="default"
           >
             {pending ? <Spinner className="size-4" /> : null}
             {confirmLabel}

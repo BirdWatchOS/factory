@@ -2,6 +2,7 @@
 // from our own origin at /emojibase/en/*.json (copied into the build by vite.config.ts), so no
 // public CDN is called. It hands back the emoji character; the server stores the name.
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
+import { Input } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/input";
 import {
   Popover,
   PopoverPopup,
@@ -71,11 +72,16 @@ export function EmojiPickerPanel({
       emojibaseUrl={EMOJIBASE_URL}
       onEmojiSelect={({ emoji }) => onPick(emoji)}
     >
-      <Frimousse.Search
+      {/* The stock compact Input, rendering frimousse's search field so its filtering and
+          arrow-key handling still apply. */}
+      <Input
         aria-label="Search emoji"
         autoFocus
-        className="z-10 mx-2 mt-2 h-8 shrink-0 appearance-none rounded-md bg-input/32 px-2.5 text-sm outline-none placeholder:text-muted-foreground/72 focus-visible:ring-2 focus-visible:ring-ring"
+        className="z-10 mx-2 mt-2 w-auto shrink-0"
         placeholder="Search emoji"
+        render={<Frimousse.Search />}
+        size="compact"
+        type="search"
       />
       <Frimousse.Viewport className="relative flex-1 outline-hidden">
         <Frimousse.Loading className="absolute inset-0 flex items-center justify-center text-muted-foreground text-sm">
@@ -86,7 +92,7 @@ export function EmojiPickerPanel({
         </Frimousse.Empty>
         <Frimousse.List className="select-none pb-1.5" components={LIST_COMPONENTS} />
       </Frimousse.Viewport>
-      <div className="flex h-10 shrink-0 items-center gap-2 border-t border-border/70 px-3">
+      <div className="flex h-10 shrink-0 items-center gap-2 border-t border-border px-3">
         <Frimousse.ActiveEmoji>
           {({ emoji }) =>
             emoji ? (

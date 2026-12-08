@@ -1,5 +1,5 @@
-// The round send button with an up arrow.
-// After t3code@cba2f06 apps/web/src/components/chat/ChatComposer.tsx (the send button).
+// A round arrow that submits a message or reply.
+// After t3code@cba2f06 apps/web/src/components/chat/ComposerPrimaryActions.tsx (the send button).
 import { Kbd } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/kbd";
 import {
   Tooltip,
@@ -7,22 +7,20 @@ import {
   TooltipTrigger,
 } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/tooltip";
 
-import type { ComposerMode } from "./drafts-store";
-
 const BUTTON_CLASS =
-  "relative isolate flex size-9 items-center justify-center overflow-hidden rounded-full bg-message-action text-message-action-foreground shadow-xs transition-all duration-150 enabled:cursor-pointer enabled:shadow-message-action/24 enabled:inset-shadow-control-highlight hover:scale-105 hover:bg-message-action-hover active:inset-shadow-control-pressed active:shadow-none disabled:pointer-events-none disabled:bg-foreground/12 disabled:text-muted-foreground disabled:shadow-none disabled:hover:scale-100 sm:size-8";
+  "relative isolate flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-message-action text-message-action-foreground enabled:shadow-message-action/24 shadow-xs transition-all duration-150 outline-none enabled:cursor-pointer enabled:inset-shadow-control-highlight hover:scale-105 hover:bg-message-action-hover focus-visible:ring-2 focus-visible:ring-ring active:inset-shadow-control-pressed active:shadow-none disabled:pointer-events-none disabled:bg-foreground/12 disabled:text-muted-foreground disabled:shadow-none disabled:hover:scale-100 sm:h-8 sm:w-8 [&_svg]:pointer-events-none";
 
 export function SendButton({
-  mode,
   disabled,
   label,
+  reply = false,
 }: {
-  mode: ComposerMode;
   disabled: boolean;
   /** Overrides the label, as the message editor's "Save" does. */
   label?: string;
+  reply?: boolean;
 }) {
-  const name = label ?? (mode === "task" ? "Create task" : "Send");
+  const name = label ?? (reply ? "Send reply" : "Send message");
   return (
     <Tooltip>
       {/* The span keeps the tooltip working while the button is disabled. */}

@@ -8,12 +8,11 @@ import type { OptimisticLocalStore } from "convex/browser";
 import type { FunctionReference, FunctionReturnType } from "convex/server";
 
 import { api } from "~/lib/api";
-import type { MessageView, TaskState, TaskView } from "~/lib/board";
+import { titleOf, type MessageView, type TaskState, type TaskView } from "~/lib/board";
 
 // ---------- shapes ----------
 
-export type ChannelMessage = FunctionReturnType<typeof api.board.channelMessages>["page"][number];
-export type ThreadInfo = ChannelMessage["thread"];
+type TopicThread = FunctionReturnType<typeof api.board.threads>["threads"][number];
 export type SidebarData = FunctionReturnType<typeof api.board.sidebar>;
 export type InboxData = FunctionReturnType<typeof api.board.inbox>;
 export type ThreadData = NonNullable<FunctionReturnType<typeof api.board.thread>>;
@@ -55,7 +54,7 @@ export function isMessageView(value: unknown): value is MessageView {
   return (
     typeof m.id === "string" &&
     typeof m.board === "string" &&
-    typeof m.channel === "string" &&
+    (typeof m.channel === "string" || m.channel === null) &&
     typeof m.text === "string" &&
     typeof m.createdAt === "number" &&
     typeof m.revision === "number" &&
@@ -99,8 +98,8 @@ function deepMap(value: unknown, visit: (node: object) => unknown): unknown {
 
 /**
  * Applies `fn` to every copy of message `id` anywhere inside `value` (a thread's root and
- * replies, a summary's root and last reply, a channel page item, an inbox item). Fields `fn`
- * does not touch are kept, so channel items keep their `thread` info.
+ * replies, a thread summary's root and last reply, or an inbox item). Fields `fn`
+ * does not touch are kept.
  */
 export function mapMessage<T>(value: T, id: string, fn: (message: MessageView) => MessageView): T {
   return deepMap(value, (node) =>
@@ -114,7 +113,6 @@ const MESSAGE_QUERIES: ReadonlyArray<FunctionReference<"query">> = [
   api.board.threads,
   api.board.tasks,
   api.board.inbox,
-  api.board.channelMessages,
 ];
 
 function eachBoardQuery(
@@ -167,47 +165,15 @@ export function findMessage(
   );
 }
 
-// ---------- paginated lists ----------
-
-interface PageResult<Item> {
-  page: Item[];
-}
-
-function matches(args: Record<string, unknown>, wanted: Record<string, unknown>): boolean {
-  return Object.entries(wanted).every(([key, value]) => args[key] === value);
-}
-
-/**
- * Puts `item` at the top (newest end) of the first page of every loaded copy of a paginated
- * query whose arguments match `argsToMatch`. Convex's own insertAtTop updates only the first
- * match; here the page loaded on the server and the live pages both need it. Skips a page that
- * already holds a row with the same React key.
- */
-export function insertAtTopAll<Item extends { id: string; clientKey?: string }>(
-  store: OptimisticLocalStore,
-  query: FunctionReference<"query">,
-  argsToMatch: Record<string, unknown>,
-  item: Item,
-): void {
-  for (const { args, value } of store.getAllQueries(query)) {
-    const a = args as Record<string, unknown> & { paginationOpts?: { cursor?: unknown } };
-    if (value === undefined || a.paginationOpts?.cursor !== null || !matches(a, argsToMatch)) {
-      continue;
-    }
-    const current = value as PageResult<Item>;
-    const key = rowKey(item);
-    if (current.page.some((row) => rowKey(row) === key)) continue;
-    store.setQuery(query, args, { ...current, page: [item, ...current.page] });
-  }
-}
-
 // ---------- messages ----------
 
 /** What a post or createTask sends, as far as the pending row needs it. */
 export interface PendingPost {
   board: string;
-  /** The channel the row appears in. For a reply, the root's channel. */
-  channel: string;
+  /** The root's channel, or null for a standalone task and its replies. */
+  channel: string | null;
+  /** Roots only: the thread or task title. */
+  title?: string;
   /** The root's id for a reply. */
   re?: string | null;
   text: string;
@@ -270,6 +236,7 @@ export function pendingMessage(post: PendingPost, me: Actor, now: number): Messa
     version: 0,
     clientKey: post.idempotencyKey,
   };
+  if (post.title !== undefined && !post.re) message.title = post.title.trim();
   if (post.task) {
     const task = newTaskView(me, now, post.task);
     message.task = task;
@@ -278,12 +245,40 @@ export function pendingMessage(post: PendingPost, me: Actor, now: number): Messa
   return message;
 }
 
-/** A pending root as a channel timeline item, with an empty thread. */
-export function pendingChannelMessage(post: PendingPost, me: Actor, now: number): ChannelMessage {
+/** A pending topic summary, with the same client key as its eventual stored root. */
+export function pendingTopicThread(
+  post: PendingPost & { channel: string; title: string },
+  me: Actor,
+  now: number,
+): TopicThread {
   return {
-    ...pendingMessage(post, me, now),
-    thread: { replies: 0, lastReplyAt: null, replyActors: [] },
+    root: pendingMessage(post, me, now),
+    title: post.title.trim(),
+    replies: 0,
+    last: null,
+    lastActivityAt: now,
+    linked: { tasks: [], threads: [], taskCount: 0, threadCount: 0, privateCount: 0 },
   };
+}
+
+/** Adds a root to every unfiltered first thread page for this board and channel, once.
+ * Order is not a filter: prepending to a newest-first posted page renders at the bottom. */
+export function addPendingThread(
+  store: OptimisticLocalStore,
+  post: PendingPost & { channel: string; title: string },
+  me: Actor,
+  now: number,
+): TopicThread {
+  const item = pendingTopicThread(post, me, now);
+  for (const { args, value } of store.getAllQueries(api.board.threads)) {
+    if (!value || args.board !== post.board || args.channel !== post.channel) continue;
+    const filters = args as Record<string, unknown>;
+    if (["before", "labels", "state", "by", "text"].some((key) => filters[key] !== undefined))
+      continue;
+    if (value.threads.some((row) => rowKey(row.root) === rowKey(item.root))) continue;
+    store.setQuery(api.board.threads, args, { ...value, threads: [item, ...value.threads] });
+  }
+  return item;
 }
 
 /** The reaction key a toggle acts on: the name the message already uses for this emoji. */
@@ -351,6 +346,7 @@ export function deletedMessage(message: MessageView, me: Actor, now: number): Me
   let next: MessageView = {
     ...message,
     text: "",
+    ...(message.re === null ? { title: "" } : {}),
     deleted: true,
     reactions: {},
     mentions: [],
@@ -391,16 +387,9 @@ export function threadWithReply(thread: ThreadData, reply: MessageView): ThreadD
   return { ...thread, replies: [...thread.replies, reply] };
 }
 
-/** A channel item's thread info after a new reply by `actor`. */
-export function threadInfoWithReply(info: ThreadInfo, actor: string, at: number): ThreadInfo {
-  return {
-    replies: info.replies + 1,
-    lastReplyAt: at,
-    replyActors: [actor, ...info.replyActors.filter((a) => a !== actor)].slice(0, 5),
-  };
-}
-
 interface ThreadSummaryShape {
+  title?: string;
+  linked?: TopicThread["linked"];
   root: MessageView;
   replies: number;
   last: MessageView | null;
@@ -413,64 +402,38 @@ function isThreadSummary(value: unknown): value is ThreadSummaryShape {
   return isMessageView(s.root) && typeof s.replies === "number" && "last" in s;
 }
 
-function isChannelMessage(value: unknown): value is ChannelMessage {
-  if (!isMessageView(value)) return false;
-  const thread = (value as { thread?: unknown }).thread;
-  return (
-    thread !== null &&
-    typeof thread === "object" &&
-    typeof (thread as { replies?: unknown }).replies === "number"
-  );
-}
-
-/**
- * Changes every summary of thread `root` inside `value`: a channel item's thread info, and a
- * task or inbox summary (ThreadSummary).
- */
+/** Changes each thread, task or inbox summary of the given root. */
 function mapThreadSummaries<T>(
   value: T,
   root: string,
-  change: {
-    channel: (item: ChannelMessage) => ChannelMessage;
-    summary: (summary: ThreadSummaryShape) => ThreadSummaryShape;
-  },
+  change: (summary: ThreadSummaryShape) => ThreadSummaryShape,
 ): T {
-  return deepMap(value, (node) => {
-    if (isChannelMessage(node)) return node.id === root ? change.channel(node) : node;
-    if (isThreadSummary(node) && node.root.id === root) return change.summary(node);
-    return undefined;
-  }) as T;
+  return deepMap(value, (node) =>
+    isThreadSummary(node) && node.root.id === root ? change(node) : undefined,
+  ) as T;
 }
 
 /** Bumps every summary of thread `root` inside `value` for a new reply. */
 export function bumpThreadSummaries<T>(value: T, root: string, reply: MessageView): T {
-  return mapThreadSummaries(value, root, {
-    channel: (item) => ({
-      ...item,
-      thread: threadInfoWithReply(item.thread, reply.author.actor, reply.createdAt),
-    }),
-    summary: (s) => ({
-      ...s,
-      replies: s.replies + 1,
-      last: reply,
-      lastActivityAt: Math.max(s.lastActivityAt, reply.createdAt),
-    }),
-  });
+  return mapThreadSummaries(value, root, (s) =>
+    s.last && rowKey(s.last) === rowKey(reply)
+      ? s
+      : {
+          ...s,
+          replies: s.replies + 1,
+          last: reply,
+          lastActivityAt: Math.max(s.lastActivityAt, reply.createdAt),
+        },
+  );
 }
 
 /** Counts one reply fewer in every summary of thread `root` inside `value`. */
 export function dropReplyFromSummaries<T>(value: T, root: string, reply: string): T {
-  return mapThreadSummaries(value, root, {
-    channel: (item) => ({
-      ...item,
-      thread: { ...item.thread, replies: Math.max(0, item.thread.replies - 1) },
-    }),
-    summary: (s) => ({
-      ...s,
-      replies: Math.max(0, s.replies - 1),
-      last: s.last?.id === reply ? null : s.last,
-    }),
-  });
+  return mapThreadSummaries(value, root, (s) => ({
+    ...s,
+    replies: Math.max(0, s.replies - 1),
+    last: s.last?.id === reply ? null : s.last,
+  }));
 }
 
 /**
@@ -489,11 +452,8 @@ export function addReplyEverywhere(
     const next = threadWithReply(value, reply);
     if (next !== value) store.setQuery(api.board.thread, args, next);
   }
-  eachBoardQuery(
-    store,
-    [api.board.channelMessages, api.board.threads, api.board.tasks, api.board.inbox],
-    board,
-    (value) => bumpThreadSummaries(value, root, reply),
+  eachBoardQuery(store, [api.board.threads, api.board.tasks, api.board.inbox], board, (value) =>
+    bumpThreadSummaries(value, root, reply),
   );
 }
 
@@ -513,7 +473,7 @@ export function sidebarWithChannel(sidebar: SidebarData, path: string): SidebarD
 
 /**
  * Shows a send at once and returns the pending row. A new root (post or createTask) goes on
- * top of the channel's first pages, and a task into the task lists and counts; a reply goes at
+ * front of newest-first thread pages (the timeline's bottom), and a task into only the task lists and counts; a reply goes at
  * the end of its thread and into every summary of it. Your own new root leaves the channel read,
  * so the sidebar row does not change.
  */
@@ -528,13 +488,15 @@ export function addPendingPost(
     addReplyEverywhere(store, post.board, post.re, reply);
     return reply;
   }
-  const item = pendingChannelMessage(post, me, now);
-  insertAtTopAll(
-    store,
-    api.board.channelMessages,
-    { board: post.board, channel: post.channel },
-    item,
-  );
+  if (!post.task && post.channel !== null) {
+    return addPendingThread(
+      store,
+      { ...post, channel: post.channel, title: post.title ?? titleOf(post.text) },
+      me,
+      now,
+    ).root;
+  }
+  const item = pendingMessage(post, me, now);
   if (item.task) addTaskEverywhere(store, post.board, item);
   return item;
 }
@@ -754,7 +716,14 @@ export function addTaskEverywhere(
 ): void {
   const state = root.task?.state;
   if (!state) return;
-  const summary: Summary = { root, replies: 0, last: null, lastActivityAt: root.createdAt };
+  const summary: Summary = {
+    root,
+    title: root.title ?? titleOf(root.text),
+    linked: { tasks: [], threads: [], taskCount: 0, threadCount: 0, privateCount: 0 },
+    replies: 0,
+    last: null,
+    lastActivityAt: root.createdAt,
+  };
   for (const { args, value } of store.getAllQueries(api.board.tasks)) {
     if (!value || args.board !== board) continue;
     store.setQuery(api.board.tasks, args, tasksListWithTask(value, args, summary));
@@ -788,13 +757,19 @@ export function removeMessageEverywhere(
     patchTaskEverywhere(store, board, id, { kind: "cancel", reason: "deleted" }, me, now);
   }
   patchMessageEverywhere(store, board, id, (m) => (m.deleted ? m : deletedMessage(m, me, now)));
+  if (found?.re === null) {
+    eachBoardQuery(store, MESSAGE_QUERIES, board, (value) =>
+      mapThreadSummaries(value, id, (summary) => ({
+        ...summary,
+        title: "",
+        linked: { tasks: [], threads: [], taskCount: 0, threadCount: 0, privateCount: 0 },
+      })),
+    );
+  }
   const root = found?.re;
   if (root && !found.deleted) {
-    eachBoardQuery(
-      store,
-      [api.board.channelMessages, api.board.threads, api.board.tasks, api.board.inbox],
-      board,
-      (value) => dropReplyFromSummaries(value, root, id),
+    eachBoardQuery(store, [api.board.threads, api.board.tasks, api.board.inbox], board, (value) =>
+      dropReplyFromSummaries(value, root, id),
     );
   }
 }

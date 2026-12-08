@@ -68,6 +68,7 @@ export function SignInForm({
           required
           type="email"
           value={email}
+          size="default"
         />
       </FormField>
       <FormField
@@ -99,7 +100,7 @@ export function SignInForm({
           {error}
         </p>
       ) : null}
-      <Button className="mt-2 w-full" disabled={pending} type="submit">
+      <Button className="mt-2 w-full" disabled={pending} type="submit" size="default">
         {pending ? <Spinner /> : null}
         {pending ? "Signing in…" : "Sign in"}
       </Button>

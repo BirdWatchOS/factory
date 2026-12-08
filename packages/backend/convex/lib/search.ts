@@ -3,10 +3,12 @@
 import type { GenericDatabaseReader } from "convex/server";
 
 import type { DataModel, Doc } from "../_generated/dataModel";
+import { findTask, taskView } from "./board";
+import { viewChannel, isTaskScope } from "./scope";
 import { hidesAnything } from "./access";
 import { can, type Caller } from "./caller";
 import { fail } from "./errors";
-import { plainText, titleOf } from "./reads";
+import { plainText, titleOf } from "./text";
 import * as check from "./validate";
 
 type Reader = GenericDatabaseReader<DataModel>;
@@ -24,7 +26,7 @@ function terms(q: string): string[] {
 
 /** Plain text around the first matching term, about 200 characters, with … where it cuts. */
 export function excerptOf(text: string, words: string[]): string {
-  const plain = plainText(text).replace(/\s+/g, " ").trim();
+  const plain = plainText(text, undefined, true).replace(/\s+/g, " ").trim();
   if (plain.length <= EXCERPT) return plain;
   const lower = plain.toLowerCase();
   let at = -1;
@@ -56,16 +58,23 @@ export async function searchMessages(
     input.channel === undefined || input.channel === "" ? null : check.channelPath(input.channel);
   if (channel !== null && !can(caller, channel, "read")) return [];
   const words = terms(q);
-  const rows = await db
+  const take =
+    caller.kind === "service" || hidesAnything(caller.access!) ? 200 : Math.min(limit * 4, 200);
+  const titleHits = await db
+    .query("messages")
+    .withSearchIndex("search_title", (s) => {
+      const base = s.search("title", words.join(" ")).eq("boardId", board._id).eq("deleted", false);
+      return channel === null ? base : base.eq("channel", channel);
+    })
+    .take(take);
+  const textHits = await db
     .query("messages")
     .withSearchIndex("search_text", (s) => {
       const base = s.search("text", words.join(" ")).eq("boardId", board._id).eq("deleted", false);
       return channel === null ? base : base.eq("channel", channel);
     })
-    // Hits in channels the caller cannot read are dropped below, so take more when some are hidden.
-    .take(
-      caller.kind === "service" || hidesAnything(caller.access!) ? 200 : Math.min(limit * 4, 200),
-    );
+    .take(take);
+  const rows = [...new Map([...titleHits, ...textHits].map((m) => [m.n, m])).values()];
 
   const roots = new Map<number, Doc<"messages"> | null>();
   const rootOf = async (m: Doc<"messages">) => {
@@ -88,14 +97,20 @@ export async function searchMessages(
     if (!can(caller, m.channel, "read")) continue;
     const root = await rootOf(m);
     const rootN = m.re ?? m.n;
+    const task = root?.isTask ? await findTask(db, board, rootN) : null;
     results.push({
+      ...(task ? { state: taskView(task, Date.now()).state } : {}),
       id: String(m.n),
       root: String(rootN),
-      channel: m.channel,
+      channel: viewChannel(m.channel),
+      kind:
+        root && (root.isTask || isTaskScope(root.channel))
+          ? ("task" as const)
+          : ("thread" as const),
       author: m.author,
       createdAt: m.createdAt,
       excerpt: excerptOf(m.text, words),
-      rootTitle: (root && !root.deleted ? titleOf(root.text) : "") || `#${rootN}`,
+      rootTitle: (root && !root.deleted ? (root.title ?? titleOf(root.text)) : "") || `#${rootN}`,
     });
   }
   return results;

@@ -72,14 +72,26 @@ export interface Activity {
 }
 
 /** Unread state of the channels given, such as a collapsed section. */
-export function activityOf(channels: readonly SidebarChannel[]): Activity {
+export function activityOf(
+  channels: readonly SidebarChannel[],
+  active: string | null = null,
+): Activity {
   let unread = false;
   let mentions = 0;
   for (const channel of channels) {
+    if (channel.path === active) continue;
     unread ||= channel.unread;
     mentions += channel.mentions;
   }
   return { unread, mentions };
+}
+
+/** The open channel drops its own activity but still shows what its folded children hide. */
+export function rowActivity(channel: Activity, active: boolean, hidden: Activity | null): Activity {
+  return {
+    unread: (!active && channel.unread) || (hidden?.unread ?? false),
+    mentions: (active ? 0 : channel.mentions) + (hidden?.mentions ?? 0),
+  };
 }
 
 /** Unread state of everything under a node (not the node itself), for a folded parent. */

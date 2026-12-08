@@ -6,6 +6,9 @@ export const LIMITS = {
   channelSegments: 8,
   channelLength: 200,
   text: 10_000,
+  title: 200,
+  links: 50,
+  linksPerCreate: 10,
   labelKey: 64,
   labelValue: 256,
   labelConditions: 16,
@@ -292,4 +295,13 @@ export function onlyKeys(
     if (!allowed.includes(key)) fail("invalid_request", `Unknown field "${key}" in ${what}.`);
   }
   return value as Record<string, unknown>;
+}
+
+export function title(value: unknown): string {
+  if (typeof value !== "string") fail("invalid_request", "title must be a string.");
+  const result = value.trim();
+  if (result.length > LIMITS.title) fail("too_large", "A title is at most 200 characters.");
+  if (!result || /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/.test(value))
+    fail("invalid_request", "A title is one non-empty line with no control characters.");
+  return result;
 }

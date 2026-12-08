@@ -24,6 +24,7 @@ import { format } from "date-fns";
 import { InfoIcon, SearchIcon, UserPlusIcon, UsersIcon } from "lucide-react";
 import { useState } from "react";
 
+import { IdentityBadge } from "~/components/actor-name";
 import { Avatar } from "~/components/avatar";
 import { ConfirmDialog } from "~/components/confirm-dialog";
 import { q, useMe } from "~/data/queries";
@@ -36,6 +37,7 @@ import {
   handleOf,
   memberOptions,
   searchMembers,
+  visibilityText,
 } from "./channel-model";
 import type { Info } from "./channel-optimistic";
 import { LeaveChannelButton } from "./leave-channel";
@@ -60,16 +62,21 @@ export function ChannelMembersTab({ board, path }: { board: string; path: string
       {everyone ? <EveryoneNotice board={board} info={info} /> : null}
       <SettingsSection
         description={
-          everyone
-            ? `${countText(info.membership.memberCount, "person", "people")} can read and post here.`
-            : `${countText(info.membership.memberCount, "member")}. ${
-                info.membership.visibility === "private"
-                  ? "Only members can see this channel."
-                  : "Anyone on the board can find it and join."
-              }`
+          <>
+            {everyone
+              ? `${countText(info.membership.memberCount, "person", "people")} can read and post here.`
+              : `${countText(info.membership.memberCount, "member")}${
+                  info.membership.visibility === "private" ? " · Private channel" : ""
+                }`}
+            {!everyone && info.membership.visibility === "public" ? (
+              <span className="block text-muted-foreground text-xs">
+                {visibilityText(info.membership)}
+              </span>
+            ) : null}
+          </>
         }
         headerAction={
-          info.rights.addMembers && !adding ? (
+          !everyone && info.rights.addMembers && !adding ? (
             <Button onClick={() => setAdding(true)} size="xs" variant="outline">
               <UserPlusIcon aria-hidden />
               Add people
@@ -78,7 +85,7 @@ export function ChannelMembersTab({ board, path }: { board: string; path: string
         }
         title="Members"
       >
-        {adding ? (
+        {!everyone && adding ? (
           <AddPeople
             board={board}
             members={list.members}
@@ -264,26 +271,10 @@ function MemberRow({
       <div className="flex min-w-0 flex-1 flex-col">
         <div className="flex min-w-0 flex-wrap items-center gap-1.5">
           <span className="truncate font-medium text-sm">{member.name}</span>
-          {isMe ? (
-            <Badge size="sm" variant="secondary">
-              You
-            </Badge>
-          ) : null}
-          {member.role === "owner" ? (
-            <Badge size="sm" variant="outline">
-              Owner
-            </Badge>
-          ) : null}
-          {member.creator ? (
-            <Badge size="sm" variant="outline">
-              Creator
-            </Badge>
-          ) : null}
-          {member.kind === "service" ? (
-            <Badge size="sm" variant="outline">
-              Service
-            </Badge>
-          ) : null}
+          {isMe ? <IdentityBadge>You</IdentityBadge> : null}
+          {member.role === "owner" ? <IdentityBadge>Owner</IdentityBadge> : null}
+          {member.creator ? <IdentityBadge>Creator</IdentityBadge> : null}
+          {member.kind === "service" ? <IdentityBadge>Service</IdentityBadge> : null}
           {member.disabled ? (
             <Badge size="sm" variant="outline">
               {member.kind === "service" ? "No live key" : "Disabled"}
@@ -305,7 +296,7 @@ function MemberRow({
           {added ? ` · ${added}` : null}
         </span>
       </div>
-      {isMe && info.rights.leave ? (
+      {isMe && info.membership.kind === "members" && info.rights.leave ? (
         <LeaveChannelButton board={board} info={info} size="xs" />
       ) : null}
       {canRemove ? (

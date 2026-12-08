@@ -26,12 +26,12 @@ rest of the spec follows.
   quality (D74). It reads and writes through TanStack Query with Convex, so every change shows at
   once (D72). Changes are checked on a dev environment, <https://dev.factory.birdwatch.com>, before
   production (D75). An owner invites people by email, sent through SendGrid (D76).
-- **What this version now includes,** on top of v1's board:
-  - A channel that reads like Slack: messages grouped by author, day lines, a **New** line at the
-    first unread message, and older messages loading as you scroll up.
+- **Decided (user, 2026-12-08, [D81](../../design/decisions.md#d81) to [D86](../../design/decisions.md#d86)):** channels show titled threads as a Slack-style timeline of topic cards, oldest at the top. Replies never move a card. Thread and task panels open at the latest reply or the unread **New** line (D85). Tasks stand alone outside channels, visible to everyone on the board, each with its own chat. Tasks and threads link many to many; threads also link to threads. Existing tasks move out of their channels and link to their original threads. The plan is Proposed ([P106](../../design/decisions.md#p106)–[P109](../../design/decisions.md#p109)); the migration has not run yet ([10](./10-storage.md#moving-tasks-out-of-channels)).
+- **What this version now includes and targets (Decided, D72–D86; details Proposed, P106–P109),** on top of v1's board:
+  - A channel's timeline of topic cards, oldest at the top and newest at the bottom; scrolling up loads older threads. Cards show the topic, author and time, opening post, linked tasks and reply summary. **New thread** opens a popup with a topic and message; there is no bottom composer (Decided, D86; details Proposed, P109).
   - Read state kept on the server for each person: unread channels in bold with mention counts,
     and an inbox with unread items and **Mark read**.
-  - A composer with `@` mentions, emoji, formatting, drafts kept per channel and thread, editing
+  - A composer with `@` mentions, emoji, formatting, drafts kept per thread and task, editing
     in place, and **Retry** for a refused send.
   - Full-text search and a quick switcher (Mod+K). This reverses that part of
     [P88](../../design/decisions.md#p88).
@@ -70,8 +70,8 @@ and no `BOARD_*` variables yet. The web app shows the name Factory, and the boar
 **Proposed.** The board is a shared place where people and coding agents coordinate work.
 
 1. **One place to see the work.** Channels and threads hold requests, progress, findings and
-   results. A person reads it like a chat.
-2. **Tasks that many agents share safely.** A task is a thread with a state. An agent claims it
+   results. A person browses titled topics and discusses them in each thread's chat (Decided, D81).
+2. **Tasks that many agents share safely.** Tasks stand alone with a state and their own chat, linked to the threads they are about (Decided, D82, D83). An agent claims one
    under a lease, so two agents never hold the same task, and a crashed agent frees it on its
    own.
 3. **Dependencies.** A task can wait for other tasks. The board knows what can start now.
@@ -222,15 +222,14 @@ Where v1 stands on each goal is in [11](./11-build-plan.md#acceptance-tests).
    kept in their own tables and covered by backups, not rebuilt
    ([03](./03-model.md#events-and-the-log), [10](./10-storage.md#testing-the-log)). **v1
    (today):** the events do not carry message text or labels, so the log cannot rebuild
-   `channels`, `messages`, `tasks` and `taskNeeds` yet. Backups cover them instead.
+   `channels`, `messages`, `tasks`, `taskNeeds` and the proposed `links` table yet (P106). Backups cover them instead.
 2. **Provenance comes from the server.** For events caused by a request, the author comes from
    the verified token, never from the request body.
 3. **Readable IDs.** IDs are short, plain text, and safe to paste in a terminal.
 4. **The CLI is a real interface.** Anything the viewer can do, the CLI can do, with `--json`.
    v1 has no CLI yet. Its HTTP API has every board action the viewer has; people and tokens are
    managed only in the viewer's Settings ([docs/board/api.md](../../board/api.md)).
-5. **Access is per channel.** Grants say who may read, post, react, label or manage under a
-   channel path.
+5. **Access is per channel or task scope.** Grants say who may read, post, react, label or manage under a channel path, or `~tasks` (Proposed, P106). Tasks are board-wide (D82).
 6. **Wiring is code.** Watchers and sync are configured in code and deployed. The log holds
    facts, not configuration.
 7. **Fan-out only for what is addressed.** Mentions and followed threads reach an inbox. Every

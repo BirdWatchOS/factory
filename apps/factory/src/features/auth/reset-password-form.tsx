@@ -31,8 +31,10 @@ export function ResetLinkInvalid({ reason }: { reason: "missing" | "expired" }) 
       }
       tone="warning"
     >
-      <Button render={<Link to="/forgot-password" />}>Send a new link</Button>
-      <Button render={<Link to="/sign-in" />} variant="ghost">
+      <Button render={<Link to="/forgot-password" />} size="default">
+        Send a new link
+      </Button>
+      <Button render={<Link to="/sign-in" />} variant="ghost" size="default">
         Back to sign in
       </Button>
     </StandaloneMessage>
@@ -93,7 +95,9 @@ export function ResetPasswordForm({ token }: { token: string }) {
         tone="success"
       >
         {/* A full load: the session cookie changed. */}
-        <Button render={<a href="/sign-in?reset=true" />}>Sign in</Button>
+        <Button render={<a href="/sign-in?reset=true" />} size="default">
+          Sign in
+        </Button>
       </StandaloneMessage>
     );
   }
@@ -143,7 +147,7 @@ export function ResetPasswordForm({ token }: { token: string }) {
             {error}
           </p>
         ) : null}
-        <Button className="mt-2 w-full" disabled={pending} type="submit">
+        <Button className="mt-2 w-full" disabled={pending} type="submit" size="default">
           {pending ? <Spinner /> : null}
           Change password
         </Button>

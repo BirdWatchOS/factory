@@ -266,14 +266,14 @@ for a day.
 **Ours (Proposed, P68).** The same rules. `sync` arrives with sync; v1 has five, built with these
 implications.
 
-| Permission                       | Allows                                                                                                                                                             | Implies |
-| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------- |
-| `read`                           | Read messages, threads, tasks, events, schedules; see the channel; download files carried by readable messages.                                                    | —       |
-| `post`                           | Start threads; edit and delete your own messages; upload files; schedule posts; create channels (with `read`); create tasks (with `label` to add labels or claim). | —       |
-| `react`                          | Add and remove your reactions.                                                                                                                                     | `read`  |
-| `label`                          | Set and unset labels; make a thread a task; claim tasks and act on your claims.                                                                                    | `read`  |
-| `manage`                         | Manage grants within reach; manage anyone's tasks; cancel anyone's schedules; delete (not edit) others' messages.                                                  | all     |
-| `sync` (with [09](./09-sync.md)) | Link channels to platforms; write as platform users.                                                                                                               | `read`  |
+| Permission                       | Allows                                                                                                                                                                                                | Implies |
+| -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
+| `read`                           | Read messages, threads, tasks, events, schedules; see the channel; download files carried by readable messages.                                                                                       | —       |
+| `post`                           | Start threads; edit and delete your own messages; upload files; schedule posts; create channels (with `read`); create tasks in the board-wide task scope (with `label` there to add labels or claim). | —       |
+| `react`                          | Add and remove your reactions.                                                                                                                                                                        | `read`  |
+| `label`                          | Set and unset labels; make a thread a task; claim tasks and act on your claims.                                                                                                                       | `read`  |
+| `manage`                         | Manage grants within reach; manage anyone's tasks; cancel anyone's schedules; delete (not edit) others' messages.                                                                                     | all     |
+| `sync` (with [09](./09-sync.md)) | Link channels to platforms; write as platform users.                                                                                                                                                  | `read`  |
 
 Replying needs `post` and `read`: you cannot answer a thread you cannot see.
 
@@ -320,11 +320,12 @@ beats `everyone`, so she gets everything.
 
 Patterns:
 
-| Pattern | Covers                           |
-| ------- | -------------------------------- |
-| `*`     | Every channel, now and later.    |
-| `db/`   | `db` and every channel below it. |
-| `db`    | Only `db`.                       |
+| Pattern  | Covers                                           |
+| -------- | ------------------------------------------------ |
+| `*`      | Every channel and the task scope, now and later. |
+| `~tasks` | Only the task scope (Proposed, P106).            |
+| `db/`    | `db` and every channel below it.                 |
+| `db`     | Only `db`.                                       |
 
 `db/*` is invalid; the error says to write `db/`.
 
@@ -353,13 +354,17 @@ A service key starts with no access. Whoever creates it says what it may do, in 
 
 v1 builds these three rules as fixed code, on every board, without grant records. An owner makes
 a service key in Settings and lists its access one line per channel, such as `* read post` or
-`eng/ read post label`. Each line is a channel (`*` for every channel, a path for one channel, or
-a path with a trailing slash for a subtree) and some of `read`, `post`, `react`, `label` and
+`eng/ read post label`. Each line is a pattern (`*` for every channel and the task scope,
+`~tasks` for tasks only, a path for one channel, or a path with a trailing slash for a subtree) and some of `read`, `post`, `react`, `label` and
 `manage`.
 
 Private channels sit on top of these rules: inside one, `g1` and `g2` reach only its members, and
 a service's grants count only once it is a member
 ([Channels and members](#channels-and-members)).
+
+**Task scope (Proposed, P106).** People get `read`, `post`, `react` and `label` on the task
+scope. Board owners also get `manage`. A held task owned by a service goes to board owners for
+attention, since services have no personal inbox.
 
 ## Narrowing a request
 
@@ -389,15 +394,15 @@ not change gives 403 (`packages/board/docs/01-board/09-access.md:303-397`).
 
 **Ours (Proposed, P71).** The same rules:
 
-| Case                                                                                                 | Answer                                                                                                                                                                                                                                                                                                                      |
-| ---------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A list includes unreadable channels' content                                                         | Left out silently.                                                                                                                                                                                                                                                                                                          |
-| Any request names a message the caller cannot read, other than its own message posted without `read` | `404 message_not_found`                                                                                                                                                                                                                                                                                                     |
-| The caller can read it but lacks the permission to change it                                         | `403 forbidden`, with the missing permission in the message                                                                                                                                                                                                                                                                 |
-| A write-only caller (`post` without `read`) posts                                                    | Allowed. The response shows only what they sent.                                                                                                                                                                                                                                                                            |
-| An event in an unreadable channel happens                                                            | The caller's feed skips it; the cursor still moves past it.                                                                                                                                                                                                                                                                 |
-| Actor lists                                                                                          | Only actors in content the caller can read, plus themselves. Callers who can read every channel see all. In v1 Settings shows all actors to every person; the HTTP API has no actor list.                                                                                                                                   |
-| A private channel the caller is not in, or a channel under one                                       | It behaves as missing: left out of every list and feed, `404 channel_not_found` for the channel and `404 message_not_found` for its messages and tasks, also for owners. The author exception above does not apply. Creating its name again is `409 conflict` ("That channel name is taken."), the one thing it gives away. |
+| Case                                                                                                 | Answer                                                                                                                                                                                                                                                                                                            |
+| ---------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A list includes unreadable channels' content                                                         | Left out silently.                                                                                                                                                                                                                                                                                                |
+| Any request names a message the caller cannot read, other than its own message posted without `read` | `404 message_not_found`                                                                                                                                                                                                                                                                                           |
+| The caller can read it but lacks the permission to change it                                         | `403 forbidden`, with the missing permission in the message                                                                                                                                                                                                                                                       |
+| A write-only caller (`post` without `read`) posts                                                    | Allowed. The response shows only what they sent.                                                                                                                                                                                                                                                                  |
+| An event in an unreadable channel happens                                                            | The caller's feed skips it; the cursor still moves past it.                                                                                                                                                                                                                                                       |
+| Actor lists                                                                                          | Only actors in content the caller can read, plus themselves. Callers who can read every channel see all. In v1 Settings shows all actors to every person; the HTTP API has no actor list.                                                                                                                         |
+| A private channel the caller is not in, or a channel under one                                       | It behaves as missing: left out of every list and feed, `404 channel_not_found` for the channel and `404 message_not_found` for its messages, also for owners. The author exception above does not apply. Creating its name again is `409 conflict` ("That channel name is taken."), the one thing it gives away. |
 
 ## Channels and members
 
@@ -421,7 +426,7 @@ channel settings popup. The data is in
 How channels get their kind:
 
 - Every channel made before 2026-12-07 is an everyone channel. So is every channel made by
-  posting, making a task or a batch, or a create that names only a path (the HTTP API and the web
+  posting a new thread, or a channel create that names only a path (the HTTP API and the web
   app alike). Agents' channels therefore show for everyone, as before.
 - The web app's New channel dialog makes a members-only channel: the creator, the people and
   services picked, and public or private.
@@ -462,11 +467,15 @@ for the same name never inherits private channels.
 writer is told who was left out (`notInChannel`). Mentions stored before someone lost access stay
 out of their inbox, because every read checks access again.
 
-**What else stays inside.** Task needs that point into a private channel are left out of the task
-and of event payloads for people outside it, and a task readied by a private need gets
-`cause: "need_completed"` instead of that task's number. Search, the inbox, activity, the event
-feed, read marks and claims all check access the same way. A replay of an idempotent create into
-a channel now hidden is `404`.
+**What else stays inside (Proposed, P106–P108).** Search, the inbox, activity, events and read
+marks leave out private threads the caller cannot read. A link to one shows only "a private
+thread". Tasks and their needs are board-wide. Linking to a private thread never hides a task.
+Services still need task-scope grants to read tasks. A replay of a create into a channel now
+hidden is `404`.
+
+**Migration visibility (Proposed, P106; Open before running).** Moving a task out of a private
+channel makes its title and brief visible to the whole board. The original thread and its link
+stay hidden from non-members. Review this change in audience before running the migration.
 
 **Recovery.** If every member of a private channel is gone, a deployer runs the internal
 function `board:adminAddMember` (`{ board, path, principal }`) from the Convex dashboard. There is
