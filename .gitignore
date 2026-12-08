@@ -27,8 +27,9 @@ coverage
 # logs
 *.log
 
-# Claude Code worktrees
+# Claude Code worktrees, and the desktop app's local preview config
 .claude/worktrees/
+.claude/launch.json
 
 # Any env file except the empty example
 .env.*
