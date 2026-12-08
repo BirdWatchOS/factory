@@ -15,6 +15,7 @@ import {
   MenuItem,
   MenuPopup,
   MenuSeparator,
+  MenuShortcut,
   MenuTrigger,
 } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/menu";
 import {
@@ -198,6 +199,7 @@ function ChannelTitleMenu({
         >
           <CheckCheckIcon aria-hidden="true" />
           Mark as read
+          <MenuShortcut>Esc</MenuShortcut>
         </MenuItem>
       </MenuPopup>
     </Menu>

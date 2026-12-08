@@ -60,21 +60,21 @@ describe("ActivityTime", () => {
 
 describe("activityTimeBucket", () => {
   const now = Date.parse("2026-12-08T12:00:00Z");
-  it("moves fresh activity at the 15 minute boundary", () => {
-    expect(activityTimeBucket(now - 899_999, now, "UTC")).toBe("Just now");
-    expect(activityTimeBucket(now - 900_000, now, "UTC")).toBe("Earlier today");
+  it("keeps fresh and older activity under Today", () => {
+    expect(activityTimeBucket(now - 899_999, now, "UTC")).toBe("Today");
+    expect(activityTimeBucket(now - 900_000, now, "UTC")).toBe("Today");
   });
   it("uses the reader's day for yesterday and dates", () => {
     expect(activityTimeBucket(Date.parse("2026-12-07T23:00:00Z"), now, "UTC")).toBe("Yesterday");
     const midnight = Date.parse("2026-12-08T08:05:00Z");
     expect(activityTimeBucket(midnight - 10 * 60_000, midnight, "America/Los_Angeles")).toBe(
-      "Just now",
+      "Yesterday",
     );
     expect(activityTimeBucket(midnight - 20 * 60_000, midnight, "America/Los_Angeles")).toBe(
       "Yesterday",
     );
     expect(activityTimeBucket(Date.parse("2026-12-06T12:00:00Z"), now, "UTC")).not.toMatch(
-      /Just now|Earlier today|Yesterday/,
+      /Today|Yesterday/,
     );
   });
 });

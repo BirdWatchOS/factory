@@ -7,7 +7,7 @@ import { taskScopeRights } from "./task-actions";
 import { TaskRow } from "./task-row";
 
 const { me, channelInfo, query } = vi.hoisted(() => ({
-  me: { role: "member" as "member" | "owner" },
+  me: { actor: "user:avery", role: "member" as "member" | "owner" },
   channelInfo: vi.fn(() => ({ channel: true })),
   query: vi.fn(() => ({ data: undefined as { rights: { label: boolean } } | undefined })),
 }));
@@ -49,12 +49,23 @@ vi.mock("~/features/chat/queries", () => ({
 vi.mock("~/components/task-state", () => ({
   TaskStateGlyph: () => null,
   AssigneeChip: () => null,
-  LeaseChip: ({ variant }: { variant?: string }) => <span data-lease={variant}>55m left</span>,
+  LeaseText: () => <span className="sr-only">Claim expires in 55 minutes</span>,
+  LeaseChip: ({ variant, length }: { variant?: string; length?: string }) => (
+    <span data-lease={variant} data-length={length}>
+      55m<span className="sr-only">Claim expires in 55 minutes</span>
+    </span>
+  ),
 }));
 vi.mock("~/components/time", () => ({ RelativeTime: () => <span>now</span> }));
 vi.mock("./task-action-buttons", () => ({
-  TaskPrimaryAction: ({ rights }: { rights: { label: boolean; manage: boolean } }) => (
-    <button data-manage={rights.manage} disabled={!rights.label}>
+  TaskPrimaryAction: ({
+    rights,
+    claimHint,
+  }: {
+    rights: { label: boolean; manage: boolean };
+    claimHint?: string;
+  }) => (
+    <button data-manage={rights.manage} data-tooltip={claimHint} disabled={!rights.label}>
       Claim
     </button>
   ),
@@ -174,7 +185,7 @@ describe("task row layout", () => {
     };
     const html = renderToStaticMarkup(<TaskRow summary={row} selected />);
     expect(html).toContain(
-      'class="min-w-0 truncate text-xs leading-4 font-normal text-muted-foreground"',
+      'class="relative z-10 min-w-0 truncate text-xs leading-4 font-normal text-muted-foreground"',
     );
     expect(html).toContain('data-tooltip="Needs the CI clock skew logs from last week."');
     expect(html).not.toContain("line-clamp-2");
@@ -183,15 +194,18 @@ describe("task row layout", () => {
     expect(html).toContain("h-16");
     expect(html).not.toContain("threads · Needs");
     expect(html).toContain("bg-selection-surface");
+    expect(html).toContain("ring-1 ring-inset ring-primary/25 dark:ring-primary/35");
     expect(html).toContain('aria-current="true"');
     expect(html).toContain('data-task-row=""');
   });
   it("keeps Claim outside the navigation link and reserves its space before the fixed time column", () => {
     const html = renderToStaticMarkup(<TaskRow summary={summary()} selected={false} />);
     expect(html.indexOf("</a>")).toBeLessThan(html.indexOf("data-manage="));
-    expect(html).toContain("end-[calc(0.75rem+36px+20px+1rem)]");
-    expect(html).toContain("w-[104px]");
+    expect(html).not.toContain("end-[calc(");
+    expect(html).toContain("Claim as Avery Chen: take this task and start on it.");
+    expect(html).toContain("w-20");
     expect(html).toContain("w-9 shrink-0 text-right");
+    expect(html).toContain("@md:w-12");
     expect(html).not.toContain("grid-cols");
   });
 });
@@ -202,25 +216,41 @@ describe("fixed task row slots", () => {
     (state) => {
       const row = summary();
       row.root.task!.state = state;
+      if (state !== "waiting") row.root.task!.for = "user:avery";
       const html = renderToStaticMarkup(<TaskRow summary={row} selected={false} />);
-      expect(html).toContain('class="flex w-[104px] shrink-0 justify-end" data-task-slot="state"');
-      expect(html).toContain('class="size-5 shrink-0" data-task-slot="assignee"');
-      expect(html).toContain('data-task-slot="age" class="w-9 shrink-0 text-right');
+      expect(html).toContain('flex w-20 shrink-0 items-center justify-end" data-task-slot="state"');
+      if (state === "waiting") {
+        expect(html).toContain(
+          '<span class="w-5 shrink-0 @md:w-28" data-task-slot="assignee"></span>',
+        );
+        expect(html).not.toMatch(/<a[^>]*data-task-slot="assignee"/);
+      } else {
+        expect(html).toContain(
+          'class="relative z-10 flex w-5 shrink-0 items-center justify-end gap-1.5 @md:w-28" data-task-slot="assignee"',
+        );
+      }
+      expect(html).toContain('class="relative z-10 w-9 shrink-0 text-right');
+      expect(html).toContain("@md:w-12");
       expect(html).toContain("h-14");
       expect(html).not.toContain("@max-[640px]:hidden");
-      if (state === "waiting") expect(html).toContain('data-task-slot="assignee"></span>');
     },
   );
 
-  it("shows the holder's avatar with attribution instead of an assignee chip", () => {
+  it("shows the holder's avatar and name with full attribution", () => {
     const row = summary();
     row.root.task!.state = "claimed";
     row.root.task!.claim = { actor: "user:jonas+codex", epoch: 1, until: 3300000 };
     row.root.task!.for = "user:avery";
     const html = renderToStaticMarkup(<TaskRow summary={row} selected />);
     expect(html).toContain('data-tooltip="Claimed by codex via Jonas Weber"');
+    expect(html).toContain('class="sr-only"> · Claimed by codex via Jonas Weber');
+    expect(html).toContain(
+      'class="hidden min-w-0 truncate text-xs leading-4 text-muted-foreground @md:block">codex</span>',
+    );
     expect(html).toContain('data-slot="avatar"');
-    expect(html).toContain("55m left");
+    expect(html).toContain("55m");
+    expect(html).toContain('data-length="short"');
+    expect(html).toContain("Claim expires in 55 minutes");
     expect(html).toContain('data-lease="text"');
     expect(html).not.toContain("data-[tone=neutral]:bg-background");
     row.root.task!.claim = null;

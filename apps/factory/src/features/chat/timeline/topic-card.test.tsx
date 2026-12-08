@@ -54,9 +54,15 @@ function render(row: TopicThread, selected = row.root.id === "7") {
 }
 
 describe("topic card navigation", () => {
-  it("omits the meta row when there are no links or replies", () => {
+  it("offers a stock Reply footer when there are no links or replies", () => {
     const html = render(thread());
-    expect(html).not.toContain("data-topic-meta");
+    expect(html).toContain("data-topic-meta");
+    expect(html).toContain("mt-3 flex min-h-6 items-center gap-2");
+    const reply = html.match(/<a[^>]*data-slot="button"[^>]*>.*?Reply<\/a>/)?.[0];
+    expect(reply).toContain('href="?thread=7"');
+    expect(reply).toContain("relative z-10 -ms-2");
+    expect(reply).toContain("lucide-reply");
+    expect(reply).not.toContain("lucide-messages-square");
     expect(html).not.toContain("0 replies");
   });
   it("renders replies alone in one meta row without a links part or leading separator", () => {
@@ -67,9 +73,9 @@ describe("topic card navigation", () => {
     expect(html).toContain("Last reply");
     expect(html).not.toContain("linked thread");
     expect(html).not.toContain("data-tone");
-    expect(html.match(/>·<\/span>/g)).toHaveLength(1);
+    expect(html.match(/>·<\/span>/g)).toHaveLength(2);
   });
-  it("always shows number and title, with links before replies", () => {
+  it("shows task numbers and titles, with links before replies", () => {
     const row = thread();
     const html = render({
       ...row,
@@ -98,7 +104,7 @@ describe("topic card navigation", () => {
     expect(html).not.toContain("linked thread");
     expect(html).toContain("data-topic-links");
     const linksRow = html.match(/<div class="([^"]*)" data-topic-links/);
-    expect(linksRow?.[1]).toBe("flex min-w-0 flex-wrap items-center gap-1.5");
+    expect(linksRow?.[1]).toBe("mt-2 flex min-w-0 items-center gap-1.5");
     const taskChips = [...html.matchAll(/<a\b[^>]*aria-label="Task [^"]*"[^>]*>/g)];
     expect(taskChips).toHaveLength(2);
     for (const [chip] of taskChips) {
@@ -106,7 +112,7 @@ describe("topic card navigation", () => {
       // The tooltip trigger owns data-slot on the anchor.
       expect(chip).toContain("h-7 rounded-[var(--control-radius)]");
       expect(chip).toContain("border-input bg-background");
-      expect(chip).toContain("relative z-10 min-w-0 max-w-full");
+      expect(chip).toContain("relative z-10 min-w-0 max-w-60 shrink");
       expect(chip).toContain('data-slot="tooltip-trigger"');
     }
     const moreChip = html.match(/<a\b[^>]*aria-label="2 more linked items: 2 more"[^>]*>/)?.[0];
@@ -119,7 +125,7 @@ describe("topic card navigation", () => {
     expect(html).not.toMatch(/<a\b[^>]*>(?:(?!<\/a>).)*<a\b/s);
     // The reply summary wraps as one unit, so no separator is left dangling at a line end.
     expect(html.match(/data-topic-replies/g)).toHaveLength(1);
-    expect(html.match(/>·<\/span>/g)).toHaveLength(1);
+    expect(html.match(/>·<\/span>/g)).toHaveLength(2);
   });
   it("uses the same ten-pixel radius on cards and their overlays, with a selected fill", () => {
     const selected = render(thread(), true);
@@ -127,6 +133,8 @@ describe("topic card navigation", () => {
     expect(selected).toContain("after:rounded-[10px]");
     expect(selected).toContain("bg-selection-surface");
     const selectedArticle = selected.match(/<article\b[^>]*>/)?.[0];
+    expect(selectedArticle).toContain("border-primary/30");
+    expect(selectedArticle).toContain("dark:border-primary/40");
     expect(selectedArticle).toContain("[--row-bg:var(--selection-surface)]");
     expect(selectedArticle).not.toContain("hover:bg-accent");
     const unselected = render(thread(), false);
@@ -164,7 +172,7 @@ describe("topic card navigation", () => {
     expect(html).toContain("Task #8:  topic ");
     expect(html).toContain(">Agent</span>");
     // Each link must close before another opens; browsers repair nested links incorrectly.
-    expect(html.match(/<a\b/g)).toHaveLength(2);
+    expect(html.match(/<a\b/g)).toHaveLength(3);
     expect(html).not.toMatch(/<a\b[^>]*>(?:(?!<\/a>).)*<a\b/s);
     expect(html).not.toContain("0 replies");
   });
@@ -181,12 +189,13 @@ describe("topic card navigation", () => {
       },
     });
     expect(html).toContain('href="?thread=12"');
-    expect(html).toContain('aria-label="Thread #12: Related topic"');
+    expect(html).toContain('aria-label="Thread: Related topic"');
     const glyph = html.match(/<svg[^>]*class="[^"]*lucide-messages-square[^"]*"[^>]*>/)?.[0];
     expect(glyph).toContain('aria-hidden="true"');
     // The Badge sizes the icon; the glyph only sets its tone.
     expect(glyph).toContain("text-muted-foreground");
     expect(html).not.toContain("lucide-hash");
+    expect(html).not.toContain(">#12</span>");
     expect(html).not.toContain("data-topic-replies");
     expect(html).not.toMatch(/<a\b[^>]*>(?:(?!<\/a>).)*<a\b/s);
   });
@@ -209,7 +218,12 @@ describe("topic card navigation", () => {
     const readLink = html.match(/<a\b[^>]*>Read opening post<\/a>/)?.[0];
     expect(readLink).toBeDefined();
     expect(readLink?.match(/class="([^"]*)"/)?.[1]).not.toContain("text-[");
-    expect(html).toMatch(/<div class="[^"]*text-xs"><a\b[^>]*>Read opening post<\/a><\/div>/);
+    expect(readLink).toContain("relative z-10");
+    // Its own line under the preview, at the card's 12px meta size, set by an owned wrapper.
+    expect(html).toMatch(
+      /<div class="mt-1 self-start text-xs leading-4"><a\b[^>]*>Read opening post<\/a><\/div>/,
+    );
+    expect(html).toContain("data-[overflowing=true]:mask-b-from-[calc(100%-1.25rem)]");
     expect(html).not.toMatch(/<a\b[^>]*>(?:(?!<\/a>).)*<a\b/s);
   });
   it.each([1, 3])("summarizes a dropped table with %i body rows", (count) => {
@@ -228,7 +242,7 @@ describe("topic card navigation", () => {
     );
     expect(html).not.toContain("<table");
     expect(html).toMatch(/<a[^>]*href="\?thread=7"[^>]*>Read opening post<\/a>/);
-    expect(html.indexOf("Table ·")).toBeLessThan(html.indexOf("Read opening post"));
+    expect(html.indexOf("Read opening post")).toBeLessThan(html.indexOf("Table ·"));
     expect(html).not.toMatch(/<a\b[^>]*>(?:(?!<\/a>).)*<a\b/s);
   });
   it("keeps preview links outside the card's title link and replies monochrome", () => {
@@ -252,6 +266,8 @@ describe("topic card navigation", () => {
     expect(html).toContain("opacity-60");
     expect(html).not.toContain('href="?thread=');
     expect(html).not.toContain("data-topic-card");
+    expect(html).not.toContain("data-topic-meta");
+    expect(html).not.toContain("lucide-reply");
     const spinner = html.match(/<svg\b[^>]*class="([^"]*lucide-loader-circle[^"]*)"[^>]*>/);
     expect(spinner?.[1]).toContain("size-3");
     expect(spinner?.[1]).toContain("text-muted-foreground");
@@ -263,6 +279,8 @@ describe("topic card navigation", () => {
     const deleted = render({ ...row, root: { ...row.root, deleted: true } });
     expect(deleted).toContain("Deleted thread");
     expect(deleted).not.toContain("Hello");
+    expect(deleted).not.toContain("lucide-reply");
+    expect(deleted).not.toContain("data-topic-meta");
     expect(deleted).toMatch(/<a\b[^>]*class="[^"]*text-muted-foreground italic[^"]*"/);
   });
 });
@@ -305,7 +323,7 @@ it("names hidden titles and counts on the independently focusable more link", ()
   };
   const html = render({ ...row, linked });
   expect(html).toMatch(
-    /<a[^>]*aria-label="4 more linked items: #23 Hidden task, #12 Hidden discussion, 1 more, 1 private"[^>]*href="\?thread=7"/,
+    /<a[^>]*aria-label="4 more linked items: Task #23: Hidden task, Thread: Hidden discussion, 1 more, 1 private"[^>]*href="\?thread=7"/,
   );
   expect(html).toContain("+4 more");
   expect(html).not.toMatch(/<a\b[^>]*>(?:(?!<\/a>).)*<a\b/s);
@@ -335,7 +353,7 @@ it("uses T3's type scale for card roles without pixel text sizes or leading", ()
   const html = render(withMetadata);
   const title = html.match(/<a\b[^>]*data-card-link="true"[^>]*>/)?.[0];
   expect(title).toContain("text-sm font-semibold");
-  expect(html).toMatch(/<span\b[^>]*class="[^"]*font-medium text-sm text-foreground[^"]*"/);
+  expect(html).toMatch(/<span\b[^>]*class="[^"]*font-medium text-xs text-foreground[^"]*"/);
   expect(html).toMatch(
     /<time\b[^>]*class="relative z-10 text-xs text-muted-foreground tabular-nums"/,
   );

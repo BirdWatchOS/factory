@@ -5,11 +5,11 @@ import { SharedTooltipTrigger } from "@birdwatch/factory-ui/src/vendor/t3code/co
 import { convexQuery } from "@convex-dev/react-query";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import { authorDisplay } from "~/components/actor-name";
 import { Avatar } from "~/components/avatar";
-import { LeaseChip, TaskStateGlyph } from "~/components/task-state";
+import { LeaseChip, LeaseText, TaskStateGlyph } from "~/components/task-state";
 import { RelativeTime } from "~/components/time";
 import { useActorNames } from "~/features/chat/queries";
 import { isPendingId } from "~/data/optimistic";
@@ -26,7 +26,7 @@ import { taskScopeRights } from "./task-actions";
 import { taskTitle } from "./task-title";
 
 const ROW_CLASS =
-  "flex w-full min-w-0 items-center gap-3 px-3 py-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";
+  "flex min-w-0 flex-1 items-center gap-3 text-left outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring";
 
 /** Whether the one-line box cuts its text off, so its tooltip only shows when it adds something. */
 function useTruncated() {
@@ -50,7 +50,15 @@ function useTruncated() {
   return [ref, truncated] as const;
 }
 
-function RowLines({ summary }: { summary: TaskSummary }) {
+function RowLines({
+  summary,
+  pending,
+  selected,
+}: {
+  summary: TaskSummary;
+  pending: boolean;
+  selected: boolean;
+}) {
   const zone = useTimeZone();
   const names = useActorNames();
   const { root } = summary;
@@ -76,8 +84,11 @@ function RowLines({ summary }: { summary: TaskSummary }) {
   const [reasonRef, reasonTruncated] = useTruncated();
   const [metaRef, metaTruncated] = useTruncated();
 
-  return (
+  const title = (
     <>
+      <span className="flex w-5 shrink-0 items-center">
+        <TaskStateGlyph state={task?.state ?? "waiting"} tooltip={!pending} />
+      </span>
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="truncate text-sm leading-5 font-medium">
           {taskTitle(root, summary.title)}
@@ -87,7 +98,7 @@ function RowLines({ summary }: { summary: TaskSummary }) {
           label={metadata}
           render={
             <span
-              className="min-w-0 truncate text-xs leading-4 font-normal text-muted-foreground"
+              className="relative z-10 min-w-0 truncate text-xs leading-4 font-normal text-muted-foreground"
               ref={metaRef}
             />
           }
@@ -101,7 +112,7 @@ function RowLines({ summary }: { summary: TaskSummary }) {
             render={
               <span
                 className={cn(
-                  "min-w-0 truncate text-xs leading-4",
+                  "relative z-10 min-w-0 truncate text-xs leading-4",
                   task?.state === "blocked"
                     ? "text-destructive-foreground"
                     : "text-muted-foreground",
@@ -114,27 +125,96 @@ function RowLines({ summary }: { summary: TaskSummary }) {
           </SharedTooltipTrigger>
         ) : null}
       </span>
+    </>
+  );
+  const ready = task?.state === "ready" && !pending && !root.deleted;
+  const accessibleMeta = (
+    <span className="sr-only">
+      {assigneeLabel ? ` · ${assigneeLabel}` : ""}
+      {task?.claim ? (
+        <>
+          {" "}
+          · <LeaseText until={task.claim.until} />
+        </>
+      ) : null}
+    </span>
+  );
+  // Supplementary links keep mouse navigation working over tooltip targets. Only the main
+  // link is in the tab order, and it includes the assignee and expiry in its accessible name.
+  const cell = (className: string, slot?: string, children?: ReactNode) =>
+    pending ? (
+      <span className={className} data-task-slot={slot}>
+        {children}
+      </span>
+    ) : (
+      <Link
+        className={className}
+        data-task-slot={slot}
+        tabIndex={-1}
+        search={taskSearch(root.id)}
+        to="."
+      >
+        {children}
+      </Link>
+    );
+  return (
+    <>
+      {pending ? (
+        <div aria-busy="true" className={ROW_CLASS}>
+          {title}
+          {accessibleMeta}
+        </div>
+      ) : (
+        <Link
+          aria-current={selected ? "true" : undefined}
+          className={ROW_CLASS}
+          data-task-row=""
+          search={taskSearch(root.id)}
+          to="."
+        >
+          {title}
+          {accessibleMeta}
+        </Link>
+      )}
       <span className="flex shrink-0 items-center gap-2">
-        <span className="flex w-[104px] shrink-0 justify-end" data-task-slot="state">
+        <span className="flex w-20 shrink-0 items-center justify-end" data-task-slot="state">
           {task?.claim ? (
-            <LeaseChip actor={task.claim.actor} until={task.claim.until} variant="text" />
+            cell(
+              "relative z-10",
+              undefined,
+              <LeaseChip
+                actor={task.claim.actor}
+                until={task.claim.until}
+                variant="text"
+                length="short"
+              />,
+            )
+          ) : ready ? (
+            <ReadyClaim root={root} />
           ) : null}
         </span>
-        <span className="size-5 shrink-0" data-task-slot="assignee">
-          {assignee && assigneeLabel ? (
-            <SharedTooltipTrigger label={assigneeLabel} render={<span className="inline-flex" />}>
-              <Avatar actor={assignee} size="xs" label={assigneeLabel} />
-            </SharedTooltipTrigger>
-          ) : null}
-        </span>
+        {assignee && author && assigneeLabel ? (
+          <SharedTooltipTrigger
+            label={assigneeLabel}
+            render={cell(
+              "relative z-10 flex w-5 shrink-0 items-center justify-end gap-1.5 @md:w-28",
+              "assignee",
+            )}
+          >
+            <Avatar actor={assignee} size="2xs" label={assigneeLabel} />
+            <span className="hidden min-w-0 truncate text-xs leading-4 text-muted-foreground @md:block">
+              {author.name}
+            </span>
+          </SharedTooltipTrigger>
+        ) : (
+          <span className="w-5 shrink-0 @md:w-28" data-task-slot="assignee" />
+        )}
         <SharedTooltipTrigger
           label={`Updated ${formatClock(updatedAt, zone)}, ${updatedDate}`}
-          render={
-            <span
-              data-task-slot="age"
-              className="w-9 shrink-0 text-right text-xs leading-4 font-normal text-muted-foreground tabular-nums"
-            />
-          }
+          render={cell(
+            "relative z-10 w-9 shrink-0 text-right text-xs leading-4 font-normal text-muted-foreground tabular-nums @md:w-12",
+            "age",
+          )}
         >
           <RelativeTime at={updatedAt} tooltip={false} />
         </SharedTooltipTrigger>
@@ -145,6 +225,8 @@ function RowLines({ summary }: { summary: TaskSummary }) {
 
 function ReadyClaim({ root }: { root: MessageView }) {
   const me = useMe();
+  const names = useActorNames();
+  const myName = me.actor && names.get(me.actor) ? authorDisplay(me.actor, names).name : null;
   const { data: info } = useQuery(
     root.channel === null
       ? convexQuery(api.board.channelInfo, "skip")
@@ -153,8 +235,14 @@ function ReadyClaim({ root }: { root: MessageView }) {
   const rights = root.channel === null ? taskScopeRights(me) : info?.rights;
   if (!rights?.label) return null;
   return (
-    <span className="absolute end-[calc(0.75rem+36px+20px+1rem)] top-1/2 flex w-[104px] -translate-y-1/2 justify-end">
-      <TaskPrimaryAction compact root={root} rights={rights} variant="outline" />
+    <span className="relative z-10 inline-flex">
+      <TaskPrimaryAction
+        compact
+        root={root}
+        rights={rights}
+        variant="outline"
+        claimHint={myName ? `Claim as ${myName}: take this task and start on it.` : undefined}
+      />
     </span>
   );
 }
@@ -162,40 +250,20 @@ function ReadyClaim({ root }: { root: MessageView }) {
 /** Opens the task panel; the sibling Claim button keeps actions out of the row link. */
 export function TaskRow({ summary, selected }: { summary: TaskSummary; selected: boolean }) {
   const { root } = summary;
-  const state = root.task?.state ?? "waiting";
   const pending = isPendingId(root.id);
-  const rowClass = cn(ROW_CLASS, taskRowReason(root) ? "h-16" : "h-14");
   return (
     <div
       data-selected={selected || undefined}
       className={cn(
-        "group/task relative flex items-center",
-        selected ? "bg-selection-surface [overflow-anchor:none]" : "hover:bg-accent/60",
+        "group/task relative flex items-center gap-2 px-3 py-2",
+        taskRowReason(root) ? "h-16" : "h-14",
+        selected
+          ? "bg-selection-surface ring-1 ring-inset ring-primary/25 dark:ring-primary/35 [overflow-anchor:none]"
+          : "hover:bg-accent/60",
         pending && "opacity-60",
       )}
     >
-      {pending ? (
-        <div aria-busy="true" className={rowClass}>
-          <span className="flex w-5 shrink-0 items-center">
-            <TaskStateGlyph state={state} tooltip={false} />
-          </span>
-          <RowLines summary={summary} />
-        </div>
-      ) : (
-        <Link
-          aria-current={selected ? "true" : undefined}
-          className={rowClass}
-          data-task-row=""
-          search={taskSearch(root.id)}
-          to="."
-        >
-          <span className="flex w-5 shrink-0 items-center">
-            <TaskStateGlyph state={state} />
-          </span>
-          <RowLines summary={summary} />
-        </Link>
-      )}
-      {state === "ready" && !pending && !root.deleted ? <ReadyClaim root={root} /> : null}
+      <RowLines summary={summary} pending={pending} selected={selected} />
     </div>
   );
 }

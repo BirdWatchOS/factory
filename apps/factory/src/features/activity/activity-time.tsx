@@ -34,10 +34,9 @@ export function ActivityTime({ at, className }: { at: number; className?: string
   );
 }
 
-/** Reader-local calendar days, with a shorter bucket for fresh activity. */
+/** Calendar days in the reader's time zone. */
 export function activityTimeBucket(at: number, now: number, zone: string): string {
-  if (now - at < 15 * 60 * 1000) return "Just now";
-  if (dayKey(at, zone) === dayKey(now, zone)) return "Earlier today";
+  if (dayKey(at, zone) === dayKey(now, zone)) return "Today";
   if (dayKey(at, zone) === dayKey(subDays(new TZDate(now, zone), 1).getTime(), zone))
     return "Yesterday";
   return formatDay(at, zone, now);

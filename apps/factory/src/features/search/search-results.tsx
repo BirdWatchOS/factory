@@ -1,5 +1,6 @@
 // Compact title and match context for a root in the quick switcher.
 // After t3code@cba2f06 apps/web/src/components/CommandPaletteResults.tsx.
+import { itemMeta } from "~/lib/item-label";
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
 
 import { MessagesSquareIcon, ListTodoIcon } from "lucide-react";
@@ -51,6 +52,7 @@ export function SearchResultRow({
   const showExcerpt =
     result.id !== result.root ||
     (excerpt !== title && highlightParts(excerpt, query).some((part) => part.match));
+  const meta = itemMeta({ id: result.root, channel: result.channel, kind: result.kind });
   const Icon = result.kind === "task" ? ListTodoIcon : MessagesSquareIcon;
   return (
     <div className={cn("flex min-w-0 flex-1 items-center gap-2", className)}>
@@ -76,8 +78,11 @@ export function SearchResultRow({
           />
         ) : null}
       </div>
-      <span className="max-w-[25%] shrink-0 truncate text-xs text-muted-foreground tabular-nums">
-        {result.channel === null ? `#${result.root}` : `#${result.channel}`}
+      <span
+        className="w-28 shrink-0 truncate text-right text-xs text-muted-foreground tabular-nums"
+        title={meta}
+      >
+        {meta}
       </span>
       <RelativeTime
         at={result.createdAt}

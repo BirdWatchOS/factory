@@ -24,7 +24,10 @@ describe("SearchResultRow", () => {
     const html = renderToStaticMarkup(<SearchResultRow result={result} query="release" />);
     expect(html).toContain('text-foreground">Release</mark>');
     expect(html.match(/Release/g)).toHaveLength(1);
-    expect(html).toContain("#eng");
+    expect(html).toContain('title="Thread · #eng"');
+    expect(html).toContain(
+      "w-28 shrink-0 truncate text-right text-xs text-muted-foreground tabular-nums",
+    );
     expect(html).toContain("lucide-messages-square");
   });
   it("shows a reply's excerpt beside its root's title and preserves literal code", () => {
@@ -52,7 +55,7 @@ describe("SearchResultRow", () => {
         query="release"
       />,
     );
-    expect(html).toContain("#36");
+    expect(html).toContain('title="Task #36"');
     expect(html).toContain("lucide-list-todo");
     expect(html).not.toContain("#null");
   });

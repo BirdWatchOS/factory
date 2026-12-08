@@ -277,7 +277,10 @@ describe("Inbox row state", () => {
     );
     expect(html).not.toMatch(dot);
     expect(html).toContain("text-foreground/80");
-    expect(html).toContain("opacity-80");
+    expect(html).not.toContain("opacity-80");
+    expect(html).toContain("text-xs text-muted-foreground");
+    expect(html).toContain("py-2");
+    expect(html).not.toContain("py-3");
     expect(html).toContain("w-9 ps-3");
   });
 });

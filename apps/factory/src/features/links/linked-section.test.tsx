@@ -151,6 +151,8 @@ describe("linked panel rows", () => {
     expect(heading).toContain('aria-label="Link thread or task…"');
     expect(heading).toContain('aria-label="Create task"');
     expect(heading).toContain('data-tooltip="Create task"');
+    expect(heading).toContain("mb-2 flex min-h-7");
+    expect(heading).not.toContain("-my-1");
     expect(html).not.toContain(">Create task<");
   });
 
@@ -170,11 +172,27 @@ describe("linked panel rows", () => {
     expect(html).not.toContain("text-warning-foreground");
   });
 
+  it("keeps metadata visible when unlink is unavailable", () => {
+    const html = render([task]);
+    expect(html).not.toContain("group-hover:opacity-0");
+    expect(html).not.toContain("group-focus-within:opacity-0");
+    expect(html).not.toContain("pointer-coarse:me-7");
+    expect(html).not.toContain("invisible");
+    expect(html).not.toContain('aria-label="Unlink');
+  });
+
   it("uses a thread icon and keeps the meta clear of the unlink control", () => {
     const html = render([{ ...task, kind: "thread", channel: "design" }], true);
     expect(html).toContain("lucide-messages-square");
     expect(html).not.toContain("lucide-hash");
-    expect(html).toContain("me-7");
+    expect(html).not.toMatch(/(?<![:\w-])me-7\b/);
+    expect(html).toContain("grid-cols-[16px_minmax(0,1fr)_auto]");
+    expect(html).toContain("flex max-w-40 shrink-0 items-center");
+    expect(html).toContain(
+      "group-hover:opacity-0 group-focus-within:opacity-0 pointer-coarse:me-7",
+    );
+    expect(html).not.toContain("invisible");
+    expect(html).toContain("absolute end-1 top-1");
     expect(html).not.toContain("size-6 bg-accent");
   });
 });

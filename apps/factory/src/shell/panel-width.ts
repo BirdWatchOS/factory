@@ -3,9 +3,12 @@
 // After t3code@cba2f06 apps/web/src/components/threadSidebarWidth.ts (the main column keeps 640px).
 import { THREAD_MAIN_CONTENT_MIN_WIDTH } from "@birdwatch/factory-ui/src/vendor/t3code/components/threadSidebarWidth";
 
-export const PANEL_DEFAULT_WIDTH = 440;
+// Start with 480px for reading and writing; narrower windows can keep an inline panel.
+export const PANEL_DEFAULT_WIDTH = 480;
 export const PANEL_MIN_WIDTH = 340;
 export const PANEL_MAX_WIDTH = 720;
+/** The panel content's shared 16px inset, used by the thread view and task details. */
+export const PANEL_INSET_CLASS = "px-4";
 /** The page keeps at least this much room beside the inline panel (640px). */
 export const PAGE_MIN_WIDTH = THREAD_MAIN_CONTENT_MIN_WIDTH;
 

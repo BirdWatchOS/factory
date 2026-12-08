@@ -2,13 +2,17 @@ import { describe, expect, it } from "vitest";
 
 import { labelNudgeTop, sectionVisibleBelowStrip, type LabelNudgeGeometry } from "./label-nudge";
 
-describe("Linked section visibility below the context strip", () => {
+describe("Linked label visibility below the context strip", () => {
   const viewport = { top: 61, bottom: 802 };
-  it("keeps the jump hidden while rows remain below a covered label", () => {
-    expect(sectionVisibleBelowStrip({ top: 77, bottom: 240 }, viewport)).toBe(true);
-    expect(sectionVisibleBelowStrip({ top: -80, bottom: 98 }, viewport)).toBe(true);
+  it("keeps the jump hidden while at least part of the label is visible", () => {
+    expect(sectionVisibleBelowStrip({ top: 77, bottom: 105 }, viewport)).toBe(true);
+    expect(sectionVisibleBelowStrip({ top: 70, bottom: 98 }, viewport)).toBe(true);
   });
-  it("offers the jump when the whole section is above the strip or below the viewport", () => {
+  it("offers the jump when the label is covered even while its rows remain visible", () => {
+    expect(sectionVisibleBelowStrip({ top: 69, bottom: 97 }, viewport)).toBe(false);
+    expect(sectionVisibleBelowStrip({ top: 69, bottom: 240 }, viewport)).toBe(true);
+  });
+  it("offers the jump when the whole label is above the strip or below the viewport", () => {
     expect(sectionVisibleBelowStrip({ top: -80, bottom: 97 }, viewport)).toBe(false);
     expect(sectionVisibleBelowStrip({ top: 802, bottom: 966 }, viewport)).toBe(false);
   });

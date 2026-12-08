@@ -129,7 +129,7 @@ interface ActionInfo {
 const ACTIONS: Record<TaskActionId, ActionInfo> = {
   claim: { label: "Claim", hint: "Take this task and start on it.", icon: ZapIcon },
   complete: {
-    label: "Complete",
+    label: "Mark done",
     hint: "Mark it done, with an optional result.",
     icon: CircleCheckIcon,
     asks: true,

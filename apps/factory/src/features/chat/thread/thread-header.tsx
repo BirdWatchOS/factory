@@ -20,8 +20,12 @@ import { appOrigin } from "~/components/message-text";
 import { useMe } from "~/data/queries";
 import { useEditMutation, useRemoveMutation } from "~/features/chat/mutations";
 import { isOwn, type TimelineRights } from "~/features/chat/message/timeline-actions";
-import { TaskOverflowMenu } from "~/features/tasks/task-action-buttons";
-import type { TaskRights } from "~/features/tasks/task-actions";
+import {
+  TaskHeaderActions,
+  TaskStateMenu,
+  TaskOverflowMenu,
+} from "~/features/tasks/task-action-buttons";
+import type { TaskActions, TaskRights } from "~/features/tasks/task-actions";
 import type { MessageView } from "~/lib/board";
 import { oneLineTitle } from "~/lib/title";
 
@@ -98,7 +102,7 @@ export function ThreadHeader({
       ? `${base}/tasks?task=${encodeURIComponent(root)}`
       : `${base}/c/${channel.split("/").map(encodeURIComponent).join("/")}?thread=${encodeURIComponent(root)}`;
   };
-  return (
+  const content = (taskActions?: TaskActions) => (
     <header
       data-auto-height=""
       className={cn(
@@ -181,7 +185,15 @@ export function ThreadHeader({
           </SharedTooltipTrigger>
         )}
         {isTask ? (
-          <p className="text-xs leading-4 text-muted-foreground tabular-nums">#{root}</p>
+          <div className="flex min-w-0 items-center gap-1.5 text-xs leading-4 text-muted-foreground tabular-nums">
+            {taskActions && task?.root.task ? (
+              <>
+                <TaskStateMenu actions={taskActions} state={task.root.task.state} />
+                <span aria-hidden="true">·</span>
+              </>
+            ) : null}
+            <span>#{root}</span>
+          </div>
         ) : channel ? (
           <Link
             className="block min-w-0 truncate rounded-sm text-xs leading-4 text-muted-foreground tabular-nums hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
@@ -204,6 +216,7 @@ export function ThreadHeader({
         {/* The ··· sits between Copy link and Close in both panels. */}
         {task ? (
           <TaskOverflowMenu
+            actions={taskActions}
             withActionBar
             root={task.root}
             rights={task.rights}
@@ -273,5 +286,12 @@ export function ThreadHeader({
         }}
       />
     </header>
+  );
+  return task ? (
+    <TaskHeaderActions root={task.root} rights={task.rights}>
+      {content}
+    </TaskHeaderActions>
+  ) : (
+    content()
   );
 }

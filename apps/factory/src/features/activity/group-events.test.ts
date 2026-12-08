@@ -87,6 +87,54 @@ describe("groupEvents", () => {
     expect(trail.map((step) => step.short)).toEqual(["ready", "replied", "claimed", "created"]);
   });
 
+  it.each(["message.posted", "task.created", "task.completed", "task.blocked"])(
+    "prefers %s over newer reactions and links",
+    (type) => {
+      const update = row(type, { task: type.startsWith("task."), at: T0 - 2 * MINUTE });
+      const stories = groupEvents(
+        [
+          row("reaction.added", { payload: { emoji: "rocket" } }),
+          row("link.added", { at: T0 - MINUTE }),
+          update,
+        ],
+        dayOf,
+      );
+      expect(stories).toHaveLength(1);
+      expect(stories[0]!.headline).toBe(update);
+      expect(stories[0]!.at).toBe(T0);
+      expect(storyTrail(stories[0]!).map((step) => step.short)).toEqual([
+        "reacted :rocket:",
+        "linked",
+      ]);
+    },
+  );
+
+  it("prefers a reply and opens it even when a newer link leads the story", () => {
+    const reply = row("message.posted", { subject: "20", re: "12", at: T0 - MINUTE });
+    const [story] = groupEvents([row("link.added"), reply], dayOf);
+    expect(story!.headline).toBe(reply);
+    expect(story!.message).toBe("20");
+  });
+
+  it("prefers a substantive system state change over a personal reaction", () => {
+    const update = row("task.expired", { by: null, task: true, at: T0 - MINUTE });
+    const [story] = groupEvents([row("reaction.added"), update], dayOf);
+    expect(story!.headline).toBe(update);
+  });
+
+  it("keeps reaction-only stories and never merges across an intervening subject", () => {
+    const reaction = row("reaction.added");
+    const [story] = groupEvents([reaction, row("reaction.added", { at: T0 - MINUTE })], dayOf);
+    expect(story!.headline).toBe(reaction);
+    expect(story!.rows).toHaveLength(2);
+    expect(
+      groupEvents(
+        [reaction, row("message.posted", { subject: "40" }), row("message.posted")],
+        dayOf,
+      ),
+    ).toHaveLength(3);
+  });
+
   it("heads migrated tasks with the move and keeps the system link quiet", () => {
     const rows = [
       row("link.added", { by: null, task: true, payload: { from: "12", to: "5" } }),

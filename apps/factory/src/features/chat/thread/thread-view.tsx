@@ -62,6 +62,7 @@ import { taskTitle } from "~/features/tasks/task-title";
 import { titleOf } from "~/lib/board";
 import { taskSearch, threadSearch } from "~/lib/navigation";
 import { useTimeZone } from "~/lib/time";
+import { PANEL_INSET_CLASS } from "~/shell/panel-width";
 
 import { openingScrollTop } from "./opening-scroll";
 import { ContextStrip } from "./context-strip";
@@ -80,8 +81,10 @@ const FLASH_MS = 2600;
 /** The most replies board.thread sends; older ones are left out (`truncated`). */
 const THREAD_REPLY_LIMIT = 1000;
 
-const ROW_ITEM =
-  "min-w-0 px-3 [contain-intrinsic-size:auto_3.5rem] has-[[data-engaged]]:[content-visibility:visible]";
+const ROW_ITEM = cn(
+  "min-w-0 [contain-intrinsic-size:auto_3.5rem] has-[[data-engaged]]:[content-visibility:visible]",
+  PANEL_INSET_CLASS,
+);
 
 /** The gap between the list's faded bottom edge and the composer, so a cut-off line never touches it. */
 const COMPOSER_GAP_PX = 8;
@@ -214,7 +217,12 @@ export function ThreadView({
           title="Couldn't load this thread"
         />
       ) : data === undefined || misaddressed ? (
-        <RowSkeleton className="px-3 pt-2" count={3} label="Loading thread" variant="message" />
+        <RowSkeleton
+          className={cn(PANEL_INSET_CLASS, "pt-2")}
+          count={3}
+          label="Loading thread"
+          variant="message"
+        />
       ) : data === null ? (
         <div className="flex flex-1 items-center justify-center p-6">
           <Empty>
@@ -287,7 +295,7 @@ function ThreadBody({
   const root = thread.root;
   const openingKey = root.task && !root.deleted ? "task" : "root";
   const [openingHidden, setOpeningHidden] = useState(false);
-  const [linkedVisible, setLinkedVisible] = useState(false);
+  const [linkedLabelVisible, setLinkedLabelVisible] = useState(false);
   const rootN = messageNumber(root);
   const rights = thread.rights;
 
@@ -553,13 +561,13 @@ function ThreadBody({
   useEffect(() => {
     if (thread.links.length === 0) return;
     const port = viewport.current;
-    const section = content.current?.querySelector<HTMLElement>(
-      '[data-message-id="linked"] section',
+    const label = content.current?.querySelector<HTMLElement>(
+      '[data-panel-section-label="linked"]',
     );
-    if (!port || !section) return;
+    if (!port || !label) return;
     const update = () => {
-      setLinkedVisible(
-        sectionVisibleBelowStrip(section.getBoundingClientRect(), port.getBoundingClientRect()),
+      setLinkedLabelVisible(
+        sectionVisibleBelowStrip(label.getBoundingClientRect(), port.getBoundingClientRect()),
       );
     };
     const observer = new IntersectionObserver(update, {
@@ -567,7 +575,7 @@ function ThreadBody({
       rootMargin: `-${CONTEXT_STRIP_PX}px 0px 0px 0px`,
       threshold: 0,
     });
-    observer.observe(section);
+    observer.observe(label);
     port.addEventListener("scroll", update, { passive: true });
     update();
     return () => {
@@ -648,7 +656,7 @@ function ThreadBody({
                     root={root}
                     task={root.task}
                   />
-                  <div className="px-3">
+                  <div className={cn(PANEL_INSET_CLASS)}>
                     <MessageRow hideBody message={root} tabStop={lastKey === undefined} />
                   </div>
                 </MessageScrollerItem>
@@ -663,7 +671,11 @@ function ThreadBody({
                 </MessageScrollerItem>
               )}
               <MessageScrollerItem
-                className={cn("min-w-0 px-3", root.task && !root.deleted ? "pt-2" : "pt-3")}
+                className={cn(
+                  "min-w-0",
+                  PANEL_INSET_CLASS,
+                  root.task && !root.deleted ? "pt-2" : "pt-3",
+                )}
                 messageId="linked"
               >
                 <LinkedSection
@@ -680,7 +692,10 @@ function ThreadBody({
                 />
               </MessageScrollerItem>
               {count > 0 ? (
-                <MessageScrollerItem className="min-w-0 px-3" messageId="replies-divider">
+                <MessageScrollerItem
+                  className={cn("min-w-0", PANEL_INSET_CLASS)}
+                  messageId="replies-divider"
+                >
                   <div className="scroll-mt-11" data-panel-section-label="replies">
                     <TimelineDivider label={countLabel} />
                   </div>
@@ -691,11 +706,15 @@ function ThreadBody({
                   ) : null}
                 </MessageScrollerItem>
               ) : null}
-              {rows.map((row) => (
+              {rows.map((row, index) => (
                 <MessageScrollerItem
                   className={cn(
                     ROW_ITEM,
-                    row.grouped ? "pt-1" : !row.unread && row !== rows[0] && "pt-4",
+                    row.grouped
+                      ? row.unread || index === 0 || rows[index - 1]?.grouped
+                        ? "pt-1"
+                        : "pt-0.5"
+                      : !row.unread && index > 0 && "pt-3",
                   )}
                   key={row.key}
                   messageId={row.key}
@@ -715,7 +734,7 @@ function ThreadBody({
               ))}
               {failed.map((send) => (
                 <MessageScrollerItem
-                  className="min-w-0 px-3 pt-2"
+                  className={cn("min-w-0 pt-2", PANEL_INSET_CLASS)}
                   key={send.key}
                   messageId={`failed:${send.key}`}
                 >
@@ -743,7 +762,7 @@ function ThreadBody({
                   }
             }
             linkCount={thread.links.length}
-            showLinked={thread.links.length > 0 && !linkedVisible}
+            showLinked={thread.links.length > 0 && !linkedLabelVisible}
             onOpening={() => {
               scrollToStart();
               focusHeading();
@@ -755,7 +774,10 @@ function ThreadBody({
       {/* Clears the home indicator when the panel is a full-height sheet on phones. */}
       {/* Reserve the same scrollbar lane as the viewport, including when this box cannot scroll. */}
       <div
-        className="scrollbar-thin shrink-0 overflow-y-auto px-3 pb-[max(--spacing(3),env(safe-area-inset-bottom))]"
+        className={cn(
+          "scrollbar-thin shrink-0 overflow-y-auto pb-[max(--spacing(3),env(safe-area-inset-bottom))]",
+          PANEL_INSET_CLASS,
+        )}
         style={{ scrollbarGutter: "stable", paddingTop: COMPOSER_GAP_PX }}
       >
         <Composer

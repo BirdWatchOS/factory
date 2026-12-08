@@ -143,10 +143,10 @@ describe("restorePreviewMentions", () => {
 
 describe("storySentence", () => {
   it.each([
-    ["task.created", "created a task in #eng/web"],
-    ["task.failed", "failed a task in #eng/web"],
-    ["task.completed", "completed a task in #eng/web"],
-    ["task.blocked", "asked a question about a task in #eng/web"],
+    ["task.created", "created a task · #eng/web"],
+    ["task.failed", "failed a task · #eng/web"],
+    ["task.completed", "completed a task · #eng/web"],
+    ["task.blocked", "asked a question about a task · #eng/web"],
   ])("keeps the verb in the headline without repeating the subject id for %s", (type, expected) => {
     const row = {
       ...replyStory.headline,
@@ -181,16 +181,14 @@ describe("storySentence", () => {
 
   it("names posts, replies and reactions, and does not repeat a newly created channel", () => {
     const row = replyStory.headline;
-    expect(storySentence(row)).toBe("replied in #eng");
-    expect(storySentence({ ...row, message: { ...row.message!, re: null } })).toBe(
-      "posted in #eng",
-    );
+    expect(storySentence(row)).toBe("replied · #eng");
+    expect(storySentence({ ...row, message: { ...row.message!, re: null } })).toBe("posted · #eng");
     expect(
       storySentence(
         { ...row, event: { ...row.event, type: "reaction.added", payload: { emoji: "rocket" } } },
         () => "🚀",
       ),
-    ).toBe("reacted 🚀 in #eng");
+    ).toBe("reacted 🚀 · #eng");
     expect(storySentence({ ...row, event: { ...row.event, type: "channel.created" } })).toBe(
       "created #eng",
     );

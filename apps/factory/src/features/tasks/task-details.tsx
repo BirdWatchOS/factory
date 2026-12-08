@@ -49,7 +49,7 @@ import { LabelsEditor } from "~/components/pickers/labels-editor";
 import { type ActorOption, ActorCombobox } from "~/components/pickers/actor-combobox";
 import { type TaskOption, TaskCombobox } from "~/components/pickers/task-combobox";
 import { MessageText } from "~/components/message-text";
-import { LeaseText, TaskStateGlyph } from "~/components/task-state";
+import { LeaseChip, TaskStateGlyph } from "~/components/task-state";
 import { ClockTime, RelativeTime } from "~/components/time";
 import { useActorNames } from "~/features/chat/queries";
 import { useEditMutation } from "~/features/chat/mutations";
@@ -59,6 +59,7 @@ import { api } from "~/lib/api";
 import { type MessageView, type TaskView, type Thread, actorName } from "~/lib/board";
 import { taskSearch } from "~/lib/navigation";
 import { oneLineTitle } from "~/lib/title";
+import { PANEL_INSET_CLASS } from "~/shell/panel-width";
 
 import { useSetLabels } from "./mutations";
 import { taskQueries } from "./queries";
@@ -131,7 +132,8 @@ export function TaskDetails({
       aria-label={embedded ? "Task details" : undefined}
       aria-labelledby={embedded ? undefined : titleId}
       className={cn(
-        "flex flex-col gap-2 px-5",
+        "flex flex-col gap-2",
+        PANEL_INSET_CLASS,
         // Embedded in the panel's scroller, just under the panel header.
         embedded ? "pt-1 pb-2" : "border-border border-b pt-4 pb-4",
         className,
@@ -159,9 +161,11 @@ export function TaskDetails({
       ) : null}
 
       <dl className="flex flex-col gap-2">
-        <MetaRow icon={CircleDotIcon} label="Status">
-          <TaskStateMenu actions={actions} state={task.state} />
-        </MetaRow>
+        {!embedded ? (
+          <MetaRow icon={CircleDotIcon} label="Status">
+            <TaskStateMenu actions={actions} state={task.state} />
+          </MetaRow>
+        ) : null}
         <AssigneeRow actions={actions} me={me} names={names} note={note} task={task} />
         {needsShown ? needsRow : null}
       </dl>
@@ -448,66 +452,74 @@ function AssigneeRow({
       icon={actor && actorKind(actor) === "agent" ? BotIcon : UserRoundCheckIcon}
       label="Assignee"
     >
-      <div className="flex min-w-0 flex-1 flex-col items-start">
-        <div className="flex min-h-8 w-full min-w-0 items-center">
-          {actions.canAssign ? (
-            <ActorCombobox
-              actors={options}
-              className="max-w-full"
-              property
-              clearLabel="Anyone allowed"
-              disabled={actions.pending}
-              displayActor={actor}
-              showChevron
-              label="Assignee"
-              onChange={actions.assign}
-              placeholder="Anyone allowed"
-              value={task.for}
-            />
-          ) : actor ? (
-            <AssigneeIdentity actor={actor} names={names} />
-          ) : (
-            <span className="-ml-2 inline-flex h-7 items-center rounded-md px-2 text-muted-foreground">
-              Anyone allowed
-            </span>
-          )}
-          {author?.via ? (
-            <span className="min-w-0 truncate text-xs leading-4 text-muted-foreground">
-              via {author.via}
-            </span>
-          ) : null}
-          {note ? (
-            <SharedTooltipTrigger
-              label={note}
-              render={
-                <span
-                  role="img"
-                  aria-label={note}
-                  tabIndex={0}
-                  className="ms-1 inline-flex size-3.5 shrink-0 rounded-sm text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                />
-              }
-            >
-              <LockIcon aria-hidden="true" className="size-3.5" />
-            </SharedTooltipTrigger>
-          ) : null}
-        </div>
-        {task.claim || actions.claimedElsewhere || assignedElsewhere ? (
-          <span className="flex min-w-0 flex-wrap items-center gap-x-1 text-xs leading-4 text-muted-foreground">
-            {task.claim ? <LeaseText until={task.claim.until} /> : null}
-            {actions.claimedElsewhere ? (
-              <>
-                <span aria-hidden="true">·</span>
-                <span>in another tab</span>
-              </>
-            ) : null}
-            {assignedElsewhere && task.for ? (
-              <>
-                <span aria-hidden="true">·</span>
-                <span>Assigned to {authorDisplay(task.for, names).name}</span>
-              </>
-            ) : null}
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1.5 gap-y-1">
+        {actions.canAssign ? (
+          <ActorCombobox
+            actors={options}
+            className="max-w-full"
+            property
+            clearLabel="Anyone allowed"
+            disabled={actions.pending}
+            displayActor={actor}
+            showChevron
+            label="Assignee"
+            onChange={actions.assign}
+            placeholder="Anyone allowed"
+            value={task.for}
+          />
+        ) : actor ? (
+          <AssigneeIdentity actor={actor} names={names} />
+        ) : (
+          <span className="-ml-2 inline-flex h-7 items-center rounded-md px-2 text-muted-foreground">
+            Anyone allowed
           </span>
+        )}
+        {author?.via ? (
+          <span className="min-w-0 truncate text-xs leading-4 text-muted-foreground">
+            via {author.via}
+          </span>
+        ) : null}
+        {note ? (
+          <SharedTooltipTrigger
+            label={note}
+            render={
+              <span
+                role="img"
+                aria-label={note}
+                tabIndex={0}
+                className="ms-1 inline-flex size-3.5 shrink-0 rounded-sm text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              />
+            }
+          >
+            <LockIcon aria-hidden="true" className="size-3.5" />
+          </SharedTooltipTrigger>
+        ) : null}
+        {task.claim ? (
+          <>
+            <span aria-hidden="true" className="text-muted-foreground">
+              ·
+            </span>
+            <LeaseChip
+              actor={task.claim.actor}
+              until={task.claim.until}
+              variant="text"
+              length="long"
+            />
+          </>
+        ) : null}
+        {actions.claimedElsewhere ? (
+          <>
+            <span aria-hidden="true">·</span>
+            <span className="text-xs leading-4 text-muted-foreground">in another tab</span>
+          </>
+        ) : null}
+        {assignedElsewhere && task.for ? (
+          <>
+            <span aria-hidden="true">·</span>
+            <span className="text-xs leading-4 text-muted-foreground">
+              Assigned to {authorDisplay(task.for, names).name}
+            </span>
+          </>
         ) : null}
       </div>
     </MetaRow>

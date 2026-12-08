@@ -80,9 +80,30 @@ describe("panel message attribution", () => {
     expect(html).toContain('aria-label="codex via Jonas Weber, 8:47 PM: Hello"');
     expect(html).toContain('data-slot="agent-tag"');
     expect(html).toContain('data-tooltip="codex (agent) via Jonas Weber"');
-    expect(html).toContain(">via Jonas Weber</span>");
+    expect(html).toContain(">via Jonas</span>");
+    expect(html).toMatch(
+      /<span[^>]*tabindex="0"[^>]*data-tooltip="codex \(agent\) via Jonas Weber">via Jonas<\/span>/,
+    );
+    expect(html).toContain("rounded-sm");
+    expect(html).toContain("outline-none focus-visible:ring-2 focus-visible:ring-ring");
     expect(html).toContain(">8:47 PM</time>");
     expect(html).not.toContain("flex-col");
+  });
+
+  it("keeps the dark self-mention fill and toolbar background in step", () => {
+    const html = renderToStaticMarkup(
+      <MessageRow message={{ ...message("user:jonas+codex"), mentions: ["user:viewer"] }} />,
+    );
+    expect(html).toContain("bg-warning/5");
+    expect(html).toContain("shadow-[inset_2px_0_0_var(--warning)]");
+    expect(html).toContain("dark:bg-warning/10");
+    expect(html).toContain("dark:hover:bg-warning/10");
+    expect(html).toContain(
+      "dark:[--row-bg:color-mix(in_oklab,var(--warning)_10%,var(--background))]",
+    );
+    expect(html).toContain(
+      "dark:hover:[--row-bg:color-mix(in_oklab,var(--warning)_10%,var(--background))]",
+    );
   });
 
   it("keeps human headers on the existing name and clock path", () => {

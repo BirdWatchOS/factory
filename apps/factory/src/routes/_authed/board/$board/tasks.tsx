@@ -24,6 +24,8 @@ import { useHotkeys } from "react-hotkeys-hook";
 
 import { ErrorState } from "~/components/error-state";
 import { Page } from "~/components/page";
+import { PageHeading } from "~/components/page-heading";
+import { taskSummary } from "~/features/tasks/task-summary";
 import { RowSkeleton } from "~/components/row-skeleton";
 import { q, throwRouteError, useMe } from "~/data/queries";
 import { useClaimNext, useTaskCommand } from "~/features/tasks/mutations";
@@ -255,6 +257,11 @@ function TasksPage() {
       ]}
       width="readable"
     >
+      <PageHeading
+        title="Tasks"
+        description={taskSummary(openList.data?.counts)}
+        className="mb-4"
+      />
       <TaskToolbar
         actors={actors}
         counts={counts}

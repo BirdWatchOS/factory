@@ -22,7 +22,7 @@ import {
   useState,
 } from "react";
 
-import { ActorName, authorDisplay } from "~/components/actor-name";
+import { ActorName, authorDisplay, shortName } from "~/components/actor-name";
 import { Avatar } from "~/components/avatar";
 import { EmojiPicker } from "~/components/emoji-picker";
 import { visibleLabels, LabelChips } from "~/components/label-chips";
@@ -195,12 +195,12 @@ export function MessageRow({
         "group/timeline-row relative flex gap-2.5 rounded-lg px-2 py-1 outline-none hover:bg-accent hover:[--row-bg:var(--accent)] focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset data-[grouped=true]:py-0.5",
         tools && "bg-accent [--row-bg:var(--accent)]",
         mentioned &&
-          "rounded-s-none bg-warning/5 py-1.5 [--row-bg:color-mix(in_oklab,var(--warning)_5%,var(--background))] shadow-[inset_2px_0_0_var(--warning)] hover:bg-warning/5 hover:[--row-bg:color-mix(in_oklab,var(--warning)_5%,var(--background))] rtl:shadow-[inset_-2px_0_0_var(--warning)] data-[grouped=true]:py-1.5",
+          "rounded-s-none bg-warning/5 py-1.5 [--row-bg:color-mix(in_oklab,var(--warning)_5%,var(--background))] shadow-[inset_2px_0_0_var(--warning)] hover:bg-warning/5 hover:[--row-bg:color-mix(in_oklab,var(--warning)_5%,var(--background))] rtl:shadow-[inset_-2px_0_0_var(--warning)] data-[grouped=true]:py-1.5 dark:bg-warning/10 dark:[--row-bg:color-mix(in_oklab,var(--warning)_10%,var(--background))] dark:hover:bg-warning/10 dark:hover:[--row-bg:color-mix(in_oklab,var(--warning)_10%,var(--background))]",
         selected &&
           !mentioned &&
           "rounded-[10px] bg-selection-surface [--row-bg:var(--selection-surface)] hover:bg-selection-surface hover:[--row-bg:var(--selection-surface)]",
         hideBody && "py-0 data-[grouped=true]:py-0",
-        // In the panel the text ends at the panel's 24px right inset, with the divider and composer.
+        // In the panel the text ends at the panel's 16px right inset, with the divider and composer.
         actions.kind === "thread" && "pe-0",
         flash && "animate-message-flash",
         // The always-visible touch menu button still needs its lane.
@@ -259,10 +259,13 @@ export function MessageRow({
                 <SharedTooltipTrigger
                   label={`${author.name} (agent) via ${author.via}`}
                   render={
-                    <span className="min-w-0 shrink-[1000] truncate text-xs leading-4 text-muted-foreground" />
+                    <span
+                      tabIndex={0}
+                      className="min-w-0 shrink-[1000] truncate rounded-sm text-xs leading-4 text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    />
                   }
                 >
-                  via {author.via}
+                  via {shortName(author.via ?? "")}
                 </SharedTooltipTrigger>
                 <span aria-hidden className="shrink-0 text-xs leading-4 text-muted-foreground">
                   ·

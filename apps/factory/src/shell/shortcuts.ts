@@ -21,7 +21,7 @@ export const SHORTCUTS = {
     hotkey: "esc",
     keys: ["esc"],
     label: "Close panel or dialog",
-    detail: "With nothing open, it marks the channel read.",
+    detail: "When nothing is open, Esc marks the current channel read, as in Slack.",
   },
   previousChannel: { hotkey: "alt+up", keys: ["alt", "up"], label: "Previous channel" },
   nextChannel: { hotkey: "alt+down", keys: ["alt", "down"], label: "Next channel" },

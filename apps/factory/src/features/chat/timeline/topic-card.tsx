@@ -3,12 +3,12 @@
 // After t3code@cba2f06 apps/web/src/components/settings/EnvironmentsMapDetails.tsx (row hover).
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
 import { Badge } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/badge";
-import { InlineButton } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/button";
+import { Button, InlineButton } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/button";
 import { Spinner } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/spinner";
 import { useNowMinute } from "@birdwatch/factory-ui/src/vendor/t3code/hooks/useNowMinute";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { ArrowUpRightIcon, LinkIcon, MessagesSquareIcon, TableIcon } from "lucide-react";
+import { ArrowUpRightIcon, LinkIcon, MessagesSquareIcon, ReplyIcon, TableIcon } from "lucide-react";
 import { memo, useMemo } from "react";
 import { SharedTooltipTrigger } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/shared-tooltip";
 
@@ -79,10 +79,10 @@ export const TopicCard = memo(function TopicCard({
     <article
       aria-busy={pending || undefined}
       className={cn(
-        "group/topic relative min-w-0 rounded-[10px] border border-border bg-card px-4 py-3 [--row-bg:var(--card)] has-[[data-card-link]:focus-visible]:ring-2 has-[[data-card-link]:focus-visible]:ring-ring has-[[data-card-link]:focus-visible]:ring-offset-2 has-[[data-card-link]:focus-visible]:ring-offset-background",
+        "group/topic relative flex min-w-0 flex-col rounded-[10px] border border-border bg-card px-4 py-3 [--row-bg:var(--card)] has-[[data-card-link]:focus-visible]:ring-2 has-[[data-card-link]:focus-visible]:ring-ring has-[[data-card-link]:focus-visible]:ring-offset-2 has-[[data-card-link]:focus-visible]:ring-offset-background",
         pending && "opacity-60",
         selected
-          ? "bg-selection-surface [--row-bg:var(--selection-surface)]"
+          ? "border-primary/30 bg-selection-surface dark:border-primary/40 [--row-bg:var(--selection-surface)]"
           : "hover:bg-accent hover:[--row-bg:var(--accent)] dark:hover:bg-(--row-bg) dark:hover:[--row-bg:color-mix(in_srgb,var(--card)_96%,var(--color-white))]",
       )}
     >
@@ -120,14 +120,17 @@ export const TopicCard = memo(function TopicCard({
           </Link>
         )}
       </h3>
-      <div className="mt-1.5 flex min-w-0 flex-wrap items-center gap-1.5">
-        <Avatar actor={root.author.actor} size="xs" />
+      <div className="mt-1 flex min-w-0 flex-wrap items-center gap-1.5">
+        <Avatar actor={root.author.actor} size="2xs" />
         <ActorName
           actor={root.author.actor}
           showVia={false}
           weight="medium"
-          className="text-sm text-foreground"
+          className="text-xs text-foreground"
         />
+        <span aria-hidden className="text-xs text-muted-foreground">
+          ·
+        </span>
         {/* Above the card's stretched link, so its full-date tooltip can open on hover. */}
         <ClockTime
           at={root.createdAt}
@@ -141,112 +144,124 @@ export const TopicCard = memo(function TopicCard({
           ref={previewRef}
           data-topic-preview
           data-overflowing={overflowing}
-          className="mt-3 line-clamp-4 break-words text-sm leading-5 text-foreground/90 [&_.chat-markdown]:text-inherit [&_.chat-markdown>*]:my-0! [&_.chat-markdown_:is(ul,ol)]:ps-4! [&_.chat-markdown_li+li]:mt-0! [&_.chat-markdown_p]:my-0!"
+          className="mt-2 line-clamp-4 data-[overflowing=true]:mask-b-from-[calc(100%-1.25rem)] break-words text-sm leading-5 text-foreground/90 [&_.chat-markdown]:text-inherit [&_.chat-markdown>*]:my-0! [&_.chat-markdown_:is(ul,ol)]:ps-4! [&_.chat-markdown_li+li]:mt-0! [&_.chat-markdown_p]:my-0!"
         >
           <MessageText text={preview.markdown} me={me} className="leading-5" />
         </div>
       ) : null}
-      {/* The dropped table's summary and the way to the whole post share one line. */}
-      {preview.table || showReadLink ? (
-        <div className="mt-2 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5 text-xs">
-          {preview.table ? (
-            <Badge size="control" variant="outline">
-              <TableIcon aria-hidden className="text-muted-foreground" />
-              <span className="text-muted-foreground tabular-nums">
-                Table · {preview.table.rows} {preview.table.rows === 1 ? "row" : "rows"}
-              </span>
-            </Badge>
-          ) : null}
-          {showReadLink ? (
-            <InlineButton
-              className="relative z-10"
-              render={<Link to="." search={threadSearch(root.id, root.id)} />}
-              tone="muted"
+      {/* After t3code@cba2f06 apps/web/src/components/settings/ExpandableText.tsx. The copied
+          InlineButton takes its size from its parent: this line sets the card's 12px meta type. */}
+      {showReadLink ? (
+        <div className="mt-1 self-start text-xs leading-4">
+          <InlineButton
+            className="relative z-10"
+            render={<Link to="." search={threadSearch(root.id, root.id)} />}
+            tone="muted"
+          >
+            Read opening post
+          </InlineButton>
+        </div>
+      ) : null}
+      {preview.table ? (
+        <div className="mt-2 flex min-w-0 items-center">
+          <Badge size="control" variant="outline">
+            <TableIcon aria-hidden className="text-muted-foreground" />
+            <span className="text-muted-foreground tabular-nums">
+              Table · {preview.table.rows} {preview.table.rows === 1 ? "row" : "rows"}
+            </span>
+          </Badge>
+        </div>
+      ) : null}
+      {hasLinks ? (
+        <div className="mt-2 flex min-w-0 items-center gap-1.5" data-topic-links>
+          {chips.map((chip) => (
+            <SharedTooltipTrigger
+              key={`${chip.kind}:${chip.id}`}
+              label={chip.title}
+              render={
+                <Badge
+                  className="relative z-10 min-w-0 max-w-60 shrink"
+                  render={
+                    <Link
+                      to="."
+                      search={chip.kind === "task" ? taskSearch(chip.id) : threadSearch(chip.id)}
+                      aria-label={
+                        chip.kind === "task"
+                          ? `Task #${chip.id}: ${chip.title}`
+                          : `Thread: ${chip.title}`
+                      }
+                    />
+                  }
+                  size="control"
+                  variant="outline"
+                />
+              }
             >
-              Read opening post
-            </InlineButton>
+              {chip.kind === "task" ? (
+                <TaskStateGlyph state={chip.state} className="size-3.5 sm:size-3" tooltip={false} />
+              ) : (
+                <MessagesSquareIcon aria-hidden className="text-muted-foreground" />
+              )}
+              {chip.kind === "task" ? (
+                <span className="shrink-0 text-muted-foreground tabular-nums">#{chip.id}</span>
+              ) : null}
+              <span className="min-w-0 truncate">{chip.title}</span>
+            </SharedTooltipTrigger>
+          ))}
+          {more > 0 ? (
+            pending ? (
+              <Badge className="shrink-0" aria-label={moreLabel} size="control" variant="outline">
+                <LinkIcon aria-hidden className="text-muted-foreground" />
+                <span className="text-muted-foreground tabular-nums">+{more} more</span>
+              </Badge>
+            ) : (
+              <SharedTooltipTrigger
+                label={
+                  <div className="flex flex-col gap-1">
+                    {hidden.items.map((item) => (
+                      <div key={`${item.kind}:${item.id}`}>
+                        {item.kind === "task" ? (
+                          <span className="text-muted-foreground tabular-nums">#{item.id}</span>
+                        ) : (
+                          <MessagesSquareIcon
+                            aria-hidden
+                            className="inline size-3.5 text-muted-foreground"
+                          />
+                        )}{" "}
+                        {item.title}
+                      </div>
+                    ))}
+                    {hidden.unlisted > 0 ? <div>{hidden.unlisted} more</div> : null}
+                    {hidden.privateCount > 0 ? <div>{hidden.privateCount} private</div> : null}
+                  </div>
+                }
+                render={
+                  <Badge
+                    className="relative z-10 shrink-0"
+                    render={<Link to="." search={threadSearch(root.id)} aria-label={moreLabel} />}
+                    size="control"
+                    variant="outline"
+                  />
+                }
+              >
+                <LinkIcon aria-hidden className="text-muted-foreground" />
+                <span className="text-muted-foreground tabular-nums">+{more} more</span>
+              </SharedTooltipTrigger>
+            )
           ) : null}
         </div>
       ) : null}
-      {hasLinks || hasReplies ? (
-        <div className="mt-3 flex min-w-0 flex-col gap-2" data-topic-meta>
-          {hasLinks ? (
-            <div className="flex min-w-0 flex-wrap items-center gap-1.5" data-topic-links>
-              {chips.map((chip) => (
-                <SharedTooltipTrigger
-                  key={`${chip.kind}:${chip.id}`}
-                  label={chip.title}
-                  render={
-                    <Badge
-                      className="relative z-10 min-w-0 max-w-full"
-                      render={
-                        <Link
-                          to="."
-                          search={
-                            chip.kind === "task" ? taskSearch(chip.id) : threadSearch(chip.id)
-                          }
-                          aria-label={`${chip.kind === "task" ? "Task" : "Thread"} #${chip.id}: ${chip.title}`}
-                        />
-                      }
-                      size="control"
-                      variant="outline"
-                    />
-                  }
-                >
-                  {chip.kind === "task" ? (
-                    <TaskStateGlyph
-                      state={chip.state}
-                      className="size-3.5 sm:size-3"
-                      tooltip={false}
-                    />
-                  ) : (
-                    <MessagesSquareIcon aria-hidden className="text-muted-foreground" />
-                  )}
-                  <span className="shrink-0 text-muted-foreground tabular-nums">#{chip.id}</span>
-                  <span className="min-w-0 truncate">{chip.title}</span>
-                </SharedTooltipTrigger>
-              ))}
-              {more > 0 ? (
-                pending ? (
-                  <Badge aria-label={moreLabel} size="control" variant="outline">
-                    <LinkIcon aria-hidden className="text-muted-foreground" />
-                    <span className="text-muted-foreground tabular-nums">+{more} more</span>
-                  </Badge>
-                ) : (
-                  <SharedTooltipTrigger
-                    label={
-                      <div className="flex flex-col gap-1">
-                        {hidden.items.map((item) => (
-                          <div key={`${item.kind}:${item.id}`}>
-                            <span className="text-muted-foreground tabular-nums">#{item.id}</span>{" "}
-                            {item.title}
-                          </div>
-                        ))}
-                        {hidden.unlisted > 0 ? <div>{hidden.unlisted} more</div> : null}
-                        {hidden.privateCount > 0 ? <div>{hidden.privateCount} private</div> : null}
-                      </div>
-                    }
-                    render={
-                      <Badge
-                        className="relative z-10"
-                        render={
-                          <Link to="." search={threadSearch(root.id)} aria-label={moreLabel} />
-                        }
-                        size="control"
-                        variant="outline"
-                      />
-                    }
-                  >
-                    <LinkIcon aria-hidden className="text-muted-foreground" />
-                    <span className="text-muted-foreground tabular-nums">+{more} more</span>
-                  </SharedTooltipTrigger>
-                )
-              ) : null}
-            </div>
-          ) : null}
+      {!pending && (!root.deleted || hasReplies) ? (
+        <div className="mt-3 flex min-h-6 items-center gap-2" data-topic-meta>
           {hasReplies ? (
             <div className="flex min-w-0 items-center gap-2" data-topic-replies>
-              <AvatarStack actors={recentRepliers(thread)} showOverflow={false} size="xs" />
+              {/* 16px faces overlap 2px, not the stack's 4px, so each letter stays whole. */}
+              <AvatarStack
+                actors={recentRepliers(thread)}
+                className="-space-x-0.5"
+                showOverflow={false}
+                size="2xs"
+              />
               <span className="inline-flex min-w-0 items-baseline gap-2">
                 <span className="shrink-0 whitespace-nowrap text-xs font-medium text-foreground underline-offset-2 group-hover/topic:underline">
                   {repliesText(thread.replies)}
@@ -262,7 +277,17 @@ export const TopicCard = memo(function TopicCard({
                 </span>
               </span>
             </div>
-          ) : null}
+          ) : (
+            <Button
+              variant="ghost"
+              size="xs"
+              render={<Link to="." search={threadSearch(root.id)} />}
+              className="relative z-10 -ms-2"
+            >
+              <ReplyIcon aria-hidden="true" />
+              Reply
+            </Button>
+          )}
         </div>
       ) : null}
     </article>

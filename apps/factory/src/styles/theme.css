@@ -516,7 +516,10 @@
     --placeholder: #8a8a8f;
     --accent: --alpha(var(--color-white) / 4%);
     --accent-foreground: var(--color-neutral-100);
-    --selection-surface: color-mix(in oklab, var(--primary) 16%, var(--background));
+    /* Mixed over the card, not the true-black canvas: over #000 a selected card or task row came
+       out darker than the cards beside it, so it read as a hole instead of a highlight. Rows on
+       the canvas (panel messages, activity) lift by the card's step as well. */
+    --selection-surface: color-mix(in oklab, var(--primary) 16%, var(--card));
     /* A user turn sits above the composer tone, level with the selected sidebar row. */
     --message-surface: color-mix(in srgb, var(--color-neutral-950) 92%, var(--color-white));
     --error: color-mix(in srgb, var(--color-red-500) 90%, var(--color-white));

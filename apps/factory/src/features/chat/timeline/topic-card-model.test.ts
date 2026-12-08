@@ -359,7 +359,7 @@ it("lists hidden links by kind, then accounts for unlisted and private links", (
     privateCount: 1,
   });
   expect(moreLinksLabel(4, hidden)).toBe(
-    "4 more linked items: #22 Title, #12 Other, 1 more, 1 private",
+    "4 more linked items: Task #22: Title, Thread: Other, 1 more, 1 private",
   );
   expect(moreLinksLabel(1, { items: [], unlisted: 0, privateCount: 1 })).toBe(
     "1 more linked item: 1 private",

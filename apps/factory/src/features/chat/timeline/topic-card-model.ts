@@ -233,7 +233,9 @@ export function hiddenLinks(linked: Linked, chips: readonly LinkChip[]) {
 }
 
 export function moreLinksLabel(more: number, hidden: ReturnType<typeof hiddenLinks>): string {
-  const details = hidden.items.map((item) => `#${item.id} ${item.title}`);
+  const details = hidden.items.map((item) =>
+    item.kind === "task" ? `Task #${item.id}: ${item.title}` : `Thread: ${item.title}`,
+  );
   if (hidden.unlisted) details.push(`${hidden.unlisted} more`);
   if (hidden.privateCount) details.push(`${hidden.privateCount} private`);
   return `${more} more linked ${more === 1 ? "item" : "items"}${details.length ? `: ${details.join(", ")}` : ""}`;

@@ -3,6 +3,7 @@
 // open on click or Enter. Loaded on first use (lazy-dialogs.ts).
 // After t3code@cba2f06 apps/web/src/components/CommandPalette.tsx and CommandPaletteResults.tsx
 // (grouped Autocomplete inside CommandPaletteContent; a row runs on click and on Enter).
+import { itemMeta } from "~/lib/item-label";
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
 import {
   CommandCollection,
@@ -194,7 +195,9 @@ function SwitcherContent({ initialQuery, onClose }: { initialQuery: string; onCl
       }}
       panelSize="fill"
       footerActionLabel="Open"
-      footerTrailing={<span className="hidden shrink-0 sm:inline">Type #17 to open an item</span>}
+      footerTrailing={
+        <span className="hidden shrink-0 sm:inline">Find an item by number: #17</span>
+      }
     >
       {groups.length > 0 ? (
         <div
@@ -383,6 +386,13 @@ function SwitcherRow({ board, item, query }: { board: string; item: SwitcherItem
 function ThreadRow({ board, number }: { board: string; number: number }) {
   // The whole thread loads for its title, once per number typed: let the ones typed past go.
   const { data, isError } = useQuery({ ...q.thread(board, number), gcTime: 5_000 });
+  const meta = data
+    ? itemMeta({
+        id: data.root.id,
+        channel: data.root.channel,
+        kind: data.root.channel === null ? "task" : "thread",
+      })
+    : `Item #${number}`;
   return (
     <>
       {data?.root.channel === null ? (
@@ -394,7 +404,6 @@ function ThreadRow({ board, number }: { board: string; number: number }) {
       ) : (
         <MessagesSquareIcon aria-hidden className="size-4 text-muted-foreground" />
       )}
-      <span className="shrink-0 text-xs text-muted-foreground tabular-nums">#{number}</span>
       <span
         className={cn(
           "min-w-0 flex-1 truncate font-normal",
@@ -407,11 +416,12 @@ function ThreadRow({ board, number }: { board: string; number: number }) {
             ? "No thread or task with this number"
             : "Open thread or task"}
       </span>
-      {data ? (
-        <span className="max-w-[25%] shrink-0 truncate text-xs text-muted-foreground">
-          {data.root.channel === null ? "Task" : `#${data.root.channel}`}
-        </span>
-      ) : null}
+      <span
+        className="w-28 shrink-0 truncate text-right text-xs text-muted-foreground tabular-nums"
+        title={meta}
+      >
+        {meta}
+      </span>
     </>
   );
 }
@@ -422,6 +432,7 @@ function RecentRow({ board, root }: { board: string; root: RecentRoot }) {
   );
   const state = data?.root.task?.state ?? root.state;
   const channel = data ? data.root.channel : root.channel;
+  const meta = itemMeta({ id: root.id, channel, kind: channel === null ? "task" : "thread" });
   const title = data
     ? rootTitle(data.root)
     : (root.title ?? `Open ${channel === null ? "task" : "thread"}`);
@@ -435,8 +446,11 @@ function RecentRow({ board, root }: { board: string; root: RecentRoot }) {
         <MessagesSquareIcon aria-hidden className="size-4 text-muted-foreground" />
       )}
       <span className="min-w-0 flex-1 truncate">{title}</span>
-      <span className="max-w-[25%] shrink-0 truncate text-xs text-muted-foreground tabular-nums">
-        {channel === null ? `#${root.id}` : `#${channel}`}
+      <span
+        className="w-28 shrink-0 truncate text-right text-xs text-muted-foreground tabular-nums"
+        title={meta}
+      >
+        {meta}
       </span>
     </>
   );

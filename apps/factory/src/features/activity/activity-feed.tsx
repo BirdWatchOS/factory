@@ -2,7 +2,7 @@
 // headings. The newest page is live; "Show older" pins older pages below it. When new events
 // push the live page past the first pinned one, a bridge page fills the gap, so nothing is
 // skipped. While the kind changes, the old rows stay, dimmed. Stories are grouped by calendar
-// day, then time bucket. Minute ticks move stories out of Just now; each row keeps its age current.
+// day. Minute ticks update calendar headings at midnight; each row keeps its age current.
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
 import { Button } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/button";
 import {
@@ -57,7 +57,7 @@ const EMPTY_TEXT: Record<ActivityKind | "all", { title: string; description: str
   },
 };
 
-/** Minute snapshots let fresh stories move out of Just now without changing their order. */
+/** Minute snapshots refresh calendar headings at midnight without changing story order. */
 function useActivityMinute(): number {
   const read = () => Math.floor(Date.now() / 60_000) * 60_000;
   return useSyncExternalStore(minuteTick.subscribe, read, read);
@@ -238,7 +238,7 @@ export function ActivityFeed({
             >
               {label}
             </h2>
-            <ol className="flex flex-col">
+            <ol className="flex flex-col gap-0.5">
               {stories.map((story) => (
                 <li key={story.key}>
                   <ActivityStoryRow
