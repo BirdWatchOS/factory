@@ -164,6 +164,10 @@ A crashed turn can be continued with a **new** run that carries
 `restartContinuationOfRunId`; its prompt tells the agent to check whether its
 earlier actions already happened before repeating them.
 
+The full durability path (commit, outbox, recovery, supervision), what it does not promise,
+and what it needs from a host are in the agent machines plan's
+[durability doc](../plans/agent-machines/01-durability.md).
+
 ## 8. Streaming and the client
 
 - Transport: Effect RPC over one WebSocket per environment

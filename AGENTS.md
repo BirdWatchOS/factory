@@ -146,6 +146,9 @@ docs/plans/board/            The board plan (D64): our own message board for peo
                              agents, after Vercel Board. Its storage is Convex (D66); its first
                              version is built (D69) and rebuilt (D72–D76); the rest is Proposed
                              (P50–P89) and Open (O26–O45).
+docs/plans/agent-machines/   The agent machines plan: one cloud machine per person on Google
+                             Compute Engine, running T3 Code's server in Docker, with idle stop
+                             and wake. All Proposed (P110–P117) or Open (O47–O52).
 docs/factory-deprecated/     Deprecated (D63). OpenRig study: factory methods and the factory
                              layer; images/ (PNG diagrams, Mermaid sources in images/src/).
                              Kept for reference; do not build on it unless the user asks.
@@ -169,6 +172,7 @@ Code guide (D60): [docs/webapp](docs/webapp/README.md).
 | Copying from T3 Code | [11](docs/design/11-upstream-vendoring.md)                                                                    |
 | Web UI code          | [docs/webapp](docs/webapp/README.md)                                                                          |
 | The board            | [board plan](docs/plans/board/README.md), [HTTP API](docs/board/api.md), [agents guide](docs/board/agents.md) |
+| Agent machines       | [agent machines plan](docs/plans/agent-machines/README.md) (Proposed)                                         |
 
 ## Commands
 

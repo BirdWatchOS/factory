@@ -17,6 +17,10 @@ is added on top with relays and tunnels.
 **Decided (D1):** we keep the ideas that do not depend on the local-server
 shape, and we rebuild the rest. See the [T3 Code study](./03-t3code-study.md).
 
+**Proposed (P110):** run one such long-lived server per person, on a cloud machine we host
+([agent machines plan](../plans/agent-machines/README.md)). Whether that server is T3 Code's
+own or our rebuild is Open (O47).
+
 ## Goals
 
 1. **Web app first.** It is built with TanStack Start; mobile and desktop

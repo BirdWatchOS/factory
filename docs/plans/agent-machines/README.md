@@ -1,0 +1,78 @@
+# Agent machines plan (Google Cloud)
+
+A plan to run coding agents on our own cloud machines: one machine per person, on Google
+Compute Engine. Each machine runs one long-lived agent server that starts and supervises the
+person's harnesses (Claude Code, Codex) itself, the way T3 Code's server does on a laptop.
+
+> **Status.** Written on 2026-12-09 at the user's request ("the plan using gcp"). Nothing here
+> is Decided. Every statement is **Proposed** (our recommendation, waiting for a yes) or
+> **Open** (needs a decision): [P110](../../design/decisions.md#p110)–[P117](../../design/decisions.md#p117)
+> and [O47](../../design/decisions.md#o47)–[O52](../../design/decisions.md#o52). The architecture
+> is being reworked by the user (Decided, [D61](../../design/decisions.md#d61)); this plan is input
+> to that rework, not a replacement for it. Vendor facts were read on 2026-12-07 and T3 Code
+> facts at commit `cba2f06`. Prices and limits change: re-read them before relying on a number.
+
+## Why this plan
+
+The removed architecture (in git at `f78ff77`) ran each harness inside a sandbox and drove it
+from outside with a durable workflow. Every process that failed inside the sandbox had to be
+noticed and retried across that boundary.
+
+This plan moves the control inside the machine. One server on the machine owns the harness
+processes, the git worktrees and a local SQLite database, and recovers them itself after a
+crash. That is T3 Code's shape ([03](../../design/03-t3code-study.md#2-architecture-in-one-page)).
+The cloud part shrinks to a small
+[control plane](../../design/02-glossary.md#agent-machines-proposed-plan-p110) that starts and stops machines and routes
+people to them.
+
+## The plan in one page
+
+- **One agent machine per person (Proposed, [P110](../../design/decisions.md#p110)).** One
+  person's sessions all run on their own machine, in one agent server. Two people never
+  share a machine, because agents run any code with their person's credentials.
+- **Google Compute Engine (Proposed, [P111](../../design/decisions.md#p111)).** An
+  `e2-standard-4` VM (4 vCPU, 16 GB) with a 100 GB Persistent Disk Balanced, about $111 a
+  month always on, or about $28–35 a month for about 130 running hours. AWS EC2 with EBS is the
+  equal alternative. See [02](./02-providers.md).
+- **Host requirements and failure drills (Proposed, [P112](../../design/decisions.md#p112),
+  [P113](../../design/decisions.md#p113)).** Eight things the host must give the server (H1–H8),
+  and a drill suite that proves them before we rely on a provider. See [01](./01-durability.md).
+- **T3 Code's server in Docker on the VM (Proposed, [P114](../../design/decisions.md#p114)).**
+  `t3 serve` runs in a container without systemd, with no code changes. The image pins the
+  version; updates swap the image. Whether we run T3 Code's server as it is or rebuild it is
+  Open ([O47](../../design/decisions.md#o47)). See [03](./03-gcp-plan.md#the-agent-server-in-docker).
+- **Idle stop and wake (Proposed, [P115](../../design/decisions.md#p115)).** Google bills a
+  VM by its state, not by what runs in it. The agent server reports when it is idle; the control
+  plane stops the VM and starts it again on demand. See
+  [03](./03-gcp-plan.md#idle-stop-and-wake).
+- **One live copy of a disk (Proposed, [P116](../../design/decisions.md#p116)).** The control
+  plane keeps a machine generation per machine and only routes to the current one.
+- **Snapshots and upgrades (Proposed, [P117](../../design/decisions.md#p117)).** Scheduled
+  disk snapshots, one before every image upgrade, and a restore path that is a new disk plus a
+  new generation.
+
+## Reading order
+
+| #   | Doc                                          | What it answers                                                                                            |
+| --- | -------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| 01  | [Durability](./01-durability.md)             | How T3 Code's server keeps work safe, what it does not promise, what it needs from a host, and the drills. |
+| 02  | [Providers](./02-providers.md)               | Which clouds we compared, how they score, why Google Compute Engine, and what it costs.                    |
+| 03  | [The plan on Google Cloud](./03-gcp-plan.md) | The machine, the server in Docker, idle stop and wake, the control plane, backups, and the first steps.    |
+
+## Sources
+
+All vendor pages were read on 2026-12-07; the list is in
+[references](../../design/references.md#agent-machines-read-2026-12-07). The research ran as
+Codex sweeps with live web search, and a separate checker re-read the pages that decide the
+ranking. T3 Code facts were read in `_references/t3code` at `cba2f06`; paths in these docs are
+relative to that folder.
+
+## Decisions and terms
+
+- **Decisions** are in [decisions.md](../../design/decisions.md): Proposed
+  [P110](../../design/decisions.md#p110)–[P117](../../design/decisions.md#p117), Open
+  [O47](../../design/decisions.md#o47)–[O52](../../design/decisions.md#o52).
+- **Terms** are in the glossary's
+  [Agent machines section](../../design/02-glossary.md#agent-machines-proposed-plan-p110):
+  harness, agent machine, agent server, control plane, machine generation, idle stop, failure drill
+  and continuation run.
