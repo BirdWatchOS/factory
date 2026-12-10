@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Stub for /usr/bin/gh. It prints what gh 2.106.1 printed: on a real code server, and with made-up
 // tokens for a token that GitHub refuses and for more than one account.
-import { record, scenario, setSignedIn, signedIn, stayAlive, waitFor } from "./lib.mjs";
+import { givesUp, record, scenario, setSignedIn, signedIn, stayAlive, waitFor } from "./lib.mjs";
 import { GH_TOKEN, GITHUB_CODE } from "./secrets.mjs";
 
 const args = process.argv.slice(2);
@@ -64,7 +64,10 @@ if (
   line ===
   "auth login --hostname github.com --git-protocol https --web --insecure-storage --scopes workflow"
 ) {
-  if (asked.exitEarly) end(1, { err: "error connecting to github.com\n" });
+  // GitHub answered the request for a code with an error. gh asks once.
+  if (givesUp("gh", asked.exitEarly)) {
+    end(1, { err: "\nfailed to authenticate via web browser: HTTP 503\n" });
+  }
   if (!asked.silent) {
     process.stderr.write("\n");
     process.stderr.write(

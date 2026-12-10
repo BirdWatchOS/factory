@@ -34,6 +34,7 @@ const TEST_LIMITS = {
   stateWaitMs: 10_000,
   t3ReadMs: 5000,
   addRetryMs: 20,
+  startAgainMs: 20,
   killGraceMs: 500,
 };
 

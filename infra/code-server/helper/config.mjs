@@ -10,6 +10,7 @@ const DEFAULT_LIMITS = {
   codexSignInMs: 15 * 60_000,
   claudeSignInMs: 10 * 60_000,
   linkWaitMs: 20_000, // a tool that printed no link by then has failed
+  startAgainMs: 1_000, // before a tool that gave up without a link is started once more
   codeWaitMs: 30_000, // how long Claude gets to take a pasted code
   toolEndMs: 5_000, // how long a sign-in tool gets to end by itself once it is signed in
   statusMs: 10_000, // one status or sign-out command

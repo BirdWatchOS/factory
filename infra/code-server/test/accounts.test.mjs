@@ -34,6 +34,7 @@ const untilStatus = (world, kind, status) =>
 const untilProblem = (world, kind, problem) =>
   world.until(async () => (await account(world, kind)).problem === problem, `${kind} ${problem}`);
 const untilLogged = (world, line) => world.until(() => world.logs().includes(line), `"${line}"`);
+const logged = (world, kind) => world.logs().filter((line) => line.startsWith(`${kind} `));
 const waiting = (world) => JSON.parse(readFileSync(world.stateFile, "utf8")).signIns;
 
 // Starts a sign-in, and makes sure that one is waiting.
@@ -278,16 +279,17 @@ test("github: cancel clears the problem of the last sign-in", async (t) => {
 });
 
 // GitHub's codes live 899 s and the helper waits 900 s, so the real gh always ends first.
-for (const [when, limits, problem] of [
-  ["as its code runs out has expired", { githubSignInMs: 5000 }, "expired"],
-  ["long before that has failed", {}, "failed"],
+for (const [when, limits, problem, logged] of [
+  ["as its code runs out has expired", { githubSignInMs: 5000 }, "expired", "expired"],
+  ["long before that has failed", {}, "failed", "failed (exit 1)"],
 ]) {
   test(`github: a sign-in whose tool ends by itself ${when}`, async (t) => {
     const world = await startWorld(t, { limits, scenario: { gh: { endsAfterMs: 500 } } });
     await start(world, "github");
     await untilStatus(world, "github", "signed_out");
     assert.deepEqual(await account(world, "github"), { ...SIGNED_OUT, problem });
-    assert.equal(world.logs().includes(`github sign-in ended: ${problem}`), true);
+    assert.equal(world.logs().includes(`github sign-in ended: ${logged}`), true);
+    assert.equal(signIns(world, "gh").length, 1, "its code was shown: no second start");
   });
 }
 
@@ -300,14 +302,68 @@ test("github: a tool that prints no code within the limit is stopped, and the an
   assert.deepEqual([started.status, started.json], [500, { error: "failed" }]);
   assert.deepEqual(await account(world, "github"), { ...SIGNED_OUT, problem: "failed" });
   assert.deepEqual(world.running(), []);
-  assert.equal(world.logs().includes("github sign-in ended: failed"), true);
+  // The helper logs each start itself, so this sees a start even when the stub never ran.
+  assert.deepEqual(logged(world, "github"), [
+    "github sign-in started",
+    "github sign-in ended: failed (no link in time)",
+  ]);
 });
 
-test("github: a tool that ends before it prints a code is 500 too", async (t) => {
-  const world = await startWorld(t, { scenario: { gh: { exitEarly: true } } });
-  const started = await login(world, "github");
-  assert.deepEqual([started.status, started.json], [500, { error: "failed" }]);
-  assert.deepEqual(await account(world, "github"), { ...SIGNED_OUT, problem: "failed" });
+// gh and codex ask for their code once, and give up when that one request fails.
+for (const [kind, tool, code, why] of [
+  ["github", "gh", GITHUB_CODE, "exit 1, HTTP 503"],
+  ["codex", "codex", CODEX_CODE, "exit 1"],
+]) {
+  test(`${kind}: a tool that gives up before its code is started once more`, async (t) => {
+    const world = await startWorld(t, { scenario: { [tool]: { exitEarly: 1 } } });
+    const started = await start(world, kind);
+    assert.equal(started.json.account.signIn.code, code);
+    assert.equal(signIns(world, tool).length, 2);
+    assert.equal(world.running().length, 1);
+    assert.deepEqual(
+      world.logs().filter((line) => line.startsWith(kind)),
+      [
+        `${kind} sign-in started`,
+        `${kind} sign-in ended: failed (${why})`,
+        `${kind} sign-in started`,
+      ],
+    );
+  });
+
+  test(`${kind}: a tool that gives up twice is 500`, async (t) => {
+    const world = await startWorld(t, { scenario: { [tool]: { exitEarly: true } } });
+    const started = await login(world, kind);
+    assert.deepEqual([started.status, started.json], [500, { error: "failed" }]);
+    assert.deepEqual(await account(world, kind), { ...SIGNED_OUT, problem: "failed" });
+    assert.equal(signIns(world, tool).length, 2);
+    assert.deepEqual(world.running(), []);
+  });
+}
+
+test("github: between the two starts no problem shows, and the second start waits", async (t) => {
+  // Statuses stay fresh, so GET /state answers from memory, well inside the pause.
+  const world = await startWorld(t, {
+    limits: { startAgainMs: 1500, statusFreshMs: 60_000 },
+    scenario: { gh: { exitEarly: 1 } },
+  });
+  const asked = Date.now();
+  const started = login(world, "github");
+  await untilLogged(world, "github sign-in ended: failed (exit 1, HTTP 503)");
+  assert.deepEqual(await account(world, "github"), SIGNED_OUT);
+  assert.equal((await started).json.account.status, "pending");
+  assert.ok(Date.now() - asked >= 1500, "the second start came after the pause");
+});
+
+test("github: no second start when the wait would be over first", async (t) => {
+  const world = await startWorld(t, {
+    limits: { linkWaitMs: 5000, startAgainMs: 6000 },
+    scenario: { gh: { exitEarly: 1 } },
+  });
+  assert.equal((await login(world, "github")).status, 500);
+  assert.deepEqual(logged(world, "github"), [
+    "github sign-in started",
+    "github sign-in ended: failed (exit 1, HTTP 503)",
+  ]);
 });
 
 test("github: a code of the wrong shape is never shown", async (t) => {
