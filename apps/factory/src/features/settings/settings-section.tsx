@@ -128,5 +128,5 @@ export const SETTINGS_TABLE = {
   cardLabel: "hidden text-muted-foreground @max-[30rem]/settings-table:inline",
   /** The actions column: stays in view while a narrow table scrolls; on a card, the top right. */
   actions:
-    "w-px @max-[40rem]/settings-table:sticky @max-[40rem]/settings-table:end-0 @max-[30rem]/settings-table:static @max-[30rem]/settings-table:col-start-2 @max-[30rem]/settings-table:row-start-1",
+    "w-px @max-[40rem]/settings-table:sticky @max-[40rem]/settings-table:end-0 @max-[30rem]/settings-table:static @max-[30rem]/settings-table:col-start-2 @max-[30rem]/settings-table:row-start-1 @max-[30rem]/settings-table:w-auto",
 } as const;
