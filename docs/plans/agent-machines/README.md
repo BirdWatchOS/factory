@@ -4,9 +4,11 @@ A plan to run coding agents on our own cloud machines: one machine per person, o
 Compute Engine. Each machine runs one long-lived agent server that starts and supervises the
 person's harnesses (Claude Code, Codex) itself, the way T3 Code's server does on a laptop.
 
-> **Status.** Written on 2026-12-09 at the user's request ("the plan using gcp"). Nothing here
-> is Decided. Every statement is **Proposed** (our recommendation, waiting for a yes) or
-> **Open** (needs a decision): [P110](../../design/decisions.md#p110)–[P117](../../design/decisions.md#p117)
+> **Status.** Written on 2026-12-09 at the user's request ("the plan using gcp"). One part is
+> Decided: access to Google Cloud, through the project `birdwatch-ai` and a service account key
+> in the git-ignored `.envs/` ([D94](../../design/decisions.md#d94), set up on 2026-12-10; see
+> [04](./04-gcp-access.md)). Every other statement is **Proposed** (our recommendation, waiting
+> for a yes) or **Open** (needs a decision): [P110](../../design/decisions.md#p110)–[P118](../../design/decisions.md#p118)
 > and [O47](../../design/decisions.md#o47)–[O52](../../design/decisions.md#o52). The architecture
 > is being reworked by the user (Decided, [D61](../../design/decisions.md#d61)); this plan is input
 > to that rework, not a replacement for it. Vendor facts were read on 2026-12-07 and T3 Code
@@ -50,14 +52,19 @@ people to them.
 - **Snapshots and upgrades (Proposed, [P117](../../design/decisions.md#p117)).** Scheduled
   disk snapshots, one before every image upgrade, and a restore path that is a new disk plus a
   new generation.
+- **Access with a service account key (Decided, [D94](../../design/decisions.md#d94)).** The
+  project `birdwatch-ai`; the key of `factory-admin` sits in `.envs/gcp-factory-admin.json` and
+  manages Compute Engine only (Proposed, [P118](../../design/decisions.md#p118)). See
+  [04](./04-gcp-access.md).
 
 ## Reading order
 
-| #   | Doc                                          | What it answers                                                                                            |
-| --- | -------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| 01  | [Durability](./01-durability.md)             | How T3 Code's server keeps work safe, what it does not promise, what it needs from a host, and the drills. |
-| 02  | [Providers](./02-providers.md)               | Which clouds we compared, how they score, why Google Compute Engine, and what it costs.                    |
-| 03  | [The plan on Google Cloud](./03-gcp-plan.md) | The machine, the server in Docker, idle stop and wake, the control plane, backups, and the first steps.    |
+| #   | Doc                                          | What it answers                                                                                                          |
+| --- | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| 01  | [Durability](./01-durability.md)             | How T3 Code's server keeps work safe, what it does not promise, what it needs from a host, and the drills.               |
+| 02  | [Providers](./02-providers.md)               | Which clouds we compared, how they score, why Google Compute Engine, and what it costs.                                  |
+| 03  | [The plan on Google Cloud](./03-gcp-plan.md) | The machine, the server in Docker, idle stop and wake, the control plane, backups, and the first steps.                  |
+| 04  | [Access to Google Cloud](./04-gcp-access.md) | The project, the service account key in `.envs/`, and the commands to create, stop, start, snapshot and delete machines. |
 
 ## Sources
 
@@ -69,8 +76,9 @@ relative to that folder.
 
 ## Decisions and terms
 
-- **Decisions** are in [decisions.md](../../design/decisions.md): Proposed
-  [P110](../../design/decisions.md#p110)–[P117](../../design/decisions.md#p117), Open
+- **Decisions** are in [decisions.md](../../design/decisions.md): Decided
+  [D94](../../design/decisions.md#d94), Proposed
+  [P110](../../design/decisions.md#p110)–[P118](../../design/decisions.md#p118), Open
   [O47](../../design/decisions.md#o47)–[O52](../../design/decisions.md#o52).
 - **Terms** are in the glossary's
   [Agent machines section](../../design/02-glossary.md#agent-machines-proposed-plan-p110):

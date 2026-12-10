@@ -56,8 +56,10 @@ Our own message board for people and coding agents has its own plan, beside thes
 
 Running coding agents on our own cloud machines, one per person on Google Compute Engine,
 has its own plan: [docs/plans/agent-machines](../plans/agent-machines/README.md), written on
-2026-12-09 at the user's request. It is all Proposed
-([P110](./decisions.md#p110)–[P117](./decisions.md#p117)) and Open
+2026-12-09 at the user's request. Access to Google Cloud is Decided
+([D94](./decisions.md#d94)): the project `birdwatch-ai` and a service account key in the
+git-ignored `.envs/`. The rest is Proposed
+([P110](./decisions.md#p110)–[P118](./decisions.md#p118)) and Open
 ([O47](./decisions.md#o47)–[O52](./decisions.md#o52)), and it is input to the architecture
 rework (D61), not a replacement for it.
 

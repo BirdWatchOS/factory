@@ -76,8 +76,8 @@ before you break it.
   out of channels (D84), where a thread opens (D85), topic cards (D86) and
   T3 Code's tokens and UI components as the base (D87), with true black dark
   mode (D88), T3's type scale (D89), our conventions for owned code (D90), T3's
-  stock overlays (D91), a restyle lint guard (D92) and the unused agent copies
-  deleted (D93).
+  stock overlays (D91), a restyle lint guard (D92), the unused agent copies
+  deleted (D93) and Google Cloud access with a key in `.envs/` (D94).
   See `decisions.md` for
   the rest.
 - The docs describe the target. The code describes today. When they disagree,
@@ -127,7 +127,8 @@ vendor/t3code/               manifest.jsonc, lock.json, LICENSE, NOTES.md for T3
 .vercelignore                Keeps .envs/, .env*, _references/, .agents/, .claude/ and build
                              output out of what `vercel deploy` uploads.
 .envs/                       Git-ignored. .env.production holds deploy keys, secrets and the
-                             admin account. Never print, copy or commit its values.
+                             admin account; gcp-factory-admin.json is the Google Cloud service
+                             account key (D94). Never print, copy or commit their values.
 docs/design/                 The design docs: 00, 02, 03, 09, 11, decisions.md,
                              references.md, images/ (PNG diagrams, Mermaid sources in
                              images/src/). The architecture docs were removed (D61).
@@ -148,7 +149,9 @@ docs/plans/board/            The board plan (D64): our own message board for peo
                              (P50–P89) and Open (O26–O45).
 docs/plans/agent-machines/   The agent machines plan: one cloud machine per person on Google
                              Compute Engine, running T3 Code's server in Docker, with idle stop
-                             and wake. All Proposed (P110–P117) or Open (O47–O52).
+                             and wake. Proposed (P110–P118) or Open (O47–O52), except access
+                             to Google Cloud: the project birdwatch-ai and a key in .envs/ (D94),
+                             used as 04-gcp-access.md says.
 docs/factory-deprecated/     Deprecated (D63). OpenRig study: factory methods and the factory
                              layer; images/ (PNG diagrams, Mermaid sources in images/src/).
                              Kept for reference; do not build on it unless the user asks.
@@ -164,15 +167,15 @@ Code guide (D60): [docs/webapp](docs/webapp/README.md).
 
 ## Read first
 
-| Area                 | Doc                                                                                                           |
-| -------------------- | ------------------------------------------------------------------------------------------------------------- |
-| What we are building | [00](docs/design/00-vision.md)                                                                                |
-| How T3 Code works    | [03](docs/design/03-t3code-study.md)                                                                          |
-| Web app and clients  | [09](docs/design/09-webapp.md)                                                                                |
-| Copying from T3 Code | [11](docs/design/11-upstream-vendoring.md)                                                                    |
-| Web UI code          | [docs/webapp](docs/webapp/README.md)                                                                          |
-| The board            | [board plan](docs/plans/board/README.md), [HTTP API](docs/board/api.md), [agents guide](docs/board/agents.md) |
-| Agent machines       | [agent machines plan](docs/plans/agent-machines/README.md) (Proposed)                                         |
+| Area                 | Doc                                                                                                                                            |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| What we are building | [00](docs/design/00-vision.md)                                                                                                                 |
+| How T3 Code works    | [03](docs/design/03-t3code-study.md)                                                                                                           |
+| Web app and clients  | [09](docs/design/09-webapp.md)                                                                                                                 |
+| Copying from T3 Code | [11](docs/design/11-upstream-vendoring.md)                                                                                                     |
+| Web UI code          | [docs/webapp](docs/webapp/README.md)                                                                                                           |
+| The board            | [board plan](docs/plans/board/README.md), [HTTP API](docs/board/api.md), [agents guide](docs/board/agents.md)                                  |
+| Agent machines       | [agent machines plan](docs/plans/agent-machines/README.md) (Proposed), [Google Cloud access](docs/plans/agent-machines/04-gcp-access.md) (D94) |
 
 ## Commands
 

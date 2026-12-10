@@ -372,6 +372,20 @@ https://northflank.com/blog/incident-report-october-30-security-incident,
 https://cloud.morph.so/web/pricing, https://docs.runloop.ai/docs/transitions/overview,
 https://docs.together.ai/docs/together-code-sandbox, https://docs.blaxel.ai/Sandboxes/Overview.md.
 
+## Google Cloud access (read 2026-12-10)
+
+Sources for [04: Access to Google Cloud](../plans/agent-machines/04-gcp-access.md) (D94, P118).
+Read on 2026-12-10; the old `cloud.google.com/...` addresses now redirect to
+`docs.cloud.google.com`. What the key holds was checked the same day with `testIamPermissions`.
+
+- API keys: https://docs.cloud.google.com/docs/authentication/api-keys. A standard key "doesn't
+  identify a principal", so IAM cannot authorize resource changes with it.
+- Compute Engine roles: https://docs.cloud.google.com/compute/docs/access/iam.
+  `roles/compute.admin` is full control of every Compute Engine resource; a VM that runs as a
+  service account also needs `roles/iam.serviceAccountUser` on that account.
+- Service account keys: https://docs.cloud.google.com/iam/docs/best-practices-for-managing-service-account-keys.
+  Keep keys out of repos and temporary folders, rotate them, disable unused or leaked keys.
+
 ## Other prior art
 
 - OpenRig (`github.com/mvschwarz/openrig`, Apache-2.0, `@openrig/cli` on npm,
