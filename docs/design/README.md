@@ -27,15 +27,15 @@ design changes, they change with it (D16).
 
 ## Reading order
 
-| #   | Doc                                              | What it answers                                                                              |
-| --- | ------------------------------------------------ | -------------------------------------------------------------------------------------------- |
-| 00  | [Vision and principles](./00-vision.md)          | What we are building, for whom, and what we will not build.                                  |
-| 02  | [Glossary](./02-glossary.md)                     | The words we use for copying from upstream, for the factory, and for the board plan.         |
-| 03  | [T3 Code study](./03-t3code-study.md)            | How T3 Code works.                                                                           |
-| 09  | [Web app and clients](./09-webapp.md)            | The TanStack Start web app today and as planned, the UI we lift from T3 Code, later clients. |
-| 11  | [Upstream vendoring](./11-upstream-vendoring.md) | The copy script, the pinned T3 Code commit, and how we sync later.                           |
-| —   | [Decisions](./decisions.md)                      | Every Decided / Proposed / Open item in one list.                                            |
-| —   | [References](./references.md)                    | Sources: T3 Code files and vendor docs, with dates read.                                     |
+| #   | Doc                                              | What it answers                                                                                                   |
+| --- | ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
+| 00  | [Vision and principles](./00-vision.md)          | What we are building, for whom, and what we will not build.                                                       |
+| 02  | [Glossary](./02-glossary.md)                     | The words we use for copying from upstream, for the factory, for the board plan, and for the agent machines plan. |
+| 03  | [T3 Code study](./03-t3code-study.md)            | How T3 Code works.                                                                                                |
+| 09  | [Web app and clients](./09-webapp.md)            | The TanStack Start web app today and as planned, the UI we lift from T3 Code, later clients.                      |
+| 11  | [Upstream vendoring](./11-upstream-vendoring.md) | The copy script, the pinned T3 Code commit, and how we sync later.                                                |
+| —   | [Decisions](./decisions.md)                      | Every Decided / Proposed / Open item in one list.                                                                 |
+| —   | [References](./references.md)                    | Sources: T3 Code files and vendor docs, with dates read.                                                          |
 
 The numbers have gaps: 01, 04–08, 10 and 12–15 were the architecture docs
 removed by D61. A new doc still takes the next free number (`16-...md`).
@@ -53,6 +53,15 @@ Our own message board for people and coding agents has its own plan, beside thes
 ([D69](./decisions.md#d69)). The board's HTTP API as built is in
 [docs/board/api.md](../board/api.md). The rest of the plan is Proposed
 (P50–P89) and Open (O26–O44).
+
+Running coding agents on our own cloud machines, one per person on Google Compute Engine,
+has its own plan: [docs/plans/agent-machines](../plans/agent-machines/README.md), written on
+2026-12-09 at the user's request. Access to Google Cloud is Decided
+([D94](./decisions.md#d94)): the project `birdwatch-ai` and a service account key in the
+git-ignored `.envs/`. The rest is Proposed
+([P110](./decisions.md#p110)–[P118](./decisions.md#p118)) and Open
+([O47](./decisions.md#o47)–[O52](./decisions.md#o52)), and it is input to the architecture
+rework (D61), not a replacement for it.
 
 ## Code guide
 

@@ -292,6 +292,100 @@ The linter and formatter (D54), at the versions T3 Code pins. They replace Biome
   - With T3 Code's rules minus its own plugins, the 53 vendored files checked in that run reported
     only 10 unused `t3code/` disable directives, and our own code reported nothing.
 
+## Agent machines (read 2026-12-07)
+
+Sources for the [agent machines plan](../plans/agent-machines/README.md) (P110–P117,
+O47–O52). Vendor pages were read on 2026-12-07 through Codex sweeps with live web search; a
+separate checker re-read the pages that decide the ranking. Prices, limits and product states
+change: re-read them before relying on a number.
+
+**T3 Code at `cba2f06`** (paths relative to `_references/t3code`):
+
+- Durability: `apps/server/src/persistence/Sqlite.ts` (pragmas), `apps/server/src/serverOwnership.ts`
+  (ownership lock), `apps/server/src/orchestration-v2/EventSink.ts`, `EffectOutbox.ts`,
+  `EffectWorker.ts`, `ProviderRuntimeRecoveryService.ts`, `RestartContinuation.ts`,
+  `ProviderSessionManager.ts`, `apps/server/src/serverRuntimeStartup.ts`,
+  `apps/server/src/persistence/Migrations.ts`, `packages/contracts/src/settings.ts`
+  (`continueThreadsAfterServerUpdate`).
+- Supervision and Docker: `apps/server/src/cloud/bootService.ts` (systemd unit),
+  `apps/server/src/serviceLauncher.ts`, `apps/server/src/process/agentScope.ts`,
+  `packages/shared/src/AgentScope.ts`, `apps/server/src/process/providerProcesses.ts`,
+  `apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.ts`, `CodexAdapterV2.ts`,
+  `apps/server/src/cli/config.ts` and `apps/server/src/policy/managedLimits.ts` (bind address), `apps/server/src/cloud/selfUpdate.ts`,
+  `scripts/install.sh`, `scripts/npm-launcher/t3.mjs`, `.devcontainer/devcontainer.json`.
+- Idle signal: `apps/server/src/background/KeepAwake.ts`,
+  `apps/server/src/scheduledTasks/ScheduledTaskService.ts`.
+- User docs: `docs/user/remote-access.md`, `docs/user/background-service.md`,
+  `docs/internals/07_server-updates.md`.
+
+**Google Cloud:**
+
+- Pricing: https://cloud.google.com/products/compute/pricing/general-purpose,
+  https://cloud.google.com/compute/disks-image-pricing, https://cloud.google.com/vpc/network-pricing.
+- Disks and durability: https://docs.cloud.google.com/compute/docs/faq (Persistent Disk writes
+  complete on stable media), https://docs.cloud.google.com/compute/docs/disks/persistent-disks,
+  https://docs.cloud.google.com/compute/docs/disks/hyperdisks,
+  https://docs.cloud.google.com/compute/docs/disks/about-regional-persistent-disk,
+  https://docs.cloud.google.com/compute/docs/disks/repd-failover,
+  https://docs.cloud.google.com/compute/docs/disks/scheduled-snapshots.
+- Lifecycle and billing by state:
+  https://docs.cloud.google.com/compute/docs/instances/instance-lifecycle,
+  https://docs.cloud.google.com/compute/docs/instances/stop-start-instance,
+  https://docs.cloud.google.com/compute/docs/instances/suspend-stop-reset-instances-overview,
+  https://docs.cloud.google.com/compute/docs/instances/suspend-resume-instance,
+  https://docs.cloud.google.com/compute/docs/instances/graceful-shutdown-overview,
+  https://docs.cloud.google.com/compute/docs/instances/live-migration-process,
+  https://docs.cloud.google.com/compute/docs/instances/idle-vm-recommendations-overview.
+- Incidents: https://status.cloud.google.com/incidents/Xs2XTHzAVC9YnafnPyzj (europe-west2-b,
+  2026-10-19), https://status.cloud.google.com/incidents/ow5i3PPK96RduMcb1SsW (2025-06-12).
+
+**AWS:** https://docs.aws.amazon.com/ebs/latest/userguide/ebs-volume-types.html (durability),
+https://docs.aws.amazon.com/ebs/latest/userguide/ebs-multi-az-volumes.html,
+https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/how-ec2-instance-stop-start-works.html,
+https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/instance-stop-methods.html,
+https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ec2-instance-recover.html,
+https://docs.aws.amazon.com/ec2/latest/instancetypes/ec2-instance-quotas.html,
+https://aws.amazon.com/ebs/pricing/, and AWS's public on-demand price file (published
+2026-12-03).
+
+**Azure:** https://learn.microsoft.com/en-us/azure/virtual-machines/states-billing,
+https://learn.microsoft.com/en-us/rest/api/compute/virtual-machines/deallocate,
+https://learn.microsoft.com/en-us/azure/virtual-machines/linux/scheduled-events, and the Azure
+Retail Prices API (https://prices.azure.com/api/retail/prices).
+
+**Fly.io:** https://docs.fly.io/apps/trouble-host-unavailable, https://docs.fly.io/volumes/overview,
+https://docs.fly.io/volumes/snapshots, https://docs.fly.io/reference/fly-proxy-autostop-autostart,
+https://docs.fly.io/machines/api/machines-resource, https://fly.io/pricing; Sprites:
+https://docs.fly.io/sprites/concepts/lifecycle, https://fly.io/blog/sprites-block-device/,
+https://docs.fly.io/sprites/sprites-2/overview,
+https://sprites2-docs.fly.dev/features/always-on-compute/,
+https://community.fly.io/t/sprite-restarts-by-itself-1-to-3-minutes-after-waking-from-idle-reproducible-sbd-storage/28796.
+
+**VPS clouds:** https://docs.hetzner.com/cloud/billing/faq/, https://docs.hetzner.com/cloud/servers/faq/,
+https://www.hetzner.com/cloud/general-purpose/, https://www.digitalocean.com/pricing/droplets,
+https://docs.digitalocean.com/products/droplets/details/pricing/,
+https://www.akamai.com/cloud/pricing/cpu, https://api.vultr.com/v2/plans.
+
+**Agent sandbox platforms:** https://docs.e2b.dev/billing, https://www.daytona.io/docs/en/sandboxes.md,
+https://modal.com/docs/guide/sandbox-resources, https://northflank.com/pricing,
+https://northflank.com/blog/incident-report-october-30-security-incident,
+https://cloud.morph.so/web/pricing, https://docs.runloop.ai/docs/transitions/overview,
+https://docs.together.ai/docs/together-code-sandbox, https://docs.blaxel.ai/Sandboxes/Overview.md.
+
+## Google Cloud access (read 2026-12-10)
+
+Sources for [04: Access to Google Cloud](../plans/agent-machines/04-gcp-access.md) (D94, P118).
+Read on 2026-12-10; the old `cloud.google.com/...` addresses now redirect to
+`docs.cloud.google.com`. What the key holds was checked the same day with `testIamPermissions`.
+
+- API keys: https://docs.cloud.google.com/docs/authentication/api-keys. A standard key "doesn't
+  identify a principal", so IAM cannot authorize resource changes with it.
+- Compute Engine roles: https://docs.cloud.google.com/compute/docs/access/iam.
+  `roles/compute.admin` is full control of every Compute Engine resource; a VM that runs as a
+  service account also needs `roles/iam.serviceAccountUser` on that account.
+- Service account keys: https://docs.cloud.google.com/iam/docs/best-practices-for-managing-service-account-keys.
+  Keep keys out of repos and temporary folders, rotate them, disable unused or leaked keys.
+
 ## Other prior art
 
 - OpenRig (`github.com/mvschwarz/openrig`, Apache-2.0, `@openrig/cli` on npm,

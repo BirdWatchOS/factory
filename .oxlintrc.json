@@ -6,6 +6,8 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "ignorePatterns": [
+    "code/**",
+    "apps/factory/public/code/**",
     "**/routeTree.gen.ts",
     "**/convex/_generated/**",
     "**/.output/**",

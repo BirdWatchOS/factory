@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "@convex-dev/better-auth": "0.13.1",
+    "@google-cloud/compute": "7.11.0",
     "@noble/hashes": "2.5.0",
     "@scure/base": "2.4.0",
     "@sendgrid/mail": "8.1.6",

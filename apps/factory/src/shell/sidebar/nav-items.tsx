@@ -1,5 +1,6 @@
-// The board's main pages: Activity, Inbox (with what needs you) and Tasks (with the open count).
-// A clicked row turns active at once, while its page loads, so the click always answers.
+// The board's main pages: Activity, Inbox (with what needs you) and Tasks (with the open count),
+// then Code, T3 Code's app at /code. A clicked row turns active at once, while its page loads,
+// so the click always answers. Code is a different app: a plain link, so a full page load.
 // After t3code@cba2f06 apps/web/src/components/Sidebar.tsx (top navigation rows) and
 // apps/web/src/components/settings/SettingsSidebarNav.tsx (stock navigation rows).
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
@@ -10,7 +11,7 @@ import {
   SidebarMenuItem,
 } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/sidebar";
 import { Link, useMatchRoute, useRouterState } from "@tanstack/react-router";
-import { ActivityIcon, InboxIcon, ListTodoIcon } from "lucide-react";
+import { ActivityIcon, InboxIcon, ListTodoIcon, SquareTerminalIcon } from "lucide-react";
 
 import { useShell } from "../shell-context";
 import { BadgeTooltip } from "./badge-tooltip";
@@ -95,6 +96,14 @@ export function NavItems() {
               label={`${openTasks} open ${openTasks === 1 ? "task" : "tasks"}`}
               total
             />
+          </SidebarMenuButton>
+        </SidebarMenuItem>
+        <SidebarMenuItem>
+          <SidebarMenuButton render={<a href="/code/" />}>
+            <SquareTerminalIcon />
+            <span className="min-w-0 flex-1 truncate font-normal text-sidebar-foreground">
+              Code
+            </span>
           </SidebarMenuButton>
         </SidebarMenuItem>
       </SidebarMenu>

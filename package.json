@@ -17,7 +17,8 @@
     "typecheck": "turbo run typecheck && tsc -p scripts",
     "test": "turbo run test",
     "clean": "turbo run clean && rm -rf node_modules .turbo",
-    "upstream": "node scripts/upstream/sync.ts"
+    "upstream": "node scripts/upstream/sync.ts",
+    "code": "node scripts/code/sync.ts"
   },
   "devDependencies": {
     "@shadcn/lint": "0.1.5",

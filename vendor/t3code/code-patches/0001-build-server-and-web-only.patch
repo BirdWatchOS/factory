@@ -1,0 +1,40 @@
+diff --git a/apps/web/vite.config.ts b/apps/web/vite.config.ts
+index 2e51957..6677938 100644
+--- a/apps/web/vite.config.ts
++++ b/apps/web/vite.config.ts
+@@ -412,7 +412,6 @@ export default defineConfig(({ command, mode }) => {
+             packageManifests: [
+               { bundle: "web", path: new URL("./package.json", import.meta.url) },
+               { bundle: "server", path: new URL("../server/package.json", import.meta.url) },
+-              { bundle: "desktop", path: new URL("../desktop/package.json", import.meta.url) },
+             ],
+           }),
+       tanstackRouter({ autoCodeSplitting: true }),
+diff --git a/pnpm-workspace.yaml b/pnpm-workspace.yaml
+index f42a100..9b10f15 100644
+--- a/pnpm-workspace.yaml
++++ b/pnpm-workspace.yaml
+@@ -324,6 +324,9 @@ patchedDependencies:
+ # caught when the lockfile changes instead of scrolling past as a warning.
+ strictPeerDependencies: true
+ 
++# Factory copies only the server and the web app, so the mobile and desktop patches go unused.
++allowUnusedPatches: true
++
+ peerDependencyRules:
+   allowAny:
+     - typescript
+diff --git a/vite.config.ts b/vite.config.ts
+index 0fdcbe7..9763b7e 100644
+--- a/vite.config.ts
++++ b/vite.config.ts
+@@ -1,7 +1,8 @@
+ import "vite-plus/test/config";
+ import { defineConfig } from "vite-plus";
+ import * as NodeURL from "node:url";
+-import { remoteCacheUrl } from "./infra/task-cache/src/remoteCache.ts";
++// Factory: T3 Code's remote task cache (infra/task-cache) is not copied.
++const remoteCacheUrl = (_root: string): string | undefined => undefined;
+ import { cachedTestTasks } from "./scripts/lib/cached-tests.ts";
+ import { cliTestFiles } from "./scripts/lib/cli-test-files.ts";
+ 
