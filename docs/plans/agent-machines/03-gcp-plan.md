@@ -2,7 +2,7 @@
 
 How agent machines run on Google Compute Engine: the machine, the agent server in Docker, idle
 stop and wake, one live copy of each disk, backups and upgrades, the control plane, and the
-first steps. Everything here is **Proposed** or **Open**. Vendor facts were read on 2026-12-07;
+first steps. The server choice is **Decided (D96)**; the rest is **Proposed** or **Open**. Vendor facts were read on 2026-12-07;
 T3 Code facts at `cba2f06`, with paths relative to `_references/t3code`.
 
 ![One agent machine per person on Compute Engine, started and stopped by the control plane](./images/gcp-layout.png)
@@ -15,13 +15,13 @@ VM._
 
 **Proposed ([P111](../../design/decisions.md#p111)).**
 
-| Part       | Choice                                                                                                                                                             |
-| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| VM         | `e2-standard-4` (4 vCPU, 16 GB), us-central1. E2 live-migrates during host maintenance.                                                                            |
-| Disk       | One 100 GB Persistent Disk Balanced, zonal. Holds the T3 home, the harness logins and the repos. Zonal or regional is Open ([O50](../../design/decisions.md#o50)). |
-| OS         | Ubuntu 24.04 (glibc; T3 Code's Linux release refuses musl, and is built on Ubuntu 24.04) with Docker.                                                              |
-| Supervisor | Docker's restart policy, started at boot by the Docker service.                                                                                                    |
-| Network    | No public IP if clients reach the machine through our own route. How they reach it is Open ([O51](../../design/decisions.md#o51)).                                 |
+| Part       | Choice                                                                                                                                                                                        |
+| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| VM         | `e2-standard-4` (4 vCPU, 16 GB), us-central1. E2 live-migrates during host maintenance.                                                                                                       |
+| Disk       | One 100 GB Persistent Disk Balanced, zonal. Holds the T3 home, the harness logins and the repos. Zonal or regional is Open ([O50](../../design/decisions.md#o50)).                            |
+| OS         | Ubuntu 24.04 (glibc; T3 Code's Linux release refuses musl, and is built on Ubuntu 24.04) with Docker.                                                                                         |
+| Supervisor | Docker's restart policy, started at boot by the Docker service.                                                                                                                               |
+| Network    | No public IP if clients reach the machine through our own route. How they reach it is Open ([O51](../../design/decisions.md#o51)); code servers use Convex and direct HTTPS (Proposed, P126). |
 
 ## The agent server in Docker
 
@@ -31,6 +31,10 @@ there and turns itself off if not, so agents start through a plain `/bin/sh` wra
 (`apps/server/src/process/agentScope.ts:173-197`). SIGTERM runs the normal shutdown. T3 Code
 documents Docker only for its development container, not for running its server, and ships
 no Dockerfile, so this setup is ours to own.
+
+The code servers built on 2026-12-10 run under systemd instead (Proposed,
+[P121](../../design/decisions.md#p121), [infra/code-server](../../../infra/code-server/README.md));
+for them it replaces P114.
 
 **What the container needs:**
 
@@ -66,10 +70,9 @@ no Dockerfile, so this setup is ours to own.
 - Who signs the harnesses in on a person's machine (their own login or an organization key) is
   not settled here; see [O17](../../design/decisions.md#o17) for unattended turns.
 
-Whether we run T3 Code's server as it is, patch it, or rebuild it is **Open
-([O47](../../design/decisions.md#o47))**. Running it as it is is the fastest start, but D1 says we
-rebuild, and some changes we want need our own build
-([01](./01-durability.md#what-we-would-change-in-our-own-build)).
+**Decided ([D96](../../design/decisions.md#d96)):** T3 Code's server runs as it is,
+with our patches. This amends D1 for `/code`. Further changes are in
+[01](./01-durability.md#what-we-would-change-in-our-own-build).
 
 ## Idle stop and wake
 
@@ -120,8 +123,8 @@ Stop or suspend is **Open ([O49](../../design/decisions.md#o49))**. Suspend keep
 memory and bills that memory at a storage rate, for up to 60 days. Google does not publish start
 or resume times, so we measure both first.
 
-The idle signal and the drain need code the T3 Code server does not have. With T3 Code as it is
-([O47](../../design/decisions.md#o47)), a small sidecar in the container could read the same
+The idle signal and the drain need code the T3 Code server does not have. With T3 Code's server and our patches
+(Decided, [D96](../../design/decisions.md#d96)), a small sidecar in the container could read the same
 database read-only and call the control plane (untested); the drain then becomes "stop routing new
 clients, wait, check again".
 
@@ -172,6 +175,10 @@ Where it runs, and how clients reach machines, is **Open
 ([D66](../../design/decisions.md#d66)), with scheduled functions and actions that call the
 Compute Engine API, or as a small service on Google Cloud.
 
+**Proposed ([P126](../../design/decisions.md#p126)).** O51's Convex leaning is built
+for code servers: Convex is the control plane, and browsers reach each server directly
+over HTTPS. See [servers](../../code/servers.md#how-it-works).
+
 ## First steps
 
 1. Build the image: Ubuntu 24.04, the pinned T3 Code runtime, Claude Code and Codex, a non-root
@@ -179,6 +186,6 @@ Compute Engine API, or as a small service on Google Cloud.
 2. Run the [failure drills](./01-durability.md#failure-drills) on one `e2-standard-4` VM. Run them
    on AWS too if we want the comparison.
 3. Measure stop-to-ready and resume-to-ready times, and the fsync timings.
-4. Decide [O47](../../design/decisions.md#o47)–[O52](../../design/decisions.md#o52) with those
+4. Decide [O48](../../design/decisions.md#o48)–[O52](../../design/decisions.md#o52) with those
    numbers.
 5. Build the smallest control plane: one machine, manual start and stop, then idle stop.
