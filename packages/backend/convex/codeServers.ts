@@ -307,7 +307,7 @@ export const removeCloudAccount = viewerMutation({
 });
 
 // ---------------------------------------------------------------------------
-// For codeServersNode.ts
+// For codeServersNode.ts and codeServerRemote.ts
 
 export const viewerRole = internalQuery({
   args: {},
