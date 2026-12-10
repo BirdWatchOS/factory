@@ -1,0 +1,28 @@
+# Factory pairing helper: issues T3 pairing tokens to Factory. Same user and T3 home as the T3
+# server. Installed by infra/code-server/setup.sh.
+[Unit]
+Description=Factory pairing helper (127.0.0.1:3774)
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=factory
+Group=factory
+WorkingDirectory=/home/factory
+Environment=HOME=/home/factory
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+Environment=T3CODE_HOME=/home/factory/.t3
+Environment=T3CODE_TELEMETRY_ENABLED=false
+Environment=DO_NOT_TRACK=1
+ExecStart=/usr/local/bin/node /opt/factory/infra/code-server/pair-helper.mjs
+Restart=always
+RestartSec=3
+# The user has sudo; this service never needs it.
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full
+
+[Install]
+WantedBy=multi-user.target

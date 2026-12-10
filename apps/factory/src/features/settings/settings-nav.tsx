@@ -11,10 +11,12 @@ import {
 import { Link, useLocation } from "@tanstack/react-router";
 import {
   CircleUserRoundIcon,
+  CloudIcon,
   KeyRoundIcon,
   type LucideIcon,
   PlugIcon,
   ServerCogIcon,
+  ServerIcon,
   UsersIcon,
 } from "lucide-react";
 
@@ -25,6 +27,8 @@ export interface SettingsSectionLink {
     | "/board/$board/settings/tokens"
     | "/board/$board/settings/people"
     | "/board/$board/settings/service-keys"
+    | "/board/$board/settings/servers"
+    | "/board/$board/settings/cloud-accounts"
     | "/board/$board/settings/connect";
   label: string;
   icon: LucideIcon;
@@ -62,6 +66,23 @@ export const SETTINGS_GROUPS: readonly {
         label: "Service keys",
         icon: ServerCogIcon,
         ownerOnly: true,
+      },
+    ],
+  },
+  {
+    heading: "Code",
+    links: [
+      {
+        segment: "servers",
+        to: "/board/$board/settings/servers",
+        label: "Servers",
+        icon: ServerIcon,
+      },
+      {
+        segment: "cloud-accounts",
+        to: "/board/$board/settings/cloud-accounts",
+        label: "Cloud accounts",
+        icon: CloudIcon,
       },
     ],
   },

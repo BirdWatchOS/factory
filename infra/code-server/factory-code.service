@@ -1,0 +1,32 @@
+# Factory code server: T3 Code's server as the user factory, on loopback only; Caddy serves it
+# over HTTPS. Installed by infra/code-server/setup.sh.
+[Unit]
+Description=Factory code server (T3 Code server on 127.0.0.1:3773)
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=factory
+Group=factory
+WorkingDirectory=/home/factory
+Environment=HOME=/home/factory
+Environment=PATH=/home/factory/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+Environment=T3CODE_HOME=/home/factory/.t3
+# T3 Code sends analytics to T3's servers unless told not to
+# (code/apps/server/src/telemetry/AnalyticsService.ts).
+Environment=T3CODE_TELEMETRY_ENABLED=false
+Environment=DO_NOT_TRACK=1
+Environment=T3CODE_NO_BROWSER=true
+# T3CODE_ENVIRONMENT_LABEL, from the metadata value factory-server-name.
+EnvironmentFile=-/etc/factory-code/t3.env
+ExecStart=/usr/local/bin/node /opt/factory/code/apps/server/dist/bin.mjs serve --host 127.0.0.1 --port 3773
+Restart=always
+RestartSec=3
+# Room for one stuck agent session to stop (docs/plans/agent-machines/03-gcp-plan.md).
+TimeoutStopSec=30
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target

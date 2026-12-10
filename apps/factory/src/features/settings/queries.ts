@@ -11,6 +11,10 @@ export const settingsQ = {
   invites: () => convexQuery(api.people.invites, {}),
   /** Your personal tokens, plus every service key for owners. */
   tokens: () => convexQuery(api.people.tokens, {}),
+  /** Code servers: yours, or everyone's for owners. Live, so statuses change on their own. */
+  codeServers: () => convexQuery(api.codeServers.list, {}),
+  /** The cloud accounts code servers are made in, without their keys. Everyone sees them. */
+  cloudAccounts: () => convexQuery(api.codeServers.cloudAccounts, {}),
 };
 
 export type Person = FunctionReturnType<typeof api.people.list>[number];
@@ -18,3 +22,5 @@ export type InviteRow = FunctionReturnType<typeof api.people.invites>[number];
 export type TokenRow = FunctionReturnType<typeof api.people.tokens>[number];
 export type Grant = NonNullable<TokenRow["can"]>[number];
 export type Role = Person["role"];
+export type CodeServerRow = FunctionReturnType<typeof api.codeServers.list>[number];
+export type CloudAccountRow = FunctionReturnType<typeof api.codeServers.cloudAccounts>[number];
