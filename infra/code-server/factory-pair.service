@@ -1,7 +1,8 @@
-# Factory pairing helper: issues T3 pairing tokens to Factory. Same user and T3 home as the T3
-# server. Installed by infra/code-server/setup.sh.
+# The helper: the small program on a code server that Factory talks to. It issues T3 pairing
+# tokens, runs the sign-ins for GitHub, Claude Code and Codex, and clones projects. Same user and
+# T3 home as the T3 server. Installed by infra/code-server/setup.sh.
 [Unit]
-Description=Factory pairing helper (127.0.0.1:3774)
+Description=Factory helper (127.0.0.1:3774)
 Wants=network-online.target
 After=network-online.target
 StartLimitIntervalSec=0
@@ -12,7 +13,8 @@ User=factory
 Group=factory
 WorkingDirectory=/home/factory
 Environment=HOME=/home/factory
-Environment=PATH=/usr/local/bin:/usr/bin:/bin
+# ~/.local/bin holds claude and codex, which the helper runs for sign-ins.
+Environment=PATH=/home/factory/.local/bin:/usr/local/bin:/usr/bin:/bin
 Environment=T3CODE_HOME=/home/factory/.t3
 Environment=T3CODE_TELEMETRY_ENABLED=false
 Environment=DO_NOT_TRACK=1
