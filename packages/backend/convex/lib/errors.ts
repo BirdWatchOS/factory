@@ -40,6 +40,7 @@ const STATUS: Record<string, number> = {
   email_not_configured: 503,
   cloud_error: 502,
   server_unreachable: 502,
+  server_failed: 502,
   not_configured: 503,
 };
 

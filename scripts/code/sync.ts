@@ -112,8 +112,11 @@ function matchesAny(file: string, globs: string[]) {
   return globs.some((g) => globToRegExp(g).test(file));
 }
 
-/** Upstream files at the commit, our overlay, the rename rules and the patches, in a temp folder. */
-function build(manifest: Manifest, opts: { patches: boolean }): string {
+/**
+ * Upstream files at the commit, our overlay, the rename rules and the patches, in a temp folder.
+ * exceptPatch leaves one patch out, by its name without ".patch".
+ */
+function build(manifest: Manifest, exceptPatch?: string): string {
   const checkout = path.join(REPO, manifest.upstream.checkout);
   const commit = manifest.upstream.commit;
   const staging = fs.mkdtempSync(path.join(os.tmpdir(), "factory-code-"));
@@ -146,22 +149,20 @@ function build(manifest: Manifest, opts: { patches: boolean }): string {
   }
 
   // 4. Our patches, in name order.
-  if (opts.patches) {
-    const dir = path.join(REPO, manifest.patches);
-    const patches = fs.existsSync(dir)
-      ? fs
-          .readdirSync(dir)
-          .filter((f) => f.endsWith(".patch"))
-          .sort()
-      : [];
-    for (const patch of patches) {
-      try {
-        git(staging, ["apply", "--whitespace=nowarn", path.join(dir, patch)]);
-      } catch (error) {
-        throw new Error("Patch " + patch + " no longer applies. " + (error as Error).message, {
-          cause: error,
-        });
-      }
+  const dir = path.join(REPO, manifest.patches);
+  const patches = fs.existsSync(dir)
+    ? fs
+        .readdirSync(dir)
+        .filter((f) => f.endsWith(".patch") && f !== exceptPatch + ".patch")
+        .sort()
+    : [];
+  for (const patch of patches) {
+    try {
+      git(staging, ["apply", "--whitespace=nowarn", path.join(dir, patch)]);
+    } catch (error) {
+      throw new Error("Patch " + patch + " no longer applies. " + (error as Error).message, {
+        cause: error,
+      });
     }
   }
   return staging;
@@ -187,39 +188,32 @@ function compare(manifest: Manifest, staging: string) {
   };
 }
 
-/** A git diff from the rebuilt tree to code/ for the given files. */
-function diffAgainst(manifest: Manifest, staging: string, exceptPatch?: string): string {
-  // Rebuild without the patch being replaced, so "save" can update a patch in place.
-  const base = exceptPatch ? buildExcept(manifest, exceptPatch) : staging;
-  git(base, ["init", "-q"]);
-  git(base, ["add", "-A"]);
-  git(base, ["-c", "user.name=sync", "-c", "user.email=sync@localhost", "commit", "-qm", "base"]);
-  const target = path.join(REPO, manifest.to);
-  const ignore = new Set(manifest.ignore);
-  for (const file of listFiles(base, new Set([".git"]))) {
-    if (!fs.existsSync(path.join(target, file)) && !manifest.generated.includes(file)) {
-      fs.rmSync(path.join(base, file));
-    }
-  }
-  for (const file of listFiles(target, ignore)) {
-    if (manifest.generated.includes(file)) continue;
-    fs.mkdirSync(path.dirname(path.join(base, file)), { recursive: true });
-    fs.copyFileSync(path.join(target, file), path.join(base, file));
-  }
-  git(base, ["add", "-A"]);
-  return git(base, ["diff", "--cached", "--binary"]).toString();
-}
-
-function buildExcept(manifest: Manifest, patchName: string): string {
-  const dir = path.join(REPO, manifest.patches);
-  const hidden = path.join(os.tmpdir(), "factory-code-held-" + patchName + "-" + process.pid);
-  const file = path.join(dir, patchName + ".patch");
-  const had = fs.existsSync(file);
-  if (had) fs.renameSync(file, hidden);
+/**
+ * A git diff from the rebuilt tree to code/. exceptPatch leaves that patch out of the rebuilt
+ * tree, so "save" can update it in place.
+ */
+function diffAgainst(manifest: Manifest, exceptPatch?: string): string {
+  const base = build(manifest, exceptPatch);
   try {
-    return build(manifest, { patches: true });
+    git(base, ["init", "-q"]);
+    git(base, ["add", "-A"]);
+    git(base, ["-c", "user.name=sync", "-c", "user.email=sync@localhost", "commit", "-qm", "base"]);
+    const target = path.join(REPO, manifest.to);
+    const ignore = new Set(manifest.ignore);
+    for (const file of listFiles(base, new Set([".git"]))) {
+      if (!fs.existsSync(path.join(target, file)) && !manifest.generated.includes(file)) {
+        fs.rmSync(path.join(base, file));
+      }
+    }
+    for (const file of listFiles(target, ignore)) {
+      if (manifest.generated.includes(file)) continue;
+      fs.mkdirSync(path.dirname(path.join(base, file)), { recursive: true });
+      fs.copyFileSync(path.join(target, file), path.join(base, file));
+    }
+    git(base, ["add", "-A"]);
+    return git(base, ["diff", "--cached", "--binary"]).toString();
   } finally {
-    if (had) fs.renameSync(hidden, file);
+    fs.rmSync(base, { recursive: true, force: true });
   }
 }
 
@@ -258,7 +252,7 @@ switch (command) {
       saveManifestCommit(full, date);
       manifest.upstream.commit = full;
     }
-    const staging = build(manifest, { patches: true });
+    const staging = build(manifest);
     writeTree(manifest, staging);
     fs.rmSync(staging, { recursive: true, force: true });
     // The upstream lockfile names apps we do not copy; pnpm drops them and keeps every version.
@@ -271,7 +265,7 @@ switch (command) {
     break;
   }
   case "check": {
-    const staging = build(manifest, { patches: true });
+    const staging = build(manifest);
     const result = compare(manifest, staging);
     fs.rmSync(staging, { recursive: true, force: true });
     const problems = [
@@ -290,16 +284,14 @@ switch (command) {
     break;
   }
   case "diff": {
-    const staging = build(manifest, { patches: true });
-    process.stdout.write(diffAgainst(manifest, staging));
+    process.stdout.write(diffAgainst(manifest));
     break;
   }
   case "save": {
     if (!arg || !/^[0-9]{4}-[a-z0-9-]+$/.test(arg)) {
-      throw new Error("Usage: save <NNNN-short-name>, for example 0004-factory-servers");
+      throw new Error("Usage: save <NNNN-short-name>, for example 0005-factory-servers");
     }
-    const staging = build(manifest, { patches: true });
-    const diff = diffAgainst(manifest, staging, arg);
+    const diff = diffAgainst(manifest, arg);
     const file = path.join(REPO, manifest.patches, arg + ".patch");
     if (diff.trim() === "") {
       if (fs.existsSync(file)) fs.rmSync(file);

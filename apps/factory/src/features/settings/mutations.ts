@@ -2,13 +2,24 @@
 // updates on the lists the pages read; the server's answer replaces them, and a refusal rolls
 // them back with an error toast. Invitations and new tokens are actions: they show a spinner.
 // Code servers start, stop and delete the same way; their background work then moves the
-// status on, live. Adding a cloud account, refreshing and pairing are actions.
+// status on, live. Adding a cloud account, refreshing and pairing are actions. So are the
+// sign-ins and projects on a server: each one's answer goes into the cached state of its server.
+import { toastManager } from "@birdwatch/factory-ui/src/components/toast";
+import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import type { OptimisticLocalStore } from "convex/browser";
 
 import { api, type Id } from "~/lib/api";
 import { useBoardAction, useBoardMutation } from "~/data/mutations";
 
-import { PENDING_STATUS, withServerStatus } from "./code-servers";
+import {
+  PENDING_STATUS,
+  signOutFailedText,
+  withAccount,
+  withoutFailedClone,
+  withProject,
+  withServerStatus,
+} from "./code-servers";
+import { type AccountKind, type ServerRead, settingsQ } from "./queries";
 
 export function useSetRole() {
   return useBoardMutation(api.people.setRole, (store, a) => {
@@ -164,5 +175,124 @@ export function useRemoveCloudAccount() {
       {},
       accounts.filter((account) => account.id !== a.id),
     );
+  });
+}
+
+// ---------- sign-ins and projects on a server ----------
+
+/**
+ * What every write to a server does afterwards. change puts the action's answer into the cached
+ * state of its server, so the card shows it at once; then the state is read again, which also
+ * drops a read that was on its way with older news. Without a change (the action failed) it
+ * only reads again: the server may have done part of the work.
+ */
+export function updateServerState(
+  queryClient: QueryClient,
+  id: Id<"codeServers">,
+  change?: (read: ServerRead) => ServerRead,
+) {
+  const { queryKey } = settingsQ.serverState(id);
+  if (change) {
+    queryClient.setQueryData<ServerRead>(queryKey, (read) => (read ? change(read) : read));
+  }
+  void queryClient.invalidateQueries({ queryKey, exact: true });
+}
+
+/**
+ * Shows an account as signed out before the server has said so: the person stopped its sign-in.
+ * The state is not read again here, because the server still has the sign-in waiting; the
+ * action's answer does that (updateServerState).
+ */
+export function showSignedOut(queryClient: QueryClient, id: Id<"codeServers">, kind: AccountKind) {
+  const { queryKey } = settingsQ.serverState(id);
+  // A read that is on its way can still have the sign-in waiting.
+  void queryClient.cancelQueries({ queryKey, exact: true });
+  queryClient.setQueryData<ServerRead>(queryKey, (read) =>
+    read
+      ? withAccount(read, kind, { status: "signed_out", login: null, signIn: null, problem: null })
+      : read,
+  );
+}
+
+function useServerStateCache() {
+  const queryClient = useQueryClient();
+  return (id: Id<"codeServers">, change?: (read: ServerRead) => ServerRead) =>
+    updateServerState(queryClient, id, change);
+}
+
+/**
+ * Starts a sign-in on your server, or returns the one that is waiting. The answer has the link
+ * and the code. The sign-in dialog shows errors itself.
+ */
+export function useStartSignIn() {
+  const update = useServerStateCache();
+  return useBoardAction(api.codeServerRemote.startSignIn, {
+    errorToast: false,
+    onSuccess: (account, a) => update(a.id, (read) => withAccount(read, a.kind, account)),
+    onError: (_error, a) => update(a.id),
+  });
+}
+
+/** Finishes a Claude Code sign-in with the code the person pasted. The dialog shows errors. */
+export function useFinishSignIn() {
+  const update = useServerStateCache();
+  return useBoardAction(api.codeServerRemote.finishSignIn, {
+    errorToast: false,
+    onSuccess: (account, a) => update(a.id, (read) => withAccount(read, "claude", account)),
+    onError: (_error, a) => update(a.id),
+  });
+}
+
+/** Stops a sign-in that is waiting. It leaves the card at once. Errors toast. */
+export function useCancelSignIn() {
+  const queryClient = useQueryClient();
+  const update = useServerStateCache();
+  return useBoardAction(api.codeServerRemote.cancelSignIn, {
+    onMutate: (a) => showSignedOut(queryClient, a.id, a.kind),
+    onSuccess: (account, a) => update(a.id, (read) => withAccount(read, a.kind, account)),
+    onError: (_error, a) => update(a.id),
+  });
+}
+
+/** Signs your server out of one account. Errors toast, and so does a sign-out that did not work. */
+export function useSignOut() {
+  const queryClient = useQueryClient();
+  const update = useServerStateCache();
+  return useBoardAction(api.codeServerRemote.signOut, {
+    onSuccess: (account, a) => {
+      update(a.id, (read) => withAccount(read, a.kind, account));
+      if (account.problem === "logout_failed") {
+        toastManager.add({ type: "error", title: signOutFailedText(a.kind) });
+      }
+    },
+    onError: (_error, a) => update(a.id),
+    // The next GitHub sign-in can be another account, so this one's repos are forgotten: also
+    // when the answer was lost, because the server may have signed out all the same.
+    onSettled: (_account, _error, a) => {
+      if (a.kind !== "github") return;
+      queryClient.removeQueries({ queryKey: settingsQ.serverRepos(a.id).queryKey, exact: true });
+    },
+  });
+}
+
+/**
+ * Adds a repo as a project: the server clones it in the background, and the answer is its row.
+ * Errors toast, unless the caller shows them itself (errorToast: false, as the dialog does).
+ */
+export function useAddProject(options: { errorToast?: false } = {}) {
+  const update = useServerStateCache();
+  return useBoardAction(api.codeServerRemote.addProject, {
+    ...options,
+    onSuccess: (project, a) => update(a.id, (read) => withProject(read, project)),
+    onError: (_error, a) => update(a.id),
+  });
+}
+
+/** Forgets a clone that failed, so its row leaves the list. Errors toast. */
+export function useDismissProject() {
+  const update = useServerStateCache();
+  return useBoardAction(api.codeServerRemote.dismissProject, {
+    onSuccess: (_nothing, a) => update(a.id, (read) => withoutFailedClone(read, a.repo)),
+    onError: (_error, a) => update(a.id),
   });
 }

@@ -15,7 +15,7 @@
     "format": "oxfmt",
     "check": "oxfmt --check && pnpm -s lint",
     "typecheck": "turbo run typecheck && tsc -p scripts",
-    "test": "turbo run test",
+    "test": "turbo run test && node --test \"infra/code-server/**/*.test.mjs\" \"vendor/t3code/code-tests/*.test.ts\"",
     "clean": "turbo run clean && rm -rf node_modules .turbo",
     "upstream": "node scripts/upstream/sync.ts",
     "code": "node scripts/code/sync.ts"

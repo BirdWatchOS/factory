@@ -1,4 +1,4 @@
-# Factory code server: Caddy in front of the T3 server and the pairing helper.
+# Factory code server: Caddy in front of the T3 server and the helper.
 # A template: setup.sh fills in @PUBLIC_IP@ (the VM's external IP address, from the metadata
 # server) and @ACME_CA@ (Let's Encrypt, or the metadata value factory-acme-ca), then writes
 # /etc/caddy/Caddyfile.
@@ -17,7 +17,7 @@
 		}
 	}
 
-	# The pairing helper: /__factory/health and /__factory/pair.
+	# The helper: everything under /__factory/ (pair-helper.mjs lists its routes).
 	handle /__factory/* {
 		reverse_proxy 127.0.0.1:3774
 	}

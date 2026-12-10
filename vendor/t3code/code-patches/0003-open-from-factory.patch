@@ -1,0 +1,128 @@
+diff --git a/apps/web/src/components/HostedEmptyState.tsx b/apps/web/src/components/HostedEmptyState.tsx
+index 3c4f2a3..7226748 100644
+--- a/apps/web/src/components/HostedEmptyState.tsx
++++ b/apps/web/src/components/HostedEmptyState.tsx
+@@ -8,6 +8,7 @@ import { type ReactNode, useState } from "react";
+ import { APP_DISPLAY_NAME, DESKTOP_DOWNLOAD_URL } from "~/branding";
+ import { hasCloudPublicConfig } from "~/cloud/publicConfig";
+ import { isElectron } from "../env";
++import { FactoryEmptyState } from "../factory/FactoryEmptyState";
+ import { isLocalEnvironmentDisabled } from "../localEnvironment";
+ import { useRelayEnvironmentDiscovery } from "../state/environments";
+ import { InstallT3Commands } from "./InstallT3Commands";
+@@ -21,9 +22,6 @@ import { WorkspacePageHeader } from "./WorkspacePageHeader";
+ 
+ /** Home screen for the hosted app before any computer is added. */
+ export function HostedEmptyState() {
+-  const cloudEnabled = hasCloudPublicConfig();
+-  const localEnvironmentOff = isLocalEnvironmentDisabled();
+-
+   return (
+     <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none">
+       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden bg-background">
+@@ -35,33 +33,7 @@ export function HostedEmptyState() {
+           </div>
+         </WorkspacePageHeader>
+ 
+-        <Empty className="flex-1">
+-          <EmptyHeader>
+-            <EmptyTitle>
+-              {localEnvironmentOff ? <T>This computer is off</T> : <T>No computer connected</T>}
+-            </EmptyTitle>
+-            <EmptyDescription>
+-              {localEnvironmentOff ? (
+-                <T>Turn it back on, or connect a different computer.</T>
+-              ) : cloudEnabled ? (
+-                <T>Your agents run on your computer.</T>
+-              ) : (
+-                <T>Your agents run on your computer. Start T3 Code there first.</T>
+-              )}
+-            </EmptyDescription>
+-          </EmptyHeader>
+-          <EmptyContent>
+-            {localEnvironmentOff ? (
+-              <Button render={<Link to="/settings/connections" />} size="sm">
+-                <T>Open Environments</T>
+-              </Button>
+-            ) : (
+-              <ol className="w-full space-y-4 text-left">
+-                {cloudEnabled ? <T3ConnectSteps /> : <PairingSteps />}
+-              </ol>
+-            )}
+-          </EmptyContent>
+-        </Empty>
++        <FactoryEmptyState />
+       </div>
+     </SidebarInset>
+   );
+diff --git a/apps/web/src/components/auth/PairingRouteSurface.tsx b/apps/web/src/components/auth/PairingRouteSurface.tsx
+index b217e71..6f8b834 100644
+--- a/apps/web/src/components/auth/PairingRouteSurface.tsx
++++ b/apps/web/src/components/auth/PairingRouteSurface.tsx
+@@ -10,6 +10,7 @@ import {
+   stripPairingTokenFromUrl,
+   submitServerAuthCredential,
+ } from "../../environments/primary";
++import { usePairFromFactory } from "../../factory/pairFromFactory";
+ import { readHostedPairingRequest } from "../../hostedPairing";
+ import { resolveRemotePairingTarget } from "@t3tools/shared/remote";
+ import { Button } from "../ui/button";
+@@ -219,6 +220,9 @@ export function HostedPairingRouteSurface() {
+     );
+   };
+ 
++  const fromFactory = usePairFromFactory(origin, status, submitHostedPairingRequest);
++  if (fromFactory !== null) return fromFactory;
++
+   return (
+     <StandalonePage>
+       <StandalonePageHeader
+diff --git a/apps/web/src/routes/_chat.index.tsx b/apps/web/src/routes/_chat.index.tsx
+index ad6961f..66e0e3f 100644
+--- a/apps/web/src/routes/_chat.index.tsx
++++ b/apps/web/src/routes/_chat.index.tsx
+@@ -13,6 +13,7 @@ import { HostedEmptyState } from "../components/HostedEmptyState";
+ import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "../components/ui/empty";
+ import { SidebarInset } from "../components/ui/sidebar";
+ import { WorkspacePageHeader } from "../components/WorkspacePageHeader";
++import { OpenFromFactoryCheck, useOpenFromFactory } from "../factory/openFromFactory";
+ import { useNewThreadHandler } from "../hooks/useHandleNewThread";
+ import {
+   readProject,
+@@ -28,7 +29,9 @@ function ChatIndexRouteView() {
+ 
+   if (authGateState.status === "hosted-static") {
+     if (!isReady) return null;
+-    if (environments.length === 0) return <HostedEmptyState />;
++    if (environments.length === 0) {
++      return <OpenFromFactoryCheck otherwise={<HostedEmptyState />} />;
++    }
+   }
+ 
+   return <IndexDraftLanding />;
+@@ -45,12 +48,14 @@ function IndexDraftLanding() {
+   const startedAttemptRef = useRef<number | null>(null);
+   const [startState, setStartState] = useState({ failed: false, retryRequest: 0 });
+ 
+-  const mostRecentProject =
++  const { project: mostRecentProject, screen: openFromFactoryScreen } = useOpenFromFactory(
++    projects,
+     sortScopedProjectsForSidebar(
+       projects.filter((project) => project.archivedAt == null),
+       threads,
+       "updated_at",
+-    )[0] ?? null;
++    )[0] ?? null,
++  );
+   const attempt = startState.retryRequest;
+ 
+   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- starts a draft thread in the most recent project and navigates to it while still on the index
+@@ -88,7 +93,7 @@ function IndexDraftLanding() {
+     ) : null;
+   }
+   // A pending environment cannot prove the workspace is empty.
+-  return bootstrapped ? <NoProjectsHero /> : null;
++  return openFromFactoryScreen ?? (bootstrapped ? <NoProjectsHero /> : null);
+ }
+ 
+ function DraftStartError({ onRetry }: { readonly onRetry: () => void }) {

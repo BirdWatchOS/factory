@@ -47,18 +47,52 @@ test fixtures. About 107 MB and 4,000 files are copied.
 Three kinds, applied in this order by the script:
 
 1. **Overlay files** in [vendor/t3code/code-overlay](../../vendor/t3code/code-overlay/): whole
-   new files that T3 does not have. Today one, `apps/web/src/factory/basePath.ts`, which lets
-   T3's router live under `/code`.
+   new files that T3 does not have. Today seven, all in `apps/web/src/factory/` (table below).
 2. **Renames**: none. The user keeps T3 Code's name (D97).
 3. **Patches** in [vendor/t3code/code-patches](../../vendor/t3code/code-patches/), applied with
-   `git apply` in name order. Each one is small:
+   `git apply` in name order. Each one is small (table below).
 
-| Patch                            | What it changes                                                                                                                                                                          |
-| -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `0001-build-server-and-web-only` | Lets the install skip the patches for the apps we do not copy, turns off T3's remote build cache (its code is in `infra/`), and drops the desktop app's license list from the web build. |
-| `0002-serve-under-a-path`        | Uses `basePath.ts` in the router, and sends the pairing page back to `/code/` instead of `/`.                                                                                            |
+| Overlay file            | What it does                                                                                                                                                                                                 |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `basePath.ts`           | Lets T3's router live under `/code`.                                                                                                                                                                         |
+| `openNote.ts`           | The rules for the note Factory leaves in the browser tab: its shape, how old it may be, and which saved server it names. It has no React, so it can be tested alone.                                         |
+| `savedServers.ts`       | Reads the servers this browser has saved, for those rules.                                                                                                                                                   |
+| `pairFromFactory.tsx`   | For the pairing page. With a fresh note it presses **Add backend** by itself, once, follows the pairing, and says "Could not connect this browser to `<server>`." when it fails.                             |
+| `openFromFactory.tsx`   | For the home page. It starts the new session in the project the note names, and keeps it on that server. It says "Opening …" while it waits, and "Could not open `<project>` on `<server>`." when it cannot. |
+| `FactoryEmptyState.tsx` | The screen for a browser with no saved server. It links to Factory's Servers page.                                                                                                                           |
+| `signInInFactory.tsx`   | For a session whose Claude Code or Codex is not signed in. It says to sign in on Factory's Servers page and links there, in place of T3's own advice.                                                        |
+
+| Patch                            | What it changes                                                                                                                                                                                                                                                                                                                                                                                |
+| -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `0001-build-server-and-web-only` | Lets the install skip the patches for the apps we do not copy, turns off T3's remote build cache (its code is in `infra/`), and drops the desktop app's license list from the web build.                                                                                                                                                                                                       |
+| `0002-serve-under-a-path`        | Uses `basePath.ts` in the router, and sends the pairing page back to `/code/` instead of `/`.                                                                                                                                                                                                                                                                                                  |
+| `0003-open-from-factory`         | Calls three overlay files, one from each of three T3 files: `openFromFactory.tsx` from the home page (`routes/_chat.index.tsx`), `pairFromFactory.tsx` from the pairing page (`components/auth/PairingRouteSurface.tsx`) and `FactoryEmptyState.tsx` from the empty screen (`components/HostedEmptyState.tsx`). Two more, `openNote.ts` and `savedServers.ts`, are used only by overlay files. |
+| `0004-sign-in-in-factory`        | Calls `signInInFactory.tsx` from three T3 files in `components/chat/`: the message box (`ChatComposer.tsx` and `ComposerControlsBar.tsx`) and the banner above a session (`ProviderStatusBanner.tsx`).                                                                                                                                                                                         |
 
 Rule of thumb: put logic in an overlay file and keep the patch to the one line that calls it.
+
+**Proposed (P137).** Patch `0003` and its overlay files let Factory open a project in T3 Code:
+New session on Factory's Servers page leaves a note, and T3 Code pairs and opens that project
+without a question ([servers.md: Opening a server in Code](./servers.md#opening-a-server-in-code)).
+Patch `0004` and its overlay file send a person whose Claude Code or Codex is not signed in to
+that same page. Five things to know when changing them:
+
+- Without a note from Factory, T3 Code behaves as it does upstream. Only the empty screen, and
+  the advice for a Claude Code or Codex that is not signed in, always differ.
+- After the automatic press, T3's pairing page stays. It shows T3's own "Pairing backend" until
+  the app loads again at its home page. So a click that works loads the app twice. When T3's page
+  says that the pairing failed, ours says "Opening …" in its place for up to a second, until it
+  knows how the pairing ended (below), and then "Could not connect …" if it did fail.
+- The page stays because the press runs in a layout effect, before T3's router starts to listen
+  for address changes. Keep the press there. After a press by hand, the router leaves for the home
+  page at once, and the overlay does not follow that pairing. The home page's own screens for a
+  pairing that runs or failed are only a safety net, in case a later T3 version listens sooner.
+- How a pairing ended is worked out, not reported: it worked when this browser has saved a
+  server at the note's address within a second after T3's handler returned. In a browser that had
+  saved that server before, a pairing that failed therefore counts as one that worked.
+- The new texts are plain English strings, not entries in T3's translation files. In
+  `HostedEmptyState.tsx` the code the removed block used is left in place, unused, to keep the
+  patch small.
 
 ## Commands
 
@@ -71,7 +105,7 @@ from `_references/t3code` (a clone; see [AGENTS.md](../../AGENTS.md)).
 | `pnpm code pull [sha]`  | Rebuilds `code/` from T3 at the pinned commit (or a new one, which it then pins), and updates the lockfile. |
 | `pnpm code check`       | Fails if `code/` differs from what the manifest, overlay and patches give. Read-only.                       |
 | `pnpm code diff`        | Shows how `code/` differs from that.                                                                        |
-| `pnpm code save <name>` | Saves your edits in `code/` as a patch, for example `0003-fix-something`.                                   |
+| `pnpm code save <name>` | Saves your edits in `code/` as a patch, for example `0005-fix-something`.                                   |
 
 ### Taking a new T3 Code version
 
@@ -83,8 +117,30 @@ from `_references/t3code` (a clone; see [AGENTS.md](../../AGENTS.md)).
 
 ### Changing T3 Code's code
 
-Edit the file in `code/`, then `pnpm code save 0003-what-it-does`. A new whole file goes in
+Edit the file in `code/`, then `pnpm code save 0005-what-it-does`. A new whole file goes in
 the overlay instead. `pnpm code check` keeps everyone honest.
+
+The copy has no tests, and everything in the overlay folder is copied. So tests of overlay files
+live next to it, in [vendor/t3code/code-tests](../../vendor/t3code/code-tests/). Today they cover
+the rules in `openNote.ts`. `pnpm test` runs them last. To run only these, from the repo root:
+
+```bash
+node --test "vendor/t3code/code-tests/*.test.ts"
+```
+
+To change a patch that exists, edit the files in `code/` and save with that patch's name. The new
+patch file then holds the old change and the new one.
+
+T3 Code's own type check covers the overlay files too. Its task is `effect-tsgo tsrs --noEmit`
+(`code/apps/web/vite.config.ts`). On 2026-12-10 it exited 0 in about 10 seconds, run from
+`code/apps/web` after an install in `code/`. It prints "suggestion" lines about T3's own files;
+those are not errors.
+
+```bash
+../../node_modules/.bin/effect-tsgo tsrs --noEmit --tsBuildInfoFile <a path outside the repo>
+```
+
+The last option keeps the build-info file out of `code/`.
 
 ## Build and serving
 
@@ -98,7 +154,8 @@ the overlay instead. `pnpm code check` keeps everyone honest.
   is not signed in to Factory is sent to the sign-in page first (Decided, D99). The
   scripts, styles and fonts under `/code/assets` are public files, as on T3's own site.
 - In hosted mode the app keeps its list of servers in the browser and talks to each server
-  directly. Factory never sees that traffic. Factory only hands the browser a pairing link
+  directly. Factory never sees that traffic. Factory only hands the browser a pairing link, and
+  a note that says which project to open
   ([servers.md: Opening a server](./servers.md#opening-a-server-in-code)).
 
 ## The name and T3's trademark

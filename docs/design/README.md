@@ -18,11 +18,13 @@ design changes, they change with it (D16).
 > show titled threads as a Slack-style timeline of topic cards, oldest at the top.
 > Replies never move a card. Thread and task panels open at the latest reply or the unread **New** line.
 > Tasks stand alone, linked to roots; old tasks move out of channels.
-> **Decided (D95–D106, 2026-12-10):** T3 Code runs at `/code`, with servers added
+> **Decided (D95–D110, 2026-12-10):** T3 Code runs at `/code`, with servers added
 > from Settings in one click. The front end is part of Factory; T3 Code's backend runs on each
-> server. The verbatim copy has our overlay and patches, and keeps T3's name and look. Other
-> details are Proposed (P119, P120, P122, P124, P126, P127); the trademark question is
-> Open (O53). See [docs/code](../code/README.md).
+> server. Each person signs their own server in to GitHub and to Claude Code or Codex, adds
+> GitHub repos to it as projects, and starts each session in a project. The verbatim copy has
+> our overlay and patches, and keeps T3's name and look. Other details are Proposed (P119, P120,
+> P122, P124, P126–P137). Open: the trademark question (O53) and three questions about
+> servers (O54–O57). See [docs/code](../code/README.md).
 > Apart from `/code`, the rest of Factory, running coding agents in sessions, is still design only (D8).
 > **Decided (D61):** the architecture
 > is being reworked. Its docs, diagrams, server and runner code, and decisions
@@ -35,7 +37,7 @@ design changes, they change with it (D16).
 | #   | Doc                                              | What it answers                                                                                                   |
 | --- | ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
 | 00  | [Vision and principles](./00-vision.md)          | What we are building, for whom, and what we will not build.                                                       |
-| 02  | [Glossary](./02-glossary.md)                     | The words we use for copying from upstream, for the factory, for the board plan, and for the agent machines plan. |
+| 02  | [Glossary](./02-glossary.md)                     | The words we use for copying from upstream, for code servers, for the factory, the board plan and agent machines. |
 | 03  | [T3 Code study](./03-t3code-study.md)            | How T3 Code works.                                                                                                |
 | 09  | [Web app and clients](./09-webapp.md)            | The TanStack Start web app today and as planned, the UI we lift from T3 Code, later clients.                      |
 | 11  | [Upstream vendoring](./11-upstream-vendoring.md) | The copy script, the pinned T3 Code commit, and how we sync later.                                                |
@@ -69,9 +71,10 @@ git-ignored `.envs/`. T3 Code's server runs as it is, with our patches
 ([O48](./decisions.md#o48)–[O52](./decisions.md#o52)), and it is input to the architecture
 rework (D61), not a replacement for it.
 
-T3 Code at `/code`, its copy, servers and cloud accounts are documented in
-[docs/code](../code/README.md) (Decided, D95–D106; other details Proposed, P119, P120, P122,
-P124, P126 and P127; trademark Open, O53).
+T3 Code at `/code`, its copy, servers with their sign-ins and projects, and cloud accounts are
+documented in [docs/code](../code/README.md) (Decided, D95–D110; other details Proposed, P119,
+P120, P122, P124 and P126–P137; Open: the trademark, O53, and three questions about servers,
+O54–O57).
 
 ## Code guide
 
