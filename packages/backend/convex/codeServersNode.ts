@@ -1,7 +1,10 @@
 "use node";
-// The work behind code servers that talks to Google Cloud or to a server (docs/code/servers.md):
-// adding a cloud account, creating a VM and waiting for its setup, start, stop, delete, and
-// asking a server for a one-time pairing token. Reads and writes are in codeServers.ts.
+// The work behind code servers that talks to Google Cloud (docs/code/servers.md): adding a cloud
+// account, creating a VM and waiting for its setup, start, stop and delete. It also asks a server's
+// helper for its health, and signs the server out of GitHub before a delete. Reads and writes are in
+// codeServers.ts; pairing, and the sign-ins and projects on a server, are in codeServerRemote.ts.
+// Google's library (lib/gcp.ts) is slow to load on a fresh Convex machine, so a click that does not
+// need Google Cloud belongs in codeServerRemote.ts.
 import { createHash, randomBytes } from "node:crypto";
 
 import { v } from "convex/values";
@@ -9,8 +12,9 @@ import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { type ActionCtx, action, internalAction } from "./_generated/server";
+import { callHelper } from "./codeServerRemote";
 import { CODE_SERVER_BOOTSTRAP } from "./lib/codeServerBootstrap";
-import { fail, isBoardError } from "./lib/errors";
+import { fail } from "./lib/errors";
 import { type GcpKey, clients, cloudMessage, isNotFound, parseKey, regionOf } from "./lib/gcp";
 import { seal, unseal } from "./lib/secrets";
 
@@ -20,6 +24,14 @@ const IMAGE = "projects/ubuntu-os-cloud/global/images/family/ubuntu-2404-lts-amd
 const POLL_MS = 15_000;
 /** Setup builds T3 Code's server on the VM; starting only boots it. */
 const LIMIT_MS = { setting_up: 45 * 60_000, starting: 10 * 60_000 };
+/**
+ * How long after a start the VM may still show its last boot's report. The report is in the VM's
+ * guest attributes, which survive a restart: an old error stays there until bootstrap.sh writes the
+ * new boot's first line, about 30 s after the boot.
+ */
+const OLD_REPORT_MS = 90_000;
+/** How long a server that is being deleted gets to sign out of GitHub. */
+const SIGN_OUT_LIMIT_MS = 5000;
 
 type Work = { server: Doc<"codeServers">; account: Doc<"cloudAccounts"> };
 
@@ -250,7 +262,7 @@ export const provision = internalAction({
       const moved = await ctx.runMutation(internal.codeServers.patch, {
         id: a.id,
         status: "setting_up",
-        message: "Setting up T3 Code's server (about 3 minutes)",
+        message: "Setting up T3 Code's server (about 4 minutes)",
         ip,
         pairSecretCipher: seal(secret),
         phaseStartedAt: Date.now(),
@@ -279,11 +291,14 @@ export const provision = internalAction({
 interface Health {
   ok: boolean;
   server: boolean;
+  /** False until this boot's setup has finished. A helper from before the field sends none. */
+  setup?: boolean;
 }
 
 async function health(ip: string): Promise<Health | null> {
   try {
     const res = await fetch(`https://${ip}/__factory/health`, {
+      redirect: "error", // as in callHelper
       signal: AbortSignal.timeout(5000),
     });
     if (!res.ok) return null;
@@ -291,6 +306,15 @@ async function health(ip: string): Promise<Health | null> {
   } catch {
     return null;
   }
+}
+
+/**
+ * Ready means T3's server answers and this boot's setup has finished. After a restart, the
+ * server built last time answers at once, while setup still runs and may stop it to rebuild. A
+ * helper from before the setup field sends none, and counts as ready when T3's server answers.
+ */
+function isReady(h: Health | null): boolean {
+  return h?.server === true && h.setup !== false;
 }
 
 /** The setup's own progress line, from the VM's guest attributes ("factory/status", "factory/message"). */
@@ -311,17 +335,20 @@ async function progress(c: ReturnType<typeof clients>, server: Doc<"codeServers"
 }
 
 export const poll = internalAction({
-  args: { id: v.id("codeServers") },
+  args: {
+    id: v.id("codeServers"),
+    /** When Factory started the VM, for the polls after a start (OLD_REPORT_MS). */
+    startedAt: v.optional(v.number()),
+  },
   returns: v.null(),
   handler: async (ctx, a) => {
-    const work: Work | null = await ctx.runQuery(internal.codeServers.forWork, a);
+    const work: Work | null = await ctx.runQuery(internal.codeServers.forWork, { id: a.id });
     if (!work) return null;
     const { server, account } = work;
     if (server.status !== "setting_up" && server.status !== "starting") return null;
     const waiting = [server.status];
     if (server.ip) {
-      const h = await health(server.ip);
-      if (h?.server) {
+      if (isReady(await health(server.ip))) {
         await ctx.runMutation(internal.codeServers.patch, {
           id: a.id,
           status: "ready",
@@ -334,12 +361,14 @@ export const poll = internalAction({
     }
     try {
       const c = clients(keyOf(account));
-      const p = await progress(c, server);
+      const old = a.startedAt !== undefined && Date.now() - a.startedAt < OLD_REPORT_MS;
+      const p = old ? { status: null, message: null } : await progress(c, server);
       if (p.status === "error") {
         await ctx.runMutation(internal.codeServers.patch, {
           id: a.id,
           status: "error",
-          message: `Setup failed on the machine: ${p.message ?? "no details"}`,
+          // The machine still runs, and setup runs only when it boots: Start alone changes nothing.
+          message: `Setup failed on the machine. Stop this server, then start it, to try again. Details: ${p.message ?? "none"}`,
           ifStatus: waiting,
         });
         return null;
@@ -393,14 +422,17 @@ export const power = internalAction({
           ifStatus: ["stopping"],
         });
       } else {
+        const startedAt = Date.now();
         const moved = await ctx.runMutation(internal.codeServers.patch, {
           id: a.id,
           message: "Booting",
-          phaseStartedAt: Date.now(),
+          phaseStartedAt: startedAt,
           ifStatus: ["starting"],
         });
-        if (moved)
-          await ctx.scheduler.runAfter(POLL_MS, internal.codeServersNode.poll, { id: a.id });
+        if (moved) {
+          const next = { id: a.id, startedAt };
+          await ctx.scheduler.runAfter(POLL_MS, internal.codeServersNode.poll, next);
+        }
       }
     } catch (error) {
       console.error(`Code server ${a.op} failed:`, error);
@@ -412,6 +444,26 @@ export const power = internalAction({
   },
 });
 
+/**
+ * Signs a server out of GitHub while it can still be asked, so its GitHub sign-in does not
+ * outlive the machine. Best effort: a server that is stopped or broken does not answer, and is
+ * deleted all the same.
+ */
+async function signOutOfGitHub(server: Doc<"codeServers">): Promise<void> {
+  if (!server.ip || !server.pairSecretCipher) return;
+  try {
+    await callHelper(
+      { ip: server.ip, pairSecretCipher: server.pairSecretCipher },
+      "POST",
+      "accounts/github/logout",
+      {},
+      SIGN_OUT_LIMIT_MS,
+    );
+  } catch {
+    // The delete goes on whatever happened here.
+  }
+}
+
 export const destroy = internalAction({
   args: { id: v.id("codeServers") },
   returns: v.null(),
@@ -422,6 +474,7 @@ export const destroy = internalAction({
       return null;
     }
     const { server, account } = work;
+    await signOutOfGitHub(server);
     try {
       const c = clients(keyOf(account));
       try {
@@ -463,7 +516,7 @@ export const refresh = action({
   handler: async (ctx, a) => {
     const { server, account } = await ctx.runQuery(internal.codeServers.forViewer, {
       id: a.id,
-      pair: false,
+      ownerOnly: false,
     });
     const s = server as Doc<"codeServers">;
     if (s.status === "creating" || s.status === "deleting") return null;
@@ -498,12 +551,13 @@ export const refresh = action({
       return null;
     }
     if (state === "RUNNING" && s.ip) {
-      const h = await health(s.ip);
-      if (h?.server) {
+      if (isReady(await health(s.ip))) {
         await ctx.runMutation(internal.codeServers.patch, {
           id: a.id,
           status: "ready",
           message: null,
+          // When it turned Ready, as poll writes it. A server that was Ready already keeps its time.
+          ...(s.status === "ready" ? {} : { readyAt: Date.now() }),
           ifStatus: [s.status],
         });
         return null;
@@ -524,46 +578,8 @@ export const refresh = action({
 });
 
 // ---------------------------------------------------------------------------
-// Pairing
+// Pairing, under its old name
 
-/**
- * A one-time pairing token from the server, for the app at /code: the browser opens
- * /code/pair?host=<url>#token=<token> and T3 Code's own pairing takes it from there. Only the
- * server's owner may ask. Factory proves itself to the server's pairing helper with the secret
- * it made when it created the VM (the VM holds only its hash).
- */
-export const pair = action({
-  args: { id: v.id("codeServers") },
-  returns: v.object({ host: v.string(), token: v.string(), label: v.string() }),
-  handler: async (ctx, a): Promise<{ host: string; token: string; label: string }> => {
-    const { server, handle } = await ctx.runQuery(internal.codeServers.forViewer, {
-      id: a.id,
-      pair: true,
-    });
-    const s = server as Doc<"codeServers">;
-    if (s.status !== "ready" || !s.ip || !s.pairSecretCipher) {
-      fail("conflict", "The server is not ready yet.");
-    }
-    const host = `https://${s.ip}`;
-    let res: Response;
-    try {
-      res = await fetch(`${host}/__factory/pair`, {
-        method: "POST",
-        headers: {
-          authorization: `Bearer ${unseal(s.pairSecretCipher)}`,
-          "content-type": "application/json",
-        },
-        body: JSON.stringify({ label: `Factory (@${handle})` }),
-        signal: AbortSignal.timeout(15_000),
-      });
-    } catch (error) {
-      if (isBoardError(error)) throw error;
-      fail("server_unreachable", "The server did not answer. Try Refresh, or start it.");
-    }
-    if (!res.ok) fail("server_unreachable", `The server refused to pair (HTTP ${res.status}).`);
-    const body = (await res.json()) as { token?: unknown };
-    if (typeof body.token !== "string")
-      fail("server_unreachable", "The server sent no pairing token.");
-    return { host, token: body.token, label: s.name };
-  },
-});
+// Pairing moved to codeServerRemote.ts on 2026-12-10. Pages opened before then still ask for it
+// here, and wait for Google's library as before.
+export { pair } from "./codeServerRemote";

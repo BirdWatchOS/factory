@@ -75,18 +75,24 @@ export function useBoardMutation<Mutation extends FunctionReference<"mutation">>
 
 /**
  * A Convex action (people.invite, people.createToken and the like) as a TanStack mutation.
- * Actions cannot be optimistic; show `isPending` instead.
+ * Convex has no optimistic updates for actions; show `isPending` instead. Only cached data that
+ * is not live (a convexAction read) can change at once, in `onMutate`: the Convex bridge never
+ * writes over it.
  */
 export function useBoardAction<Action extends FunctionReference<"action">>(
   action: Action,
-  options: BoardMutationOptions<FunctionArgs<Action>, FunctionReturnType<Action>> = {},
+  options: BoardMutationOptions<FunctionArgs<Action>, FunctionReturnType<Action>> & {
+    /** Runs when the call is sent, before its answer. */
+    onMutate?: (args: FunctionArgs<Action>) => void;
+  } = {},
 ): UseMutationResult<FunctionReturnType<Action>, Error, FunctionArgs<Action>> {
   const run = useConvexAction(action);
-  const { mutationKey, gcTime, errorToast, onSuccess, onError, onSettled } = options;
+  const { mutationKey, gcTime, errorToast, onMutate, onSuccess, onError, onSettled } = options;
   return useMutation<FunctionReturnType<Action>, Error, FunctionArgs<Action>>({
     mutationKey: mutationKey ?? [getFunctionName(action)],
     mutationFn: (args) => run(args),
     ...(gcTime !== undefined ? { gcTime } : {}),
+    onMutate: (args) => onMutate?.(args),
     onSuccess: (result, args) => onSuccess?.(result, args),
     onError: (error, args) => {
       reportError(error, args, errorToast);

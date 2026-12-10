@@ -8,6 +8,7 @@ import { type ReactNode, useState } from "react";
 import { APP_DISPLAY_NAME, DESKTOP_DOWNLOAD_URL } from "~/branding";
 import { hasCloudPublicConfig } from "~/cloud/publicConfig";
 import { isElectron } from "../env";
+import { FactoryEmptyState } from "../factory/FactoryEmptyState";
 import { isLocalEnvironmentDisabled } from "../localEnvironment";
 import { useRelayEnvironmentDiscovery } from "../state/environments";
 import { InstallT3Commands } from "./InstallT3Commands";
@@ -21,9 +22,6 @@ import { WorkspacePageHeader } from "./WorkspacePageHeader";
 
 /** Home screen for the hosted app before any computer is added. */
 export function HostedEmptyState() {
-  const cloudEnabled = hasCloudPublicConfig();
-  const localEnvironmentOff = isLocalEnvironmentDisabled();
-
   return (
     <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none">
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden bg-background">
@@ -35,33 +33,7 @@ export function HostedEmptyState() {
           </div>
         </WorkspacePageHeader>
 
-        <Empty className="flex-1">
-          <EmptyHeader>
-            <EmptyTitle>
-              {localEnvironmentOff ? <T>This computer is off</T> : <T>No computer connected</T>}
-            </EmptyTitle>
-            <EmptyDescription>
-              {localEnvironmentOff ? (
-                <T>Turn it back on, or connect a different computer.</T>
-              ) : cloudEnabled ? (
-                <T>Your agents run on your computer.</T>
-              ) : (
-                <T>Your agents run on your computer. Start T3 Code there first.</T>
-              )}
-            </EmptyDescription>
-          </EmptyHeader>
-          <EmptyContent>
-            {localEnvironmentOff ? (
-              <Button render={<Link to="/settings/connections" />} size="sm">
-                <T>Open Environments</T>
-              </Button>
-            ) : (
-              <ol className="w-full space-y-4 text-left">
-                {cloudEnabled ? <T3ConnectSteps /> : <PairingSteps />}
-              </ol>
-            )}
-          </EmptyContent>
-        </Empty>
+        <FactoryEmptyState />
       </div>
     </SidebarInset>
   );

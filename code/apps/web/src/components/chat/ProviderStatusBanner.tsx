@@ -9,6 +9,7 @@ import { memo, useRef, useState, useSyncExternalStore } from "react";
 import { InfoIcon, XIcon } from "lucide-react";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "../ui/alert";
 import { Button, InlineButton } from "../ui/button";
+import { OpenServersLink, signInInFactoryMessage } from "../../factory/signInInFactory";
 import { m, type MessageResolver } from "../../i18n/messages";
 import { formatProviderDriverKindLabel } from "../../providerModels";
 import { serverEnvironment } from "../../state/server";
@@ -112,6 +113,8 @@ export function getProviderStatusMessage(
   ) {
     return status.compatibilityAdvisory.message;
   }
+  const signInInFactory = signInInFactoryMessage(status);
+  if (signInInFactory !== null) return signInInFactory;
   if (status.message) return status.message;
   const providerName = status.displayName?.trim() || formatProviderDriverKindLabel(status.driver);
   if (!status.installed && hasProviderSetup(status)) {
@@ -209,6 +212,7 @@ export const ProviderStatusBanner = memo(function ProviderStatusBanner({
                   <T>Open provider setup</T>
                 </InlineButton>
               ) : null}
+              {signInInFactoryMessage(status) !== null ? <OpenServersLink /> : null}
               <Button
                 aria-label={gt`Refresh ${{ provider: providerName }} provider status`}
                 disabled={!canRefresh || isRefreshing}

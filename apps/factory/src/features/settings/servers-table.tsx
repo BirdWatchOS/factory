@@ -1,8 +1,9 @@
-// Code servers as a table: the name (and the owner's handle on someone else's server) with the
+// Other people's code servers as a table, for owners: the name and the owner's handle with the
 // progress or error line, the status, the size, zone and cloud account, and the actions that
-// apply. "Open in Code" or "Start" shows as a button; Stop, Refresh and Delete are in a menu. In
-// a narrow window the size, zone and account fold under the name, and on a phone each server is
-// a card (SETTINGS_TABLE).
+// apply. "Start" shows as a button; Stop, Refresh and Delete are in a menu. Only a server's own
+// owner can open it in Code, so that button is on the cards of your own servers
+// (server-card.tsx), which use the same status chip and buttons. In a narrow window the size,
+// zone and account fold under the name, and on a phone each server is a card (SETTINGS_TABLE).
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
 import { Button } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/button";
 import {
@@ -20,14 +21,8 @@ import {
   TableHeader,
   TableRow,
 } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/table";
-import {
-  MoreHorizontalIcon,
-  PlayIcon,
-  RefreshCwIcon,
-  SquareArrowOutUpRightIcon,
-  SquareIcon,
-  Trash2Icon,
-} from "lucide-react";
+import { MoreHorizontalIcon, PlayIcon, RefreshCwIcon, SquareIcon, Trash2Icon } from "lucide-react";
+import type { ReactNode } from "react";
 
 import { Chip } from "~/components/chip";
 import { actorParts } from "~/lib/board";
@@ -37,18 +32,15 @@ import type { CodeServerRow } from "./queries";
 import { SETTINGS_TABLE } from "./settings-section";
 
 export interface ServerRowActions {
-  onOpen: (server: CodeServerRow) => void;
   onStart: (server: CodeServerRow) => void;
   onStop: (server: CodeServerRow) => void;
   onRefresh: (server: CodeServerRow) => void;
   onDelete: (server: CodeServerRow) => void;
-  /** The server being paired with Code, for its spinner. */
-  openingId: string | null;
   /** The server being checked with Google Cloud, for its spinner. */
   refreshingId: string | null;
 }
 
-function StatusChip({ server }: { server: CodeServerRow }) {
+export function StatusChip({ server }: { server: CodeServerRow }) {
   const badge = STATUS_BADGE[server.status];
   return (
     <Chip tone={badge.tone}>
@@ -58,25 +50,25 @@ function StatusChip({ server }: { server: CodeServerRow }) {
   );
 }
 
-function RowActions({ server, actions }: { server: CodeServerRow; actions: ServerRowActions }) {
+/**
+ * A server's buttons: Start when it applies, then the menu with Stop, Refresh and Delete.
+ * children come first: a card puts its Open Code button there.
+ */
+export function ServerButtons({
+  server,
+  actions,
+  children,
+}: {
+  server: CodeServerRow;
+  actions: ServerRowActions;
+  children?: ReactNode;
+}) {
   const can = serverActions(server);
-  const opening = actions.openingId === server.id;
   const refreshing = actions.refreshingId === server.id;
   const menu = can.stop || can.refresh || can.remove;
   return (
     <div className="flex items-center justify-end gap-1">
-      {can.open ? (
-        <Button
-          aria-label={`Open ${server.name} in Code`}
-          disabled={opening}
-          onClick={() => actions.onOpen(server)}
-          size="compact"
-          variant="outline"
-        >
-          {opening ? <Spinner /> : <SquareArrowOutUpRightIcon aria-hidden="true" />}
-          Open in Code
-        </Button>
-      ) : null}
+      {children}
       {can.start ? (
         <Button
           aria-label={`Start ${server.name}`}
@@ -203,7 +195,7 @@ export function ServersTable({
                   </span>
                 </TableCell>
                 <TableCell className={cn(SETTINGS_TABLE.cell, SETTINGS_TABLE.actions)}>
-                  <RowActions actions={actions} server={server} />
+                  <ServerButtons actions={actions} server={server} />
                 </TableCell>
               </TableRow>
             );

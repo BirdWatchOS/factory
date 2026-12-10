@@ -10,6 +10,7 @@ set -Eeuo pipefail
 NODE_VERSION=24.24.0
 NODE_SHA256=e18f625c59096773a08eabc889e41a9b44a265478ca3ad36441b66f8216dde17
 CADDY_MIN_VERSION=2.10.0 # ACME profiles; Let's Encrypt gives IP certificates only with "shortlived"
+GH_MIN_VERSION=2.106.0 # the first whose sign-out also ends the token at GitHub; T3 Code needs 2.81
 DEFAULT_ACME_CA=https://acme-v02.api.letsencrypt.org/directory
 
 REPO_DIR=/opt/factory
@@ -17,6 +18,9 @@ CODE_DIR=$REPO_DIR/code
 HERE=$REPO_DIR/infra/code-server
 STATE_DIR=/var/lib/factory-code
 LOG_FILE=/var/log/factory-code-setup.log
+# Exists once this boot's setup has finished: the helper reports it as "setup" in its health
+# answer. /run is emptied at every boot.
+READY_FILE=/run/factory-code-ready
 SERVICE_USER=factory
 SERVICE_HOME=/home/factory
 T3_HOME=$SERVICE_HOME/.t3
@@ -31,6 +35,7 @@ mkdir -p "$STATE_DIR"
 exec > >(tee -a "$LOG_FILE") 2>&1
 exec 9>/run/factory-code-setup.lock
 flock 9 # one setup at a time
+rm -f "$READY_FILE" # a setup run by hand is not finished either, until its last line
 
 log() { printf '%s factory-code: %s\n' "$(date -u +%FT%TZ)" "$*"; }
 md() { curl -fsS -H 'Metadata-Flavor: Google' "$MD/$1" 2>/dev/null; }
@@ -120,6 +125,25 @@ caddy_version=$(caddy version | awk '{print $1}' | tr -d v)
 dpkg --compare-versions "$caddy_version" ge "$CADDY_MIN_VERSION" ||
   fail "Caddy $caddy_version is older than $CADDY_MIN_VERSION"
 
+# GitHub's command-line tool, from GitHub's own apt source. The helper signs people in to GitHub
+# with it, and git then uses its token. gh_version prints nothing when gh is not installed, which
+# dpkg counts as older than any version.
+gh_version() { /usr/bin/gh --version 2>/dev/null | awk 'NR==1 {print $3}' || true; }
+if ! dpkg --compare-versions "$(gh_version)" ge "$GH_MIN_VERSION"; then
+  report installing "Installing GitHub CLI"
+  install -d -m 0755 /etc/apt/keyrings
+  curl -fsSL --retry 5 -o /etc/apt/keyrings/githubcli-archive-keyring.gpg \
+    https://cli.github.com/packages/githubcli-archive-keyring.gpg
+  chmod go+r /etc/apt/keyrings/githubcli-archive-keyring.gpg
+  echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" \
+    >/etc/apt/sources.list.d/github-cli.list
+  apt_get update
+  apt_get install -y gh
+fi
+gh_installed=$(gh_version)
+dpkg --compare-versions "$gh_installed" ge "$GH_MIN_VERSION" ||
+  fail "GitHub CLI ${gh_installed:-(not installed)} is older than $GH_MIN_VERSION"
+
 # The person's own dev machine: a non-root user (Claude Code refuses full access as root) with
 # passwordless sudo.
 if ! id -u "$SERVICE_USER" >/dev/null 2>&1; then
@@ -129,6 +153,9 @@ fi
 echo "$SERVICE_USER ALL=(ALL) NOPASSWD:ALL" >/run/factory-sudoers
 visudo -cqf /run/factory-sudoers
 install_file /run/factory-sudoers /etc/sudoers.d/90-factory 0440 || true
+# Where the helper clones projects (projects/<owner>/<repo>), and where it keeps its own notes.
+install -d -o "$SERVICE_USER" -g "$SERVICE_USER" -m 0755 "$SERVICE_HOME/projects"
+install -d -o "$SERVICE_USER" -g "$SERVICE_USER" -m 0700 "$SERVICE_HOME/.factory"
 
 # Coding agent CLIs, in the user's own npm prefix (~/.local) so they can update themselves.
 if [ ! -x "$SERVICE_HOME/.local/bin/claude" ] || [ ! -x "$SERVICE_HOME/.local/bin/codex" ]; then
@@ -196,7 +223,8 @@ if [ -n "$built" ] || [ -n "$units_changed" ]; then
 else
   systemctl start factory-code.service
 fi
-systemctl restart factory-pair.service # stateless; picks up a changed pair-helper.mjs
+# Picks up a changed helper. A sign-in or a clone that was running shows as "stopped" afterwards.
+systemctl restart factory-pair.service
 
 public_ip=$(md network-interfaces/0/access-configs/0/external-ip) || true
 [ -n "$public_ip" ] || fail "This VM has no external IP address"
@@ -213,7 +241,7 @@ fi
 wait_for 180 curl -fsS -m 3 http://127.0.0.1:3773/.well-known/t3/environment ||
   fail "The T3 server did not answer on 127.0.0.1:3773 (journalctl -u factory-code)"
 wait_for 60 curl -fsS -m 3 http://127.0.0.1:3774/__factory/health ||
-  fail "The pairing helper did not answer on 127.0.0.1:3774 (journalctl -u factory-pair)"
+  fail "The helper did not answer on 127.0.0.1:3774 (journalctl -u factory-pair)"
 report starting "Waiting for the HTTPS certificate for $public_ip"
 # Through Caddy on this machine, checking the certificate against the system's trusted roots.
 wait_for 600 curl -fsS -m 5 --connect-to "$public_ip:443:127.0.0.1:443" \
@@ -226,3 +254,4 @@ total=$(($(date +%s) - STARTED))
 uptime=$(cut -d. -f1 /proc/uptime)
 echo "$(date -u +%FT%TZ) $commit setup ${total}s (${TIMINGS%, }), uptime ${uptime}s" >>"$STATE_DIR/timings.log"
 report ready "Ready at https://$public_ip: setup ${total}s (${TIMINGS%, }), ${uptime}s since boot"
+: >"$READY_FILE" # the last step: from here on the helper's health answer says "setup": true

@@ -1,5 +1,6 @@
 import type { ChatComposerProps } from "./ChatComposer";
 import type { PromptUltrathink } from "./TraitsPicker";
+import { OpenServersControl, signInInFactoryPlaceholder } from "../../factory/signInInFactory";
 import type { ProviderInstanceEntry } from "../../providerInstances";
 import { type AppModelOption } from "../../modelSelection";
 import { useGT, useMessages } from "gt-react";
@@ -248,6 +249,12 @@ export function ComposerControlsBar(props: {
       onOpenProviderSetup={onOpenProviderSetup}
     />
   );
+  if (
+    showProviderUnavailable &&
+    signInInFactoryPlaceholder(providerInstanceEntries, lockedProvider) !== null
+  ) {
+    return <OpenServersControl />;
+  }
   return showProviderUnavailable ? (
     <ComposerControl
       type="button"

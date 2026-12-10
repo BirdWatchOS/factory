@@ -1,33 +1,35 @@
-// The Servers section: your code servers (everyone's for owners), live from Convex, with Open in
-// Code, Start, Stop, Refresh and Delete where they apply, a confirmed delete, and "Add server".
+// The Servers section: your own code servers as cards, live from Convex, each with its sign-ins
+// and projects (server-card.tsx), and "Add server". Owners also see other people's servers, in a
+// table under their own. Start, Stop, Refresh and Delete show where they apply, and a delete is
+// confirmed.
 // Adding is one click: the backend makes the machine from what the owners prepared (the oldest
-// cloud account, the standard size and setup), and the new row shows its progress. A double-click
+// cloud account, the standard size and setup), and the new card shows its progress. A double-click
 // adds one server, not two. With no cloud account yet, both Add server buttons are off and the
 // empty list says why.
-// "Open Code" and "Open in Code" leave the board for the app at /code: a full page load.
+// Open Code is on each server's card: it connects this browser to that server. The plain link to the
+// app at /code is Code in the sidebar.
 import { toastManager } from "@birdwatch/factory-ui/src/components/toast";
 import { Button } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/button";
 import { Spinner } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/spinner";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { PlusIcon, ServerIcon, SquareArrowOutUpRightIcon } from "lucide-react";
+import { PlusIcon, ServerIcon } from "lucide-react";
 import { useState } from "react";
 
 import { ConfirmDialog } from "~/components/confirm-dialog";
 import { useMe } from "~/data/queries";
 
-import { pairUrl } from "./code-servers";
 import {
   useCreateServer,
-  usePairServer,
   useRefreshServer,
   useRemoveServer,
   useStartServer,
   useStopServer,
 } from "./mutations";
 import { type CodeServerRow, settingsQ } from "./queries";
+import { ServerCard } from "./server-card";
 import { SETTINGS_TABLE, SettingsEmpty, SettingsSection } from "./settings-section";
-import { ServersTable } from "./servers-table";
+import { type ServerRowActions, ServersTable } from "./servers-table";
 
 export function ServersSection({ board }: { board: string }) {
   const me = useMe();
@@ -39,8 +41,10 @@ export function ServersSection({ board }: { board: string }) {
   const stop = useStopServer();
   const remove = useRemoveServer();
   const refresh = useRefreshServer();
-  const pair = usePairServer();
   const [deleting, setDeleting] = useState<CodeServerRow | null>(null);
+  const mine = servers.filter((server) => server.mine);
+  // Only owners are sent other people's servers.
+  const others = servers.filter((server) => !server.mine);
   // Servers are made in a cloud account the owners prepared. A server keeps its account (the
   // backend does not remove an account a server uses), so with none the list is empty too.
   const canAdd = accounts.length > 0;
@@ -77,6 +81,25 @@ export function ServersSection({ board }: { board: string }) {
     </Button>
   );
 
+  const actions: ServerRowActions = {
+    onStart: (server) => start.mutate({ id: server.id }),
+    onStop: (server) => stop.mutate({ id: server.id }),
+    onRefresh: (server) =>
+      refresh.mutate(
+        { id: server.id },
+        {
+          onSuccess: () =>
+            toastManager.add({
+              type: "success",
+              title: `Checked ${server.name}`,
+              description: "Its status now follows the machine in Google Cloud.",
+            }),
+        },
+      ),
+    onDelete: setDeleting,
+    refreshingId: refresh.isPending ? (refresh.variables?.id ?? null) : null,
+  };
+
   const notSetUp = owner ? (
     <>
       Factory is not set up for servers yet: an owner adds a cloud account first, in{" "}
@@ -106,46 +129,17 @@ export function ServersSection({ board }: { board: string }) {
             {owner ? " As an owner, you also see everyone else's servers." : null}
           </>
         }
-        groupClassName={servers.length > 0 ? SETTINGS_TABLE.group : undefined}
-        headerAction={
-          <>
-            <Button render={<a href="/code/" />} size="compact" variant="outline">
-              <SquareArrowOutUpRightIcon aria-hidden="true" />
-              Open Code
-            </Button>
-            {addButton("outline")}
-          </>
-        }
+        headerAction={addButton("outline")}
         title="Servers"
+        // Each card is its own group; the empty state sits in one.
+        variant={mine.length > 0 ? "plain" : "grouped"}
       >
-        {servers.length > 0 ? (
-          <ServersTable
-            actions={{
-              onOpen: (server) =>
-                pair.mutate(
-                  { id: server.id },
-                  { onSuccess: (paired) => window.location.assign(pairUrl(paired)) },
-                ),
-              onStart: (server) => start.mutate({ id: server.id }),
-              onStop: (server) => stop.mutate({ id: server.id }),
-              onRefresh: (server) =>
-                refresh.mutate(
-                  { id: server.id },
-                  {
-                    onSuccess: () =>
-                      toastManager.add({
-                        type: "success",
-                        title: `Checked ${server.name}`,
-                        description: "Its status now follows the machine in Google Cloud.",
-                      }),
-                  },
-                ),
-              onDelete: setDeleting,
-              openingId: pair.isPending ? (pair.variables?.id ?? null) : null,
-              refreshingId: refresh.isPending ? (refresh.variables?.id ?? null) : null,
-            }}
-            servers={servers}
-          />
+        {mine.length > 0 ? (
+          <ul className="flex flex-col gap-3">
+            {mine.map((server) => (
+              <ServerCard actions={actions} key={server.id} server={server} />
+            ))}
+          </ul>
         ) : (
           <SettingsEmpty
             description={canAdd ? "Add one to run coding agents in Code." : notSetUp}
@@ -156,6 +150,12 @@ export function ServersSection({ board }: { board: string }) {
           </SettingsEmpty>
         )}
       </SettingsSection>
+
+      {others.length > 0 ? (
+        <SettingsSection groupClassName={SETTINGS_TABLE.group} title="Other people's servers">
+          <ServersTable actions={actions} servers={others} />
+        </SettingsSection>
+      ) : null}
 
       <ConfirmDialog
         confirmLabel="Delete server"

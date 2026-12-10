@@ -10,6 +10,7 @@ import {
   stripPairingTokenFromUrl,
   submitServerAuthCredential,
 } from "../../environments/primary";
+import { usePairFromFactory } from "../../factory/pairFromFactory";
 import { readHostedPairingRequest } from "../../hostedPairing";
 import { resolveRemotePairingTarget } from "@t3tools/shared/remote";
 import { Button } from "../ui/button";
@@ -218,6 +219,9 @@ export function HostedPairingRouteSurface() {
       gt`${{ error: errorMessageFromUnknown(squashAtomCommandFailure(result)) }} If the backend accepted this one-time token, request a new pairing link before retrying.`,
     );
   };
+
+  const fromFactory = usePairFromFactory(origin, status, submitHostedPairingRequest);
+  if (fromFactory !== null) return fromFactory;
 
   return (
     <StandalonePage>

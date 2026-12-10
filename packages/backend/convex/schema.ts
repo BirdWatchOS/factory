@@ -378,7 +378,7 @@ export default defineSchema({
     status: codeServerStatus,
     message: v.optional(v.string()),
     ip: v.optional(v.string()),
-    /** The secret Factory sends to the server's pairing helper, encrypted (lib/secrets.ts). */
+    /** The secret Factory sends to the server's helper, encrypted (lib/secrets.ts). */
     pairSecretCipher: v.optional(v.string()),
     /** When the current setup, start or stop began: the poll gives up after a while. */
     phaseStartedAt: v.number(),

@@ -1,6 +1,7 @@
 // Code servers and the cloud accounts they run in (docs/code/servers.md). A code server is a
 // VM running T3 Code's server; the app at /code pairs with it and talks to it directly. Reads
-// and writes are here; every call to Google Cloud or to a server is in codeServersNode.ts.
+// and writes are here; every call to Google Cloud or to a server is in codeServersNode.ts and
+// codeServerRemote.ts.
 import { v } from "convex/values";
 
 import { internal } from "./_generated/api";
@@ -306,7 +307,7 @@ export const removeCloudAccount = viewerMutation({
 });
 
 // ---------------------------------------------------------------------------
-// For codeServersNode.ts
+// For codeServersNode.ts and codeServerRemote.ts
 
 export const viewerRole = internalQuery({
   args: {},
@@ -334,22 +335,28 @@ export const forWork = internalQuery({
   },
 });
 
-/** The same, for a signed-in person who may act on it: "pair" needs the server's own owner. */
+/**
+ * The same, for a signed-in person who may act on it. ownerOnly needs the server's own owner:
+ * pairing a browser, and the sign-ins and projects on the server (codeServerRemote.ts), are the
+ * person's own, so a board owner who does not own the server is refused.
+ */
 export const forViewer = internalQuery({
-  args: { id: v.id("codeServers"), pair: v.boolean() },
+  args: { id: v.id("codeServers"), ownerOnly: v.boolean() },
   returns: v.object({ server: v.any(), account: v.any(), handle: v.string() }),
   handler: async (ctx, a) => {
     const caller = await viewerCaller(ctx);
     const server = await ctx.db.get(a.id);
     if (!server) fail("not_found", "No such server.");
     if (
-      a.pair
+      a.ownerOnly
         ? server.owner !== caller.principal
         : server.owner !== caller.principal && caller.role !== "owner"
     ) {
       fail(
         "forbidden",
-        a.pair ? "Only the server's owner can connect to it." : "You cannot change this server.",
+        a.ownerOnly
+          ? "Only the server's owner can connect to it."
+          : "You cannot change this server.",
       );
     }
     const account = await ctx.db.get(server.cloudAccountId);

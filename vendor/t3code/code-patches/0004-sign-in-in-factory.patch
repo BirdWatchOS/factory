@@ -1,0 +1,92 @@
+diff --git a/apps/web/src/components/chat/ChatComposer.tsx b/apps/web/src/components/chat/ChatComposer.tsx
+index f2039d0..3deee15 100644
+--- a/apps/web/src/components/chat/ChatComposer.tsx
++++ b/apps/web/src/components/chat/ChatComposer.tsx
+@@ -272,6 +272,7 @@ import { Button } from "../ui/button";
+ import { closeOpenPopups } from "../ui/open-popups";
+ import { Spinner } from "../ui/spinner";
+ import { useManagedPolicy } from "../../state/managedPolicy";
++import { signInInFactoryPlaceholder } from "../../factory/signInInFactory";
+ import { hasProviderSetup } from "./ProviderStatusBanner";
+ import { type AppModelOption, getAppModelOptionsForInstance } from "../../modelSelection";
+ import type { UnifiedSettings } from "@t3tools/contracts/settings";
+@@ -1058,6 +1059,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+         ? providerInstanceEntries.find((entry) => hasProviderSetup(entry.snapshot))?.instanceId
+         : undefined))
+     : undefined;
++  const signInInFactory = signInInFactoryPlaceholder(providerInstanceEntries, lockedProvider);
+   // Called before the derivation below: a hook between it and its uses stops React Compiler
+   // from caching the mode options, and the footer then re-renders on every keystroke.
+   const managedPolicy = useManagedPolicy(environmentId);
+@@ -4075,7 +4077,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+                       theme={resolvedTheme}
+                     />
+                   ) : showProviderUnavailable ? (
+-                    gt`Enable a provider in Settings`
++                    (signInInFactory ?? gt`Enable a provider in Settings`)
+                   ) : (
+                     gt`Ask anything...`
+                   )}
+@@ -4273,7 +4275,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+                           : projectSelectionRequired
+                             ? gt`Choose a project above to start a thread`
+                             : showProviderUnavailable
+-                              ? gt`Enable a provider in Settings to send a message`
++                              ? (signInInFactory ??
++                                gt`Enable a provider in Settings to send a message`)
+                               : (offeredPromptSuggestion ?? m(DEFAULT_COMPOSER_PLACEHOLDER))
+                     }
+                     placeholderSuffix={
+diff --git a/apps/web/src/components/chat/ComposerControlsBar.tsx b/apps/web/src/components/chat/ComposerControlsBar.tsx
+index 2917578..19e5cdd 100644
+--- a/apps/web/src/components/chat/ComposerControlsBar.tsx
++++ b/apps/web/src/components/chat/ComposerControlsBar.tsx
+@@ -1,5 +1,6 @@
+ import type { ChatComposerProps } from "./ChatComposer";
+ import type { PromptUltrathink } from "./TraitsPicker";
++import { OpenServersControl, signInInFactoryPlaceholder } from "../../factory/signInInFactory";
+ import type { ProviderInstanceEntry } from "../../providerInstances";
+ import { type AppModelOption } from "../../modelSelection";
+ import { useGT, useMessages } from "gt-react";
+@@ -248,6 +249,12 @@ export function ComposerControlsBar(props: {
+       onOpenProviderSetup={onOpenProviderSetup}
+     />
+   );
++  if (
++    showProviderUnavailable &&
++    signInInFactoryPlaceholder(providerInstanceEntries, lockedProvider) !== null
++  ) {
++    return <OpenServersControl />;
++  }
+   return showProviderUnavailable ? (
+     <ComposerControl
+       type="button"
+diff --git a/apps/web/src/components/chat/ProviderStatusBanner.tsx b/apps/web/src/components/chat/ProviderStatusBanner.tsx
+index 94872eb..f460a6f 100644
+--- a/apps/web/src/components/chat/ProviderStatusBanner.tsx
++++ b/apps/web/src/components/chat/ProviderStatusBanner.tsx
+@@ -9,6 +9,7 @@ import { memo, useRef, useState, useSyncExternalStore } from "react";
+ import { InfoIcon, XIcon } from "lucide-react";
+ import { Alert, AlertAction, AlertDescription, AlertTitle } from "../ui/alert";
+ import { Button, InlineButton } from "../ui/button";
++import { OpenServersLink, signInInFactoryMessage } from "../../factory/signInInFactory";
+ import { m, type MessageResolver } from "../../i18n/messages";
+ import { formatProviderDriverKindLabel } from "../../providerModels";
+ import { serverEnvironment } from "../../state/server";
+@@ -112,6 +113,8 @@ export function getProviderStatusMessage(
+   ) {
+     return status.compatibilityAdvisory.message;
+   }
++  const signInInFactory = signInInFactoryMessage(status);
++  if (signInInFactory !== null) return signInInFactory;
+   if (status.message) return status.message;
+   const providerName = status.displayName?.trim() || formatProviderDriverKindLabel(status.driver);
+   if (!status.installed && hasProviderSetup(status)) {
+@@ -209,6 +212,7 @@ export const ProviderStatusBanner = memo(function ProviderStatusBanner({
+                   <T>Open provider setup</T>
+                 </InlineButton>
+               ) : null}
++              {signInInFactoryMessage(status) !== null ? <OpenServersLink /> : null}
+               <Button
+                 aria-label={gt`Refresh ${{ provider: providerName }} provider status`}
+                 disabled={!canRefresh || isRefreshing}

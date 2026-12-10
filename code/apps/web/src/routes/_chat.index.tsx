@@ -13,6 +13,7 @@ import { HostedEmptyState } from "../components/HostedEmptyState";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "../components/ui/empty";
 import { SidebarInset } from "../components/ui/sidebar";
 import { WorkspacePageHeader } from "../components/WorkspacePageHeader";
+import { OpenFromFactoryCheck, useOpenFromFactory } from "../factory/openFromFactory";
 import { useNewThreadHandler } from "../hooks/useHandleNewThread";
 import {
   readProject,
@@ -28,7 +29,9 @@ function ChatIndexRouteView() {
 
   if (authGateState.status === "hosted-static") {
     if (!isReady) return null;
-    if (environments.length === 0) return <HostedEmptyState />;
+    if (environments.length === 0) {
+      return <OpenFromFactoryCheck otherwise={<HostedEmptyState />} />;
+    }
   }
 
   return <IndexDraftLanding />;
@@ -45,12 +48,14 @@ function IndexDraftLanding() {
   const startedAttemptRef = useRef<number | null>(null);
   const [startState, setStartState] = useState({ failed: false, retryRequest: 0 });
 
-  const mostRecentProject =
+  const { project: mostRecentProject, screen: openFromFactoryScreen } = useOpenFromFactory(
+    projects,
     sortScopedProjectsForSidebar(
       projects.filter((project) => project.archivedAt == null),
       threads,
       "updated_at",
-    )[0] ?? null;
+    )[0] ?? null,
+  );
   const attempt = startState.retryRequest;
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- starts a draft thread in the most recent project and navigates to it while still on the index
@@ -88,7 +93,7 @@ function IndexDraftLanding() {
     ) : null;
   }
   // A pending environment cannot prove the workspace is empty.
-  return bootstrapped ? <NoProjectsHero /> : null;
+  return openFromFactoryScreen ?? (bootstrapped ? <NoProjectsHero /> : null);
 }
 
 function DraftStartError({ onRetry }: { readonly onRetry: () => void }) {

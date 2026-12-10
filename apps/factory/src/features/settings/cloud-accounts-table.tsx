@@ -1,8 +1,11 @@
 // Cloud accounts as a table: the name and provider, the project, the zone, the key's service
 // account (and the one the machines run as, if set), how many servers use it, and for owners
 // Remove, turned off with a reason while servers use it. The account Add server uses is marked
-// "New servers go here". In a narrow window the zone and service accounts fold under the name,
-// and on a phone each account is a card (SETTINGS_TABLE).
+// "New servers go here", on its own line under the name: beside the name it made the first
+// column so wide that Remove was pushed out of view. The service account column gives way for
+// the same reason: its text is cut short when the other columns need the room. In a narrow
+// window the zone and service accounts fold under the name, and on a phone each account is a
+// card (SETTINGS_TABLE).
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
 import { Button } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/button";
 import { SharedTooltipTrigger } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/shared-tooltip";
@@ -91,17 +94,15 @@ export function CloudAccountsTable({
           {accounts.map((account) => (
             <TableRow className={SETTINGS_TABLE.row} key={account.id}>
               <TableCell className={cn(SETTINGS_TABLE.cell, SETTINGS_TABLE.main, "max-w-72")}>
-                <div className="flex min-w-0 items-center gap-1.5">
-                  <span className="truncate font-medium text-foreground text-sm">
-                    {account.name}
-                  </span>
-                  {account.id === newServersId ? (
-                    <Chip size="sm" tone="info">
-                      New servers go here
-                    </Chip>
-                  ) : null}
-                </div>
+                <span className="block truncate font-medium text-foreground text-sm">
+                  {account.name}
+                </span>
                 <span className="block truncate text-muted-foreground">Google Cloud</span>
+                {account.id === newServersId ? (
+                  <Chip className="mt-1" size="sm" tone="info">
+                    New servers go here
+                  </Chip>
+                ) : null}
                 <span className={cn("block truncate text-muted-foreground", SETTINGS_TABLE.folded)}>
                   {account.zone} · {account.clientEmail}
                 </span>
@@ -117,7 +118,9 @@ export function CloudAccountsTable({
               <TableCell className={cn(SETTINGS_TABLE.cell, SETTINGS_TABLE.wide)}>
                 <span className="text-muted-foreground">{account.zone}</span>
               </TableCell>
-              <TableCell className={cn(SETTINGS_TABLE.cell, SETTINGS_TABLE.wide, "max-w-64")}>
+              {/* w-full with max-w-0: this column takes the room the others leave, and its text is
+                  cut short before Remove leaves the view. */}
+              <TableCell className={cn(SETTINGS_TABLE.cell, SETTINGS_TABLE.wide, "w-full max-w-0")}>
                 <span className="block truncate text-muted-foreground" title={account.clientEmail}>
                   {account.clientEmail}
                 </span>
