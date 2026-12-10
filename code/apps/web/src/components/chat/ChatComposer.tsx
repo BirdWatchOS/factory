@@ -272,6 +272,7 @@ import { Button } from "../ui/button";
 import { closeOpenPopups } from "../ui/open-popups";
 import { Spinner } from "../ui/spinner";
 import { useManagedPolicy } from "../../state/managedPolicy";
+import { signInInFactoryPlaceholder } from "../../factory/signInInFactory";
 import { hasProviderSetup } from "./ProviderStatusBanner";
 import { type AppModelOption, getAppModelOptionsForInstance } from "../../modelSelection";
 import type { UnifiedSettings } from "@t3tools/contracts/settings";
@@ -1058,6 +1059,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         ? providerInstanceEntries.find((entry) => hasProviderSetup(entry.snapshot))?.instanceId
         : undefined))
     : undefined;
+  const signInInFactory = signInInFactoryPlaceholder(providerInstanceEntries, lockedProvider);
   // Called before the derivation below: a hook between it and its uses stops React Compiler
   // from caching the mode options, and the footer then re-renders on every keystroke.
   const managedPolicy = useManagedPolicy(environmentId);
@@ -4075,7 +4077,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                       theme={resolvedTheme}
                     />
                   ) : showProviderUnavailable ? (
-                    gt`Enable a provider in Settings`
+                    (signInInFactory ?? gt`Enable a provider in Settings`)
                   ) : (
                     gt`Ask anything...`
                   )}
@@ -4273,7 +4275,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                           : projectSelectionRequired
                             ? gt`Choose a project above to start a thread`
                             : showProviderUnavailable
-                              ? gt`Enable a provider in Settings to send a message`
+                              ? (signInInFactory ??
+                                gt`Enable a provider in Settings to send a message`)
                               : (offeredPromptSuggestion ?? m(DEFAULT_COMPOSER_PLACEHOLDER))
                     }
                     placeholderSuffix={
