@@ -1,8 +1,10 @@
 "use node";
-// The work behind code servers that talks to Google Cloud or to a server (docs/code/servers.md):
-// adding a cloud account, creating a VM and waiting for its setup, start, stop, delete, and
-// asking a server for a one-time pairing token. Reads and writes are in codeServers.ts; the
-// sign-ins and projects on a server are in codeServerRemote.ts.
+// The work behind code servers that talks to Google Cloud (docs/code/servers.md): adding a cloud
+// account, creating a VM and waiting for its setup, start, stop and delete. It also asks a server's
+// helper for its health, and signs the server out of GitHub before a delete. Reads and writes are in
+// codeServers.ts; pairing, and the sign-ins and projects on a server, are in codeServerRemote.ts.
+// Google's library (lib/gcp.ts) is slow to load on a fresh Convex machine, so a click that does not
+// need Google Cloud belongs in codeServerRemote.ts.
 import { createHash, randomBytes } from "node:crypto";
 
 import { v } from "convex/values";
@@ -28,8 +30,6 @@ const LIMIT_MS = { setting_up: 45 * 60_000, starting: 10 * 60_000 };
  * new boot's first line, about 30 s after the boot.
  */
 const OLD_REPORT_MS = 90_000;
-/** How long a server gets to make a pairing token. */
-const PAIR_LIMIT_MS = 15_000;
 /** How long a server that is being deleted gets to sign out of GitHub. */
 const SIGN_OUT_LIMIT_MS = 5000;
 
@@ -578,38 +578,8 @@ export const refresh = action({
 });
 
 // ---------------------------------------------------------------------------
-// Pairing
+// Pairing, under its old name
 
-/**
- * A one-time pairing token from the server, for the app at /code: the browser opens
- * /code/pair?host=<url>#token=<token> and T3 Code's own pairing takes it from there. Only the
- * server's owner may ask. Factory proves itself to the server's helper with the secret it made
- * when it created the VM (the VM holds only its hash).
- */
-export const pair = action({
-  args: { id: v.id("codeServers") },
-  returns: v.object({ host: v.string(), token: v.string(), label: v.string() }),
-  handler: async (ctx, a): Promise<{ host: string; token: string; label: string }> => {
-    const { server, handle } = await ctx.runQuery(internal.codeServers.forViewer, {
-      id: a.id,
-      ownerOnly: true,
-    });
-    const s = server as Doc<"codeServers">;
-    if (s.status !== "ready" || !s.ip || !s.pairSecretCipher) {
-      fail("conflict", "The server is not ready yet.");
-    }
-    const outcome = await callHelper(
-      { ip: s.ip, pairSecretCipher: s.pairSecretCipher },
-      "POST",
-      "pair",
-      { label: `Factory (@${handle})` },
-      PAIR_LIMIT_MS,
-    );
-    if (outcome.kind === "unreachable")
-      fail("server_unreachable", "The server did not answer. Choose Refresh in its menu.");
-    if (outcome.kind !== "ok") fail("server_unreachable", "The server refused to pair.");
-    const { token } = outcome.body;
-    if (typeof token !== "string") fail("server_unreachable", "The server sent no pairing token.");
-    return { host: `https://${s.ip}`, token, label: s.name };
-  },
-});
+// Pairing moved to codeServerRemote.ts on 2026-12-10. Pages opened before then still ask for it
+// here, and wait for Google's library as before.
+export { pair } from "./codeServerRemote";

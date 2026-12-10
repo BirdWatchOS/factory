@@ -3,6 +3,7 @@
 // codes on stdout, though NO_COLOR is set.
 import {
   endButLeaveAProcess,
+  givesUp,
   record,
   scenario,
   setSignedIn,
@@ -21,6 +22,13 @@ const BLUE = "\u001b[94m";
 const RESET = "\u001b[0m";
 
 if (line === "login --device-auth") {
+  // OpenAI did not answer the request for a code. Codex asks once.
+  if (givesUp("codex", asked.exitEarly)) {
+    process.stderr.write(
+      "Error logging in: error sending request for url (https://auth.openai.com/api/accounts/deviceauth/usercode)\n",
+    );
+    process.exit(1);
+  }
   if (!asked.silent) {
     process.stdout.write(
       `\nWelcome to Codex [v${GREY}0.175.0${RESET}]\n${GREY}OpenAI's command-line coding agent${RESET}\n\n` +

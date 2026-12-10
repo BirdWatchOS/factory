@@ -10,7 +10,7 @@ set -Eeuo pipefail
 NODE_VERSION=24.24.0
 NODE_SHA256=e18f625c59096773a08eabc889e41a9b44a265478ca3ad36441b66f8216dde17
 CADDY_MIN_VERSION=2.10.0 # ACME profiles; Let's Encrypt gives IP certificates only with "shortlived"
-GH_MIN_VERSION=2.81.0 # what T3 Code needs; Ubuntu's own gh is older
+GH_MIN_VERSION=2.106.0 # the first whose sign-out also ends the token at GitHub; T3 Code needs 2.81
 DEFAULT_ACME_CA=https://acme-v02.api.letsencrypt.org/directory
 
 REPO_DIR=/opt/factory

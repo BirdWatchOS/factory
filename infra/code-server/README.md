@@ -42,7 +42,8 @@ Ubuntu image.
    curl, gnupg, xz-utils, fontconfig, fonts-liberation); Node 24.24.0 from nodejs.org, checked
    against a pinned SHA-256; pnpm through corepack (`code/package.json` pins pnpm 12.14.0); Caddy
    from Caddy's apt repository (2.10 or later); GitHub's command-line tool `gh` from GitHub's
-   apt repository (2.81.0 or later, which T3 Code needs; Ubuntu's own is 2.45.0); the user
+   apt repository (2.106.0 or later: from that version on, its sign-out also ends the token at
+   GitHub; T3 Code needs 2.81.0, and Ubuntu's own is 2.45.0); the user
    `factory` with passwordless sudo, and its folders `projects` and `.factory`; Claude Code
    (`@anthropic-ai/claude-code`) and Codex (`@openai/codex`) in `/home/factory/.local`, the
    user's own npm prefix, so they can update themselves.
@@ -174,6 +175,11 @@ helper restarted while the sign-in was waiting.
   one, and Factory stores none. Every coding agent and terminal on the server can use them.
 - GitHub's link is fixed in the helper, never read from `gh`. Codex's link must be exactly the
   one above. Claude's must start with `https://claude.ai/oauth/authorize?`.
+- `gh` and `codex` ask their provider once for a code, and end when that one request fails. When
+  a sign-in tool ends before it prints its link, the helper starts it once more a second later, if
+  the 20 s that a link may take are not over by then. A tool that is still waiting when they are
+  over is stopped, not started again. The person sees an error when no start printed a link in
+  those 20 s.
 - Whether a sign-in worked is what the tool's status command says, not what the sign-in printed:
   `gh api user` (or `gh auth token` when GitHub does not answer), `codex login status`,
   `claude auth status --json`. An answer is kept for 30 s. A command that gives no answer within
@@ -246,8 +252,11 @@ Project = {
   `Factory helper`. T3 Code lists each one with its clients until it runs out, so that list can
   show more than one.
 - The log (`journalctl -u factory-pair`) gets fixed lines only, such as `github sign-in started`,
-  `github sign-in ended: signed_in` and `project octocat/Hello-World: ready`. Never a code, a
-  link, a token, a tool's output or a command line. A refused request is not logged.
+  `github sign-in ended: signed_in` and `project octocat/Hello-World: ready`. A sign-in that failed
+  says how its tool ended: its exit code, with the HTTP status when `gh` named one before its code
+  (`github sign-in ended: failed (exit 1, HTTP 503)`), or `failed (no link in time)` when the
+  helper stopped it. Never a code, a link, a token, a tool's output or a command line. A refused
+  request is not logged.
 
 ## On the VM
 
@@ -409,12 +418,32 @@ were made up, so GitHub refused them:
 - **A T3 token that T3 refuses.** One read of state got a new one and the list, in 2.4 s.
 - **The tests** of this folder passed there too, in 160 s on 2 vCPU.
 
+On the dev site the same day, through Factory in a browser, after this folder was merged to `dev`:
+
+- **A fresh server**, added with one click, was ready 225 s after the click, with `gh` 2.106.1, the
+  sign-ins and the projects.
+- **A server from before sign-ins and projects** was ready 52 s after a start, and showed them
+  about a minute later.
+- **A GitHub sign-in that failed once.** On the fresh server, the first GitHub sign-in ended half
+  a second after it started, and the journal said only `failed`. By hand, the same command then
+  gave its code every time, 37 times. Nothing else was in the journal or in apt's log at that
+  moment. Through a fake HTTPS proxy on a test server, `gh` and `codex` printed an error and ended
+  with exit 1 when the provider answered 503 or 429, cut the connection or refused it. That is why
+  the helper now starts the tool a second time, and logs how it ended.
+
+Then on the test server, with that change:
+
+- **35 sign-ins in a row**, 30 for GitHub and 5 for Codex, each gave its code in 1.1 to 1.4 s, and
+  Cancel ended each one.
+- **The second start**, with a stand-in for `gh` that failed with GitHub's 503 text and then ran
+  the real `gh`: one failure, and the code came in 2.3 s; two failures, and the answer was 500
+  after 2.2 s. The journal had `github sign-in ended: failed (exit 1, HTTP 503)` for each.
+
 ## Known gaps
 
 - No sign-in was finished in a test. What happens after a person signs in was tested against stub
   tools only: the status commands, `gh auth setup-git`, the repo list and the clone of a private
   repo. git's name and email were set with the real git, after a sign-in with the stub `gh`.
-- A fresh VM was not booted with the new `setup.sh`: it ran on a server that was set up already.
 - Every run of `setup.sh` restarts the helper: at every boot, and when the startup script is run
   again by hand. That stops a sign-in that is waiting and a clone that is running; both show as
   `stopped`, and the person starts them again.

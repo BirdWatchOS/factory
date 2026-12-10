@@ -29,7 +29,10 @@ const JOB_ERROR = "(not_found_or_private|disk_full|network|stopped|t3|failed)";
 const FIXED = [
   /^factory helper on http:\/\/127\.0\.0\.1:\d+$/,
   new RegExp(`^${KIND} sign-in started$`),
-  new RegExp(`^${KIND} sign-in ended: (signed_in|cancelled|expired|bad_code|failed|stopped)$`),
+  new RegExp(`^${KIND} sign-in ended: (signed_in|cancelled|expired|bad_code|stopped)$`),
+  new RegExp(
+    `^${KIND} sign-in ended: failed \\((no link in time|exit (-?\\d+|SIG[A-Z0-9]+)(, HTTP \\d{3})?)\\)$`,
+  ),
   new RegExp(`^${KIND} sign-out: (signed_out|logout_failed)$`),
   new RegExp(`^project ${REPO}: (started|ready|error ${JOB_ERROR})$`),
   /^pair: issued a pairing token \(Factory \(@[a-z0-9-]+\)\)$/,
@@ -70,8 +73,9 @@ test("no secret in any log line, in the state file or in an answer", async (t) =
   assert.equal((await post("/__factory/pair", { label: "Factory (@toan)" })).status, 500);
   world.setT3({ pairingFails: false });
 
-  // GitHub: a sign-in to its end. Then GitHub's API stops answering, so the helper runs
-  // "gh auth token", which prints the token.
+  // GitHub: gh gives up once, then a sign-in to its end. Then GitHub's API stops answering, so the
+  // helper runs "gh auth token", which prints the token.
+  world.setScenario({ gh: { exitEarly: 1 } });
   const github = await post("/__factory/accounts/github/login");
   assert.equal(github.json.account.signIn.code, GITHUB_CODE);
   ids.push(github.json.account.signIn.id);
@@ -154,6 +158,7 @@ test("no secret in any log line, in the state file or in an answer", async (t) =
     "pair: issued a pairing token (Factory (@toan))",
     "pair: T3 gave no pairing token",
     "github sign-in started",
+    "github sign-in ended: failed (exit 1, HTTP 503)",
     "github sign-in ended: signed_in",
     "codex sign-in ended: cancelled",
     "claude sign-in ended: bad_code",

@@ -320,10 +320,10 @@ test("people see their own servers; owners see everyone's but only the owner of 
   });
 
   expect(await code(bob.mutation(api.codeServers.stop, { id }))).toBe("forbidden");
-  expect(await code(ann.action(api.codeServersNode.pair, { id }))).toBe("conflict");
+  expect(await code(ann.action(api.codeServerRemote.pair, { id }))).toBe("conflict");
   await t.mutation(internal.codeServers.patch, { id, status: "ready", ip: "203.0.113.7" });
-  expect(await code(owner.action(api.codeServersNode.pair, { id }))).toBe("forbidden");
-  expect(await code(bob.action(api.codeServersNode.pair, { id }))).toBe("forbidden");
+  expect(await code(owner.action(api.codeServerRemote.pair, { id }))).toBe("forbidden");
+  expect(await code(bob.action(api.codeServerRemote.pair, { id }))).toBe("forbidden");
 });
 
 test("the owner-only mode refuses a board owner; without it a board owner may act", async () => {
@@ -595,7 +595,7 @@ test("pairing asks the server's helper for a token, with the server's secret", a
   const id = await serverAt(t, owner, ann, "ready");
   const limits = vi.spyOn(AbortSignal, "timeout");
 
-  expect(await ann.action(api.codeServersNode.pair, { id })).toEqual({
+  expect(await ann.action(api.codeServerRemote.pair, { id })).toEqual({
     host: "https://203.0.113.7",
     token: "one-time-token",
     label: "ann",
@@ -606,6 +606,9 @@ test("pairing asks the server's helper for a token, with the server's secret", a
   expect(init?.body).toBe(JSON.stringify({ label: "Factory (@ann)" }));
   expect(init?.redirect).toBe("error");
   expect(limits.mock.calls).toEqual([[15_000]]);
+
+  // Pages opened before pairing moved ask for it under its old name.
+  expect(await ann.action(api.codeServersNode.pair, { id })).toMatchObject({ label: "ann" });
 
   const json = (status: number, body: unknown) => () =>
     new Response(JSON.stringify(body), { status });
@@ -621,7 +624,7 @@ test("pairing asks the server's helper for a token, with the server's secret", a
   ];
   for (const [what, pair, message] of failures) {
     fakes.pair = pair;
-    await expect(ann.action(api.codeServersNode.pair, { id }), what).rejects.toMatchObject({
+    await expect(ann.action(api.codeServerRemote.pair, { id }), what).rejects.toMatchObject({
       data: { code: "server_unreachable", message },
     });
   }

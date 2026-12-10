@@ -158,7 +158,7 @@ export function useRefreshServer() {
 
 /** A one-time pairing token from your own ready server, for Code. Errors toast. */
 export function usePairServer() {
-  return useBoardAction(api.codeServersNode.pair);
+  return useBoardAction(api.codeServerRemote.pair);
 }
 
 /** Owners add a Google Cloud key; it is checked with Google first. The dialog shows errors. */

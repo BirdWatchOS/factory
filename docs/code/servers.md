@@ -47,15 +47,15 @@ straight at its HTTPS address; Factory never sees that traffic.
 Convex asks [the helper](#the-helper) on the server, and the helper runs the tools there.
 Factory keeps no copy of the answers (Proposed, P130).
 
-| Piece                    | Where                                                                                                                                                                                           |
-| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Tables                   | `cloudAccounts` and `codeServers` in [schema.ts](../../packages/backend/convex/schema.ts)                                                                                                       |
-| Reads and writes         | [codeServers.ts](../../packages/backend/convex/codeServers.ts)                                                                                                                                  |
-| Google Cloud and pairing | [codeServersNode.ts](../../packages/backend/convex/codeServersNode.ts) (Node actions)                                                                                                           |
-| Sign-ins and projects    | [codeServerRemote.ts](../../packages/backend/convex/codeServerRemote.ts) (Node actions), with its checks in [lib/codeServerRemote.ts](../../packages/backend/convex/lib/codeServerRemote.ts)    |
-| The VM's own setup       | [infra/code-server](../../infra/code-server/README.md): startup script, setup, the helper, Caddy                                                                                                |
-| Settings pages           | `apps/factory/src/features/settings/` (`servers-*`, `server-*`, `sign-in-*`, `add-project-dialog.tsx`, `cloud-accounts-*`, `add-cloud-account-dialog.tsx`, with the rules in `code-servers.ts`) |
-| T3 Code's side           | Six overlay files and two patches, `0003-open-from-factory` and `0004-sign-in-in-factory` ([the copy](./README.md#our-changes))                                                                 |
+| Piece                          | Where                                                                                                                                                                                           |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Tables                         | `cloudAccounts` and `codeServers` in [schema.ts](../../packages/backend/convex/schema.ts)                                                                                                       |
+| Reads and writes               | [codeServers.ts](../../packages/backend/convex/codeServers.ts)                                                                                                                                  |
+| Google Cloud                   | [codeServersNode.ts](../../packages/backend/convex/codeServersNode.ts) (Node actions)                                                                                                           |
+| Pairing, sign-ins and projects | [codeServerRemote.ts](../../packages/backend/convex/codeServerRemote.ts) (Node actions), with its checks in [lib/codeServerRemote.ts](../../packages/backend/convex/lib/codeServerRemote.ts)    |
+| The VM's own setup             | [infra/code-server](../../infra/code-server/README.md): startup script, setup, the helper, Caddy                                                                                                |
+| Settings pages                 | `apps/factory/src/features/settings/` (`servers-*`, `server-*`, `sign-in-*`, `add-project-dialog.tsx`, `cloud-accounts-*`, `add-cloud-account-dialog.tsx`, with the rules in `code-servers.ts`) |
+| T3 Code's side                 | Six overlay files and two patches, `0003-open-from-factory` and `0004-sign-in-in-factory` ([the copy](./README.md#our-changes))                                                                 |
 
 ## Adding a server
 
@@ -171,10 +171,13 @@ Every answer and status code is in
 [infra/code-server](../../infra/code-server/README.md#the-helper).
 
 Only Convex holds the secret. It calls the helper through these actions in
-`codeServerRemote.ts`; pairing has its own action, `codeServersNode:pair`.
+`codeServerRemote.ts`. That file never loads Google's library, because a person waits for each of
+these answers. On 2026-12-10, pairing from `codeServersNode.ts`, which loads that library,
+sometimes waited about 9 seconds inside Convex before it called the server.
 
 | Action                                                   | What it asks the helper                                                                                                     |
 | -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `pair`                                                   | A one-time T3 pairing token.                                                                                                |
 | `state`                                                  | The state. It also says how the server answered: `ok`, `old` (a helper from before sign-ins and projects) or `unreachable`. |
 | `startSignIn`, `finishSignIn`, `cancelSignIn`, `signOut` | The four account routes. `finishSignIn` is for Claude Code only.                                                            |
 | `repos`                                                  | The repo list.                                                                                                              |
@@ -189,8 +192,8 @@ the link is the provider's own: `https://github.com/login/device`,
 `https://auth.openai.com/codex/device`, or the page `/oauth/authorize` on `claude.ai` or
 `claude.com`.
 
-For these actions Convex waits at most 10 seconds for the helper, or 60 seconds for the four
-account routes: the helper answers those only after the tool on the server has done its part. The
+For these actions Convex waits at most 10 seconds for the helper, 15 seconds for `pair`, or 60
+seconds for the four account routes: the helper answers those only after the tool on the server has done its part. The
 longest is about 53 seconds, when Claude's tool hangs on a pasted code. Convex follows no redirect
 and logs nothing the helper sent.
 
@@ -454,7 +457,7 @@ first two in short.
   again.
 
 Signing out of GitHub also ends the token at GitHub, not only on the server. `gh auth logout`
-does that from version 2.106.0, and the setup installed 2.106.1 on 2026-12-10
+does that from version 2.106.0, the oldest the setup accepts
 ([references](../design/references.md#code-server-sign-ins-read-2026-12-10)). This was not
 tried on a server: no sign-in was finished in a test.
 
@@ -562,6 +565,16 @@ Tested on 2026-12-10:
   fake backend.
 - T3 Code's side: its type check, a build of the web app, and unit tests of the rules for the
   note ([the copy](./README.md#changing-t3-codes-code)).
+- The whole flow on the dev site, in a browser. A server added with one click was ready 225 s
+  after the click, with `gh` from the setup. A server from before this change asked for a stop and
+  a start, and then had sign-ins and projects. On the card, each sign-in started and was
+  cancelled, and a wrong Claude code was refused. Projects came from a pasted GitHub address, a
+  repo that does not exist was refused, and **New session** opened T3 Code in the project, also
+  on a phone-sized screen.
+- Two problems found there were fixed the same day. A GitHub sign-in failed once on the new
+  server, so the helper now starts the tool a second time
+  ([infra/code-server](../../infra/code-server/README.md#how-it-was-tested)). Pairing sometimes
+  waited about 9 seconds inside Convex, so it moved out of the file that loads Google's library.
 
 Not proven, because each needs a real GitHub, Claude or ChatGPT account:
 
@@ -572,13 +585,9 @@ Not proven, because each needs a real GitHub, Claude or ChatGPT account:
 
 Not proven for other reasons:
 
-- A fresh server booted with the new setup. The setup installed `gh` only on a server that was
-  set up already.
 - A stop and a start after a failed setup, on a real server. Convex's side of it was tested with a
   fake Google Cloud only.
-- The whole flow in a browser: the card, its dialogs, and T3 Code opening a project from a note.
-  Nothing of this change had been pushed to Convex or run on the dev site when this was
-  written.
+- That pairing no longer waits on a fresh Convex machine. The wait was seen before the move only.
 
 ## Setting up a deployment
 

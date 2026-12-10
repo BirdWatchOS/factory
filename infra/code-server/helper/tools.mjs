@@ -71,6 +71,15 @@ export function claudeSignIn(stdout) {
   return match && match[0].length <= URL_MAX ? { url: match[0], code: null } : null;
 }
 
+/**
+ * "HTTP 503" when a sign-in tool that gave up before its link says that its provider answered with
+ * that error, as gh does. Else null: no answer came, or the tool is codex, which prints its errors
+ * on stderr, where the helper does not look.
+ */
+export function httpError(output) {
+  return /\bHTTP [1-5]\d\d\b/.exec(output)?.[0] ?? null;
+}
+
 /** "gh api user": {login, id, name}, or null when the output is not a GitHub account. */
 export function githubUser(stdout) {
   const json = parseJson(stdout);

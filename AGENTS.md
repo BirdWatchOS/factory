@@ -149,7 +149,8 @@ packages/backend/            Convex code only (@birdwatch/factory-backend, D66, 
                              expiry, old idempotency keys) and crons.ts (the daily cleanup job).
                              codeServers.ts and codeServersNode.ts are the code servers'
                              control plane (Proposed, P126). codeServerRemote.ts asks the helper
-                             on a server for its sign-ins and projects (Proposed, P128).
+                             on a server for pairing tokens, sign-ins and projects (Proposed,
+                             P128); it never loads Google's library, so those clicks stay quick.
                              convex-test tests in convex/*.test.ts. Pushed to the Convex dev
                              deployment first, then to production.
 packages/typescript-config/  Shared tsconfig: base.json (NodeNext, strict,

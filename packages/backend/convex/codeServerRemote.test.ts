@@ -1,4 +1,4 @@
-// Sign-ins and projects on a code server: who may ask a server's helper, how each answer is
+// Pairing, sign-ins and projects on a code server: who may ask its helper, how each answer is
 // read (old, unreachable, refused), and how everything the helper sends is cleaned before it
 // reaches the browser. The helper is a fake fetch, so no server is called.
 import { inspect } from "node:util";
@@ -126,9 +126,10 @@ async function setup() {
   return { t, owner, ann, bob, id };
 }
 
-/** The eight actions, each with arguments that are fine for a server's owner. */
+/** Every action, each with arguments that are fine for a server's owner. */
 function actions(who: Pick<Client, "action">, id: Id<"codeServers">) {
   return {
+    pair: () => who.action(api.codeServerRemote.pair, { id }),
     state: () => who.action(api.codeServerRemote.state, { id }),
     startSignIn: () => who.action(api.codeServerRemote.startSignIn, { id, kind: "github" }),
     finishSignIn: () =>
@@ -195,14 +196,14 @@ function goodAnswer(call: Call): Response {
   if (path === "github/repos") return json(200, { repos: [], more: false });
   if (path === "projects") return json(200, { project: { ...HELLO, status: "cloning" } });
   if (path === "projects/dismiss") return json(200, {});
+  if (path === "pair") return json(200, { token: "one-time-token" });
   return json(200, { account: SIGNED_OUT });
 }
 
-test("the eight actions are for the server's own owner: a board owner and another member are refused", async () => {
+test("every action is for the server's own owner: a board owner and another member are refused", async () => {
   const { t, owner, ann, bob, id } = await setup();
   helper.answer = goodAnswer;
   const names = Object.keys(actions(ann, id));
-  expect(names).toHaveLength(8);
   // Every public function of the module is in the list, so a new one cannot skip this test.
   const exported = Object.entries(remoteModule)
     .filter(([, value]) => typeof value === "function" && "isPublic" in value)
@@ -225,6 +226,7 @@ test("the eight actions are for the server's own owner: a board owner and anothe
     expect(await code(call()), `${name} as the server's owner`).toBe("ok");
   }
   expect(helper.calls.map((c) => [c.method, c.url.replace(HOST, ""), c.body])).toEqual([
+    ["POST", "/__factory/pair", { label: "Factory (@ann)" }],
     ["GET", "/__factory/state", null],
     ["POST", "/__factory/accounts/github/login", {}],
     ["POST", "/__factory/accounts/claude/code", { id: "s-1", code: "abc#def" }],
@@ -338,7 +340,8 @@ test("404 not_found means an old helper: state says old, and the rest say to res
   const calls = actions(ann, id);
   expect(await calls.state()).toEqual({ reach: "old", state: null });
   for (const [name, call] of Object.entries(calls)) {
-    if (name === "state") continue;
+    // An old helper pairs like a new one, so a 404 for pairing is a plain refusal.
+    if (name === "state" || name === "pair") continue;
     await expect(call(), name).rejects.toMatchObject({
       data: {
         code: "conflict",
@@ -1212,5 +1215,26 @@ test("an answer is read by its status first: ok, old, unreachable, or a refusal 
     expect(readOutcome(status, '{"error":"busy"}'), String(status)).toEqual({
       kind: "unreachable",
     });
+  }
+});
+
+// New session and Open Code wait for pairing, which is in this file. Google's client library is slow
+// to load on a fresh Convex machine, so this file must never load it, not even through another file.
+test("the file loads without Google's library", async () => {
+  let loaded = false;
+  vi.resetModules();
+  vi.doMock("@google-cloud/compute", () => {
+    loaded = true;
+    throw new Error("Google's library was loaded.");
+  });
+  try {
+    expect(await import("./codeServerRemote")).toHaveProperty("pair");
+    expect(loaded).toBe(false);
+    // The trap works: the file that does use the library cannot load.
+    await expect(import("./codeServersNode")).rejects.toThrow();
+    expect(loaded).toBe(true);
+  } finally {
+    vi.doUnmock("@google-cloud/compute");
+    vi.resetModules();
   }
 });

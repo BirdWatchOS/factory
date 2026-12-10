@@ -2,7 +2,7 @@
 // instructions through HOME: the test writes them to $HOME/.stub/, and reads what the stubs did
 // from there.
 import { spawn } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { readJson, writeJson } from "./files.mjs";
@@ -28,6 +28,21 @@ export function setSignedIn(tool, value) {
 export function record(tool) {
   const call = { tool, args: process.argv.slice(2), env: { ...process.env }, pid: process.pid };
   appendFileSync(join(stubDir, "calls.log"), `${JSON.stringify(call)}\n`);
+}
+
+/**
+ * Whether this start gives up, as the scenario's exitEarly says: true for every start with these
+ * arguments, a number for the first so many. Call it after record().
+ */
+export function givesUp(tool, exitEarly) {
+  if (typeof exitEarly !== "number") return exitEarly === true;
+  const mine = JSON.stringify(process.argv.slice(2));
+  const starts = readFileSync(join(stubDir, "calls.log"), "utf8")
+    .split("\n")
+    .filter((line) => line !== "")
+    .map((line) => JSON.parse(line))
+    .filter((call) => call.tool === tool && JSON.stringify(call.args) === mine);
+  return starts.length <= exitEarly;
 }
 
 /** Runs then() once the test has made the file $HOME/.stub/<name>. Keeps the process alive. */

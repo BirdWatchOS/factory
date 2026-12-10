@@ -16,6 +16,7 @@ import {
   githubRefused,
   githubSignIn,
   githubUser,
+  httpError,
   reposPage,
   stripEscapes,
   t3Pairing,
@@ -70,6 +71,19 @@ test("gh sign-in: a code of another shape is not a code", () => {
   assert.equal(githubSignIn(line("00DA-32BC-11")), null);
   assert.equal(githubSignIn(line("00da-32bc")), null);
   assert.equal(githubSignIn(line("00DA32BC")), null);
+});
+
+// What gh 2.106.1 printed when a stand-in for GitHub answered with an error, cut the connection, or
+// was not there.
+test("gh sign-in: the HTTP error it gave up with, and null when no answer came", () => {
+  const gaveUp = (why) => `\nfailed to authenticate via web browser: ${why}\n`;
+  assert.equal(httpError(gaveUp("HTTP 503")), "HTTP 503");
+  assert.equal(httpError(gaveUp("HTTP 429")), "HTTP 429");
+  const post = 'Post "https://github.com/login/device/code":';
+  assert.equal(httpError(gaveUp(`${post} EOF`)), null);
+  const refused = "dial tcp 127.0.0.1:9: connect: connection refused";
+  assert.equal(httpError(gaveUp(`${post} proxyconnect tcp: ${refused}`)), null);
+  assert.equal(httpError(""), null);
 });
 
 test("codex sign-in: the link and the code from stdout, colour codes stripped", () => {

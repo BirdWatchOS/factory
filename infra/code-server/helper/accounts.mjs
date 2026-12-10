@@ -3,6 +3,7 @@
 // how it ended. The tokens stay with the tools. Nothing a tool prints is logged, stored or
 // returned, except the link and the code; the log gets fixed lines only.
 import { randomBytes } from "node:crypto";
+import { setTimeout as sleep } from "node:timers/promises";
 
 import { HelperError } from "./errors.mjs";
 import { closing, run, start, stop } from "./run.mjs";
@@ -16,6 +17,7 @@ import {
   githubRefused,
   githubSignIn,
   githubUser,
+  httpError,
   reposPage,
 } from "./tools.mjs";
 
@@ -76,6 +78,14 @@ function drivers(config) {
       lifeMs: limits.claudeSignInMs,
     },
   };
+}
+
+// How the tool of a failed sign-in ended, for the log: fixed words and numbers, never its text.
+function ending(signIn) {
+  if (signIn.reason === "no_link") return "no link in time";
+  const { exitCode, signalCode } = signIn.child;
+  const exit = `exit ${exitCode ?? signalCode}`;
+  return signIn.httpError === null ? exit : `${exit}, ${signIn.httpError}`;
 }
 
 // Resolves with the promise's value, or with undefined after ms.
@@ -276,7 +286,7 @@ export function createAccounts(config, store, log) {
     if (account.signIn === signIn) account.signIn = null;
     account.problem = outcome === "signed_in" || outcome === "cancelled" ? null : outcome;
     store.setWaiting(kind, false);
-    log(`${kind} sign-in ended: ${outcome}`);
+    log(`${kind} sign-in ended: ${outcome}${outcome === "failed" ? ` (${ending(signIn)})` : ""}`);
   }
 
   // Starts the tool and watches its output for the link (and the code). signIn.link resolves true
@@ -300,6 +310,7 @@ export function createAccounts(config, store, log) {
       codeSent: false,
       ended: false,
       leftover: false, // signed in already, and about to be stopped
+      httpError: null, // what the provider answered a tool that gave up before its link
     };
     let linkFound;
     signIn.link = new Promise((resolve) => {
@@ -328,6 +339,7 @@ export function createAccounts(config, store, log) {
       const onEnd = () => {
         if (signIn.ended) return;
         signIn.ended = true;
+        signIn.httpError = httpError(text);
         linkFound(false);
         settle(kind, signIn).then(resolve, resolve);
       };
@@ -335,6 +347,22 @@ export function createAccounts(config, store, log) {
       child.once("close", onEnd);
     });
     return signIn;
+  }
+
+  // Starts the tool and waits for its link. Resolves with the sign-in, or with null once the tool
+  // has ended without a link: by itself, or stopped because the time was up.
+  async function startTool(kind, until) {
+    if (closing()) return null;
+    const signIn = begin(kind);
+    log(`${kind} sign-in started`);
+    const found = await within(signIn.link, until - Date.now());
+    if (found === true && !signIn.ended) return signIn;
+    if (!signIn.ended) {
+      signIn.reason ??= "no_link";
+      stop(signIn.child, limits.killGraceMs);
+    }
+    await signIn.done;
+    return null;
   }
 
   // Stops the sign-in that is waiting, if there is one, and waits until its end is settled.
@@ -399,24 +427,29 @@ export function createAccounts(config, store, log) {
         await check(kind, true);
         account.problem = null;
         if (account.status === "signed_in") return view(kind);
-        if (closing()) throw new HelperError(500, "failed");
-        const tool = tools[kind];
-        const signIn = begin(kind);
-        log(`${kind} sign-in started`);
-        const found = await within(signIn.link, limits.linkWaitMs);
-        if (found !== true || signIn.ended) {
-          // No link in time, or the tool ended first.
-          signIn.reason ??= "no_link";
-          stop(signIn.child, limits.killGraceMs);
-          await signIn.done;
+        const until = Date.now() + limits.linkWaitMs;
+        let signIn = await startTool(kind, until);
+        // gh and codex ask for their code once, and give up when that one request fails. The person
+        // has seen nothing yet, so the tool gets a second start, within the same wait.
+        if (
+          signIn === null &&
+          account.status !== "signed_in" &&
+          Date.now() + limits.startAgainMs < until
+        ) {
+          account.problem = null;
+          await sleep(limits.startAgainMs);
+          signIn = await startTool(kind, until);
+        }
+        if (signIn === null) {
           if (account.status === "signed_in") return view(kind);
           throw new HelperError(500, "failed");
         }
-        signIn.expiresAt = Date.now() + tool.lifeMs;
+        const { lifeMs } = tools[kind];
+        signIn.expiresAt = Date.now() + lifeMs;
         signIn.timer = setTimeout(() => {
           signIn.reason ??= "expired";
           stop(signIn.child, limits.killGraceMs);
-        }, tool.lifeMs);
+        }, lifeMs);
         account.signIn = signIn;
         store.setWaiting(kind, true);
         return view(kind);

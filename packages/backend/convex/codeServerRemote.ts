@@ -1,9 +1,13 @@
 "use node";
-// Sign-ins and projects on a code server (docs/code/servers.md): what a server's card on the
-// Servers page reads and does. Every action asks the helper, the small program on the server
-// that Caddy serves at https://<ip>/__factory/*, and returns its answer cleaned
-// (lib/codeServerRemote.ts). Only the server's own owner may call them. Factory keeps none of
-// it: no token, no code, and no copy of a server's sign-ins or projects.
+// What a server's card on the Servers page reads and does on the server itself
+// (docs/code/servers.md): pairing, sign-ins and projects. Every action asks the helper, the small
+// program on the server that Caddy serves at https://<ip>/__factory/*, and returns its answer
+// cleaned (lib/codeServerRemote.ts). Only the server's own owner may call them. Factory keeps none
+// of it: no token, no code, and no copy of a server's sign-ins or projects.
+//
+// This file must not import lib/gcp.ts, not even through another file: a person waits for every
+// answer here, and Google's library is slow to load. On 2026-12-10, pairing from codeServersNode.ts,
+// which loads it, sometimes waited about 9 s inside Convex before it called the server.
 import { type Infer, v } from "convex/values";
 
 import { internal } from "./_generated/api";
@@ -40,6 +44,8 @@ const LIMIT_MS = 10_000;
  * one step per account at a time, so stopping a sign-in waits for a start that is still under way.
  */
 const ACCOUNT_LIMIT_MS = 60_000;
+/** How long the helper gets to make a pairing token: T3 Code's tool takes one to three seconds. */
+const PAIR_LIMIT_MS = 15_000;
 /** No real answer comes near this size. A larger one is not read to its end. */
 const MAX_ANSWER_BYTES = 1_000_000;
 
@@ -161,6 +167,38 @@ async function ask(
   if (outcome.kind !== "ok") refuse(outcome);
   return outcome.body;
 }
+
+/**
+ * A one-time pairing token from the server, for the app at /code: the browser opens
+ * /code/pair?host=<url>#token=<token> and T3 Code's own pairing takes it from there.
+ */
+export const pair = action({
+  args: { id: v.id("codeServers") },
+  returns: v.object({ host: v.string(), token: v.string(), label: v.string() }),
+  handler: async (ctx, a): Promise<{ host: string; token: string; label: string }> => {
+    const { server, handle } = await ctx.runQuery(internal.codeServers.forViewer, {
+      id: a.id,
+      ownerOnly: true,
+    });
+    const s = server as Doc<"codeServers">;
+    if (s.status !== "ready" || !s.ip || !s.pairSecretCipher) {
+      fail("conflict", "The server is not ready yet.");
+    }
+    const outcome = await callHelper(
+      { ip: s.ip, pairSecretCipher: s.pairSecretCipher },
+      "POST",
+      "pair",
+      { label: `Factory (@${handle})` },
+      PAIR_LIMIT_MS,
+    );
+    if (outcome.kind === "unreachable")
+      fail("server_unreachable", "The server did not answer. Choose Refresh in its menu.");
+    if (outcome.kind !== "ok") fail("server_unreachable", "The server refused to pair.");
+    const { token } = outcome.body;
+    if (typeof token !== "string") fail("server_unreachable", "The server sent no pairing token.");
+    return { host: `https://${s.ip}`, token, label: s.name };
+  },
+});
 
 const stateResultV = v.object({
   reach: v.union(v.literal("ok"), v.literal("old"), v.literal("unreachable")),
