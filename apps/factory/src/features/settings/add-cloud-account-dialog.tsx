@@ -1,7 +1,8 @@
 // Adds a Google Cloud account (owners only): a name, the service account key (a .json file read
 // into the field, or its text pasted), the zone servers run in, and optionally the service
 // account the machines run as. The backend checks the key with Google, then stores it
-// encrypted; it is never sent back. The key leaves this dialog's state when it closes.
+// encrypted; it is never sent back. The key leaves this dialog's state when it closes. Add server
+// always uses the oldest account, so when one exists the text says new servers keep going there.
 import { toastManager } from "@birdwatch/factory-ui/src/components/toast";
 import {
   Alert,
@@ -44,9 +45,12 @@ const NO_PROBLEMS: Problems = { name: null, key: null, zone: null, vm: null };
 export function AddCloudAccountDialog({
   open,
   onOpenChange,
+  newServersIn,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** The name of the account new servers go in now (the oldest), or null when there is none. */
+  newServersIn: string | null;
 }) {
   const add = useAddCloudAccount();
   const fileRef = useRef<HTMLInputElement>(null);
@@ -127,7 +131,10 @@ export function AddCloudAccountDialog({
       toastManager.add({
         type: "success",
         title: `Added ${trimmed}`,
-        description: "People can now create servers in it.",
+        description:
+          newServersIn === null
+            ? "People can now add servers."
+            : `New servers keep going in ${newServersIn}. ${trimmed} is used once the older accounts are removed.`,
       });
       reset();
       onOpenChange(false);
@@ -148,15 +155,17 @@ export function AddCloudAccountDialog({
           <DialogHeader>
             <DialogTitle>Add Google Cloud account</DialogTitle>
             <DialogDescription>
-              Code servers are created in its project. Factory checks the key with Google, stores it
-              encrypted, and never shows it again.
+              {newServersIn === null
+                ? "Code servers are created in its project."
+                : `New servers keep going in ${newServersIn}, the oldest account; this one is used once the older ones are removed.`}{" "}
+              Factory checks the key with Google, stores it encrypted, and never shows it again.
             </DialogDescription>
           </DialogHeader>
           <DialogPanel>
             <div className="flex flex-col gap-4">
               <FormField
                 error={problems.name}
-                hint="People pick it when they add a server."
+                hint="Shown next to each server made in it."
                 id="account-name"
                 label="Name"
               >

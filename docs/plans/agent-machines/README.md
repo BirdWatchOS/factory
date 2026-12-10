@@ -46,7 +46,7 @@ built for code servers (Proposed, [P126](../../design/decisions.md#p126)); see
   `t3 serve` runs in a container without systemd, with no code changes. The image pins the
   version; updates swap the image. T3 Code's server runs as it is, with our patches
   (Decided, [D96](../../design/decisions.md#d96)). The code servers built on 2026-12-10
-  run under systemd instead (Proposed, [P121](../../design/decisions.md#p121),
+  run under systemd instead (Decided, [D105](../../design/decisions.md#d105),
   [infra/code-server](../../../infra/code-server/README.md)); for them it replaces P114.
   See [03](./03-gcp-plan.md#the-agent-server-in-docker).
 - **Idle stop and wake (Proposed, [P115](../../design/decisions.md#p115)).** Google bills a

@@ -18,9 +18,10 @@ design changes, they change with it (D16).
 > show titled threads as a Slack-style timeline of topic cards, oldest at the top.
 > Replies never move a card. Thread and task panels open at the latest reply or the unread **New** line.
 > Tasks stand alone, linked to roots; old tasks move out of channels.
-> **Decided (D95–D97, 2026-12-10):** T3 Code runs at `/code`, with servers added
-> from Settings. The verbatim copy has our overlay and patches, and keeps T3's
-> name and look. Details are Proposed (P119–P126); the trademark question is
+> **Decided (D95–D106, 2026-12-10):** T3 Code runs at `/code`, with servers added
+> from Settings in one click. The front end is part of Factory; T3 Code's backend runs on each
+> server. The verbatim copy has our overlay and patches, and keeps T3's name and look. Other
+> details are Proposed (P119, P120, P122, P124, P126, P127); the trademark question is
 > Open (O53). See [docs/code](../code/README.md).
 > Apart from `/code`, the rest of Factory, running coding agents in sessions, is still design only (D8).
 > **Decided (D61):** the architecture
@@ -69,8 +70,8 @@ git-ignored `.envs/`. T3 Code's server runs as it is, with our patches
 rework (D61), not a replacement for it.
 
 T3 Code at `/code`, its copy, servers and cloud accounts are documented in
-[docs/code](../code/README.md) (Decided, D95–D97; details Proposed, P119–P126;
-trademark Open, O53).
+[docs/code](../code/README.md) (Decided, D95–D106; other details Proposed, P119, P120, P122,
+P124, P126 and P127; trademark Open, O53).
 
 ## Code guide
 

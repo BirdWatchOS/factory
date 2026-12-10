@@ -114,9 +114,12 @@ function moveServer(
   store.setQuery(api.codeServers.list, {}, withServerStatus(servers, id, change));
 }
 
-/** Adds a code server. The dialog shows errors itself; the new row arrives live. */
+/**
+ * Adds a code server with one click: the backend uses what the owners prepared (the oldest cloud
+ * account, the standard size, your handle as the name). Errors toast; the new row arrives live.
+ */
 export function useCreateServer() {
-  return useBoardMutation(api.codeServers.create, undefined, { errorToast: false });
+  return useBoardMutation(api.codeServers.create);
 }
 
 export function useStartServer() {

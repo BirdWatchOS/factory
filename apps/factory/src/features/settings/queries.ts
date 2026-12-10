@@ -13,7 +13,7 @@ export const settingsQ = {
   tokens: () => convexQuery(api.people.tokens, {}),
   /** Code servers: yours, or everyone's for owners. Live, so statuses change on their own. */
   codeServers: () => convexQuery(api.codeServers.list, {}),
-  /** The cloud accounts code servers are made in, without their keys. Everyone sees them. */
+  /** The cloud accounts code servers are made in, oldest first, without their keys. */
   cloudAccounts: () => convexQuery(api.codeServers.cloudAccounts, {}),
 };
 

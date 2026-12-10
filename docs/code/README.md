@@ -95,7 +95,7 @@ the overlay instead. `pnpm code check` keeps everyone honest.
   `FACTORY_SKIP_CODE_BUILD=1` to skip it.
 - The page itself goes through Factory's route `/code/$`
   ([apps/factory/src/routes/code.$.ts](../../apps/factory/src/routes/code.$.ts)). A person who
-  is not signed in to Factory is sent to the sign-in page first (Proposed, P119). The
+  is not signed in to Factory is sent to the sign-in page first (Decided, D99). The
   scripts, styles and fonts under `/code/assets` are public files, as on T3's own site.
 - In hosted mode the app keeps its list of servers in the browser and talks to each server
   directly. Factory never sees that traffic. Factory only hands the browser a pairing link

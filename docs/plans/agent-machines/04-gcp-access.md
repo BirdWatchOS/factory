@@ -8,7 +8,7 @@ How to manage agent machines on Google Compute Engine with the service account k
 > Compute Engine rights only, not project Owner, is **Proposed
 > ([P118](../../design/decisions.md#p118))**. The machine itself, Docker and idle stop are still
 > Proposed in [03](./03-gcp-plan.md); the code servers built on 2026-12-10 use this key and run
-> under systemd instead of Docker ([P121](../../design/decisions.md#p121),
+> under systemd instead of Docker (Decided, [D105](../../design/decisions.md#d105),
 > [docs/code/servers.md](../../code/servers.md)). Google facts were read on 2026-12-10.
 
 ## What was set up

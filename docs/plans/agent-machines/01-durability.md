@@ -113,7 +113,7 @@ the agent server these eight things:
 
 T3 Code itself needs no systemd: H4 can be Docker's restart policy (see
 [03](./03-gcp-plan.md#the-agent-server-in-docker)). The code servers built on 2026-12-10
-run under systemd instead (Proposed, [P121](../../design/decisions.md#p121),
+run under systemd instead (Decided, [D105](../../design/decisions.md#d105),
 [infra/code-server](../../../infra/code-server/README.md)); for them it replaces P114.
 
 ## Failure drills

@@ -32,8 +32,8 @@ there and turns itself off if not, so agents start through a plain `/bin/sh` wra
 documents Docker only for its development container, not for running its server, and ships
 no Dockerfile, so this setup is ours to own.
 
-The code servers built on 2026-12-10 run under systemd instead (Proposed,
-[P121](../../design/decisions.md#p121), [infra/code-server](../../../infra/code-server/README.md));
+The code servers built on 2026-12-10 run under systemd instead (Decided,
+[D105](../../design/decisions.md#d105), [infra/code-server](../../../infra/code-server/README.md));
 for them it replaces P114.
 
 **What the container needs:**

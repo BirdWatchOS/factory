@@ -1,7 +1,8 @@
 // Cloud accounts as a table: the name and provider, the project, the zone, the key's service
 // account (and the one the machines run as, if set), how many servers use it, and for owners
-// Remove, turned off with a reason while servers use it. In a narrow window the zone and
-// service accounts fold under the name, and on a phone each account is a card (SETTINGS_TABLE).
+// Remove, turned off with a reason while servers use it. The account Add server uses is marked
+// "New servers go here". In a narrow window the zone and service accounts fold under the name,
+// and on a phone each account is a card (SETTINGS_TABLE).
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
 import { Button } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/button";
 import { SharedTooltipTrigger } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/shared-tooltip";
@@ -13,6 +14,8 @@ import {
   TableHeader,
   TableRow,
 } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/table";
+
+import { Chip } from "~/components/chip";
 
 import type { CloudAccountRow } from "./queries";
 import { SETTINGS_TABLE } from "./settings-section";
@@ -56,10 +59,13 @@ function RemoveButton({
 
 export function CloudAccountsTable({
   accounts,
+  newServersId,
   onRemove,
 }: {
   accounts: readonly CloudAccountRow[];
-  /** Owners remove an account; absent for members. */
+  /** The account Add server creates new servers in (the oldest), marked in its row. */
+  newServersId: CloudAccountRow["id"] | null;
+  /** Owners remove an account; without it the table has no Remove column. */
   onRemove?: (account: CloudAccountRow) => void;
 }) {
   return (
@@ -84,10 +90,17 @@ export function CloudAccountsTable({
         <TableBody className={SETTINGS_TABLE.body}>
           {accounts.map((account) => (
             <TableRow className={SETTINGS_TABLE.row} key={account.id}>
-              <TableCell className={cn(SETTINGS_TABLE.cell, SETTINGS_TABLE.main, "max-w-56")}>
-                <span className="block truncate font-medium text-foreground text-sm">
-                  {account.name}
-                </span>
+              <TableCell className={cn(SETTINGS_TABLE.cell, SETTINGS_TABLE.main, "max-w-72")}>
+                <div className="flex min-w-0 items-center gap-1.5">
+                  <span className="truncate font-medium text-foreground text-sm">
+                    {account.name}
+                  </span>
+                  {account.id === newServersId ? (
+                    <Chip size="sm" tone="info">
+                      New servers go here
+                    </Chip>
+                  ) : null}
+                </div>
                 <span className="block truncate text-muted-foreground">Google Cloud</span>
                 <span className={cn("block truncate text-muted-foreground", SETTINGS_TABLE.folded)}>
                   {account.zone} · {account.clientEmail}

@@ -83,6 +83,7 @@ export const SETTINGS_GROUPS: readonly {
         to: "/board/$board/settings/cloud-accounts",
         label: "Cloud accounts",
         icon: CloudIcon,
+        ownerOnly: true,
       },
     ],
   },
