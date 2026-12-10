@@ -115,8 +115,23 @@ gcloud compute instances create factory-toan \
 A stopped VM still bills its disk. A running `e2-standard-4` with its disk is about $111 a month
 ([02](./02-providers.md)), so stop machines you are not using.
 
-Not tried end to end on 2026-12-10: creating a VM and signing in through OS Login. The key holds
-every permission those steps need.
+**Tried on 2026-12-10** with the `factory` profile, on an `e2-micro` VM named
+`factory-smoke-test`: the create command above (with a 10 GB disk), SSH, stop, start and delete
+all worked.
+
+| Step   | Result                                                                                       |
+| ------ | -------------------------------------------------------------------------------------------- |
+| Create | Running in about 15 s.                                                                       |
+| SSH    | Signed in as the key's OS Login user (`sa_<number>`), with sudo. The VM ran as `factory-vm`. |
+| Stop   | About 53 s to stopped.                                                                       |
+| Start  | About 17 s to running; SSH answered about 33 s later.                                        |
+| Delete | About 57 s. The boot disk went with it; nothing was left.                                    |
+
+The first SSH a few seconds after creating a VM can fail while the VM is still booting: wait a
+little and try again. The first SSH from a computer makes an SSH key pair at
+`~/.ssh/google_compute_engine` and adds its public half to the key's OS Login profile; later
+sign-ins reuse it. Times on an `e2-standard-4` may differ: measuring them is a first step in
+[03](./03-gcp-plan.md#first-steps).
 
 ## Use it from code
 
