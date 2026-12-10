@@ -4,12 +4,13 @@ A plan to run coding agents on our own cloud machines: one machine per person, o
 Compute Engine. Each machine runs one long-lived agent server that starts and supervises the
 person's harnesses (Claude Code, Codex) itself, the way T3 Code's server does on a laptop.
 
-> **Status.** Written on 2026-12-09 at the user's request ("the plan using gcp"). One part is
-> Decided: access to Google Cloud, through the project `birdwatch-ai` and a service account key
+> **Status.** Written on 2026-12-09 at the user's request ("the plan using gcp").
+> Access to Google Cloud is Decided: the project `birdwatch-ai` and a service account key
 > in the git-ignored `.envs/` ([D94](../../design/decisions.md#d94), set up on 2026-12-10; see
-> [04](./04-gcp-access.md)). Every other statement is **Proposed** (our recommendation, waiting
+> [04](./04-gcp-access.md)). T3 Code's server runs as it is, with our patches
+> (Decided, [D96](../../design/decisions.md#d96)). The remaining plan is **Proposed** (our recommendation, waiting
 > for a yes) or **Open** (needs a decision): [P110](../../design/decisions.md#p110)–[P118](../../design/decisions.md#p118)
-> and [O47](../../design/decisions.md#o47)–[O52](../../design/decisions.md#o52). The architecture
+> and [O48](../../design/decisions.md#o48)–[O52](../../design/decisions.md#o52). The architecture
 > is being reworked by the user (Decided, [D61](../../design/decisions.md#d61)); this plan is input
 > to that rework, not a replacement for it. Vendor facts were read on 2026-12-07 and T3 Code
 > facts at commit `cba2f06`. Prices and limits change: re-read them before relying on a number.
@@ -25,7 +26,9 @@ processes, the git worktrees and a local SQLite database, and recovers them itse
 crash. That is T3 Code's shape ([03](../../design/03-t3code-study.md#2-architecture-in-one-page)).
 The cloud part shrinks to a small
 [control plane](../../design/02-glossary.md#agent-machines-proposed-plan-p110) that starts and stops machines and routes
-people to them.
+people to them. The Convex leaning of Open [O51](../../design/decisions.md#o51) is
+built for code servers (Proposed, [P126](../../design/decisions.md#p126)); see
+[servers](../../code/servers.md#how-it-works).
 
 ## The plan in one page
 
@@ -41,8 +44,11 @@ people to them.
   and a drill suite that proves them before we rely on a provider. See [01](./01-durability.md).
 - **T3 Code's server in Docker on the VM (Proposed, [P114](../../design/decisions.md#p114)).**
   `t3 serve` runs in a container without systemd, with no code changes. The image pins the
-  version; updates swap the image. Whether we run T3 Code's server as it is or rebuild it is
-  Open ([O47](../../design/decisions.md#o47)). See [03](./03-gcp-plan.md#the-agent-server-in-docker).
+  version; updates swap the image. T3 Code's server runs as it is, with our patches
+  (Decided, [D96](../../design/decisions.md#d96)). The code servers built on 2026-12-10
+  run under systemd instead (Decided, [D105](../../design/decisions.md#d105),
+  [infra/code-server](../../../infra/code-server/README.md)); for them it replaces P114.
+  See [03](./03-gcp-plan.md#the-agent-server-in-docker).
 - **Idle stop and wake (Proposed, [P115](../../design/decisions.md#p115)).** Google bills a
   VM by its state, not by what runs in it. The agent server reports when it is idle; the control
   plane stops the VM and starts it again on demand. See
@@ -77,9 +83,9 @@ relative to that folder.
 ## Decisions and terms
 
 - **Decisions** are in [decisions.md](../../design/decisions.md): Decided
-  [D94](../../design/decisions.md#d94), Proposed
+  [D94](../../design/decisions.md#d94) and [D96](../../design/decisions.md#d96), Proposed
   [P110](../../design/decisions.md#p110)–[P118](../../design/decisions.md#p118), Open
-  [O47](../../design/decisions.md#o47)–[O52](../../design/decisions.md#o52).
+  [O48](../../design/decisions.md#o48)–[O52](../../design/decisions.md#o52).
 - **Terms** are in the glossary's
   [Agent machines section](../../design/02-glossary.md#agent-machines-proposed-plan-p110):
   harness, agent machine, agent server, control plane, machine generation, idle stop, failure drill

@@ -5,9 +5,9 @@ hosts T3's web app at `https://factory.birdwatch.com/code`; the browser talks st
 over HTTPS and WebSocket after T3's normal pairing. These files set up such a VM from a blank
 Ubuntu image.
 
-> **Status: Proposed.** Built and tested on 2026-12-10 (see [How it was tested](#how-it-was-tested)).
-> It runs T3's server under systemd on the VM, not in Docker as
-> [03](../../docs/plans/agent-machines/03-gcp-plan.md) proposes.
+> **Status: Decided ([D105](../../docs/design/decisions.md#d105)).** Built and tested on 2026-12-10
+> (see [How it was tested](#how-it-was-tested)). It runs T3's server under systemd on the VM, not
+> in Docker as [03](../../docs/plans/agent-machines/03-gcp-plan.md) proposes.
 
 ## Files
 

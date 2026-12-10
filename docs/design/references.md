@@ -32,6 +32,11 @@ before building against them.
 | Their TypeScript, formatter and Tailwind setup       | `apps/web/tsconfig.json`, `tsconfig.base.json` (strict, `exactOptionalPropertyTypes`, Bundler resolution); root `vite.config.ts` `fmt` block (oxfmt 0.79.0 through vite-plus 1.8.0, defaults: width 100, double quotes, trailing commas) and `lint` block (oxlint 1.94.0; their own `oxlint-plugin-t3code` and `@shadcn/lint`); `apps/web/src/index.css` (theme tokens and custom utilities) |
 | Patched dependencies                                 | `pnpm-workspace.yaml` `patchedDependencies`: `@pierre/diffs@1.7.0-beta.4`; `apps/web/package.json`: `@pierre/words` as a local tarball                                                                                                                                                                                                                                                       |
 
+- T3 Code's [TRADEMARK.md](https://github.com/pingdotgg/t3code/blob/cba2f06bc7fcaf14eb6a43754a03415ba9652c5f/TRADEMARK.md),
+  read 2026-12-10 at `cba2f06` (`_references/t3code/TRADEMARK.md`): published forks
+  should use their own name and icons and say unmistakably that they are unofficial.
+  Used by D97 and O53.
+
 How these were read: four read-only Codex (`gpt-6.1-sol`) sweeps over the
 checkout, with their key claims spot-checked against the source (checkpoint
 ref prefix, 50 MiB handoff limit, 128-event replay cap, Codex `app-server`
@@ -295,7 +300,7 @@ The linter and formatter (D54), at the versions T3 Code pins. They replace Biome
 ## Agent machines (read 2026-12-07)
 
 Sources for the [agent machines plan](../plans/agent-machines/README.md) (P110–P117,
-O47–O52). Vendor pages were read on 2026-12-07 through Codex sweeps with live web search; a
+O48–O52; O47 settled by D96). Vendor pages were read on 2026-12-07 through Codex sweeps with live web search; a
 separate checker re-read the pages that decide the ranking. Prices, limits and product states
 change: re-read them before relying on a number.
 
@@ -338,6 +343,13 @@ change: re-read them before relying on a number.
   https://docs.cloud.google.com/compute/docs/instances/idle-vm-recommendations-overview.
 - Incidents: https://status.cloud.google.com/incidents/Xs2XTHzAVC9YnafnPyzj (europe-west2-b,
   2026-10-19), https://status.cloud.google.com/incidents/ow5i3PPK96RduMcb1SsW (2025-06-12).
+
+**Let's Encrypt (read 2026-12-10):**
+
+- Matthew McPherrin, "6-day and IP Address Certificates are Generally Available"
+  (2026-01-15): https://letsencrypt.org/2026/01/15/6day-and-ip-general-availability.
+  Short-lived certificates (160 hours, the `shortlived` ACME profile) and IP address
+  certificates are generally available. Used by P120.
 
 **AWS:** https://docs.aws.amazon.com/ebs/latest/userguide/ebs-volume-types.html (durability),
 https://docs.aws.amazon.com/ebs/latest/userguide/ebs-multi-az-volumes.html,

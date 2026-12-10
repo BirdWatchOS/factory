@@ -12,10 +12,14 @@ import { fail } from "./lib/errors";
 import { viewerMutation, viewerQuery } from "./lib/functions";
 import { codeServerStatus } from "./schema";
 
-/** Machine sizes people can pick (docs/plans/agent-machines/03-gcp-plan.md#the-machine). */
+/** Machine sizes a server may have (docs/plans/agent-machines/03-gcp-plan.md#the-machine). */
 export const MACHINE_TYPES = ["e2-standard-2", "e2-standard-4", "e2-standard-8"];
 export const DISK_SIZES_GB = [50, 100, 200];
+/** What a new server gets unless create is told otherwise: 2 vCPU, 8 GB (D103) and a 100 GB disk. */
+export const DEFAULT_MACHINE_TYPE = "e2-standard-2";
+export const DEFAULT_DISK_GB = 100;
 const MAX_SERVERS_PER_PERSON = 5;
+const MAX_NAME_LENGTH = 40;
 /** A server still "creating" after this long had its create action fail before it started. */
 const CREATE_STALE_MS = 15 * 60_000;
 
@@ -86,12 +90,16 @@ export const list = viewerQuery({
   },
 });
 
-/** Cloud accounts, without their keys. Everyone sees them, to pick one for a new server. */
+/**
+ * Cloud accounts, oldest first, without their keys: the first is the one Add server uses (create).
+ * Owners prepare them on their own settings page; anyone signed in may read the list, which the
+ * Servers page uses to know whether a server can be added.
+ */
 export const cloudAccounts = viewerQuery({
   args: {},
   returns: v.array(cloudAccountV),
   handler: async (ctx) => {
-    const rows = await ctx.db.query("cloudAccounts").take(100);
+    const rows = await ctx.db.query("cloudAccounts").order("asc").take(100);
     const out = [];
     for (const r of rows) {
       const servers = await ctx.db
@@ -125,25 +133,57 @@ function instanceSlug(name: string): string {
   return `factory-code-${slug || "server"}-${Date.now().toString(36).slice(-5)}`;
 }
 
-/** Adds a code server: a new VM in the chosen cloud account, set up in the background. */
+/**
+ * A name none of the person's servers has: their handle, then <handle>-2, <handle>-3, and so on.
+ * Names are compared without case, the way people read them.
+ */
+function freeName(handle: string, servers: Doc<"codeServers">[]): string {
+  const taken = new Set(servers.map((s) => s.name.toLowerCase()));
+  for (let n = 1; ; n++) {
+    const suffix = n === 1 ? "" : `-${n}`;
+    const name = `${handle.slice(0, MAX_NAME_LENGTH - suffix.length)}${suffix}`;
+    if (!taken.has(name.toLowerCase())) return name;
+  }
+}
+
+/**
+ * Adds a code server: a new VM, set up in the background. One click is enough, because owners
+ * prepare the rest: every argument is optional. A missing one becomes the oldest cloud account,
+ * DEFAULT_MACHINE_TYPE, DEFAULT_DISK_GB, or a name from the person's handle. Values that are
+ * given are checked.
+ */
 export const create = viewerMutation({
   args: {
-    name: v.string(),
-    cloudAccountId: v.id("cloudAccounts"),
-    machineType: v.string(),
-    diskGb: v.number(),
+    name: v.optional(v.string()),
+    cloudAccountId: v.optional(v.id("cloudAccounts")),
+    machineType: v.optional(v.string()),
+    diskGb: v.optional(v.number()),
   },
   returns: v.id("codeServers"),
   handler: async (ctx, a) => {
-    const name = a.name.trim();
-    if (name.length < 1 || name.length > 40)
-      fail("invalid_request", "A server name is 1 to 40 characters.");
-    if (!MACHINE_TYPES.includes(a.machineType))
+    const given = a.name?.trim();
+    if (given !== undefined && (given.length < 1 || given.length > MAX_NAME_LENGTH))
+      fail("invalid_request", `A server name is 1 to ${MAX_NAME_LENGTH} characters.`);
+    const machineType = a.machineType ?? DEFAULT_MACHINE_TYPE;
+    if (!MACHINE_TYPES.includes(machineType))
       fail("invalid_request", "Pick one of the listed machine sizes.");
-    if (!DISK_SIZES_GB.includes(a.diskGb))
+    const diskGb = a.diskGb ?? DEFAULT_DISK_GB;
+    if (!DISK_SIZES_GB.includes(diskGb))
       fail("invalid_request", "Pick one of the listed disk sizes.");
-    const account = await ctx.db.get(a.cloudAccountId);
-    if (!account) fail("not_found", "No such cloud account.");
+    let account: Doc<"cloudAccounts"> | null;
+    if (a.cloudAccountId === undefined) {
+      // The first account the owners added (a table query runs in creation order).
+      account = await ctx.db.query("cloudAccounts").order("asc").first();
+      if (!account) {
+        fail(
+          "not_configured",
+          "No cloud account yet. An owner adds one in Settings, Cloud accounts.",
+        );
+      }
+    } else {
+      account = await ctx.db.get(a.cloudAccountId);
+      if (!account) fail("not_found", "No such cloud account.");
+    }
     const mine = await ctx.db
       .query("codeServers")
       .withIndex("by_owner", (q) => q.eq("owner", ctx.caller.principal))
@@ -151,6 +191,8 @@ export const create = viewerMutation({
     if (mine.length >= MAX_SERVERS_PER_PERSON) {
       fail("conflict", `You already have ${MAX_SERVERS_PER_PERSON} servers. Delete one first.`);
     }
+    // Below the limit, mine holds every server the person has, so the name is free.
+    const name = given ?? freeName(ctx.caller.handle, mine);
     const now = Date.now();
     const id = await ctx.db.insert("codeServers", {
       name,
@@ -158,8 +200,8 @@ export const create = viewerMutation({
       cloudAccountId: account._id,
       instanceName: instanceSlug(name),
       zone: account.zone,
-      machineType: a.machineType,
-      diskGb: a.diskGb,
+      machineType,
+      diskGb,
       status: "creating",
       message: "Creating the machine",
       phaseStartedAt: now,

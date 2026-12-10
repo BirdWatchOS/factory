@@ -5,8 +5,8 @@ and a coding agent, and gives it a task. They watch it work, answer its
 questions, and take the result ([vision](./00-vision.md)).
 
 We learn from T3 Code (`_references/t3code`), an open-source GUI for coding
-agents. We do not port it. We take its good parts and rebuild them in our own
-design (D1).
+agents. We take its good parts and rebuild them in our own design (Decided, D1),
+except the verbatim copy at `/code` (Decided, D96).
 
 These docs describe the whole system and stay with the project: when the
 design changes, they change with it (D16).
@@ -18,8 +18,13 @@ design changes, they change with it (D16).
 > show titled threads as a Slack-style timeline of topic cards, oldest at the top.
 > Replies never move a card. Thread and task panels open at the latest reply or the unread **New** line.
 > Tasks stand alone, linked to roots; old tasks move out of channels.
-> The rest of Factory, running coding agents
-> in sessions, is still design only (D8). **Decided (D61):** the architecture
+> **Decided (D95–D106, 2026-12-10):** T3 Code runs at `/code`, with servers added
+> from Settings in one click. The front end is part of Factory; T3 Code's backend runs on each
+> server. The verbatim copy has our overlay and patches, and keeps T3's name and look. Other
+> details are Proposed (P119, P120, P122, P124, P126, P127); the trademark question is
+> Open (O53). See [docs/code](../code/README.md).
+> Apart from `/code`, the rest of Factory, running coding agents in sessions, is still design only (D8).
+> **Decided (D61):** the architecture
 > is being reworked. Its docs, diagrams, server and runner code, and decisions
 > were removed on 2026-12-07; they are in git at commit `f78ff77`. Every
 > statement is marked **Decided** (the user said so), **Proposed** (our
@@ -58,10 +63,15 @@ Running coding agents on our own cloud machines, one per person on Google Comput
 has its own plan: [docs/plans/agent-machines](../plans/agent-machines/README.md), written on
 2026-12-09 at the user's request. Access to Google Cloud is Decided
 ([D94](./decisions.md#d94)): the project `birdwatch-ai` and a service account key in the
-git-ignored `.envs/`. The rest is Proposed
+git-ignored `.envs/`. T3 Code's server runs as it is, with our patches
+(Decided, [D96](./decisions.md#d96), settling O47). The rest is Proposed
 ([P110](./decisions.md#p110)–[P118](./decisions.md#p118)) and Open
-([O47](./decisions.md#o47)–[O52](./decisions.md#o52)), and it is input to the architecture
+([O48](./decisions.md#o48)–[O52](./decisions.md#o52)), and it is input to the architecture
 rework (D61), not a replacement for it.
+
+T3 Code at `/code`, its copy, servers and cloud accounts are documented in
+[docs/code](../code/README.md) (Decided, D95–D106; other details Proposed, P119, P120, P122,
+P124, P126 and P127; trademark Open, O53).
 
 ## Code guide
 
