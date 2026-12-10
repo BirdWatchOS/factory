@@ -1,0 +1,63 @@
+// What we copy from T3 Code into code/: its server and web app, nearly verbatim.
+// Hand-written; scripts/code/sync.ts reads it ("pnpm code <command>"). Only "pull <commit>"
+// rewrites the commit below. Design: docs/code/README.md.
+{
+  "upstream": {
+    "checkout": "_references/t3code",
+    "commit": "cba2f06bc7fcaf14eb6a43754a03415ba9652c5f",
+    "commitDate": "2026-12-04",
+  },
+  "to": "code",
+
+  // Upstream paths copied as they are. Only what the server and the web app need to install and
+  // build: no desktop, mobile, marketing, docs, evals or relay. assets/prod holds the icons the
+  // web app and the server build read.
+  "include": [
+    ".gitignore",
+    ".pnpmfile.cjs",
+    "LICENSE",
+    "package.json",
+    "pnpm-lock.yaml",
+    "pnpm-workspace.yaml",
+    "tsconfig.base.json",
+    "tsconfig.effect.json",
+    "vite.config.ts",
+    "third-party-licenses.config.json",
+    "third-party-licenses",
+    "patches",
+    "assets/prod",
+    "native/libghostty-vt/LICENSE",
+    "scripts/lib",
+    "scripts/package.json",
+    "scripts/tsconfig.json",
+    "apps/server",
+    "apps/web",
+    "packages",
+  ],
+
+  // Tests stay upstream: we build and run this code, we do not develop it.
+  "exclude": [
+    "**/*.test.{ts,tsx,mts}",
+    "**/*.test-d.ts",
+    "**/__snapshots__/**",
+    "apps/server/integration/**",
+    "apps/web/test/**",
+  ],
+
+  // Our whole files: new ones (Factory's server list) and replacements for T3 brand assets.
+  "overlay": "vendor/t3code/code-overlay",
+
+  // Text replacements over the copied files ({ files: [globs], replace: [[from, to]] }). None
+  // today: the user keeps T3 Code's name and look in the app at /code (2026-12-10).
+  "rename": [],
+
+  // Small edits to upstream files, applied in name order. Make them in code/, then
+  // "pnpm code save <NNNN-name>".
+  "patches": "vendor/t3code/code-patches",
+
+  // Written by pnpm, not by the copy: never compared, never deleted.
+  "generated": ["pnpm-lock.yaml"],
+
+  // Folder names never compared or deleted (installs and build output).
+  "ignore": ["node_modules", "dist", "dist-exe", ".turbo", ".vite-plus", ".tanstack", ".git"],
+}

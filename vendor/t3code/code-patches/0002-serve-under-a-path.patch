@@ -1,0 +1,45 @@
+diff --git a/apps/web/src/appInit.tsx b/apps/web/src/appInit.tsx
+index 4f63894..5d122f3 100644
+--- a/apps/web/src/appInit.tsx
++++ b/apps/web/src/appInit.tsx
+@@ -6,6 +6,7 @@ import {
+ import type { ScopedThreadRef } from "@t3tools/contracts";
+ import type { ClientSettings } from "@t3tools/contracts/settings";
+ import { createBrowserHistory, createHashHistory } from "@tanstack/react-router";
++import { basePathHistoryOptions } from "./factory/basePath";
+ import * as Schema from "effect/Schema";
+ import { onCurrentMessagesChange } from "gt-react";
+ 
+@@ -266,7 +267,9 @@ export function startAppServices(): AppRouter {
+   startProviderAuthDelivery();
+ 
+   // Electron loads the app from a file-backed shell, so hash history avoids path resolution issues.
+-  const router = getRouter(isElectron ? createHashHistory() : createBrowserHistory());
++  const router = getRouter(
++    isElectron ? createHashHistory() : createBrowserHistory(basePathHistoryOptions()),
++  );
+ 
+   if (isElectron) {
+     syncDocumentElectronPlatformClasses(navigator.platform);
+diff --git a/apps/web/src/components/auth/PairingRouteSurface.tsx b/apps/web/src/components/auth/PairingRouteSurface.tsx
+index f904b39..b217e71 100644
+--- a/apps/web/src/components/auth/PairingRouteSurface.tsx
++++ b/apps/web/src/components/auth/PairingRouteSurface.tsx
+@@ -267,7 +267,7 @@ export function HostedPairingRouteSurface() {
+               variant="outline"
+               onClick={() => {
+                 stripPairingTokenFromUrl();
+-                window.location.href = "/";
++                window.location.href = import.meta.env.BASE_URL;
+               }}
+             >
+               <T>Cancel</T>
+@@ -283,7 +283,7 @@ export function HostedPairingRouteSurface() {
+           </Button>
+         ) : null}
+         {status === "paired" ? (
+-          <Button size="sm" variant="outline" onClick={() => (window.location.href = "/")}>
++          <Button size="sm" variant="outline" onClick={() => (window.location.href = import.meta.env.BASE_URL)}>
+             <T>Open app</T>
+           </Button>
+         ) : null}
