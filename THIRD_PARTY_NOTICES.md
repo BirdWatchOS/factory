@@ -3,15 +3,18 @@
 Factory is under the [MIT license](LICENSE). These parts were copied from other
 projects and keep their own licenses.
 
-| What                                                            | Where in this repo                                                                            | Source                                                        | License                                                    |
-| --------------------------------------------------------------- | --------------------------------------------------------------------------------------------- | ------------------------------------------------------------- | ---------------------------------------------------------- |
-| T3 Code UI files                                                | `packages/ui/src/vendor/t3code/` (see [T3 Code](#t3-code) below)                              | [pingdotgg/t3code](https://github.com/pingdotgg/t3code)       | MIT: [vendor/t3code/LICENSE](vendor/t3code/LICENSE)        |
-| T3 Code stylesheet, adapted                                     | `apps/factory/src/styles/theme.css`, `chat.css` and `app.css` (see [T3 Code](#t3-code) below) | [pingdotgg/t3code](https://github.com/pingdotgg/t3code)       | MIT: [vendor/t3code/LICENSE](vendor/t3code/LICENSE)        |
-| shadcn/ui and coss ui components                                | `packages/ui/src/components/`, `packages/ui/src/styles/agent.css`                             | [shadcn-ui/ui](https://github.com/shadcn-ui/ui), coss ui      | MIT: [LICENSES.md](packages/ui/src/components/LICENSES.md) |
-| Agent skills (`grill-with-docs`, `grilling`, `domain-modeling`) | `.agents/skills/`                                                                             | [mattpocock/skills](https://github.com/mattpocock/skills)     | MIT: below                                                 |
-| Convex agent skills (`convex` and `convex-*`)                   | `.agents/skills/convex*/`                                                                     | [convex/agent-skills](https://github.com/convex/agent-skills) | Apache-2.0: below                                          |
+| What                                                            | Where in this repo                                                                            | Source                                                               | License                                                                           |
+| --------------------------------------------------------------- | --------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| T3 Code server, web app and shared packages                     | `code/`, with `vendor/t3code/code-patches/` and `vendor/t3code/code-overlay/`                 | [pingdotgg/t3code](https://github.com/pingdotgg/t3code) at `cba2f06` | MIT: [vendor/t3code/LICENSE](vendor/t3code/LICENSE); [code/LICENSE](code/LICENSE) |
+| Rewritten `parseHref` helper                                    | `vendor/t3code/code-overlay/apps/web/src/factory/basePath.ts`                                 | `@tanstack/history@1.162.0` (TanStack)                               | MIT                                                                               |
+| T3 Code UI files                                                | `packages/ui/src/vendor/t3code/` (see [T3 Code](#t3-code) below)                              | [pingdotgg/t3code](https://github.com/pingdotgg/t3code)              | MIT: [vendor/t3code/LICENSE](vendor/t3code/LICENSE)                               |
+| T3 Code stylesheet, adapted                                     | `apps/factory/src/styles/theme.css`, `chat.css` and `app.css` (see [T3 Code](#t3-code) below) | [pingdotgg/t3code](https://github.com/pingdotgg/t3code)              | MIT: [vendor/t3code/LICENSE](vendor/t3code/LICENSE)                               |
+| shadcn/ui and coss ui components                                | `packages/ui/src/components/`, `packages/ui/src/styles/agent.css`                             | [shadcn-ui/ui](https://github.com/shadcn-ui/ui), coss ui             | MIT: [LICENSES.md](packages/ui/src/components/LICENSES.md)                        |
+| Agent skills (`grill-with-docs`, `grilling`, `domain-modeling`) | `.agents/skills/`                                                                             | [mattpocock/skills](https://github.com/mattpocock/skills)            | MIT: below                                                                        |
+| Convex agent skills (`convex` and `convex-*`)                   | `.agents/skills/convex*/`                                                                     | [convex/agent-skills](https://github.com/convex/agent-skills)        | Apache-2.0: below                                                                 |
 
 The pinned commit of each copy is in `vendor/t3code/lock.json`,
+`vendor/t3code/code.jsonc`,
 `packages/ui/src/components/NOTES.md` and `skills-lock.json`.
 
 Packages that pnpm installs are not part of this repo. Each one ships with its
@@ -20,8 +23,18 @@ own license.
 ## T3 Code
 
 Copyright (c) 2026 T3 Tools Inc. MIT license: [vendor/t3code/LICENSE](vendor/t3code/LICENSE).
-Only code is taken. T3 Code's names, logos, wordmark and product copy are not
+The UI file sets exclude T3 Code's names, logos, wordmark and product copy
 (its `TRADEMARK.md` reserves them).
+
+**The `/code` copy.** T3 Code's server, web app and shared packages at commit
+`cba2f06` live in `code/` (Decided, D96), with our patches in
+`vendor/t3code/code-patches/` and overlay in `vendor/t3code/code-overlay/`.
+`code/LICENSE` is T3's own copy of the MIT license.
+
+`/code` keeps T3 Code's name and look (Decided, D97). `code/assets/prod` holds
+T3's icons, which `TRADEMARK.md` reserves. This is a trademark question, not
+a copyright question; the MIT license covers code only. What to do about it
+is Open ([O53](docs/design/decisions.md#o53)).
 
 **Copied files.** 116 files in `packages/ui/src/vendor/t3code/`, copied by the sync
 script from T3 Code at commit `cba2f06`. Each starts with a header that names its

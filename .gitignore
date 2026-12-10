@@ -19,6 +19,9 @@ out
 coverage
 *.tsbuildinfo
 
+# T3 Code's web app, built into Factory's static files at build time (scripts/code/build-web.ts)
+apps/factory/public/code/
+
 # env
 .env
 .env*.local

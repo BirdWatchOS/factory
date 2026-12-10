@@ -34,7 +34,18 @@ we pull its later changes without losing ours.
   holding back most of the diff viewer (P31, see
   [09](./09-webapp.md#what-we-lift-from-t3-code-and-how-much-work-it-is)).
 
-## Two kinds of copied code
+## The whole-app copy at `/code`
+
+**Decided (D96).** A second way to use T3 Code is the verbatim copy of its server,
+web app and shared packages in `code/`, at a pinned commit. It has its own manifest
+(`vendor/t3code/code.jsonc`), overlay (`vendor/t3code/code-overlay/`) and small
+patches (`vendor/t3code/code-patches/`).
+
+`pnpm code <status|pull [sha]|check|diff|save <name>>` runs `scripts/code/sync.ts`.
+See [docs/code](../code/README.md). The UI file sets still use `pnpm upstream`
+and `vendor/t3code/lock.json`; the rest of this page describes them.
+
+## Two kinds of UI copies
 
 | Kind               | Where                            | How it changes                                   | Who may edit                                                            | Checks                                 |
 | ------------------ | -------------------------------- | ------------------------------------------------ | ----------------------------------------------------------------------- | -------------------------------------- |

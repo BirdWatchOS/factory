@@ -112,7 +112,9 @@ the agent server these eight things:
 | H8  | Crash-consistent snapshots of the whole disk at one moment                                                       | The database, worktrees and harness files must be restored from the same moment. |
 
 T3 Code itself needs no systemd: H4 can be Docker's restart policy (see
-[03](./03-gcp-plan.md#the-agent-server-in-docker)).
+[03](./03-gcp-plan.md#the-agent-server-in-docker)). The code servers built on 2026-12-10
+run under systemd instead (Proposed, [P121](../../design/decisions.md#p121),
+[infra/code-server](../../../infra/code-server/README.md)); for them it replaces P114.
 
 ## Failure drills
 
@@ -137,9 +139,9 @@ suite for every image upgrade.
 
 ## What we would change in our own build
 
-These need a patched or rebuilt server, so they wait for
-[O47](../../design/decisions.md#o47) (run T3 Code's server as it is, patch it, or rebuild it).
-They are **Open** until then.
+T3 Code's server runs as it is, with our patches (Decided,
+[D96](../../design/decisions.md#d96)). These further changes remain **Open**, except
+machine generation (**Proposed**, P116).
 
 1. **`synchronous = FULL`** ([O52](../../design/decisions.md#o52)). Cloud machines fail at the
    machine level. T3 Code already batches harness events into shared transactions, so FULL

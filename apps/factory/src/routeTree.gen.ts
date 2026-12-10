@@ -15,6 +15,7 @@ import { Route as ForgotPasswordRouteImport } from './routes/forgot-password'
 import { Route as McpRouteImport } from './routes/mcp'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as SignInRouteImport } from './routes/sign-in'
+import { Route as CodeSplatRouteImport } from './routes/code.$'
 import { Route as InviteTokenRouteImport } from './routes/invite.$token'
 import { Route as AuthedBoardIndexRouteImport } from './routes/_authed/board/index'
 import { Route as AuthedBoardBoardRouteImport } from './routes/_authed/board/$board'
@@ -27,8 +28,10 @@ import { Route as AuthedBoardBoardTasksRouteImport } from './routes/_authed/boar
 import { Route as AuthedBoardBoardCSplatRouteImport } from './routes/_authed/board/$board/c/$'
 import { Route as AuthedBoardBoardSettingsIndexRouteImport } from './routes/_authed/board/$board/settings/index'
 import { Route as AuthedBoardBoardSettingsAccountRouteImport } from './routes/_authed/board/$board/settings/account'
+import { Route as AuthedBoardBoardSettingsCloudAccountsRouteImport } from './routes/_authed/board/$board/settings/cloud-accounts'
 import { Route as AuthedBoardBoardSettingsConnectRouteImport } from './routes/_authed/board/$board/settings/connect'
 import { Route as AuthedBoardBoardSettingsPeopleRouteImport } from './routes/_authed/board/$board/settings/people'
+import { Route as AuthedBoardBoardSettingsServersRouteImport } from './routes/_authed/board/$board/settings/servers'
 import { Route as AuthedBoardBoardSettingsServiceKeysRouteImport } from './routes/_authed/board/$board/settings/service-keys'
 import { Route as AuthedBoardBoardSettingsTokensRouteImport } from './routes/_authed/board/$board/settings/tokens'
 
@@ -59,6 +62,11 @@ const ResetPasswordRoute = ResetPasswordRouteImport.update({
 const SignInRoute = SignInRouteImport.update({
   id: '/sign-in',
   path: '/sign-in',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CodeSplatRoute = CodeSplatRouteImport.update({
+  id: '/code/$',
+  path: '/code/$',
   getParentRoute: () => rootRouteImport,
 } as any)
 const InviteTokenRoute = InviteTokenRouteImport.update({
@@ -124,6 +132,12 @@ const AuthedBoardBoardSettingsAccountRoute =
     path: '/account',
     getParentRoute: () => AuthedBoardBoardSettingsRoute,
   } as any)
+const AuthedBoardBoardSettingsCloudAccountsRoute =
+  AuthedBoardBoardSettingsCloudAccountsRouteImport.update({
+    id: '/cloud-accounts',
+    path: '/cloud-accounts',
+    getParentRoute: () => AuthedBoardBoardSettingsRoute,
+  } as any)
 const AuthedBoardBoardSettingsConnectRoute =
   AuthedBoardBoardSettingsConnectRouteImport.update({
     id: '/connect',
@@ -134,6 +148,12 @@ const AuthedBoardBoardSettingsPeopleRoute =
   AuthedBoardBoardSettingsPeopleRouteImport.update({
     id: '/people',
     path: '/people',
+    getParentRoute: () => AuthedBoardBoardSettingsRoute,
+  } as any)
+const AuthedBoardBoardSettingsServersRoute =
+  AuthedBoardBoardSettingsServersRouteImport.update({
+    id: '/servers',
+    path: '/servers',
     getParentRoute: () => AuthedBoardBoardSettingsRoute,
   } as any)
 const AuthedBoardBoardSettingsServiceKeysRoute =
@@ -155,6 +175,7 @@ export interface FileRoutesByFullPath {
   '/mcp': typeof McpRoute
   '/reset-password': typeof ResetPasswordRoute
   '/sign-in': typeof SignInRoute
+  '/code/$': typeof CodeSplatRoute
   '/invite/$token': typeof InviteTokenRoute
   '/board/$board': typeof AuthedBoardBoardRouteWithChildren
   '/api/auth/$': typeof ApiAuthSplatRoute
@@ -166,8 +187,10 @@ export interface FileRoutesByFullPath {
   '/board/$board/': typeof AuthedBoardBoardIndexRoute
   '/board/$board/c/$': typeof AuthedBoardBoardCSplatRoute
   '/board/$board/settings/account': typeof AuthedBoardBoardSettingsAccountRoute
+  '/board/$board/settings/cloud-accounts': typeof AuthedBoardBoardSettingsCloudAccountsRoute
   '/board/$board/settings/connect': typeof AuthedBoardBoardSettingsConnectRoute
   '/board/$board/settings/people': typeof AuthedBoardBoardSettingsPeopleRoute
+  '/board/$board/settings/servers': typeof AuthedBoardBoardSettingsServersRoute
   '/board/$board/settings/service-keys': typeof AuthedBoardBoardSettingsServiceKeysRoute
   '/board/$board/settings/tokens': typeof AuthedBoardBoardSettingsTokensRoute
   '/board/$board/settings/': typeof AuthedBoardBoardSettingsIndexRoute
@@ -178,6 +201,7 @@ export interface FileRoutesByTo {
   '/mcp': typeof McpRoute
   '/reset-password': typeof ResetPasswordRoute
   '/sign-in': typeof SignInRoute
+  '/code/$': typeof CodeSplatRoute
   '/invite/$token': typeof InviteTokenRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/v1/$': typeof ApiV1SplatRoute
@@ -187,8 +211,10 @@ export interface FileRoutesByTo {
   '/board/$board': typeof AuthedBoardBoardIndexRoute
   '/board/$board/c/$': typeof AuthedBoardBoardCSplatRoute
   '/board/$board/settings/account': typeof AuthedBoardBoardSettingsAccountRoute
+  '/board/$board/settings/cloud-accounts': typeof AuthedBoardBoardSettingsCloudAccountsRoute
   '/board/$board/settings/connect': typeof AuthedBoardBoardSettingsConnectRoute
   '/board/$board/settings/people': typeof AuthedBoardBoardSettingsPeopleRoute
+  '/board/$board/settings/servers': typeof AuthedBoardBoardSettingsServersRoute
   '/board/$board/settings/service-keys': typeof AuthedBoardBoardSettingsServiceKeysRoute
   '/board/$board/settings/tokens': typeof AuthedBoardBoardSettingsTokensRoute
   '/board/$board/settings': typeof AuthedBoardBoardSettingsIndexRoute
@@ -201,6 +227,7 @@ export interface FileRoutesById {
   '/mcp': typeof McpRoute
   '/reset-password': typeof ResetPasswordRoute
   '/sign-in': typeof SignInRoute
+  '/code/$': typeof CodeSplatRoute
   '/invite/$token': typeof InviteTokenRoute
   '/_authed/board/$board': typeof AuthedBoardBoardRouteWithChildren
   '/api/auth/$': typeof ApiAuthSplatRoute
@@ -212,8 +239,10 @@ export interface FileRoutesById {
   '/_authed/board/$board/': typeof AuthedBoardBoardIndexRoute
   '/_authed/board/$board/c/$': typeof AuthedBoardBoardCSplatRoute
   '/_authed/board/$board/settings/account': typeof AuthedBoardBoardSettingsAccountRoute
+  '/_authed/board/$board/settings/cloud-accounts': typeof AuthedBoardBoardSettingsCloudAccountsRoute
   '/_authed/board/$board/settings/connect': typeof AuthedBoardBoardSettingsConnectRoute
   '/_authed/board/$board/settings/people': typeof AuthedBoardBoardSettingsPeopleRoute
+  '/_authed/board/$board/settings/servers': typeof AuthedBoardBoardSettingsServersRoute
   '/_authed/board/$board/settings/service-keys': typeof AuthedBoardBoardSettingsServiceKeysRoute
   '/_authed/board/$board/settings/tokens': typeof AuthedBoardBoardSettingsTokensRoute
   '/_authed/board/$board/settings/': typeof AuthedBoardBoardSettingsIndexRoute
@@ -226,6 +255,7 @@ export interface FileRouteTypes {
     | '/mcp'
     | '/reset-password'
     | '/sign-in'
+    | '/code/$'
     | '/invite/$token'
     | '/board/$board'
     | '/api/auth/$'
@@ -237,8 +267,10 @@ export interface FileRouteTypes {
     | '/board/$board/'
     | '/board/$board/c/$'
     | '/board/$board/settings/account'
+    | '/board/$board/settings/cloud-accounts'
     | '/board/$board/settings/connect'
     | '/board/$board/settings/people'
+    | '/board/$board/settings/servers'
     | '/board/$board/settings/service-keys'
     | '/board/$board/settings/tokens'
     | '/board/$board/settings/'
@@ -249,6 +281,7 @@ export interface FileRouteTypes {
     | '/mcp'
     | '/reset-password'
     | '/sign-in'
+    | '/code/$'
     | '/invite/$token'
     | '/api/auth/$'
     | '/api/v1/$'
@@ -258,8 +291,10 @@ export interface FileRouteTypes {
     | '/board/$board'
     | '/board/$board/c/$'
     | '/board/$board/settings/account'
+    | '/board/$board/settings/cloud-accounts'
     | '/board/$board/settings/connect'
     | '/board/$board/settings/people'
+    | '/board/$board/settings/servers'
     | '/board/$board/settings/service-keys'
     | '/board/$board/settings/tokens'
     | '/board/$board/settings'
@@ -271,6 +306,7 @@ export interface FileRouteTypes {
     | '/mcp'
     | '/reset-password'
     | '/sign-in'
+    | '/code/$'
     | '/invite/$token'
     | '/_authed/board/$board'
     | '/api/auth/$'
@@ -282,8 +318,10 @@ export interface FileRouteTypes {
     | '/_authed/board/$board/'
     | '/_authed/board/$board/c/$'
     | '/_authed/board/$board/settings/account'
+    | '/_authed/board/$board/settings/cloud-accounts'
     | '/_authed/board/$board/settings/connect'
     | '/_authed/board/$board/settings/people'
+    | '/_authed/board/$board/settings/servers'
     | '/_authed/board/$board/settings/service-keys'
     | '/_authed/board/$board/settings/tokens'
     | '/_authed/board/$board/settings/'
@@ -296,6 +334,7 @@ export interface RootRouteChildren {
   McpRoute: typeof McpRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
   SignInRoute: typeof SignInRoute
+  CodeSplatRoute: typeof CodeSplatRoute
   InviteTokenRoute: typeof InviteTokenRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
   ApiV1SplatRoute: typeof ApiV1SplatRoute
@@ -343,6 +382,13 @@ declare module '@tanstack/react-router' {
       path: '/sign-in'
       fullPath: '/sign-in'
       preLoaderRoute: typeof SignInRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/code/$': {
+      id: '/code/$'
+      path: '/code/$'
+      fullPath: '/code/$'
+      preLoaderRoute: typeof CodeSplatRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/invite/$token': {
@@ -429,6 +475,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedBoardBoardSettingsAccountRouteImport
       parentRoute: typeof AuthedBoardBoardSettingsRoute
     }
+    '/_authed/board/$board/settings/cloud-accounts': {
+      id: '/_authed/board/$board/settings/cloud-accounts'
+      path: '/cloud-accounts'
+      fullPath: '/board/$board/settings/cloud-accounts'
+      preLoaderRoute: typeof AuthedBoardBoardSettingsCloudAccountsRouteImport
+      parentRoute: typeof AuthedBoardBoardSettingsRoute
+    }
     '/_authed/board/$board/settings/connect': {
       id: '/_authed/board/$board/settings/connect'
       path: '/connect'
@@ -441,6 +494,13 @@ declare module '@tanstack/react-router' {
       path: '/people'
       fullPath: '/board/$board/settings/people'
       preLoaderRoute: typeof AuthedBoardBoardSettingsPeopleRouteImport
+      parentRoute: typeof AuthedBoardBoardSettingsRoute
+    }
+    '/_authed/board/$board/settings/servers': {
+      id: '/_authed/board/$board/settings/servers'
+      path: '/servers'
+      fullPath: '/board/$board/settings/servers'
+      preLoaderRoute: typeof AuthedBoardBoardSettingsServersRouteImport
       parentRoute: typeof AuthedBoardBoardSettingsRoute
     }
     '/_authed/board/$board/settings/service-keys': {
@@ -462,8 +522,10 @@ declare module '@tanstack/react-router' {
 
 interface AuthedBoardBoardSettingsRouteChildren {
   AuthedBoardBoardSettingsAccountRoute: typeof AuthedBoardBoardSettingsAccountRoute
+  AuthedBoardBoardSettingsCloudAccountsRoute: typeof AuthedBoardBoardSettingsCloudAccountsRoute
   AuthedBoardBoardSettingsConnectRoute: typeof AuthedBoardBoardSettingsConnectRoute
   AuthedBoardBoardSettingsPeopleRoute: typeof AuthedBoardBoardSettingsPeopleRoute
+  AuthedBoardBoardSettingsServersRoute: typeof AuthedBoardBoardSettingsServersRoute
   AuthedBoardBoardSettingsServiceKeysRoute: typeof AuthedBoardBoardSettingsServiceKeysRoute
   AuthedBoardBoardSettingsTokensRoute: typeof AuthedBoardBoardSettingsTokensRoute
   AuthedBoardBoardSettingsIndexRoute: typeof AuthedBoardBoardSettingsIndexRoute
@@ -472,8 +534,11 @@ interface AuthedBoardBoardSettingsRouteChildren {
 const AuthedBoardBoardSettingsRouteChildren: AuthedBoardBoardSettingsRouteChildren =
   {
     AuthedBoardBoardSettingsAccountRoute: AuthedBoardBoardSettingsAccountRoute,
+    AuthedBoardBoardSettingsCloudAccountsRoute:
+      AuthedBoardBoardSettingsCloudAccountsRoute,
     AuthedBoardBoardSettingsConnectRoute: AuthedBoardBoardSettingsConnectRoute,
     AuthedBoardBoardSettingsPeopleRoute: AuthedBoardBoardSettingsPeopleRoute,
+    AuthedBoardBoardSettingsServersRoute: AuthedBoardBoardSettingsServersRoute,
     AuthedBoardBoardSettingsServiceKeysRoute:
       AuthedBoardBoardSettingsServiceKeysRoute,
     AuthedBoardBoardSettingsTokensRoute: AuthedBoardBoardSettingsTokensRoute,
@@ -524,6 +589,7 @@ const rootRouteChildren: RootRouteChildren = {
   McpRoute: McpRoute,
   ResetPasswordRoute: ResetPasswordRoute,
   SignInRoute: SignInRoute,
+  CodeSplatRoute: CodeSplatRoute,
   InviteTokenRoute: InviteTokenRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
   ApiV1SplatRoute: ApiV1SplatRoute,
@@ -531,12 +597,3 @@ const rootRouteChildren: RootRouteChildren = {
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
   ._addFileTypes<FileRouteTypes>()
-
-import type { getRouter } from './router.tsx'
-import type { createStart } from '@tanstack/react-start'
-declare module '@tanstack/react-start' {
-  interface Register {
-    ssr: true
-    router: Awaited<ReturnType<typeof getRouter>>
-  }
-}

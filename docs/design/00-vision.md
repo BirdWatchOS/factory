@@ -14,12 +14,14 @@ a Node process on your machine (or a box you own) that owns the harness
 processes, the git checkout, a SQLite database and a WebSocket. Remote access
 is added on top with relays and tunnels.
 
-**Decided (D1):** we keep the ideas that do not depend on the local-server
-shape, and we rebuild the rest. See the [T3 Code study](./03-t3code-study.md).
+**Decided (D1, amended by D96 for `/code`):** we keep the ideas that do not depend
+on the local-server shape, and we rebuild the rest. `/code` uses a verbatim copy
+with our patches. See the [T3 Code study](./03-t3code-study.md) and
+[the copy](../code/README.md).
 
 **Proposed (P110):** run one such long-lived server per person, on a cloud machine we host
-([agent machines plan](../plans/agent-machines/README.md)). Whether that server is T3 Code's
-own or our rebuild is Open (O47).
+([agent machines plan](../plans/agent-machines/README.md)). **Decided (D96, settling O47):**
+T3 Code's server runs as it is, with our patches.
 
 ## Goals
 
@@ -48,7 +50,8 @@ These come partly from T3 Code's own `AGENTS.md`, which we agree with.
    script, pinned to a commit, and diffable later. **(Decided, D7.)** See
    [upstream vendoring](./11-upstream-vendoring.md).
 3. **Own branding.** T3 Code's MIT license covers code only. We never use the
-   T3 name, logos or icons.
+   T3 name, logos or icons outside `/code`. **Decided (D97):** `/code` keeps
+   T3 Code's name and look; the trademark question is **Open (O53)**.
 
 ## Who uses it
 

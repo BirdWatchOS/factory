@@ -1,0 +1,29 @@
+# Factory code server: Caddy in front of the T3 server and the pairing helper.
+# A template: setup.sh fills in @PUBLIC_IP@ (the VM's external IP address, from the metadata
+# server) and @ACME_CA@ (Let's Encrypt, or the metadata value factory-acme-ca), then writes
+# /etc/caddy/Caddyfile.
+{
+	# Clients send no SNI to an IP address. Without this, Caddy looks for a certificate for the
+	# internal address the packet arrived on, which has none.
+	default_sni @PUBLIC_IP@
+}
+
+@PUBLIC_IP@ {
+	tls {
+		issuer acme {
+			dir @ACME_CA@
+			# Let's Encrypt issues IP address certificates only with its 6-day profile.
+			profile shortlived
+		}
+	}
+
+	# The pairing helper: /__factory/health and /__factory/pair.
+	handle /__factory/* {
+		reverse_proxy 127.0.0.1:3774
+	}
+
+	# Everything else, WebSocket upgrades included, goes to the T3 server.
+	handle {
+		reverse_proxy 127.0.0.1:3773
+	}
+}

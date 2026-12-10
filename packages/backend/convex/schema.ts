@@ -33,6 +33,18 @@ export const grantEntry = v.object({ channel: v.string(), can: v.array(permissio
 /** Who can find a members-only channel: everyone in the board, or only its members. */
 export const visibility = v.union(v.literal("public"), v.literal("private"));
 
+/** Where a code server is in its life (docs/code/servers.md). */
+export const codeServerStatus = v.union(
+  v.literal("creating"),
+  v.literal("setting_up"),
+  v.literal("ready"),
+  v.literal("stopping"),
+  v.literal("stopped"),
+  v.literal("starting"),
+  v.literal("deleting"),
+  v.literal("error"),
+);
+
 export default defineSchema({
   /** A person who may sign in. principal = "user:<handle>". */
   people: defineTable({
@@ -332,4 +344,48 @@ export default defineSchema({
   })
     .index("by_key", ["boardId", "actor", "key"])
     .index("by_created", ["createdAt"]),
+
+  /**
+   * Cloud accounts that code servers are created in (Settings, Cloud accounts). Owners add them.
+   * The service account key is encrypted with FACTORY_SECRETS_KEY (lib/secrets.ts) and never
+   * leaves the backend.
+   */
+  cloudAccounts: defineTable({
+    provider: v.literal("gcp"),
+    name: v.string(),
+    projectId: v.string(),
+    clientEmail: v.string(),
+    zone: v.string(),
+    /** The service account the VMs run as; none when empty. */
+    vmServiceAccount: v.optional(v.string()),
+    keyCipher: v.string(),
+    createdBy: v.string(),
+    createdAt: v.number(),
+  }),
+
+  /**
+   * Code servers: one VM each, running T3 Code's server (docs/code/servers.md). owner is the
+   * principal of the person who added it; only they can pair a browser with it.
+   */
+  codeServers: defineTable({
+    name: v.string(),
+    owner: v.string(),
+    cloudAccountId: v.id("cloudAccounts"),
+    instanceName: v.string(),
+    zone: v.string(),
+    machineType: v.string(),
+    diskGb: v.number(),
+    status: codeServerStatus,
+    message: v.optional(v.string()),
+    ip: v.optional(v.string()),
+    /** The secret Factory sends to the server's pairing helper, encrypted (lib/secrets.ts). */
+    pairSecretCipher: v.optional(v.string()),
+    /** When the current setup, start or stop began: the poll gives up after a while. */
+    phaseStartedAt: v.number(),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+    readyAt: v.optional(v.number()),
+  })
+    .index("by_owner", ["owner"])
+    .index("by_cloud_account", ["cloudAccountId"]),
 });

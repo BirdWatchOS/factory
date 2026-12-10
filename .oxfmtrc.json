@@ -3,6 +3,8 @@
   "ignorePatterns": [
     ".agents/**",
     ".claude/**",
+    "code/**",
+    "apps/factory/public/code/**",
     "pnpm-lock.yaml",
     "**/routeTree.gen.ts",
     "**/convex/_generated/**",
