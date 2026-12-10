@@ -65,12 +65,19 @@ before you break it.
 - Do not build features or add workspaces unless the user asks. When a
   package does the job, use it instead of hand-written code (Decided, D70:
   "for anything that has package, use it").
-- **T3 Code runs at `/code` (Decided, D95–D97, 2026-12-10).** People add Google
-  Compute Engine servers in Settings → Code → Servers; Cloud accounts holds
-  the Google Cloud keys used to create them. The app can switch servers. A
-  verbatim copy in `code/` has our overlay and small patches (D96), and `/code`
-  keeps T3 Code's name and look (D97). Details are Proposed (P119–P126);
-  the trademark question is Open (O53). See [docs/code](docs/code/README.md).
+- **T3 Code runs at `/code` (Decided, D95–D106, 2026-12-10).** The front end is
+  part of Factory, and T3 Code's backend runs on each server (D99). Anyone
+  signed in adds a Google Compute Engine server in Settings → Code → Servers
+  with one click (D98, D100); it has 8 GB of memory (D103), and cost is set
+  aside for now (D101). Cloud accounts holds the Google Cloud keys used to
+  create them, and only owners see it (Proposed, P127). The app can switch
+  servers. A verbatim copy in `code/` has our overlay and small patches (D96)
+  and stays in the repo (D104), and `/code` keeps T3 Code's name and look
+  (D97). Servers run T3 Code's server under systemd (D105), get their HTTPS
+  certificates automatically (D102), and Factory's secrets are encrypted in
+  the database (D106). Other details are Proposed (P119, P120, P122, P124,
+  P126, P127); the trademark question is Open (O53) and set aside by the
+  user. See [docs/code](docs/code/README.md).
 - Decided so far: TanStack Start for the web app (D14), the web UI libraries
   (D58), lint and format like T3 Code (D54), Convex (D66), the workspaces
   (D67), Better Auth (D68), the board as the first version (D69), packages
@@ -86,7 +93,11 @@ before you break it.
   stock overlays (D91), a restyle lint guard (D92), the unused agent copies
   deleted (D93), Google Cloud access with a key in `.envs/` (D94), T3 Code at
   `/code` with servers added from Settings (D95), the verbatim copy with patches
-  (D96) and T3 Code's name and look at `/code` (D97).
+  (D96), T3 Code's name and look at `/code` (D97), adding a server with one
+  click (D98), the front end as part of Factory (D99), anyone signed in adding
+  a server (D100), cost set aside (D101), automatic certificates (D102), 8 GB
+  servers (D103), the copy kept in the repo (D104), systemd on code servers
+  (D105) and encrypted secrets (D106).
   See `decisions.md` for
   the rest.
 - The docs describe the target. The code describes today. When they disagree,
@@ -106,8 +117,9 @@ apps/factory/                The web app (@birdwatch/factory-app, D67): TanStack
                              server routes: /api/auth/* (Better Auth), /api/v1/* (forwards
                              the board's HTTP API to Convex) and /mcp (the board's MCP server
                              for coding agents, src/lib/mcp.ts, D77), and /code/* (code.$.ts,
-                             behind Factory's sign-in, P119; built app in public/code).
-                             Settings has a Code group: Servers and Cloud accounts (D95).
+                             behind Factory's sign-in, D99, P119; built app in public/code).
+                             Settings has a Code group: Servers, and Cloud accounts for owners
+                             (D95, P127).
                              src/shell/: the board's frame (sidebar, top bar, right panel, Mod+K).
                              src/features/: chat, forum, links, tasks, activity, inbox, search,
                              settings, auth. src/data/:
@@ -137,7 +149,7 @@ scripts/upstream/sync.ts     The sync script: copies and syncs upstream code (D5
 scripts/code/                sync.ts writes code/ (pnpm code, D96); build-web.ts builds /code.
 code/                        Verbatim T3 Code server, web app and shared packages, with our patches
                              and overlay (D96). Written by pnpm code at a pinned commit.
-infra/code-server/           VM setup (Proposed, P121): bootstrap.sh, setup.sh, pair-helper.mjs,
+infra/code-server/           VM setup (Decided, D105): bootstrap.sh, setup.sh, pair-helper.mjs,
                              Caddyfile, two systemd units and README.md.
 vendor/t3code/               manifest.jsonc, lock.json, LICENSE, NOTES.md for the UI file sets.
                              code.jsonc, code-overlay/ and code-patches/ for code/ (D96).
@@ -157,7 +169,7 @@ docs/webapp/                 Guide to the UI code in packages/ui, and how apps/f
 docs/board/api.md            The board's HTTP API as built (Proposed, P87).
 docs/board/agents.md         How coding agents connect to the board: the setup guide a person hands
                              to their agent, and how to change the plugin (D77).
-docs/code/                   T3 Code at /code (D95–D97): the copy, servers and cloud accounts.
+docs/code/                   T3 Code at /code (D95–D106): the copy, servers and cloud accounts.
 plugins/factory/             The Factory plugin for Claude Code and Codex (D77): one manifest and
                              one MCP settings file each, and the shared board skill
                              (skills/board/SKILL.md). Bump the version in both manifests on any
@@ -170,7 +182,7 @@ docs/plans/board/            The board plan (D64): our own message board for peo
                              (P50–P89) and Open (O26–O45).
 docs/plans/agent-machines/   The agent machines plan: one cloud machine per person on Google
                              Compute Engine, with idle stop and wake. Docker is Proposed (P114);
-                             built code servers use systemd instead (Proposed, P121).
+                             built code servers use systemd instead (Decided, D105).
                              Proposed (P110–P118) or Open (O48–O52), except T3's server with
                              patches (D96) and Google Cloud access: birdwatch-ai and a key in
                              .envs/ (D94), used as 04-gcp-access.md says.

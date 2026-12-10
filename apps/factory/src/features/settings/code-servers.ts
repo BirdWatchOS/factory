@@ -1,4 +1,4 @@
-// Pure helpers for the Servers and Cloud accounts sections: machine and disk sizes, status
+// Pure helpers for the Servers and Cloud accounts sections: a server's size as text, status
 // badges, which row actions apply, the optimistic status change, the pairing address for Code,
 // and a first check of a key file and the other cloud account fields before they are sent.
 import type { ChipTone } from "~/components/chip";
@@ -7,17 +7,12 @@ import type { CodeServerRow } from "./queries";
 
 export type ServerStatus = CodeServerRow["status"];
 
-/** The sizes people can pick, as in the backend's MACHINE_TYPES (codeServers.ts). */
-export const MACHINE_SIZES = [
+/** The machine sizes the backend allows (MACHINE_TYPES in codeServers.ts), as text. */
+const MACHINE_SIZES = [
   { type: "e2-standard-2", vcpu: 2, memoryGb: 8 },
   { type: "e2-standard-4", vcpu: 4, memoryGb: 16 },
   { type: "e2-standard-8", vcpu: 8, memoryGb: 32 },
 ] as const;
-export const DEFAULT_MACHINE_TYPE = "e2-standard-4";
-
-/** The disk sizes people can pick, as in the backend's DISK_SIZES_GB. */
-export const DISK_SIZES_GB = [50, 100, 200] as const;
-export const DEFAULT_DISK_GB = 100;
 
 export const DEFAULT_ZONE = "us-central1-a";
 
