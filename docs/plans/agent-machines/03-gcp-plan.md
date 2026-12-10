@@ -67,8 +67,10 @@ for them it replaces P114.
 - The pairing URL printed at start shows the container's internal IP, and the pairing token
   appears in `docker logs`. Restrict log access.
 - Codex sign-in through a `localhost` port needs its paste-back form.
-- Who signs the harnesses in on a person's machine (their own login or an organization key) is
-  not settled here; see [O17](../../design/decisions.md#o17) for unattended turns.
+- Who signs the harnesses in on a person's machine: on the code servers built so far, each
+  person signs their own server in with their own accounts (Decided,
+  [D109](../../design/decisions.md#d109)). Which credential runs unattended turns is Open
+  ([O17](../../design/decisions.md#o17)).
 
 **Decided ([D96](../../design/decisions.md#d96)):** T3 Code's server runs as it is,
 with our patches. This amends D1 for `/code`. Further changes are in
