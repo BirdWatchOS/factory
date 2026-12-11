@@ -88,6 +88,14 @@ before you break it.
   and Factory stores no sign-in token and no copy of a server's sign-ins or
   projects. Open: O54–O57. A server made before this must be stopped and
   started once. See [servers](docs/code/servers.md).
+- **T3 Code leads back to Factory (Decided, D111–D112, 2026-12-10).** T3 Code
+  at `/code` has a way back to Factory (D111), and its settings that Factory
+  already covers can be hidden (D112). How it
+  is built is Proposed (P138–P147): a Factory icon at the foot of T3 Code's
+  sidebar, **Open Servers in Factory** where T3 Code gave its own sign-in or
+  server advice, Open Code that stays on its server, copied links that keep
+  `/code`, one person's data per browser, and deleted servers forgotten. Open:
+  O58–O61. See [Moving between Factory and T3 Code](docs/code/servers.md#moving-between-factory-and-t3-code).
 - Decided so far: TanStack Start for the web app (D14), the web UI libraries
   (D58), lint and format like T3 Code (D54), Convex (D66), the workspaces
   (D67), Better Auth (D68), the board as the first version (D69), packages
@@ -109,8 +117,9 @@ before you break it.
   servers (D103), the copy kept in the repo (D104), systemd on code servers
   (D105), encrypted secrets (D106), projects on a code server, with each session
   started in one (D107), each person's own GitHub sign-in on their server (D108),
-  each person's own coding agent accounts (D109) and any repo the person's GitHub
-  account can reach as a project (D110).
+  each person's own coding agent accounts (D109), any repo the person's GitHub
+  account can reach as a project (D110), a way back to Factory from `/code`
+  (D111) and T3 Code settings that Factory covers hidden (D112).
   See `decisions.md` for
   the rest.
 - The docs describe the target. The code describes today. When they disagree,
@@ -170,9 +179,10 @@ infra/code-server/           VM setup (Decided, D105): bootstrap.sh, setup.sh, C
                              helper: pairing tokens, sign-ins and projects (Proposed, P128).
                              Its node:test tests sit in helper/ and, against stub tools, test/.
 vendor/t3code/               manifest.jsonc, lock.json, LICENSE, NOTES.md for the UI file sets.
-                             code.jsonc, code-overlay/ (seven files), code-patches/ (four
-                             patches) and code-tests/ (tests of the overlay's rules for the
-                             note from Factory) for code/ (D96, P137).
+                             code.jsonc, code-overlay/ (18 files), code-patches/ (ten patches)
+                             and code-tests/ (tests of the overlay files with no React: the
+                             note, sign-ins, settings, SSH targets, one person per browser)
+                             for code/ (D96, P137–P147).
 .oxlintrc.json               oxlint 1.94.0 with T3 Code's lint rules (D54): lints the repo.
 .oxfmtrc.json                oxfmt 0.79.0 with T3 Code's settings (D54): formats the repo,
                              Markdown too, and every copied file.

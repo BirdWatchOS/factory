@@ -10,7 +10,7 @@ import {
   stripPairingTokenFromUrl,
   submitServerAuthCredential,
 } from "../../environments/primary";
-import { usePairFromFactory } from "../../factory/pairFromFactory";
+import { BackToServersButton, usePairFromFactory } from "../../factory/pairFromFactory";
 import { readHostedPairingRequest } from "../../hostedPairing";
 import { resolveRemotePairingTarget } from "@t3tools/shared/remote";
 import { Button } from "../ui/button";
@@ -276,6 +276,7 @@ export function HostedPairingRouteSurface() {
             >
               <T>Cancel</T>
             </Button>
+            <BackToServersButton />
           </>
         ) : status === "pairing" ? (
           <Button disabled size="sm">

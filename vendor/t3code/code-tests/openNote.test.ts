@@ -6,6 +6,7 @@ import { test } from "node:test";
 
 import {
   decideOpen,
+  decideOpenCode,
   endPairing,
   findSavedServer,
   forgetOpenNote,
@@ -17,6 +18,8 @@ import {
   type OpenNote,
   originOf,
   parseOpenNote,
+  problemTitle,
+  projectsOfServer,
   readOpenNote,
   readPairingNote,
   readStartedPairing,
@@ -227,6 +230,66 @@ test("a project waits for the server's coding agents, but not forever", () => {
   assert.deepEqual(ask(["web"], true), { kind: "project", project: "web" });
   // A project that is not there is a problem at once: no coding agent would change that.
   assert.deepEqual(ask([], false), { kind: "problem" });
+});
+
+// Open Code's note names a server and no project. The home page hands decideOpenCode that server's
+// projects, most recent first (openFromFactory.tsx).
+test("Open Code says a server that answered with no projects has none, and nothing else", () => {
+  const server = {
+    cannotConnect: false,
+    live: true,
+    projects: [] as string[],
+    agentsSettled: true,
+  };
+  const ask = (more: Partial<typeof server>, timeIsUp = false) =>
+    decideOpenCode({ serversLoaded: true, server: { ...server, ...more }, timeIsUp });
+
+  // The server answered over a working connection: it has no projects. Waiting would not help.
+  assert.deepEqual(ask({}), { kind: "empty" });
+  assert.deepEqual(ask({ agentsSettled: false }), { kind: "empty" });
+  // New session asks for a project, so for it the same list is a problem.
+  assert.deepEqual(decideOpen({ serversLoaded: true, server, timeIsUp: false }), {
+    kind: "problem",
+  });
+  // A cached list does not count, even when it is empty: the server may have projects now. When
+  // the server never answers, it could not be reached.
+  assert.deepEqual(ask({ live: false }), { kind: "waiting" });
+  assert.deepEqual(ask({ live: false }, true), { kind: "problem" });
+  assert.deepEqual(ask({ cannotConnect: true }), { kind: "problem" });
+  assert.deepEqual(ask({ cannotConnect: true, live: false }, true), { kind: "problem" });
+  assert.deepEqual(decideOpenCode({ serversLoaded: true, server: null, timeIsUp: false }), {
+    kind: "problem",
+  });
+  assert.deepEqual(decideOpenCode({ serversLoaded: false, server: null, timeIsUp: true }), {
+    kind: "problem",
+  });
+  assert.deepEqual(ask({ projects: ["newest", "older"] }), { kind: "project", project: "newest" });
+});
+
+test("Open Code takes only the named server's projects, in the order given", () => {
+  const sorted = [
+    { environmentId: "a", name: "a-newest" },
+    { environmentId: "b", name: "b-newest" },
+    { environmentId: "a", name: "a-older" },
+    { environmentId: "b", name: "b-older" },
+  ];
+  const projects = projectsOfServer(sorted, "b");
+  assert.deepEqual(
+    projects.map((project) => project.name),
+    ["b-newest", "b-older"],
+  );
+  assert.deepEqual(projectsOfServer(sorted, "c"), []);
+  const answer = decideOpenCode({
+    serversLoaded: true,
+    server: { cannotConnect: false, live: true, projects, agentsSettled: true },
+    timeIsUp: false,
+  });
+  assert.equal(answer.kind === "project" ? answer.project.name : null, "b-newest");
+});
+
+test("the problem screen names the project, or only the server for Open Code", () => {
+  assert.equal(problemTitle("acme/web", "My server"), "Could not open acme/web on My server.");
+  assert.equal(problemTitle(null, "My server"), "Could not reach My server.");
 });
 
 test("a pairing ends once, and only a failed one ends the person's request", () => {

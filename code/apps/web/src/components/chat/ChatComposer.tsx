@@ -272,7 +272,7 @@ import { Button } from "../ui/button";
 import { closeOpenPopups } from "../ui/open-popups";
 import { Spinner } from "../ui/spinner";
 import { useManagedPolicy } from "../../state/managedPolicy";
-import { signInInFactoryPlaceholder } from "../../factory/signInInFactory";
+import { sendBlockedReason, signInInFactoryPlaceholder } from "../../factory/signInInFactory";
 import { hasProviderSetup } from "./ProviderStatusBanner";
 import { type AppModelOption, getAppModelOptionsForInstance } from "../../modelSelection";
 import type { UnifiedSettings } from "@t3tools/contracts/settings";
@@ -2127,13 +2127,15 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     ]),
     [...composerImages, ...composerFiles].map((attachment) => attachment.id),
   );
+  const factorySendBlocked = sendBlockedReason({ answeringQuestion: Boolean(activePendingProgress), environmentUnavailable: environmentUnavailable !== null, noProviderAvailable, projectSelectionRequired, signInInFactory });
   // The pending Submit button follows the answer's own blockers, matching submitComposer.
   const primaryActionSendDisabledReason =
+    factorySendBlocked ??
     (activePendingProgress ? attachmentBlockReason : sendDisabledReason) ??
     (speechInput.preparing ? gt`Preparing voice input` : null);
   const primaryActionEnvironmentUnavailable =
     environmentUnavailable !== null ||
-    (!activePendingProgress && (noProviderAvailable || projectSelectionRequired));
+    (!activePendingProgress && factorySendBlocked === null && (noProviderAvailable || projectSelectionRequired));
   const dictationShortcutLabel = useDictationShortcut({
     keybindings,
     speech: speechInput,

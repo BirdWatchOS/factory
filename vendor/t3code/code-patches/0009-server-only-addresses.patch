@@ -1,0 +1,61 @@
+diff --git a/apps/web/src/components/chat/ThreadServersPanel.tsx b/apps/web/src/components/chat/ThreadServersPanel.tsx
+index fa005f6..56e1472 100644
+--- a/apps/web/src/components/chat/ThreadServersPanel.tsx
++++ b/apps/web/src/components/chat/ThreadServersPanel.tsx
+@@ -38,6 +38,7 @@ import {
+ import { previewEnvironment } from "../../state/preview";
+ import { useEnvironmentScope } from "../../state/session";
+ import { useAtomCommand } from "../../state/use-atom-command";
++import { refuseServerLocalhost } from "../../factory/devServers";
+ import { openDiscoveredPort } from "../preview/openDiscoveredPort";
+ import { Spinner } from "../ui/spinner";
+ import { stackedThreadToast, toastManager } from "../ui/toast";
+@@ -123,6 +124,7 @@ function ThreadServersList(props: ThreadServersPanelProps) {
+           )
+         : resolveExternalServerUrl(props.environmentId, server.url);
+       if (url === null) return;
++      if (refuseServerLocalhost(props.environmentId, url)) return;
+       // Without a forward, a remote environment's localhost would open this machine's instead.
+       if (
+         !forwarding &&
+diff --git a/apps/web/src/components/preview/PreviewView.tsx b/apps/web/src/components/preview/PreviewView.tsx
+index d04c868..febf6f7 100644
+--- a/apps/web/src/components/preview/PreviewView.tsx
++++ b/apps/web/src/components/preview/PreviewView.tsx
+@@ -44,6 +44,7 @@ import { type ComposerImageAttachment, useComposerDraftStore } from "~/composerD
+ import { capturePreviewAnnotationScreenshot } from "~/lib/previewAnnotation";
+ import { readComposerImageBytes } from "../chat/composerAttachmentFiles";
+ import { ensureLocalApi } from "~/localApi";
++import { refuseServerLocalhost } from "~/factory/devServers";
+ import { getClientSettings } from "~/hooks/useSettings";
+ import {
+   previewNavStatus,
+@@ -468,6 +469,7 @@ export function PreviewView({
+     if (!localApi || !url) return;
+     // A desktop tab's localhost is the environment's; the system browser needs its own route there.
+     const externalUrl = isServerTab ? url : resolveExternalServerUrl(threadRef.environmentId, url);
++    if (refuseServerLocalhost(threadRef.environmentId, externalUrl)) return;
+     void localApi.shell.openExternal(externalUrl).catch(() => undefined);
+   };
+ 
+diff --git a/apps/web/src/remoteOpen.ts b/apps/web/src/remoteOpen.ts
+index da76b2b..339b7fe 100644
+--- a/apps/web/src/remoteOpen.ts
++++ b/apps/web/src/remoteOpen.ts
+@@ -16,6 +16,7 @@ import { useAtomValue } from "@effect/atom-react";
+ 
+ import { browserClientOs, type BrowserIdentity } from "~/connection/clientMetadata";
+ import { isDesktopLocalConnectionTarget } from "~/connection/desktopLocal";
++import { reachableOpenTargets } from "~/factory/reachableOpenTargets";
+ import { isLoopbackHostname } from "~/environments/primary/target";
+ import { useLocalStorage } from "~/hooks/useLocalStorage";
+ import { environmentPresentations } from "~/state/presentation";
+@@ -105,7 +106,7 @@ export function resolveRemoteOpenState(input: {
+       },
+     };
+   }
+-  const advertised = input.remoteOpenTargets?.[0];
++  const advertised = reachableOpenTargets(input.remoteOpenTargets)?.[0];
+   if (advertised !== undefined) {
+     return { mode: "remote-links", host: advertised };
+   }

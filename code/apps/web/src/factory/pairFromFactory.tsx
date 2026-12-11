@@ -19,7 +19,7 @@ import {
   useSyncExternalStore,
 } from "react";
 
-import { Button } from "../components/ui/button";
+import { Button, type ButtonVariant } from "../components/ui/button";
 import { StandalonePage, StandalonePageHeader } from "../components/ui/standalone-page";
 import {
   endPairing,
@@ -83,12 +83,22 @@ export function usePairFromFactory(
         description={null}
       />
       <div className="mt-6 flex flex-wrap gap-2">
-        {/* A plain link, not the router's: Factory is outside this app. */}
-        <Button size="sm" render={<a href={FACTORY_SERVERS_URL} />}>
-          Back to Servers in Factory
-        </Button>
+        <BackToServersButton variant="default" />
       </div>
     </StandalonePage>
+  );
+}
+
+// A way back to Factory's Servers page, where pairing links come from. The failure screen above
+// shows it. So does upstream's own question "Add this backend?", which a person sees when Factory's
+// note is missing: storage is blocked, or the link is old or was used before. Outlined there, next
+// to upstream's Cancel.
+export function BackToServersButton({ variant = "outline" }: { variant?: ButtonVariant }) {
+  return (
+    // A plain link, not the router's: Factory is outside this app.
+    <Button size="sm" variant={variant} render={<a href={FACTORY_SERVERS_URL} />}>
+      Open Servers in Factory
+    </Button>
   );
 }
 

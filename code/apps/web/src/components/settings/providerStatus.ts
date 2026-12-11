@@ -6,6 +6,7 @@ import type {
 import { msg } from "gt-react";
 
 import { m, type MessageResolver } from "../../i18n/messages";
+import { signInInFactoryHint } from "../../factory/signInRules";
 
 export const PROVIDER_STATUS_STYLES = {
   disabled: {
@@ -88,7 +89,7 @@ export function getProviderSummary(
       headline: authLabel
         ? resolve(msg`Not authenticated · ${{ method: authLabel }}`)
         : resolve(msg("Not authenticated")),
-      detail: provider.message ?? null,
+      detail: signInInFactoryHint(provider) ?? provider.message ?? null,
     };
   }
   if (isAntigravitySignInUnchecked(provider)) {

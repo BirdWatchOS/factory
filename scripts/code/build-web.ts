@@ -65,4 +65,23 @@ run(path.join(WEB, "node_modules/.bin/vp"), ["build", "--base=/code/"], WEB, {
 fs.rmSync(OUT, { recursive: true, force: true });
 fs.cpSync(path.join(WEB, "dist"), OUT, { recursive: true });
 fs.renameSync(path.join(OUT, "index.html"), path.join(OUT, SHELL));
+
+// Vite points the page at /code/manifest.webmanifest, but copies the file itself as it is. Its
+// paths start at the site's root, where Factory has no icons and its own pages. So an app added to
+// a home screen would open Factory's root, without icons. Factory's copy uses /code paths instead.
+const manifestFile = path.join(OUT, "manifest.webmanifest");
+const manifest = JSON.parse(fs.readFileSync(manifestFile, "utf8")) as {
+  icons?: Array<{ src: string }>;
+};
+const webManifest = {
+  ...manifest,
+  id: "/code/",
+  start_url: "/code/",
+  scope: "/code/",
+  icons: manifest.icons?.map((icon) =>
+    icon.src.startsWith("/") ? { ...icon, src: "/code" + icon.src } : icon,
+  ),
+};
+fs.writeFileSync(manifestFile, JSON.stringify(webManifest, null, 2) + "\n");
+
 console.log("[code] Built for " + hostedAppUrl + " into " + path.relative(REPO, OUT) + ".");

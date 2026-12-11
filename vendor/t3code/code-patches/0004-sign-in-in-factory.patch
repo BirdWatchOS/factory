@@ -1,12 +1,73 @@
+diff --git a/apps/web/src/components/CommandPalette.tsx b/apps/web/src/components/CommandPalette.tsx
+index 135ae7a..346d0fb 100644
+--- a/apps/web/src/components/CommandPalette.tsx
++++ b/apps/web/src/components/CommandPalette.tsx
+@@ -124,6 +124,7 @@ import { useClientSettings } from "../hooks/useSettings";
+ import { useStableCallback } from "../hooks/useStableCallback";
+ import { readLocalApi } from "../localApi";
+ import { configuredHostedAppUrl } from "../hostedPairing";
++import { connectInFactoryItem, factoryPaletteItems, githubSetupInFactory, openServersForNoServer, openServersInFactory } from "../factory/paletteInFactory";
+ import { desktopLocalBackendId } from "../connection/desktopLocal";
+ import { filesystemEnvironment, useFilesystemReadAccess } from "../state/filesystem";
+ import { projectEnvironment } from "../state/projects";
+@@ -1263,6 +1264,7 @@ function OpenCommandPaletteDialog(props: {
+           : gt`Clone ${{ source: label }} ${{ hint: addProjectRemoteSourcePathHint(source, messages) }}`;
+       const readiness = readinessBySource(source);
+       const disabledHint = readiness.hint;
++      const factoryHint = readiness.ready ? null : githubSetupInFactory(source, browseEnvironmentId === environmentId ? sourceControlDiscovery.data : null);
+ 
+       const titleTrailingContent = readiness.ready ? undefined : (
+         <span className="ml-auto">
+@@ -1272,13 +1274,14 @@ function OpenCommandPaletteDialog(props: {
+                 variant="warning-outline"
+                 size="micro"
+                 onClick={() => {
+-                  openSourceControlSettings();
++                  (factoryHint !== null ? openServersInFactory : openSourceControlSettings)();
+                 }}
+               >
+                 <T>Setup Required</T>
+               </Button>
+             }
+             label={
++              factoryHint ??
+               disabledHint ??
+               gt`Open Settings -> Source control & issues to configure this provider.`
+             }
+@@ -1391,6 +1394,7 @@ function OpenCommandPaletteDialog(props: {
+ 
+   const openConnectionSettings = () => {
+     setOpen(false);
++    if (openServersForNoServer()) return;
+     void navigate({ to: "/settings/connections" });
+   };
+   const addProjectEntry = resolveAddProjectEntry(
+@@ -1425,7 +1429,7 @@ function OpenCommandPaletteDialog(props: {
+             value: ADD_PROJECT_ENTRY_GROUP,
+             label: "",
+             items: [
+-              {
++              connectInFactoryItem() ?? {
+                 kind: "action",
+                 value: "action:add-project:connect-environment",
+                 searchTerms: ["connect", "environment", "connection", "settings"],
+@@ -1927,6 +1931,7 @@ function OpenCommandPaletteDialog(props: {
+       await navigate({ to: "/settings" });
+     },
+   });
++  actionItems.push(...factoryPaletteItems());
+ 
+   // Every group, so an archived project's thread still opens its own settings.
+   const currentProjectGroup =
 diff --git a/apps/web/src/components/chat/ChatComposer.tsx b/apps/web/src/components/chat/ChatComposer.tsx
-index f2039d0..3deee15 100644
+index f2039d0..00b1101 100644
 --- a/apps/web/src/components/chat/ChatComposer.tsx
 +++ b/apps/web/src/components/chat/ChatComposer.tsx
 @@ -272,6 +272,7 @@ import { Button } from "../ui/button";
  import { closeOpenPopups } from "../ui/open-popups";
  import { Spinner } from "../ui/spinner";
  import { useManagedPolicy } from "../../state/managedPolicy";
-+import { signInInFactoryPlaceholder } from "../../factory/signInInFactory";
++import { sendBlockedReason, signInInFactoryPlaceholder } from "../../factory/signInInFactory";
  import { hasProviderSetup } from "./ProviderStatusBanner";
  import { type AppModelOption, getAppModelOptionsForInstance } from "../../modelSelection";
  import type { UnifiedSettings } from "@t3tools/contracts/settings";
@@ -18,7 +79,24 @@ index f2039d0..3deee15 100644
    // Called before the derivation below: a hook between it and its uses stops React Compiler
    // from caching the mode options, and the footer then re-renders on every keystroke.
    const managedPolicy = useManagedPolicy(environmentId);
-@@ -4075,7 +4077,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+@@ -2125,13 +2127,15 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+     ]),
+     [...composerImages, ...composerFiles].map((attachment) => attachment.id),
+   );
++  const factorySendBlocked = sendBlockedReason({ answeringQuestion: Boolean(activePendingProgress), environmentUnavailable: environmentUnavailable !== null, noProviderAvailable, projectSelectionRequired, signInInFactory });
+   // The pending Submit button follows the answer's own blockers, matching submitComposer.
+   const primaryActionSendDisabledReason =
++    factorySendBlocked ??
+     (activePendingProgress ? attachmentBlockReason : sendDisabledReason) ??
+     (speechInput.preparing ? gt`Preparing voice input` : null);
+   const primaryActionEnvironmentUnavailable =
+     environmentUnavailable !== null ||
+-    (!activePendingProgress && (noProviderAvailable || projectSelectionRequired));
++    (!activePendingProgress && factorySendBlocked === null && (noProviderAvailable || projectSelectionRequired));
+   const dictationShortcutLabel = useDictationShortcut({
+     keybindings,
+     speech: speechInput,
+@@ -4075,7 +4079,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                        theme={resolvedTheme}
                      />
                    ) : showProviderUnavailable ? (
@@ -27,7 +105,7 @@ index f2039d0..3deee15 100644
                    ) : (
                      gt`Ask anything...`
                    )}
-@@ -4273,7 +4275,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+@@ -4273,7 +4277,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                            : projectSelectionRequired
                              ? gt`Choose a project above to start a thread`
                              : showProviderUnavailable
@@ -61,6 +139,27 @@ index 2917578..19e5cdd 100644
    return showProviderUnavailable ? (
      <ComposerControl
        type="button"
+diff --git a/apps/web/src/components/chat/ModelPickerSidebar.tsx b/apps/web/src/components/chat/ModelPickerSidebar.tsx
+index ac45d84..fb57221 100644
+--- a/apps/web/src/components/chat/ModelPickerSidebar.tsx
++++ b/apps/web/src/components/chat/ModelPickerSidebar.tsx
+@@ -7,6 +7,7 @@ import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
+ import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+ import { cn } from "~/lib/utils";
+ import type { MessageResolver } from "../../i18n/messages";
++import { signInInFactoryHint } from "../../factory/signInRules";
+ import {
+   isProviderInstancePickerReady,
+   shouldShowInstanceBadge,
+@@ -25,7 +26,7 @@ function describeUnavailableInstance(
+   if (entry.status === "ready" && entry.isAvailable) {
+     return label;
+   }
+-  const message = entry.snapshot.message?.trim();
++  const message = (signInInFactoryHint(entry.snapshot) ?? entry.snapshot.message)?.trim();
+   if (message) {
+     return resolve(
+       entry.status === "error"
 diff --git a/apps/web/src/components/chat/ProviderStatusBanner.tsx b/apps/web/src/components/chat/ProviderStatusBanner.tsx
 index 94872eb..f460a6f 100644
 --- a/apps/web/src/components/chat/ProviderStatusBanner.tsx
@@ -90,3 +189,93 @@ index 94872eb..f460a6f 100644
                <Button
                  aria-label={gt`Refresh ${{ provider: providerName }} provider status`}
                  disabled={!canRefresh || isRefreshing}
+diff --git a/apps/web/src/components/onboarding/WelcomePage.tsx b/apps/web/src/components/onboarding/WelcomePage.tsx
+index f4a4430..a8ad179 100644
+--- a/apps/web/src/components/onboarding/WelcomePage.tsx
++++ b/apps/web/src/components/onboarding/WelcomePage.tsx
+@@ -100,6 +100,7 @@ import { terminalEnvironment } from "../../state/terminal";
+ import { useThreadRunningTerminalIds } from "../../state/terminalSessions";
+ import { useAtomCommand } from "../../state/use-atom-command";
+ import { getProviderSummary } from "../settings/providerStatus";
++import { OpenServersAction, signInInFactoryMessage } from "../../factory/signInInFactory";
+ import { AddProviderInstanceDialog } from "../settings/AddProviderInstanceDialog";
+ import { useDesktopCliCommand } from "../settings/CliCommandSettingsRow";
+ import { CodexSetupSection } from "../settings/CodexSetupSection";
+@@ -629,6 +630,7 @@ function AgentsSection({
+     // Settings updates a broken CLI the way it was installed, including a custom binary path.
+     if (isBrokenVersion(provider))
+       return settingsAction(gt({ context: "verb, updates an agent CLI" })`Update`);
++    if (signInInFactoryMessage(provider) !== null) return <OpenServersAction name={name} />;
+     if (serverConfig !== null && codexNeedsSetup(provider, serverConfig.settings)) {
+       const open = codexSetupId === provider.instanceId;
+       return (
+diff --git a/apps/web/src/components/settings/ProviderSettingsPanel.tsx b/apps/web/src/components/settings/ProviderSettingsPanel.tsx
+index 97217cd..d74dba2 100644
+--- a/apps/web/src/components/settings/ProviderSettingsPanel.tsx
++++ b/apps/web/src/components/settings/ProviderSettingsPanel.tsx
+@@ -108,6 +108,7 @@ import { ProviderAuthenticationSection } from "./ProviderAuthenticationSection";
+ import { CodexSetupSection, CodexManagedRuntimeFields } from "./CodexSetupSection";
+ import { readCodexSetupMode } from "./CodexSetupSection.logic";
+ import { getProviderReinstallCommand } from "./providerStatus";
++import { signInOnFactoryRow } from "../../factory/signInInFactory";
+ import { providerClients } from "./providerDriverMeta";
+ import { useSearchableSetting } from "./settingsSearch";
+ import { CompactIdleThreadsRow } from "./SettingsPanels";
+@@ -1453,7 +1454,7 @@ function ProviderInstanceRow({
+             title={gt`Grok Build account`}
+             description={gt`Using CURSOR_API_KEY. Remove it from this provider's environment to use browser sign-in.`}
+           />
+-        ) : null
++        ) : mode === "editor" ? signInOnFactoryRow(instanceId, instance) : null
+       }
+       onUpdate={(next) => actions.updateInstance(instanceId, instance, next)}
+       onDelete={
+diff --git a/apps/web/src/components/settings/SourceControlSettings.tsx b/apps/web/src/components/settings/SourceControlSettings.tsx
+index 6067fff..f94de9f 100644
+--- a/apps/web/src/components/settings/SourceControlSettings.tsx
++++ b/apps/web/src/components/settings/SourceControlSettings.tsx
+@@ -40,6 +40,7 @@ import { SourceControlHostSettings } from "./SourceControlHostSettings";
+ import { SourceControlAccountSettings } from "./SourceControlAccountSettings";
+ import { SourceControlAppSignInSettings } from "./SourceControlAppSignInSettings";
+ import { SourceControlTokenSettings } from "./SourceControlTokenSettings";
++import { GitHubInFactoryPanel, GitHubNotSignedIn } from "../../factory/githubInFactory";
+ import { RedactedSensitiveText } from "./RedactedSensitiveText";
+ import { SourceControlWritingSettingsSection } from "./SourceControlWritingSettings";
+ import {
+@@ -234,6 +235,7 @@ function itemSummary({
+       );
+     }
+ 
++    if (auth.status === "unauthenticated" && item.kind === "github") return <GitHubNotSignedIn />;
+     if (auth.status === "unauthenticated") {
+       return (
+         <span>
+@@ -503,6 +505,7 @@ export function SourceControlSettingsPanel() {
+     if (!definition?.settings || environmentId === null) return undefined;
+     const { credentials } = definition;
+     if (credentials) {
++      if (item.kind === "github") return <GitHubInFactoryPanel environmentId={environmentId} item={item} onSaved={handleScan} />;
+       return (
+         <SettingsSearchTarget id={sourceControlHostSettingsSearchId(item.kind)}>
+           <div className="grid gap-6">
+diff --git a/apps/web/src/components/settings/providerStatus.ts b/apps/web/src/components/settings/providerStatus.ts
+index e368ad3..22f8d75 100644
+--- a/apps/web/src/components/settings/providerStatus.ts
++++ b/apps/web/src/components/settings/providerStatus.ts
+@@ -6,6 +6,7 @@ import type {
+ import { msg } from "gt-react";
+ 
+ import { m, type MessageResolver } from "../../i18n/messages";
++import { signInInFactoryHint } from "../../factory/signInRules";
+ 
+ export const PROVIDER_STATUS_STYLES = {
+   disabled: {
+@@ -88,7 +89,7 @@ export function getProviderSummary(
+       headline: authLabel
+         ? resolve(msg`Not authenticated · ${{ method: authLabel }}`)
+         : resolve(msg("Not authenticated")),
+-      detail: provider.message ?? null,
++      detail: signInInFactoryHint(provider) ?? provider.message ?? null,
+     };
+   }
+   if (isAntigravitySignInUnchecked(provider)) {

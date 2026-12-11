@@ -108,6 +108,7 @@ import { ProviderAuthenticationSection } from "./ProviderAuthenticationSection";
 import { CodexSetupSection, CodexManagedRuntimeFields } from "./CodexSetupSection";
 import { readCodexSetupMode } from "./CodexSetupSection.logic";
 import { getProviderReinstallCommand } from "./providerStatus";
+import { signInOnFactoryRow } from "../../factory/signInInFactory";
 import { providerClients } from "./providerDriverMeta";
 import { useSearchableSetting } from "./settingsSearch";
 import { CompactIdleThreadsRow } from "./SettingsPanels";
@@ -1453,7 +1454,7 @@ function ProviderInstanceRow({
             title={gt`Grok Build account`}
             description={gt`Using CURSOR_API_KEY. Remove it from this provider's environment to use browser sign-in.`}
           />
-        ) : null
+        ) : mode === "editor" ? signInOnFactoryRow(instanceId, instance) : null
       }
       onUpdate={(next) => actions.updateInstance(instanceId, instance, next)}
       onDelete={

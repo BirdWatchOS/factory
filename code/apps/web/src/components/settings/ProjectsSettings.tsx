@@ -10,6 +10,7 @@ import { useSettingsScope } from "./SettingsScopeContext";
 import { SettingsScopeNotice } from "./SettingsScopeNotice";
 import { SettingsPageContainer, SettingsRow } from "./settingsLayout";
 import { ALL_ENVIRONMENTS_VALUE, selectEnvironmentAxis } from "./settingsScopeAxis";
+import { AddProjectsInFactoryRow, FACTORY_ADDS_PROJECTS } from "../../factory/settingsInFactory";
 
 export function ProjectsSettings() {
   const gt = useGT();
@@ -40,7 +41,7 @@ export function ProjectsSettings() {
       (scope.reason === "project-missing" || scope.reason === "checkout-missing"));
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      {environment ? (
+      {FACTORY_ADDS_PROJECTS ? <AddProjectsInFactoryRow /> : environment ? (
         <div className="shrink-0 border-b border-border/60 px-6 py-3">
           <SettingsRow
             title={gt`Import projects and their threads`}

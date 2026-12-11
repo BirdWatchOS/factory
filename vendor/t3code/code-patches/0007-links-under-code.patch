@@ -1,0 +1,39 @@
+diff --git a/apps/web/src/hostedPairing.ts b/apps/web/src/hostedPairing.ts
+index 6a0998e..c08733e 100644
+--- a/apps/web/src/hostedPairing.ts
++++ b/apps/web/src/hostedPairing.ts
+@@ -73,7 +73,7 @@ export function buildHostedPairingUrl(input: {
+   readonly token: string;
+   readonly label?: string | null;
+ }): string {
+-  const url = new URL("/pair", configuredHostedAppUrl());
++  const url = new URL("pair", configuredHostedAppUrl().replace(/\/?$/, "/"));
+   url.searchParams.set("host", input.host);
+ 
+   const label = input.label?.trim();
+diff --git a/packages/shared/src/promptLinks.ts b/packages/shared/src/promptLinks.ts
+index ed193bf..33a98fe 100644
+--- a/packages/shared/src/promptLinks.ts
++++ b/packages/shared/src/promptLinks.ts
+@@ -198,7 +198,7 @@ export function buildNewThreadLink(input: {
+   readonly model?: string | null;
+   readonly origin?: string;
+ }): string {
+-  const url = new URL("/new", input.origin ?? DEFAULT_HOSTED_APP_URL);
++  const url = new URL("new", (input.origin ?? DEFAULT_HOSTED_APP_URL).replace(/\/?$/, "/"));
+   url.searchParams.set("prompt", input.prompt);
+   if (input.repository) {
+     url.searchParams.set("repo", `${input.repository.owner}/${input.repository.name}`);
+diff --git a/packages/shared/src/threadLinks.ts b/packages/shared/src/threadLinks.ts
+index c2a876d..8ece70b 100644
+--- a/packages/shared/src/threadLinks.ts
++++ b/packages/shared/src/threadLinks.ts
+@@ -186,7 +186,7 @@ const hostedSegment = (id: string) =>
+ /** Opens the thread from anywhere: the hosted app offers the desktop app, the mobile app, or itself. */
+ export function hostedThreadLink(ref: ScopedThreadRef, origin = DEFAULT_HOSTED_APP_URL): string {
+   const path = `/threads/${hostedSegment(ref.environmentId)}/${hostedSegment(ref.threadId)}`;
+-  return new URL(path, origin).toString();
++  return new URL(path.slice(1), origin.replace(/\/?$/, "/")).toString();
+ }
+ 
+ const HOSTED_PATH = new RegExp(`^(${HOSTED_SEGMENT})/(${HOSTED_SEGMENT})$`);

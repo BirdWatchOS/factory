@@ -7,18 +7,21 @@
 // adds one server, not two. With no cloud account yet, both Add server buttons are off and the
 // empty list says why.
 // Open Code is on each server's card: it connects this browser to that server. The plain link to the
-// app at /code is Code in the sidebar.
+// app at /code is Code in the sidebar. Deleting one of your own servers leaves a note for T3 Code,
+// which removes the server from this browser's saved servers on its next page. The list of your own
+// servers is left for T3 Code too, so that it knows which servers Factory made.
 import { toastManager } from "@birdwatch/factory-ui/src/components/toast";
 import { Button } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/button";
 import { Spinner } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/spinner";
-import { useSuspenseQuery } from "@tanstack/react-query";
+import { type QueryClient, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { PlusIcon, ServerIcon } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { ConfirmDialog } from "~/components/confirm-dialog";
 import { useMe } from "~/data/queries";
 
+import { deleteServer, noteOwnServers } from "./code-servers";
 import {
   useCreateServer,
   useRefreshServer,
@@ -26,13 +29,23 @@ import {
   useStartServer,
   useStopServer,
 } from "./mutations";
-import { type CodeServerRow, settingsQ } from "./queries";
+import { type CodeServerRow, type ServerRead, settingsQ } from "./queries";
 import { ServerCard } from "./server-card";
 import { SETTINGS_TABLE, SettingsEmpty, SettingsSection } from "./settings-section";
 import { type ServerRowActions, ServersTable } from "./servers-table";
 
+/**
+ * T3 Code's id for a server, when its card has read the server's state. Read it before a delete:
+ * the card drops the state once the server is no longer Ready.
+ */
+function environmentIdOf(queryClient: QueryClient, server: CodeServerRow): string | null {
+  const read = queryClient.getQueryData<ServerRead>(settingsQ.serverState(server.id).queryKey);
+  return read?.state?.environmentId ?? null;
+}
+
 export function ServersSection({ board }: { board: string }) {
   const me = useMe();
+  const queryClient = useQueryClient();
   const owner = me.role === "owner";
   const { data: servers } = useSuspenseQuery(settingsQ.codeServers());
   const { data: accounts } = useSuspenseQuery(settingsQ.cloudAccounts());
@@ -42,6 +55,9 @@ export function ServersSection({ board }: { board: string }) {
   const remove = useRemoveServer();
   const refresh = useRefreshServer();
   const [deleting, setDeleting] = useState<CodeServerRow | null>(null);
+  useEffect(() => {
+    noteOwnServers(() => window.localStorage, servers);
+  }, [servers]);
   const mine = servers.filter((server) => server.mine);
   // Only owners are sent other people's servers.
   const others = servers.filter((server) => !server.mine);
@@ -161,7 +177,13 @@ export function ServersSection({ board }: { board: string }) {
         confirmLabel="Delete server"
         description="The machine, its disk and everything on it that was not pushed are deleted. This cannot be undone."
         onConfirm={() => {
-          if (deleting) remove.mutate({ id: deleting.id });
+          if (!deleting) return;
+          const server = deleting;
+          deleteServer(server, {
+            environmentId: () => environmentIdOf(queryClient, server),
+            remove: (onSuccess) => remove.mutate({ id: server.id }, { onSuccess }),
+            storage: () => window.localStorage,
+          });
         }}
         onOpenChange={(open) => {
           if (!open) setDeleting(null);
