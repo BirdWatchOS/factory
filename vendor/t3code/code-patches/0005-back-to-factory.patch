@@ -1,0 +1,80 @@
+diff --git a/apps/web/src/components/ThreadRouteView.tsx b/apps/web/src/components/ThreadRouteView.tsx
+index 69c44b8..6267730 100644
+--- a/apps/web/src/components/ThreadRouteView.tsx
++++ b/apps/web/src/components/ThreadRouteView.tsx
+@@ -11,6 +11,7 @@ import { useEffect, useState } from "react";
+ import ChatView from "./ChatView";
+ import { BackgroundThreadContext, HiddenThreadContext } from "./chat/backgroundThread";
+ import { Button } from "./ui/button";
++import { OpenServersButton } from "../factory/backToFactory";
+ import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "./ui/empty";
+ import { SidebarInset } from "./ui/sidebar";
+ import { useComposerDraftStore } from "../composerDraftStore";
+@@ -273,6 +274,7 @@ function UnreachableEnvironmentState() {
+         <Button render={<Link to="/settings/connections" />} size="sm">
+           <T>Open Environments</T>
+         </Button>
++        <OpenServersButton size="sm" variant="outline" />
+       </EmptyContent>
+     </Empty>
+   );
+diff --git a/apps/web/src/components/chat/useSystemComposerBanners.tsx b/apps/web/src/components/chat/useSystemComposerBanners.tsx
+index a4626fe..fad8957 100644
+--- a/apps/web/src/components/chat/useSystemComposerBanners.tsx
++++ b/apps/web/src/components/chat/useSystemComposerBanners.tsx
+@@ -26,6 +26,7 @@ import type { ComposerBannerStackItem } from "./ComposerBannerStack";
+ import { ENVIRONMENT_RECONNECT_WARNING_GRACE_MS } from "../ChatView.logic";
+ import { useAtomCommand } from "../../state/use-atom-command";
+ import { Button } from "../ui/button";
++import { OpenServersButton } from "../../factory/backToFactory";
+ import { ServerUpdateAction, serverUpdateStageLabel } from "../ServerUpdateAction";
+ import { useAutoBalanceUpdateBanner } from "./useAutoBalanceUpdateBanner";
+ import { ComposerServerUpdateIcon } from "./ComposerServerUpdateStatus";
+@@ -231,6 +232,7 @@ export function useSystemComposerBanners(input: SystemComposerBannersInput) {
+               </Button>
+             ) : null}
+             {disconnectAction}
++            <OpenServersButton />
+           </>
+         ),
+       });
+diff --git a/apps/web/src/components/sidebar/SidebarChrome.tsx b/apps/web/src/components/sidebar/SidebarChrome.tsx
+index ca707fc..7b8cfde 100644
+--- a/apps/web/src/components/sidebar/SidebarChrome.tsx
++++ b/apps/web/src/components/sidebar/SidebarChrome.tsx
+@@ -44,6 +44,7 @@ import { SidebarUpdateArchitectureWarning, SidebarUpdatePill } from "./SidebarUp
+ import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
+ import { observeResize } from "~/lib/observeResize";
+ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
++import { BackToFactoryItem } from "../../factory/backToFactory";
+ 
+ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
+   isElectron,
+@@ -272,6 +273,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
+ 
+   return (
+     <SidebarMenu className="flex-row items-center">
++      <BackToFactoryItem />
+       {isOnUtilityPage ? (
+         <SidebarMenuItem className="min-w-0 flex-1">
+           <SidebarMenuButton onClick={handleBackClick}>
+diff --git a/apps/web/src/routes/__root.tsx b/apps/web/src/routes/__root.tsx
+index e82312b..5876997 100644
+--- a/apps/web/src/routes/__root.tsx
++++ b/apps/web/src/routes/__root.tsx
+@@ -41,6 +41,7 @@ import { ChatGptWelcomeCoordinator } from "../components/settings/ChatGptWelcome
+ import { ThemeEditorHost } from "../components/settings/ThemeEditorHost";
+ import { useCopyToClipboard } from "../hooks/useCopyToClipboard";
+ import { Button } from "../components/ui/button";
++import { BackToFactoryButton } from "../factory/backToFactory";
+ import { StandalonePage, StandalonePageHeader } from "../components/ui/standalone-page";
+ import { SharedTooltipProvider } from "../components/ui/shared-tooltip";
+ import { AnchoredToastProvider, ToastProvider } from "../components/ui/toast";
+@@ -279,6 +280,7 @@ function RootRouteErrorView({ error }: ErrorComponentProps) {
+           <T>Reload app</T>
+         </Button>
+         <CopyErrorButton report={report} />
++        <BackToFactoryButton />
+       </div>
+ 
+       <div className="mt-5 overflow-hidden rounded-lg border border-border/70 bg-background/55">

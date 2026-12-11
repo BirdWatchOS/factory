@@ -28,6 +28,8 @@ import {
   isSettingsSearchScopeAvailable,
   movedSettingsPath,
 } from "../components/settings/settingsSearch";
+import { hiddenSettingsRedirect } from "../factory/hiddenSettings";
+import { FactorySettingsHeaderLink } from "../factory/settingsInFactory";
 
 function RestoreDeviceDefaultsButton({ onRestored }: { onRestored: () => void }) {
   const { changedSettingLabels, restoreDefaults } = useSettingsRestore(onRestored);
@@ -161,6 +163,7 @@ function SettingsContentLayout() {
                   onRestored={() => setRestoreSignal((value) => value + 1)}
                 />
               ) : null}
+              <FactorySettingsHeaderLink />
               <AppRouteModalClose />
             </div>
           </header>
@@ -213,6 +216,8 @@ export const Route = createFileRoute("/_chat/settings")({
     if (location.pathname === "/settings") {
       throw redirect({ to: "/settings/general", replace: true });
     }
+    const hidden = hiddenSettingsRedirect(location.pathname);
+    if (hidden) throw redirect({ to: hidden, replace: true });
     const moved = movedSettingsPath(location.pathname, location.hash);
     if (moved) throw redirect({ to: moved, search: true, hash: true, replace: true });
   },

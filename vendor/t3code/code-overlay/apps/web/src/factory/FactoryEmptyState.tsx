@@ -19,8 +19,9 @@ export function FactoryEmptyState() {
       <EmptyHeader>
         <EmptyTitle>No server connected in this browser</EmptyTitle>
         <EmptyDescription>
-          Your coding agents run on a server that Factory makes for you. On the Servers page, press
-          New session or Open Code on your server. That connects this browser to it.
+          Your coding agents run on a server that Factory makes for you. On Factory's Servers page,
+          press Open Code or New session on your server. That connects this browser to it. No server
+          yet? Press Add server there first. It is ready in about 4 minutes.
         </EmptyDescription>
       </EmptyHeader>
       <EmptyContent>

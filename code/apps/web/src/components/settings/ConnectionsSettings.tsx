@@ -153,6 +153,7 @@ import {
   SavedBackendListRow,
 } from "./SavedEnvironmentRows";
 import { AddEnvironmentDialog } from "./AddEnvironmentDialog";
+import { OpenServersButton } from "../../factory/backToFactory";
 import {
   type ConnectDeviceRevokeRequest,
   RevokeConnectDeviceDialog,
@@ -1837,7 +1838,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
               <ServerUpdatesAction targets={savedServerUpdateTargets} variant="ghost-muted" />
             ) : null}
             {/* Actions on several machines at once, such as linking several, go here. */}
-            <AddEnvironmentDialog
+            {addBackendDialogOpen || addPrefill !== null ? (<AddEnvironmentDialog
               key={`${addPrefill?.environmentId ?? "any"}:${addBackendHost}`}
               open={addBackendDialogOpen || addPrefill !== null}
               prefill={addPrefill}
@@ -1847,7 +1848,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
               savedEnvironments={savedEnvironments}
               onOpenChange={handleAddBackendDialogOpenChange}
               onErrorChange={setSavedBackendError}
-            />
+            />) : <OpenServersButton variant="ghost-muted" />}
           </div>
         }
       >

@@ -14,7 +14,7 @@ import { NameEditor } from "~/features/settings/name-editor";
 import { PasswordForm } from "~/features/settings/password-form";
 import { SettingsRow } from "~/features/settings/settings-row";
 import { SettingsSection } from "~/features/settings/settings-section";
-import { authClient } from "~/lib/auth-client";
+import { signOutOfFactory } from "~/lib/sign-out";
 
 export const Route = createFileRoute("/_authed/board/$board/settings/account")({
   loader: async ({ context: { queryClient } }) => {
@@ -35,7 +35,7 @@ function SignOutButton() {
       disabled={pending}
       onClick={async () => {
         setPending(true);
-        await authClient.signOut().catch(() => undefined);
+        await signOutOfFactory().catch(() => undefined);
         window.location.assign("/sign-in");
       }}
       size="xs"

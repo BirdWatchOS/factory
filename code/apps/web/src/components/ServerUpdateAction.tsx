@@ -43,6 +43,7 @@ import { crossesReleaseTrack } from "@t3tools/shared/cliRelease";
 import { Button } from "./ui/button";
 import { toastManager } from "./ui/toast";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
+import { madeByFactory, UpdateInFactory } from "../factory/settingsInFactory";
 
 const UPDATE_STAGE_LABELS: Record<ServerUpdateStage, string> = {
   downloading: msg("Downloading…"),
@@ -380,6 +381,7 @@ export function ServerUpdateAction({
     return <CrossTrackNote />;
   }
 
+  if (selfUpdate === null && installation === undefined && madeByFactory(environmentId)) return <UpdateInFactory serverLabel={serverLabel} appearance={appearance} variant={variant} size={size} className={className} />;
   const manualCommand =
     selfUpdate === null ? manualServerUpdateCommand(targetVersion, installation) : null;
   const actionLabel =

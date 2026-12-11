@@ -2,9 +2,10 @@
 //
 // Factory's New session button leaves a note (openNote.ts) and sends the person here through a
 // pairing link. The home page then starts a new session in exactly the project the note names, on
-// exactly the server it names. It never picks another project or another server, and upstream's
-// load balancing may not move that session either. When the project cannot be opened, the person
-// is told so and can go back to Factory.
+// exactly the server it names. Open Code's note names a server and no project: the session then
+// starts in that server's most recent project, the one upstream would pick if that server were
+// the only one. It never picks another server, and upstream's load balancing may not move that
+// session either. When nothing can be opened, the person is told so and can go back to Factory.
 //
 // Upstream's home page starts a session once, in the first project it is given. So it gets no
 // project from here until the answer is final, and the answer waits for the server's live data:
@@ -24,7 +25,7 @@ import {
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import type { ServerProvider } from "@t3tools/contracts";
-import { type ReactNode, useEffect, useState, useSyncExternalStore } from "react";
+import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { Button } from "../components/ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "../components/ui/empty";
@@ -42,6 +43,7 @@ import { waitForAtomValue } from "../state/waitForAtomValue";
 import {
   AGENTS_LISTED_GRACE_MS,
   decideOpen,
+  decideOpenCode,
   FACTORY_SERVERS_URL,
   findSavedServer,
   forgetOpenNote,
@@ -49,15 +51,17 @@ import {
   isServerSavedAt,
   OPEN_NOTE_MAX_AGE_MS,
   OPEN_WAIT_LIMIT_MS,
-  type OpenAnswer,
+  type OpenCodeAnswer,
   type OpenNote,
+  problemTitle,
+  projectsOfServer,
   readOpenNote,
   readStartedPairing,
   subscribeToStartedPairing,
 } from "./openNote";
 import { savedServers } from "./savedServers";
 
-// What the note asks the home page for.
+// What New session's note asks the home page for.
 interface OpenRequest {
   readonly note: OpenNote;
   // The note's folder, written the way upstream compares project folders.
@@ -66,8 +70,9 @@ interface OpenRequest {
   readonly title: string;
 }
 
-// A final answer: this project, or a problem. It never changes back to waiting.
-type OpenOutcome = Exclude<OpenAnswer<EnvironmentProject>, { readonly kind: "waiting" }>;
+// A final answer: this project, a problem, or for Open Code a server with no projects. It never
+// changes back to waiting.
+type OpenOutcome = Exclude<OpenCodeAnswer<EnvironmentProject>, { readonly kind: "waiting" }>;
 
 // The note this page arrived with, when it is young enough to act on.
 function readArrivalNote(): OpenNote | null {
@@ -75,7 +80,8 @@ function readArrivalNote(): OpenNote | null {
   return note !== null && isOpenNoteYoungerThan(note, OPEN_NOTE_MAX_AGE_MS) ? note : null;
 }
 
-// A note without a folder (Open Code) asks for no project: upstream's own choice stands.
+// A note without a folder (Open Code) asks for no project here, but for a server
+// (serverRequestOf).
 function openRequestOf(note: OpenNote | null): OpenRequest | null {
   if (note === null || note.folder === null) return null;
   return {
@@ -83,6 +89,11 @@ function openRequestOf(note: OpenNote | null): OpenRequest | null {
     folder: normalizeProjectPathForComparison(note.folder),
     title: note.title?.trim() || inferProjectTitleFromPath(note.folder),
   };
+}
+
+// Open Code's note: it names a server and no project, and that server's most recent project opens.
+function serverRequestOf(note: OpenNote | null): OpenNote | null {
+  return note !== null && note.folder === null ? note : null;
 }
 
 // What the "Opening ..." line names: the project, or the server when the note names no project.
@@ -110,18 +121,20 @@ interface OpenFromFactory {
   readonly screen: ReactNode;
 }
 
-// Replaces the home page's project choice. `ownChoice` is the project upstream would open.
-// The answer is one of four:
-//   no request     upstream's own choice and no screen: no note, or the note names no project.
+// Replaces the home page's project choice. `sortedProjects` are the active projects of every
+// saved server, most recent first: upstream opens the first one. The answer is one of five:
+//   no request     upstream's own choice and no screen: there is no note.
 //   waiting        no project and the "Opening ..." screen: the named server has not answered, or
 //                  it is still looking whether a coding agent can be used.
-//   this project   the note's project and no screen: upstream's code starts the session in it.
-//   a problem      no project and the "Could not open ..." screen.
-// A pairing that the pairing page started on this page comes before all four: the screen says
+//   this project   the note's project, or for Open Code the named server's most recent one, and
+//                  no screen: upstream's code starts the session in it.
+//   no projects    for Open Code only: no project and a screen that says the server has none.
+//   a problem      no project and the "Could not open ..." or "Could not reach ..." screen.
+// A pairing that the pairing page started on this page comes before all five: the screen says
 // "Opening ..." until the app loads again, or that this browser could not connect.
 export function useOpenFromFactory(
   projects: ReadonlyArray<EnvironmentProject>,
-  ownChoice: EnvironmentProject | null,
+  sortedProjects: ReadonlyArray<EnvironmentProject>,
 ): OpenFromFactory {
   // Read once, when the page arrives: later renders must not see the note come or go. A problem
   // that is on the screen already comes along with its note (problemOnEmptyScreen).
@@ -130,11 +143,14 @@ export function useOpenFromFactory(
     problemOnEmptyScreen === null ? null : { kind: "problem" },
   );
   const request = openRequestOf(note);
+  const serverRequest = serverRequestOf(note);
+  // The note that asks for something: New session's or Open Code's.
+  const asking = request?.note ?? serverRequest;
   const pairing = useSyncExternalStore(subscribeToStartedPairing, readStartedPairing);
 
   // Only the server the note names is looked at, never another one.
   const catalog = useAtomValue(environmentCatalog.catalogValueAtom);
-  const server = request === null ? null : findSavedServer(request.note, savedServers(catalog));
+  const server = asking === null ? null : findSavedServer(asking, savedServers(catalog));
   const serverId = server?.environmentId ?? null;
   const connection = useEnvironment(serverId)?.connection.phase;
   // "live" means synchronized over the open connection. The "bootstrapped" flag upstream's home
@@ -146,28 +162,32 @@ export function useOpenFromFactory(
 
   // Not on a page that followed a pairing. Until the pairing ends, "this browser has not saved
   // that server" is no answer yet, and when it has ended the app loads again.
-  const deciding = request !== null && outcome === null && pairing === null;
+  const deciding = asking !== null && outcome === null && pairing === null;
   if (deciding) {
-    const answer = decideOpen({
-      serversLoaded: catalog.isReady,
-      server:
-        serverId === null
-          ? null
-          : {
-              // The supervisor's "offline" and "blocked": it waits there until something changes.
-              cannotConnect:
-                connection === "offline" || connection === "error" || connection === "unsupported",
-              live,
-              projects: projects.filter(
-                (project) =>
-                  project.environmentId === serverId &&
-                  project.archivedAt == null &&
-                  normalizeProjectPathForComparison(project.workspaceRoot) === request.folder,
-              ),
-              agentsSettled: agentsRechecked || hasUsableAgent(agents.get(serverId)),
-            },
-      timeIsUp,
-    });
+    const facts =
+      serverId === null
+        ? null
+        : {
+            // The supervisor's "offline" and "blocked": it waits there until something changes.
+            cannotConnect:
+              connection === "offline" || connection === "error" || connection === "unsupported",
+            live,
+            projects:
+              request === null
+                ? // Open Code: the server's projects, most recent first, as upstream sorts them.
+                  projectsOfServer(sortedProjects, serverId)
+                : projects.filter(
+                    (project) =>
+                      project.environmentId === serverId &&
+                      project.archivedAt == null &&
+                      normalizeProjectPathForComparison(project.workspaceRoot) === request.folder,
+                  ),
+            agentsSettled: agentsRechecked || hasUsableAgent(agents.get(serverId)),
+          };
+    const input = { serversLoaded: catalog.isReady, server: facts, timeIsUp };
+    // For Open Code, a server that answered and has no projects is not a problem. It has its own
+    // screen, which says so.
+    const answer = request === null ? decideOpenCode(input) : decideOpen(input);
     // The first final answer is kept. Upstream starts a session only once, so the project must
     // not change after it is given, and a problem must not turn back into waiting.
     if (answer.kind !== "waiting") setOutcome(answer);
@@ -177,8 +197,6 @@ export function useOpenFromFactory(
     // Not on a page that followed a pairing: the home page that arrives after it asks.
     if (note === null || pairing !== null) return;
     void recheckCodingAgentsOnce(note).then(() => setAgentsRechecked(true));
-    // A note without a project has nothing more to say once the re-check is asked for.
-    if (note.folder === null) forgetOpenNote();
   }, [note, pairing]);
 
   useEffect(() => {
@@ -187,9 +205,25 @@ export function useOpenFromFactory(
     return () => clearTimeout(timer);
   }, [deciding]);
 
+  // Leaving this page before the answer ends the request, so a later visit to the home page is
+  // upstream's own. A reload runs no cleanup, so it still asks again. A ref, not a cleanup that
+  // follows `deciding`: that would run too when the answer comes, and forget the project's note
+  // before the session opens. A page that waits for a pairing is not deciding: the home page
+  // that arrives after the pairing needs the note.
+  const stillDeciding = useRef(deciding);
+  useEffect(() => {
+    stillDeciding.current = deciding;
+  });
+  useEffect(
+    () => () => {
+      if (stillDeciding.current) forgetOpenNote();
+    },
+    [],
+  );
+
   // Runs before upstream's effect that starts the session, because this hook is called first.
   useEffect(() => {
-    if (outcome?.kind === "problem") forgetOpenNote();
+    if (outcome?.kind === "problem" || outcome?.kind === "empty") forgetOpenNote();
     if (outcome?.kind !== "project") return undefined;
     const stopKeeping = keepSessionOnServer(outcome.project);
     // Leaving this page with the project given means the session opened. Until then the note
@@ -206,20 +240,29 @@ export function useOpenFromFactory(
   if (pairing !== null) {
     return { project: null, screen: <OpeningScreen name={openingNameOf(pairing.note)} /> };
   }
-  if (request === null) return { project: ownChoice, screen: null };
-  if (outcome === null) return { project: null, screen: <OpeningScreen name={request.title} /> };
+  if (asking === null) return { project: sortedProjects[0] ?? null, screen: null };
+  if (outcome === null) {
+    return { project: null, screen: <OpeningScreen name={openingNameOf(asking)} /> };
+  }
   if (outcome.kind === "project") return { project: outcome.project, screen: null };
+  const openAnyway = () => {
+    forgetOpenNote();
+    setNote(null);
+    setOutcome(null);
+  };
+  if (outcome.kind === "empty") {
+    return {
+      project: null,
+      screen: <NoProjectsScreen server={asking.server} onOpenAnyway={openAnyway} />,
+    };
+  }
   return {
     project: null,
     screen: (
       <ProblemScreen
-        title={request.title}
-        server={request.note.server}
-        onOpenAnyway={() => {
-          forgetOpenNote();
-          setNote(null);
-          setOutcome(null);
-        }}
+        title={request?.title ?? null}
+        server={asking.server}
+        onOpenAnyway={openAnyway}
       />
     ),
   };
@@ -386,24 +429,51 @@ function OpeningScreen({ name }: { readonly name: string }) {
   );
 }
 
+// `title` is the project that New session asked for, or null for Open Code, which asks for none.
 function ProblemScreen({
   title,
   server,
   onOpenAnyway,
 }: {
-  readonly title: string;
+  readonly title: string | null;
   readonly server: string;
   readonly onOpenAnyway: () => void;
 }) {
   return (
     <HomeScreen>
-      <EmptyTitle>
-        Could not open {title} on {server}.
-      </EmptyTitle>
+      <EmptyTitle>{problemTitle(title, server)}</EmptyTitle>
       <div className="mt-5 flex flex-wrap justify-center gap-2">
         {/* A plain link, not the router's: Factory is outside this app. */}
         <Button size="sm" render={<a href={FACTORY_SERVERS_URL} />}>
-          Back to Servers in Factory
+          Open Servers in Factory
+        </Button>
+        <Button size="sm" variant="ghost" onClick={onOpenAnyway}>
+          Open T3 Code anyway
+        </Button>
+      </div>
+    </HomeScreen>
+  );
+}
+
+// Open Code on a server that answered and has no projects. In Factory, projects are added on the
+// server's card.
+function NoProjectsScreen({
+  server,
+  onOpenAnyway,
+}: {
+  readonly server: string;
+  readonly onOpenAnyway: () => void;
+}) {
+  return (
+    <HomeScreen>
+      <EmptyTitle>{server} has no projects yet.</EmptyTitle>
+      <EmptyDescription>
+        Add a GitHub repo on its card in Factory. When its clone is done, press New session there.
+      </EmptyDescription>
+      <div className="mt-5 flex flex-wrap justify-center gap-2">
+        {/* A plain link, not the router's: Factory is outside this app. */}
+        <Button size="sm" render={<a href={FACTORY_SERVERS_URL} />}>
+          Open Servers in Factory
         </Button>
         <Button size="sm" variant="ghost" onClick={onOpenAnyway}>
           Open T3 Code anyway
@@ -422,7 +492,7 @@ function NotConnectedScreen({ server }: { readonly server: string }) {
       <div className="mt-5 flex flex-wrap justify-center gap-2">
         {/* A plain link, not the router's: Factory is outside this app. */}
         <Button size="sm" render={<a href={FACTORY_SERVERS_URL} />}>
-          Back to Servers in Factory
+          Open Servers in Factory
         </Button>
       </div>
     </HomeScreen>

@@ -14,6 +14,9 @@ export const OPEN_NOTE_KEY = "factory:code:open";
 // Factory's Servers page. Factory itself assumes the board named main.
 export const FACTORY_SERVERS_URL = "/board/main/settings/servers";
 
+// Factory's home. Factory's /board goes on to the channel the person opened last, or the main board.
+export const FACTORY_HOME_URL = "/board";
+
 // Both pages act on a note only when it is younger than this: the pairing page when it presses
 // "Add backend" by itself, and the home page when it opens the project. It is one limit for both,
 // so the home page never acts on a note that the pairing page found too old.
@@ -262,7 +265,7 @@ export type OpenAnswer<Project> =
 // A project that was found also waits for the server's coding agents. The server can still list
 // them as they were before a sign-in, and a session that opens then says that no agent is set up.
 // That wait is a courtesy: when the time is up, the project opens without it.
-export function decideOpen<Project>(input: {
+export interface OpenFacts<Project> {
   // This browser's list of saved servers has loaded.
   readonly serversLoaded: boolean;
   // The server the note names, or null when this browser has not saved it.
@@ -271,14 +274,16 @@ export function decideOpen<Project>(input: {
     readonly cannotConnect: boolean;
     // Its data came over the open connection just now, not from this browser's cache.
     readonly live: boolean;
-    // Its active projects in the note's folder.
+    // Its active projects in the note's folder, or for Open Code all of them (projectsOfServer).
     readonly projects: ReadonlyArray<Project>;
     // One of its coding agents can be used, or it has looked at them again since the page opened.
     readonly agentsSettled: boolean;
   } | null;
   // The page has waited as long as it may (OPEN_WAIT_LIMIT_MS).
   readonly timeIsUp: boolean;
-}): OpenAnswer<Project> {
+}
+
+export function decideOpen<Project>(input: OpenFacts<Project>): OpenAnswer<Project> {
   // What the server has not told yet is worth waiting for, until the time is up.
   const notKnownYet = { kind: input.timeIsUp ? "problem" : "waiting" } as const;
   if (!input.serversLoaded) return notKnownYet;
@@ -290,4 +295,38 @@ export function decideOpen<Project>(input: {
   return server.agentsSettled || input.timeIsUp
     ? { kind: "project", project }
     : { kind: "waiting" };
+}
+
+// What the home page answers to Open Code's note, which names a server and no project: decideOpen's
+// answer, or "empty" for a server that has no projects.
+export type OpenCodeAnswer<Project> = OpenAnswer<Project> | { readonly kind: "empty" };
+
+// decideOpen for Open Code. A server that answered over a working connection and lists no projects
+// has none: waiting longer would not change that, and it is not a problem. A server that never
+// answered stays a problem, even when this browser cached no projects for it.
+export function decideOpenCode<Project>(input: OpenFacts<Project>): OpenCodeAnswer<Project> {
+  const answer = decideOpen(input);
+  const { server } = input;
+  const empty =
+    answer.kind === "problem" &&
+    server !== null &&
+    server.live &&
+    !server.cannotConnect &&
+    server.projects.length === 0;
+  return empty ? { kind: "empty" } : answer;
+}
+
+// Open Code's projects: the named server's, in the order given. Given upstream's order, most recent
+// first, the first one is the project upstream would open if that server were the only one.
+export function projectsOfServer<Project extends { readonly environmentId: string }>(
+  projects: ReadonlyArray<Project>,
+  serverId: string,
+): Project[] {
+  return projects.filter((project) => project.environmentId === serverId);
+}
+
+// The title of the screen that says a note's request cannot be met. `title` is the project that
+// New session asked for, or null for Open Code, which asks for none.
+export function problemTitle(title: string | null, server: string): string {
+  return title === null ? `Could not reach ${server}.` : `Could not open ${title} on ${server}.`;
 }

@@ -6,7 +6,7 @@ import { T, useGT } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { isElectron } from "../env";
-import { NoProjectsHero } from "../components/NoProjectsHero";
+import { FactoryNoProjects } from "../factory/FactoryNoProjects";
 import { sortScopedProjectsForSidebar } from "../components/Sidebar.logic";
 import { Button } from "../components/ui/button";
 import { HostedEmptyState } from "../components/HostedEmptyState";
@@ -54,7 +54,7 @@ function IndexDraftLanding() {
       projects.filter((project) => project.archivedAt == null),
       threads,
       "updated_at",
-    )[0] ?? null,
+    ),
   );
   const attempt = startState.retryRequest;
 
@@ -93,7 +93,7 @@ function IndexDraftLanding() {
     ) : null;
   }
   // A pending environment cannot prove the workspace is empty.
-  return openFromFactoryScreen ?? (bootstrapped ? <NoProjectsHero /> : null);
+  return openFromFactoryScreen ?? (bootstrapped ? <FactoryNoProjects /> : null);
 }
 
 function DraftStartError({ onRetry }: { readonly onRetry: () => void }) {

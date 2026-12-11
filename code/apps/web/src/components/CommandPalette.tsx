@@ -124,6 +124,7 @@ import { useClientSettings } from "../hooks/useSettings";
 import { useStableCallback } from "../hooks/useStableCallback";
 import { readLocalApi } from "../localApi";
 import { configuredHostedAppUrl } from "../hostedPairing";
+import { connectInFactoryItem, factoryPaletteItems, githubSetupInFactory, openServersForNoServer, openServersInFactory } from "../factory/paletteInFactory";
 import { desktopLocalBackendId } from "../connection/desktopLocal";
 import { filesystemEnvironment, useFilesystemReadAccess } from "../state/filesystem";
 import { projectEnvironment } from "../state/projects";
@@ -1263,6 +1264,7 @@ function OpenCommandPaletteDialog(props: {
           : gt`Clone ${{ source: label }} ${{ hint: addProjectRemoteSourcePathHint(source, messages) }}`;
       const readiness = readinessBySource(source);
       const disabledHint = readiness.hint;
+      const factoryHint = readiness.ready ? null : githubSetupInFactory(source, browseEnvironmentId === environmentId ? sourceControlDiscovery.data : null);
 
       const titleTrailingContent = readiness.ready ? undefined : (
         <span className="ml-auto">
@@ -1272,13 +1274,14 @@ function OpenCommandPaletteDialog(props: {
                 variant="warning-outline"
                 size="micro"
                 onClick={() => {
-                  openSourceControlSettings();
+                  (factoryHint !== null ? openServersInFactory : openSourceControlSettings)();
                 }}
               >
                 <T>Setup Required</T>
               </Button>
             }
             label={
+              factoryHint ??
               disabledHint ??
               gt`Open Settings -> Source control & issues to configure this provider.`
             }
@@ -1391,6 +1394,7 @@ function OpenCommandPaletteDialog(props: {
 
   const openConnectionSettings = () => {
     setOpen(false);
+    if (openServersForNoServer()) return;
     void navigate({ to: "/settings/connections" });
   };
   const addProjectEntry = resolveAddProjectEntry(
@@ -1425,7 +1429,7 @@ function OpenCommandPaletteDialog(props: {
             value: ADD_PROJECT_ENTRY_GROUP,
             label: "",
             items: [
-              {
+              connectInFactoryItem() ?? {
                 kind: "action",
                 value: "action:add-project:connect-environment",
                 searchTerms: ["connect", "environment", "connection", "settings"],
@@ -1927,6 +1931,7 @@ function OpenCommandPaletteDialog(props: {
       await navigate({ to: "/settings" });
     },
   });
+  actionItems.push(...factoryPaletteItems());
 
   // Every group, so an archived project's thread still opens its own settings.
   const currentProjectGroup =

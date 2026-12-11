@@ -11,6 +11,7 @@ const h = vi.hoisted(() => ({
 }));
 
 vi.mock("@tanstack/react-query", () => ({
+  useQueryClient: () => ({ getQueryData: () => undefined }),
   useSuspenseQuery: (options: { queryKey: readonly unknown[] }) => ({
     data: options.queryKey[0] === "servers" ? h.servers : h.accounts,
   }),

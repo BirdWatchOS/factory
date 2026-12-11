@@ -73,7 +73,7 @@ export function buildHostedPairingUrl(input: {
   readonly token: string;
   readonly label?: string | null;
 }): string {
-  const url = new URL("/pair", configuredHostedAppUrl());
+  const url = new URL("pair", configuredHostedAppUrl().replace(/\/?$/, "/"));
   url.searchParams.set("host", input.host);
 
   const label = input.label?.trim();

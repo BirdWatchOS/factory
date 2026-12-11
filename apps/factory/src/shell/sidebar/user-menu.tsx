@@ -20,15 +20,15 @@ import { KeyboardIcon, LogOutIcon } from "lucide-react";
 
 import { IdentityBadge } from "~/components/actor-name";
 import { Avatar } from "~/components/avatar";
-import { authClient } from "~/lib/auth-client";
 import type { Theme } from "~/lib/session";
+import { signOutOfFactory } from "~/lib/sign-out";
 import { useAppearance } from "~/lib/theme";
 
 import { useShell } from "../shell-context";
 import { THEME_CHOICES } from "../theme-choice";
 
 async function signOut() {
-  await authClient.signOut();
+  await signOutOfFactory();
   window.location.assign("/sign-in");
 }
 
