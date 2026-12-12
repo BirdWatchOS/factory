@@ -1,18 +1,19 @@
 # Access to Google Cloud
 
-How to manage agent machines on Google Compute Engine with the service account key kept in
-`.envs/`: from your own computer with `gcloud`, or from code. Set up on 2026-12-10.
+How to use Factory's Google Cloud service account key with `gcloud` or client libraries.
+Access was set up on 2026-12-10.
 
 > **Status.** Using the Google Cloud project `birdwatch-ai` with a service account key kept in
-> the git-ignored `.envs/` is **Decided ([D94](../design/decisions.md#d94))**. Giving that key
-> Compute Engine rights only, not project Owner, is **Proposed
-> ([P118](../design/decisions.md#p118))**. The machine itself, Docker and idle stop are still
+> the git-ignored `.envs/` is **Decided ([D94](./design/decisions.md#d94))**. Factory keeps this
+> access. The key has been unused since the code servers were removed on 2026-12-12
+> (**Decided**, [D114](./design/decisions.md#d114)).
+>
+> Limiting the key to Compute Engine rights is **Proposed
+> ([P118](./design/decisions.md#p118))**. The machine itself, Docker and idle stop are still
 > Proposed in the agent machines plan
 > ([03](https://github.com/BirdWatchOS/factory/blob/017b9b5/docs/plans/agent-machines/03-gcp-plan.md)),
-> which was removed as unused on 2026-12-12 ([D113](../design/decisions.md#d113)). The code
-> servers built on 2026-12-10 use this key and run under systemd instead of Docker (Decided,
-> [D105](../design/decisions.md#d105), [servers.md](./servers.md)). Google facts were read on
-> 2026-12-10.
+> which was removed as unused on 2026-12-12 (Decided, [D113](./design/decisions.md#d113)).
+> Google facts were read on 2026-12-10.
 
 ## What was set up
 
@@ -20,12 +21,12 @@ How to manage agent machines on Google Compute Engine with the service account k
 | --------------------- | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
 | Project               | `birdwatch-ai`                                       | Billing is already on. Other Birdwatch AI work lives here too, so every Factory name starts with `factory-`.                          |
 | Admin service account | `factory-admin@birdwatch-ai.iam.gserviceaccount.com` | The account the key signs in as.                                                                                                      |
-| VM service account    | `factory-vm@birdwatch-ai.iam.gserviceaccount.com`    | The account agent machine VMs run as. It can only write logs and metrics.                                                             |
+| VM service account    | `factory-vm@birdwatch-ai.iam.gserviceaccount.com`    | The account available to Factory VMs. It can only write logs and metrics.                                                             |
 | Key file              | `.envs/gcp-factory-admin.json`                       | The key of `factory-admin`. Readable by its owner only (mode 600), git-ignored, and kept out of Vercel by `.vercelignore`.            |
 | Settings              | `GCP_*` lines in `.envs/.env.production`             | Project, region, zone, both service accounts, the key file's path and the key's ID.                                                   |
 | gcloud profile        | `factory`, on the user's Mac                         | Signed in with the key, set to `birdwatch-ai`, `us-central1` and `us-central1-a`. The `default` profile still signs in as the person. |
 
-The key is a [service account key](../design/02-glossary.md#agent-machines-proposed-plan-p110):
+The key is a [service account key](./design/02-glossary.md#agent-machines-proposed-plan-p110):
 whoever holds the file holds the account's rights.
 
 **Why not an API key.** Google's API keys page says a standard API key "doesn't identify a
@@ -82,7 +83,7 @@ gcloud --configuration=factory config set compute/zone us-central1-a
 ## Manage a machine
 
 `factory-toan` is an example name: one agent machine per person (Proposed,
-[P110](../design/decisions.md#p110)).
+[P110](./design/decisions.md#p110)).
 
 **Create one** in the shape of
 [03](https://github.com/BirdWatchOS/factory/blob/017b9b5/docs/plans/agent-machines/03-gcp-plan.md#the-machine):
@@ -103,7 +104,7 @@ gcloud compute instances create factory-toan \
   the machine.
 - The VM gets a public IP, and the `default` network lets anyone reach port 22, so OS Login is
   what keeps strangers out. Reaching the machine with no public IP is Open
-  ([O51](../design/decisions.md#o51)).
+  ([O51](./design/decisions.md#o51)).
 
 **Day to day:**
 
@@ -149,14 +150,14 @@ export GOOGLE_APPLICATION_CREDENTIALS="$PWD/.envs/gcp-factory-admin.json"
 ```
 
 In Node, use the `@google-cloud/compute` package (D70: use a package). Where the control plane
-runs is Open ([O51](../design/decisions.md#o51)). If it runs in Convex, the key's JSON becomes
+runs is Open ([O51](./design/decisions.md#o51)). If it runs in Convex, the key's JSON becomes
 an environment variable of that Convex deployment, never a file in the repo, as SendGrid's key
-did ([D76](../design/decisions.md#d76)).
+did ([D76](./design/decisions.md#d76)).
 
 ## Keep the key safe
 
-- The repo is public ([D62](../design/decisions.md#d62)). Never put the key's contents in
-  docs, code, logs, chat or commits ([D71](../design/decisions.md#d71)).
+- The repo is public ([D62](./design/decisions.md#d62)). Never put the key's contents in
+  docs, code, logs, chat or commits ([D71](./design/decisions.md#d71)).
 - Do not leave copies in Downloads or temp folders. Google's key guide warns against both.
 - Rotate the key now and then, and whenever someone who had it leaves.
 - **If it leaks, disable it first**, then rotate. Run this from your own `default` profile:
@@ -175,7 +176,7 @@ gcloud iam service-accounts keys disable <GCP_KEY_ID> \
 3. Sign the `factory` profile in again with the `activate-service-account` command above.
 4. Delete the old key:
    `gcloud iam service-accounts keys delete <old key ID> --iam-account=factory-admin@birdwatch-ai.iam.gserviceaccount.com`
-5. Update every other place that holds the key, such as a Convex environment variable.
+5. Update any other profiles or scripts that use the old key.
 
 `gcloud iam service-accounts keys list --iam-account=factory-admin@birdwatch-ai.iam.gserviceaccount.com`
 shows the keys that exist.
@@ -192,7 +193,7 @@ gcloud projects add-iam-policy-binding birdwatch-ai \
 
 `remove-iam-policy-binding` with the same flags takes a role away. `roles/owner` would give the
 key everything in `birdwatch-ai`, including the other teams' service accounts and Vertex AI. That
-is why [P118](../design/decisions.md#p118) keeps it to Compute Engine.
+is why [P118](./design/decisions.md#p118) keeps it to Compute Engine.
 
 ## Remove it all
 
