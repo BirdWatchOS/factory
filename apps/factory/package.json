@@ -6,7 +6,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite dev --port 3000",
-    "build": "node ../../scripts/code/build-web.ts && vite build",
+    "build": "vite build",
     "typecheck": "tsr generate && tsc --noEmit",
     "test": "vitest run"
   },
