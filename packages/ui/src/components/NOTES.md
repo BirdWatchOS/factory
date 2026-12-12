@@ -11,11 +11,11 @@ sha256.
 
 ## Provenance
 
-| Our file                     | Registry item                                                                          | Source URL                                                     | sha256 (first 16)  |
-| ---------------------------- | -------------------------------------------------------------------------------------- | -------------------------------------------------------------- | ------------------ |
-| `agent/message-scroller.tsx` | shadcn `message-scroller` (base-mira)                                                  | https://ui.shadcn.com/r/styles/base-mira/message-scroller.json | `86e4b045c051c313` |
-| `toast.tsx`                  | coss ui `toast`                                                                        | https://coss.com/ui/r/toast.json                               | `17f22852905be5e4` |
-| `../styles/agent.css`        | npm `shadcn@4.24.1` `dist/tailwind.css` lines 97–637; coss `toast` `cssVars` and `css` | see the file's header                                          | in the header      |
+| Our file                     | Registry item                                                                                                                   | Source URL                                                     | sha256 (first 16)  |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- | ------------------ |
+| `agent/message-scroller.tsx` | shadcn `message-scroller` (base-mira)                                                                                           | https://ui.shadcn.com/r/styles/base-mira/message-scroller.json | `86e4b045c051c313` |
+| `toast.tsx`                  | coss ui `toast`                                                                                                                 | https://coss.com/ui/r/toast.json                               | `17f22852905be5e4` |
+| `../styles/agent.css`        | npm `shadcn@4.24.1` `dist/tailwind.css` lines 97–637 (only the top and bottom fades are kept); coss `toast` `cssVars` and `css` | see the file's header                                          | in the header      |
 
 ### Deleted copies (2026-12-08, D93)
 
@@ -35,15 +35,18 @@ Made by the copy step, in every file:
 - Imports rewritten to our tree: `cn` and `@/registry/*/lib/utils` → `packages/ui/src/lib/utils`;
   the registry's `button` → the vendored T3 Code primitive in `vendor/t3code/components/ui/`.
 - shadcn's `<IconPlaceholder lucide="X" />` → the `X` icon from `lucide-react`
-  (`message-scroller`: `ArrowDownIcon`).
+  (`message-scroller`: `ArrowDownIcon`, removed with `MessageScrollerButton` on 2026-12-12).
 - Formatted with oxfmt (D54).
 
 Made by hand afterwards:
 
-| File        | Edit                                                                                                                                                                                                                                                                                                                                                                                                                                                  | Why                                                                         |
-| ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
-| `toast.tsx` | `type`, `updateKey` and the four `portalProps` props are typed `… \| undefined`.                                                                                                                                                                                                                                                                                                                                                                      | `exactOptionalPropertyTypes`: Base UI passes `undefined` through.           |
-| `toast.tsx` | T3 Code's look (D73), after `t3code@cba2f06 apps/web/src/components/ui/toast.tsx`: default position `top-right`; viewport `z-100`, top toasts sit under the 52px header (`--toast-header-offset`); stacked and anchored toasts use `dropdown-glass` with `shadow-xl shadow-black/25` and no border; a round close button on the top-right corner ("Dismiss notification"), hidden on toasts stacked behind the front one; anchored toasts at `z-100`. | The board uses T3 Code's style and design (D73). The exports are unchanged. |
+| File                         | Edit                                                                                                                                                                                                                                                                                                                                                                                                                                                  | Why                                                                                    |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `toast.tsx`                  | `type`, `updateKey` and the four `portalProps` props are typed `… \| undefined`.                                                                                                                                                                                                                                                                                                                                                                      | `exactOptionalPropertyTypes`: Base UI passes `undefined` through.                      |
+| `toast.tsx`                  | T3 Code's look (D73), after `t3code@cba2f06 apps/web/src/components/ui/toast.tsx`: default position `top-right`; viewport `z-100`, top toasts sit under the 52px header (`--toast-header-offset`); stacked and anchored toasts use `dropdown-glass` with `shadow-xl shadow-black/25` and no border; a round close button on the top-right corner ("Dismiss notification"), hidden on toasts stacked behind the front one; anchored toasts at `z-100`. | The board uses T3 Code's style and design (D73). That edit left the exports unchanged. |
+| `toast.tsx`                  | Removed the last line, `export { Toast as ToastPrimitive }` (2026-12-12).                                                                                                                                                                                                                                                                                                                                                                             | Nothing imported it.                                                                   |
+| `agent/message-scroller.tsx` | Removed `MessageScrollerButton`, its export and its `ArrowDownIcon` and `button` imports (2026-12-12).                                                                                                                                                                                                                                                                                                                                                | Nothing used it: the app's scroll-to-end control is T3 Code's `TimelineOverlays`.      |
+| `../styles/agent.css`        | Kept only `scroll-fade-t`, `scroll-fade-b` and what they need (2026-12-12). Removed the start and end properties and keyframes, `scroll-fade`, `scroll-fade-x`, `scroll-fade-y`, `scroll-fade-l`, `scroll-fade-r`, `scroll-fade-s`, `scroll-fade-e`, the size utilities and `scroll-fade-none`.                                                                                                                                                       | Nothing used them.                                                                     |
 
 ## Our own components
 
@@ -91,11 +94,12 @@ toasts keep `rounded-md`.
 
 ## Known differences from the registry
 
-- The registry's components were drawn against shadcn's own `button`. Ours use T3 Code's
-  vendored button, which has the same variant and size names the copies use (they typecheck)
-  but a different look. Check spacing when the first screen uses them.
-- The components need the `scroll-fade` utilities and the toast animations from
-  [`../styles/agent.css`](../styles/agent.css), and the shadcn theme variables (P49):
+- The registry's `toast` was drawn against shadcn's own `button`. Ours uses T3 Code's
+  vendored `buttonVariants`, which has the same variant and size names (it typechecks) but a
+  different look.
+- The components need the `scroll-fade-t` and `scroll-fade-b` utilities and the toast
+  animations from [`../styles/agent.css`](../styles/agent.css), and the shadcn theme variables
+  (P49):
   `--background`, `--foreground`, `--primary`, `--secondary`, `--muted`, `--popover`,
   `--radius-*`.
 - `message-scroller` wraps a headless primitive from `@shadcn/react` (pinned `0.3.1`), a
