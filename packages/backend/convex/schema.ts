@@ -90,7 +90,6 @@ export default defineSchema({
     .index("by_actor", ["actor"])
     .index("by_handle", ["handle"])
     .index("by_principal", ["principal"])
-    .index("by_last_seen", ["lastSeenAt"])
     .index("by_kind_handle", ["kind", "handle"]),
 
   boards: defineTable({
@@ -276,7 +275,6 @@ export default defineSchema({
     at: v.number(),
     channel: v.optional(v.string()),
   })
-    .index("by_principal", ["principal", "at"])
     .index("by_message", ["boardId", "n"])
     .index("by_principal_board_at", ["principal", "boardId", "at"])
     .index("by_principal_board_channel_n", ["principal", "boardId", "channel", "n"]),
@@ -314,7 +312,6 @@ export default defineSchema({
   })
     .index("by_token_hash", ["tokenHash"])
     .index("by_email", ["email"])
-    .index("by_created", ["createdAt"])
     /** One owner's invitations by time: their open ones, and how many they sent lately. */
     .index("by_inviter", ["invitedBy", "createdAt"])
     /** Open invitations (not accepted, not withdrawn) come first: both fields missing. */

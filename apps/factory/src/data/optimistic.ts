@@ -16,7 +16,6 @@ type TopicThread = FunctionReturnType<typeof api.board.threads>["threads"][numbe
 export type SidebarData = FunctionReturnType<typeof api.board.sidebar>;
 export type InboxData = FunctionReturnType<typeof api.board.inbox>;
 export type ThreadData = NonNullable<FunctionReturnType<typeof api.board.thread>>;
-export type TaskCounts = Record<string, number>;
 
 /** Who is acting, as the optimistic changes need it. */
 export interface Actor {
@@ -457,20 +456,6 @@ export function addReplyEverywhere(
   );
 }
 
-/** The sidebar after a new channel: a read, empty row in path order. No change if present. */
-export function sidebarWithChannel(sidebar: SidebarData, path: string): SidebarData {
-  if (sidebar.channels.some((c) => c.path === path)) return sidebar;
-  const row: SidebarData["channels"][number] = {
-    path,
-    unread: false,
-    mentions: 0,
-    readThroughN: null,
-    lastRootN: null,
-  };
-  const channels = [...sidebar.channels, row].toSorted((a, b) => a.path.localeCompare(b.path));
-  return { ...sidebar, channels };
-}
-
 /**
  * Shows a send at once and returns the pending row. A new root (post or createTask) goes on
  * front of newest-first thread pages (the timeline's bottom), and a task into only the task lists and counts; a reply goes at
@@ -673,7 +658,7 @@ export function tasksListWithTask(
 
 /**
  * Applies a task change everywhere at once: the message in every view, the task's place in
- * the task lists and every count (task lists, taskCounts, the sidebar's open tasks).
+ * the task lists and every count (task lists and the sidebar's open tasks).
  */
 export function patchTaskEverywhere(
   store: OptimisticLocalStore,
@@ -696,10 +681,6 @@ export function patchTaskEverywhere(
     const updated = tasksListAfterChange(value, args, id, current.state, next.state);
     if (updated !== value) store.setQuery(api.board.tasks, args, updated);
   }
-  for (const { args, value } of store.getAllQueries(api.board.taskCounts)) {
-    if (!value || args.board !== board) continue;
-    store.setQuery(api.board.taskCounts, args, moveCount(value, current.state, next.state));
-  }
   for (const { args, value } of store.getAllQueries(api.board.sidebar)) {
     if (!value || args.board !== board) continue;
     const openTasks = moveCount(value.openTasks, current.state, next.state);
@@ -708,7 +689,7 @@ export function patchTaskEverywhere(
   }
 }
 
-/** Counts a new task everywhere: task lists, taskCounts and the sidebar's open tasks. */
+/** Counts a new task everywhere: task lists and the sidebar's open tasks. */
 export function addTaskEverywhere(
   store: OptimisticLocalStore,
   board: string,
@@ -727,10 +708,6 @@ export function addTaskEverywhere(
   for (const { args, value } of store.getAllQueries(api.board.tasks)) {
     if (!value || args.board !== board) continue;
     store.setQuery(api.board.tasks, args, tasksListWithTask(value, args, summary));
-  }
-  for (const { args, value } of store.getAllQueries(api.board.taskCounts)) {
-    if (!value || args.board !== board) continue;
-    store.setQuery(api.board.taskCounts, args, addCount(value, state));
   }
   for (const { args, value } of store.getAllQueries(api.board.sidebar)) {
     if (!value || args.board !== board) continue;

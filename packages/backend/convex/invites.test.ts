@@ -689,56 +689,6 @@ test("the owner's list keeps open invitations however much history there is", as
   expect((await t.query(api.invites.lookup, { token: keepToken }))?.status).toBe("valid");
 });
 
-test("addPerson checks like an invitation and withdraws open invitations for the email", async () => {
-  const { t, owner } = await setup();
-  await owner.action(api.people.invite, { email: "direct@example.com", role: "member" });
-  const token = lastToken();
-  expect(
-    await codeOf(
-      owner.action(api.people.addPerson, {
-        email: "direct@example.com",
-        name: "Direct",
-        password: "short",
-        role: "member",
-      }),
-    ),
-  ).toBe("invalid_request");
-  expect(
-    await codeOf(
-      owner.action(api.people.addPerson, {
-        email: "x<direct@example.com>",
-        name: "Direct",
-        password: "a long enough password",
-        role: "member",
-      }),
-    ),
-  ).toBe("invalid_request");
-  expect(
-    await owner.action(api.people.addPerson, {
-      email: " Direct@Example.com ",
-      name: " Direct ",
-      password: "a long enough password",
-      role: "member",
-    }),
-  ).toEqual({ handle: "direct" });
-  expect(await personWith(t, "direct@example.com")).toMatchObject({ name: "Direct" });
-  expect(await t.query(api.invites.lookup, { token })).toEqual({ status: "revoked" });
-
-  // A failed add removes the account it made.
-  fakes.failAfterSignUp = true;
-  expect(
-    await codeOf(
-      owner.action(api.people.addPerson, {
-        email: "broken@example.com",
-        name: "Broken",
-        password: "a long enough password",
-        role: "member",
-      }),
-    ),
-  ).toBe("invalid_request");
-  expect((await authRows(t, "user")).map((u) => u.email)).toEqual(["direct@example.com"]);
-});
-
 test("a password reset email goes out at most once per 15 minutes per person", async () => {
   const { t } = await setup();
   const reset = (email: string) =>

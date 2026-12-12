@@ -12,20 +12,31 @@ async function setup() {
   const ada = await addPerson(t, "ada", "owner");
   const bo = await addPerson(t, "bo");
   const token = "fpt_links-test";
+  const boToken = "fpt_links-test-bo";
   await t.run(async (ctx) => {
-    await ctx.db.insert("tokens", {
-      kind: "person",
-      name: "test",
-      principal: "user:ada",
-      hash: sha256Hex(token),
-      hint: "test",
-      createdBy: "user:ada",
-      createdAt: Date.now(),
-    });
+    for (const [principal, value] of [
+      ["user:ada", token],
+      ["user:bo", boToken],
+    ] as const) {
+      await ctx.db.insert("tokens", {
+        kind: "person",
+        name: "test",
+        principal,
+        hash: sha256Hex(value),
+        hint: "test",
+        createdBy: principal,
+        createdAt: Date.now(),
+      });
+    }
   });
+  const auth = { token, profile: null };
+  const boAuth = { token: boToken, profile: null };
   const post = async (text = "Body", channel = "eng") =>
     (await ada.mutation(api.board.post, { board, channel, text })).message;
-  return { t, ada, bo, post, token, auth: { token, profile: null } };
+  /** The HTTP API's events from the start, as Ada sees them unless another token is given. */
+  const feed = (all = false, as = auth) =>
+    t.query(internal.boardApi.events, { auth: as, board, after: "main:0", all });
+  return { t, ada, bo, post, token, auth, boAuth, feed };
 }
 async function code(p: Promise<unknown>) {
   try {
@@ -38,7 +49,7 @@ async function code(p: Promise<unknown>) {
 }
 
 test("task creation links both roots atomically and emits one link event", async () => {
-  const { t, ada, post } = await setup();
+  const { t, ada, post, feed } = await setup();
   const thread = await post();
   const { task } = await ada.mutation(api.board.createTask, {
     board,
@@ -59,7 +70,7 @@ test("task creation links both roots atomically and emits one link event", async
     expect.objectContaining({ id: thread.id, kind: "thread", channel: "eng" }),
   ]);
   expect(await t.run(async (ctx) => (await ctx.db.query("links").take(100)).length)).toBe(1);
-  const events = await ada.query(api.board.events, { board, after: "main:0", all: true });
+  const events = await feed(true);
   expect(events.events.filter((e) => e.type === "link.added").map((e) => e.payload)).toEqual([
     { from: task.id, to: thread.id },
   ]);
@@ -82,7 +93,7 @@ test("task creation links both roots atomically and emits one link event", async
 });
 
 test("links refuse private, reply, deleted, missing and identical ends; duplicates and deletes are idempotent", async () => {
-  const { t, ada, bo, post } = await setup();
+  const { t, ada, bo, post, feed } = await setup();
   const a = await post(),
     b = await post("Second");
   const reply = (await ada.mutation(api.board.post, { board, re: a.id, text: "Reply" })).message;
@@ -104,22 +115,14 @@ test("links refuse private, reply, deleted, missing and identical ends; duplicat
   expect(first.link).toMatchObject({ id: b.id });
   await ada.mutation(api.board.link, { board, from: b.id, to: a.id });
   expect(await t.run(async (ctx) => (await ctx.db.query("links").take(100)).length)).toBe(1);
-  expect(
-    (await ada.query(api.board.events, { board, after: "main:0", all: true })).events.filter(
-      (e) => e.type === "link.added",
-    ),
-  ).toHaveLength(1);
+  expect((await feed(true)).events.filter((e) => e.type === "link.added")).toHaveLength(1);
   expect(await ada.mutation(api.board.unlink, { board, from: a.id, to: b.id })).toEqual({
     removed: true,
   });
   expect(await ada.mutation(api.board.unlink, { board, from: a.id, to: b.id })).toEqual({
     removed: false,
   });
-  expect(
-    (await ada.query(api.board.events, { board, after: "main:0", all: true })).events.filter(
-      (e) => e.type === "link.removed",
-    ),
-  ).toHaveLength(1);
+  expect((await feed(true)).events.filter((e) => e.type === "link.removed")).toHaveLength(1);
   await bo.mutation(api.board.link, { board, from: a.id, to: secret.id });
   expect(await code(ada.mutation(api.board.unlink, { board, from: a.id, to: secret.id }))).toBe(
     "message_not_found",
@@ -222,7 +225,7 @@ test("private links redact exactly; forum summaries count links and filter by li
 });
 
 test("task chat and all public outputs conceal the stored scope", async () => {
-  const { t, ada, bo, post } = await setup();
+  const { t, ada, bo, post, boAuth, feed } = await setup();
   const thread = await post();
   const created = await bo.mutation(api.board.createTask, {
     board,
@@ -245,7 +248,7 @@ test("task chat and all public outputs conceal the stored scope", async () => {
     await bo.query(api.board.tasks, { board }),
     await bo.query(api.board.inbox, { board }),
     await bo.query(api.board.activity, { board }),
-    await bo.query(api.board.events, { board, after: "main:0" }),
+    await feed(false, boAuth),
     await bo.query(api.board.search, { board, q: "Quasar" }),
     await bo.query(api.board.sidebar, { board }),
     await bo.mutation(api.board.link, { board, from: thread.id, to: created.task.id }),
@@ -269,7 +272,7 @@ test("task chat and all public outputs conceal the stored scope", async () => {
 });
 
 test("titles are validated, derived, editable without text or mention churn, and searchable", async () => {
-  const { t, ada, auth } = await setup();
+  const { t, ada, auth, feed } = await setup();
   for (const title of [undefined, "   ", "line\nbreak"])
     expect(
       await code(
@@ -306,11 +309,10 @@ test("titles are validated, derived, editable without text or mention churn, and
   });
   expect(edited).toMatchObject({ title: "Nebulastone", text: message.text, revision: 2 });
   expect(await t.run(async (ctx) => await ctx.db.query("mentions").take(100))).toEqual(before);
-  expect(
-    (await ada.query(api.board.events, { board, after: "main:0" })).events.find(
-      (e) => e.type === "message.edited",
-    )?.payload,
-  ).toEqual({ revision: 2, title: true });
+  expect((await feed()).events.find((e) => e.type === "message.edited")?.payload).toEqual({
+    revision: 2,
+    title: true,
+  });
   expect((await ada.query(api.board.search, { board, q: "Nebulastone" }))[0]).toMatchObject({
     id: message.id,
     rootTitle: "Nebulastone",
@@ -335,7 +337,7 @@ test("titles are validated, derived, editable without text or mention churn, and
 });
 
 test("activity and event feeds require readable ends for link stories", async () => {
-  const { ada, bo, post } = await setup();
+  const { ada, bo, post, feed } = await setup();
   const root = await post();
   await bo.mutation(api.board.createChannel, { board, path: "vault", visibility: "private" });
   const secret = (await bo.mutation(api.board.post, { board, channel: "vault", text: "Hidden" }))
@@ -349,17 +351,9 @@ test("activity and event feeds require readable ends for link stories", async ()
       (r) => r.event.type === "link.added",
     ),
   ).toBe(false);
-  expect(
-    (await ada.query(api.board.events, { board, after: "main:0" })).events.some(
-      (e) => e.type === "link.added",
-    ),
-  ).toBe(false);
+  expect((await feed()).events.some((e) => e.type === "link.added")).toBe(false);
   await bo.mutation(api.board.unlink, { board, from: root.id, to: secret.id });
-  expect(
-    (await ada.query(api.board.events, { board, after: "main:0" })).events.some(
-      (e) => e.type === "link.removed",
-    ),
-  ).toBe(false);
+  expect((await feed()).events.some((e) => e.type === "link.removed")).toBe(false);
 });
 
 test("HTTP supports adding and deleting links with POST and DELETE", async () => {
@@ -485,9 +479,10 @@ test("links sort open tasks before finished tasks, then threads and private rows
 });
 
 test("batches derive titles, keep local needs and link each standalone root", async () => {
-  const { t, ada, post } = await setup();
+  const { t, ada, auth, post } = await setup();
   const thread = await post();
-  const batch = await ada.mutation(api.board.createBatch, {
+  const batch = await t.mutation(internal.boardApi.createBatch, {
+    auth,
     board,
     tasks: [
       { key: "first", text: "**First** brief", links: [thread.id] },
@@ -513,7 +508,12 @@ test("batches derive titles, keep local needs and link each standalone root", as
   ).toEqual([first.id, second.id]);
   expect(
     await code(
-      ada.mutation(api.board.createBatch, { board, channel: "eng", tasks: [{ text: "Legacy" }] }),
+      t.mutation(internal.boardApi.createBatch, {
+        auth,
+        board,
+        channel: "eng",
+        tasks: [{ text: "Legacy" }],
+      }),
     ),
   ).toBe("invalid_request");
   expect(
@@ -558,8 +558,9 @@ test("linked tasks keep assignees after completion and search hits carry state",
 });
 
 test("batch accepts brief and text wins, including HTTP callers", async () => {
-  const { ada, t, token } = await setup();
-  const result = await ada.mutation(api.board.createBatch, {
+  const { t, auth, token } = await setup();
+  const result = await t.mutation(internal.boardApi.createBatch, {
+    auth,
     board,
     tasks: [
       { title: "Brief alias", brief: "Alias body" },

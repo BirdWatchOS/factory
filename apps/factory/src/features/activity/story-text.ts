@@ -77,9 +77,3 @@ export function earlierUpdatesLabel(count: number, expanded: boolean): string {
     ? "Hide earlier updates"
     : `${count} earlier ${count === 1 ? "update" : "updates"}`;
 }
-
-/** Density follows the chosen headline, even when its story also contains messages. */
-export function isCompactStory(story: ActivityStory): boolean {
-  const type = story.headline.event.type;
-  return type === "reaction.added" || type === "link.added" || type === "link.removed";
-}

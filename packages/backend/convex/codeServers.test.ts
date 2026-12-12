@@ -607,9 +607,6 @@ test("pairing asks the server's helper for a token, with the server's secret", a
   expect(init?.redirect).toBe("error");
   expect(limits.mock.calls).toEqual([[15_000]]);
 
-  // Pages opened before pairing moved ask for it under its old name.
-  expect(await ann.action(api.codeServersNode.pair, { id })).toMatchObject({ label: "ann" });
-
   const json = (status: number, body: unknown) => () =>
     new Response(JSON.stringify(body), { status });
   const noAnswer = "The server did not answer. Choose Refresh in its menu.";

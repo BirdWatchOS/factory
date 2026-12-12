@@ -12,8 +12,6 @@ export type PanelContent =
   | { kind: "thread"; thread: number; message?: number }
   | { kind: "details"; channel: string };
 
-export type PanelKind = PanelContent["kind"];
-
 /** Props of the channel details panel (features/channels/channel-details-panel.tsx). */
 export interface ChannelDetailsPanelProps {
   board: string;

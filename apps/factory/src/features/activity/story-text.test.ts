@@ -4,7 +4,6 @@ import type { ActivityStory } from "./group-events";
 import {
   cleanStoryTitle,
   earlierUpdatesLabel,
-  isCompactStory,
   previewRepeatsSubject,
   restorePreviewMentions,
   storySentence,
@@ -201,24 +200,4 @@ describe("earlierUpdatesLabel", () => {
     expect(earlierUpdatesLabel(3, false)).toBe("3 earlier updates");
     expect(earlierUpdatesLabel(3, true)).toBe("Hide earlier updates");
   });
-});
-
-describe("isCompactStory", () => {
-  it.each(["reaction.added", "link.added", "link.removed"])(
-    "compacts a %s headline even when messages are grouped under it",
-    (type) => {
-      const headline = { ...replyStory.headline, event: { ...replyStory.headline.event, type } };
-      expect(
-        isCompactStory({ ...replyStory, headline, rows: [headline, replyStory.headline] }),
-      ).toBe(true);
-    },
-  );
-  it.each(["message.posted", "message.edited", "task.created", "task.completed"])(
-    "keeps a %s headline full-size even when it contains an earlier reaction",
-    (type) => {
-      const headline = { ...replyStory.headline, event: { ...replyStory.headline.event, type } };
-      const reaction = { ...headline, event: { ...headline.event, type: "reaction.added" } };
-      expect(isCompactStory({ ...replyStory, headline, rows: [headline, reaction] })).toBe(false);
-    },
-  );
 });

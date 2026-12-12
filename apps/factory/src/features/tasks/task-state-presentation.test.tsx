@@ -2,13 +2,7 @@ import { cloneElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
-import {
-  AssigneeChip,
-  LeaseChip,
-  LeaseText,
-  TaskStateChip,
-  TaskStateGlyph,
-} from "~/components/task-state";
+import { AssigneeChip, LeaseChip, LeaseText, TaskStateGlyph } from "~/components/task-state";
 
 const { now } = vi.hoisted(() => ({ now: Date.UTC(2026, 11, 8, 13, 12) }));
 
@@ -48,28 +42,17 @@ describe("shared task status presentation", () => {
     }
   });
   it("renders Ready with a primary ring and Completed with a filled success check", () => {
-    for (const Component of [TaskStateGlyph, TaskStateChip]) {
-      const ready = renderToStaticMarkup(<Component state="ready" />);
-      expect(ready).toContain("text-primary");
-      expect(ready).not.toContain("text-success-foreground");
-      const completed = renderToStaticMarkup(<Component state="completed" />);
-      expect(completed).toContain("text-success-foreground");
-      expect(completed).toContain("fill-current");
-      expect(completed).toContain("[&amp;_path]:stroke-background");
-    }
+    const ready = renderToStaticMarkup(<TaskStateGlyph state="ready" />);
+    expect(ready).toContain("text-primary");
+    expect(ready).not.toContain("text-success-foreground");
+    const completed = renderToStaticMarkup(<TaskStateGlyph state="completed" />);
+    expect(completed).toContain("text-success-foreground");
+    expect(completed).toContain("fill-current");
+    expect(completed).toContain("[&amp;_path]:stroke-background");
   });
 });
 
 describe("shared task metadata", () => {
-  it("uses a neutral chip with a small colored status icon", () => {
-    const html = renderToStaticMarkup(<TaskStateChip state="ready" />);
-    expect(html).toContain("bg-secondary");
-    expect(html).toContain("size-3 opacity-100 text-primary");
-    expect(html).not.toContain("bg-transparent");
-    expect(html).not.toContain("border-border");
-    expect(renderToStaticMarkup(<TaskStateChip state="blocked" />)).toContain("bg-destructive/8");
-  });
-
   it("keeps the agent identity in its avatar and full tooltip without a visible Agent tag", () => {
     const html = renderToStaticMarkup(<AssigneeChip actor="user:jonas+codex" />);
     expect(html).toContain('data-tooltip="codex via Jonas Weber"');

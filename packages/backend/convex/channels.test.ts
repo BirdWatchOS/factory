@@ -606,8 +606,6 @@ describe("a private channel leaks nothing", () => {
       unlink: (x) => v(x).mutation(api.board.unlink, { board, from: x.open.id, to: x.root.id }),
       createTask: (x) =>
         v(x).mutation(api.board.createTask, { board, title: "x", links: [x.root.id] }),
-      createBatch: (x) =>
-        v(x).mutation(api.board.createBatch, { board, tasks: [{ text: "x", links: [x.root.id] }] }),
       claim: (x) => v(x).mutation(api.board.claim, { board, id: x.task.id, token: CLAIM }),
       claimNext: (x) =>
         v(x).mutation(api.board.claimNext, { board, token: CLAIM, channel: "vault" }),
@@ -638,19 +636,16 @@ describe("a private channel leaks nothing", () => {
         return await v(x).mutation(api.board.needs, { board, id: x.task.id, needs: [] });
       },
       cancel: (x) => v(x).mutation(api.board.cancel, { board, id: x.task.id, reason: "r" }),
-      channels: (x) => v(x).query(api.board.channels, { board }),
       threads: (x) => v(x).query(api.board.threads, { board, channel: "vault" }),
       thread: (x) => v(x).query(api.board.thread, { board, id: x.reply.id }),
       tasks: (x) => v(x).query(api.board.tasks, { board, state: "all" }),
       activity: (x) => v(x).query(api.board.activity, { board, all: true }),
-      events: (x) => v(x).query(api.board.events, { board, after: x.start, all: true, limit: 200 }),
       inbox: (x) => v(x).query(api.board.inbox, { board }),
       channelInfo: async (x) => {
         expect(await v(x).query(api.board.channelInfo, { board, path: "vault/inner" })).toBeNull();
         return await v(x).query(api.board.channelInfo, { board, path: "vault" });
       },
       sidebar: (x) => v(x).query(api.board.sidebar, { board }),
-      taskCounts: (x) => v(x).query(api.board.taskCounts, { board }),
       search: (x) => v(x).query(api.board.search, { board, q: SECRET }),
       mentionables: (x) => v(x).query(api.board.mentionables, {}),
       markChannelRead: (x) =>
@@ -818,8 +813,10 @@ describe("a private channel leaks nothing", () => {
 
   test("to the board owner who is not a member", async () => {
     const x = await privateBoard();
+    // Only the HTTP API creates tasks in a batch.
+    const { createBatch: _apiOnly, ...viewerWrites } = HIDDEN_WRITES;
     expect(await expectNoLeak(x, viewerCalls())).toEqual({
-      ...HIDDEN_WRITES,
+      ...viewerWrites,
       needs: "message_not_found",
       markThreadRead: "message_not_found",
     });
@@ -887,7 +884,13 @@ describe("a private channel leaks nothing", () => {
     const x = await privateBoard();
     await x.ana.mutation(api.board.claim, { board, id: x.task.id, token: CLAIM });
     await x.ana.mutation(api.board.complete, { board, id: x.task.id, epoch: 1, token: CLAIM });
-    const events = await x.toan.query(api.board.events, { board, after: x.start, limit: 200 });
+    const token = await addToken(x.t, "user:toan");
+    const events = await x.t.query(internal.boardApi.events, {
+      auth: { token, profile: null },
+      board,
+      after: x.start,
+      limit: 200,
+    });
     const ready = events.events.find((e) => e.type === "task.ready" && e.subject === x.open.id);
     expect(ready?.cause).toBe("need_completed");
   });

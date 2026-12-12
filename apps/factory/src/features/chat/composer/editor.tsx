@@ -13,13 +13,7 @@ import { coarsePointer, type SubmitKeyHandlers } from "./extensions/submit-keys"
 import { looksLikeMarkdown } from "./markdown";
 import type { TriggerStore } from "./use-trigger-state";
 
-export {
-  getComposerMarkdown,
-  loadMarkdown,
-  normalizeMarkdown,
-  refreshPlaceholder,
-  serializeDoc,
-} from "./editor-core";
+export { getComposerMarkdown, loadMarkdown, normalizeMarkdown, serializeDoc } from "./editor-core";
 
 export const EDITOR_CLASS =
   "composer-tiptap -m-1 block overflow-y-auto p-1 whitespace-pre-wrap wrap-break-word bg-transparent text-sm leading-5 text-foreground focus:outline-none max-sm:pointer-coarse:text-base";

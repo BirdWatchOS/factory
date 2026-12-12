@@ -22,7 +22,6 @@ import { observeResize } from "@birdwatch/factory-ui/src/vendor/t3code/lib/obser
 import { QueryErrorResetBoundary } from "@tanstack/react-query";
 import {
   Component,
-  type ComponentType,
   type CSSProperties,
   lazy,
   type ReactNode,
@@ -36,7 +35,6 @@ import {
 import { ErrorState } from "~/components/error-state";
 import { setUiCookie, UI_COOKIES, useUi } from "~/lib/session";
 
-import { ChannelDetailsPlaceholder } from "./channel-details-placeholder";
 import { usePanelAnimations } from "./panel-animations";
 import {
   clampPanelWidth,
@@ -46,22 +44,13 @@ import {
   panelMaxWidth,
 } from "./panel-width";
 import { RightPanelResizeHandle } from "./right-panel-resize-handle";
-import { type ChannelDetailsPanelProps, type PanelContent, useShell } from "./shell-context";
+import { type PanelContent, useShell } from "./shell-context";
 
 const ThreadView = lazy(() =>
   import("~/features/chat/thread/thread-view").then((module) => ({ default: module.ThreadView })),
 );
 
-// The extension point for channel details: features/channels/channel-details-panel.tsx replaces
-// the placeholder when the file exists and exports ChannelDetailsPanel. Loaded on first use.
-const channelDetailsLoaders = import.meta.glob<{
-  ChannelDetailsPanel?: ComponentType<ChannelDetailsPanelProps>;
-}>("../features/channels/channel-details-panel.tsx", { eager: false });
-const loadChannelDetails = Object.values(channelDetailsLoaders)[0];
-const ChannelDetailsPanel = lazy(async () => {
-  const module = loadChannelDetails ? await loadChannelDetails() : undefined;
-  return { default: module?.ChannelDetailsPanel ?? ChannelDetailsPlaceholder };
-});
+const ChannelDetailsPanel = lazy(() => import("~/features/channels/channel-details-panel"));
 
 /** The panel's marker attribute (data-right-panel), so focus and keys can tell it from the page. */
 const PANEL_SELECTOR = "[data-right-panel]";

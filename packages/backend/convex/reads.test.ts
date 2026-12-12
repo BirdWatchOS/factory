@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { api } from "./_generated/api";
 import { READS_EPOCH_MS } from "./lib/readState";
-import { plainText, titleOf } from "./lib/reads";
+import { plainText, titleOf } from "./lib/text";
 import { addBoard, addPerson, newTest, type Test } from "./test.setup";
 
 const DAY = 24 * 60 * 60 * 1000;

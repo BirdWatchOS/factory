@@ -7,15 +7,12 @@ import type { FunctionReturnType } from "convex/server";
 import { useSyncExternalStore } from "react";
 
 import type { api } from "~/lib/api";
-import { browserTimeZone, formatAgo, formatDay } from "~/lib/time";
 
 export type Thread = NonNullable<FunctionReturnType<typeof api.board.thread>>;
 export type MessageView = Thread["root"];
 export type TaskView = NonNullable<MessageView["task"]>;
 export type TaskState = TaskView["state"];
-export type ThreadSummary = FunctionReturnType<typeof api.board.threads>["threads"][number];
 export type ActivityRow = FunctionReturnType<typeof api.board.activity>["rows"][number];
-export type Me = NonNullable<FunctionReturnType<typeof api.board.me>>;
 
 export const TASK_STATES: TaskState[] = [
   "waiting",
@@ -37,16 +34,6 @@ export function actorParts(actor: string): { name: string; via: string | null } 
 export function actorName(actor: string): string {
   const { name, via } = actorParts(actor);
   return via ? `${name} via ${via}` : name;
-}
-
-/** A short age in the browser's time zone ("now", "3m", "2h", "5d", "Dec 1"). See lib/time. */
-export function ago(at: number, now: number): string {
-  return formatAgo(at, now, browserTimeZone());
-}
-
-/** "Today", "Yesterday" or the date, in the browser's time zone. See lib/time. */
-export function dayLabel(at: number): string {
-  return formatDay(at, browserTimeZone());
 }
 
 // Markdown syntax that plain-text views (titles, previews, announcements) leave out. Regexes, not
@@ -200,14 +187,6 @@ export function parseLabels(input: string): Record<string, string> {
   return out;
 }
 
-/** "#3 #5, 7" -> ["3", "5", "7"]. */
-export function parseNeeds(input: string): string[] {
-  return input
-    .split(/[\s,]+/)
-    .map((s) => s.trim().replace(/^#/, ""))
-    .filter(Boolean);
-}
-
 // The tab's claim tokens live in session storage: a reload keeps them, closing the tab drops them.
 // Screens watch them through useHeldClaim, so a new claim shows its actions at once.
 const claimKey = (board: string, id: string) => `factory.claim.${board}.${id}`;
@@ -246,11 +225,4 @@ export function useHeldClaim(board: string, id: string): HeldClaim | null {
     () => null,
   );
   return raw ? (JSON.parse(raw) as HeldClaim) : null;
-}
-
-export function stateText(task: TaskView): string {
-  if (task.state === "blocked" && task.hold) return `blocked · ${task.hold.kind ?? "held"}`;
-  if (task.state === "waiting" && task.needs.length > 0)
-    return `waiting · needs ${task.needs.map((n) => `#${n}`).join(" ")}`;
-  return task.state;
 }

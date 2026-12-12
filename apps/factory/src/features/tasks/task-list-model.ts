@@ -69,17 +69,6 @@ export function validateTasksSearch(raw: Record<string, unknown>): TasksSearch {
   return out;
 }
 
-/** The search keys the Tasks page owns, for clearing them all at once. */
-export const TASKS_SEARCH_KEYS = [
-  "view",
-  "state",
-  "assignee",
-  "owner",
-  "claimedBy",
-  "q",
-  "sort",
-] as const satisfies readonly (keyof TasksSearch)[];
-
 /** The server-side filters in use (not the view, the text or the sort). */
 export function activeFilters(search: TasksSearch): number {
   return [search.state, search.assignee, search.owner, search.claimedBy].filter(

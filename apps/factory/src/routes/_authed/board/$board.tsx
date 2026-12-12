@@ -6,11 +6,9 @@ import { useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 
 import { q, throwRouteError } from "~/data/queries";
+import { validateBoardSearch } from "~/lib/board-search";
 import { signOutOfFactory } from "~/lib/sign-out";
 import { AppShell } from "~/shell/app-shell";
-
-export type { BoardSearch } from "~/lib/board-search";
-import { validateBoardSearch } from "~/lib/board-search";
 
 export const Route = createFileRoute("/_authed/board/$board")({
   validateSearch: validateBoardSearch,
