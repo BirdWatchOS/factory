@@ -60,13 +60,6 @@ export function actorId(principal: string, profile: string | null): string {
   return profile ? `${principal}+${profile}` : principal;
 }
 
-/** "user:toan+claude" -> "claude via toan"; "service:ci" -> "ci". */
-export function actorDisplay(actor: string): string {
-  const [principal, profile] = actor.split("+", 2) as [string, string | undefined];
-  const handle = principal.includes(":") ? principal.slice(principal.indexOf(":") + 1) : principal;
-  return profile ? `${profile} via ${handle}` : handle;
-}
-
 export function principalOf(actor: string): string {
   return actor.split("+", 1)[0]!;
 }
@@ -182,11 +175,6 @@ export function can(caller: Caller, channel: string | null, perm: Perm): boolean
     return perm !== "manage";
   }
   return grantsAllow(caller.grants, channel, perm);
-}
-
-/** Can the caller read anything at all under this channel prefix? Used to filter lists. */
-export function canReadSomewhere(caller: Caller): boolean {
-  return caller.kind === "person" || caller.grants.some((g) => g.can.length > 0);
 }
 
 /** Fails unless the caller may do this: channel_not_found when the channel is hidden, else forbidden. */

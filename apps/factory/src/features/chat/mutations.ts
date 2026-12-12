@@ -5,8 +5,6 @@ import { useBoardMutation } from "~/data/mutations";
 import {
   type Actor,
   addPendingThread,
-  pendingMessage,
-  rowKey,
   editedMessage,
   labelledMessage,
   patchMessageEverywhere,
@@ -80,53 +78,6 @@ export function useMessageMutations(me: Actor) {
     remove: useRemoveMutation(me),
     labels: useLabelsMutation(),
   };
-}
-
-/** A titled root appears at the front of each newest-first page (the timeline bottom). */
-export function usePostThread() {
-  const me = useMe();
-  return useBoardMutation(api.board.post, (store, a) => {
-    if (!a.channel || !a.title || !a.idempotencyKey || a.re !== undefined) return;
-    const now = Date.now(),
-      title = a.title.trim();
-    const root = {
-      ...pendingMessage(
-        {
-          board: a.board,
-          channel: a.channel,
-          text: a.text,
-          idempotencyKey: a.idempotencyKey,
-          ...(a.labels ? { labels: a.labels } : {}),
-        },
-        me,
-        now,
-      ),
-      title,
-    };
-    const item = {
-      root,
-      replies: 0,
-      last: null,
-      lastActivityAt: now,
-      title,
-      linked: { tasks: [], threads: [], taskCount: 0, threadCount: 0, privateCount: 0 },
-    };
-    for (const { args, value } of store.getAllQueries(api.board.threads)) {
-      if (
-        !value ||
-        args.board !== a.board ||
-        args.channel !== a.channel ||
-        args.before !== undefined
-      )
-        continue;
-      if (value.threads.some((row) => rowKey(row.root) === rowKey(root))) continue;
-      store.setQuery(api.board.threads, args, { ...value, threads: [item, ...value.threads] });
-    }
-  });
-}
-
-export function useLinkMutation() {
-  return useBoardMutation(api.board.link);
 }
 
 /** Both open panels lose the readable link as soon as it is removed. */

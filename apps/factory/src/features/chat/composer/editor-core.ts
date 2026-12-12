@@ -97,9 +97,3 @@ export function normalizeMarkdown(editor: Editor, markdown: string): string {
 export function loadMarkdown(editor: Editor, markdown: string): void {
   editor.commands.setContent(markdown, { contentType: "markdown", emitUpdate: false });
 }
-
-/** Repaints the placeholder after its text changed (it only repaints on a transaction). */
-export function refreshPlaceholder(editor: Editor): void {
-  if (editor.isDestroyed) return;
-  editor.view.dispatch(editor.state.tr.setMeta("composerPlaceholder", true));
-}

@@ -33,7 +33,6 @@ export const settingsQ = {
 export type Person = FunctionReturnType<typeof api.people.list>[number];
 export type InviteRow = FunctionReturnType<typeof api.people.invites>[number];
 export type TokenRow = FunctionReturnType<typeof api.people.tokens>[number];
-export type Grant = NonNullable<TokenRow["can"]>[number];
 export type Role = Person["role"];
 export type CodeServerRow = FunctionReturnType<typeof api.codeServers.list>[number];
 export type CloudAccountRow = FunctionReturnType<typeof api.codeServers.cloudAccounts>[number];

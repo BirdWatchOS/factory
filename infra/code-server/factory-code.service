@@ -24,7 +24,7 @@ EnvironmentFile=-/etc/factory-code/t3.env
 ExecStart=/usr/local/bin/node /opt/factory/code/apps/server/dist/bin.mjs serve --host 127.0.0.1 --port 3773
 Restart=always
 RestartSec=3
-# Room for one stuck agent session to stop (docs/plans/agent-machines/03-gcp-plan.md).
+# Room for one stuck agent session to stop; T3 Code's own launcher allows only 5 s.
 TimeoutStopSec=30
 LimitNOFILE=65536
 

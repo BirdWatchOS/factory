@@ -26,7 +26,6 @@ import {
   removeMessageEverywhere,
   rowKey,
   type SidebarData,
-  sidebarWithChannel,
   sidebarWithChannelMark,
   sidebarWithMentionsRead,
   inboxWithRead,
@@ -526,7 +525,6 @@ describe("task counts and lists", () => {
         counts: { open: 1, ready: 1, claimed: 0 },
       },
     );
-    set(api.board.taskCounts, { board: "main" }, { open: 1, ready: 1, claimed: 0 });
     const sidebar: SidebarData = {
       channels: [],
       openTasks: { waiting: 0, ready: 1, claimed: 0, blocked: 0, open: 1 },
@@ -541,7 +539,6 @@ describe("task counts and lists", () => {
     expect(
       get<{ tasks: unknown[] }>(api.board.tasks, { board: "main", state: "ready" }).tasks,
     ).toHaveLength(0);
-    expect(get(api.board.taskCounts, { board: "main" })).toEqual({ open: 1, ready: 0, claimed: 1 });
     expect(get<SidebarData>(api.board.sidebar, { board: "main" }).openTasks).toMatchObject({
       ready: 0,
       claimed: 1,
@@ -551,7 +548,6 @@ describe("task counts and lists", () => {
 
   it("addTaskEverywhere counts a new task", () => {
     const { store, set, get } = fakeStore();
-    set(api.board.taskCounts, { board: "main" }, { open: 0, all: 0, waiting: 0 });
     set(
       api.board.sidebar,
       { board: "main" },
@@ -568,7 +564,6 @@ describe("task counts and lists", () => {
       NOW,
     );
     addTaskEverywhere(store, "main", root);
-    expect(get(api.board.taskCounts, { board: "main" })).toEqual({ open: 1, all: 1, waiting: 1 });
     expect(get<SidebarData>(api.board.sidebar, { board: "main" }).openTasks).toMatchObject({
       waiting: 1,
       open: 1,
@@ -854,14 +849,6 @@ describe("addPendingPost", () => {
     expect(items.map((m) => m.root.id)).toEqual(["3"]);
     expect(items[0]!.replies).toBe(1);
   });
-
-  it("adds a new channel to the sidebar once, in path order", () => {
-    const s = sidebarWith("ops");
-    const next = sidebarWithChannel(s, "eng/db");
-    expect(next.channels.map((c) => c.path)).toEqual(["eng/db", "ops"]);
-    expect(next.channels[0]).toMatchObject({ unread: false, mentions: 0, readThroughN: null });
-    expect(sidebarWithChannel(next, "eng/db")).toBe(next);
-  });
 });
 
 describe("removeMessageEverywhere", () => {
@@ -885,15 +872,23 @@ describe("removeMessageEverywhere", () => {
     const { store, set, get } = fakeStore();
     const root = taskMessage("8", task());
     set(api.board.thread, { board: "main", id: "8" }, thread(root));
-    set(api.board.taskCounts, { board: "main" }, { open: 1, ready: 1, canceled: 0 });
+    set(
+      api.board.sidebar,
+      { board: "main" },
+      {
+        channels: [],
+        openTasks: { waiting: 0, ready: 1, claimed: 0, blocked: 0, open: 1 },
+        needsYou: 0,
+        unreadMentions: 0,
+      },
+    );
     removeMessageEverywhere(store, "main", "8", me, NOW);
     const t = get<ThreadData>(api.board.thread, { board: "main", id: "8" }).root;
     expect(t).toMatchObject({ deleted: true, labels: { "board.task": "canceled" } });
     expect(t.task?.state).toBe("canceled");
-    expect(get(api.board.taskCounts, { board: "main" })).toEqual({
-      open: 0,
+    expect(get<SidebarData>(api.board.sidebar, { board: "main" }).openTasks).toMatchObject({
       ready: 0,
-      canceled: 1,
+      open: 0,
     });
   });
 });

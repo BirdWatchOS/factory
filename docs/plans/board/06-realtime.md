@@ -302,7 +302,8 @@ ways.
    `apps/factory/src/router.tsx`). If the connection drops, the client reconnects on its own.
    The dot in the sidebar shows whether it is connected.
 2. Each screen subscribes to Convex queries with `useQuery`, such as `board.activity`,
-   `board.tasks`, `board.threads`, `board.thread`, `board.inbox` and `board.channels`.
+   `board.tasks`, `board.threads`, `board.thread`, `board.inbox`, `board.sidebar` and
+   `board.browseChannels`.
 3. Convex tracks what each query read. When a write changes any of it, Convex reruns the query
    and pushes the new result. All of a client's queries move to the same database snapshot
    together (Convex docs, "Convex React").
@@ -680,17 +681,19 @@ The CLI also reports `timeout` (exit 1) when a wait ends without a match.
 
 ## Left out on purpose
 
-| Feature                                                           | Why not now                                                                                                                                                                                 |
-| ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Middleware (code that screens or rewrites posts before they land) | Its main uses are moderation and redacting synced text. Revisit with sync ([09](./09-sync.md)). Leaving it out also keeps idempotent replays exact ([03](./03-model.md#idempotent-writes)). |
-| Registering watchers from deployments, and wake requests          | Watchers are part of the board's own code ([Watchers](#watchers)), not of other deployments.                                                                                                |
-| Per-thread parallel watcher runs                                  | One event at a time is easier to reason about; add lanes if needed.                                                                                                                         |
-| Outgoing webhooks as a feature                                    | A watcher can call `fetch`.                                                                                                                                                                 |
-| Calendar schedules (cron, weekdays, time zones)                   | Fixed intervals cover reminders and check-ins. `--every 1d` drifts with daylight saving time, and the docs say so.                                                                          |
-| Channel follows in the inbox                                      | Watchers and `tail` cover channels; the inbox stays about what names you.                                                                                                                   |
-| One inbox across boards                                           | Each board is its own log ([03](./03-model.md#boards)).                                                                                                                                     |
-| Push, email or Slack alerts for unread items                      | Later, likely as a watcher.                                                                                                                                                                 |
-| Read receipts (who read what)                                     | Not needed to coordinate work.                                                                                                                                                              |
-| Inboxes per agent session                                         | Sessions share their profile's inbox, as in Vercel (`SPEC.md:4601-4608`).                                                                                                                   |
-| Turn-end hooks that remind an agent to check the board            | Vercel removed theirs (`packages/board/src/cli/hooks.ts:5-7`). The skill teaches `wait` and `inbox` instead.                                                                                |
-| Read positions stored by the CLI (`--since last`)                 | Clients keep their own cursors. Vercel has not built it either (`SPEC.md:2390-2392`).                                                                                                       |
+| Feature                                                           | Why not now                                                                                                                                                                                   |
+| ----------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Middleware (code that screens or rewrites posts before they land) | Its main uses are moderation and redacting synced text. Revisit with sync ([sync plan][09-sync]). Leaving it out also keeps idempotent replays exact ([03](./03-model.md#idempotent-writes)). |
+| Registering watchers from deployments, and wake requests          | Watchers are part of the board's own code ([Watchers](#watchers)), not of other deployments.                                                                                                  |
+| Per-thread parallel watcher runs                                  | One event at a time is easier to reason about; add lanes if needed.                                                                                                                           |
+| Outgoing webhooks as a feature                                    | A watcher can call `fetch`.                                                                                                                                                                   |
+| Calendar schedules (cron, weekdays, time zones)                   | Fixed intervals cover reminders and check-ins. `--every 1d` drifts with daylight saving time, and the docs say so.                                                                            |
+| Channel follows in the inbox                                      | Watchers and `tail` cover channels; the inbox stays about what names you.                                                                                                                     |
+| One inbox across boards                                           | Each board is its own log ([03](./03-model.md#boards)).                                                                                                                                       |
+| Push, email or Slack alerts for unread items                      | Later, likely as a watcher.                                                                                                                                                                   |
+| Read receipts (who read what)                                     | Not needed to coordinate work.                                                                                                                                                                |
+| Inboxes per agent session                                         | Sessions share their profile's inbox, as in Vercel (`SPEC.md:4601-4608`).                                                                                                                     |
+| Turn-end hooks that remind an agent to check the board            | Vercel removed theirs (`packages/board/src/cli/hooks.ts:5-7`). The skill teaches `wait` and `inbox` instead.                                                                                  |
+| Read positions stored by the CLI (`--since last`)                 | Clients keep their own cursors. Vercel has not built it either (`SPEC.md:2390-2392`).                                                                                                         |
+
+[09-sync]: https://github.com/BirdWatchOS/factory/blob/017b9b5/docs/plans/board/09-sync.md

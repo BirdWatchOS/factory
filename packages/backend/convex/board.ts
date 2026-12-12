@@ -153,12 +153,6 @@ export const createTask = viewerMutation({
   handler: async (ctx, a) => await ops.createTask(ctx, a, true),
 });
 
-export const createBatch = viewerMutation({
-  args: args.createBatch,
-  returns: returns.createBatch,
-  handler: async (ctx, a) => await ops.createBatch(ctx, a),
-});
-
 export const claim = viewerMutation({
   args: args.claim,
   returns: returns.claim,
@@ -231,12 +225,6 @@ export const cancel = viewerMutation({
   handler: async (ctx, a) => await ops.cancel(ctx, a),
 });
 
-export const channels = viewerQuery({
-  args: args.channels,
-  returns: returns.channels,
-  handler: async (ctx, a) => await ops.channels(ctx, a),
-});
-
 export const threads = viewerQuery({
   args: args.threads,
   returns: returns.threads,
@@ -261,12 +249,6 @@ export const activity = viewerQuery({
   handler: async (ctx, a) => await ops.activity(ctx, a),
 });
 
-export const events = viewerQuery({
-  args: args.events,
-  returns: returns.events,
-  handler: async (ctx, a) => await ops.events(ctx, a),
-});
-
 export const inbox = viewerQuery({
   args: args.inbox,
   returns: returns.inbox,
@@ -287,13 +269,6 @@ export const sidebar = viewerQuery({
   args: args.sidebar,
   returns: returns.sidebar,
   handler: async (ctx, a) => await ops.sidebar(ctx, a),
-});
-
-/** Task counts by state, plus open and all. The same counts tasks returns. */
-export const taskCounts = viewerQuery({
-  args: args.taskCounts,
-  returns: returns.taskCounts,
-  handler: async (ctx, a) => await ops.taskCounts(ctx, a),
 });
 
 /** Full-text search over messages you can read, best match first. */

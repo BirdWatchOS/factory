@@ -5,22 +5,19 @@ The npm libraries pinned in `packages/ui/package.json` on 2026-12-06. Versions a
 licenses were read from each installed `package.json`. The choices are D58; where a setting
 below is our recommendation, it is labeled Proposed.
 
-| Library                   | Version        | License    | For                                                                                   |
-| ------------------------- | -------------- | ---------- | ------------------------------------------------------------------------------------- |
-| `streamdown`              | 2.8.1          | Apache-2.0 | All markdown: board messages today; later assistant text, plans, question text (D58). |
-| `@streamdown/code`        | 2.0.1          | Apache-2.0 | Code highlighting inside Streamdown, on Shiki.                                        |
-| `rehype-harden`           | 1.1.9          | MIT        | The URL rules in our hardened Streamdown config. Streamdown uses the same version.    |
-| `shiki`                   | 4.6.0          | MIT        | The one Shiki under `@streamdown/code` and `@pierre/diffs`; nothing imports it (D93). |
-| `@pierre/diffs`           | 1.7.2          | Apache-2.0 | The diff viewer (P31).                                                                |
-| `@pierre/trees`           | 1.1.1          | Apache-2.0 | The diff panel's file tree (D58, P31).                                                |
-| `anser`                   | 2.3.6          | MIT        | ANSI escape codes in command output (D58).                                            |
-| `@shadcn/react`           | 0.3.1          | MIT        | The headless Message Scroller under the owned copy.                                   |
-| `unified`, `remark-parse` | 11.0.5, 11.0.0 | MIT        | Needed by the vendored `shared/proposedPlanText.ts`.                                  |
-| `@base-ui/react`          | ^1.9.0         | MIT        | Under every T3 Code primitive and the owned copies (already there).                   |
+| Library            | Version | License    | For                                                                                   |
+| ------------------ | ------- | ---------- | ------------------------------------------------------------------------------------- |
+| `streamdown`       | 2.8.1   | Apache-2.0 | All markdown: board messages today; later assistant text, plans, question text (D58). |
+| `@streamdown/code` | 2.0.1   | Apache-2.0 | Code highlighting inside Streamdown, on Shiki.                                        |
+| `rehype-harden`    | 1.1.9   | MIT        | The URL rules in our hardened Streamdown config. Streamdown uses the same version.    |
+| `@shadcn/react`    | 0.3.1   | MIT        | The headless Message Scroller under the owned copy.                                   |
+| `unified`          | 11.0.5  | MIT        | Types for `markdown.tsx`'s plugin list.                                               |
+| `@base-ui/react`   | ^1.9.0  | MIT        | Under every T3 Code primitive and the owned copies (already there).                   |
 
-One Shiki (4.6.0) is installed. `@streamdown/code` and `@pierre/diffs` share it, and it fills
-`@pierre/trees`' optional `shiki` peer. The direct dependency stays for that pin, though no file
-imports Shiki since the owned highlighter was deleted (D93).
+Shiki (4.6.0) comes in only through `@streamdown/code`; `packages/ui` no longer lists it, and no
+file imports it. `shiki`, `@pierre/diffs`, `@pierre/trees`, `anser` and `remark-parse` were
+removed from `packages/ui` on 2026-12-12, unused. The sections below keep the notes for when the
+diff panel and command output are built.
 
 ## In the web app
 
@@ -153,13 +150,10 @@ A single newline in a message shows as a line break (`white-space: pre-line` on 
 - One highlighter engine for markdown and diffs (Pierre's) is a later choice. For now we use
   `@streamdown/code`.
 
-## Shiki outside Streamdown
-
-The owned Shiki highlighter (`components/agent/highlighter.tsx` and `use-highlighted-code.ts`)
-and the Code Block it fed were deleted on 2026-12-08 with the other unused agent copies (D93).
-Streamdown highlights message code through `@streamdown/code`.
-
 ## `@pierre/diffs` (diff viewer)
+
+Not installed: removed from `packages/ui` on 2026-12-12, unused. Add it again when the diff panel
+is built.
 
 - T3 Code runs `1.7.0-beta.4` with a local patch. The patch also fixes runtime bugs: drag
   selection in the editor, font remeasurement, row caching while scrolling expanded diffs, and
@@ -174,6 +168,9 @@ Streamdown highlights message code through `@streamdown/code`.
 
 ## `@pierre/trees` (file tree)
 
+Not installed: removed from `packages/ui` on 2026-12-12, unused. Add it again when the diff panel
+is built.
+
 `@pierre/trees/react` exports `FileTree`, `useFileTree`, `useFileTreeSearch`,
 `useFileTreeSelection` and `useFileTreeSelector`. Write a thin wrapper of our own after T3's
 `DiffFileTree.tsx` (`// After t3code@cba2f06 apps/web/src/components/diffs/DiffFileTree.tsx`).
@@ -181,6 +178,9 @@ Leave out T3's `T3_PIERRE_ICONS` and theme coupling. It bundles `preact` 11.0.0-
 the bundle cost when the diff panel is built. T3 pins 1.0, so check the API changes up to 1.1.
 
 ## `anser` (command output)
+
+Not installed: removed from `packages/ui` on 2026-12-12, unused. Add it again when command output
+is built.
 
 Parse with `Anser.ansiToJson(text, { json: true, remove_empty: true })` and render each entry as
 a React `<span>` with classes or styles for its colors. Never use `ansiToHtml` with

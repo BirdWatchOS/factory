@@ -48,7 +48,6 @@ import type * as lib_tasks from "../lib/tasks.js";
 import type * as lib_text from "../lib/text.js";
 import type * as lib_validate from "../lib/validate.js";
 import type * as lib_validators from "../lib/validators.js";
-import type * as migrations from "../migrations.js";
 import type * as people from "../people.js";
 import type * as seed from "../seed.js";
 import type * as timers from "../timers.js";
@@ -100,7 +99,6 @@ declare const fullApi: ApiFromModules<{
   "lib/text": typeof lib_text;
   "lib/validate": typeof lib_validate;
   "lib/validators": typeof lib_validators;
-  migrations: typeof migrations;
   people: typeof people;
   seed: typeof seed;
   timers: typeof timers;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { channelScopeText, formatGrants, parseGrants } from "./grants";
+import { channelScopeText, parseGrants } from "./grants";
 
 describe("parseGrants", () => {
   it("accepts grants limited to the task scope", () =>
@@ -39,11 +39,6 @@ describe("parseGrants", () => {
 
   it("needs at least one line", () => {
     expect(() => parseGrants("  \n ")).toThrow("Give at least one line, such as: * read post");
-  });
-
-  it("round-trips with formatGrants", () => {
-    const text = "* read\ndb/storage react label";
-    expect(formatGrants(parseGrants(text))).toBe(text);
   });
 });
 

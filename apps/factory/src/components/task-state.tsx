@@ -1,4 +1,5 @@
-// How a task's state looks everywhere: one icon and tone per state, a chip, and the lease timer.
+// How a task's state looks everywhere: one icon and tone per state, the assignee and lease chips,
+// and the lease timer.
 // After t3code@cba2f06 apps/web/src/components/issue/issuePresentation.tsx and
 // apps/web/src/components/pullRequest/pullRequestIcons.tsx (shared state glyphs and tones).
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
@@ -18,7 +19,7 @@ import {
 
 import { authorDisplay } from "~/components/actor-name";
 import { actorKind, Avatar } from "~/components/avatar";
-import { Chip, type ChipTone } from "~/components/chip";
+import { Chip } from "~/components/chip";
 import { useActorNames } from "~/features/chat/queries";
 import type { TaskState } from "~/lib/board";
 
@@ -94,26 +95,6 @@ export function TaskStateGlyph({
   );
   if (!tooltip) return glyph;
   return <SharedTooltipTrigger label={label} render={glyph} />;
-}
-
-export const TASK_STATE_CHIP_TONE: Record<TaskState, ChipTone> = {
-  waiting: "neutral",
-  ready: "neutral",
-  claimed: "neutral",
-  blocked: "error",
-  completed: "neutral",
-  failed: "error",
-  canceled: "neutral",
-};
-
-export function TaskStateChip({ state, className }: { state: TaskState; className?: string }) {
-  const { icon: Icon, label, tone } = TASK_STATE_STYLES[state];
-  return (
-    <Chip className={className} size="sm" tone={TASK_STATE_CHIP_TONE[state]}>
-      <Icon aria-hidden="true" className={cn("size-3 opacity-100", tone)} />
-      {label}
-    </Chip>
-  );
 }
 
 export function AssigneeChip({

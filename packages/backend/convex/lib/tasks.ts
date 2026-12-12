@@ -441,10 +441,6 @@ function isOwner(w: BoardWrite, task: Doc<"tasks">): boolean {
   return can(w.caller, task.channel, "post") || can(w.caller, task.channel, "label");
 }
 
-export function ownsTask(w: BoardWrite, task: Doc<"tasks">): boolean {
-  return isOwner(w, task);
-}
-
 async function ownerTask(w: BoardWrite, n: number): Promise<Doc<"tasks">> {
   const task = await loadTask(w, n);
   if (!isOwner(w, task))

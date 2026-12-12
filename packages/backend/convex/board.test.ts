@@ -233,13 +233,11 @@ test("channel info gives rights, and null for a missing or invalid channel", asy
   expect(await ana.query(api.board.channelInfo, { board, path: "Not A Path" })).toBeNull();
 });
 
-test("task counts match the counts the task list returns", async () => {
+test("the task list's counts match the sidebar's open tasks", async () => {
   const { toan } = await setup();
   await toan.mutation(api.board.createTask, { board, title: "Do the thing" });
-  const counts = await toan.query(api.board.taskCounts, { board });
   const list = await toan.query(api.board.tasks, { board });
-  expect(counts).toEqual(list.counts);
-  expect(counts).toMatchObject({ open: 1, ready: 1, all: 1 });
+  expect(list.counts).toMatchObject({ open: 1, ready: 1, all: 1 });
   const side = await toan.query(api.board.sidebar, { board });
   expect(side.openTasks).toEqual({ waiting: 0, ready: 1, claimed: 0, blocked: 0, open: 1 });
 });

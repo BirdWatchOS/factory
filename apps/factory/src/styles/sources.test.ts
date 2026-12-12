@@ -1,4 +1,4 @@
-// app.css leaves some packages/ui files out of Tailwind's scan (@source not), to keep the one
+// app.css can leave packages/ui files out of Tailwind's scan (@source not), to keep the one
 // render-blocking stylesheet small. This fails when the app imports one of them, because its
 // classes would be missing: delete its @source not line in app.css.
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
@@ -54,7 +54,6 @@ describe("app.css @source not", () => {
     const excluded = Array.from(css.matchAll(/@source not "([^"]+)";/g), ([, path]) =>
       resolve(here, path!),
     );
-    expect(excluded.length).toBeGreaterThan(0);
     const inUse = [...uiFilesInUse()];
     const clashes = inUse.filter((file) =>
       excluded.some((path) => file === path || file.startsWith(path + "/")),

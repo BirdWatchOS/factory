@@ -27,7 +27,6 @@ import {
   sidebarWithChannelRow,
   sidebarWithoutChannel,
   sidebarWithRowPatch,
-  cleanText,
 } from "./channel-optimistic";
 import type { BrowseResult, ChannelMember, ChannelMembers } from "./queries";
 
@@ -258,31 +257,6 @@ export function applyUpdateChannel(
         ? { visibility: change.visibility }
         : {}),
     }),
-  );
-  forEachQuery(
-    store,
-    api.board.channels,
-    (a) => a.board === board,
-    (value) => {
-      let changed = false;
-      const channels = value.channels.map((row) => {
-        if (row.path !== path) return row;
-        const topic = cleanText(change.topic);
-        const description = cleanText(change.description);
-        const next = {
-          ...row,
-          ...(topic !== undefined ? { topic } : {}),
-          ...(description !== undefined ? { description } : {}),
-          ...(limited ? { kind: "members" as const } : {}),
-          ...(change.visibility !== undefined && kind === "members"
-            ? { visibility: change.visibility }
-            : {}),
-        };
-        changed = true;
-        return next;
-      });
-      return changed ? { ...value, channels } : value;
-    },
   );
 }
 

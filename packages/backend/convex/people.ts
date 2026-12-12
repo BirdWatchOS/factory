@@ -8,16 +8,15 @@ import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { action, internalMutation, internalQuery } from "./_generated/server";
-import { createAuth } from "./auth";
 import { type InviterCache, liveStatus, newInviteToken, revokeInvitesBy } from "./invites";
-import { authUserIdByEmail, deleteAuthUser, endSessions } from "./lib/authUsers";
+import { endSessions } from "./lib/authUsers";
 import { can, viewerCaller } from "./lib/caller";
 import { emailConfig } from "./lib/email";
-import { fail, isBoardError } from "./lib/errors";
+import { fail } from "./lib/errors";
 import { viewerMutation, viewerQuery } from "./lib/functions";
 import { sha256Hex } from "./lib/hash";
 import { dropMemberships, liveServiceKey } from "./lib/members";
-import { checkPassword, insertPersonRow, normalizeEmail, personName } from "./lib/people";
+import { insertPersonRow, normalizeEmail, personName } from "./lib/people";
 import { channelScope } from "./lib/validate";
 import { isTaskScope } from "./lib/scope";
 import { grantEntry, permission } from "./schema";
@@ -40,70 +39,6 @@ export const personByEmail = internalQuery({
       .withIndex("by_email", (q) => q.eq("email", a.email.toLowerCase()))
       .unique();
     return p ? { handle: p.handle, role: p.role } : null;
-  },
-});
-
-export const viewerIsOwner = internalQuery({
-  args: {},
-  returns: v.boolean(),
-  handler: async (ctx) => {
-    const caller = await viewerCaller(ctx);
-    return caller.role === "owner";
-  },
-});
-
-/**
- * Owners add a person who can then sign in with this email and password. Kept for older
- * clients; the web app invites people instead. The same checks as an invitation, and the
- * same cleanup: if the person row cannot be added, the new Better Auth user is removed.
- */
-export const addPerson = action({
-  args: { email: v.string(), name: v.string(), password: v.string(), role },
-  returns: v.object({ handle: v.string() }),
-  handler: async (ctx, a): Promise<{ handle: string }> => {
-    const isOwner: boolean = await ctx.runQuery(internal.people.viewerIsOwner, {});
-    if (!isOwner) fail("forbidden", "Only owners add people.");
-    const email = normalizeEmail(a.email);
-    const name = personName(a.name);
-    checkPassword(a.password);
-    const existing = await ctx.runQuery(internal.people.personByEmail, { email });
-    if (existing) fail("conflict", `${email} already has access as ${existing.handle}.`);
-    let created: string | null = null;
-    try {
-      const auth = createAuth(ctx, { allowSignUp: true });
-      try {
-        const { user } = await auth.api.signUpEmail({
-          body: { email, password: a.password, name },
-        });
-        created = user.id;
-      } catch (error) {
-        if (/already exists/i.test(error instanceof Error ? error.message : "")) {
-          fail("conflict", `An account for ${email} already exists.`);
-        }
-        // Sign-up can fail after it made the user: find it, so it is removed below.
-        created = await authUserIdByEmail(ctx, email).catch(() => null);
-        throw error;
-      }
-      const handle: string = await ctx.runMutation(internal.people.insertPerson, {
-        authUserId: created,
-        email,
-        name,
-        role: a.role,
-      });
-      return { handle };
-    } catch (error) {
-      if (created !== null) {
-        const person = await ctx.runQuery(internal.people.personByEmail, { email });
-        if (!person) {
-          await deleteAuthUser(ctx, created).catch((e: unknown) =>
-            console.error("Could not remove an unfinished account:", e),
-          );
-        }
-      }
-      if (isBoardError(error)) throw error;
-      console.error("Adding a person failed:", error);
-      fail("invalid_request", "Could not create the account. Try again.");
-    }
   },
 });
 

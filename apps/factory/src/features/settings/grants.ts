@@ -52,13 +52,6 @@ export function parseGrants(text: string): GrantEntry[] {
   return out;
 }
 
-/** The text for stored grants, the reverse of parseGrants. */
-export function formatGrants(
-  grants: readonly { channel: string; can: readonly string[] }[],
-): string {
-  return grants.map((g) => `${g.channel} ${g.can.join(" ")}`).join("\n");
-}
-
 /** "every channel", "#eng" or "#eng and below". */
 export function channelScopeText(channel: string): string {
   if (channel === "~tasks") return "Tasks";

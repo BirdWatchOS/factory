@@ -10,8 +10,9 @@
   "to": "code",
 
   // Upstream paths copied as they are. Only what the server and the web app need to install and
-  // build: no desktop, mobile, marketing, docs, evals or relay. assets/prod holds the icons the
-  // web app and the server build read.
+  // build: no desktop, mobile, marketing, docs, evals or relay. From assets/prod, only the icon
+  // the web app imports (T3AppIcon.tsx); from scripts/lib, only the helpers the Vite configs
+  // import.
   "include": [
     ".gitignore",
     ".pnpmfile.cjs",
@@ -25,31 +26,72 @@
     "third-party-licenses.config.json",
     "third-party-licenses",
     "patches",
-    "assets/prod",
+    "assets/prod/t3-black-web-apple-touch-180.png",
     "native/libghostty-vt/LICENSE",
-    "scripts/lib",
+    "scripts/lib/cached-tests.ts",
+    "scripts/lib/cli-assets.ts",
+    "scripts/lib/cli-external-packages.ts",
+    "scripts/lib/cli-test-files.ts",
+    "scripts/lib/public-config.ts",
+    "scripts/lib/tagged-source-version.ts",
+    "scripts/lib/third-party-licenses.ts",
     "scripts/package.json",
-    "scripts/tsconfig.json",
     "apps/server",
     "apps/web",
     "packages",
   ],
 
-  // Tests stay upstream: we build and run this code, we do not develop it.
+  // What stays upstream: we build and run this code, we do not develop it. Tests, and the test
+  // kits, helpers and fixtures only they use (the packages provider-testing and
+  // source-control-testing keep only their package.json, which the workspace needs, and their
+  // tsconfig.json). T3's dev, debug, fixture-recording, code generation and maintenance scripts,
+  // and the GraphQL files only "generate" reads. T3's own Vercel and shadcn settings, a test-only
+  // Vite config, and T3's READMEs (apps/web/deps/README.md stays: .pnpmfile.cjs points to it).
   "exclude": [
     "**/*.test.{ts,tsx,mts}",
-    "**/*.test-d.ts",
     "**/__snapshots__/**",
+    "**/*.testkit.ts",
     "apps/server/integration/**",
+    "apps/server/src/orchestration-v2/testkit/**",
+    "apps/server/src/persistence/testkit/**",
+    "apps/server/src/peer/fixtures/**",
+    "apps/server/src/provider/testFixtures/**",
+    "apps/server/src/provider/testUtils/**",
+    "apps/server/src/provider/testing/**",
+    "apps/server/src/vcs/testing/**",
+    "apps/server/src/testUtils/{fakeWsl.ts,gitConfig.setup.ts,managedServiceEnv.setup.ts,processProbe.ts}",
+    "apps/server/src/textGeneration/OpenCode2TextGeneration.fixture.ts",
+    "apps/server/src/textGeneration/testing/ClaudeTextGeneration.fixture.mjs",
+    "apps/server/src/provider/ClaudeModelCatalog.testFixtures.ts",
+    "apps/server/src/usage/usageTestFormats.ts",
     "apps/web/test/**",
+    "apps/web/src/test-fixtures.ts",
+    "packages/client-runtime/src/state/orchestrationV2TestFixtures.ts",
+    "{packages/effect-acp,packages/effect-codex-app-server}/test/**",
+    "packages/effect-codex-app-server/src/replay.ts",
+    "packages/provider-{acp-registry,cursor,fx,kiro,muse,opencode}/src/testing.ts",
+    "packages/provider-acp-registry/src/server/testing/**",
+    "packages/provider-opencode/src/server/*.fixture.ts",
+    "packages/provider-testing/src/**",
+    "packages/shared/src/testing/**",
+    "packages/source-control-testing/src/**",
+    "packages/ssh/src/launcherTestHarness.ts",
+    "apps/server/scripts/**",
+    "apps/web/scripts/**",
+    "{packages/effect-acp,packages/effect-codex-app-server,packages/source-control-github}/scripts/**",
+    "{apps/server,packages/issue-tracker-linear,packages/source-control-github}/graphql.config.ts",
+    "{apps/server,packages/issue-tracker-linear,packages/source-control-github}/**/*.graphql",
+    "apps/web/vercel.ts",
+    "apps/web/components.json",
+    "packages/client-runtime/vite.config.ts",
+    "apps/server/README.md",
+    "apps/web/src/terminal/ghostty/README.md",
+    "packages/client-runtime/README.md",
   ],
 
-  // Our whole files: new ones (Factory's server list) and replacements for T3 brand assets.
+  // Our whole files, today all Factory's own, in apps/web/src/factory/ (docs/code/README.md). A
+  // file here at an upstream path would replace that file outright.
   "overlay": "vendor/t3code/code-overlay",
-
-  // Text replacements over the copied files ({ files: [globs], replace: [[from, to]] }). None
-  // today: the user keeps T3 Code's name and look in the app at /code (2026-12-10).
-  "rename": [],
 
   // Small edits to upstream files, applied in name order. Make them in code/, then
   // "pnpm code save <NNNN-name>".
@@ -59,5 +101,5 @@
   "generated": ["pnpm-lock.yaml"],
 
   // Folder names never compared or deleted (installs and build output).
-  "ignore": ["node_modules", "dist", "dist-exe", ".turbo", ".vite-plus", ".tanstack", ".git"],
+  "ignore": ["node_modules", "dist", "dist-exe", ".vite-plus", ".tanstack", ".git"],
 }

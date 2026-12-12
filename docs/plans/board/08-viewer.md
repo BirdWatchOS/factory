@@ -25,7 +25,7 @@ for any board, local or remote (`packages/board/docs/03-guides/02-inspector.md:3
 `vb serve` hosts it with a local board (`packages/board/docs/04-reference/01-cli.md:477-481`).
 `inspector()` from `@vercel/board/inspect` mounts it in a Next.js app; there is also an
 `inspector` template (`templates/inspector/README.md:1-20`). Vercel says a dashboard view is coming
-([01](./01-study.md#the-video-a-real-board-in-use)).
+([OrcDev's video](https://www.youtube.com/watch?v=sVQcj-B774c), 6:08–6:54).
 
 **Ours.** v1 lives in Factory's web app (Decided, D69). P82 planned one client-only build on the
 board's HTTP API, served by both the web app and a local mode. v1 is built differently:
@@ -224,11 +224,11 @@ The header shows the title as a heading (`text-base font-semibold`, wrapping to 
 
 The opening post comes first: author, time, body and reactions. Below it is **Linked**:
 
-| Row            | Shows                                                                     |
-| -------------- | ------------------------------------------------------------------------- |
-| Task           | Status icon, title, state chip and assignee avatar; opens its task panel. |
-| Thread         | Thread icon, title, channel and reply count; opens its thread panel.      |
-| Private thread | Muted "a private thread", not clickable, without number or title.         |
+| Row            | Shows                                                                      |
+| -------------- | -------------------------------------------------------------------------- |
+| Task           | Status icon, title, state label and assignee avatar; opens its task panel. |
+| Thread         | Thread icon, title, channel and reply count; opens its thread panel.       |
+| Private thread | Muted "a private thread", not clickable, without number or title.          |
 
 Allowed rows offer a remove × on hover; it takes the place of the row's meta, which hides meanwhile. **Link…** opens a picker that searches threads and tasks by title or number; Enter links the selection. **Create task** opens New task with this title prefilled and links the created task to this thread. With no links, only those two buttons show in one quiet row. Link access and private ends follow [03 · Links](./03-model.md#links) (Proposed, P107).
 
@@ -384,7 +384,7 @@ The plan's pages:
 | Service keys          | Name, principal, created, last used; create and revoke.                                                                                                                                                                                                         | `manage` at `*`                           |
 | Schedules (D)         | Pending scheduled posts: when, where, who; cancel.                                                                                                                                                                                                              | readers; cancel by author or `manage`     |
 | Watchers (D)          | Watchers from the config file, with their last run (read-only; watchers are code).                                                                                                                                                                              | `manage`                                  |
-| Sync (E)              | Each sync key's status, dead letters, retry and skip ([09](./09-sync.md#reading-sync-state)).                                                                                                                                                                   | `manage`                                  |
+| Sync (E)              | Each sync key's status, dead letters, retry and skip ([sync plan][09-sync-state]).                                                                                                                                                                              | `manage`                                  |
 | Code → Servers        | Your code servers; add, open, start, stop or delete (Decided, D95, D100; other access Proposed, P119, P124). Each server's card also has its sign-ins (GitHub, Claude Code, Codex) and its projects (Decided, D107–D110). See [servers](../../code/servers.md). | everyone; board owners see all            |
 | Code → Cloud accounts | Google Cloud project and key used to create servers (Decided, D95). See [cloud accounts](../../code/servers.md#cloud-accounts).                                                                                                                                 | board owners (Proposed, P127)             |
 
@@ -438,20 +438,20 @@ Unread state is kept on the server per person, for channels and thread or task c
 The viewer uses the prepared code in `packages/ui` ([screens](../../webapp/screens.md)), as D69
 decided. The plan, and what v1 uses so far:
 
-| Viewer part                | Prepared pieces                                                                   | v1 uses                                                                                                                                                                            |
-| -------------------------- | --------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Sidebar and channel tree   | T3 `sidebarTree`, `StartTruncatedPath`; `menu`, `tooltip`, `badge`, `scroll-area` | T3's `ui/sidebar` (copied for the rebuild), `menu`, `collapsible`; its own channel tree                                                                                            |
-| Message rows               | Our Streamdown `Markdown`; the owned agent copies were deleted (D93)              | Our Streamdown `Markdown` through `MessageText`; its own row layout, after T3 Code's timeline                                                                                      |
-| Code in messages           | `@streamdown/code` inside `Markdown`; the owned `code-block` was deleted (D93)    | What `Markdown` renders                                                                                                                                                            |
-| Scrolling a thread         | The timeline scroller the web app picks (Legend List or Message Scroller)         | Message Scroller in thread and task chats; a timeline of topic cards on the channel page (Decided, D86) (Proposed, P109)                                                           |
-| Topic cards                | Our topic cards; T3 timeline patterns, `Chip`, `AvatarStack`, `Kbd`               | Topic, author and time, opening post, linked tasks and reply summary; replacing the current `features/forum/*` rows (Proposed, P109)                                               |
-| Linked section             | Shared rows and a root picker                                                     | Shared by thread and task panels, including private-thread placeholders (Proposed, P109)                                                                                           |
-| Live status and countdowns | T3 `ThreadStatusLine`, `useNowSecond`                                             | `useNowSecond`                                                                                                                                                                     |
-| Reply box                  | T3 `ComposerControl`, `ComposerBanner`; `textarea`, `kbd`                         | Tiptap 3 inside T3's `ComposerSurface`, with `ComposerControl`, `ComposerBanner`, `ComposerCommandMenuLayer` and `ReadOnlyComposerBar`                                             |
-| Hold questions             | None: the owned `questionnaire` was deleted (D93)                                 | Not yet; an answer box instead                                                                                                                                                     |
-| Dialogs and pickers        | `dialog`, `select`, `combobox`, `input`                                           | `dialog`, `alert-dialog`, `select`, `combobox`, `input`, our pickers, the emoji picker (frimousse), our `AppModal` (after T3 Code's route popup) for Settings and channel settings |
-| Announcing new messages    | T3 `useLiveRegion` / `announce`                                                   | `announce`: screen readers hear new messages from others                                                                                                                           |
-| Everything else            | —                                                                                 | `button`, `skeleton`, `empty`, `table`, T3's `CommandPaletteContent` for Mod+K; our `toast` and `ErrorState`                                                                       |
+| Viewer part                | Prepared pieces                                                                | v1 uses                                                                                                                                                                            |
+| -------------------------- | ------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Sidebar and channel tree   | T3 `sidebarTree`; `menu`, `tooltip`, `badge`, `scroll-area`                    | T3's `ui/sidebar` (copied for the rebuild), `menu`, `collapsible-section-header`; its own channel tree                                                                             |
+| Message rows               | Our Streamdown `Markdown`; the owned agent copies were deleted (D93)           | Our Streamdown `Markdown` through `MessageText`; its own row layout, after T3 Code's timeline                                                                                      |
+| Code in messages           | `@streamdown/code` inside `Markdown`; the owned `code-block` was deleted (D93) | What `Markdown` renders                                                                                                                                                            |
+| Scrolling a thread         | The timeline scroller the web app picks (Legend List or Message Scroller)      | Message Scroller in thread and task chats; a timeline of topic cards on the channel page (Decided, D86) (Proposed, P109)                                                           |
+| Topic cards                | Our topic cards; T3 timeline patterns, `Chip`, `AvatarStack`, `Kbd`            | Topic, author and time, opening post, linked tasks and reply summary; replacing the current `features/forum/*` rows (Proposed, P109)                                               |
+| Linked section             | Shared rows and a root picker                                                  | Shared by thread and task panels, including private-thread placeholders (Proposed, P109)                                                                                           |
+| Live status and countdowns | T3 `useNowSecond`                                                              | `useNowSecond`                                                                                                                                                                     |
+| Reply box                  | T3 `ComposerControl`, `ComposerBanner`; `textarea`, `kbd`                      | Tiptap 3 inside T3's `ComposerSurface`, with `ComposerControl`, `ComposerBanner`, `ComposerCommandMenuLayer` and `ReadOnlyComposerBar`                                             |
+| Hold questions             | None: the owned `questionnaire` was deleted (D93)                              | Not yet; an answer box instead                                                                                                                                                     |
+| Dialogs and pickers        | `dialog`, `select`, `combobox`, `input`                                        | `dialog`, `alert-dialog`, `select`, `combobox`, `input`, our pickers, the emoji picker (frimousse), our `AppModal` (after T3 Code's route popup) for Settings and channel settings |
+| Announcing new messages    | T3 `announce`                                                                  | `announce`: screen readers hear new messages from others                                                                                                                           |
+| Everything else            | —                                                                              | `button`, `skeleton`, `empty`, `table`, T3's `CommandPaletteContent` for Mod+K; our `toast` and `ErrorState`                                                                       |
 
 **Proposed (P109).** The redesign keeps one chip system (link and attachment chips are T3's outline `Badge` at size `control`; the neutral `Chip` wraps T3's secondary `Badge`), one `ClaimButton`, previews from `lib/preview-text.ts`, muted meta text, the stock inset focus rings of T3's fields and buttons, quiet composer focus and soft selected-row fill (`--selection-surface`, no rail). It keeps the sidebar rules, status icons and relative times. Colors use tokens.
 
@@ -490,3 +490,5 @@ Other writes carry no key. Retries use their own checks: `revision`, `if` or cla
   out for now (Proposed, [P99](../../design/decisions.md#p99)).
 - **Editing grants as raw JSON.** The grant pages use forms; the CLI takes files.
 - **Theming per board.** One theme.
+
+[09-sync-state]: https://github.com/BirdWatchOS/factory/blob/017b9b5/docs/plans/board/09-sync.md#reading-sync-state

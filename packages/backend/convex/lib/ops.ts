@@ -406,11 +406,6 @@ export async function sidebar(ctx: RCtx, a: A<"sidebar">) {
   return await reads.sidebar(ctx.db, board, caller, Date.now());
 }
 
-export async function taskCounts(ctx: RCtx, a: A<"taskCounts">) {
-  const { board, caller } = await boardFor(ctx, a.board);
-  return await reads.taskCounts(ctx.db, board, caller, Date.now());
-}
-
 export async function search(ctx: RCtx, a: A<"search">) {
   const { board, caller } = await boardFor(ctx, a.board);
   return await searchMessages(ctx.db, board, caller, {

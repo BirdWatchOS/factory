@@ -7,7 +7,10 @@ Ubuntu image.
 
 > **Status: Decided ([D105](../../docs/design/decisions.md#d105)).** Built and tested on 2026-12-10
 > (see [How it was tested](#how-it-was-tested)). It runs T3's server under systemd on the VM, not
-> in Docker as [03](../../docs/plans/agent-machines/03-gcp-plan.md) proposes.
+> in Docker as the agent machines plan
+> ([03](https://github.com/BirdWatchOS/factory/blob/017b9b5/docs/plans/agent-machines/03-gcp-plan.md))
+> proposed. That plan was removed as unused on 2026-12-12
+> ([D113](../../docs/design/decisions.md#d113)).
 >
 > **Sign-ins and projects** were added to the helper on 2026-12-10. The user decided that day
 > that each person signs their own server in to GitHub, Claude Code and Codex, and that a project

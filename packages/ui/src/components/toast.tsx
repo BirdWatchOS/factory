@@ -348,5 +348,3 @@ export function AnchoredToastProvider({
     </Toast.Provider>
   );
 }
-
-export { Toast as ToastPrimitive };

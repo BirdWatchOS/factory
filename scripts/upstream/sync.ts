@@ -333,15 +333,15 @@ function specOf(ctx: Ctx, name: string): FileSetSpec {
 // ---------------------------------------------------------------------------
 // Git
 
-function git(ctx: Ctx, args: string[], allowFail = false): string {
+function git(ctx: Ctx, args: string[]): string {
   const r = spawnSync("git", ["-C", checkoutDir(ctx), ...args], {
     encoding: "utf8",
     maxBuffer: 512 * 1024 * 1024,
   });
-  if (r.status !== 0 && !allowFail) {
+  if (r.status !== 0) {
     fail(`git ${args.join(" ")} failed:\n${r.stderr.trim()}`);
   }
-  return r.status === 0 ? r.stdout : "";
+  return r.stdout;
 }
 
 function commitExists(ctx: Ctx, rev: string): boolean {
@@ -714,15 +714,10 @@ function transform(
 type BrandHit = { file: string; line: number; word: string; text: string };
 
 /** Brand words outside the exact vendored header. Allowed fragments are cut out before matching. */
-function brandHits(
-  ctx: Ctx,
-  file: string,
-  upstreamPath: string | undefined,
-  text: string,
-): BrandHit[] {
+function brandHits(ctx: Ctx, file: string, upstreamPath: string, text: string): BrandHit[] {
   const words = ctx.manifest.brandCheck?.words ?? [];
   const allow = ctx.manifest.brandCheck?.allow ?? [];
-  const start = upstreamPath === undefined ? -1 : headerAt(ctx, upstreamPath, text);
+  const start = headerAt(ctx, upstreamPath, text);
   const hits: BrandHit[] = [];
   text.split("\n").forEach((line, i) => {
     if (start >= 0 && i >= start && i < start + 3) return;

@@ -1,7 +1,8 @@
 // Lint rules, after t3code@cba2f06 vite.config.ts (the `lint` block, run there by vite-plus 1.8.0,
 // which pins oxlint 1.94.0). Same plugins, categories, rules and options, so code we copy passes
 // unchanged and code we write follows the same rules. Left out: T3 Code's local lint plugin, the
-// @shadcn/lint rules other than no-restyle, and import bans that name T3 Code's own modules.
+// @shadcn/lint rules other than no-restyle, no-restyle's CollapsibleTrigger contract (no linted
+// code uses CollapsibleTrigger), and import bans that name T3 Code's own modules.
 // Design: docs/design/11-upstream-vendoring.md.
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
@@ -144,21 +145,9 @@
     // the primitive. A warning for now (Decided, D92).
     {
       "files": ["apps/factory/src/**/*.{ts,tsx}", "packages/ui/src/**/*.{ts,tsx}"],
-      "excludeFiles": ["packages/ui/src/vendor/**", "_references/**"],
+      "excludeFiles": ["packages/ui/src/vendor/**"],
       "rules": {
-        "shadcn/no-restyle": [
-          "warn",
-          {
-            "allow": ["layout"],
-            "contracts": [
-              {
-                // CollapsibleTrigger has no styled counterpart; other triggers use render={<Button …/>}.
-                "pattern": "^CollapsibleTrigger$",
-                "allow": ["layout", "color", "typography", "spacing", "shape", "effects", "motion"]
-              }
-            ]
-          }
-        ]
+        "shadcn/no-restyle": ["warn", { "allow": ["layout"] }]
       }
     }
   ],

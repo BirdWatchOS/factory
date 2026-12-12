@@ -197,12 +197,6 @@ export function previewMarkdown(text: string, title: string): TopicPreview {
   };
 }
 
-export function topicPreviewMarkdown(thread: TopicThread): TopicPreview {
-  return thread.root.deleted
-    ? { markdown: "", table: null, rich: false, cut: false }
-    : previewMarkdown(thread.root.text, topicTitle(thread));
-}
-
 export type LinkChip =
   | ({ kind: "task" } & Linked["tasks"][number])
   | ({ kind: "thread" } & Linked["threads"][number]);

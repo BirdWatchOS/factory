@@ -1,15 +1,18 @@
-# 04 · Access to Google Cloud
+# Access to Google Cloud
 
 How to manage agent machines on Google Compute Engine with the service account key kept in
 `.envs/`: from your own computer with `gcloud`, or from code. Set up on 2026-12-10.
 
 > **Status.** Using the Google Cloud project `birdwatch-ai` with a service account key kept in
-> the git-ignored `.envs/` is **Decided ([D94](../../design/decisions.md#d94))**. Giving that key
+> the git-ignored `.envs/` is **Decided ([D94](../design/decisions.md#d94))**. Giving that key
 > Compute Engine rights only, not project Owner, is **Proposed
-> ([P118](../../design/decisions.md#p118))**. The machine itself, Docker and idle stop are still
-> Proposed in [03](./03-gcp-plan.md); the code servers built on 2026-12-10 use this key and run
-> under systemd instead of Docker (Decided, [D105](../../design/decisions.md#d105),
-> [docs/code/servers.md](../../code/servers.md)). Google facts were read on 2026-12-10.
+> ([P118](../design/decisions.md#p118))**. The machine itself, Docker and idle stop are still
+> Proposed in the agent machines plan
+> ([03](https://github.com/BirdWatchOS/factory/blob/017b9b5/docs/plans/agent-machines/03-gcp-plan.md)),
+> which was removed as unused on 2026-12-12 ([D113](../design/decisions.md#d113)). The code
+> servers built on 2026-12-10 use this key and run under systemd instead of Docker (Decided,
+> [D105](../design/decisions.md#d105), [servers.md](./servers.md)). Google facts were read on
+> 2026-12-10.
 
 ## What was set up
 
@@ -22,7 +25,7 @@ How to manage agent machines on Google Compute Engine with the service account k
 | Settings              | `GCP_*` lines in `.envs/.env.production`             | Project, region, zone, both service accounts, the key file's path and the key's ID.                                                   |
 | gcloud profile        | `factory`, on the user's Mac                         | Signed in with the key, set to `birdwatch-ai`, `us-central1` and `us-central1-a`. The `default` profile still signs in as the person. |
 
-The key is a [service account key](../../design/02-glossary.md#agent-machines-proposed-plan-p110):
+The key is a [service account key](../design/02-glossary.md#agent-machines-proposed-plan-p110):
 whoever holds the file holds the account's rights.
 
 **Why not an API key.** Google's API keys page says a standard API key "doesn't identify a
@@ -79,10 +82,11 @@ gcloud --configuration=factory config set compute/zone us-central1-a
 ## Manage a machine
 
 `factory-toan` is an example name: one agent machine per person (Proposed,
-[P110](../../design/decisions.md#p110)).
+[P110](../design/decisions.md#p110)).
 
-**Create one** in the shape of [03](./03-gcp-plan.md#the-machine): `e2-standard-4`, Ubuntu 24.04
-and a 100 GB balanced disk.
+**Create one** in the shape of
+[03](https://github.com/BirdWatchOS/factory/blob/017b9b5/docs/plans/agent-machines/03-gcp-plan.md#the-machine):
+`e2-standard-4`, Ubuntu 24.04 and a 100 GB balanced disk.
 
 ```bash
 gcloud compute instances create factory-toan \
@@ -99,7 +103,7 @@ gcloud compute instances create factory-toan \
   the machine.
 - The VM gets a public IP, and the `default` network lets anyone reach port 22, so OS Login is
   what keeps strangers out. Reaching the machine with no public IP is Open
-  ([O51](../../design/decisions.md#o51)).
+  ([O51](../design/decisions.md#o51)).
 
 **Day to day:**
 
@@ -115,7 +119,8 @@ gcloud compute instances create factory-toan \
 | Delete it (its boot disk goes with it) | `gcloud compute instances delete factory-toan`                                                                                                                                                      |
 
 A stopped VM still bills its disk. A running `e2-standard-4` with its disk is about $111 a month
-([02](./02-providers.md)), so stop machines you are not using.
+([02](https://github.com/BirdWatchOS/factory/blob/017b9b5/docs/plans/agent-machines/02-providers.md)),
+so stop machines you are not using.
 
 **Tried on 2026-12-10** with the `factory` profile, on an `e2-micro` VM named
 `factory-smoke-test`: the create command above (with a 10 GB disk), SSH, stop, start and delete
@@ -133,7 +138,7 @@ The first SSH a few seconds after creating a VM can fail while the VM is still b
 little and try again. The first SSH from a computer makes an SSH key pair at
 `~/.ssh/google_compute_engine` and adds its public half to the key's OS Login profile; later
 sign-ins reuse it. Times on an `e2-standard-4` may differ: measuring them is a first step in
-[03](./03-gcp-plan.md#first-steps).
+[03](https://github.com/BirdWatchOS/factory/blob/017b9b5/docs/plans/agent-machines/03-gcp-plan.md#first-steps).
 
 ## Use it from code
 
@@ -144,14 +149,14 @@ export GOOGLE_APPLICATION_CREDENTIALS="$PWD/.envs/gcp-factory-admin.json"
 ```
 
 In Node, use the `@google-cloud/compute` package (D70: use a package). Where the control plane
-runs is Open ([O51](../../design/decisions.md#o51)). If it runs in Convex, the key's JSON becomes
+runs is Open ([O51](../design/decisions.md#o51)). If it runs in Convex, the key's JSON becomes
 an environment variable of that Convex deployment, never a file in the repo, as SendGrid's key
-did ([D76](../../design/decisions.md#d76)).
+did ([D76](../design/decisions.md#d76)).
 
 ## Keep the key safe
 
-- The repo is public ([D62](../../design/decisions.md#d62)). Never put the key's contents in
-  docs, code, logs, chat or commits ([D71](../../design/decisions.md#d71)).
+- The repo is public ([D62](../design/decisions.md#d62)). Never put the key's contents in
+  docs, code, logs, chat or commits ([D71](../design/decisions.md#d71)).
 - Do not leave copies in Downloads or temp folders. Google's key guide warns against both.
 - Rotate the key now and then, and whenever someone who had it leaves.
 - **If it leaks, disable it first**, then rotate. Run this from your own `default` profile:
@@ -187,7 +192,7 @@ gcloud projects add-iam-policy-binding birdwatch-ai \
 
 `remove-iam-policy-binding` with the same flags takes a role away. `roles/owner` would give the
 key everything in `birdwatch-ai`, including the other teams' service accounts and Vertex AI. That
-is why [P118](../../design/decisions.md#p118) keeps it to Compute Engine.
+is why [P118](../design/decisions.md#p118) keeps it to Compute Engine.
 
 ## Remove it all
 

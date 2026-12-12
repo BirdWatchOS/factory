@@ -6,7 +6,6 @@ import type { TopicThread, Linked } from "~/data/queries";
 
 import {
   EMPTY_LINKED,
-  topicPreviewMarkdown,
   previewMarkdown,
   lastReplyText,
   topicTitle,
@@ -90,9 +89,7 @@ describe("titles and previews", () => {
     ["Topic\n\nHello @[user:ana]", "Hello @[user:ana]"],
     ["![Topic](image.png)\nThis must survive", "This must survive"],
   ])("does not repeat the title for %s", (text, expected) => {
-    expect(topicPreviewMarkdown(thread("1", { root: { ...thread().root, text } })).markdown).toBe(
-      expected,
-    );
+    expect(previewMarkdown(text, "Topic").markdown).toBe(expected);
   });
   it("removes a title after an image with empty alt text", () => {
     expect(
@@ -114,9 +111,12 @@ describe("titles and previews", () => {
     expect(previewMarkdown(`${title} hi`, title).markdown).toBe(`${title} hi`);
   });
   it("leaves no preview for a deleted root", () => {
-    expect(
-      topicPreviewMarkdown(thread("1", { root: { ...thread().root, deleted: true } })),
-    ).toEqual({ markdown: "", table: null, rich: false, cut: false });
+    expect(previewMarkdown("", "Topic")).toEqual({
+      markdown: "",
+      table: null,
+      rich: false,
+      cut: false,
+    });
   });
 });
 

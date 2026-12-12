@@ -18,10 +18,10 @@ we pull its later changes without losing ours.
 - **Decided (D60):** code preparation adds six more UI file sets and owned UI
   copies (D58), without product features. D51 and D60 are exceptions to D8.
 - **Decided (2026-12-07):** the board rebuild adds the `app-shell` file set
-  (T3 Code's sidebar, page header, breadcrumb, page container, right-hand
-  sheet, command palette body and settings group) and five composer and
-  timeline files. The owner agreed to copying T3 Code's sidebar unchanged
-  (P92), with four new stand-ins, instead of rebuilding it by hand. Why and
+  (T3 Code's sidebar, page header, breadcrumb, page container, command
+  palette body and settings group) and five composer and timeline files. The
+  owner agreed to copying T3 Code's sidebar unchanged (D73), with four new
+  stand-ins, instead of rebuilding it by hand. Why and
   how the app must use it: [`vendor/t3code/NOTES.md`](../../vendor/t3code/NOTES.md#app-shell-the-app-frame-and-the-sidebar-decision).
 - **Decided (D59):** small helpers from other projects are rewritten with
   `// After <repo>@<sha> <path>` links. A project becomes an upstream only
@@ -91,7 +91,7 @@ scripts/
 ├── upstream/sync.ts       the sync script (Node 24; TypeScript and oxfmt from the root devDependencies)
 └── tsconfig.json          type-checks it (`pnpm typecheck`)
 packages/ui/src/
-├── vendor/t3code/         web copies plus client-runtime/ and shared/ helpers
+├── vendor/t3code/         web copies plus client-runtime/ helpers
 └── lib/                   our stand-ins for upstream modules we do not copy
 ```
 
@@ -103,9 +103,11 @@ imports between them keep their shape.
 ### Current file sets
 
 Checked against `vendor/t3code/manifest.jsonc` and `vendor/t3code/lock.json`
-on 2026-12-07: 10 file sets, 116 files, all at `cba2f06` and all in
+on 2026-12-12: 7 file sets, 74 files, all at `cba2f06` and all in
 `packages/ui` (D51, D60, and `app-shell` with the composer and timeline
-additions of 2026-12-07).
+additions of 2026-12-07). Unused copies (three whole sets and 30 files) were
+removed on 2026-12-12; see
+[`vendor/t3code/NOTES.md`](../../vendor/t3code/NOTES.md#removed-as-unused-2026-12-12).
 
 The D60 sets and `app-shell` used `deps` and `add` with `--at cba2f06`:
 for an unpinned set their default is `origin/HEAD`. Files added to a set
@@ -189,7 +191,7 @@ These subpaths need explicit aliases; kebab-case package subpaths do not
 necessarily match camelCase source files.
 
 Patterns in `include` and `exclude`: a name with no glob characters is an
-exact path below `from` (`button.tsx`, `lib/color.ts`). A glob **without** `/`
+exact path below `from` (`button.tsx`, `lib/safePolygon.ts`). A glob **without** `/`
 matches the file name at any depth (`*.test.*`); a glob **with** `/` matches
 the path below `from`. With no `include`, every file is included. Prefer
 explicit file names: then a `pull` never brings in a new upstream file that no
@@ -202,9 +204,8 @@ either, `drop` the file set and `add` it again.
 
 The [stand-ins](./02-glossary.md#copying-from-upstream) today: `cn` (upstream
 `lib/utils.ts` drags in app state), `useNativeTitlebarHeight` (upstream reads
-T3's desktop bridge), an English-only `gt-react`, `env.ts` (`isElectron = false`),
-`contracts.ts` (`EnvironmentId = string`) and `turn-diff-types.ts`
-(`TurnDiffFileChange`). The sidebar added four on 2026-12-07:
+T3's desktop bridge), an English-only `gt-react` and `contracts.ts`
+(`EnvironmentId = string`). The sidebar added four on 2026-12-07:
 `local-storage.ts` (upstream's storage helpers without Effect, safe on the
 server), `client-settings.ts` (`useClientSettings` over fixed values),
 `schema.ts` (`Boolean` and `Finite` for `effect/Schema`) and
@@ -389,12 +390,12 @@ Limits worth knowing:
 **Decided (D54):** the repo lints and formats like T3 Code, so code we copy
 passes unchanged and code we write follows the same rules.
 
-|                 | T3 Code (`cba2f06`)                                                                                                           | Factory                                                                                                                                                                                                                                                                                                                          |
-| --------------- | ----------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Tools           | oxlint 1.94.0 and oxfmt 0.79.0, through `vite-plus` 1.8.0 (`vp lint`, `vp fmt`)                                               | The same two versions, installed on their own                                                                                                                                                                                                                                                                                    |
-| Config          | `lint` and `fmt` blocks in the root `vite.config.ts`                                                                          | `.oxlintrc.json`, `.oxfmtrc.json`                                                                                                                                                                                                                                                                                                |
-| Format settings | oxfmt's defaults, plus `package.json` sorting                                                                                 | The same. Markdown is formatted too                                                                                                                                                                                                                                                                                              |
-| Lint rules      | Plugins `eslint`, `oxc`, `react`, `unicorn`, `typescript`; three categories as warnings; React Compiler rules for the web app | The same, without T3 Code's own lint plugin, the `@shadcn/lint` rules other than `no-restyle` (a warning here, D92), and the import bans that name T3 Code's modules. React Compiler rules for `apps/factory/src` and `packages/ui/src`. Generated files (`routeTree.gen.ts`, `convex/_generated/`) and build output are ignored |
+|                 | T3 Code (`cba2f06`)                                                                                                           | Factory                                                                                                                                                                                                                                                                                                                                                                     |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Tools           | oxlint 1.94.0 and oxfmt 0.79.0, through `vite-plus` 1.8.0 (`vp lint`, `vp fmt`)                                               | The same two versions, installed on their own                                                                                                                                                                                                                                                                                                                               |
+| Config          | `lint` and `fmt` blocks in the root `vite.config.ts`                                                                          | `.oxlintrc.json`, `.oxfmtrc.json`                                                                                                                                                                                                                                                                                                                                           |
+| Format settings | oxfmt's defaults, plus `package.json` sorting                                                                                 | The same. Markdown is formatted too                                                                                                                                                                                                                                                                                                                                         |
+| Lint rules      | Plugins `eslint`, `oxc`, `react`, `unicorn`, `typescript`; three categories as warnings; React Compiler rules for the web app | The same, without T3 Code's own lint plugin, the `@shadcn/lint` rules other than `no-restyle` (a warning here, D92, without its `CollapsibleTrigger` contract), and the import bans that name T3 Code's modules. React Compiler rules for `apps/factory/src` and `packages/ui/src`. Generated files (`routeTree.gen.ts`, `convex/_generated/`) and build output are ignored |
 
 Why oxfmt and not Biome (measured 2026-12-06): oxfmt 0.79.0 with its
 defaults leaves all 3,824 `.ts`, `.tsx` and `.css` files under T3 Code's
@@ -410,7 +411,7 @@ upstream in lines nobody changed.
 2. The vendored folders (`packages/*/src/vendor`), without that report
    (**Proposed, P32**). Their `// oxlint-disable-next-line t3code/<rule>`
    comments name T3 Code's lint plugin, which we do not load, so oxlint would
-   call them unused. Every other rule applies. The current inventory is 116
+   call them unused. Every other rule applies. The current inventory is 74
    vendored files in `packages/ui`.
 
 Keep both tools at the versions T3 Code pins. When a sync moves to an
@@ -430,9 +431,10 @@ writing them, and exits 1:
   `deps` prints upstream's version from T3 Code's `package.json` and its
   `pnpm-workspace.yaml` catalog. Some T3 Code dependencies are patched
   (`@pierre/diffs`) or local tarballs (`@pierre/words`); those need a
-  decision, not a copy. Today `packages/ui` pins `@pierre/diffs` 1.7.2
-  unpatched. T3 Code's runtime fixes are not in that release; carry them as
-  a pnpm patch before the viewer ships (**Proposed, P31**; source comparison
+  decision, not a copy. `packages/ui` does not install `@pierre/diffs` today
+  (removed on 2026-12-12, unused); when the viewer is built, pin 1.7.2. T3
+  Code's runtime fixes are not in that release; carry them as a pnpm patch
+  before the viewer ships (**Proposed, P31**; source comparison
   read 2026-12-06, recorded in `vendor/t3code/NOTES.md`).
 - An upstream file: add it to a file set, or write a stand-in and list it in
   `replacements`.
@@ -442,7 +444,8 @@ writing them, and exits 1:
   file you need into a file set, or rewrite it.
 
 Add file sets in dependency order. For the first copy: `ui-helpers`, then
-`ui-primitives`, then `diff-viewer`. The current sets are listed above.
+`ui-primitives`, then `diff-viewer` (removed on 2026-12-12). The current sets
+are listed above.
 
 ## Rules
 

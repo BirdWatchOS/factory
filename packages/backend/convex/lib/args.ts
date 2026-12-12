@@ -178,7 +178,6 @@ export const args = {
   channelInfo: { ...boardArg, path: v.string() },
   browseChannels: { ...boardArg },
   sidebar: { ...boardArg },
-  taskCounts: { ...boardArg },
   search: {
     ...boardArg,
     q: v.string(),

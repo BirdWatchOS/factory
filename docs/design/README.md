@@ -28,8 +28,10 @@ design changes, they change with it (D16).
 > Apart from `/code`, the rest of Factory, running coding agents in sessions, is still design only (D8).
 > **Decided (D61):** the architecture
 > is being reworked. Its docs, diagrams, server and runner code, and decisions
-> were removed on 2026-12-07; they are in git at commit `f78ff77`. Every
-> statement is marked **Decided** (the user said so), **Proposed** (our
+> were removed on 2026-12-07; they are in git at commit `f78ff77`.
+> **Decided (D113, 2026-12-12):** unused code, plans and docs were removed, among them the
+> deprecated factory study and the agent machines plan; they are in git at commit `017b9b5`.
+> Every statement is marked **Decided** (the user said so), **Proposed** (our
 > recommendation, waiting for a yes), or **Open** (needs a decision).
 
 ## Reading order
@@ -47,10 +49,11 @@ design changes, they change with it (D16).
 The numbers have gaps: 01, 04–08, 10 and 12–15 were the architecture docs
 removed by D61. A new doc still takes the next free number (`16-...md`).
 
-What we learned from OpenRig about running many agents as one system, and
-the factory layer, are in
-[docs/factory-deprecated](../factory-deprecated/README.md). That study is
-deprecated (Decided, [D63](./decisions.md#d63)) and kept for reference only.
+What we learned from OpenRig about running many agents as one system, and the factory layer,
+was a study in `docs/factory-deprecated/`. It was deprecated (Decided,
+[D63](./decisions.md#d63)) and removed on 2026-12-12 (Decided, [D113](./decisions.md#d113)). It is
+in git at commit `017b9b5`:
+[the factory study](https://github.com/BirdWatchOS/factory/blob/017b9b5/docs/factory-deprecated/README.md).
 
 Our own message board for people and coding agents has its own plan, beside these docs:
 [docs/plans/board](../plans/board/README.md). Building it is Decided
@@ -61,15 +64,16 @@ Our own message board for people and coding agents has its own plan, beside thes
 [docs/board/api.md](../board/api.md). The rest of the plan is Proposed
 (P50–P89) and Open (O26–O44).
 
-Running coding agents on our own cloud machines, one per person on Google Compute Engine,
-has its own plan: [docs/plans/agent-machines](../plans/agent-machines/README.md), written on
-2026-12-09 at the user's request. Access to Google Cloud is Decided
+Running coding agents on our own cloud machines, one per person on Google Compute Engine, had
+its own plan, written on 2026-12-09 at the user's request. The code servers built on 2026-12-10
+took another shape (systemd and no idle stop, D105), so the plan was unused and was removed on
+2026-12-12 (Decided, [D113](./decisions.md#d113)). It is in git at commit `017b9b5`:
+[the agent machines plan](https://github.com/BirdWatchOS/factory/blob/017b9b5/docs/plans/agent-machines/README.md).
+Its rows stay: Proposed ([P110](./decisions.md#p110)–[P118](./decisions.md#p118)) and Open
+([O48](./decisions.md#o48)–[O52](./decisions.md#o52)). Access to Google Cloud is Decided
 ([D94](./decisions.md#d94)): the project `birdwatch-ai` and a service account key in the
-git-ignored `.envs/`. T3 Code's server runs as it is, with our patches
-(Decided, [D96](./decisions.md#d96), settling O47). The rest is Proposed
-([P110](./decisions.md#p110)–[P118](./decisions.md#p118)) and Open
-([O48](./decisions.md#o48)–[O52](./decisions.md#o52)), and it is input to the architecture
-rework (D61), not a replacement for it.
+git-ignored `.envs/`, as [docs/code/gcp-access.md](../code/gcp-access.md) describes. T3 Code's
+server runs as it is, with our patches (Decided, [D96](./decisions.md#d96), settling O47).
 
 T3 Code at `/code`, its copy, servers with their sign-ins and projects, and cloud accounts are
 documented in [docs/code](../code/README.md) (Decided, D95–D110; other details Proposed, P119,
@@ -108,8 +112,7 @@ Chrome. On a machine without Puppeteer's own Chrome, add `-p <puppeteer.json>` w
   `packages/backend` (the Convex code, deployed to the production Convex
   deployment, D66, D67), `packages/ui` (copied T3 Code UI files, owned
   shadcn/ui and coss ui copies, our `Markdown` component, and the UI
-  libraries: D51, D58, D60) and `packages/typescript-config`. The Next.js
-  scaffolds `apps/webapp` and `apps/server` were removed (D67).
+  libraries: D51, D58, D60) and `packages/typescript-config`.
 - The board runs at `https://factory.birdwatch.com/board` (D69). It was
   checked live on 2026-12-07: sign-in, posts, replies, Markdown, mentions,
   reactions, labels, board tasks from creation to completion, lease expiry,
