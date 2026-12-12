@@ -40,6 +40,7 @@ import { SourceControlHostSettings } from "./SourceControlHostSettings";
 import { SourceControlAccountSettings } from "./SourceControlAccountSettings";
 import { SourceControlAppSignInSettings } from "./SourceControlAppSignInSettings";
 import { SourceControlTokenSettings } from "./SourceControlTokenSettings";
+import { GitHubInFactoryPanel, GitHubNotSignedIn } from "../../factory/githubInFactory";
 import { RedactedSensitiveText } from "./RedactedSensitiveText";
 import { SourceControlWritingSettingsSection } from "./SourceControlWritingSettings";
 import {
@@ -234,6 +235,7 @@ function itemSummary({
       );
     }
 
+    if (auth.status === "unauthenticated" && item.kind === "github") return <GitHubNotSignedIn />;
     if (auth.status === "unauthenticated") {
       return (
         <span>
@@ -503,6 +505,7 @@ export function SourceControlSettingsPanel() {
     if (!definition?.settings || environmentId === null) return undefined;
     const { credentials } = definition;
     if (credentials) {
+      if (item.kind === "github") return <GitHubInFactoryPanel environmentId={environmentId} item={item} onSaved={handleScan} />;
       return (
         <SettingsSearchTarget id={sourceControlHostSettingsSearchId(item.kind)}>
           <div className="grid gap-6">

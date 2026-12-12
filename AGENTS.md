@@ -88,6 +88,21 @@ before you break it.
   and Factory stores no sign-in token and no copy of a server's sign-ins or
   projects. Open: O54–O57. A server made before this must be stopped and
   started once. See [servers](docs/code/servers.md).
+- **T3 Code leads back to Factory (Decided, D111–D112, 2026-12-10).** T3 Code
+  at `/code` has a way back to Factory (D111), and its settings that Factory
+  already covers can be hidden (D112). How it
+  is built is Proposed (P138–P147): a Factory icon at the foot of T3 Code's
+  sidebar, **Open Servers in Factory** where T3 Code gave its own sign-in or
+  server advice, Open Code that stays on its server, copied links that keep
+  `/code`, one person's data per browser, and deleted servers forgotten. Open:
+  O58–O61. See [Moving between Factory and T3 Code](docs/code/servers.md#moving-between-factory-and-t3-code).
+- **Unused code, plans and docs were removed (Decided, D113, 2026-12-12).** Gone: unused code in
+  the web app and the backend (with the finished task migration, `migrations.ts`), unused T3 Code
+  UI files and packages in `packages/ui`, tests and dev scripts in the `/code` copy, leftover
+  config, the deprecated factory study, the agent machines plan (its Google Cloud guide moved to
+  [docs/code/gcp-access.md](docs/code/gcp-access.md)), and the board plan's Vercel Board study
+  (01) and sync plan (09). They are in git at commit `017b9b5`, and their decision rows stay.
+  Do not restore them unless the user asks.
 - Decided so far: TanStack Start for the web app (D14), the web UI libraries
   (D58), lint and format like T3 Code (D54), Convex (D66), the workspaces
   (D67), Better Auth (D68), the board as the first version (D69), packages
@@ -109,8 +124,10 @@ before you break it.
   servers (D103), the copy kept in the repo (D104), systemd on code servers
   (D105), encrypted secrets (D106), projects on a code server, with each session
   started in one (D107), each person's own GitHub sign-in on their server (D108),
-  each person's own coding agent accounts (D109) and any repo the person's GitHub
-  account can reach as a project (D110).
+  each person's own coding agent accounts (D109), any repo the person's GitHub
+  account can reach as a project (D110), a way back to Factory from `/code`
+  (D111), T3 Code settings that Factory covers hidden (D112) and unused code, plans and docs
+  removed (D113).
   See `decisions.md` for
   the rest.
 - The docs describe the target. The code describes today. When they disagree,
@@ -142,8 +159,7 @@ apps/factory/                The web app (@birdwatch/factory-app, D67): TanStack
                              Hosted on Vercel (Proposed, P85): production at
                              factory.birdwatch.com, dev at dev.factory.birdwatch.com (D75).
 packages/backend/            Convex code only (@birdwatch/factory-backend, D66, D67). convex/
-                             holds the schema, the board functions, links, migrations.ts (moving tasks
-                             out of channels, D84), the HTTP API (http.ts),
+                             holds the schema, the board functions, links, the HTTP API (http.ts),
                              Better Auth (auth.ts), people and tokens, invitations (invites.ts),
                              email through SendGrid (emails.ts, D76), seed.ts, timers.ts (lease
                              expiry, old idempotency keys) and crons.ts (the daily cleanup job).
@@ -155,8 +171,7 @@ packages/backend/            Convex code only (@birdwatch/factory-backend, D66, 
                              deployment first, then to production.
 packages/typescript-config/  Shared tsconfig: base.json (NodeNext, strict,
                              noUncheckedIndexedAccess), used by packages/ui and scripts.
-                             nextjs.json is left over from the removed Next.js apps.
-packages/ui/                 src/vendor/t3code/ holds 116 copied T3 Code files in 10 file sets.
+packages/ui/                 src/vendor/t3code/ holds 74 copied T3 Code files in 7 file sets.
                              src/components/ holds owned shadcn/coss copies and markdown.tsx
                              (ours: hardened Streamdown); src/styles/agent.css holds their CSS;
                              src/lib/ holds stand-ins. UI libraries installed (D58). Used by
@@ -170,9 +185,10 @@ infra/code-server/           VM setup (Decided, D105): bootstrap.sh, setup.sh, C
                              helper: pairing tokens, sign-ins and projects (Proposed, P128).
                              Its node:test tests sit in helper/ and, against stub tools, test/.
 vendor/t3code/               manifest.jsonc, lock.json, LICENSE, NOTES.md for the UI file sets.
-                             code.jsonc, code-overlay/ (seven files), code-patches/ (four
-                             patches) and code-tests/ (tests of the overlay's rules for the
-                             note from Factory) for code/ (D96, P137).
+                             code.jsonc, code-overlay/ (19 files), code-patches/ (ten patches)
+                             and code-tests/ (tests of the overlay files with no React: the
+                             note, sign-ins, settings, SSH targets, one person per browser)
+                             for code/ (D96, P137–P147).
 .oxlintrc.json               oxlint 1.94.0 with T3 Code's lint rules (D54): lints the repo.
 .oxfmtrc.json                oxfmt 0.79.0 with T3 Code's settings (D54): formats the repo,
                              Markdown too, and every copied file.
@@ -190,7 +206,8 @@ docs/board/api.md            The board's HTTP API as built (Proposed, P87).
 docs/board/agents.md         How coding agents connect to the board: the setup guide a person hands
                              to their agent, and how to change the plugin (D77).
 docs/code/                   T3 Code at /code (D95–D110): the copy, servers with their sign-ins
-                             and projects, and cloud accounts.
+                             and projects, and cloud accounts. gcp-access.md: using Factory's
+                             Google Cloud key (D94).
 plugins/factory/             The Factory plugin for Claude Code and Codex (D77): one manifest and
                              one MCP settings file each, and the shared board skill
                              (skills/board/SKILL.md). Bump the version in both manifests on any
@@ -201,15 +218,6 @@ docs/plans/board/            The board plan (D64): our own message board for peo
                              agents, after Vercel Board. Its storage is Convex (D66); its first
                              version is built (D69) and rebuilt (D72–D76); the rest is Proposed
                              (P50–P89) and Open (O26–O45).
-docs/plans/agent-machines/   The agent machines plan: one cloud machine per person on Google
-                             Compute Engine, with idle stop and wake. Docker is Proposed (P114);
-                             built code servers use systemd instead (Decided, D105).
-                             Proposed (P110–P118) or Open (O48–O52), except T3's server with
-                             patches (D96) and Google Cloud access: birdwatch-ai and a key in
-                             .envs/ (D94), used as 04-gcp-access.md says.
-docs/factory-deprecated/     Deprecated (D63). OpenRig study: factory methods and the factory
-                             layer; images/ (PNG diagrams, Mermaid sources in images/src/).
-                             Kept for reference; do not build on it unless the user asks.
 .agents/skills/              Agent skills (see "Skills" below). .claude/skills/ links here.
 _references/t3code/          Git-ignored, read-only clone of T3 Code at cba2f06.
 README.md, LICENSE           The public front page and the MIT license (D62).
@@ -217,21 +225,19 @@ CONTRIBUTING.md, SECURITY.md How to contribute, and how to report a security pro
 THIRD_PARTY_NOTICES.md       What was copied from other projects, and its licenses.
 ```
 
-The Next.js scaffolds `apps/webapp` and `apps/server` were removed (D67).
 Code guide (D60): [docs/webapp](docs/webapp/README.md).
 
 ## Read first
 
-| Area                 | Doc                                                                                                                                            |
-| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| What we are building | [00](docs/design/00-vision.md)                                                                                                                 |
-| How T3 Code works    | [03](docs/design/03-t3code-study.md)                                                                                                           |
-| Web app and clients  | [09](docs/design/09-webapp.md)                                                                                                                 |
-| Copying from T3 Code | [11](docs/design/11-upstream-vendoring.md)                                                                                                     |
-| Web UI code          | [docs/webapp](docs/webapp/README.md)                                                                                                           |
-| The board            | [board plan](docs/plans/board/README.md), [HTTP API](docs/board/api.md), [agents guide](docs/board/agents.md)                                  |
-| Code                 | [the copy](docs/code/README.md), [servers and cloud accounts](docs/code/servers.md)                                                            |
-| Agent machines       | [agent machines plan](docs/plans/agent-machines/README.md) (Proposed), [Google Cloud access](docs/plans/agent-machines/04-gcp-access.md) (D94) |
+| Area                 | Doc                                                                                                                                       |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| What we are building | [00](docs/design/00-vision.md)                                                                                                            |
+| How T3 Code works    | [03](docs/design/03-t3code-study.md)                                                                                                      |
+| Web app and clients  | [09](docs/design/09-webapp.md)                                                                                                            |
+| Copying from T3 Code | [11](docs/design/11-upstream-vendoring.md)                                                                                                |
+| Web UI code          | [docs/webapp](docs/webapp/README.md)                                                                                                      |
+| The board            | [board plan](docs/plans/board/README.md), [HTTP API](docs/board/api.md), [agents guide](docs/board/agents.md)                             |
+| Code                 | [the copy](docs/code/README.md), [servers and cloud accounts](docs/code/servers.md), [Google Cloud access](docs/code/gcp-access.md) (D94) |
 
 ## Commands
 
@@ -255,7 +261,7 @@ TypeScript 5.9. Workspaces: `apps/*`, `packages/*`.
 | `pnpm upstream <command>`                                                                                   | The sync script: `status`, `diff`, `deps`, `add`, `pull`, `check`, `drop`. See below.                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `pnpm code <command>`                                                                                       | The whole-app copy script (`scripts/code/sync.ts`): `status`, `pull [sha]`, `check`, `diff`, `save <name>`. Writes or checks `code/` from its pinned manifest, overlay and patches (D96). See [docs/code](docs/code/README.md).                                                                                                                                                                                                                                                                |
 | `pnpm test`                                                                                                 | `turbo run test`: vitest in `apps/factory` (the web app's pure helpers, and the MCP server driven through the official MCP client) and in `packages/backend` (convex-test: read state, mentions, invitations, with SendGrid faked). Then the helper's tests and the tests of T3 Code's overlay: `node --test "infra/code-server/**/*.test.mjs" "vendor/t3code/code-tests/*.test.ts"`. Run one: `pnpm --filter @birdwatch/factory-app test` or `pnpm --filter @birdwatch/factory-backend test`. |
-| `pnpm clean`                                                                                                | No package has a `clean` script; removes root `node_modules` and `.turbo`.                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `pnpm clean`                                                                                                | Removes root `node_modules` and `.turbo`.                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 
 The first owner and the board `main` come from `seed:setup` in
 `packages/backend/convex/seed.ts`, run once after the first deploy (done for

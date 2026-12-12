@@ -9,14 +9,10 @@ node_modules
 
 # build output
 dist
-build
-.next
 .output
 .nitro
 .tanstack
 .vercel
-out
-coverage
 *.tsbuildinfo
 
 # T3 Code's web app, built into Factory's static files at build time (scripts/code/build-web.ts)
@@ -34,6 +30,5 @@ apps/factory/public/code/
 .claude/worktrees/
 .claude/launch.json
 
-# Any env file except the empty example
+# Any env file
 .env.*
-!.env.example

@@ -44,6 +44,7 @@ import { type ComposerImageAttachment, useComposerDraftStore } from "~/composerD
 import { capturePreviewAnnotationScreenshot } from "~/lib/previewAnnotation";
 import { readComposerImageBytes } from "../chat/composerAttachmentFiles";
 import { ensureLocalApi } from "~/localApi";
+import { refuseServerLocalhost } from "~/factory/devServers";
 import { getClientSettings } from "~/hooks/useSettings";
 import {
   previewNavStatus,
@@ -468,6 +469,7 @@ export function PreviewView({
     if (!localApi || !url) return;
     // A desktop tab's localhost is the environment's; the system browser needs its own route there.
     const externalUrl = isServerTab ? url : resolveExternalServerUrl(threadRef.environmentId, url);
+    if (refuseServerLocalhost(threadRef.environmentId, externalUrl)) return;
     void localApi.shell.openExternal(externalUrl).catch(() => undefined);
   };
 

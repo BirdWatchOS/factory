@@ -3,7 +3,8 @@
 // and a first check of a key file and the other cloud account fields before they are sent. Then
 // what a server's card shows: its state, when its state is read again, the words for each
 // sign-in and project, the repo a person typed or picked, and the note that tells T3 Code what
-// to open.
+// to open. Last, what T3 Code is told in the browser: who is signed in, a sign-out, a deleted
+// server, and which servers are your own.
 import { pastedCode, repoName } from "@birdwatch/factory-backend/convex/lib/codeServerRemote";
 import { matchSorter } from "match-sorter";
 
@@ -610,4 +611,166 @@ export function openNote(input: {
     title: input.project ? (input.project.repo ?? input.project.name) : null,
     at: input.now,
   });
+}
+
+// ---------- what T3 Code is told in the browser ----------
+// T3 Code reads these in code/apps/web/src/factory/forgetOtherPerson.ts and ownServers.ts. Tests
+// there check that the names here match its own.
+
+/**
+ * The cookie that names the signed-in person on every page of /code (routes/code.$.ts). When it
+ * names someone other than the person whose data T3 Code keeps in this browser, T3 Code deletes
+ * that data before it starts: another person's servers, tokens, drafts and settings.
+ */
+export const CODE_PERSON_COOKIE = "factory_code_person";
+
+/**
+ * The Set-Cookie value for the person a session token belongs to: the token's subject, Better
+ * Auth's id for the person. Null when the token has none. The token is not checked here: getToken
+ * has just fetched it for this request, and the cookie decides only what this person's own
+ * browser forgets. Not HttpOnly, so T3 Code can read it.
+ */
+export function codePersonCookie(token: string): string | null {
+  const payload = token.split(".")[1];
+  if (!payload) return null;
+  let subject: unknown;
+  try {
+    // The payload is base64url: atob reads it once each - and _ is turned into + and /.
+    const claims: unknown = JSON.parse(atob(payload.replace(/-/g, "+").replace(/_/g, "/")));
+    subject = (claims as { sub?: unknown }).sub;
+  } catch {
+    return null;
+  }
+  if (typeof subject !== "string" || !subject) return null;
+  return `${CODE_PERSON_COOKIE}=${encodeURIComponent(subject)}; Path=/code; Secure; SameSite=Strict`;
+}
+
+/**
+ * Written by every Sign out in Factory (lib/sign-out.ts). T3 Code's open tabs then load again,
+ * land on the sign-in page, and so close their connections to the person's servers.
+ */
+export const CODE_SIGNED_OUT_KEY = "factory:code:signed-out";
+
+/**
+ * localStorage, for the notes below. A getter, because a browser that blocks storage throws at the
+ * first touch. Tests pass their own.
+ */
+export type NoteStorage = () => Pick<Storage, "getItem" | "setItem">;
+
+/** Leaves the sign-out note for T3 Code's open tabs. */
+export function noteSignedOut(storage: NoteStorage, now: number): void {
+  try {
+    storage().setItem(CODE_SIGNED_OUT_KEY, String(now));
+  } catch {
+    // Storage can be blocked. Those tabs then stay as they are until they load again.
+  }
+}
+
+/**
+ * Where Delete leaves a note for T3 Code in localStorage, one per deleted server of your own. The
+ * next page of /code in this browser removes the server from its saved servers.
+ */
+export const DELETED_SERVERS_KEY = "factory:code:forget";
+
+/** How many notes are kept. Each one waits only for the next page of /code. */
+const MAX_DELETED_NOTES = 20;
+
+/**
+ * The notes with one more deleted server, newest last: its address, and T3 Code's id for it when
+ * the card knew it, so that a new server given the same address later is never removed. Anything
+ * stored that is not a list of notes is dropped.
+ */
+export function withDeletedServer(
+  stored: string | null,
+  server: { url: string; environmentId: string | null },
+  now: number,
+): string {
+  let notes: unknown[] = [];
+  try {
+    const parsed: unknown = stored === null ? [] : JSON.parse(stored);
+    if (Array.isArray(parsed)) notes = parsed;
+  } catch {
+    // Not JSON: start a new list.
+  }
+  const note = {
+    v: 1,
+    url: server.url,
+    // T3 Code takes null, not an empty id.
+    environmentId: server.environmentId?.trim() ? server.environmentId : null,
+    at: now,
+  };
+  return JSON.stringify([...notes, note].slice(-MAX_DELETED_NOTES));
+}
+
+/**
+ * Leaves the note for T3 Code about a deleted server of your own. It names the server's address,
+ * and T3 Code's id for the server when the card knew it, so a new server that gets the same
+ * address later stays. Other people's servers are never saved in this browser.
+ */
+export function noteDeletedServer(
+  storage: NoteStorage,
+  server: Pick<CodeServerRow, "mine" | "url">,
+  environmentId: string | null,
+  now: number,
+): void {
+  if (!server.mine || !server.url) return;
+  try {
+    const store = storage();
+    const notes = withDeletedServer(
+      store.getItem(DELETED_SERVERS_KEY),
+      { url: server.url, environmentId },
+      now,
+    );
+    store.setItem(DELETED_SERVERS_KEY, notes);
+  } catch {
+    // Storage can be blocked or full. T3 Code then keeps the server until someone removes it in
+    // T3 Code's Settings → Environments, with "Remove from this device…".
+  }
+}
+
+/**
+ * Deletes a server, and once the delete worked, leaves the note for T3 Code. T3 Code's id for the
+ * server is read first: the delete moves the server out of Ready at once, and its card then drops
+ * the state that holds the id.
+ */
+export function deleteServer(
+  server: CodeServerRow,
+  steps: {
+    /** T3 Code's id for the server, when its card has read the server's state. */
+    environmentId: () => string | null;
+    /** Starts the delete, and calls onSuccess once it worked. */
+    remove: (onSuccess: () => void) => void;
+    storage: NoteStorage;
+  },
+): void {
+  const environmentId = steps.environmentId();
+  steps.remove(() => noteDeletedServer(steps.storage, server, environmentId, Date.now()));
+}
+
+/**
+ * Where the Servers page keeps the addresses of your own servers, each time it lists them. T3 Code
+ * knows a server that Factory made by this list: only such a server gets Factory's advice to
+ * update it with a stop and a start on this page.
+ */
+export const OWN_SERVERS_KEY = "factory:code:servers";
+
+/** The list under OWN_SERVERS_KEY: the address of each of your own servers that has one. */
+export function ownServersList(
+  servers: ReadonlyArray<Pick<CodeServerRow, "mine" | "url">>,
+): string {
+  return JSON.stringify(
+    servers.flatMap((server) => (server.mine && server.url ? [{ v: 1, url: server.url }] : [])),
+  );
+}
+
+/** Writes that list. */
+export function noteOwnServers(
+  storage: NoteStorage,
+  servers: ReadonlyArray<Pick<CodeServerRow, "mine" | "url">>,
+): void {
+  try {
+    storage().setItem(OWN_SERVERS_KEY, ownServersList(servers));
+  } catch {
+    // Storage can be blocked or full. T3 Code then keeps its own update button for every server.
+  }
 }

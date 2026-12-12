@@ -3,52 +3,26 @@
 // Upstream's advice for a coding agent that is signed out is to run its login command on the
 // server, or to look in this app's own Settings. On a server that Factory made, Claude Code and
 // Codex are signed in on Factory's Servers page instead. So for those two the texts and the links
-// here take the place of upstream's. Every other agent keeps upstream's advice.
+// here take the place of upstream's. Every other agent keeps upstream's advice. The rules are in
+// signInRules.ts, which has no React; this file passes on the ones the patches import together
+// with its links.
 
-import type { ProviderDriverKind, ServerProvider } from "@t3tools/contracts";
 import { CircleAlertIcon } from "lucide-react";
+import type { ReactNode } from "react";
 
 import { ComposerControl } from "../components/chat/ComposerControl";
-import { InlineButton } from "../components/ui/button";
-import type { ProviderInstanceEntry } from "../providerInstances";
+import { SettingsRow } from "../components/settings/settingsLayout";
+import { Button, InlineButton } from "../components/ui/button";
 import { FACTORY_SERVERS_URL } from "./openNote";
+import { factoryAgentName, keepsOwnSignInFolder } from "./signInRules";
 
-// The coding agents that Factory's Servers page signs in: upstream's id for each, and its name.
-// An agent that a person added in this app has another id, and can keep its sign-in elsewhere.
-const FACTORY_AGENTS: ReadonlyMap<string, string> = new Map([
-  ["claudeAgent", "Claude Code"],
-  ["codex", "Codex"],
-]);
+export {
+  sendBlockedReason,
+  signInInFactoryMessage,
+  signInInFactoryPlaceholder,
+} from "./signInRules";
 
-// The agent's name, when signing it in on Factory's Servers page is what it needs. Otherwise null.
-function nameToSignIn(agent: ServerProvider): string | null {
-  if (!agent.enabled || agent.auth.status !== "unauthenticated") return null;
-  // This app can sign this one in itself, so upstream's advice fits.
-  if (agent.setup?.canAuthenticate === true) return null;
-  return FACTORY_AGENTS.get(agent.instanceId) ?? null;
-}
-
-// What the banner above a session says about its agent, or null to leave upstream's text.
-export function signInInFactoryMessage(agent: ServerProvider): string | null {
-  const name = nameToSignIn(agent);
-  return name === null ? null : `Sign in to ${name} on Factory's Servers page, then press Refresh.`;
-}
-
-// What the empty message box says when no agent can be used, or null to leave upstream's text.
-// `lockedTo` is the kind of agent that a session keeps once it has started: signing another kind
-// in would not help that session.
-export function signInInFactoryPlaceholder(
-  agents: ReadonlyArray<ProviderInstanceEntry>,
-  lockedTo: ProviderDriverKind | null,
-): string | null {
-  const names = agents
-    // `enabled` is also false for an agent that is turned off for this project only.
-    .filter((agent) => agent.enabled && (lockedTo === null || agent.driverKind === lockedTo))
-    .flatMap((agent) => nameToSignIn(agent.snapshot) ?? []);
-  return names.length === 0 ? null : `Sign in to ${names.join(" or ")} on Factory's Servers page`;
-}
-
-// For the banner, next to its Refresh button.
+// For the banner, next to its Refresh button, and for GitHub in Source control settings.
 export function OpenServersLink() {
   return (
     // A plain link, not the router's: Factory is outside this app.
@@ -68,5 +42,45 @@ export function OpenServersControl() {
       <CircleAlertIcon className="size-4" />
       Open Servers in Factory
     </ComposerControl>
+  );
+}
+
+// For an agent's row on the Welcome page, in place of upstream's Sign in button, which runs the
+// agent's login command in a terminal on the server.
+export function OpenServersAction({ name }: { name: string }) {
+  return (
+    <Button
+      size="xs"
+      variant="outline"
+      aria-label={`Open Servers in Factory to sign in to ${name}`}
+      render={<a href={FACTORY_SERVERS_URL} />}
+    >
+      Open Servers in Factory
+    </Button>
+  );
+}
+
+// For the Setup part of Claude Code or Codex on the Providers page in Settings: where the agent on
+// this server is signed in and out. `instance` is the agent's settings in this app. Null for every
+// other agent, and for one whose settings give it a sign-in folder of its own: Factory signs in
+// only the usual folder, so upstream's advice, which is no Setup part, stays. Keep it a plain
+// call, not a component: upstream shows the Setup part whenever this value is not null.
+export function signInOnFactoryRow(
+  instanceId: string,
+  instance: Parameters<typeof keepsOwnSignInFolder>[0],
+): ReactNode {
+  const name = factoryAgentName(instanceId);
+  if (name === null || keepsOwnSignInFolder(instance)) return null;
+  return (
+    <SettingsRow
+      title="Account"
+      description={`Sign ${name} in or out on Factory's Servers page.`}
+      control={
+        // A plain link, not the router's: Factory is outside this app.
+        <Button size="sm" variant="outline" render={<a href={FACTORY_SERVERS_URL} />}>
+          Open Servers in Factory
+        </Button>
+      }
+    />
   );
 }

@@ -16,17 +16,6 @@ export const SEARCH_MAX_LENGTH = 200;
 const SEARCH_LIMIT = 20;
 const DEBOUNCE_MS = 250;
 
-export const searchQ = {
-  /** Up to 20 messages matching `text`, best first; `channel` limits it to one channel. */
-  messages: (board: string, text: string, channel?: string) =>
-    convexQuery(api.board.search, {
-      board,
-      q: text.slice(0, SEARCH_MAX_LENGTH),
-      limit: SEARCH_LIMIT,
-      ...(channel ? { channel } : {}),
-    }),
-};
-
 export interface MessageSearch {
   results: SearchResult[];
   /** Typing has not settled, or the newest query has not answered yet. */

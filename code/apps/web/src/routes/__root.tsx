@@ -41,6 +41,7 @@ import { ChatGptWelcomeCoordinator } from "../components/settings/ChatGptWelcome
 import { ThemeEditorHost } from "../components/settings/ThemeEditorHost";
 import { useCopyToClipboard } from "../hooks/useCopyToClipboard";
 import { Button } from "../components/ui/button";
+import { BackToFactoryButton } from "../factory/backToFactory";
 import { StandalonePage, StandalonePageHeader } from "../components/ui/standalone-page";
 import { SharedTooltipProvider } from "../components/ui/shared-tooltip";
 import { AnchoredToastProvider, ToastProvider } from "../components/ui/toast";
@@ -279,6 +280,7 @@ function RootRouteErrorView({ error }: ErrorComponentProps) {
           <T>Reload app</T>
         </Button>
         <CopyErrorButton report={report} />
+        <BackToFactoryButton />
       </div>
 
       <div className="mt-5 overflow-hidden rounded-lg border border-border/70 bg-background/55">

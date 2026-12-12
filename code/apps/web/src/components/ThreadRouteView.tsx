@@ -11,6 +11,7 @@ import { useEffect, useState } from "react";
 import ChatView from "./ChatView";
 import { BackgroundThreadContext, HiddenThreadContext } from "./chat/backgroundThread";
 import { Button } from "./ui/button";
+import { OpenServersButton } from "../factory/backToFactory";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "./ui/empty";
 import { SidebarInset } from "./ui/sidebar";
 import { useComposerDraftStore } from "../composerDraftStore";
@@ -273,6 +274,7 @@ function UnreachableEnvironmentState() {
         <Button render={<Link to="/settings/connections" />} size="sm">
           <T>Open Environments</T>
         </Button>
+        <OpenServersButton size="sm" variant="outline" />
       </EmptyContent>
     </Empty>
   );

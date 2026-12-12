@@ -94,7 +94,6 @@ export const returns = {
   // Viewer-only reads (board.ts).
   channelInfo: v.union(v.null(), channelInfoV),
   sidebar: sidebarV,
-  taskCounts: v.record(v.string(), v.number()),
   search: v.array(searchResultV),
   mentionables: v.array(mentionableV),
   mark: v.null(),

@@ -30,6 +30,8 @@ Four steps, all on the Servers page:
    that repo ([Opening a server in Code](#opening-a-server-in-code)).
 
 Day to day, **Code** in Factory's sidebar opens T3 Code, which starts in the project used last.
+In T3 Code, the Factory icon at the foot of its sidebar leads back to Factory
+([Moving between Factory and T3 Code](#moving-between-factory-and-t3-code)).
 
 T3 Code calls a session a thread, and its own screens say thread.
 
@@ -55,7 +57,7 @@ Factory keeps no copy of the answers (Proposed, P130).
 | Pairing, sign-ins and projects | [codeServerRemote.ts](../../packages/backend/convex/codeServerRemote.ts) (Node actions), with its checks in [lib/codeServerRemote.ts](../../packages/backend/convex/lib/codeServerRemote.ts)    |
 | The VM's own setup             | [infra/code-server](../../infra/code-server/README.md): startup script, setup, the helper, Caddy                                                                                                |
 | Settings pages                 | `apps/factory/src/features/settings/` (`servers-*`, `server-*`, `sign-in-*`, `add-project-dialog.tsx`, `cloud-accounts-*`, `add-cloud-account-dialog.tsx`, with the rules in `code-servers.ts`) |
-| T3 Code's side                 | Six overlay files and two patches, `0003-open-from-factory` and `0004-sign-in-in-factory` ([the copy](./README.md#our-changes))                                                                 |
+| T3 Code's side                 | 18 overlay files and the patches `0003` to `0010` ([the copy](./README.md#our-changes))                                                                                                         |
 
 ## Adding a server
 
@@ -98,6 +100,9 @@ What happens after the click, with the status the Servers page shows:
 | Deleting                    | Signs the server out of GitHub when it can be reached (Proposed, P135), then deletes the VM, its disk and its IP. Work on the machine that was not pushed is lost.                                    |
 | Error                       | The message says why. Refresh re-reads the VM's real state. After a failed setup, stop the server, then start it: the setup runs only when the machine boots.                                         |
 
+Deleting one of your own servers also makes T3 Code forget it in this browser
+([Deleted servers](#deleted-servers)).
+
 The Servers page says a new server is ready in about 4 minutes. It was measured on 2026-12-10
 on the 2 vCPU size (D103): Ready 233 s after the create command on a test VM, and 239 s when
 added through Factory on the dev site.
@@ -111,7 +116,9 @@ earlier test, on a 4 vCPU machine, are in
 The VM checks out the branch the deployment names: `CODE_SERVER_REF` is `dev` on the dev
 deployment and `main` on production. Every boot fetches it again and rebuilds T3's server only
 when `code/` changed, so restarting a server picks up a new T3 version and a new helper. Who
-restarts servers after such a change, and how a person learns it is needed, is Open (O54).
+restarts servers after such a change, and how a person learns it is needed, is Open (O54). In T3
+Code, the update button of a server that Factory made links to Factory's Servers page and says to
+stop and start the server there (Proposed, P139).
 
 The VM also has `gh`, Claude Code and Codex installed. Each person signs their server in to them
 from its card ([Sign-ins](#sign-ins)).
@@ -255,7 +262,7 @@ session is started in a project.
 
 Today **New session** in Factory always does that. T3 Code's own screens still offer a session
 with no project: for example "No project" in its list for a new thread, or "Start without a
-project" on its home page when there are no projects. Such a session runs in T3 Code's own data
+project", a quieter button on its "No projects yet" screen (Proposed, P142). Such a session runs in T3 Code's own data
 folder, under `/home/factory/.t3/scratch`, outside every repo, and the card does not show it.
 Whether to hide that choice is Open (O57).
 
@@ -300,9 +307,9 @@ and that files on disk are not touched. So the repo's folder stays on the server
 
 ## Opening a server in Code
 
-**Proposed (P122, P131, P137).** Two buttons on the card of a Ready server open T3 Code.
-**Open Code** opens T3 Code as it is. **New session** on a project opens T3 Code with a new
-session in that project. Both take the same steps:
+**Proposed (P122, P131, P137, P143).** Two buttons on the card of a Ready server open T3 Code.
+**Open Code** opens T3 Code in the most recent project on that server. **New session** on a
+project opens T3 Code with a new session in that project. Both take the same steps:
 
 1. The browser asks Convex for a pairing link. Only the server's own owner may.
 2. Convex calls `POST https://<ip>/__factory/pair` with the server's pairing secret. When
@@ -342,38 +349,47 @@ names the server, as it did before.
 T3 Code reads the note strictly. A note with a wrong shape, or one that is too old, counts as no
 note:
 
-| What T3 Code does                                    | When                                                                                                                        |
-| ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| Presses **Add backend** by itself, once              | The note is under 5 minutes old and names the same address as the pairing link                                              |
-| Shows its own pairing page, "Pairing backend"        | While the pairing runs                                                                                                      |
-| Opens the note's project                             | The note is under 5 minutes old, and that server lists an active project in that folder                                     |
-| Says "Opening `<project>`…"                          | After the pairing, while it waits for the server's current project list and for a coding agent to use. Only for New session |
-| Says "Could not open `<project>` on `<server>`."     | The project is not there, the server cannot be reached, or its project list did not come within 20 seconds                  |
-| Says "Could not connect this browser to `<server>`." | The pairing failed                                                                                                          |
+| What T3 Code does                                    | When                                                                                                                    |
+| ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| Presses **Add backend** by itself, once              | The note is under 5 minutes old and names the same address as the pairing link                                          |
+| Shows its own pairing page, "Pairing backend"        | While the pairing runs                                                                                                  |
+| Opens the note's project                             | New session: the note is under 5 minutes old, and that server lists an active project in that folder                    |
+| Opens the server's most recent project               | Open Code: the note is under 5 minutes old, and that server lists a project                                             |
+| Says "Opening `<project>`…" or "Opening `<server>`…" | After the pairing, while it waits for the server's current project list and for a coding agent to use                   |
+| Says "Could not open `<project>` on `<server>`."     | New session: the project is not there, the server cannot be reached, or its project list did not come within 20 seconds |
+| Says "Could not reach `<server>`."                   | Open Code: the server cannot be reached, or its project list did not come within 20 seconds (Proposed, P143)            |
+| Says "`<server>` has no projects yet."               | Open Code: the server answered, and it has no projects (Proposed, P143)                                                 |
+| Says "Could not connect this browser to `<server>`." | The pairing failed                                                                                                      |
 
 When T3's own page says that the pairing failed, the browser may still have the server from before.
 Factory's code checks that first. For up to a second the page then says "Opening …" with the name of
 the project, or of the server for Open Code.
 
-T3 Code never opens another project or another server than the note names. Both problem screens
-link back to the Servers page, and the first also offers **Open T3 Code anyway**.
+T3 Code never opens another project or another server than the note names. Every problem screen
+links back to the Servers page. "Could not open …", "Could not reach …" and "… has no projects
+yet." also offer **Open T3 Code anyway**, which drops the note and lets T3 Code choose by itself.
 
-A note without a folder (Open Code) asks for no project. T3 Code then starts as it does by
-itself, in the project used last.
+Leaving the home page while it says "Opening …", for example for a session in T3's sidebar, ends
+the request too: the note is dropped, and a later visit to the home page is T3's own. A reload
+while it waits asks again.
+
+**Proposed (P143).** A note without a folder (Open Code) names only the server. T3 Code then opens
+the most recent project on that server, the one it would pick if that server were the only one,
+and keeps the session on that server. Before, it opened the project used last on any saved
+server, so with two servers Open Code could open the other one. The cost: every Open Code click
+says "Opening `<server>`…" until that server is ready, usually for a second or two.
 
 When T3 Code arrives with a note, it also asks the server to look at its coding agents again.
-New session waits for the answer when no coding agent can be used yet, so a session that opens
-right after a sign-in sees that agent. The wait is at most 20 seconds in all. After that, a
-project that T3 Code has found opens without one.
+Open Code and New session wait for the answer when no coding agent can be used yet, so a session
+that opens right after a sign-in sees that agent. The wait is at most 20 seconds in all. After
+that, a project that T3 Code has found opens without one.
 
-Without a note, T3 Code behaves as it does upstream, with two differences:
-
-- When the browser has no server saved, T3 Code says "No server connected in this browser" and
-  links to the Servers page, in place of T3's instructions for pairing a computer.
-- When Claude Code or Codex is not signed in on the server, a session says to sign in on
-  Factory's Servers page and links there, in place of T3's own advice. Two places still give T3's
-  advice, to run the login command: a message that fails because Claude's sign-in has ended, and
-  T3 Code's Welcome page, which opens from its Settings.
+Without a note, the home page opens the most recent project and the pairing page asks "Add this
+backend?" first, as upstream's do. Three things there always differ: the screens for a browser
+with no server and with no projects ([First screens](#first-screens)), and the button to
+Factory's Servers page next to **Cancel** on the pairing page ([Back to Factory](#back-to-factory)).
+Other screens differ where Factory does the job: see
+[Moving between Factory and T3 Code](#moving-between-factory-and-t3-code).
 
 ### New session without a coding agent
 
@@ -390,8 +406,213 @@ pairing. The Servers page has no such link: its **Open Code** buttons are on the
 and they always pair. In a browser that has no server saved yet, T3 Code says so and links to the
 Servers page.
 
-When a server is stopped, T3 Code shows its own banner, "`<server>` is offline". It has no link
-back to Factory, where the server is started. Whether to add one is Open (O56).
+When a server cannot be reached, T3 Code shows its own banner above the message box. For a
+stopped server it usually says "`<server>` is reconnecting", with **Retry now**. It says
+"`<server>` is offline" only when the connection is blocked, the browser is offline, or the server
+was switched off in this browser. None of T3's buttons can start a stopped server.
+
+**Proposed (P141).** The banner also has **Open Servers in Factory**, in every state, because the
+server is started there. T3's **Reconnect**, **Retry now** and **Disconnect server** stay.
+**Disconnect server** is the only way inside T3 Code to quiet a server that Factory stopped. Open
+Code on Factory's Servers page switches that server on again, as long as it is running. This
+answers the Open question O56 as a proposal; the user has not decided it.
+
+In the command palette, Add project's entry for "no server connected" opens Factory's Servers
+page too (P141). That also helps when this browser has switched a saved server off: **Open Code**
+there switches it on again.
+
+## Moving between Factory and T3 Code
+
+**Decided (D111, D112).** T3 Code at `/code` has a way back to Factory, and its settings that
+Factory already covers can be hidden. How it is built is Proposed (P138–P147), including which
+screens and settings link to Factory's Servers page; the files are listed in
+[the copy](./README.md#our-changes). Every link to Factory is a plain link, so the browser loads
+Factory's page.
+
+### Back to Factory
+
+**Proposed (P138).**
+
+- A Factory icon comes first in the row of icons at the foot of T3 Code's sidebar, on every page
+  that has the sidebar. Its tooltip says **Back to Factory**. It opens Factory's `/board`, which
+  goes on to the person's last channel. T3 Code's setting that hides some of those icons does not
+  hide it.
+- T3's crash page, "Something went wrong.", has **Back to Factory** after **Copy error**.
+- The command palette has **Back to Factory** and **Open Servers in Factory**, after **Open
+  settings**. It is for keyboard users: the sidebar icon is the way back on screen.
+- Settings has **Open Servers in Factory** in its header, next to Close. On a phone only the
+  Factory icon shows ([Settings that Factory covers](#settings-that-factory-covers)).
+- "Thread unavailable", for a session on a server that cannot be reached, has **Open Servers in
+  Factory** next to T3's **Open Environments**.
+- T3's own question "Add this backend?", which shows when Factory's note is missing, has a button
+  to Factory's Servers page next to **Cancel**.
+
+### Sign-in advice
+
+**Proposed (P140).** Where T3 Code tells a person to run a login command for Claude Code, Codex or
+GitHub, or to use T3's own sign-in, it sends them to Factory's Servers page instead:
+
+| Where                               | What it says or offers                                                                                                                     |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| The banner above a session          | "Sign in to `<agent>` on Factory's Servers page, then press Refresh."                                                                      |
+| The Providers page                  | "Sign in to `<agent>` on Factory's Servers page." It also has an **Account** row with **Open Servers in Factory**                          |
+| The empty message box               | "Sign in to Claude Code or Codex on Factory's Servers page", and **Open Servers in Factory** in place of T3's "Open provider settings"     |
+| The send button's tooltip           | The same sentence, in place of "Environment disconnected". When a project must be picked first: "Choose a project above to start a thread" |
+| An agent's icon in the model picker | "Sign in to `<agent>` on Factory's Servers page."                                                                                          |
+| The Welcome page                    | **Open Servers in Factory**, in place of T3's **Sign in**, which runs the login command in a terminal on the server                        |
+| Settings → Source control, GitHub   | "GitHub is not signed in on this server. Sign in on Factory's Servers page." Opened, it says which account GitHub uses, with the same link |
+| Add project in the command palette  | For GitHub, when the server's check found `gh` signed out: "Sign in to GitHub on Factory's Servers page, then come back."                  |
+
+The banner and the empty message box gave this advice before (P137); the other places are new.
+
+Every other agent and host keeps T3's advice. So does a Claude Code or Codex that keeps its
+sign-in in a folder of its own: Factory signs in only the usual folder. T3's texts name such a
+folder (`CLAUDE_CONFIG_DIR` or `CODEX_HOME`), and the Providers page leaves out the **Account**
+row when the agent's settings give it one: the `CLAUDE_CONFIG_DIR` or `CODEX_HOME` path, Codex's
+shadow home, or one of those two variables.
+
+In Add project, GitHub keeps T3's text and its button to Source control settings whenever a sign-in
+on Factory would not help: while the server's check of its hosts has not answered, when `gh` is
+missing, when `gh` is signed in but github.com is turned off in Source control, and when a token
+or sign-in saved there is refused or cannot be read.
+
+For GitHub, T3's form for a new personal token shows only when a token is saved already, for any
+host, so that it can be replaced or removed. A token saved for github.com takes the place of the
+account signed in on Factory's Servers page, and the panel says so. A token for another host,
+such as a GitHub Enterprise one, does not. T3's account choices and the switch that turns
+github.com off stay. With no token saved, the form is hidden for GitHub Enterprise too, which
+Factory does not sign in.
+
+Texts that T3 Code's server writes still give T3's advice, to run `claude auth login` or
+`gh auth login`: the error when Claude's sign-in ends during a session, and GitHub's errors, for
+example on a pull request. Changing them is Open (O61).
+
+### Settings that Factory covers
+
+**Proposed (P139).**
+
+| Setting                                         | At `/code`                                                                                                                                                                             |
+| ----------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| SnapShots page                                  | Hidden from the settings menu, the settings search and the command palette. Its address opens General. It needs T3's desktop app                                                       |
+| Labs → Guest links, About → Mobile app          | Hidden, with their search entries, unless T3 Connect is set up. It never is at `/code`                                                                                                 |
+| Projects → import projects and their threads    | Replaced by **Add projects**, which links to Factory's Servers page                                                                                                                    |
+| Environments → **Add environment**              | Replaced by **Open Servers in Factory**. T3's pairing dialog still opens from Add route, a linked thread and the map. An empty list says "Servers you open from Factory show up here." |
+| The update button of a server that Factory made | Links to Factory's Servers page. Its tooltip says to stop and start the server there, and that sessions running on it stop (O54). Every other server keeps T3's button                 |
+| Providers, Source control                       | See [Sign-in advice](#sign-in-advice)                                                                                                                                                  |
+
+T3 Code knows a server that Factory made by its address. Each time Factory's Servers page lists
+your servers, it leaves their addresses in the browser's localStorage, under
+`factory:code:servers`. A server at another address, such as a laptop that runs T3 from a git
+checkout, keeps T3's **Copy relaunch command**, and so does every server in a browser that never
+opened Factory's Servers page.
+
+Kept as T3 has them: Environments' list of saved servers, with each server's on/off switch and
+**Remove from this device…**, which Factory does not have; **Disconnect server**; Sharing &
+access, whose **Create link** lets another device pair outside Factory (Open, O58); and every
+other page.
+
+What the changes cost, for the user to weigh:
+
+- `/code` has no button left to import past Claude Code or Codex sessions that someone ran in a
+  terminal on the server. Setting `FACTORY_ADDS_PROJECTS` to false brings T3's row back.
+- A T3 server that Factory did not make, such as a laptop running `t3 serve`, can no longer be
+  paired from **Add environment**.
+- The App Store and Google Play links for T3's phone app are gone. The phone app needs T3
+  Connect.
+- If anyone had switched Guest links on, no switch is left to turn them off. They are off by
+  default.
+
+### First screens
+
+**Proposed (P142).**
+
+- **No saved server.** "No server connected in this browser". It says that the coding agents run
+  on a server that Factory makes, that **Open Code** or **New session** on Factory's Servers page
+  connects this browser to it, and that **Add server** there makes one in about 4 minutes. Its
+  button is **Open Servers in Factory**.
+- **No project on any saved server.** "No projects yet". It says to add a GitHub repo on a
+  server's card in Factory, and to press **New session** there once the clone is done. Its main
+  button is **Open Servers in Factory**. T3's **Add project** and **Start without a project**
+  stay as quieter buttons; whether to drop the second is Open (O57). Once a session with no
+  project exists, the home page opens that instead, and this screen no longer shows.
+
+### Smaller fixes
+
+- **Copied links keep `/code`** (Proposed, P144). Copied session links, prompt links and pairing
+  links start at `https://factory.birdwatch.com/code/`. Before, they started at the site's root
+  and opened Factory's not-found page. A copied session link opens T3's "Open this thread" page,
+  which still offers T3's desktop app.
+- **Add to Home Screen** opens `/code/` with T3 Code's icons (Proposed, P144).
+- **No prompt to star T3's repo** (Proposed, P147). It asked people to star T3's repo with the
+  GitHub account signed in through Factory. It is part of T3 Code's look, which D97 keeps, so it
+  needs the user's yes.
+- **VS Code over SSH** (Proposed, P147). The Open button no longer offers the server's local
+  network name (`<name>.local`), which nobody outside Google Cloud can reach. Without Tailscale on
+  the server, T3 Code says that there is no SSH route to it.
+- **Dev servers** (Proposed, P147). A dev server that an agent starts shows in T3 Code's browser
+  panel, through the server's own browser. Cmd-click or a middle click in the session's Servers
+  list, and the panel's **Open in browser**, used to open `localhost` on the person's own
+  computer. They now say "Cannot open in your browser" and why. Opening a dev server in the
+  person's own browser needs new work on the servers; it is Open (O59).
+- **Light or dark mode.** T3 Code keeps its own setting. Whether it should follow Factory's is
+  Open (O60).
+
+## The browser: one person, and deleted servers
+
+Factory and `/code` share one origin, and T3 Code keeps its data in the browser: the servers it
+saved, with the credentials that connect to them, drafts and settings. Only a server's owner may
+connect to it.
+
+### One person per browser
+
+**Proposed (P145).**
+
+1. Every page of `/code` sets the cookie `factory_code_person` to the signed-in person's id: the
+   session token's subject, Better Auth's id for the person. The cookie is for `/code` only, and
+   T3 Code can read it.
+2. Before T3 Code starts, it compares that id with the person this browser remembers, under
+   `factory:code:person` in localStorage.
+3. The same person keeps everything. A browser that remembers nobody yet starts to remember the
+   person. If it holds T3 Code data already, as a browser that used `/code` before this shipped
+   does, it first deletes that data as in step 4, because the data could be anyone's. Such a
+   browser then pairs once more: **Open Code** does that by itself, and **Code** in the sidebar
+   shows the screen for a browser with no server. A browser with no T3 Code data deletes nothing.
+4. For another person, T3 Code deletes all its data in the browser: every localStorage key that
+   starts with `t3code:`, `t3code.`, `t3.` or `t3:`, which hold drafts, settings, saved pull
+   requests and folder paths on the server, and its browser databases (IndexedDB), which hold the
+   saved servers with their credentials, project icons, browser history and the key for T3's own
+   cloud. A few of T3's keys for the layout start otherwise and stay. Then the page loads once
+   more.
+
+Before it deletes, the page waits until every other `/code` page in the browser has unloaded, for
+at most 10 seconds. An older tab could otherwise save the first person's data again while it
+waits to load. Each `/code` page shares a Web Lock (the browser's own locks for pages of one
+site) while it runs, and the page that deletes takes it alone. Pages that open meanwhile wait
+until the delete is done.
+
+Open `/code` tabs load again when another person opens `/code`, and when someone signs out of
+Factory: with any **Sign out**, **Sign out and continue** on an invitation, **Sign in again** on
+the page for a board that refused access, or a password reset. Each writes `factory:code:signed-out` in localStorage. The tabs then land on the
+sign-in page. A session that simply expires does not tell them.
+
+Limits: when the browser cannot save the person's id, nothing is deleted. Factory's own unsent
+drafts (the `factory.draft.` keys) stay after a sign-out.
+
+### Deleted servers
+
+**Proposed (P146).** Deleting a server in Factory does not reach T3 Code by itself. The browser
+would keep the server, its sessions and a banner that says it cannot be reached, and a new server
+often gets the same name. So when a delete of one of your own servers succeeds, the Servers page
+leaves a note in localStorage, under `factory:code:forget`: the server's address, and T3 Code's
+id for it when the card knew it. At most 20 notes are kept.
+
+The next page of `/code` in that browser waits for its list of saved servers, removes each server
+a note names, and drops the notes. A note with an id removes only the saved server with that id at
+that address, so a new server that later gets the same address stays. A note without an id
+removes every saved server at that address.
+
+Other browsers keep the server until someone removes it in T3 Code's Settings → Environments,
+with **Remove from this device…**. Open `/code` tabs see the removal on their next page load.
 
 ## Where things live on a server
 
@@ -424,6 +645,8 @@ page reads them from the server each time it shows a card, and the database got 
 | Which accounts are signed in, and the list of projects          | On the server only                                           |
 | The repos and T3 Code's sessions                                | On the server only                                           |
 | The note for T3 Code                                            | The browser tab's session storage                            |
+| Who is signed in, for T3 Code                                   | A cookie and the browser's localStorage (P145)               |
+| Notes about deleted servers                                     | localStorage, until the next page of `/code` (P146)          |
 
 Factory does not store the token of any sign-in. It does not store a one-time code or a sign-in
 link either. Links and one-time codes go through Convex on their way to the browser, and the
@@ -452,7 +675,7 @@ first two in short.
 - **Whoever holds a cloud account's Google key can log in to any server made with it.** They can
   then use the sign-ins on it. Owners add that key, and Factory keeps it encrypted (D106). What
   Factory's own key may do is in
-  [04](../plans/agent-machines/04-gcp-access.md#what-the-key-can-and-cannot-do).
+  [Access to Google Cloud](./gcp-access.md#what-the-key-can-and-cannot-do).
 - **Stopping a server does not sign it out.** The sign-ins are still on its disk when it starts
   again.
 
@@ -588,6 +811,9 @@ Not proven for other reasons:
 - A stop and a start after a failed setup, on a real server. Convex's side of it was tested with a
   fake Google Cloud only.
 - That pairing no longer waits on a fresh Convex machine. The wait was seen before the move only.
+- The changes for D111 and D112 (P138–P147), written on 2026-12-11, in a browser. That day they
+  passed T3 Code's type check, a build of `/code`, Factory's type check and tests, and the unit
+  tests of their rules. They have not been tried on the dev site yet.
 
 ## Setting up a deployment
 

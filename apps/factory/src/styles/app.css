@@ -9,18 +9,8 @@
 @import "./chat.css";
 
 /* Tailwind builds only the classes it finds in these files, and the result is the one stylesheet
-   every page waits for. packages/ui holds copied files the app does not import; their classes
-   are left out below. When the app starts using one of them, delete its line here
-   (styles/sources.test.ts fails until you do). */
+   every page waits for. To leave out a packages/ui file the app does not import, add an
+   @source not line here; styles/sources.test.ts fails if the app imports a file left out. */
 @source "../../../../packages/ui/src";
 @source "../../../../packages/ui/node_modules/streamdown/dist";
 @source "../../../../packages/ui/node_modules/@streamdown/code/dist";
-@source not "../../../../packages/ui/src/vendor/t3code/client-runtime/work-log";
-@source not "../../../../packages/ui/src/vendor/t3code/components/diffs";
-@source not "../../../../packages/ui/src/vendor/t3code/components/DiffPanelShell.tsx";
-@source not "../../../../packages/ui/src/vendor/t3code/components/chat/DiffStatLabel.tsx";
-@source not "../../../../packages/ui/src/vendor/t3code/components/ui/color-picker.tsx";
-@source not "../../../../packages/ui/src/vendor/t3code/components/ui/discovery-list.tsx";
-@source not "../../../../packages/ui/src/vendor/t3code/components/ui/draft-input.tsx";
-@source not "../../../../packages/ui/src/vendor/t3code/components/ui/number-field.tsx";
-@source not "../../../../packages/ui/src/vendor/t3code/components/ui/wizard.tsx";

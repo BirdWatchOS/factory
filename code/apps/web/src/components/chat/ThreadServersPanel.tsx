@@ -38,6 +38,7 @@ import {
 import { previewEnvironment } from "../../state/preview";
 import { useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { refuseServerLocalhost } from "../../factory/devServers";
 import { openDiscoveredPort } from "../preview/openDiscoveredPort";
 import { Spinner } from "../ui/spinner";
 import { stackedThreadToast, toastManager } from "../ui/toast";
@@ -123,6 +124,7 @@ function ThreadServersList(props: ThreadServersPanelProps) {
           )
         : resolveExternalServerUrl(props.environmentId, server.url);
       if (url === null) return;
+      if (refuseServerLocalhost(props.environmentId, url)) return;
       // Without a forward, a remote environment's localhost would open this machine's instead.
       if (
         !forwarding &&

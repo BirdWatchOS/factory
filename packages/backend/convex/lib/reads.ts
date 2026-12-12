@@ -7,7 +7,6 @@ import type { DataModel, Doc, Id } from "../_generated/dataModel";
 import { isTaskScope, viewChannel } from "./scope";
 import { linkViews, linkedSummary, taskInScope } from "./links";
 import { plainText, titleOf } from "./text";
-export { plainText, titleOf } from "./text";
 import { openTo } from "./access";
 import {
   cursorFor,
@@ -56,8 +55,6 @@ async function messageByN(db: Reader, board: Board, n: number): Promise<Doc<"mes
     .withIndex("by_board_n", (q) => q.eq("boardId", board._id).eq("n", n))
     .unique();
 }
-
-export const messageOrNull = messageByN;
 
 export async function summaryOf(
   db: Reader,

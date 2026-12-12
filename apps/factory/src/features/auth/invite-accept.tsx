@@ -23,6 +23,7 @@ import { useBoardAction } from "~/data/mutations";
 import { api } from "~/lib/api";
 import { authClient } from "~/lib/auth-client";
 import { errorCode, errorText } from "~/lib/board";
+import { signOutOfFactory } from "~/lib/sign-out";
 
 import { fieldAria, FormField, useFocusFirstInvalid } from "./form-field";
 import { PasswordInput } from "./password-input";
@@ -173,7 +174,7 @@ function SignedInNotice({ email }: { email: string }) {
         disabled={pending}
         onClick={async () => {
           setPending(true);
-          await authClient.signOut().catch(() => undefined);
+          await signOutOfFactory().catch(() => undefined);
           window.location.reload();
         }}
         size="default"

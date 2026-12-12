@@ -15,8 +15,8 @@ folder describes the code as it is today. The 2026-12-08 redesign is being built
 `pnpm typecheck` and `pnpm check` cover `packages/ui` and `apps/factory`. The board's screens
 use these pieces. A change goes to the dev environment, `https://dev.factory.birdwatch.com`
 (Decided, D75), and is checked there before it goes to production at
-`https://factory.birdwatch.com/board`. The agent components other than Message Scroller (Trace,
-Code Block, Message, Bubble and the rest) and the diff helpers are not used by a screen yet.
+`https://factory.birdwatch.com/board`. Copies no screen used were deleted: the agent components
+on 2026-12-08 (D93), and the unused T3 Code copies, the diff ones among them, on 2026-12-12.
 
 ## How the web app is organized
 
@@ -79,11 +79,11 @@ Written for the board (2026-12-07):
 
 Still to write for the session screens, in rough order:
 
-1. The timeline rows on our items, using Trace, Code Block, Message, Bubble, Questionnaire and
-   the T3 Code helpers. See [screens.md](./screens.md).
+1. The timeline rows on our items, using the T3 Code helpers (the owned agent copies were
+   deleted, D93). See [screens.md](./screens.md).
 2. The timeline scroller. The board's thread and task chats use Message Scroller; so does the channel's timeline of topic cards (D86). For sessions, Legend List is
    the Proposed default; a measurement against Message Scroller picks one (09). Exactly one of them owns scrolling. See
    [libraries.md](./libraries.md#legend-list-or-message-scroller).
-3. The diff panel: our Pierre worker provider, the `@pierre/diffs` patch (P31), and a thin
-   `@pierre/trees` wrapper.
+3. The diff panel: copy T3's diff files again, our Pierre worker provider, install
+   `@pierre/diffs` with its patch (P31), and install `@pierre/trees` for a thin wrapper.
 4. The session sidebar, composer, new-session form and settings screens.

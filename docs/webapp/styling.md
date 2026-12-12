@@ -27,17 +27,16 @@ defines the theme. In `apps/factory/src/styles/` three files do that:
   a mouse) and `wco` (a desktop window variant, kept so copied classes stay valid).
 - **Scan the package and the libraries** with `@source`: `packages/ui/src`, and Streamdown's
   and `@streamdown/code`'s `dist/` files (see [libraries.md](./libraries.md#streamdown-markdown)).
-  `@source not` lines in `app.css` leave out 9 files and folders of `packages/ui` that the app
-  never imports (the diff and work-log code, and five primitives), which keeps the stylesheet
-  smaller. The unused agent components were deleted instead (D93). `styles/sources.test.ts` fails if the app starts importing one of
-  them; then delete that file's `@source not` line.
+  The app reaches every `packages/ui` file today, so `app.css` has no `@source not` lines:
+  unused copies are deleted instead (D93, and on 2026-12-12). To leave a file out later, add an
+  `@source not` line; `styles/sources.test.ts` fails if the app imports a file left out.
 - **Container queries**: chat lanes use their containing width to size gutters and composer padding. In the redesign the channel column holds a Slack-style timeline of topic cards, oldest at the top; replies never move a card (Decided, [D86](../design/decisions.md#d86)). Composers belong to thread and task panels and the create popups (Proposed, [P109](../design/decisions.md#p109)).
 - **Base rules**: `* { @apply border-border outline-ring/50; }` and `outline-offset: -2px`, so
   focus outlines stay inside controls at clipped edges. Lucide icons draw with a 1.75 stroke.
   The page background is `--app-chrome-background`, and the page does not bounce at its edges
   (`overscroll-behavior: none`).
-- **Owned CSS**: `agent.css` adds `scroll-fade` and the toast animations. Its `shimmer` section
-  went with the deleted agent components (D93).
+- **Owned CSS**: `agent.css` adds `scroll-fade-t`, `scroll-fade-b` and the toast animations. Its
+  `shimmer` section went with the deleted agent components (D93).
 - **React Compiler**: on in the app's build. T3 Code builds with it, and its copies assume it.
 
 ## Fonts (Proposed, P105)
@@ -97,7 +96,7 @@ restyles the copied primitives. Screens reach a look through their variant and s
 | Sizes                  | `--radius-sm` … `--radius-3xl`, `--text-2xs` … `--text-5xs` (each with its `--text-*--line-height`), `--control-radius`, `--font-size-code` (13px)                                                                                                     |
 | Layout                 | `--workspace-topbar-height` (52px), `--workspace-gutter` (0.75rem, 1.25rem from `sm`), `--chat-content-max-width` (46rem), `--chat-composer-drawer-inset`, `--thread-details-panel-width` (17.5rem), `--panel-animation-duration` (180ms), `--z-sheet` |
 | Read raw by T3 copies  | `--contrast-*`, `--command-shell-inset`, `--command-content-inset`, `--app-scrollbar-*`, `--glass-blur`, `--glass-opacity`, `--glass-saturation`, `--alert-glass-tint`                                                                                 |
-| Read by the D60 copies | `--chat-content-max-width`, `--chat-composer-drawer-inset`, `--surface-raised`, `--workspace-topbar-height`, `--error` and `--warning` as raw variables; `--chat-composer-glass-surface` and `--chat-composer-outline` have fallbacks                  |
+| Read by the D60 copies | `--chat-content-max-width`, `--chat-composer-drawer-inset`, `--surface-raised`, `--error` and `--warning` as raw variables; `--chat-composer-glass-surface` and `--chat-composer-outline` have fallbacks                                               |
 
 `cn` in `packages/ui/src/lib/utils.ts` must know every custom `--text-*` size (today `2xs`
 to `5xs`). Keep the two in step.
@@ -127,7 +126,7 @@ Do not add `text-[Npx]` classes or force heights on copied components.
 | Phones             | `pt-safe`, `pb-safe`, `pl-safe`, `pr-safe`: padding for the screen's safe areas                                                                                                                                                                                   |
 | Status dots        | `animate-status-pulse` and `animate-status-ping`                                                                                                                                                                                                                  |
 | T3 composer copies | Theme tokens `--shadow-composer`, `--shadow-composer-dark` and `--background-image-composer-seam-above` (in `@theme inline`: the seam reads `--chat-composer-attached-tint` and `--chat-composer-attachment-overlap`, which `ComposerBanner` sets on the element) |
-| Owned copies       | `scroll-fade`, toast keyframes: all in `agent.css`                                                                                                                                                                                                                |
+| Owned copies       | `scroll-fade-t`, `scroll-fade-b`, toast keyframes: all in `agent.css`                                                                                                                                                                                             |
 | Base UI            | Suppress focus rings on menu, select and popover popups; stack modal backdrops (`[data-base-ui-inert]:has(+ [data-slot$="-positioner"])`)                                                                                                                         |
 | Theme switching    | `.no-transitions` turns transitions off while the theme changes, so colors do not fade                                                                                                                                                                            |
 
@@ -158,14 +157,6 @@ Initials use weight 600, line-height 1 and cap-height trimming where supported. 
 ring matching `--row-bg` or the page background. They show up to three faces by default,
 then a neutral +N disc of the same size that touches the last face without overlapping it, so
 the "+" stays readable. Set `showOverflow={false}` when a caller supplies its own count.
-
-## Old names
-
-Unused color aliases (`--subtle-foreground`, the `--color-zinc-*` dark surfaces, the
-`info`, `success` and self-mention surfaces, the neutral chip and completed-task colors),
-`--shadow-overlay` and the global control overrides were removed under [D87](../design/decisions.md#d87) to
-[D91](../design/decisions.md#d91). The raw `--surface-raised` variable stays: the composer
-copies read it.
 
 ## Where we differ from T3
 
@@ -206,9 +197,9 @@ kebab-case names. Copied and ported T3 files keep T3's names and exports
 (Decided, [D92](../design/decisions.md#d92)). A call site may add only layout classes, such as
 `mt-4`, `w-full` or `shrink-0`, to a copied T3 Code primitive (an import from
 `packages/ui/src/vendor/t3code/components/ui`). Color, type, spacing, shape, effects and motion
-stay in the primitive and its variants. `CollapsibleTrigger` may take all of them, as in T3 Code.
-The rule covers `apps/factory/src` and `packages/ui/src`, but not `packages/ui/src/vendor`. Its
-settings are in `.oxlintrc.json`, after `t3code@cba2f06 vite.config.ts`. On 2026-12-08 it
+stay in the primitive and its variants. The rule covers `apps/factory/src` and
+`packages/ui/src`, but not `packages/ui/src/vendor`. Its settings are in `.oxlintrc.json`, after
+`t3code@cba2f06 vite.config.ts` without its `CollapsibleTrigger` contract. On 2026-12-08 it
 reported 73 warnings in 26 files.
 
 ## Avoid

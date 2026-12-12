@@ -16,6 +16,7 @@ import { useAtomValue } from "@effect/atom-react";
 
 import { browserClientOs, type BrowserIdentity } from "~/connection/clientMetadata";
 import { isDesktopLocalConnectionTarget } from "~/connection/desktopLocal";
+import { reachableOpenTargets } from "~/factory/reachableOpenTargets";
 import { isLoopbackHostname } from "~/environments/primary/target";
 import { useLocalStorage } from "~/hooks/useLocalStorage";
 import { environmentPresentations } from "~/state/presentation";
@@ -105,7 +106,7 @@ export function resolveRemoteOpenState(input: {
       },
     };
   }
-  const advertised = input.remoteOpenTargets?.[0];
+  const advertised = reachableOpenTargets(input.remoteOpenTargets)?.[0];
   if (advertised !== undefined) {
     return { mode: "remote-links", host: advertised };
   }

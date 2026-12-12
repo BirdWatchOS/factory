@@ -16,9 +16,9 @@ import type { ReactNode } from "react";
 
 import { ErrorDetails } from "~/components/error-state";
 import { NotFound } from "~/components/not-found";
-import { authClient } from "~/lib/auth-client";
 import { errorCode, errorText } from "~/lib/board";
 import { isChunkLoadError } from "~/lib/chunk-reload";
+import { signOutOfFactory } from "~/lib/sign-out";
 
 const NOT_FOUND_CODES = new Set(["board_not_found", "not_found", "message_not_found"]);
 
@@ -30,7 +30,7 @@ function errorReport(error: unknown, pathname: string): string {
 }
 
 async function signOutAndBack(pathname: string) {
-  await authClient.signOut();
+  await signOutOfFactory();
   window.location.assign(`/sign-in?redirect=${encodeURIComponent(pathname)}`);
 }
 

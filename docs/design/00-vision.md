@@ -19,9 +19,10 @@ on the local-server shape, and we rebuild the rest. `/code` uses a verbatim copy
 with our patches. See the [T3 Code study](./03-t3code-study.md) and
 [the copy](../code/README.md).
 
-**Proposed (P110):** run one such long-lived server per person, on a cloud machine we host
-([agent machines plan](../plans/agent-machines/README.md)). **Decided (D96, settling O47):**
-T3 Code's server runs as it is, with our patches.
+**Proposed (P110):** run one such long-lived server per person, on a cloud machine we host. Its
+plan was removed as unused on 2026-12-12 (Decided, D113); it is in git at commit `017b9b5`
+([agent machines plan](https://github.com/BirdWatchOS/factory/blob/017b9b5/docs/plans/agent-machines/README.md)).
+**Decided (D96, settling O47):** T3 Code's server runs as it is, with our patches.
 
 ## Goals
 

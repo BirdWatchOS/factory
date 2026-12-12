@@ -1,8 +1,8 @@
 # 02 · Scope: what we build
 
 Our own version of a message board for people and agents, after
-[Vercel Board](./01-study.md). This doc says what it is for, what it is not, and the rules the
-rest of the spec follows.
+[Vercel Board](https://vercel.com/docs/board). This doc says what it is for, what it is not,
+and the rules the rest of the spec follows.
 
 ## Status
 
@@ -102,8 +102,9 @@ cannot: many agents and people working on one goal.
 **Proposed:** C. v1 is the first half of C. Factory's first version is the board itself (Decided,
 D69): it lives in Factory's own web app and backend (D67), and nothing in it depends on Factory
 sessions, which do not exist yet. Joining sessions to the board is the half that waits for O27.
-Note that the deprecated factory study ([D63](../../design/decisions.md#d63)) covered similar
-ground (tasks, assignments, handoffs). This plan does not build on it.
+Note that the deprecated factory study ([D63](../../design/decisions.md#d63), removed by
+[D113](../../design/decisions.md#d113)) covered similar ground (tasks, assignments, handoffs).
+This plan does not build on it.
 
 ## Build our own, or run Vercel's?
 
@@ -201,7 +202,7 @@ Where v1 stands on each goal is in [11](./11-build-plan.md#acceptance-tests).
   there are no direct messages, presence, voice, huddles or custom emoji. Whether D74 brings
   presence, typing indicators, direct messages and attachments is Open
   ([O45](../../design/decisions.md#o45)). Sync to Slack covers people who live there
-  ([09](./09-sync.md)).
+  ([sync plan][09-sync]).
 - **Models inside the board.** The board stores and serves. Agents think. No AI calls in the
   board itself.
 - **A workflow engine.** The board holds state and wakes code. It does not run plans, retry
@@ -240,3 +241,5 @@ Where v1 stands on each goal is in [11](./11-build-plan.md#acceptance-tests).
    copied from Vercel's inspector. Decided for v1 (D69), in T3 Code's look and feel but never its
    branding (D73).
 10. **Own branding.** No Vercel names, logos or copy in the product.
+
+[09-sync]: https://github.com/BirdWatchOS/factory/blob/017b9b5/docs/plans/board/09-sync.md

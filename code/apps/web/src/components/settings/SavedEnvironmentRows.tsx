@@ -50,6 +50,7 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Button, InlineButton } from "../ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "../ui/empty";
+import { OpenServersEmptyContent } from "../../factory/settingsInFactory";
 import {
   resolveServerConfigVersionMismatch,
   resolveServerSelfUpdateCapability,
@@ -950,9 +951,10 @@ function EmptyRemoteEnvironments({ cloudEnabled = true }: { readonly cloudEnable
         <EmptyDescription>
           {cloudEnabled
             ? gt`Click “Add environment” to pair another environment, or connect one from T3 Connect.`
-            : gt`Click “Add environment” to pair another environment.`}
+            : "Servers you open from Factory show up here."}
         </EmptyDescription>
       </EmptyHeader>
+      <OpenServersEmptyContent />
     </Empty>
   );
 }

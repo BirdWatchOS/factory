@@ -24,13 +24,6 @@ export interface ActivityStory {
   at: number;
 }
 
-/** One kind of older event in a story, with who did it and how often. */
-export interface TrailStep {
-  short: string;
-  actors: string[];
-  count: number;
-}
-
 function threadOf(row: ActivityRow): string | null {
   if (row.message) return row.message.re ?? row.message.id;
   // A message that is gone still groups with its neighbors by number.
@@ -107,28 +100,6 @@ export function groupEvents(
     story.message = message?.re ? message.id : null;
   }
   return stories;
-}
-
-/** The story's other events, folded by kind: "claimed by Claude", "3 replies". */
-export function storyTrail(
-  story: ActivityStory,
-  glyph?: (name: string) => string | null,
-): TrailStep[] {
-  const steps: TrailStep[] = [];
-  for (const row of story.rows) {
-    if (row === story.headline) continue;
-    const words = eventWords(row, glyph);
-    if (words.quiet) continue;
-    const actor = row.event.by?.actor ?? null;
-    const step = steps.find((candidate) => candidate.short === words.short);
-    if (step) {
-      step.count += 1;
-      if (actor && !step.actors.includes(actor)) step.actors.push(actor);
-      continue;
-    }
-    steps.push({ short: words.short, actors: actor ? [actor] : [], count: 1 });
-  }
-  return steps;
 }
 
 /** Groups stories under day headings, keeping their order. */

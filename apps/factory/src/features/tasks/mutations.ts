@@ -62,8 +62,6 @@ export type TaskCommand = TaskRef &
     | { kind: "answer"; channel: string | null; text: string; needsMet?: boolean }
   );
 
-export type TaskCommandKind = TaskCommand["kind"];
-
 function patchTask(board: string, id: string, change: TaskTransition, me: Actor) {
   return (store: OptimisticLocalStore) =>
     patchTaskEverywhere(store, board, id, change, me, Date.now());

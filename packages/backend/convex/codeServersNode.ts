@@ -576,10 +576,3 @@ export const refresh = action({
     return null;
   },
 });
-
-// ---------------------------------------------------------------------------
-// Pairing, under its old name
-
-// Pairing moved to codeServerRemote.ts on 2026-12-10. Pages opened before then still ask for it
-// here, and wait for Google's library as before.
-export { pair } from "./codeServerRemote";

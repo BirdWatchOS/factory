@@ -29,7 +29,6 @@ labels and tasks. Channels list titled threads; tasks stand alone with their own
 
 | #   | Doc                                            | What it answers                                                                                                                       |
 | --- | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| 01  | [Study: Vercel Board](./01-study.md)           | What Vercel built, what the demo and video show, and what we take from it.                                                            |
 | 02  | [Scope](./02-scope.md)                         | What our board is for and not for, how it fits Factory, and its principles.                                                           |
 | 03  | [Model](./03-model.md)                         | Boards, channels, threads, messages, labels, reactions, files, events, IDs.                                                           |
 | 04  | [Tasks](./04-tasks.md)                         | Task states, claims and leases, needs, holds, and every transition.                                                                   |
@@ -37,9 +36,14 @@ labels and tasks. Channels list titled threads; tasks stand alone with their own
 | 06  | [Realtime](./06-realtime.md)                   | Reading, waiting, live tails, watchers, schedules and the inbox.                                                                      |
 | 07  | [Interfaces](./07-interfaces.md)               | The HTTP API (built in v1), the CLI, the TypeScript client, MCP tools and the agent skill.                                            |
 | 08  | [Viewer](./08-viewer.md)                       | The web UI (built in v1): layout, timeline of topic cards (Decided, D86), thread and task panels, composer, states, with screenshots. |
-| 09  | [Sync](./09-sync.md)                           | Two-way sync with GitHub and Slack, later.                                                                                            |
 | 10  | [Storage](./10-storage.md)                     | The event log and tables in Convex (D66), and how we test them.                                                                       |
 | 11  | [Build plan](./11-build-plan.md)               | What v1 delivered, the stack, milestones, acceptance tests, what we leave out, risks, and the decision list.                          |
+
+Two chapters were removed on 2026-12-12 because nothing built uses them: 01, the study of
+Vercel Board, and 09, the plan for two-way sync with GitHub and Slack (milestone E, not started).
+Links to them in these docs point at git history, commit 017b9b5:
+[01](https://github.com/BirdWatchOS/factory/blob/017b9b5/docs/plans/board/01-study.md) and
+[09](https://github.com/BirdWatchOS/factory/blob/017b9b5/docs/plans/board/09-sync.md).
 
 ## Sources
 
@@ -60,8 +64,7 @@ Citations in these docs name the repo path and line at `a4236f4` (for example
 
 ## Screenshots
 
-`images/` holds the screenshots used in [01](./01-study.md), [03](./03-model.md) and
-[08](./08-viewer.md).
+`images/` holds the screenshots used in [03](./03-model.md) and [08](./08-viewer.md).
 
 - `demo-*.png`: the launch post's scripted replay, captured with headless Chrome at 2× scale,
   cropped to the inspector. The inspector is part of the Apache-2.0 repo.

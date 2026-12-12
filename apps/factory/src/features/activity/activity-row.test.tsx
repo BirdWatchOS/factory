@@ -33,7 +33,6 @@ vi.mock("~/components/time", () => ({ RelativeTime: () => <time>now</time> }));
 vi.mock("./activity-time", () => ({ ActivityTime: () => <time>now</time> }));
 vi.mock("~/components/task-state", () => ({
   TaskStateGlyph: () => <span>state-glyph</span>,
-  TaskStateChip: () => <span>state-chip</span>,
   AssigneeChip: () => <span>assignee-chip</span>,
   LeaseChip: () => <span>lease-chip</span>,
 }));
@@ -140,7 +139,6 @@ describe("Activity story presentation", () => {
     const html = renderStory(taskStory("task.created"));
     expect(html).toContain("Security checklist");
     expect(html).toContain("state-glyph");
-    expect(html).not.toContain("state-chip");
     expect(html).toContain("assignee-chip");
     expect(html).toContain("lease-chip");
     expect(html).not.toContain(">Needs");
@@ -153,7 +151,6 @@ describe("Activity story presentation", () => {
   it("shows the state once, as the glyph before the title, for later state changes too", () => {
     const html = renderStory(taskStory("task.completed"));
     expect(html).toContain("state-glyph");
-    expect(html).not.toContain("state-chip");
   });
   it("retains the earlier-updates disclosure and reaction emoji on reaction stories", () => {
     const story = taskStory("reaction.added");

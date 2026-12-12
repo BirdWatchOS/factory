@@ -12,8 +12,8 @@
 //   status           The pinned commit, and how many upstream commits touch the copied paths since.
 //
 // The result of every command is: upstream files at the commit (manifest "include" minus
-// "exclude"), then our whole files from the overlay folder, then the "rename" rules, then each
-// patch in name order. Nothing here commits. Runs on Node 24+ with type stripping.
+// "exclude"), then our whole files from the overlay folder, then each patch in name order.
+// Nothing here commits. Runs on Node 24+ with type stripping.
 
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -29,7 +29,6 @@ type Manifest = {
   include: string[];
   exclude: string[];
   overlay: string;
-  rename: { files: string[]; replace: [string, string][] }[];
   patches: string;
   generated: string[];
   ignore: string[];
@@ -60,8 +59,8 @@ function run(cmd: string, args: string[], opts: { cwd?: string; input?: Buffer |
   return res.stdout;
 }
 
-function git(cwd: string, args: string[], input?: Buffer | string) {
-  return run("git", args, { cwd, ...(input === undefined ? {} : { input }) });
+function git(cwd: string, args: string[]) {
+  return run("git", args, { cwd });
 }
 
 /** Every file under dir (posix, relative), skipping ignored folder names. */
@@ -113,7 +112,7 @@ function matchesAny(file: string, globs: string[]) {
 }
 
 /**
- * Upstream files at the commit, our overlay, the rename rules and the patches, in a temp folder.
+ * Upstream files at the commit, our overlay and the patches, in a temp folder.
  * exceptPatch leaves one patch out, by its name without ".patch".
  */
 function build(manifest: Manifest, exceptPatch?: string): string {
@@ -128,7 +127,7 @@ function build(manifest: Manifest, exceptPatch?: string): string {
     if (matchesAny(file, manifest.exclude)) fs.rmSync(path.join(staging, file));
   }
 
-  // 2. Our whole files: new files, and upstream files we replace outright (brand assets).
+  // 2. Our whole files: new files, and upstream files we replace outright.
   const overlay = path.join(REPO, manifest.overlay);
   for (const file of listFiles(overlay, new Set())) {
     if (file === "README.md") continue;
@@ -136,19 +135,7 @@ function build(manifest: Manifest, exceptPatch?: string): string {
     fs.copyFileSync(path.join(overlay, file), path.join(staging, file));
   }
 
-  // 3. Rename rules: T3 Code's name becomes ours in what people read.
-  const all = listFiles(staging, new Set());
-  for (const rule of manifest.rename) {
-    for (const file of all.filter((f) => matchesAny(f, rule.files))) {
-      const full = path.join(staging, file);
-      const before = fs.readFileSync(full, "utf8");
-      let after = before;
-      for (const [from, to] of rule.replace) after = after.split(from).join(to);
-      if (after !== before) fs.writeFileSync(full, after);
-    }
-  }
-
-  // 4. Our patches, in name order.
+  // 3. Our patches, in name order.
   const dir = path.join(REPO, manifest.patches);
   const patches = fs.existsSync(dir)
     ? fs

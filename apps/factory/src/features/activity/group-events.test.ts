@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { ActivityRow } from "~/lib/board";
 
-import { groupEvents, mergePages, STORY_GAP_MS, storiesByDay, storyTrail } from "./group-events";
+import { groupEvents, mergePages, STORY_GAP_MS, storiesByDay } from "./group-events";
 import { eventWords, numberList } from "./verbs";
 
 const MINUTE = 60_000;
@@ -83,8 +83,6 @@ describe("groupEvents", () => {
     expect(story!.thread).toBe("12");
     expect(story!.headline.event.type).toBe("task.completed");
     expect(story!.rows).toHaveLength(6);
-    const trail = storyTrail(story!);
-    expect(trail.map((step) => step.short)).toEqual(["ready", "replied", "claimed", "created"]);
   });
 
   it.each(["message.posted", "task.created", "task.completed", "task.blocked"])(
@@ -102,10 +100,6 @@ describe("groupEvents", () => {
       expect(stories).toHaveLength(1);
       expect(stories[0]!.headline).toBe(update);
       expect(stories[0]!.at).toBe(T0);
-      expect(storyTrail(stories[0]!).map((step) => step.short)).toEqual([
-        "reacted :rocket:",
-        "linked",
-      ]);
     },
   );
 
@@ -135,7 +129,7 @@ describe("groupEvents", () => {
     ).toHaveLength(3);
   });
 
-  it("heads migrated tasks with the move and keeps the system link quiet", () => {
+  it("heads migrated tasks with the move", () => {
     const rows = [
       row("link.added", { by: null, task: true, payload: { from: "12", to: "5" } }),
       row("task.moved", { by: null, task: true, payload: { from: "5", to: "12" } }),
@@ -143,7 +137,6 @@ describe("groupEvents", () => {
     const stories = groupEvents(rows, dayOf);
     expect(stories).toHaveLength(1);
     expect(stories[0]!.headline.event.type).toBe("task.moved");
-    expect(storyTrail(stories[0]!)).toEqual([]);
   });
 
   it("opens the newest reply when the news is a reply", () => {
@@ -236,13 +229,9 @@ describe("eventWords", () => {
   it("names personal link changes by the subject's kind and migration events as system news", () => {
     expect(eventWords(row("link.added", { task: true }))).toMatchObject({
       sentence: "linked a task",
-      short: "linked",
       quiet: false,
     });
-    expect(eventWords(row("link.added"))).toMatchObject({
-      sentence: "linked a thread",
-      short: "linked",
-    });
+    expect(eventWords(row("link.added")).sentence).toBe("linked a thread");
     expect(eventWords(row("link.removed", { task: true })).sentence).toBe("unlinked a task");
     expect(eventWords(row("link.removed")).sentence).toBe("unlinked a thread");
     expect(eventWords(row("link.added", { by: null, task: true }))).toMatchObject({
@@ -252,7 +241,6 @@ describe("eventWords", () => {
     });
     expect(eventWords(row("task.moved", { by: null, task: true }))).toMatchObject({
       sentence: "Moved the task out of #eng",
-      short: "moved",
       system: true,
     });
     expect(eventWords(row("task.moved", { task: true })).sentence).toBe(

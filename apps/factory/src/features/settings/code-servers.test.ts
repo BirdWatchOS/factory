@@ -9,12 +9,22 @@ import {
   CARD_TEXT,
   checkKeyFile,
   checkPastedCode,
+  CODE_PERSON_COOKIE,
+  CODE_SIGNED_OUT_KEY,
+  codePersonCookie,
+  DELETED_SERVERS_KEY,
+  deleteServer,
   filterRepos,
   isAdded,
   keepState,
   machineText,
+  noteDeletedServer,
+  noteOwnServers,
+  noteSignedOut,
   OPEN_NOTE_KEY,
   openNote,
+  OWN_SERVERS_KEY,
+  ownServersList,
   pairUrl,
   parseRepo,
   PENDING_STATUS,
@@ -38,11 +48,13 @@ import {
   stateRefetchMs,
   vmServiceAccountProblem,
   withAccount,
+  withDeletedServer,
   withoutFailedClone,
   withProject,
   withServerStatus,
   zoneProblem,
 } from "./code-servers";
+import type { CodeServerRow } from "./queries";
 import type { ServerAccount, ServerProject, ServerRead, ServerState } from "./queries";
 
 describe("machineText and sizeText", () => {
@@ -967,5 +979,165 @@ describe("openNote", () => {
     expect(withId("")).toBeNull();
     expect(withId("  ")).toBeNull();
     expect(withId("env-1")).toBe("env-1");
+  });
+});
+
+describe("what T3 Code is told in the browser", () => {
+  // A token as getToken returns it: header, payload and signature, each base64url.
+  const base64url = (text: string) =>
+    btoa(text).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  const token = (payload: unknown) =>
+    [base64url('{"alg":"RS256"}'), base64url(JSON.stringify(payload)), "signature"].join(".");
+
+  it("uses the names T3 Code reads", () => {
+    expect(CODE_PERSON_COOKIE).toBe("factory_code_person");
+    expect(CODE_SIGNED_OUT_KEY).toBe("factory:code:signed-out");
+    expect(DELETED_SERVERS_KEY).toBe("factory:code:forget");
+    expect(OWN_SERVERS_KEY).toBe("factory:code:servers");
+  });
+
+  it("names the token's person in a cookie for /code that T3 Code can read", () => {
+    expect(codePersonCookie(token({ sub: "k57abc", sessionId: "s1", iat: 1 }))).toBe(
+      "factory_code_person=k57abc; Path=/code; Secure; SameSite=Strict",
+    );
+  });
+
+  it("reads a payload whose base64url has - and _, and encodes the id", () => {
+    // The ?, > and ~ in it give a base64 with + and /, so its base64url has - and _ in it.
+    const sub = "id ??> ??~ ;";
+    expect(base64url(JSON.stringify({ sub }))).toMatch(/[-_]/);
+    expect(codePersonCookie(token({ sub }))).toBe(
+      `factory_code_person=${encodeURIComponent(sub)}; Path=/code; Secure; SameSite=Strict`,
+    );
+  });
+
+  it("sets no cookie for a token without a person", () => {
+    expect(codePersonCookie(token({ iat: 1 }))).toBeNull();
+    expect(codePersonCookie(token({ sub: "" }))).toBeNull();
+    expect(codePersonCookie(token({ sub: 7 }))).toBeNull();
+    expect(codePersonCookie("not-a-token")).toBeNull();
+    expect(codePersonCookie("a.%%%.c")).toBeNull();
+    expect(codePersonCookie(`a.${base64url("not json")}.c`)).toBeNull();
+  });
+
+  it("adds a deleted server to the notes, newest last", () => {
+    const first = withDeletedServer(null, { url: "https://34.1.2.3", environmentId: "env-1" }, 5);
+    expect(first).toBe('[{"v":1,"url":"https://34.1.2.3","environmentId":"env-1","at":5}]');
+    expect(
+      JSON.parse(withDeletedServer(first, { url: "https://34.1.2.4", environmentId: null }, 6)),
+    ).toEqual([
+      { v: 1, url: "https://34.1.2.3", environmentId: "env-1", at: 5 },
+      { v: 1, url: "https://34.1.2.4", environmentId: null, at: 6 },
+    ]);
+  });
+
+  it("sends null when T3 Code's id is not known, and starts over from anything but a list", () => {
+    for (const stored of ["not json", "{}", "null"]) {
+      expect(
+        JSON.parse(withDeletedServer(stored, { url: "https://34.1.2.3", environmentId: " " }, 5)),
+      ).toEqual([{ v: 1, url: "https://34.1.2.3", environmentId: null, at: 5 }]);
+    }
+  });
+
+  it("keeps the newest 20 notes", () => {
+    let stored: string | null = null;
+    for (let at = 1; at <= 25; at += 1) {
+      stored = withDeletedServer(stored, { url: `https://34.1.2.${at}`, environmentId: null }, at);
+    }
+    const notes = JSON.parse(stored ?? "[]") as { at: number }[];
+    expect(notes.map((note) => note.at)).toEqual(Array.from({ length: 20 }, (_, i) => i + 6));
+  });
+
+  // localStorage as a Map, and one that is blocked or full.
+  const memory = () => {
+    const items = new Map<string, string>();
+    const storage = () => ({
+      getItem: (key: string) => items.get(key) ?? null,
+      setItem: (key: string, value: string) => void items.set(key, value),
+    });
+    return { items, storage };
+  };
+  const blocked = () => {
+    throw new Error("SecurityError");
+  };
+  const full = () => ({
+    getItem: () => null,
+    setItem: () => {
+      throw new Error("QuotaExceededError");
+    },
+  });
+
+  it("leaves the sign-out note, and lets blocked storage be", () => {
+    const { items, storage } = memory();
+    noteSignedOut(storage, 7);
+    expect(items.get(CODE_SIGNED_OUT_KEY)).toBe("7");
+    expect(() => noteSignedOut(blocked, 7)).not.toThrow();
+    expect(() => noteSignedOut(full, 7)).not.toThrow();
+  });
+
+  const row = (mine: boolean, url: string | null = "https://34.1.2.3"): CodeServerRow => ({
+    id: "server-1" as CodeServerRow["id"],
+    name: "toan-1",
+    owner: mine ? "user:toan" : "user:avery",
+    mine,
+    status: "ready",
+    message: null,
+    url,
+    machineType: "e2-standard-2",
+    diskGb: 100,
+    zone: "us-central1-a",
+    cloudAccount: "Main",
+    createdAt: 1,
+    readyAt: 2,
+  });
+
+  it("notes a deleted server of your own only", () => {
+    const { items, storage } = memory();
+    noteDeletedServer(storage, row(false), "env-1", 5);
+    noteDeletedServer(storage, row(true, null), "env-1", 5);
+    expect(items.size).toBe(0);
+    noteDeletedServer(storage, row(true), "env-1", 5);
+    expect(JSON.parse(items.get(DELETED_SERVERS_KEY) ?? "[]")).toEqual([
+      { v: 1, url: "https://34.1.2.3", environmentId: "env-1", at: 5 },
+    ]);
+    expect(() => noteDeletedServer(blocked, row(true), "env-1", 5)).not.toThrow();
+    expect(() => noteDeletedServer(full, row(true), "env-1", 5)).not.toThrow();
+  });
+
+  it("reads T3 Code's id before the delete, and notes the server only once the delete worked", () => {
+    const { items, storage } = memory();
+    // The delete moves the server out of Ready at once, and its card then drops the state.
+    let deleting = false;
+    let worked: () => void = () => {};
+    deleteServer(row(true), {
+      environmentId: () => (deleting ? null : "env-1"),
+      remove: (onSuccess) => {
+        deleting = true;
+        worked = onSuccess;
+      },
+      storage,
+    });
+    expect(items.size).toBe(0);
+    worked();
+    expect(JSON.parse(items.get(DELETED_SERVERS_KEY) ?? "[]")).toMatchObject([
+      { url: "https://34.1.2.3", environmentId: "env-1" },
+    ]);
+  });
+
+  it("leaves no note when the delete fails", () => {
+    const { items, storage } = memory();
+    deleteServer(row(true), { environmentId: () => "env-1", remove: () => {}, storage });
+    expect(items.size).toBe(0);
+  });
+
+  it("lists the addresses of your own servers for T3 Code", () => {
+    const servers = [row(true), row(false, "https://34.1.2.9"), row(true, null)];
+    expect(ownServersList(servers)).toBe('[{"v":1,"url":"https://34.1.2.3"}]');
+    expect(ownServersList([])).toBe("[]");
+    const { items, storage } = memory();
+    noteOwnServers(storage, servers);
+    expect(items.get(OWN_SERVERS_KEY)).toBe('[{"v":1,"url":"https://34.1.2.3"}]');
+    expect(() => noteOwnServers(blocked, servers)).not.toThrow();
+    expect(() => noteOwnServers(full, servers)).not.toThrow();
   });
 });

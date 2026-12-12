@@ -28,7 +28,7 @@ before building against them.
 | Web UI rules and components                          | `docs/internals/10_web-ui.md`, `16_performance-regressions.md`, `apps/web/src/components/`                                                                                                                                                                                                                                                                                                   |
 | Project config                                       | `docs/user/t3-json.md`                                                                                                                                                                                                                                                                                                                                                                       |
 | Secrets, MCP tools                                   | `apps/server/src/secrets/`, `apps/server/src/mcp/`                                                                                                                                                                                                                                                                                                                                           |
-| What we vendored (read 2026-12-05)                   | `apps/web/src/components/ui/`, `components/diffs/`, `components/AnimatedHeight.tsx`, `hooks/useCommitOnBlur.ts`, `lib/{utils,windowControlsOverlay,color,observeResize,safePolygon,visibleAnimation}.ts`; the full list is in `vendor/t3code/lock.json`                                                                                                                                      |
+| What we vendored (read 2026-12-05)                   | `apps/web/src/components/ui/`, `hooks/useCommitOnBlur.ts`, `lib/{utils,windowControlsOverlay,observeResize,safePolygon,visibleAnimation}.ts`; the full list is in `vendor/t3code/lock.json`                                                                                                                                                                                                  |
 | Their TypeScript, formatter and Tailwind setup       | `apps/web/tsconfig.json`, `tsconfig.base.json` (strict, `exactOptionalPropertyTypes`, Bundler resolution); root `vite.config.ts` `fmt` block (oxfmt 0.79.0 through vite-plus 1.8.0, defaults: width 100, double quotes, trailing commas) and `lint` block (oxlint 1.94.0; their own `oxlint-plugin-t3code` and `@shadcn/lint`); `apps/web/src/index.css` (theme tokens and custom utilities) |
 | Patched dependencies                                 | `pnpm-workspace.yaml` `patchedDependencies`: `@pierre/diffs@1.7.0-beta.4`; `apps/web/package.json`: `@pierre/words` as a local tarball                                                                                                                                                                                                                                                       |
 
@@ -44,18 +44,6 @@ args, Antigravity `acp` args, Claude Agent SDK version, Codex token-sharing
 provider).
 
 ## Vercel
-
-### Sandbox
-
-- Snapshots: https://vercel.com/docs/sandbox/concepts/snapshots
-- Firewall and credentials brokering: https://vercel.com/docs/sandbox/concepts/firewall
-
-### Workflow
-
-- Docs home: https://workflow-sdk.dev/docs (useworkflow.dev redirects here), https://vercel.com/docs/workflow
-- Workflows and steps: https://workflow-sdk.dev/docs/foundations/workflows-and-steps
-- Errors and retries: https://workflow-sdk.dev/docs/foundations/errors-and-retries
-- Idempotency: https://workflow-sdk.dev/docs/foundations/idempotency
 
 ### Board (read 2026-12-07)
 
@@ -212,47 +200,42 @@ Versions and licenses were checked in installed package metadata. Registry
 provenance, hashes and edits are recorded in
 `packages/ui/src/components/NOTES.md`; MIT texts are in its `LICENSES.md`.
 These are the D58 choices. Since 2026-12-07 `apps/factory` uses Streamdown,
-`@streamdown/code` and `rehype-harden` (through `markdown.tsx`) and the coss
-toast; the rest is not used by an app yet.
+`@streamdown/code` and `rehype-harden` (through `markdown.tsx`), the coss
+toast and Message Scroller. Shiki, `@pierre/diffs`, `@pierre/trees`, `anser`
+and `remark-parse` were removed from `packages/ui` on 2026-12-12, unused; their
+entries below record what was read.
 
 - Streamdown `streamdown` 2.8.1 and `@streamdown/code` 2.0.1 (Apache-2.0),
   read 2026-12-06: https://github.com/vercel/streamdown.
 - Shiki `shiki` 4.6.0 (MIT), read 2026-12-06:
-  https://www.npmjs.com/package/shiki.
+  https://www.npmjs.com/package/shiki. No longer a direct dependency of
+  `packages/ui` (removed on 2026-12-12); it still comes in through
+  `@streamdown/code`.
 - `@pierre/diffs` 1.7.2 and `@pierre/trees` 1.1.1 (Apache-2.0), read 2026-12-06:
   https://www.npmjs.com/package/@pierre/diffs,
-  https://www.npmjs.com/package/@pierre/trees. Diffs is unpatched today; T3 Code's
-  runtime fixes must be carried before the viewer ships (Proposed, P31).
+  https://www.npmjs.com/package/@pierre/trees. Neither is installed since
+  2026-12-12 (removed, unused); T3 Code's runtime fixes must be carried before
+  the viewer ships (Proposed, P31).
 - `rehype-harden` 1.1.9 (MIT), read 2026-12-06: Streamdown's URL hardening
   step, which we configure ourselves because its defaults allow every URL.
   https://github.com/vercel-labs/markdown-sanitizers.
-- `unified` 11.0.5 and `remark-parse` 11.0.0 (MIT), read 2026-12-06: plugin
-  needed by the vendored `shared/proposedPlanText.ts`.
-  https://github.com/unifiedjs/unified, https://github.com/remarkjs/remark.
+- `unified` 11.0.5 (MIT), read 2026-12-06: types for `markdown.tsx`'s plugins.
+  https://github.com/unifiedjs/unified.
 - `anser` 2.3.6 (MIT), read 2026-12-06: https://www.npmjs.com/package/anser.
+  Removed from `packages/ui` on 2026-12-12, unused.
 - `@shadcn/react` 0.3.1 (MIT), read 2026-12-06:
   https://www.npmjs.com/package/@shadcn/react.
 - shadcn/ui registry, style `base-mira` (MIT, Copyright (c) 2023 shadcn),
   read 2026-12-06: `https://ui.shadcn.com/r/styles/base-mira/<item>.json`, for
-  `attachment`, `bubble`, `code-block`, `use-highlighted-code` (also supplies
-  `highlighter.tsx`), `item`, `marker`, `message`, `message-scroller`,
-  `questionnaire`, `trace`.
-- npm `shadcn` 4.24.1 `dist/tailwind.css`, read 2026-12-06: `scroll-fade` and
-  `shimmer` utilities copied into `packages/ui/src/styles/agent.css` (MIT).
+  `message-scroller` (the nine other items copied then were deleted on
+  2026-12-08, D93).
+- npm `shadcn` 4.24.1 `dist/tailwind.css`, read 2026-12-06: `scroll-fade`
+  utilities copied into `packages/ui/src/styles/agent.css` (MIT). Only
+  `scroll-fade-t` and `scroll-fade-b` are kept since 2026-12-12; the `shimmer`
+  utilities copied with them were removed in D93.
   https://www.npmjs.com/package/shadcn.
 - coss ui registry toast (MIT, Copyright (c) 2025 coss.com and Origin UI),
   read 2026-12-06: https://coss.com/ui/r/toast.json.
-
-## Official harness protocol code (read 2026-12-06)
-
-- Claude Agent SDK `@anthropic-ai/claude-agent-sdk` 0.3.337, read 2026-12-06:
-  `sdk.d.ts` (`settingSources`, `managedSettings`,
-  `pathToClaudeCodeExecutable`); `package.json` (per-platform binary packages,
-  `claudeCodeVersion` 2.1.337). Omitting `settingSources` loads all filesystem
-  settings; `[]` disables them. The declaration also
-  says loading CLAUDE.md requires the `project` source. License: Anthropic's legal agreements, not open source:
-  https://code.claude.com/docs/en/legal-and-compliance.
-  Package: https://www.npmjs.com/package/@anthropic-ai/claude-agent-sdk.
 
 ## Provider account login and terms (read 2026-12-05)
 
@@ -263,12 +246,6 @@ Quotes were checked on the live pages.
 - Claude Agent SDK hosting (subprocess model; read 2026-12-05): https://code.claude.com/docs/en/agent-sdk/hosting
 - Codex app-server (read 2026-12-05): https://learn.chatgpt.com/docs/app-server
 - Codex authentication: https://learn.chatgpt.com/docs/auth (redirected from developers.openai.com/codex/auth)
-- Pi RPC mode (read 2026-12-05): https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/rpc.md
-- Pi providers: https://unpkg.com/@earendil-works/pi-coding-agent@0.83.0/docs/providers.md
-- Antigravity ACP (read 2026-12-05): https://antigravity.google/docs/cli/acp
-- Agent Client Protocol introduction (read 2026-12-05): https://agentclientprotocol.com/overview/introduction
-- Google Antigravity additional terms (item 6): https://antigravity.google/terms
-- Vercel Sandbox credentials injection: https://vercel.com/changelog/safely-inject-credentials-in-http-headers-with-vercel-sandbox
 
 ## oxlint and oxfmt (read 2026-12-06)
 
@@ -292,17 +269,17 @@ The linter and formatter (D54), at the versions T3 Code pins. They replace Biome
   - oxfmt 0.79.0 with its defaults changes none of T3 Code's 3,824 `.ts`, `.tsx` and `.css`
     files under `apps/web/src` and `packages/` apart from the generated files T3 Code's `fmt`
     block ignores. Biome 2.6.10 with our old settings reformats 107 of them.
-  - An override's `plugins` adds to the root plugins (the Next.js rules fire in `apps/` and the
-    root rules still apply).
   - With T3 Code's rules minus its own plugins, the 53 vendored files checked in that run reported
     only 10 unused `t3code/` disable directives, and our own code reported nothing.
 
 ## Agent machines (read 2026-12-07)
 
-Sources for the [agent machines plan](../plans/agent-machines/README.md) (P110–P117,
-O48–O52; O47 settled by D96). Vendor pages were read on 2026-12-07 through Codex sweeps with live web search; a
-separate checker re-read the pages that decide the ranking. Prices, limits and product states
-change: re-read them before relying on a number.
+Sources for the agent machines plan (P110–P117, O48–O52; O47 settled by D96). The plan was
+removed on 2026-12-12; it is in git history at
+[docs/plans/agent-machines](https://github.com/BirdWatchOS/factory/blob/017b9b5/docs/plans/agent-machines/README.md).
+Vendor pages were read on 2026-12-07 through Codex sweeps with live web search; a separate
+checker re-read the pages that decide the ranking. Prices, limits and product states change:
+re-read them before relying on a number.
 
 **T3 Code at `cba2f06`** (paths relative to `_references/t3code`):
 
@@ -386,7 +363,7 @@ https://docs.together.ai/docs/together-code-sandbox, https://docs.blaxel.ai/Sand
 
 ## Google Cloud access (read 2026-12-10)
 
-Sources for [04: Access to Google Cloud](../plans/agent-machines/04-gcp-access.md) (D94, P118).
+Sources for [Access to Google Cloud](../code/gcp-access.md) (D94, P118).
 Read on 2026-12-10; the old `cloud.google.com/...` addresses now redirect to
 `docs.cloud.google.com`. What the key holds was checked the same day with `testIamPermissions`.
 
@@ -434,5 +411,6 @@ P128, P129 and P135). Quotes were checked on the live pages on 2026-12-10.
 - OpenRig (`github.com/mvschwarz/openrig`, Apache-2.0, `@openrig/cli` on npm,
   studied at commit `448a0f3` (v0.7.29, 2026-12-05), read 2026-12-06): runs a
   team of coding agents on one machine, with a daemon, SQLite, a CLI, a TUI and
-  an MCP server, on tmux. See [docs/factory-deprecated](../factory-deprecated/README.md)
-  (deprecated, D63).
+  an MCP server, on tmux. The deprecated factory study (D63) built on it; it was removed on
+  2026-12-12 and is in git history at
+  [docs/factory-deprecated](https://github.com/BirdWatchOS/factory/blob/017b9b5/docs/factory-deprecated/README.md).

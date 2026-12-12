@@ -13,7 +13,7 @@ import { fail } from "./lib/errors";
 import { viewerMutation, viewerQuery } from "./lib/functions";
 import { codeServerStatus } from "./schema";
 
-/** Machine sizes a server may have (docs/plans/agent-machines/03-gcp-plan.md#the-machine). */
+/** Machine sizes a server may have (docs/code/servers.md#adding-a-server). */
 export const MACHINE_TYPES = ["e2-standard-2", "e2-standard-4", "e2-standard-8"];
 export const DISK_SIZES_GB = [50, 100, 200];
 /** What a new server gets unless create is told otherwise: 2 vCPU, 8 GB (D103) and a 100 GB disk. */

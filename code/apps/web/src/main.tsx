@@ -11,11 +11,15 @@ import { startAppServices } from "./appInit";
 import { AppRoot } from "./AppRoot";
 import { whenLocaleReady } from "./i18n/runtime";
 import { chunkLoadState } from "./lib/chunkReloadGuard";
+import { forgetOtherPersonsData } from "./factory/forgetOtherPerson";
+import { forgetDeletedServers } from "./factory/forgetDeleted";
 
 const stopTrackingKeyboardLayout = trackKeyboardLayout();
 import.meta.hot?.dispose(stopTrackingKeyboardLayout);
 
+await forgetOtherPersonsData();
 const router = startAppServices();
+void forgetDeletedServers();
 
 const clerkPublishableKey = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY as string | undefined;
 

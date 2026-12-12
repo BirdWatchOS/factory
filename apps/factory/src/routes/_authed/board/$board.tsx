@@ -6,11 +6,9 @@ import { useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 
 import { q, throwRouteError } from "~/data/queries";
-import { authClient } from "~/lib/auth-client";
-import { AppShell } from "~/shell/app-shell";
-
-export type { BoardSearch } from "~/lib/board-search";
 import { validateBoardSearch } from "~/lib/board-search";
+import { signOutOfFactory } from "~/lib/sign-out";
+import { AppShell } from "~/shell/app-shell";
 
 export const Route = createFileRoute("/_authed/board/$board")({
   validateSearch: validateBoardSearch,
@@ -40,7 +38,7 @@ function BoardLayout() {
 }
 
 async function signOut() {
-  await authClient.signOut();
+  await signOutOfFactory();
   window.location.assign("/sign-in");
 }
 

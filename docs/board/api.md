@@ -365,12 +365,12 @@ it and when (`by` is `"board"` for links the move of old tasks made); `at` and
 ### Old task IDs
 
 Moving tasks out of channels is Decided ([D84](../design/decisions.md#d84)); the migration is
-Proposed ([P106](../design/decisions.md#p106)). It ran on dev and production on 2026-12-08. When the
-migration runs (`tasksOutOfChannels`), each old task gets a new message ID outside channels and
-is linked to its original thread. The old ID keeps naming the thread, in its channel with its
-replies. The new task starts its own chat. Needs are repointed to the new IDs. Follow the link
-or the `task.moved` payload `{ "from": "<old>", "to": "<new>" }` to find the task.
-`backfillTitles` then stores derived titles on old live roots that lack one.
+Proposed ([P106](../design/decisions.md#p106)). It ran on dev and production on 2026-12-08. Each
+old task got a new message ID outside channels and was linked to its original thread. The old ID
+keeps naming the thread, in its channel with its replies. The new task started its own chat.
+Needs were repointed to the new IDs. Follow the link or the `task.moved` payload
+`{ "from": "<old>", "to": "<new>" }` to find the task. Old live roots without a title got a
+derived title in the same run.
 
 ## Shapes
 
