@@ -40,7 +40,7 @@ function siteUrl(): string {
 
 // code/ pins its own pnpm (packageManager in code/package.json); corepack or pnpm's own version
 // switching picks it. Only the web app and the build helpers it imports, as upstream's own
-// Vercel build does (code/apps/web/vercel.ts).
+// Vercel build does (after t3code@cba2f06 apps/web/vercel.ts, which the copy leaves out).
 run(
   "pnpm",
   [

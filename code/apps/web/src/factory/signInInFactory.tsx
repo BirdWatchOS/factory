@@ -4,8 +4,8 @@
 // server, or to look in this app's own Settings. On a server that Factory made, Claude Code and
 // Codex are signed in on Factory's Servers page instead. So for those two the texts and the links
 // here take the place of upstream's. Every other agent keeps upstream's advice. The rules are in
-// signInRules.ts, which has no React; this file passes them on, so the patches import from one
-// place.
+// signInRules.ts, which has no React; this file passes on the ones the patches import together
+// with its links.
 
 import { CircleAlertIcon } from "lucide-react";
 import type { ReactNode } from "react";
@@ -18,7 +18,6 @@ import { factoryAgentName, keepsOwnSignInFolder } from "./signInRules";
 
 export {
   sendBlockedReason,
-  signInInFactoryHint,
   signInInFactoryMessage,
   signInInFactoryPlaceholder,
 } from "./signInRules";
