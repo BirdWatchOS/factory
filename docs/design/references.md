@@ -35,7 +35,8 @@ before building against them.
 - T3 Code's [TRADEMARK.md](https://github.com/pingdotgg/t3code/blob/cba2f06bc7fcaf14eb6a43754a03415ba9652c5f/TRADEMARK.md),
   read 2026-12-10 at `cba2f06` (`_references/t3code/TRADEMARK.md`): published forks
   should use their own name and icons and say unmistakably that they are unofficial.
-  Used by D97 and O53.
+  Cited by D97 and O53 for the integration removed on 2026-12-12
+  (Decided, [D114](./decisions.md#d114)).
 
 How these were read: four read-only Codex (`gpt-6.1-sol`) sweeps over the
 checkout, with their key claims spot-checked against the source (checkpoint
@@ -274,7 +275,7 @@ The linter and formatter (D54), at the versions T3 Code pins. They replace Biome
 
 ## Agent machines (read 2026-12-07)
 
-Sources for the agent machines plan (P110–P117, O48–O52; O47 settled by D96). The plan was
+Sources for the agent machines plan (P110–P117, O47–O52). The plan was
 removed on 2026-12-12; it is in git history at
 [docs/plans/agent-machines](https://github.com/BirdWatchOS/factory/blob/017b9b5/docs/plans/agent-machines/README.md).
 Vendor pages were read on 2026-12-07 through Codex sweeps with live web search; a separate
@@ -326,7 +327,8 @@ re-read them before relying on a number.
 - Matthew McPherrin, "6-day and IP Address Certificates are Generally Available"
   (2026-01-15): https://letsencrypt.org/2026/01/15/6day-and-ip-general-availability.
   Short-lived certificates (160 hours, the `shortlived` ACME profile) and IP address
-  certificates are generally available. Used by P120.
+  certificates are generally available. Cited by P120 for the code servers removed on
+  2026-12-12 (Decided, [D114](./decisions.md#d114)).
 
 **AWS:** https://docs.aws.amazon.com/ebs/latest/userguide/ebs-volume-types.html (durability),
 https://docs.aws.amazon.com/ebs/latest/userguide/ebs-multi-az-volumes.html,
@@ -363,7 +365,7 @@ https://docs.together.ai/docs/together-code-sandbox, https://docs.blaxel.ai/Sand
 
 ## Google Cloud access (read 2026-12-10)
 
-Sources for [Access to Google Cloud](../code/gcp-access.md) (D94, P118).
+Sources for [Access to Google Cloud](../gcp-access.md) (D94, P118).
 Read on 2026-12-10; the old `cloud.google.com/...` addresses now redirect to
 `docs.cloud.google.com`. What the key holds was checked the same day with `testIamPermissions`.
 
@@ -377,8 +379,10 @@ Read on 2026-12-10; the old `cloud.google.com/...` addresses now redirect to
 
 ## Code server sign-ins (read 2026-12-10)
 
-Sources for the sign-ins on code servers ([servers](../code/servers.md#sign-ins): D108, D109,
-P128, P129 and P135). Quotes were checked on the live pages on 2026-12-10.
+Sources for the [sign-ins on the former code servers](https://github.com/BirdWatchOS/factory/blob/6946cc7/docs/code/servers.md#sign-ins)
+(D108, D109, P128, P129 and P135). The servers were removed on 2026-12-12
+(Decided, [D114](./decisions.md#d114)). Quotes were checked on the live pages on
+2026-12-10.
 
 - `gh auth login`: https://cli.github.com/manual/gh_auth_login. `--scopes` is "Additional
   authentication scopes to request". `--insecure-storage` is "Save authentication credentials in
@@ -403,8 +407,8 @@ P128, P129 and P135). Quotes were checked on the live pages on 2026-12-10.
   `workflow` "Grants the ability to add and update GitHub Actions workflow files."
 - Tried on a test server on 2026-12-10, not read: what `gh`, `codex` and `claude` print when a
   sign-in starts, and that each can be started without a terminal
-  ([infra/code-server](../../infra/code-server/README.md#sign-ins-and-projects)). No sign-in was
-  finished, so signing out of a signed-in tool was not tried.
+  ([archived VM setup notes](https://github.com/BirdWatchOS/factory/blob/6946cc7/infra/code-server/README.md#sign-ins-and-projects)).
+  No sign-in was finished, so signing out of a signed-in tool was not tried.
 
 ## Other prior art
 

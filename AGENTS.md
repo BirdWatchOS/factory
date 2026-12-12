@@ -24,9 +24,8 @@ before you break it.
 - **The first version is built (Decided, D69).** It is the board, at
   `https://factory.birdwatch.com/board`, built on 2026-12-07 with the copied
   T3 Code UI and our owned UI copies in `packages/ui` (D58, D60). The
-  docs-only phase (D8) is over for these parts. Apart from T3 Code at `/code`
-  (D95), the rest of Factory, running coding agents in sessions, is still
-  design only.
+  docs-only phase (D8) is over for these parts. The rest of Factory, running
+  coding agents in sessions, is still design only (D8).
 - **The board was rebuilt the same day (Decided, D72–D76, D78 and D79).** It takes T3
   Code's look and feel but never its branding (D73), has chat as good as
   Slack's in an app of enterprise quality (D74), and reads and writes through
@@ -65,44 +64,21 @@ before you break it.
 - Do not build features or add workspaces unless the user asks. When a
   package does the job, use it instead of hand-written code (Decided, D70:
   "for anything that has package, use it").
-- **T3 Code runs at `/code` (Decided, D95–D110, 2026-12-10).** The front end is
-  part of Factory, and T3 Code's backend runs on each server (D99). Anyone
-  signed in adds a Google Compute Engine server in Settings → Code → Servers
-  with one click (D98, D100); it has 8 GB of memory (D103), and cost is set
-  aside for now (D101). Cloud accounts holds the Google Cloud keys used to
-  create them, and only owners see it (Proposed, P127). The app can switch
-  servers. A verbatim copy in `code/` has our overlay and small patches (D96)
-  and stays in the repo (D104), and `/code` keeps T3 Code's name and look
-  (D97). Servers run T3 Code's server under systemd (D105), get their HTTPS
-  certificates automatically (D102), and Factory's secrets are encrypted in
-  the database (D106). Other details are Proposed (P119, P120, P122, P124,
-  P126, P127); the trademark question is Open (O53) and set aside by the
-  user. See [docs/code](docs/code/README.md).
-- **A code server has sign-ins and projects (Decided, D107–D110, 2026-12-10).**
-  Each person signs their own server in to GitHub (D108) and to Claude Code or
-  Codex (D109), on the server's card in Settings → Code → Servers. They add
-  GitHub repos to it as projects, any repo their GitHub account can reach
-  (D107, D110), and **New session** on a project opens T3 Code with a new
-  session in that repo (D107). How it is built is Proposed (P128–P137): the
-  helper, a small program on each server, runs the sign-ins and the clones,
-  and Factory stores no sign-in token and no copy of a server's sign-ins or
-  projects. Open: O54–O57. A server made before this must be stopped and
-  started once. See [servers](docs/code/servers.md).
-- **T3 Code leads back to Factory (Decided, D111–D112, 2026-12-10).** T3 Code
-  at `/code` has a way back to Factory (D111), and its settings that Factory
-  already covers can be hidden (D112). How it
-  is built is Proposed (P138–P147): a Factory icon at the foot of T3 Code's
-  sidebar, **Open Servers in Factory** where T3 Code gave its own sign-in or
-  server advice, Open Code that stays on its server, copied links that keep
-  `/code`, one person's data per browser, and deleted servers forgotten. Open:
-  O58–O61. See [Moving between Factory and T3 Code](docs/code/servers.md#moving-between-factory-and-t3-code).
 - **Unused code, plans and docs were removed (Decided, D113, 2026-12-12).** Gone: unused code in
   the web app and the backend (with the finished task migration, `migrations.ts`), unused T3 Code
   UI files and packages in `packages/ui`, tests and dev scripts in the `/code` copy, leftover
   config, the deprecated factory study, the agent machines plan (its Google Cloud guide moved to
-  [docs/code/gcp-access.md](docs/code/gcp-access.md)), and the board plan's Vercel Board study
+  [docs/gcp-access.md](docs/gcp-access.md)), and the board plan's Vercel Board study
   (01) and sync plan (09). They are in git at commit `017b9b5`, and their decision rows stay.
   Do not restore them unless the user asks.
+- **T3 Code at `/code` was removed (Decided, D114, 2026-12-12).** Gone are the
+  verbatim copy in `code/` with its overlay, patches and `pnpm code`, the
+  `/code` route, code servers and their setup, helper, sign-ins and projects,
+  Settings → Code (Servers and Cloud accounts), and the backend control plane
+  with its encrypted secrets. Both code servers were destroyed. It is all
+  in git at commit `6946cc7`. Do not restore it unless the user asks.
+  Factory's Google Cloud access stays, unused for now (D94).
+  See [docs/gcp-access.md](docs/gcp-access.md).
 - Decided so far: TanStack Start for the web app (D14), the web UI libraries
   (D58), lint and format like T3 Code (D54), Convex (D66), the workspaces
   (D67), Better Auth (D68), the board as the first version (D69), packages
@@ -116,18 +92,9 @@ before you break it.
   T3 Code's tokens and UI components as the base (D87), with true black dark
   mode (D88), T3's type scale (D89), our conventions for owned code (D90), T3's
   stock overlays (D91), a restyle lint guard (D92), the unused agent copies
-  deleted (D93), Google Cloud access with a key in `.envs/` (D94), T3 Code at
-  `/code` with servers added from Settings (D95), the verbatim copy with patches
-  (D96), T3 Code's name and look at `/code` (D97), adding a server with one
-  click (D98), the front end as part of Factory (D99), anyone signed in adding
-  a server (D100), cost set aside (D101), automatic certificates (D102), 8 GB
-  servers (D103), the copy kept in the repo (D104), systemd on code servers
-  (D105), encrypted secrets (D106), projects on a code server, with each session
-  started in one (D107), each person's own GitHub sign-in on their server (D108),
-  each person's own coding agent accounts (D109), any repo the person's GitHub
-  account can reach as a project (D110), a way back to Factory from `/code`
-  (D111), T3 Code settings that Factory covers hidden (D112) and unused code, plans and docs
-  removed (D113).
+  deleted (D93), Google Cloud access with a key in `.envs/` (D94), the
+  removal of unused code, plans and docs (D113), and the removal of T3 Code
+  at `/code` (D114).
   See `decisions.md` for
   the rest.
 - The docs describe the target. The code describes today. When they disagree,
@@ -146,11 +113,7 @@ apps/factory/                The web app (@birdwatch/factory-app, D67): TanStack
                              /sign-in, /invite/<token>, /forgot-password and /reset-password, and
                              server routes: /api/auth/* (Better Auth), /api/v1/* (forwards
                              the board's HTTP API to Convex) and /mcp (the board's MCP server
-                             for coding agents, src/lib/mcp.ts, D77), and /code/* (code.$.ts,
-                             behind Factory's sign-in, D99, P119; built app in public/code).
-                             Settings has a Code group: Servers, where each of your servers is a
-                             card with its sign-ins and projects (D95, D107–D110), and Cloud
-                             accounts for owners (P127).
+                             for coding agents, src/lib/mcp.ts, D77).
                              src/shell/: the board's frame (sidebar, top bar, right panel, Mod+K).
                              src/features/: chat, channels, links, tasks, activity, inbox, search,
                              settings, auth. src/data/:
@@ -163,10 +126,6 @@ packages/backend/            Convex code only (@birdwatch/factory-backend, D66, 
                              Better Auth (auth.ts), people and tokens, invitations (invites.ts),
                              email through SendGrid (emails.ts, D76), seed.ts, timers.ts (lease
                              expiry, old idempotency keys) and crons.ts (the daily cleanup job).
-                             codeServers.ts and codeServersNode.ts are the code servers'
-                             control plane (Proposed, P126). codeServerRemote.ts asks the helper
-                             on a server for pairing tokens, sign-ins and projects (Proposed,
-                             P128); it never loads Google's library, so those clicks stay quick.
                              convex-test tests in convex/*.test.ts. Pushed to the Convex dev
                              deployment first, then to production.
 packages/typescript-config/  Shared tsconfig: base.json (NodeNext, strict,
@@ -177,18 +136,7 @@ packages/ui/                 src/vendor/t3code/ holds 74 copied T3 Code files in
                              src/lib/ holds stand-ins. UI libraries installed (D58). Used by
                              apps/factory.
 scripts/upstream/sync.ts     The sync script: copies and syncs upstream code (D51).
-scripts/code/                sync.ts writes code/ (pnpm code, D96); build-web.ts builds /code.
-code/                        Verbatim T3 Code server, web app and shared packages, with our patches
-                             and overlay (D96). Written by pnpm code at a pinned commit.
-infra/code-server/           VM setup (Decided, D105): bootstrap.sh, setup.sh, Caddyfile, two
-                             systemd units and README.md. pair-helper.mjs and helper/ are the
-                             helper: pairing tokens, sign-ins and projects (Proposed, P128).
-                             Its node:test tests sit in helper/ and, against stub tools, test/.
 vendor/t3code/               manifest.jsonc, lock.json, LICENSE, NOTES.md for the UI file sets.
-                             code.jsonc, code-overlay/ (19 files), code-patches/ (ten patches)
-                             and code-tests/ (tests of the overlay files with no React: the
-                             note, sign-ins, settings, SSH targets, one person per browser)
-                             for code/ (D96, P137–P147).
 .oxlintrc.json               oxlint 1.94.0 with T3 Code's lint rules (D54): lints the repo.
 .oxfmtrc.json                oxfmt 0.79.0 with T3 Code's settings (D54): formats the repo,
                              Markdown too, and every copied file.
@@ -205,9 +153,7 @@ docs/webapp/                 Guide to the UI code in packages/ui, and how apps/f
 docs/board/api.md            The board's HTTP API as built (Proposed, P87).
 docs/board/agents.md         How coding agents connect to the board: the setup guide a person hands
                              to their agent, and how to change the plugin (D77).
-docs/code/                   T3 Code at /code (D95–D110): the copy, servers with their sign-ins
-                             and projects, and cloud accounts. gcp-access.md: using Factory's
-                             Google Cloud key (D94).
+docs/gcp-access.md           Using Factory's Google Cloud access (D94), kept and unused since D114.
 plugins/factory/             The Factory plugin for Claude Code and Codex (D77): one manifest and
                              one MCP settings file each, and the shared board skill
                              (skills/board/SKILL.md). Bump the version in both manifests on any
@@ -229,39 +175,38 @@ Code guide (D60): [docs/webapp](docs/webapp/README.md).
 
 ## Read first
 
-| Area                 | Doc                                                                                                                                       |
-| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| What we are building | [00](docs/design/00-vision.md)                                                                                                            |
-| How T3 Code works    | [03](docs/design/03-t3code-study.md)                                                                                                      |
-| Web app and clients  | [09](docs/design/09-webapp.md)                                                                                                            |
-| Copying from T3 Code | [11](docs/design/11-upstream-vendoring.md)                                                                                                |
-| Web UI code          | [docs/webapp](docs/webapp/README.md)                                                                                                      |
-| The board            | [board plan](docs/plans/board/README.md), [HTTP API](docs/board/api.md), [agents guide](docs/board/agents.md)                             |
-| Code                 | [the copy](docs/code/README.md), [servers and cloud accounts](docs/code/servers.md), [Google Cloud access](docs/code/gcp-access.md) (D94) |
+| Area                 | Doc                                                                                                           |
+| -------------------- | ------------------------------------------------------------------------------------------------------------- |
+| What we are building | [00](docs/design/00-vision.md)                                                                                |
+| How T3 Code works    | [03](docs/design/03-t3code-study.md)                                                                          |
+| Web app and clients  | [09](docs/design/09-webapp.md)                                                                                |
+| Copying from T3 Code | [11](docs/design/11-upstream-vendoring.md)                                                                    |
+| Web UI code          | [docs/webapp](docs/webapp/README.md)                                                                          |
+| The board            | [board plan](docs/plans/board/README.md), [HTTP API](docs/board/api.md), [agents guide](docs/board/agents.md) |
+| Google Cloud access  | [docs/gcp-access.md](docs/gcp-access.md) (D94)                                                                |
 
 ## Commands
 
 pnpm 10.33.0 (`packageManager`), Node 24 or later (`engines`), Turborepo 2,
 TypeScript 5.9. Workspaces: `apps/*`, `packages/*`.
 
-| Command                                                                                                     | What it does today                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| ----------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `pnpm install`                                                                                              | Install all workspaces (`corepack pnpm install` when pnpm is not on the PATH).                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| `pnpm dev`                                                                                                  | `turbo run dev`: the web app on :3000 (`vite dev` in `apps/factory`). It needs `VITE_CONVEX_URL` and `VITE_CONVEX_SITE_URL`; point them at the Convex dev deployment (the values of `DEV_CONVEX_URL` and `DEV_CONVEX_SITE_URL`), never at production. Start it only when the user asks: changes are checked on the dev environment instead.                                                                                                                                                    |
-| `pnpm build`                                                                                                | First builds T3 Code's web app for `/code` with `scripts/code/build-web.ts`, into `apps/factory/public/code`, then runs `vite build` in `apps/factory`. `FACTORY_SKIP_CODE_BUILD=1` skips the `/code` build. Nitro writes Vercel's build output when it builds on Vercel.                                                                                                                                                                                                                      |
-| `pnpm lint`                                                                                                 | oxlint with T3 Code's rules over every file outside vendored folders, then over vendored folders without the unused-directive report (P32). It also bans `useQuery` and `useMutation` from `convex/react` in `apps/factory` outside `src/data/`, so reads and writes go through TanStack Query (D72).                                                                                                                                                                                          |
-| `pnpm format`                                                                                               | oxfmt: formats the whole repo, Markdown included (not `_references/`, `.agents/`, `.claude/`, `pnpm-lock.yaml`, generated route trees and Convex files, or build output).                                                                                                                                                                                                                                                                                                                      |
-| `pnpm check`                                                                                                | `oxfmt --check`, then `pnpm lint`. CI-safe, read-only.                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| `pnpm typecheck`                                                                                            | `tsr generate && tsc --noEmit` in `apps/factory`, `tsc --noEmit -p convex` in `packages/backend`, `tsc --noEmit` in `packages/ui`, then `tsc -p scripts`.                                                                                                                                                                                                                                                                                                                                      |
-| `pnpm --filter @birdwatch/factory-backend run deploy`                                                       | `convex deploy`: pushes `packages/backend/convex/` to the production Convex deployment. Needs `CONVEX_DEPLOY_KEY` (in `.envs/.env.production`) in the environment. Keep `run`: `pnpm deploy` is pnpm's own command. Deploy only when the user asks, after the change was checked on dev.                                                                                                                                                                                                       |
-| A push or merge to `main` (or `dev`) on GitHub                                                              | Deploys production (or the dev environment) on its own (Decided, D80). The Vercel project `factory` (or `factory-dev`) builds, pushes the backend to its Convex deployment, then builds the web app. Builds for other branches are skipped, so pull requests get no preview. Push or merge only when the user asks.                                                                                                                                                                            |
-| `vercel deploy --prod`                                                                                      | Deploys the web app to production (Vercel project `factory`) from the repo root. `.vercel/` (git-ignored) links the project, whose root directory is `apps/factory` (P85); `.vercelignore` keeps secrets out of the upload. Deploy only when the user asks.                                                                                                                                                                                                                                    |
-| `CONVEX_DEPLOY_KEY=<DEV_CONVEX_DEPLOY_KEY> pnpm --filter @birdwatch/factory-backend exec convex dev --once` | Pushes `packages/backend/convex/` to the Convex dev deployment (`shiny-beagle-980`, D75) and regenerates `convex/_generated`. Put the value of `DEV_CONVEX_DEPLOY_KEY` from `.envs/.env.production` in the environment without printing it. The dev deployment has its own data (the admin account and the board `main`) and its own variables: `SITE_URL`, `BETTER_AUTH_SECRET`, `SENDGRID_API_KEY` and `EMAIL_FROM`.                                                                         |
-| `VERCEL_ORG_ID=<VERCEL_TEAM_ID> VERCEL_PROJECT_ID=<DEV_VERCEL_PROJECT_ID> vercel deploy --prod`             | Deploys the web app from the repo root to the dev environment: the Vercel project `factory-dev`, at `https://dev.factory.birdwatch.com` (D75). Its build first pushes the backend to the Convex dev deployment (the project holds the dev deploy key), then builds the app against it. Check a change here before production.                                                                                                                                                                  |
-| `pnpm upstream <command>`                                                                                   | The sync script: `status`, `diff`, `deps`, `add`, `pull`, `check`, `drop`. See below.                                                                                                                                                                                                                                                                                                                                                                                                          |
-| `pnpm code <command>`                                                                                       | The whole-app copy script (`scripts/code/sync.ts`): `status`, `pull [sha]`, `check`, `diff`, `save <name>`. Writes or checks `code/` from its pinned manifest, overlay and patches (D96). See [docs/code](docs/code/README.md).                                                                                                                                                                                                                                                                |
-| `pnpm test`                                                                                                 | `turbo run test`: vitest in `apps/factory` (the web app's pure helpers, and the MCP server driven through the official MCP client) and in `packages/backend` (convex-test: read state, mentions, invitations, with SendGrid faked). Then the helper's tests and the tests of T3 Code's overlay: `node --test "infra/code-server/**/*.test.mjs" "vendor/t3code/code-tests/*.test.ts"`. Run one: `pnpm --filter @birdwatch/factory-app test` or `pnpm --filter @birdwatch/factory-backend test`. |
-| `pnpm clean`                                                                                                | Removes root `node_modules` and `.turbo`.                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| Command                                                                                                     | What it does today                                                                                                                                                                                                                                                                                                                                                                                                     |
+| ----------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm install`                                                                                              | Install all workspaces (`corepack pnpm install` when pnpm is not on the PATH).                                                                                                                                                                                                                                                                                                                                         |
+| `pnpm dev`                                                                                                  | `turbo run dev`: the web app on :3000 (`vite dev` in `apps/factory`). It needs `VITE_CONVEX_URL` and `VITE_CONVEX_SITE_URL`; point them at the Convex dev deployment (the values of `DEV_CONVEX_URL` and `DEV_CONVEX_SITE_URL`), never at production. Start it only when the user asks: changes are checked on the dev environment instead.                                                                            |
+| `pnpm build`                                                                                                | Runs `vite build` in `apps/factory`. Nitro writes Vercel's build output when it builds on Vercel.                                                                                                                                                                                                                                                                                                                      |
+| `pnpm lint`                                                                                                 | oxlint with T3 Code's rules over every file outside vendored folders, then over vendored folders without the unused-directive report (P32). It also bans `useQuery` and `useMutation` from `convex/react` in `apps/factory` outside `src/data/`, so reads and writes go through TanStack Query (D72).                                                                                                                  |
+| `pnpm format`                                                                                               | oxfmt: formats the whole repo, Markdown included (not `_references/`, `.agents/`, `.claude/`, `pnpm-lock.yaml`, generated route trees and Convex files, or build output).                                                                                                                                                                                                                                              |
+| `pnpm check`                                                                                                | `oxfmt --check`, then `pnpm lint`. CI-safe, read-only.                                                                                                                                                                                                                                                                                                                                                                 |
+| `pnpm typecheck`                                                                                            | `tsr generate && tsc --noEmit` in `apps/factory`, `tsc --noEmit -p convex` in `packages/backend`, `tsc --noEmit` in `packages/ui`, then `tsc -p scripts`.                                                                                                                                                                                                                                                              |
+| `pnpm --filter @birdwatch/factory-backend run deploy`                                                       | `convex deploy`: pushes `packages/backend/convex/` to the production Convex deployment. Needs `CONVEX_DEPLOY_KEY` (in `.envs/.env.production`) in the environment. Keep `run`: `pnpm deploy` is pnpm's own command. Deploy only when the user asks, after the change was checked on dev.                                                                                                                               |
+| A push or merge to `main` (or `dev`) on GitHub                                                              | Deploys production (or the dev environment) on its own (Decided, D80). The Vercel project `factory` (or `factory-dev`) builds, pushes the backend to its Convex deployment, then builds the web app. Builds for other branches are skipped, so pull requests get no preview. Push or merge only when the user asks.                                                                                                    |
+| `vercel deploy --prod`                                                                                      | Deploys the web app to production (Vercel project `factory`) from the repo root. `.vercel/` (git-ignored) links the project, whose root directory is `apps/factory` (P85); `.vercelignore` keeps secrets out of the upload. Deploy only when the user asks.                                                                                                                                                            |
+| `CONVEX_DEPLOY_KEY=<DEV_CONVEX_DEPLOY_KEY> pnpm --filter @birdwatch/factory-backend exec convex dev --once` | Pushes `packages/backend/convex/` to the Convex dev deployment (`shiny-beagle-980`, D75) and regenerates `convex/_generated`. Put the value of `DEV_CONVEX_DEPLOY_KEY` from `.envs/.env.production` in the environment without printing it. The dev deployment has its own data (the admin account and the board `main`) and its own variables: `SITE_URL`, `BETTER_AUTH_SECRET`, `SENDGRID_API_KEY` and `EMAIL_FROM`. |
+| `VERCEL_ORG_ID=<VERCEL_TEAM_ID> VERCEL_PROJECT_ID=<DEV_VERCEL_PROJECT_ID> vercel deploy --prod`             | Deploys the web app from the repo root to the dev environment: the Vercel project `factory-dev`, at `https://dev.factory.birdwatch.com` (D75). Its build first pushes the backend to the Convex dev deployment (the project holds the dev deploy key), then builds the app against it. Check a change here before production.                                                                                          |
+| `pnpm upstream <command>`                                                                                   | The sync script: `status`, `diff`, `deps`, `add`, `pull`, `check`, `drop`. See below.                                                                                                                                                                                                                                                                                                                                  |
+| `pnpm test`                                                                                                 | `turbo run test`: vitest in `apps/factory` (the web app's pure helpers, and the MCP server driven through the official MCP client) and in `packages/backend` (convex-test: read state, mentions, invitations, with SendGrid faked). Run one: `pnpm --filter @birdwatch/factory-app test` or `pnpm --filter @birdwatch/factory-backend test`.                                                                           |
+| `pnpm clean`                                                                                                | Removes root `node_modules` and `.turbo`.                                                                                                                                                                                                                                                                                                                                                                              |
 
 The first owner and the board `main` come from `seed:setup` in
 `packages/backend/convex/seed.ts`, run once after the first deploy (done for
@@ -326,9 +271,7 @@ you make any other architecture choice.
 ## Code from upstream (T3 Code)
 
 T3 Code is our main reference ([03-t3code-study.md](docs/design/03-t3code-study.md)).
-We rebuild its good parts (D1), except the verbatim copy at `/code` (D96).
-That copy uses `pnpm code`; see [docs/code](docs/code/README.md). The rules below
-describe the UI file sets.
+We rebuild its good parts (Decided, D1).
 
 - `_references/` is read-only and git-ignored. Never edit, build in, or
   import from it. To rebuild it:
@@ -347,9 +290,7 @@ describe the UI file sets.
   `vendor/t3code/NOTES.md`.
 - Never copy T3 branding into the UI file sets: names, logos, icons, wordmark or app copy. The MIT
   license covers code only. Keep `vendor/t3code/LICENSE` and the header in
-  each copied file. `pnpm upstream check` fails on brand words. It does not
-  check `code/`, which keeps T3's name and look (D97); the trademark question
-  is Open (O53).
+  each copied file. `pnpm upstream check` fails on brand words.
 - Read before you sync: `diff`, then the upstream commit messages, then
   `pull`. If upstream's `vite-plus` changed, bump oxlint and oxfmt to the
   versions it pins, in the same change

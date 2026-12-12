@@ -7,7 +7,6 @@ import { CircleCheckIcon, LinkIcon } from "lucide-react";
 import { type FormEvent, useState } from "react";
 
 import { authClient } from "~/lib/auth-client";
-import { signOutOfFactory } from "~/lib/sign-out";
 
 import { authErrorText, thrownAuthErrorText } from "./auth-errors";
 import { fieldAria, FormField, useFocusFirstInvalid } from "./form-field";
@@ -81,7 +80,7 @@ export function ResetPasswordForm({ token }: { token: string }) {
     }
     // The reset ended every session of the account. Clear this browser's cookie too, so the
     // sign-in page does not see a session that no longer works.
-    await signOutOfFactory().catch(() => undefined);
+    await authClient.signOut().catch(() => undefined);
     setPending(false);
     setOutcome("changed");
   }

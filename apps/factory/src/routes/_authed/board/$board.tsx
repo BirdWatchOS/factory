@@ -7,7 +7,7 @@ import { createFileRoute } from "@tanstack/react-router";
 
 import { q, throwRouteError } from "~/data/queries";
 import { validateBoardSearch } from "~/lib/board-search";
-import { signOutOfFactory } from "~/lib/sign-out";
+import { authClient } from "~/lib/auth-client";
 import { AppShell } from "~/shell/app-shell";
 
 export const Route = createFileRoute("/_authed/board/$board")({
@@ -38,7 +38,7 @@ function BoardLayout() {
 }
 
 async function signOut() {
-  await signOutOfFactory();
+  await authClient.signOut();
   window.location.assign("/sign-in");
 }
 

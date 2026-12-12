@@ -16,16 +16,6 @@ How the copying works: [docs/design/11-upstream-vendoring.md](../../docs/design/
 - Copies the app never used were removed on 2026-12-12: three whole file sets and 30 files from
   the others. See [Removed as unused](#removed-as-unused-2026-12-12).
 
-## The /code copy
-
-**Decided (D96).** `code/` is a separate whole-app copy, with its own manifest
-([code.jsonc](./code.jsonc)), [overlay](./code-overlay/) and [patches](./code-patches/).
-It uses `pnpm code` and is not tracked in `lock.json`. See
-[docs/code](../../docs/code/README.md).
-
-`pnpm upstream check`'s brand check does not cover it. **Decided (D97):** `/code`
-keeps T3 Code's name and look; the trademark question is **Open (O53)**.
-
 ## File sets
 
 | File set                 | Files | What                                                                                                                                                                                                                                                        |

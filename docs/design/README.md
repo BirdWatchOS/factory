@@ -5,8 +5,7 @@ and a coding agent, and gives it a task. They watch it work, answer its
 questions, and take the result ([vision](./00-vision.md)).
 
 We learn from T3 Code (`_references/t3code`), an open-source GUI for coding
-agents. We take its good parts and rebuild them in our own design (Decided, D1),
-except the verbatim copy at `/code` (Decided, D96).
+agents. We take its good parts and rebuild them in our own design (Decided, D1).
 
 These docs describe the whole system and stay with the project: when the
 design changes, they change with it (D16).
@@ -18,33 +17,30 @@ design changes, they change with it (D16).
 > show titled threads as a Slack-style timeline of topic cards, oldest at the top.
 > Replies never move a card. Thread and task panels open at the latest reply or the unread **New** line.
 > Tasks stand alone, linked to roots; old tasks move out of channels.
-> **Decided (D95–D110, 2026-12-10):** T3 Code runs at `/code`, with servers added
-> from Settings in one click. The front end is part of Factory; T3 Code's backend runs on each
-> server. Each person signs their own server in to GitHub and to Claude Code or Codex, adds
-> GitHub repos to it as projects, and starts each session in a project. The verbatim copy has
-> our overlay and patches, and keeps T3's name and look. Other details are Proposed (P119, P120,
-> P122, P124, P126–P137). Open: the trademark question (O53) and three questions about
-> servers (O54–O57). See [docs/code](../code/README.md).
-> Apart from `/code`, the rest of Factory, running coding agents in sessions, is still design only (D8).
+> Running coding agents in sessions is still design only (Decided, D8).
 > **Decided (D61):** the architecture
 > is being reworked. Its docs, diagrams, server and runner code, and decisions
 > were removed on 2026-12-07; they are in git at commit `f78ff77`.
 > **Decided (D113, 2026-12-12):** unused code, plans and docs were removed, among them the
 > deprecated factory study and the agent machines plan; they are in git at commit `017b9b5`.
+> **Decided ([D114](./decisions.md#d114), 2026-12-12).** Factory removed T3 Code at
+> `/code` and its code servers. The
+> [removed docs are in git](https://github.com/BirdWatchOS/factory/blob/6946cc7/docs/code/README.md).
 > Every statement is marked **Decided** (the user said so), **Proposed** (our
 > recommendation, waiting for a yes), or **Open** (needs a decision).
 
 ## Reading order
 
-| #   | Doc                                              | What it answers                                                                                                   |
-| --- | ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
-| 00  | [Vision and principles](./00-vision.md)          | What we are building, for whom, and what we will not build.                                                       |
-| 02  | [Glossary](./02-glossary.md)                     | The words we use for copying from upstream, for code servers, for the factory, the board plan and agent machines. |
-| 03  | [T3 Code study](./03-t3code-study.md)            | How T3 Code works.                                                                                                |
-| 09  | [Web app and clients](./09-webapp.md)            | The TanStack Start web app today and as planned, the UI we lift from T3 Code, later clients.                      |
-| 11  | [Upstream vendoring](./11-upstream-vendoring.md) | The copy script, the pinned T3 Code commit, and how we sync later.                                                |
-| —   | [Decisions](./decisions.md)                      | Every Decided / Proposed / Open item in one list.                                                                 |
-| —   | [References](./references.md)                    | Sources: T3 Code files and vendor docs, with dates read.                                                          |
+| #   | Doc                                              | What it answers                                                                                 |
+| --- | ------------------------------------------------ | ----------------------------------------------------------------------------------------------- |
+| 00  | [Vision and principles](./00-vision.md)          | What we are building, for whom, and what we will not build.                                     |
+| 02  | [Glossary](./02-glossary.md)                     | The words we use for copying from upstream, for the factory, the board plan and agent machines. |
+| 03  | [T3 Code study](./03-t3code-study.md)            | How T3 Code works.                                                                              |
+| 09  | [Web app and clients](./09-webapp.md)            | The TanStack Start web app today and as planned, the UI we lift from T3 Code, later clients.    |
+| 11  | [Upstream vendoring](./11-upstream-vendoring.md) | The copy script, the pinned T3 Code commit, and how we sync later.                              |
+| —   | [Access to Google Cloud](../gcp-access.md)       | Factory's Google Cloud project, service accounts and key.                                       |
+| —   | [Decisions](./decisions.md)                      | Every Decided / Proposed / Open item in one list.                                               |
+| —   | [References](./references.md)                    | Sources: T3 Code files and vendor docs, with dates read.                                        |
 
 The numbers have gaps: 01, 04–08, 10 and 12–15 were the architecture docs
 removed by D61. A new doc still takes the next free number (`16-...md`).
@@ -65,20 +61,15 @@ Our own message board for people and coding agents has its own plan, beside thes
 (P50–P89) and Open (O26–O44).
 
 Running coding agents on our own cloud machines, one per person on Google Compute Engine, had
-its own plan, written on 2026-12-09 at the user's request. The code servers built on 2026-12-10
-took another shape (systemd and no idle stop, D105), so the plan was unused and was removed on
+its own plan, written on 2026-12-09 at the user's request. The unused plan was removed on
 2026-12-12 (Decided, [D113](./decisions.md#d113)). It is in git at commit `017b9b5`:
 [the agent machines plan](https://github.com/BirdWatchOS/factory/blob/017b9b5/docs/plans/agent-machines/README.md).
 Its rows stay: Proposed ([P110](./decisions.md#p110)–[P118](./decisions.md#p118)) and Open
-([O48](./decisions.md#o48)–[O52](./decisions.md#o52)). Access to Google Cloud is Decided
-([D94](./decisions.md#d94)): the project `birdwatch-ai` and a service account key in the
-git-ignored `.envs/`, as [docs/code/gcp-access.md](../code/gcp-access.md) describes. T3 Code's
-server runs as it is, with our patches (Decided, [D96](./decisions.md#d96), settling O47).
+([O48](./decisions.md#o48)–[O52](./decisions.md#o52)).
 
-T3 Code at `/code`, its copy, servers with their sign-ins and projects, and cloud accounts are
-documented in [docs/code](../code/README.md) (Decided, D95–D110; other details Proposed, P119,
-P120, P122, P124 and P126–P137; Open: the trademark, O53, and three questions about servers,
-O54–O57).
+**Decided ([D94](./decisions.md#d94)).** Factory keeps the Google Cloud project
+`birdwatch-ai` and its service account key in the git-ignored `.envs/`. See the
+[access guide](../gcp-access.md).
 
 ## Code guide
 

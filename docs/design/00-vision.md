@@ -14,15 +14,13 @@ a Node process on your machine (or a box you own) that owns the harness
 processes, the git checkout, a SQLite database and a WebSocket. Remote access
 is added on top with relays and tunnels.
 
-**Decided (D1, amended by D96 for `/code`):** we keep the ideas that do not depend
-on the local-server shape, and we rebuild the rest. `/code` uses a verbatim copy
-with our patches. See the [T3 Code study](./03-t3code-study.md) and
-[the copy](../code/README.md).
+**Decided (D1).** We keep the ideas that work without a local server and rebuild
+the rest. See the [T3 Code study](./03-t3code-study.md).
 
-**Proposed (P110):** run one such long-lived server per person, on a cloud machine we host. Its
-plan was removed as unused on 2026-12-12 (Decided, D113); it is in git at commit `017b9b5`
-([agent machines plan](https://github.com/BirdWatchOS/factory/blob/017b9b5/docs/plans/agent-machines/README.md)).
-**Decided (D96, settling O47):** T3 Code's server runs as it is, with our patches.
+**Proposed (P110).** The
+[agent machines plan](https://github.com/BirdWatchOS/factory/blob/017b9b5/docs/plans/agent-machines/README.md)
+described one long-lived server per person on a cloud machine we host.
+The plan was removed as unused on 2026-12-12 (Decided, [D113](./decisions.md#d113)).
 
 ## Goals
 
@@ -50,9 +48,8 @@ These come partly from T3 Code's own `AGENTS.md`, which we agree with.
 2. **Copy from upstream on purpose.** Code we take from T3 Code is copied by a
    script, pinned to a commit, and diffable later. **(Decided, D7.)** See
    [upstream vendoring](./11-upstream-vendoring.md).
-3. **Own branding.** T3 Code's MIT license covers code only. We never use the
-   T3 name, logos or icons outside `/code`. **Decided (D97):** `/code` keeps
-   T3 Code's name and look; the trademark question is **Open (O53)**.
+3. **Own branding (Decided, D73).** The board uses T3 Code's look and feel.
+   Factory uses its own name, logos and icons.
 
 ## Who uses it
 
