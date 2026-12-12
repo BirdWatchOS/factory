@@ -675,7 +675,7 @@ first two in short.
 - **Whoever holds a cloud account's Google key can log in to any server made with it.** They can
   then use the sign-ins on it. Owners add that key, and Factory keeps it encrypted (D106). What
   Factory's own key may do is in
-  [04](../plans/agent-machines/04-gcp-access.md#what-the-key-can-and-cannot-do).
+  [Access to Google Cloud](./gcp-access.md#what-the-key-can-and-cannot-do).
 - **Stopping a server does not sign it out.** The sign-ins are still on its disk when it starts
   again.
 

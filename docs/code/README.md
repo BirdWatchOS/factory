@@ -4,7 +4,8 @@
 `https://factory.birdwatch.com/code`, and T3 Code's server on Google Compute Engine
 machines that people add from Factory's settings. The app at `/code` can switch between
 those servers. This page is about the copy of T3 Code. The servers and cloud accounts are in
-[servers.md](./servers.md).
+[servers.md](./servers.md), and how Factory reaches Google Cloud is in
+[gcp-access.md](./gcp-access.md).
 
 ## Words
 
@@ -32,24 +33,27 @@ keeps its own look.
 
 The manifest [vendor/t3code/code.jsonc](../../vendor/t3code/code.jsonc) lists it. In short:
 
-| Taken                                                         | Why                                              |
-| ------------------------------------------------------------- | ------------------------------------------------ |
-| `apps/server`                                                 | T3 Code's server, which runs on each code server |
-| `apps/web`                                                    | The web app served at `/code`                    |
-| `packages/*`                                                  | Shared code both of them import                  |
-| Root files, `scripts/lib`, `patches`, `assets/prod`, licenses | What the install and the builds need             |
+| Taken                                                                                              | Why                                              |
+| -------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
+| `apps/server`                                                                                      | T3 Code's server, which runs on each code server |
+| `apps/web`                                                                                         | The web app served at `/code`                    |
+| `packages/*`                                                                                       | Shared code both of them import                  |
+| Root files, the build helpers from `scripts/lib`, `patches`, one icon from `assets/prod`, licenses | What the install and the builds need             |
 
-Left out: the desktop and mobile apps, T3's own cloud services (`infra/`), docs, tests and
-test fixtures. About 107 MB and 4,000 files are copied.
+Left out: the desktop and mobile apps, T3's own cloud services (`infra/`) and docs. Also left
+out: tests, with the test kits, test helpers and fixtures only they use; T3's dev, debug,
+fixture-recording, code generation and maintenance scripts (in `apps/server`, `apps/web` and
+three packages); the GraphQL files only `generate` reads; T3's own Vercel and shadcn settings;
+and T3's READMEs (`apps/web/deps/README.md` stays, because `.pnpmfile.cjs` points to it). About
+89 MB and 3,500 files are copied (counted on 2026-12-12).
 
 ## Our changes
 
-Three kinds, applied in this order by the script:
+Two kinds, applied in this order by the script:
 
 1. **Overlay files** in [vendor/t3code/code-overlay](../../vendor/t3code/code-overlay/): whole
    new files that T3 does not have. Today 19, all in `apps/web/src/factory/` (table below).
-2. **Renames**: none. The user keeps T3 Code's name (D97).
-3. **Patches** in [vendor/t3code/code-patches](../../vendor/t3code/code-patches/), applied with
+2. **Patches** in [vendor/t3code/code-patches](../../vendor/t3code/code-patches/), applied with
    `git apply` in name order. Each one is small (table below).
 
 | Overlay file              | What it does                                                                                                                                                                                                                                                                                                                                                                 |
@@ -217,5 +221,6 @@ T3 Code's [TRADEMARK.md](https://github.com/pingdotgg/t3code/blob/main/TRADEMARK
 icons. It asks anyone who publishes a fork, build or website to use their own branding, and to
 make it "unmistakably clear" that the project is unofficial and not affiliated with T3 Tools.
 Keeping the name (D97) goes against the first part. `/code` sits behind Factory's sign-in, but
-the repo is public and `code/assets/prod` holds T3's icons. What to do about it (an
-"unofficial" notice, our own name and icons in an overlay, or both) is Open (O53).
+the repo is public, and T3's icons are in it: `code/assets/prod/t3-black-web-apple-touch-180.png`
+and the favicons and icons in `code/apps/web/public`. What to do about it (an "unofficial"
+notice, our own name and icons in an overlay, or both) is Open (O53).

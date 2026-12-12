@@ -165,8 +165,9 @@ A crashed turn can be continued with a **new** run that carries
 earlier actions already happened before repeating them.
 
 The full durability path (commit, outbox, recovery, supervision), what it does not promise,
-and what it needs from a host are in the agent machines plan's
-[durability doc](../plans/agent-machines/01-durability.md).
+and what it needs from a host were written up in the agent machines plan's
+[durability doc](https://github.com/BirdWatchOS/factory/blob/017b9b5/docs/plans/agent-machines/01-durability.md).
+That plan was removed on 2026-12-12; the link points at it in git history.
 
 ## 8. Streaming and the client
 
@@ -192,8 +193,8 @@ virtualized timeline, React Compiler on. Details in [web app](./09-webapp.md).
 For Factory, **Decided (D58):** Streamdown renders markdown and shadcn/ui
 agent components are owned copies. **Proposed (P31):** the diff viewer waits
 for our Pierre worker provider and a pnpm patch carrying T3 Code's runtime
-fixes. We pin `@pierre/diffs` 1.7.2 unpatched today; those fixes are absent
-(source comparison read 2026-12-06, recorded in
+fixes. `@pierre/diffs` is not installed today (removed on 2026-12-12, unused);
+the fixes are absent from 1.7.2 (source comparison read 2026-12-06, recorded in
 [`vendor/t3code/NOTES.md`](../../vendor/t3code/NOTES.md)).
 
 **Proposed:** Legend List stays the default timeline scroller, and a

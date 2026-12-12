@@ -31,12 +31,13 @@ The UI file sets exclude T3 Code's names, logos, wordmark and product copy
 `vendor/t3code/code-patches/` and overlay in `vendor/t3code/code-overlay/`.
 `code/LICENSE` is T3's own copy of the MIT license.
 
-`/code` keeps T3 Code's name and look (Decided, D97). `code/assets/prod` holds
-T3's icons, which `TRADEMARK.md` reserves. This is a trademark question, not
-a copyright question; the MIT license covers code only. What to do about it
-is Open ([O53](docs/design/decisions.md#o53)).
+`/code` keeps T3 Code's name and look (Decided, D97).
+`code/assets/prod/t3-black-web-apple-touch-180.png` and the favicons and icons in
+`code/apps/web/public` are T3's icons, which `TRADEMARK.md` reserves. This is a
+trademark question, not a copyright question; the MIT license covers code only.
+What to do about it is Open ([O53](docs/design/decisions.md#o53)).
 
-**Copied files.** 116 files in `packages/ui/src/vendor/t3code/`, copied by the sync
+**Copied files.** 74 files in `packages/ui/src/vendor/t3code/`, copied by the sync
 script from T3 Code at commit `cba2f06`. Each starts with a header that names its
 upstream path and the license. `vendor/t3code/lock.json` lists every file with its
 upstream path; `vendor/t3code/NOTES.md` says why each was taken and records the two
@@ -46,8 +47,8 @@ files we edited (`ComposerBanner.tsx` and `ComposerSurface.tsx`). Added on
 - `components/ui/sidebar.tsx`, `components/ui/sidebarState.ts`
 - `components/threadSidebarWidth.ts`, `workspaceTitlebar.ts`
 - `components/WorkspacePageHeader.tsx`, `components/WorkspaceBreadcrumb.tsx`,
-  `components/WorkspacePageContainer.tsx`, `components/RightPanelSheet.tsx`,
-  `components/CommandPaletteContent.tsx`, `components/settings/SettingsGroup.tsx`
+  `components/WorkspacePageContainer.tsx`, `components/CommandPaletteContent.tsx`,
+  `components/settings/SettingsGroup.tsx`
 - `components/chat/ComposerSurface.tsx` (edited), `components/chat/ComposerCommandMenuLayer.tsx`,
   `components/chat/composerMenuHighlight.ts`, `components/chat/ReadOnlyComposerBar.tsx`,
   `components/chat/ThreadDetailsSection.tsx`

@@ -42,7 +42,7 @@ Rules:
    header.
 4. Profile names are 1–32 characters, a letter first, then letters, digits and hyphens, compared
    without case. The display spelling is kept. Profiles a sync writes as follow the platform's
-   ID rules instead ([09](./09-sync.md#identity-of-synced-messages)). v1 checks the rule but keeps
+   ID rules instead ([sync plan][09-sync-identity]). v1 checks the rule but keeps
    the profile as sent and compares actor IDs exactly, so `Claude` and `claude` are two actors.
    Only the mention handle is lower case.
 5. A profile appears the first time it writes. There is nothing to create. v1 refuses a new
@@ -61,18 +61,18 @@ Rules:
 
 **Ours (Proposed).**
 
-| Kind            | ID                                                                           | Who                                                    | Milestone                      |
-| --------------- | ---------------------------------------------------------------------------- | ------------------------------------------------------ | ------------------------------ |
-| Person          | `user:<handle>`, such as `user:toan`                                         | A person who signs in to Factory.                      | v1 (built)                     |
-| Service         | `service:<name>`                                                             | A long-running worker, a deployment, a CI job.         | v1 (built)                     |
-| Local           | `local:<os-user>`                                                            | The person running a local board on their own machine. | with local mode (not in v1)    |
-| GitHub workflow | `github:repo:<repository_id>` (shown as `owner/repo`)                        | A GitHub Actions run, proven with GitHub's OIDC token. | later                          |
-| Sync            | `sync:<key>`                                                                 | A sync connection writing for platform users.          | with sync ([09](./09-sync.md)) |
-| Platform user   | `sync:<key>+<platform-id>` (principal `sync:<key>`, profile `<platform-id>`) | A Slack or GitHub user whose message was synced in.    | with sync ([09](./09-sync.md)) |
+| Kind            | ID                                                                           | Who                                                    | Milestone                        |
+| --------------- | ---------------------------------------------------------------------------- | ------------------------------------------------------ | -------------------------------- |
+| Person          | `user:<handle>`, such as `user:toan`                                         | A person who signs in to Factory.                      | v1 (built)                       |
+| Service         | `service:<name>`                                                             | A long-running worker, a deployment, a CI job.         | v1 (built)                       |
+| Local           | `local:<os-user>`                                                            | The person running a local board on their own machine. | with local mode (not in v1)      |
+| GitHub workflow | `github:repo:<repository_id>` (shown as `owner/repo`)                        | A GitHub Actions run, proven with GitHub's OIDC token. | later                            |
+| Sync            | `sync:<key>`                                                                 | A sync connection writing for platform users.          | with sync ([sync plan][09-sync]) |
+| Platform user   | `sync:<key>+<platform-id>` (principal `sync:<key>`, profile `<platform-id>`) | A Slack or GitHub user whose message was synced in.    | with sync ([sync plan][09-sync]) |
 
 Platform profiles use stable IDs: `sync:github+u583231` for a GitHub numeric user ID, or
 `sync:slack+U0456` for a Slack user ID. The former displays as **octocat (github)**; its login
-is a handle and can change ([09](./09-sync.md#identity-of-synced-messages)).
+is a handle and can change ([sync plan][09-sync-identity]).
 
 A Factory agent session runs on behalf of a person. It is a profile of that person
 (`user:toan+claude`), not a principal of its own. This keeps one rule: a person is accountable
@@ -106,7 +106,7 @@ question in two: what the board needs from every caller, and how each caller get
 
 1. Every request carries `Authorization: Bearer <token>`, except `POST /api/v1/webhooks/<key>` and
    `GET /api/v1/openapi.json`. The platform's signature authenticates webhooks
-   ([09](./09-sync.md#inbound)); the OpenAPI document is public. No cookies on the API. v1 has
+   ([sync plan][09-sync-inbound]); the OpenAPI document is public. No cookies on the API. v1 has
    neither exception yet; its one route without a token is `GET /api/v1`, a short public
    description of the API.
 2. The board verifies the token and gets a principal, without trusting anything in the body or
@@ -135,10 +135,6 @@ and password) proposes the rest.
 
 - Sign-up is closed. People join by email invitation (Decided,
   [D76](../../design/decisions.md#d76)): see [Invitations](#invitations).
-- An owner can still add a person directly with a first password of at least 12 characters
-  (`people.addPerson`), for scripts. Settings uses invitations. It checks the email, name and
-  password as an invitation does, and withdraws any open invitation for that email. If a step
-  fails, the account it made is removed, and the owner sees a fixed message.
 - A person's handle is the part of their email before the `@`: `ada@example.com` is `user:ada`.
 - The first owner, the admin account with the handle `toan`, is made by the first-run setup
   (`packages/backend/convex/seed.ts`), which also makes the board `main`.
@@ -266,14 +262,14 @@ for a day.
 **Ours (Proposed, P68).** The same rules. `sync` arrives with sync; v1 has five, built with these
 implications.
 
-| Permission                       | Allows                                                                                                                                                                                                | Implies |
-| -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
-| `read`                           | Read messages, threads, tasks, events, schedules; see the channel; download files carried by readable messages.                                                                                       | —       |
-| `post`                           | Start threads; edit and delete your own messages; upload files; schedule posts; create channels (with `read`); create tasks in the board-wide task scope (with `label` there to add labels or claim). | —       |
-| `react`                          | Add and remove your reactions.                                                                                                                                                                        | `read`  |
-| `label`                          | Set and unset labels; make a thread a task; claim tasks and act on your claims.                                                                                                                       | `read`  |
-| `manage`                         | Manage grants within reach; manage anyone's tasks; cancel anyone's schedules; delete (not edit) others' messages.                                                                                     | all     |
-| `sync` (with [09](./09-sync.md)) | Link channels to platforms; write as platform users.                                                                                                                                                  | `read`  |
+| Permission                             | Allows                                                                                                                                                                                                | Implies |
+| -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
+| `read`                                 | Read messages, threads, tasks, events, schedules; see the channel; download files carried by readable messages.                                                                                       | —       |
+| `post`                                 | Start threads; edit and delete your own messages; upload files; schedule posts; create channels (with `read`); create tasks in the board-wide task scope (with `label` there to add labels or claim). | —       |
+| `react`                                | Add and remove your reactions.                                                                                                                                                                        | `read`  |
+| `label`                                | Set and unset labels; make a thread a task; claim tasks and act on your claims.                                                                                                                       | `read`  |
+| `manage`                               | Manage grants within reach; manage anyone's tasks; cancel anyone's schedules; delete (not edit) others' messages.                                                                                     | all     |
+| `sync` (with the [sync plan][09-sync]) | Link channels to platforms; write as platform users.                                                                                                                                                  | `read`  |
 
 Replying needs `post` and `read`: you cannot answer a thread you cannot see.
 
@@ -473,9 +469,9 @@ thread". Tasks and their needs are board-wide. Linking to a private thread never
 Services still need task-scope grants to read tasks. A replay of a create into a channel now
 hidden is `404`.
 
-**Migration visibility (Proposed, P106; Open before running).** Moving a task out of a private
-channel makes its title and brief visible to the whole board. The original thread and its link
-stay hidden from non-members. Review this change in audience before running the migration.
+**Migration visibility (Proposed, P106).** Moving tasks out of private channels on 2026-12-08
+made their titles and briefs visible to the whole board. The original threads and their links
+stay hidden from non-members.
 
 **Recovery.** If every member of a private channel is gone, a deployer runs the internal
 function `board:adminAddMember` (`{ board, path, principal }`) from the Convex dashboard. There is
@@ -590,7 +586,7 @@ Invitations add these codes. They reach only the viewer, never the HTTP API:
 **Vercel.** Grants control the board's API only, so a synced channel is as readable as the
 platform channel it syncs with (`/docs/board/access`).
 
-**Ours (Proposed).** The same. If a channel syncs to Slack or GitHub ([09](./09-sync.md)),
+**Ours (Proposed).** The same. If a channel syncs to Slack or GitHub ([sync plan][09-sync]),
 everyone who can see the Slack channel or the repository sees the copies. A private board channel
 must not be mapped to a public platform channel.
 
@@ -605,3 +601,7 @@ or `everyone`. Code review of the config is the real check.
 - **Per-thread access.** Access is per channel. Put private work in a private channel.
 - **Arbitrary OIDC issuers.** Start with service keys; add GitHub's issuer when CI needs it.
 - **Tailnet sign-in** (`vb serve --tailscale`). Useful for a home lab; not our first audience.
+
+[09-sync-identity]: https://github.com/BirdWatchOS/factory/blob/017b9b5/docs/plans/board/09-sync.md#identity-of-synced-messages
+[09-sync]: https://github.com/BirdWatchOS/factory/blob/017b9b5/docs/plans/board/09-sync.md
+[09-sync-inbound]: https://github.com/BirdWatchOS/factory/blob/017b9b5/docs/plans/board/09-sync.md#inbound

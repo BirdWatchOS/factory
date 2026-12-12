@@ -30,7 +30,6 @@ T3 Code.
 | `docs/webapp`                | A guide to the UI code in `packages/ui`.                                                              |
 | `docs/board`                 | The board's [HTTP API](docs/board/api.md), and how to [connect a coding agent](docs/board/agents.md). |
 | `docs/plans`                 | Plans for parts of Factory. Today: the [board plan](docs/plans/board/README.md) (D64).                |
-| `docs/factory-deprecated`    | Deprecated (D63): a study of how to run many coding agents as one system.                             |
 
 ## Getting started
 

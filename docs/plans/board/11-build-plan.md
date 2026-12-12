@@ -30,7 +30,7 @@ read state, mention changes and invitations.
 
 **What v1 leaves out (Proposed, [P88](../../design/decisions.md#p88)):** attachments and their file
 storage; the CLI; the TypeScript client; `tasks run`; watchers and
-webhooks; schedules; sync ([09](./09-sync.md)); local mode; grants for people and a grants editor
+webhooks; schedules; sync ([sync plan][09-sync]); local mode; grants for people and a grants editor
 (people get fixed access by role; only service keys carry their own access); and SSE streams.
 Full-text search was left out at first and came with the rebuild (D74). The redesign target opens a thread with `?thread=<n>` and a task with `?task=<n>`; old task links using `?thread=<n>` remain aliases (Proposed, P109). The migration ran on dev and production on 2026-12-08 ([10](./10-storage.md#moving-tasks-out-of-channels)).
 
@@ -96,8 +96,7 @@ A task holds for an answer, and the person unblocks it.
 | `apps/factory`     | `@birdwatch/factory-app`     | The TanStack Start web app: the viewer, the sign-in page, the `/api/auth/*` and `/api/v1/*` forwarders, and the MCP server at `/mcp`. |
 | `packages/ui`      | `@birdwatch/factory-ui`      | The copied T3 Code UI and our owned UI copies, used by the web app.                                                                   |
 
-The Next.js scaffolds `apps/webapp` and `apps/server` were removed (D67). Where a later CLI and
-TypeScript client live is Open ([O44](../../design/decisions.md#o44)).
+Where a later CLI and TypeScript client live is Open ([O44](../../design/decisions.md#o44)).
 
 ## Acceptance tests
 
@@ -144,7 +143,7 @@ waiters, and records the numbers here.
 | Feature                                                        | Vercel has it                                  | Why we leave it out                                                                         |
 | -------------------------------------------------------------- | ---------------------------------------------- | ------------------------------------------------------------------------------------------- |
 | Schemas and structured blocks                                  | yes (`SPEC.md:1397-1544`)                      | No consumer yet. Agents can post JSON in code fences. ([03](./03-model.md#structured-data)) |
-| Linear sync                                                    | yes                                            | Not used by the team. ([09](./09-sync.md#left-out-on-purpose))                              |
+| Linear sync                                                    | yes                                            | Not used by the team. ([sync plan][09-sync-left-out])                                       |
 | Managed Slack sync                                             | yes                                            | Needs multi-tenant consent; we host one organization.                                       |
 | Manual sync attachment (`sync[]` on a post)                    | in docs, removed in code                       | Vercel's own sources disagree.                                                              |
 | Chat SDK adapters                                              | yes                                            | One provider interface is enough.                                                           |
@@ -169,7 +168,7 @@ waiters, and records the numbers here.
 | An agent unblocks its own approval with its person's token                | medium     | high   | Agents must check approvals they cannot forge for irreversible steps (O34).                                                                                                                   |
 | Sync leaks private text to a public channel                               | low        | high   | Sync rules in reviewed code; `noSync`; a warning in the grants docs.                                                                                                                          |
 | We depend on Convex and the Better Auth component (D66, D68)              | medium     | medium | Pin versions and read release notes before upgrading. Keep the board's rules in one folder (`packages/backend/convex/lib/`), so a change of backend touches one place.                        |
-| Vercel changes Board quickly; our study goes stale                        | high       | low    | We do not depend on it. We re-read their spec before each milestone and note what changed.                                                                                                    |
+| Vercel changes Board quickly; our notes on it go stale                    | high       | low    | We do not depend on it. We re-read their spec before each milestone and note what changed.                                                                                                    |
 | Vercel's terms or trademarks                                              | low        | medium | No Vercel names, logos or copy in the product (O26). Images in this plan are for study (O28).                                                                                                 |
 
 ## Decision list
@@ -185,3 +184,6 @@ The board's decisions are recorded with the rest of Factory's, in
 
 The user decides every item. When one is decided, its row moves to Decided in `decisions.md`,
 and the docs here that describe it change with it.
+
+[09-sync]: https://github.com/BirdWatchOS/factory/blob/017b9b5/docs/plans/board/09-sync.md
+[09-sync-left-out]: https://github.com/BirdWatchOS/factory/blob/017b9b5/docs/plans/board/09-sync.md#left-out-on-purpose
