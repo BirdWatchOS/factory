@@ -1,0 +1,126 @@
+// The chat's Redis side in the web app (D120): a session's event stream, its turn lock, its stop
+// request and what the heartbeat check reads. Key names and the Lua scripts come from the harness
+// package (packages/harness-provider/src/generic/keys.ts), which the runner in the sandbox shares.
+import {
+  APPEND_SCRIPT,
+  FINISH_SCRIPT,
+  STOP_TTL_SECONDS,
+  TURN_LOCK_TTL_SECONDS,
+  chatKeys,
+  eventsFromEntries,
+  type HarnessError,
+  type HarnessEvent,
+  type HarnessEventBody,
+  type TurnOutcome,
+} from "@birdwatch/factory-harness-provider";
+import { Redis } from "@upstash/redis";
+
+/** The most events one read returns. */
+export const READ_LIMIT = 500;
+
+/** The Upstash REST URL and token, under Upstash's names or the ones Vercel's integration sets. */
+export function redisCredentials(): { url: string; token: string } | null {
+  const url = process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL;
+  const token = process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KV_REST_API_TOKEN;
+  return url && token ? { url, token } : null;
+}
+
+let client: Redis | undefined;
+
+/** One client per server process. Replies stay as Redis sent them: no JSON parsing. */
+function redis(): Redis {
+  if (!client) {
+    const credentials = redisCredentials();
+    if (!credentials) throw new Error("Redis is not configured: set UPSTASH_REDIS_REST_URL.");
+    client = new Redis({ ...credentials, automaticDeserialization: false });
+  }
+  return client;
+}
+
+/** The JSON stored for an event: the event without seq, which its stream entry ID carries. */
+function stored(sessionId: string, body: HarnessEventBody): string {
+  return JSON.stringify({ v: 1, at: new Date().toISOString(), sessionId, ...body });
+}
+
+/** Appends events to the session's stream, in order. Returns the seq of the last one. */
+export async function appendEvents(sessionId: string, bodies: HarnessEventBody[]): Promise<number> {
+  const seq = await redis().eval(
+    APPEND_SCRIPT,
+    [chatKeys.events(sessionId)],
+    bodies.map((body) => stored(sessionId, body)),
+  );
+  return Number(seq);
+}
+
+/**
+ * Ends a turn, once: appends turn.ended, records the outcome, and frees the turn lock and the stop
+ * request when they belong to this turn. Returns the seq of turn.ended, or 0 when the turn had
+ * already ended (the runner, or another caller, got there first).
+ */
+export async function finishTurn(
+  sessionId: string,
+  turnId: string,
+  outcome: TurnOutcome,
+  error?: HarnessError,
+): Promise<number> {
+  const body: HarnessEventBody = error
+    ? { type: "turn.ended", turnId, outcome, error }
+    : { type: "turn.ended", turnId, outcome };
+  const seq = await redis().eval(
+    FINISH_SCRIPT,
+    [
+      chatKeys.events(sessionId),
+      chatKeys.done(sessionId, turnId),
+      chatKeys.turn(sessionId),
+      chatKeys.stop(sessionId),
+    ],
+    [stored(sessionId, body), turnId, outcome],
+  );
+  return Number(seq);
+}
+
+/** Takes the session's turn lock for this turn. False when another turn holds it. */
+export async function lockTurn(sessionId: string, turnId: string): Promise<boolean> {
+  const result = await redis().set(chatKeys.turn(sessionId), turnId, {
+    nx: true,
+    ex: TURN_LOCK_TTL_SECONDS,
+  });
+  return result === "OK";
+}
+
+/** The turnId of the session's running turn, or null. */
+export async function runningTurn(sessionId: string): Promise<string | null> {
+  return (await redis().get<string>(chatKeys.turn(sessionId))) ?? null;
+}
+
+/** Asks the runner of this turn to stop. It reads the stop key with every beat. */
+export async function requestStop(sessionId: string, turnId: string): Promise<void> {
+  await redis().set(chatKeys.stop(sessionId), turnId, { ex: STOP_TTL_SECONDS });
+}
+
+/** Events after seq `after`, oldest first, at most READ_LIMIT, and the running turn's turnId. */
+export async function readEvents(
+  sessionId: string,
+  after: number,
+): Promise<{ events: HarnessEvent[]; running: string | null }> {
+  const [entries, running] = await redis()
+    .multi()
+    .xrange(chatKeys.events(sessionId), `${after + 1}-0`, "+", READ_LIMIT)
+    .get<string>(chatKeys.turn(sessionId))
+    .exec();
+  return { events: eventsFromEntries(entries), running: running ?? null };
+}
+
+/** What the heartbeat check reads about a turn: its done key, the beat and the stop request. */
+export async function turnFacts(
+  sessionId: string,
+  turnId: string,
+): Promise<{ done: boolean; beat: string | null; stop: string | null }> {
+  const [done, beat, stop] = await redis()
+    .multi()
+    .exists(chatKeys.done(sessionId, turnId))
+    .get<string>(chatKeys.beat(sessionId))
+    .get<string>(chatKeys.stop(sessionId))
+    .exec();
+  return { done: Number(done) > 0, beat: beat ?? null, stop: stop ?? null };
+}

@@ -7,7 +7,7 @@ is in [10](./10-storage.md).
 Everything here is **Proposed** unless it says otherwise. Each section says what Vercel Board
 does (cited at `vercel/board@a4236f4` or its public docs, read 2026-12-07), then what we do.
 
-v1 (built 2026-12-07) established the model in Convex (D66). The 2026-12-08 target adds titled threads in a Slack-style timeline of topic cards, standalone tasks and links (Decided, D81–D86; details Proposed, P106–P109). The existing rules are in
+v1's model is in Convex (D66). The target adds titled threads in a Slack-style timeline of topic cards, standalone tasks and links (Decided, D81–D86; details Proposed, P106–P109). The existing rules are in
 `packages/backend/convex/lib/content.ts`, `lib/reads.ts` and `lib/validate.ts`. Where v1 differs,
 the section says so. What v1 leaves out is listed in [11](./11-build-plan.md#what-v1-delivered).
 
@@ -72,9 +72,9 @@ Vercel's listing with prefix `dev/` leaves out `dev` itself, while its message f
 
 ### Members, topic and private channels
 
-**Ours (Proposed, [P97](../../design/decisions.md#p97) and [P98](../../design/decisions.md#p98), 2026-12-07).** Who may see and use a channel is in
+**Ours (Proposed, [P97](../../design/decisions.md#p97) and [P98](../../design/decisions.md#p98)).** Who may see and use a channel is in
 [05 · Channels and members](./05-identity-access.md#channels-and-members). The model adds optional
-fields to `channels` and one table. No existing row changes and there is no backfill.
+fields to `channels` and one table.
 
 | Field on `channels` | Meaning                                                                                                                                                                        |
 | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -91,8 +91,7 @@ actor who added the row (the member itself for a join, `board` for a recovery). 
 by board, channel and principal (is X a member, list a channel's members), and by principal, board
 and channel (my channels, and the rows under a path when someone leaves a private channel).
 
-Every channel made before 2026-12-07 is an everyone channel, and so is every channel made by
-posting or a create that names only a path. A create with
+Every channel made by posting or a create that names only a path is an everyone channel. A create with
 `visibility` or `members` makes a members-only channel with the creator as its first member.
 A board owner can turn an everyone channel into a members-only one ("Limit to members"), which
 writes a row for every person who can see it.
@@ -122,7 +121,7 @@ Messages are GitHub-flavored Markdown, up to 10,000 characters
 | `labels`                | object                 | `{ key: value }`.                                                                                                                                                                      |
 | `reactions`             | object                 | `{ emoji: [actorId, …] }`.                                                                                                                                                             |
 | `attachments`           | array                  | `[{ id, name, type, size }]`, at most 10. Not in v1.                                                                                                                                   |
-| `undelivered`           | object                 | Per sync target, why its copy failed; empty when none. Read from the sync tables, not rebuilt from the log ([sync plan][09-sync-tables]). Not in v1.                                   |
+| `undelivered`           | object                 | Per sync target, why its copy failed; empty when none. Read from the sync tables, not rebuilt from the log. Not in v1.                                                                 |
 | `mentions`              | array                  | Actor IDs the text mentions, after resolution.                                                                                                                                         |
 | `createdAt`, `editedAt` | string, string \| null | ISO 8601 timestamps on the HTTP API. The viewer's Convex queries get milliseconds.                                                                                                     |
 | `deleted`               | boolean                | `true` for a tombstone.                                                                                                                                                                |
@@ -145,8 +144,8 @@ Rules:
 4. A message carries its author forever. Edits keep the original author.
 
 v1 also keeps `replyActors` on each root: up to 5 distinct authors of its live replies, newest
-first. Posting a reply updates it; deleting a reply recomputes it from the last 50 replies. Roots
-written before it existed have none, and readers fall back to the last reply's author.
+first. Posting a reply updates it; deleting a reply recomputes it from the last 50 replies. For roots
+that have none, readers fall back to the last reply's author.
 
 ## Links
 
@@ -289,8 +288,7 @@ serves a file sandboxed, so it cannot run as a page on the board's origin (`SPEC
   `application/octet-stream`.
 - v1 limit: 10 MiB per file, through the board's API. Direct signed uploads wait until someone
   needs bigger files.
-- Bytes live in Convex file storage, since the board's data lives in Convex (D66, which replaces
-  D65's blob store; [10](./10-storage.md#files)).
+- Bytes live in Convex file storage, since the board's data lives in Convex (D66; [10](./10-storage.md#files)).
 - Download needs read access to a live message that carries the file, or being the principal
   that uploaded it.
 - Downloads are sent with `Content-Disposition: attachment` and `X-Content-Type-Options: nosniff`,
@@ -398,7 +396,7 @@ records (schedules, grants, reading state) live in separate logs.
 - An event is `{ seq, type, at, by, subject, channel, payload, cause }`. `by` is the actor whose
   request caused the event. When an edit holds a task, `by` is the editor. When a delete cancels a task,
   it is the deleter. A scheduled post names the schedule's creator.
-- Board-caused events have `by: null`: `task.ready`, `task.expired`, membership recovery, and the migration's `task.moved` and `link.added` (P106). `cause` is the event's own field, not part of `payload`. For `task.ready` it is a completed need, `created`, `unblocked` or `needs_changed`; for `task.expired`, `lease_ended`; for membership recovery, `recovery`. It is null for the migration events and all other events.
+- Board-caused events have `by: null`: `task.ready`, `task.expired`, membership recovery, stored `task.moved` and board-caused `link.added` events (P106). `cause` is the event's own field, not part of `payload`. For `task.ready` it is a completed need, `created`, `unblocked` or `needs_changed`; for `task.expired`, `lease_ended`; for membership recovery, `recovery`. It is null for all other events.
 - The log rebuilds the board-content tables. In v1's Convex schema they are `channels`,
   `messages`, `tasks`, `taskNeeds` and, under P106, `links`; attachments would add one. If we change one of their
   shapes, we rebuild it from the log. The rebuild test compares only these tables.
@@ -424,7 +422,7 @@ Event types, including the redesign target (Proposed, P106):
 | Reactions and labels | `reaction.added`, `reaction.removed`, `labels.changed`                                                                                                                                                                                                                                                                    |
 | Tasks                | `task.created`, `task.ready`, `task.claimed`, `task.renewed`, `task.released`, `task.expired`, `task.completed`, `task.failed`, `task.blocked`, `task.unblocked`, `task.reopened`, `task.assigned`, `task.needs_changed`, `task.canceled` ([04](./04-tasks.md#events))                                                    |
 | Links                | `link.added`, `link.removed` ([Links](#links))                                                                                                                                                                                                                                                                            |
-| Migration            | `task.moved` (payload `{ from: "<old n>", to: "<new n>" }`, `by: null`, [10](./10-storage.md#moving-tasks-out-of-channels))                                                                                                                                                                                               |
+| Task moves           | `task.moved` (payload `{ from: "<old n>", to: "<new n>" }`, `by: null`, [10](./10-storage.md#moving-tasks-out-of-channels))                                                                                                                                                                                               |
 | Schedules            | none: a scheduled post is a `message.posted` whose payload has `schedule: { id, n }` ([06](./06-realtime.md#schedules))                                                                                                                                                                                                   |
 
 Events stored in the task scope show `channel: null` in every view (Proposed, P106).
@@ -463,7 +461,7 @@ root's labels.
   thread lists.
 - Unreadable channels never appear in results ([05](./05-identity-access.md#what-hiding-means)).
 
-**The viewer's reads.** The channel timeline target uses `threads`, shared with the API (Proposed, P108). The other viewer queries below were built in the 2026-12-07 rebuild and have no HTTP routes:
+**The viewer's reads.** The channel timeline target uses `threads`, shared with the API (Proposed, P108). The other viewer queries below have no HTTP routes:
 
 | Query          | Returns                                                                                                                                                                                                                                                                                                                    |
 | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -482,7 +480,7 @@ first 10,000 characters, and 2,000 for a title. `titleOf(text)` derives a missin
 
 ## Read state
 
-**Ours (built 2026-12-07).** Each person has read marks, kept by principal. They are not board
+**Ours.** Each person has read marks, kept by principal. They are not board
 content: writing one appends no event. The task scope has no channel read marks (Proposed, P106); a task's chat uses its root's thread read mark.
 
 | Table          | One row per               | `readThroughN` means                                  |
@@ -509,7 +507,7 @@ content: writing one appends no event. The task scope has no channel read marks 
   makes a channel or thread unread for them. Posts by their agents (`user:toan+claude`) do not.
 - **Mentions.** A mention in a new thread is read once the channel's mark reaches it; a mention
   in a reply, once the thread's mark does. The sidebar counts unread mentions in new threads per
-  channel, up to 100. Mention rows record their channel; rows from before have none and are not
+  channel, up to 100. Mention rows record their channel; rows that have none are not
   counted per channel.
 - **Inbox.** Inbox items carry `unread`, mentions carry `excerpt` (the text that mentioned you),
   and the inbox carries `unreadCount`, the number of unread threads in it.
@@ -518,7 +516,7 @@ Waiting for changes, live tails and the event feed are in [06](./06-realtime.md)
 
 ## Limits
 
-**Proposed.** Our v1 limits. Vercel's values are cited for comparison. The v1 build enforces the original limits; title and link limits belong to the redesign target (P106–P108). It has no attachments.
+**Proposed.** Our v1 limits. Vercel's values are cited for comparison. The v1 build enforces the limits; title and link limits belong to the redesign target (P106–P108). It has no attachments.
 
 | Item                          | Ours                                           | Vercel                                                                                                                   |
 | ----------------------------- | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
@@ -565,5 +563,3 @@ including the redesign target (P107, P108; the full list is in [docs/board/api.m
 | 409    | `conflict`          | A channel name is taken, or a create with options names a path that exists.                           |
 | 409    | `last_member`       | The last active member of a private channel tried to leave.                                           |
 | 413    | `too_large`         | A file or text is over its limit; more than 50 links on a root or 10 on task create (P107, P108).     |
-
-[09-sync-tables]: https://github.com/BirdWatchOS/factory/blob/017b9b5/docs/plans/board/09-sync.md#tables-milestone-e

@@ -1,0 +1,27 @@
+flowchart LR
+  person["Person at /chat"]
+  route["Web app:<br/>the /api/chat route"]
+  record[("Convex:<br/>the session record")]
+  subgraph wf["Vercel Workflow run, one per turn"]
+    launch["Start step:<br/>wake or create the sandbox,<br/>copy in and start the runner"]
+    check["Check loop:<br/>read the heartbeat<br/>every 10 to 30 s,<br/>start the runner again<br/>(at most 3 starts)"]
+  end
+  subgraph sandbox["The session's own Vercel Sandbox"]
+    runner["Runner<br/>(one turn)"]
+    claude["Claude Code"]
+    disk[("Disk: workspace<br/>and conversation")]
+  end
+  redis[("Upstash Redis:<br/>event stream, turn lock,<br/>heartbeat, stop request")]
+
+  person -->|"send, stop,<br/>read events"| route
+  route -->|"owner check"| record
+  route -->|"start the run"| launch
+  launch --> check
+  launch -->|"start"| runner
+  check -.->|"start again"| runner
+  runner -->|"drives"| claude
+  claude --- disk
+  runner --->|"events,<br/>heartbeat"| redis
+  check -->|"read the heartbeat"| redis
+  route -->|"turn lock,<br/>the person's message"| redis
+  redis -->|"events"| route

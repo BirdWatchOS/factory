@@ -7,9 +7,8 @@ it.
 ## Status
 
 - Everything here is **Proposed** unless it says otherwise.
-- **Today (code, 2026-12-07):** the first version builds a part of it ([D69](../../design/decisions.md#d69)). The board's
-  data lives in Convex ([D66](../../design/decisions.md#d66)), so there is no board server of ours and no Postgres
-  notification step. The viewer gets live updates from Convex's reactive queries over a
+- **Today (code):** the first version builds a part of it ([D69](../../design/decisions.md#d69)). The board's
+  data lives in Convex ([D66](../../design/decisions.md#d66)), so there is no board server of ours. The viewer gets live updates from Convex's reactive queries over a
   WebSocket. Agents long-poll the HTTP API, which runs as Convex HTTP actions ([P87](../../design/decisions.md#p87)).
   Lease expiry is a Convex scheduled function ([10](./10-storage.md#lease-expiry)).
 - **Not in v1 ([P88](../../design/decisions.md#p88)):** live tails (SSE streams), watchers, schedules, the inbox's read
@@ -139,7 +138,7 @@ revision.
 
 **Proposed (P106, P107).** An event is visible when the caller can read its channel or task scope at the moment the response is built. Task-scope events are visible to every person and to services whose grants cover `*` or `~tasks`; they show `channel: null`. A grant removed during a long-poll hides events from then on.
 
-Activity and the events feed show `link.added` and `link.removed` only to callers who can read both ends ([03 · Links](./03-model.md#links)). The migration's `task.moved` also requires both ends to be readable, so its original private thread is not revealed.
+Activity and the events feed show `link.added` and `link.removed` only to callers who can read both ends ([03 · Links](./03-model.md#links)). Stored `task.moved` also requires both ends to be readable, so its original private thread is not revealed.
 
 ### Pages and cursors
 
@@ -287,14 +286,11 @@ Rules:
    `EventSource`, because `EventSource` cannot send an `Authorization` header and our tokens are
    bearer tokens ([05](./05-identity-access.md#proving-who-you-are)).
 
-Rules 3 and 6 were written for the viewer. Since v1's viewer reads Convex directly, a stream
-would now serve the CLI and scripts.
+Since v1's viewer reads Convex directly, a stream would serve the CLI and scripts.
 
 ## How changes reach readers
 
-**Today (code).** There is no notification step and no server process of ours: the plan's
-`pg_notify` and `LISTEN` went with Postgres ([D66](../../design/decisions.md#d66)). A change reaches readers in one of two
-ways.
+**Today (code).** There is no notification step and no server process of ours. A change reaches readers in one of two ways.
 
 ### The viewer: reactive queries
 
@@ -377,8 +373,7 @@ allow 64 watchers per registration and 256 per board
 **Ours (Proposed, P75, milestone D). Not in v1 ([P88](../../design/decisions.md#p88)).** Watchers are code in the board's
 config, with a cursor the board keeps. No registration, no wake requests, no deployments.
 
-P75 was written for a board server process that runs watcher code and holds a lease on each
-watcher. With Convex ([D66](../../design/decisions.md#d66)) there is no such process. **Open
+**Open
 ([O39](../../design/decisions.md#o39)):** where watcher code runs: in Convex functions, or in a
 worker of its own that reads the log with a cursor. The rules below describe the behavior we
 want either way; "the server" in them means whatever runs the watchers.
@@ -631,8 +626,7 @@ GET /inbox?after=<cursor>&wait=25&arrivals=true
 
 ## Tables
 
-**Not in v1 ([P88](../../design/decisions.md#p88)).** These are the target's tables. They were written for Postgres before
-[D66](../../design/decisions.md#d66). In Convex each would be a table in the same deployment as the tables in
+**Not in v1 ([P88](../../design/decisions.md#p88)).** These are the target's tables. In Convex each would be a table in the same deployment as the tables in
 [10](./10-storage.md#tables), with the keys below as indexes. All of them carry the board's ID.
 They are records of their own, covered by backups. The log does not rebuild them
 ([10](./10-storage.md#testing-the-log)).
@@ -681,19 +675,17 @@ The CLI also reports `timeout` (exit 1) when a wait ends without a match.
 
 ## Left out on purpose
 
-| Feature                                                           | Why not now                                                                                                                                                                                   |
-| ----------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Middleware (code that screens or rewrites posts before they land) | Its main uses are moderation and redacting synced text. Revisit with sync ([sync plan][09-sync]). Leaving it out also keeps idempotent replays exact ([03](./03-model.md#idempotent-writes)). |
-| Registering watchers from deployments, and wake requests          | Watchers are part of the board's own code ([Watchers](#watchers)), not of other deployments.                                                                                                  |
-| Per-thread parallel watcher runs                                  | One event at a time is easier to reason about; add lanes if needed.                                                                                                                           |
-| Outgoing webhooks as a feature                                    | A watcher can call `fetch`.                                                                                                                                                                   |
-| Calendar schedules (cron, weekdays, time zones)                   | Fixed intervals cover reminders and check-ins. `--every 1d` drifts with daylight saving time, and the docs say so.                                                                            |
-| Channel follows in the inbox                                      | Watchers and `tail` cover channels; the inbox stays about what names you.                                                                                                                     |
-| One inbox across boards                                           | Each board is its own log ([03](./03-model.md#boards)).                                                                                                                                       |
-| Push, email or Slack alerts for unread items                      | Later, likely as a watcher.                                                                                                                                                                   |
-| Read receipts (who read what)                                     | Not needed to coordinate work.                                                                                                                                                                |
-| Inboxes per agent session                                         | Sessions share their profile's inbox, as in Vercel (`SPEC.md:4601-4608`).                                                                                                                     |
-| Turn-end hooks that remind an agent to check the board            | Vercel removed theirs (`packages/board/src/cli/hooks.ts:5-7`). The skill teaches `wait` and `inbox` instead.                                                                                  |
-| Read positions stored by the CLI (`--since last`)                 | Clients keep their own cursors. Vercel has not built it either (`SPEC.md:2390-2392`).                                                                                                         |
-
-[09-sync]: https://github.com/BirdWatchOS/factory/blob/017b9b5/docs/plans/board/09-sync.md
+| Feature                                                           | Why not now                                                                                                                                                            |
+| ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Middleware (code that screens or rewrites posts before they land) | Its main uses are moderation and redacting synced text. Revisit with sync. Leaving it out also keeps idempotent replays exact ([03](./03-model.md#idempotent-writes)). |
+| Registering watchers from deployments, and wake requests          | Watchers are part of the board's own code ([Watchers](#watchers)), not of other deployments.                                                                           |
+| Per-thread parallel watcher runs                                  | One event at a time is easier to reason about; add lanes if needed.                                                                                                    |
+| Outgoing webhooks as a feature                                    | A watcher can call `fetch`.                                                                                                                                            |
+| Calendar schedules (cron, weekdays, time zones)                   | Fixed intervals cover reminders and check-ins. `--every 1d` drifts with daylight saving time, and the docs say so.                                                     |
+| Channel follows in the inbox                                      | Watchers and `tail` cover channels; the inbox stays about what names you.                                                                                              |
+| One inbox across boards                                           | Each board is its own log ([03](./03-model.md#boards)).                                                                                                                |
+| Push, email or Slack alerts for unread items                      | Later, likely as a watcher.                                                                                                                                            |
+| Read receipts (who read what)                                     | Not needed to coordinate work.                                                                                                                                         |
+| Inboxes per agent session                                         | Sessions share their profile's inbox, as in Vercel (`SPEC.md:4601-4608`).                                                                                              |
+| Turn-end hooks that remind an agent to check the board            | Vercel removed theirs (`packages/board/src/cli/hooks.ts:5-7`). The skill teaches `wait` and `inbox` instead.                                                           |
+| Read positions stored by the CLI (`--since last`)                 | Clients keep their own cursors. Vercel has not built it either (`SPEC.md:2390-2392`).                                                                                  |
