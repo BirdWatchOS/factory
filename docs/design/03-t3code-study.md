@@ -359,9 +359,9 @@ the first version's scope.
 exposes a generic API. Its first harness is Claude Code, through the Claude
 Agent SDK. T3 Code is a reference for the wrapper.
 
-**Decided (D119–D123).** Each session's harness runs in its own Vercel Sandbox. A Vercel
-Workflow run for each turn starts the runner and starts it again when it stops
-([16](./16-harness-sandbox.md)). [Section 7](#7-keeping-a-coding-agent-running) explains how
+**Decided (D119–D124).** Each session's harness runs in its own Vercel Sandbox. A Vercel
+Workflow run for each turn starts the runner and starts it again when it stops. The sandbox stops
+10 minutes after the chat's latest turn event ([16](./16-harness-sandbox.md)). [Section 7](#7-keeping-a-coding-agent-running) explains how
 T3 Code keeps its agents running on a server that stays on.
 
 **Proposed.** What Factory takes from section 7 for the runner in each sandbox. Take means now,
@@ -375,7 +375,7 @@ Take later means once the need shows up, and Skip means not at all.
 | A lock the OS frees on crash, plus a distinct "already running" exit code                                                        | Take       | Adapted: the app kills any old runner before it starts one, and the turn lock in Redis lets one turn run at a time (P121).                                                                 |
 | Agents in a low-priority systemd slice, server protected from the out-of-memory killer                                           | Skip       | One session per sandbox, so agents do not share a machine.                                                                                                                                 |
 | A prompt queue whose iterable never ends, one process per conversation                                                           | Take later | The runner runs one turn and exits, and the next turn resumes the conversation from the disk (P119). Worth it only if starting each turn proves slow.                                      |
-| Close idle processes, but hold them while background work is pending (with a maximum)                                            | Take later | The runner exits when its turn ends, and the sandbox stops 10 minutes later when no turn runs (P119). Background work stops with the sandbox.                                              |
+| Close idle processes, but hold them while background work is pending (with a maximum)                                            | Take later | The runner exits when its turn ends, and the sandbox stops 10 minutes after the chat's latest turn event (D124, P119). Background work stops with the sandbox.                             |
 | Process group plus a pipe-closed watcher, so the agent dies with the server                                                      | Take       | Adapted: before a runner starts, the app kills every process started from the runner's folder, the old runner's Claude Code included.                                                      |
 | Record each agent's process ID and start time, and clean them up at startup                                                      | Skip       | The kill by the runner's folder covers it.                                                                                                                                                 |
 | Treat the end of the event stream as "process lost", plus stall timers                                                           | Take       | Adapted: a missing heartbeat counts as a lost runner (P120). A stall timer is not built; no turn runs longer than 6 hours.                                                                 |

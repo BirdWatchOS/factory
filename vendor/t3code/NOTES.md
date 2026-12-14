@@ -4,17 +4,16 @@ Why we took each file set, what we left out, and what the copies need from us.
 How the copying works: [docs/design/11-upstream-vendoring.md](../../docs/design/11-upstream-vendoring.md).
 
 - Upstream: `github.com/pingdotgg/t3code`, MIT ([LICENSE](./LICENSE)).
-- First copy: `cba2f06` (2026-12-04), on 2026-12-06. Every file set is pinned there, the four
-  left of the six added for code preparation (D60) and `app-shell` (added on 2026-12-07 for the
-  board rebuild) too, so the copies match the analysis and the `// After t3code@cba2f06` links.
-  The pinned commit per file set is in [lock.json](./lock.json).
+- Pinned commit: `cba2f06` (2026-12-04), for every file set, so the copies match the analysis
+  and the `// After t3code@cba2f06` links. The pinned commit per file set is in
+  [lock.json](./lock.json).
 - Where the copies live: `packages/ui/src/vendor/t3code/`, at the same paths below
   `apps/web/src/` as upstream, so relative imports keep their shape. Files from
   `packages/client-runtime/src` go to `client-runtime/` in that folder.
 - Local edits to vendored files: **two**, the same edit in `ComposerBanner.tsx` and
   `ComposerSurface.tsx` (see [Local edits](#local-edits)). Every other file is pristine.
-- Copies the app never used were removed on 2026-12-12: three whole file sets and 30 files from
-  the others. See [Removed as unused](#removed-as-unused-2026-12-12).
+- Only files the app uses are copied. Each section below lists what its file sets leave out,
+  and why.
 
 ## File sets
 
@@ -28,14 +27,19 @@ How the copying works: [docs/design/11-upstream-vendoring.md](../../docs/design/
 | `client-runtime-helpers` | 2     | From `packages/client-runtime/src`: `clock.ts`, `delayedStatus.ts`                                                                                                                                                                                          |
 | `app-shell`              | 9     | `components/ui/{sidebar.tsx,sidebarState.ts}`, `components/{CommandPaletteContent,WorkspaceBreadcrumb,WorkspacePageContainer,WorkspacePageHeader}.tsx`, `components/threadSidebarWidth.ts`, `components/settings/SettingsGroup.tsx`, `workspaceTitlebar.ts` |
 
+Seven file sets, 74 files. `timeline-helpers`, `composer-helpers`, `generic-helpers` and
+`client-runtime-helpers` are the code preparation file sets (D60).
+
 The file lists are explicit, not globs. A new upstream file comes in only when someone adds
-it to `manifest.jsonc` on purpose.
+it to `manifest.jsonc` on purpose. To copy one more file into a file set, add it to the set's
+`include` and run `pnpm upstream add <file-set>`: it copies what the set selects but does not
+have, at the pinned commit.
 
-### `ui-primitives`: what we left out
+### `ui-primitives` and `ui-helpers`: what we left out
 
-We took every file in `apps/web/src/components/ui/` whose imports stay clear of app state,
-Effect, `@t3tools/*` packages and branding, then removed the ones the app never used. Left out,
-at `cba2f06`:
+`ui-primitives` holds the files in `apps/web/src/components/ui/` that the app uses and whose
+imports stay clear of app state, Effect, `@t3tools/*` packages and branding. `ui-helpers` holds
+the small helpers they import. Not copied, at `cba2f06`:
 
 | File                                                                                                                                                                                                                       | Why                                                                |
 | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
@@ -43,25 +47,26 @@ at `cba2f06`:
 | `calendar.tsx`                                                                                                                                                                                                             | App i18n provider and `@daypicker/react`.                          |
 | `qr-code.tsx`                                                                                                                                                                                                              | `@t3tools/shared/qrCode`.                                          |
 | `standalone-page.tsx`                                                                                                                                                                                                      | T3 wordmark and product name. Branding.                            |
-| `collapsible.tsx`, `color-picker.tsx`, `discovery-list.tsx`, `draft-input.tsx`, `group.tsx`, `middle-truncate.tsx`, `number-field.tsx`, `panel-tab-close-button.tsx`, `preview-card.tsx`, `refresh-icon.tsx`, `wizard.tsx` | Copied at first, removed on 2026-12-12: the app used none of them. |
+| `collapsible.tsx`, `color-picker.tsx`, `discovery-list.tsx`, `draft-input.tsx`, `group.tsx`, `middle-truncate.tsx`, `number-field.tsx`, `panel-tab-close-button.tsx`, `preview-card.tsx`, `refresh-icon.tsx`, `wizard.tsx` | The app does not use them.                                         |
+| `apps/web/src/components/AnimatedHeight.tsx`, `apps/web/src/lib/color.ts`                                                                                                                                                  | The app does not use them.                                         |
 
-Toast is worth rebuilding ourselves, with the upstream files as references. It is now coss
-ui's toast, copied once into `packages/ui/src/components/toast.tsx` (D58).
+The app's toast is coss ui's toast, copied once into `packages/ui/src/components/toast.tsx`
+(D58).
 
-`sidebar.tsx` and `sidebarState.ts` were left out of this set at first, because the sidebar
+`sidebar.tsx` and `sidebarState.ts` are in `app-shell`, not in this set, because the sidebar
 imports settings and local-storage hooks, `effect/Schema` and an announcement helper. They are
-now copied unchanged in `app-shell`, with stand-ins for those four imports (see below).
+copied unchanged, with stand-ins for those four imports (see below).
 
 ### `app-shell`: the app frame, and the sidebar decision
 
-**Decided (2026-12-07, D73):** copy T3 Code's `components/ui/sidebar.tsx` unchanged, with
-stand-ins, instead of rebuilding it by hand. The owner agreed to copying T3's sidebar on
-2026-12-07. This replaces the earlier note here that the sidebar was worth rebuilding ourselves.
-An unchanged copy syncs with no thought; a hand rewrite of its 1,046 lines would drift.
+**Decided (D73):** copy T3 Code's `components/ui/sidebar.tsx` unchanged, with stand-ins,
+instead of rebuilding it by hand. An unchanged copy syncs with no thought; a hand rewrite of its
+1,046 lines would drift.
 
-- Its app coupling is four imports, each now a [stand-in](#stand-ins): `~/hooks/useSettings`,
-  `~/hooks/useLocalStorage`, `effect/Schema` and `~/lib/accessibilityAnnouncements`.
-  `gt-react` already had one. `pnpm upstream deps app-shell` reports no gaps.
+- Its app coupling is four imports, each a [stand-in](#stand-ins): `~/hooks/useSettings`,
+  `~/hooks/useLocalStorage`, `effect/Schema` and `~/lib/accessibilityAnnouncements`. Its
+  `gt-react` import uses the same stand-in as the other copies. `pnpm upstream deps app-shell`
+  reports no gaps.
 - **How the app must use it.** Upstream reads local storage when the provider is created. That
   is fine for T3 Code, which renders only in the browser. Factory renders on the server, so:
   - Never pass `storageKey`, to `SidebarProvider` or in `resizable`. Then nothing reads local
@@ -78,38 +83,51 @@ An unchanged copy syncs with no thought; a hand rewrite of its 1,046 lines would
   it takes `COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS` from `workspaceTitlebar.ts`),
   `WorkspaceBreadcrumb`, `WorkspacePageContainer`, `CommandPaletteContent` (the body of the
   quick switcher) and `SettingsGroup`.
+- Not copied: `components/RightPanelSheet.tsx`. The app does not use it: the board's right
+  panel is its own `apps/factory/src/shell/right-panel.tsx`, on `ui/sheet`.
 
 ### Code preparation file sets (D60): what we left out
 
-The six sets added on 2026-12-06 took only files whose imports stay clear of app state,
-Effect, routes and branding. Four of them remain; `diff-helpers` and `shared-helpers` were
-removed on 2026-12-12 (see [Removed as unused](#removed-as-unused-2026-12-12)). Deliberately
-left out, at `cba2f06`:
+The four code preparation file sets hold only files the app uses whose imports stay clear of
+app state, Effect, routes and branding. Not copied, at `cba2f06`:
 
 | Files                                                                                                                                                                                                                                                                                                                                                                                                   | Why                                                                               |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
 | `components/chat/MessagesTimeline.tsx`, `WorkLog.tsx` and the timeline row components                                                                                                                                                                                                                                                                                                                   | App state, Effect and T3's thread model. Rebuild on our items, after these files. |
 | Markdown streaming: `components/chat/{markdownStreamBlocks,markdownFragments,markdownHast.logic,markdownFindContext,markdownTextDirection,MarkdownCodeBlock.logic}.ts`, `HighlightedCodeLines.tsx`, `MarkdownDetails.tsx`, `lib/incrementalHighlighting.ts`, `apps/web/src/textDirection.ts`; from `packages/shared/src`: `markdownGithubAlerts.ts`, `markdownOrderedListNumbers.ts`, `markdownHast.ts` | Streamdown renders markdown (**Decided, D58**).                                   |
-| `hooks/useLegendListRef.ts`                                                                                                                                                                                                                                                                                                                                                                             | Legend List is not installed yet.                                                 |
-| `components/diffs/StyledDiffCodeView.tsx`                                                                                                                                                                                                                                                                                                                                                               | Waits on our worker provider and the `@pierre/diffs` patch (**Proposed, P31**).   |
+| `hooks/useLegendListRef.ts`                                                                                                                                                                                                                                                                                                                                                                             | Legend List is not installed.                                                     |
 | `packages/shared/src/keybindingMatching.ts`                                                                                                                                                                                                                                                                                                                                                             | Tied to T3's keybinding model.                                                    |
+| The diff panel: `components/DiffPanelShell.tsx`, `components/chat/DiffStatLabel.tsx`, `components/diffs/{DiffFileLoadingBoundary.tsx,DiffFileStatus.tsx,diffHeaderClick.ts,useCodeViewFileReveal.ts,useCodeViewScrollRestore.ts}`, `lib/{diffCollapse,turnDiffTree}.ts`                                                                                                                                 | The app has no diff panel. See [the diff viewer](#the-diff-viewer-why-it-waits).  |
+| `components/diffs/StyledDiffCodeView.tsx`                                                                                                                                                                                                                                                                                                                                                               | Waits on our worker provider and the `@pierre/diffs` patch (**Proposed, P31**).   |
+| `components/StartTruncatedPath.tsx`, `components/chat/{ThreadStatusLine.tsx,timelineScrollTarget.ts,useTallEnoughToFold.ts,composerTypingGuard.ts,pendingDraftWork.ts,useComposerMenuState.ts,useComposerTypingGuard.ts}`, `hooks/useLiveRegion.ts`, `lib/{editableFocus,lruCache,observeIntersection,preserveReadingPosition}.ts`                                                                      | The app does not use them.                                                        |
+| From `packages/client-runtime/src`: `diffFileOrder.ts`, `state/pendingUserInput.ts`, `work-log/scrollAnchor.ts`. From `packages/shared/src`: `chatList.ts`, `proposedPlanText.ts`, `textDirection.ts`                                                                                                                                                                                                   | The app does not use them.                                                        |
 
-`components/chat/composerMenuHighlight.ts` was in that last row at first, as tied to T3's
-command model. It is a pure function (which menu item stays highlighted while the query
-changes), so it was copied into `composer-helpers` on 2026-12-07, for the composer's `@` and
-`:` menus. The same day, `composer-helpers` also took `ComposerSurface.tsx` (one
-[local edit](#local-edits)), `ComposerCommandMenuLayer.tsx` and `ReadOnlyComposerBar.tsx`, and
-`timeline-helpers` took `ThreadDetailsSection.tsx`. Each imports only copied files and `cn`.
+`components/chat/composerMenuHighlight.ts` (in `composer-helpers`) is a pure function: which
+menu item stays highlighted while the query changes. The composer's `@` and `:` menus use it.
+`ComposerSurface.tsx` (one [local edit](#local-edits)), `ComposerCommandMenuLayer.tsx`,
+`ReadOnlyComposerBar.tsx` and `ThreadDetailsSection.tsx` each import only copied files and
+`cn`.
 
 The `@t3tools/client-runtime/*` subpaths are kebab-case aliases of camelCase files, so
 `manifest.jsonc` maps the two the files use by exact prefix (`/clock`, `/delayed-status`).
 
 ### The diff viewer: why it waits
 
-The `diff-viewer` file set (`DiffFileStatus.tsx`) and the `diff-helpers` file set (the panel
-shell and helpers around the viewer) were removed on 2026-12-12, because the app used none of
-them. Copy them again when the diff panel is built. `StyledDiffCodeView.tsx` and
-`DiffFileTree.tsx` are not pristine-copyable yet:
+The app has no diff panel, so the diff viewer and the panel's shell and helpers are not copied
+(see the table above). Copy them when the diff panel is built, in two file sets
+(**Proposed, P31**): `diff-viewer` (`DiffFileStatus.tsx`) and `diff-helpers` (the panel's shell
+and helpers). Add each to `manifest.jsonc`, run `pnpm upstream deps <file-set> --at cba2f06`
+until it reports no gaps, then run `pnpm upstream add <file-set> --at cba2f06`, so the set is
+pinned with the others. Besides copied files and existing stand-ins, they need:
+
+- A stand-in for `~/env` (`isElectron`, imported by `DiffPanelShell.tsx`) and one for
+  `~/types` (`TurnDiffFileChange`, imported by `lib/turnDiffTree.ts`).
+- `lib/observeIntersection.ts`, which `DiffFileLoadingBoundary.tsx` imports. No file set
+  copies it.
+- `@pierre/diffs`, which `useCodeViewFileReveal.ts` and `useCodeViewScrollRestore.ts` import
+  (see below).
+
+`StyledDiffCodeView.tsx` and `DiffFileTree.tsx` are not pristine-copyable yet:
 
 - The viewer needs `DiffWorkerPoolProvider` (Pierre worker pool, theme, Effect), the surface
   CSS in `lib/diffRendering.ts`, and `hooks/useTheme.ts`. **Proposed (P31):** we need our own worker provider
@@ -117,11 +135,9 @@ them. Copy them again when the diff panel is built. `StyledDiffCodeView.tsx` and
 - The tree and `diffFileTree.logic.ts` carry `T3_PIERRE_ICONS` and theme coupling. **Proposed (P31):** write
   our own, linking the upstream files as `// After t3code@<sha> <path>` comments.
 - **Decided (D58):** `@pierre/trees` draws the file tree, with our own thin wrapper
-  (**Proposed, P31**). It is not installed: it was removed from `packages/ui` on 2026-12-12,
-  unused. Add it again when the tree is built.
-- `@pierre/diffs` is not installed either: `packages/ui` pinned `1.7.2`, unpatched, until
-  2026-12-12, when it was removed with the `diff-helpers` files, its only users. Upstream is
-  `1.7.0-beta.4` **with a local patch**
+  (**Proposed, P31**). It is not installed: add it to `packages/ui` when the tree is built.
+- `@pierre/diffs` is not installed either. **Proposed (P31):** add it at `1.7.2` when the
+  viewer is built. Upstream is `1.7.0-beta.4` **with a local patch**
   (`patches/@pierre__diffs@1.7.0-beta.4.patch`). It adds subpath exports (`./types`,
   `./utils/getFiletypeFromFileName`, `./utils/parsePatchFiles`) and also fixes runtime
   behavior: drag selection in the editor, font remeasurement, row caching while scrolling
@@ -129,33 +145,6 @@ them. Copy them again when the diff panel is built. `StyledDiffCodeView.tsx` and
   `37e14f5c81`, `2b348c0a18`, `bf478ca81e`). Weigh those fixes, not only the exports,
   before we depend on `@pierre/diffs`. Those fixes are not in `1.7.2`: carry them as a pnpm
   patch before the viewer ships (**Proposed, P31**).
-
-## Removed as unused (2026-12-12)
-
-The user asked to remove what the app does not use. These copies were removed then, through the
-sync script (`drop`, then `add --at cba2f06` for the sets that stay), and are no longer in the
-manifest:
-
-| File set                     | Removed                                                                                                                                                                                                                              |
-| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `diff-helpers` (whole set)   | `components/DiffPanelShell.tsx`, `components/chat/DiffStatLabel.tsx`, `components/diffs/{DiffFileLoadingBoundary.tsx,diffHeaderClick.ts,useCodeViewFileReveal.ts,useCodeViewScrollRestore.ts}`, `lib/{diffCollapse,turnDiffTree}.ts` |
-| `diff-viewer` (whole set)    | `components/diffs/DiffFileStatus.tsx`                                                                                                                                                                                                |
-| `shared-helpers` (whole set) | From `packages/shared/src`: `chatList.ts`, `proposedPlanText.ts`, `textDirection.ts`                                                                                                                                                 |
-| `ui-primitives`              | `components/ui/{collapsible,color-picker,discovery-list,draft-input,group,middle-truncate,number-field,panel-tab-close-button,preview-card,refresh-icon,wizard}.tsx`                                                                 |
-| `ui-helpers`                 | `components/AnimatedHeight.tsx`, `lib/color.ts`                                                                                                                                                                                      |
-| `timeline-helpers`           | `components/chat/ThreadStatusLine.tsx`, `components/chat/timelineScrollTarget.ts`                                                                                                                                                    |
-| `composer-helpers`           | `components/chat/{composerTypingGuard,pendingDraftWork,useComposerMenuState,useComposerTypingGuard}.ts`                                                                                                                              |
-| `generic-helpers`            | `components/StartTruncatedPath.tsx`, `components/chat/useTallEnoughToFold.ts`, `hooks/useLiveRegion.ts`, `lib/{editableFocus,lruCache,observeIntersection,preserveReadingPosition}.ts`                                               |
-| `client-runtime-helpers`     | `diffFileOrder.ts`, `state/pendingUserInput.ts`, `work-log/scrollAnchor.ts`                                                                                                                                                          |
-| `app-shell`                  | `components/RightPanelSheet.tsx` (the app's right panel is its own `shell/right-panel.tsx`, on `ui/sheet`)                                                                                                                           |
-
-The stand-ins `packages/ui/src/lib/env.ts` (`~/env`) and `lib/turn-diff-types.ts` (`~/types`)
-went with them. So did five packages of `packages/ui`: `@pierre/diffs` and `remark-parse`, which
-only these copies imported, and `@pierre/trees`, `anser` and `shiki`, which nothing imported
-(Shiki still comes in through `@streamdown/code`).
-To bring a file back, add it to its file set's `include` in `manifest.jsonc` and run
-`pnpm upstream add <file-set>`: it copies what the set selects but does not have, at the pinned
-commit. For a removed whole set, add its block back and run `add <file-set> --at cba2f06`.
 
 ## Stand-ins
 
@@ -195,27 +184,26 @@ lints them with T3 Code's rules, without the unused-directive report (**Proposed
 
 ## Local edits
 
-| File                                  | Edit                                                                                                                                                                                                                                                  | Why                                                                                                                                                              |
-| ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `components/chat/ComposerBanner.tsx`  | Removed the `dark:[html[data-theme-id=t3-chat]_&]` line, and changed `dark:[html[data-theme-id]:not([data-theme-id=t3-chat])_&]` to `dark:[html[data-theme-id]_&]`.                                                                                   | The two selectors style T3 Chat's own theme (branding). `pnpm upstream status` lists the file as modified by us; on `pull`, keep this edit in the 3-way merge.   |
-| `components/chat/ComposerSurface.tsx` | The same edit, made on 2026-12-07: removed the `dark:[html[data-theme-id=t3-chat]_&]` line in `Shell`, and changed both `dark:[html[data-theme-id]:not([data-theme-id=t3-chat])_&]` selectors on the line above it to `dark:[html[data-theme-id]_&]`. | Same as `ComposerBanner.tsx`. The file has no `t3-chat` text left. Upstream has changed this file since `cba2f06`; on `pull`, keep this edit in the 3-way merge. |
+| File                                  | Edit                                                                                                                                                                                                                              | Why                                                                                                                                                              |
+| ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `components/chat/ComposerBanner.tsx`  | Removed the `dark:[html[data-theme-id=t3-chat]_&]` line, and changed `dark:[html[data-theme-id]:not([data-theme-id=t3-chat])_&]` to `dark:[html[data-theme-id]_&]`.                                                               | The two selectors style T3 Chat's own theme (branding). `pnpm upstream status` lists the file as modified by us; on `pull`, keep this edit in the 3-way merge.   |
+| `components/chat/ComposerSurface.tsx` | The same edit: removed the `dark:[html[data-theme-id=t3-chat]_&]` line in `Shell`, and changed both `dark:[html[data-theme-id]:not([data-theme-id=t3-chat])_&]` selectors on the line above it to `dark:[html[data-theme-id]_&]`. | Same as `ComposerBanner.tsx`. The file has no `t3-chat` text left. Upstream has changed this file since `cba2f06`; on `pull`, keep this edit in the 3-way merge. |
 
 ## What the host app must provide
 
 The primitives import no CSS. Their class names expect the host stylesheet (upstream:
-`apps/web/src/index.css`) to define these. **Decided (D73, 2026-12-07):** the app uses T3
+`apps/web/src/index.css`) to define these. **Decided (D73):** the app uses T3
 Code's look and feel, palette and geometry included, but never its branding: no named themes
 (such as T3 Chat's), stage art, wordmark or product copy. Our values live in
 `apps/factory/src/styles/theme.css` and `chat.css`, written after `index.css` (see
-[THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md)). D73 replaces the earlier rule here not
-to copy upstream's palette.
+[THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md)).
 
-Inventory taken from the vendored files on 2026-12-06 (class names and `var(--…)` /
-`(--…)` references).
+This list comes from the vendored files: their class names and their `var(--…)` and
+`(--…)` references.
 
 - **React Compiler.** Upstream builds `apps/web` with it (`@vitejs/plugin-react` with
   `compiler: true`), and its lint rules ban manual `useMemo` and `useCallback`. The copies
-  work without it but re-render more. Turn it on in our web app.
+  work without it but re-render more. `apps/factory` turns it on.
 - **Tailwind 4**, class-based dark mode: `@custom-variant dark (&:is(.dark, .dark *));`.
   Tailwind must scan `packages/ui/src` (`@source`).
 - **Base rules**: `* { @apply border-border outline-ring/50; }`. Components use bare
@@ -249,7 +237,7 @@ Inventory taken from the vendored files on 2026-12-06 (class names and `var(--�
   `html[data-theme-id]`), `--error` and `--warning` as raw variables, and the theme tokens `--shadow-composer`, `--shadow-composer-dark`
   and `--background-image-composer-seam-above` (`ComposerBanner`; the seam token goes in
   `@theme inline` because it reads variables the banner sets on itself).
-- **Read by the `app-shell` and new composer copies** (2026-12-07):
+- **Read by the `app-shell` copies, `ComposerSurface` and `ReadOnlyComposerBar`**:
   - Colors (`@theme`): `sidebar`, `sidebar-row-hover`, `sidebar-row-active`,
     `sidebar-row-selected`, besides the sidebar colors above.
   - Raw variables: `--sidebar-content-inset`, `--sidebar-control-gap`,
