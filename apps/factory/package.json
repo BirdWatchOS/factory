@@ -6,12 +6,13 @@
   "type": "module",
   "scripts": {
     "dev": "vite dev --port 3000",
-    "build": "vite build",
-    "typecheck": "tsr generate && tsc --noEmit",
-    "test": "vitest run"
+    "build": "pnpm --filter @birdwatch/factory-harness-provider run embed && vite build",
+    "typecheck": "pnpm --filter @birdwatch/factory-harness-provider run embed && tsr generate && tsc --noEmit",
+    "test": "pnpm --filter @birdwatch/factory-harness-provider run embed && vitest run"
   },
   "dependencies": {
     "@birdwatch/factory-backend": "workspace:*",
+    "@birdwatch/factory-harness-provider": "workspace:*",
     "@birdwatch/factory-ui": "workspace:*",
     "@convex-dev/better-auth": "0.13.1",
     "@convex-dev/react-query": "0.1.0",
@@ -35,6 +36,8 @@
     "@tiptap/react": "3.35.2",
     "@tiptap/starter-kit": "3.35.2",
     "@tiptap/suggestion": "3.35.2",
+    "@upstash/redis": "^1.41.1",
+    "@vercel/sandbox": "5.3.1",
     "better-auth": "1.7.30",
     "convex": "1.51.1",
     "date-fns": "4.4.0",
@@ -49,6 +52,7 @@
     "react-dom": "19.3.1",
     "react-hotkeys-hook": "5.4.0",
     "unicode-emoji-json": "0.9.0",
+    "workflow": "5.10.1",
     "zod": "4.6.7",
     "zustand": "5.1.0"
   },

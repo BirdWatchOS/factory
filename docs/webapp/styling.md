@@ -5,7 +5,7 @@ its geometry, its glass surfaces, its fonts and its chat typography. Branding ne
 names, logos, wordmark, app copy or named themes. The CSS is written as our own, with an
 `After` link to `t3code@cba2f06 apps/web/src/index.css`.
 
-T3 Code's tokens and UI components stay the base (Decided, [D87](../design/decisions.md#d87)),
+T3 Code's tokens and UI components are the base (Decided, [D87](../design/decisions.md#d87)),
 so T3 Code's coding features can be brought over later and fit. Keep T3's token names and
 values, and list every value that differs in "Where we differ from T3" below. Build screens
 from the copied T3 components in `packages/ui/src/vendor/t3code` before an owned copy or
@@ -27,16 +27,18 @@ defines the theme. In `apps/factory/src/styles/` three files do that:
   a mouse) and `wco` (a desktop window variant, kept so copied classes stay valid).
 - **Scan the package and the libraries** with `@source`: `packages/ui/src`, and Streamdown's
   and `@streamdown/code`'s `dist/` files (see [libraries.md](./libraries.md#streamdown-markdown)).
-  The app reaches every `packages/ui` file today, so `app.css` has no `@source not` lines:
-  unused copies are deleted instead (D93, and on 2026-12-12). To leave a file out later, add an
-  `@source not` line; `styles/sources.test.ts` fails if the app imports a file left out.
-- **Container queries**: chat lanes use their containing width to size gutters and composer padding. In the redesign the channel column holds a Slack-style timeline of topic cards, oldest at the top; replies never move a card (Decided, [D86](../design/decisions.md#d86)). Composers belong to thread and task panels and the create popups (Proposed, [P109](../design/decisions.md#p109)).
+  The scan covers all of `packages/ui/src`. To exclude a file, add an `@source not` line.
+  `styles/sources.test.ts` fails if the app imports an excluded file.
+- **Container queries** size chat gutters and composer padding to the width of their lanes.
+  **Decided ([D86](../design/decisions.md#d86)).** The channel column shows a Slack-style timeline
+  of topic cards, oldest first. Replies never move a card.
+  **Proposed ([P109](../design/decisions.md#p109)).** Composers belong to thread and task panels
+  and the create popups.
 - **Base rules**: `* { @apply border-border outline-ring/50; }` and `outline-offset: -2px`, so
   focus outlines stay inside controls at clipped edges. Lucide icons draw with a 1.75 stroke.
   The page background is `--app-chrome-background`, and the page does not bounce at its edges
   (`overscroll-behavior: none`).
-- **Owned CSS**: `agent.css` adds `scroll-fade-t`, `scroll-fade-b` and the toast animations. Its
-  `shimmer` section went with the deleted agent components (D93).
+- **Owned CSS** in `agent.css` supplies `scroll-fade-t`, `scroll-fade-b` and the toast animations.
 - **React Compiler**: on in the app's build. T3 Code builds with it, and its copies assume it.
 
 ## Fonts (Proposed, P105)
@@ -186,10 +188,10 @@ kebab-case names. Copied and ported T3 files keep T3's names and exports
 
 - Branding: the named themes and the `data-theme-id` rules, the stage art (`--stage-*`,
   `--sidebar-stage-fade`) and the ultrathink spectrum.
-- No desktop client yet: the Electron and WCO rules (`--desktop-window-right-resize-inset`,
+- Desktop client rules for Electron and WCO (`--desktop-window-right-resize-inset`,
   `--native-titlebar-height`, `--workspace-controls-right` and the `.wco` geometry).
-- Not ported yet: the diff, terminal, agent-timeline, guest, update and settings-slider tokens.
-  They come in unchanged with their feature.
+- Tokens for diffs, terminal output, agent timelines, guest views, updates and settings sliders.
+  Use T3 Code's token values when adding the corresponding feature (Decided, D87).
 
 ## Restyle guard (D92)
 
@@ -197,16 +199,15 @@ kebab-case names. Copied and ported T3 files keep T3's names and exports
 (Decided, [D92](../design/decisions.md#d92)). A call site may add only layout classes, such as
 `mt-4`, `w-full` or `shrink-0`, to a copied T3 Code primitive (an import from
 `packages/ui/src/vendor/t3code/components/ui`). Color, type, spacing, shape, effects and motion
-stay in the primitive and its variants. The rule covers `apps/factory/src` and
-`packages/ui/src`, but not `packages/ui/src/vendor`. Its settings are in `.oxlintrc.json`, after
-`t3code@cba2f06 vite.config.ts` without its `CollapsibleTrigger` contract. On 2026-12-08 it
-reported 73 warnings in 26 files.
+stay in the primitive and its variants. The rule covers `apps/factory/src` and the owned code
+in `packages/ui/src`. Its settings are in `.oxlintrc.json`, after
+`t3code@cba2f06 vite.config.ts` without its `CollapsibleTrigger` contract.
 
 ## Avoid
 
-- T3 Code's named themes and its theme selectors (`data-theme-id=…`): branding. The one
-  copy that had them was edited ([vendor notes](../../vendor/t3code/NOTES.md#local-edits)).
-- T3 Code's stage art, wordmark and desktop-only rules: left out of `theme.css`.
+- Keep T3 Code's themed selectors (`data-theme-id=…`), named themes, stage art and wordmark
+  out of Factory's CSS (Decided, D73).
+- Keep desktop-only rules out of `theme.css`.
 
 The full inventory, taken from the vendored files, is in
 [`vendor/t3code/NOTES.md`](../../vendor/t3code/NOTES.md#what-the-host-app-must-provide).

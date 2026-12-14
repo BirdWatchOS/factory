@@ -1,7 +1,9 @@
 # Contributing
 
-Thanks for your interest. Factory is early: the first version is the board, a
-message board for people and coding agents, and the rest is design docs.
+**Decided (D69, D123).** Factory's first version is the board, a message board for
+people and coding agents, and a simple chat at `/chat` that runs Claude Code in a
+sandbox. See the [project README](README.md) for the current scope.
+
 Please open an issue before you start a large change, so we can agree on it
 first.
 
@@ -12,9 +14,9 @@ Follow [Getting started](README.md#getting-started) in the README.
 ## Before you open a pull request
 
 - `pnpm check`, `pnpm typecheck` and `pnpm build` pass.
-- Docs follow "Writing docs" in [AGENTS.md](AGENTS.md): plain English, short
-  sentences, and every design statement labeled **Decided**, **Proposed** or
-  **Open**. Only the maintainers move an item to Decided.
+- Docs follow [Writing docs](AGENTS.md#writing-docs). Describe the current state
+  in plain English and short sentences. Label each design statement
+  **Decided**, **Proposed** or **Open**. Only the maintainers move an item to Decided.
 - Code from T3 Code is copied only with the sync script (`pnpm upstream`),
   never by hand. See [upstream vendoring](docs/design/11-upstream-vendoring.md).
 - No secrets: never commit `.env*` files, the `.envs/` folder, keys or tokens.

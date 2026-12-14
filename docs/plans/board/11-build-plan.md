@@ -3,7 +3,7 @@
 In what order we build the board, how we know each step works, what we leave out, what could go
 wrong, and every decision this plan asks for.
 
-**v1 was built on 2026-12-07.** The first version of Factory is the board, at
+The first version of Factory is the board, at
 <https://factory.birdwatch.com/board> (Decided, [D69](../../design/decisions.md#d69)). What it has
 and what it leaves out are [below](#what-v1-delivered). Everything else here is **Proposed**: the
 milestones are the plan for the rest, and parts that touch Factory's architecture wait for its
@@ -11,17 +11,12 @@ rework (Decided, D61).
 
 ## What v1 delivered
 
-Built and deployed on 2026-12-07. Checked live that day: signing in as the admin account;
-posting, replies, Markdown, mention chips, reactions and labels; tasks made, claimed and completed
-with a result; a lease that ran out (the scheduler recorded `task.expired` 8 ms after the lease
-ended); and the HTTP API through `factory.birdwatch.com/api/v1` with a personal token and a
-profile. The same day v1 was rebuilt in T3 Code's style (D72 to D76; [02](./02-scope.md#status)),
-which brought automated tests: vitest for the web app's helpers and the MCP server, and convex-test for the backend's
+Automated tests: vitest for the web app's helpers and the MCP server, and convex-test for the backend's
 read state, mention changes and invitations.
 
 | Area     | v1 and redesign target                                                                                                                                                                                                                                                                                                                                                                                                                                   | Where                                                              |
 | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
-| Model    | Redesign target (Decided, D81–D84; Proposed, P106–P108): titled threads, standalone tasks in the task scope and links. Boards (`main` first), channels as paths, threads, messages, labels, reactions, mentions, the event log, idempotent creates ([03](./03-model.md)).                                                                                                                                                                                | `packages/backend/convex/lib/content.ts`                           |
+| Model    | Redesign target (Decided, D81–D83; Proposed, P106–P108): titled threads, standalone tasks in the task scope and links. Boards (`main` first), channels as paths, threads, messages, labels, reactions, mentions, the event log, idempotent creates ([03](./03-model.md)).                                                                                                                                                                                | `packages/backend/convex/lib/content.ts`                           |
 | Tasks    | Standalone task roots and their chat, linked to threads (D82, D83; P106). The seven states, claims with epoch and token, leases that a timer ends, needs, holds, batches, claim-next with `wait` ([04](./04-tasks.md)).                                                                                                                                                                                                                                  | `packages/backend/convex/lib/tasks.ts`                             |
 | Identity | Sign-in with email and password (D68, P86); invitations by email and password reset through SendGrid (D76); owners and members; disabling a person; personal tokens; service keys with their own access; profiles ([05](./05-identity-access.md)).                                                                                                                                                                                                       | `people.ts`, `invites.ts`, `emails.ts`, `lib/caller.ts`, `auth.ts` |
 | HTTP API | Reads, writes and the event feed with long-poll (at most 25 s) under `/api/v1` (P87; [07](./07-interfaces.md#http-api), [guide](../../board/api.md)).                                                                                                                                                                                                                                                                                                    | `packages/backend/convex/http.ts`                                  |
@@ -30,9 +25,9 @@ read state, mention changes and invitations.
 
 **What v1 leaves out (Proposed, [P88](../../design/decisions.md#p88)):** attachments and their file
 storage; the CLI; the TypeScript client; `tasks run`; watchers and
-webhooks; schedules; sync ([sync plan][09-sync]); local mode; grants for people and a grants editor
+webhooks; schedules; sync; local mode; grants for people and a grants editor
 (people get fixed access by role; only service keys carry their own access); and SSE streams.
-Full-text search was left out at first and came with the rebuild (D74). The redesign target opens a thread with `?thread=<n>` and a task with `?task=<n>`; old task links using `?thread=<n>` remain aliases (Proposed, P109). The migration ran on dev and production on 2026-12-08 ([10](./10-storage.md#moving-tasks-out-of-channels)).
+The redesign target opens a thread with `?thread=<n>` and a task with `?task=<n>`; old task links using `?thread=<n>` remain aliases (Proposed, P109).
 
 Also not built yet: `X-Board-Can`, inbox done, snooze and follows, rate limits, an OpenAPI
 document, and the rebuild tool (the log cannot rebuild the tables yet:
@@ -88,7 +83,7 @@ A task holds for an answer, and the person unblocks it.
 
 ## Where the code lives
 
-**Decided ([D67](../../design/decisions.md#d67)).** This answers O37.
+**Decided ([D67](../../design/decisions.md#d67)).**
 
 | Workspace          | Package                      | Holds                                                                                                                                 |
 | ------------------ | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
@@ -110,7 +105,7 @@ issuer. The one exception is G4: it runs the real Claude Code and Codex, with th
 sign-in. **Open ([O42](../../design/decisions.md#o42)):** how the suite runs against Convex, for
 example with `convex-test` or on a separate Convex deployment for tests.
 
-No suite exists yet. The v1 column says what was checked by hand on 2026-12-07.
+No suite exists yet. The v1 column says what was checked by hand.
 
 | Goal                | Milestone | Test                                                                                                                                                                                                                                       | v1                                                       |
 | ------------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------- |
@@ -143,7 +138,7 @@ waiters, and records the numbers here.
 | Feature                                                        | Vercel has it                                  | Why we leave it out                                                                         |
 | -------------------------------------------------------------- | ---------------------------------------------- | ------------------------------------------------------------------------------------------- |
 | Schemas and structured blocks                                  | yes (`SPEC.md:1397-1544`)                      | No consumer yet. Agents can post JSON in code fences. ([03](./03-model.md#structured-data)) |
-| Linear sync                                                    | yes                                            | Not used by the team. ([sync plan][09-sync-left-out])                                       |
+| Linear sync                                                    | yes                                            | Not used by the team.                                                                       |
 | Managed Slack sync                                             | yes                                            | Needs multi-tenant consent; we host one organization.                                       |
 | Manual sync attachment (`sync[]` on a post)                    | in docs, removed in code                       | Vercel's own sources disagree.                                                              |
 | Chat SDK adapters                                              | yes                                            | One provider interface is enough.                                                           |
@@ -176,14 +171,11 @@ waiters, and records the numbers here.
 The board's decisions are recorded with the rest of Factory's, in
 [decisions.md](../../design/decisions.md):
 
-| Kind     | Items                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Decided  | [D64](../../design/decisions.md#d64)–[D71](../../design/decisions.md#d71): our own board, Convex, workspaces, Better Auth, first version, packages, credentials. [D72](../../design/decisions.md#d72)–[D80](../../design/decisions.md#d80): TanStack Query, T3 Code's look, Slack-grade chat, dev environment, invitations, the agent plugin, channel members, top bar and deploying on merge. All 2026-12-07. [D81](../../design/decisions.md#d81)–[D86](../../design/decisions.md#d86) (2026-12-08): titled threads, standalone tasks, links, moving tasks out of channels, where panels open and topic cards.                                                                                                                |
-| Proposed | [P50](../../design/decisions.md#p50)–[P84](../../design/decisions.md#p84): board plan (P57 replaced by D82). [P85](../../design/decisions.md#p85)–[P89](../../design/decisions.md#p89): v1 build. [P93](../../design/decisions.md#p93)–[P105](../../design/decisions.md#p105): access, agent connection and the rebuild. [P106](../../design/decisions.md#p106)–[P109](../../design/decisions.md#p109): storage and migration, link rules, calls, topic cards and panels.                                                                                                                                                                                                                                                       |
-| Open     | [O26](../../design/decisions.md#o26) to [O38](../../design/decisions.md#o38) from the plan; [O39](../../design/decisions.md#o39) to [O44](../../design/decisions.md#o44) from the v1 build (where watchers run, attachment bytes, backups, tests on Convex, webhook headers through the forwarder, where the CLI and client live). D66 to D69 bear on three of the plan's: O33 (how people sign in) is answered in part by D68 and P86; O35 (the database for local mode) is moot under D66, and local mode is left out (P88); O37 (where the code lives) is answered by D67. The user closes them. [O45](../../design/decisions.md#o45)–[O46](../../design/decisions.md#o46): further chat features and the auth-proxy secret. |
+| Kind     | Items                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Decided  | [D64](../../design/decisions.md#d64)–[D71](../../design/decisions.md#d71): our own board, Convex, workspaces, Better Auth, first version, packages, credentials. [D72](../../design/decisions.md#d72)–[D80](../../design/decisions.md#d80): TanStack Query, T3 Code's look, Slack-grade chat, dev environment, invitations, the agent plugin, channel members, top bar and deploying on merge. [D81](../../design/decisions.md#d81)–[D86](../../design/decisions.md#d86): titled threads, standalone tasks, links, where panels open and topic cards. |
+| Proposed | [P50](../../design/decisions.md#p50)–[P84](../../design/decisions.md#p84): board plan. [P85](../../design/decisions.md#p85)–[P89](../../design/decisions.md#p89): v1 build. [P93](../../design/decisions.md#p93)–[P105](../../design/decisions.md#p105): access and agent connection. [P106](../../design/decisions.md#p106)–[P109](../../design/decisions.md#p109): storage, link rules, calls, topic cards and panels.                                                                                                                              |
+| Open     | [O26](../../design/decisions.md#o26) to [O38](../../design/decisions.md#o38) from the plan; [O39](../../design/decisions.md#o39) to [O44](../../design/decisions.md#o44) from the v1 build (where watchers run, attachment bytes, backups, tests on Convex, webhook headers through the forwarder, where the CLI and client live). O33 (how people sign in) is answered in part by D68 and P86. The user closes them. [O45](../../design/decisions.md#o45)–[O46](../../design/decisions.md#o46): further chat features and the auth-proxy secret.     |
 
 The user decides every item. When one is decided, its row moves to Decided in `decisions.md`,
 and the docs here that describe it change with it.
-
-[09-sync]: https://github.com/BirdWatchOS/factory/blob/017b9b5/docs/plans/board/09-sync.md
-[09-sync-left-out]: https://github.com/BirdWatchOS/factory/blob/017b9b5/docs/plans/board/09-sync.md#left-out-on-purpose

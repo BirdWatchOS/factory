@@ -1,21 +1,16 @@
 # Access to Google Cloud
 
 How to use Factory's Google Cloud service account key with `gcloud` or client libraries.
-Access was set up on 2026-12-10.
 
-> **Status.** Using the Google Cloud project `birdwatch-ai` with a service account key kept in
-> the git-ignored `.envs/` is **Decided ([D94](./design/decisions.md#d94))**. Factory keeps this
-> access. The key has been unused since the code servers were removed on 2026-12-12
-> (**Decided**, [D114](./design/decisions.md#d114)).
->
-> Limiting the key to Compute Engine rights is **Proposed
-> ([P118](./design/decisions.md#p118))**. The machine itself, Docker and idle stop are still
-> Proposed in the agent machines plan
-> ([03](https://github.com/BirdWatchOS/factory/blob/017b9b5/docs/plans/agent-machines/03-gcp-plan.md)),
-> which was removed as unused on 2026-12-12 (Decided, [D113](./design/decisions.md#d113)).
-> Google facts were read on 2026-12-10.
+**Decided ([D94](./design/decisions.md#d94)).** Factory uses the Google Cloud project
+`birdwatch-ai` and keeps its service account key in the git-ignored `.envs/` directory.
 
-## What was set up
+**Proposed ([P118](./design/decisions.md#p118)).** Limit the key to Compute Engine.
+
+See the [Google Cloud sources](./design/references.md#google-cloud-access-read-2026-12-10)
+(read 2026-12-10).
+
+## Project and accounts
 
 | Part                  | Value                                                | Notes                                                                                                                                 |
 | --------------------- | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
@@ -26,17 +21,15 @@ Access was set up on 2026-12-10.
 | Settings              | `GCP_*` lines in `.envs/.env.production`             | Project, region, zone, both service accounts, the key file's path and the key's ID.                                                   |
 | gcloud profile        | `factory`, on the user's Mac                         | Signed in with the key, set to `birdwatch-ai`, `us-central1` and `us-central1-a`. The `default` profile still signs in as the person. |
 
-The key is a [service account key](./design/02-glossary.md#agent-machines-proposed-plan-p110):
-whoever holds the file holds the account's rights.
+Whoever holds the [service account key](./design/02-glossary.md#code-and-services) holds the
+account's rights.
 
-**Why not an API key.** Google's API keys page says a standard API key "doesn't identify a
-principal", so IAM cannot decide whether the caller may change anything. Creating, starting and
-stopping VMs is checked by IAM, so it needs a signed-in account: a person or a service account.
+Creating, starting and stopping VMs requires a signed-in person or service account. A standard
+API key "doesn't identify a principal", so IAM cannot use it to authorize VM changes.
+See [Google's API key guide](https://docs.cloud.google.com/docs/authentication/api-keys)
+(read 2026-12-10).
 
 ## What the key can and cannot do
-
-Checked on 2026-12-10 with Google's permission test (`testIamPermissions`), without creating
-anything.
 
 | The key can                                                                             | The key cannot                                                                              |
 | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
@@ -45,9 +38,8 @@ anything.
 | SSH into VMs with sudo, through OS Login (`roles/compute.osAdminLogin`).                | Run a VM as any account but `factory-vm`: not the default compute account, not Vertex AI's. |
 | Run VMs as `factory-vm` (`roles/iam.serviceAccountUser`, granted on that account only). | Reach anything outside Compute Engine, such as Vertex AI, storage or billing.               |
 
-`roles/compute.admin` covers every Compute Engine resource in the project, not only Factory's.
-`birdwatch-ai` had no VMs on 2026-12-10. If other work adds VMs there later, the key can stop or
-delete them too.
+`roles/compute.admin` covers every Compute Engine resource in `birdwatch-ai`, including
+resources from other teams.
 
 The key cannot widen its own rights. A project Owner can, with the command in
 [change what the key can do](#change-what-the-key-can-do).
@@ -82,18 +74,14 @@ gcloud --configuration=factory config set compute/zone us-central1-a
 
 ## Manage a machine
 
-`factory-toan` is an example name: one agent machine per person (Proposed,
-[P110](./design/decisions.md#p110)).
-
-**Create one** in the shape of
-[03](https://github.com/BirdWatchOS/factory/blob/017b9b5/docs/plans/agent-machines/03-gcp-plan.md#the-machine):
-`e2-standard-4`, Ubuntu 24.04 and a 100 GB balanced disk.
+To create a VM, replace the example name `factory-example` and the uppercase placeholders
+with your VM name and settings.
 
 ```bash
-gcloud compute instances create factory-toan \
-  --machine-type=e2-standard-4 \
-  --image-family=ubuntu-2404-lts-amd64 --image-project=ubuntu-os-cloud \
-  --boot-disk-size=100GB --boot-disk-type=pd-balanced \
+gcloud compute instances create factory-example \
+  --machine-type=MACHINE_TYPE \
+  --image-family=IMAGE_FAMILY --image-project=IMAGE_PROJECT \
+  --boot-disk-size=DISK_SIZE --boot-disk-type=DISK_TYPE \
   --service-account=factory-vm@birdwatch-ai.iam.gserviceaccount.com --scopes=cloud-platform \
   --metadata=enable-oslogin=TRUE,block-project-ssh-keys=TRUE \
   --labels=app=factory
@@ -102,44 +90,27 @@ gcloud compute instances create factory-toan \
 - `enable-oslogin=TRUE` lets the key SSH in as itself.
 - `block-project-ssh-keys=TRUE` keeps the project-wide SSH keys of other `birdwatch-ai` work off
   the machine.
-- The VM gets a public IP, and the `default` network lets anyone reach port 22, so OS Login is
-  what keeps strangers out. Reaching the machine with no public IP is Open
-  ([O51](./design/decisions.md#o51)).
+- The VM gets a public IP, and the `default` network lets anyone reach port 22, so OS Login is what keeps strangers out.
 
-**Day to day:**
+### Day-to-day commands
 
-| To                                     | Run                                                                                                                                                                                                 |
-| -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Sign in                                | `gcloud compute ssh factory-toan`                                                                                                                                                                   |
-| Stop it (CPU and memory stop billing)  | `gcloud compute instances stop factory-toan`                                                                                                                                                        |
-| Start it                               | `gcloud compute instances start factory-toan`                                                                                                                                                       |
-| Suspend or resume it                   | `gcloud compute instances suspend factory-toan` (or `resume`)                                                                                                                                       |
-| Make it bigger (stop it first)         | `gcloud compute instances set-machine-type factory-toan --machine-type=e2-standard-8`                                                                                                               |
-| Snapshot its disk                      | `gcloud compute disks snapshot factory-toan --snapshot-names=factory-toan-$(date +%Y%m%d)`                                                                                                          |
-| Open a port to one address             | `gcloud compute firewall-rules create factory-allow-3773 --allow=tcp:3773 --source-ranges=<your IP>/32 --target-tags=factory`, then `gcloud compute instances add-tags factory-toan --tags=factory` |
-| Delete it (its boot disk goes with it) | `gcloud compute instances delete factory-toan`                                                                                                                                                      |
+| To                                     | Run                                                                                                                                                                                                                  |
+| -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Sign in                                | `gcloud compute ssh factory-example`                                                                                                                                                                                 |
+| Stop it (CPU and memory stop billing)  | `gcloud compute instances stop factory-example`                                                                                                                                                                      |
+| Start it                               | `gcloud compute instances start factory-example`                                                                                                                                                                     |
+| Suspend or resume it                   | `gcloud compute instances suspend factory-example` (or `resume`)                                                                                                                                                     |
+| Resize it (stop it first)              | `gcloud compute instances set-machine-type factory-example --machine-type=MACHINE_TYPE`                                                                                                                              |
+| Snapshot its disk                      | `gcloud compute disks snapshot factory-example --snapshot-names=factory-example-$(date +%Y%m%d)`                                                                                                                     |
+| Open a port to one address             | `gcloud compute firewall-rules create factory-allow-port --allow=tcp:PORT --source-ranges=YOUR_IP/32 --target-tags=factory-example`, then `gcloud compute instances add-tags factory-example --tags=factory-example` |
+| Delete it (its boot disk goes with it) | `gcloud compute instances delete factory-example`                                                                                                                                                                    |
 
-A stopped VM still bills its disk. A running `e2-standard-4` with its disk is about $111 a month
-([02](https://github.com/BirdWatchOS/factory/blob/017b9b5/docs/plans/agent-machines/02-providers.md)),
-so stop machines you are not using.
-
-**Tried on 2026-12-10** with the `factory` profile, on an `e2-micro` VM named
-`factory-smoke-test`: the create command above (with a 10 GB disk), SSH, stop, start and delete
-all worked.
-
-| Step   | Result                                                                                       |
-| ------ | -------------------------------------------------------------------------------------------- |
-| Create | Running in about 15 s.                                                                       |
-| SSH    | Signed in as the key's OS Login user (`sa_<number>`), with sudo. The VM ran as `factory-vm`. |
-| Stop   | About 53 s to stopped.                                                                       |
-| Start  | About 17 s to running; SSH answered about 33 s later.                                        |
-| Delete | About 57 s. The boot disk went with it; nothing was left.                                    |
+A stopped VM still bills its disk. Stop machines you are not using.
 
 The first SSH a few seconds after creating a VM can fail while the VM is still booting: wait a
 little and try again. The first SSH from a computer makes an SSH key pair at
 `~/.ssh/google_compute_engine` and adds its public half to the key's OS Login profile; later
-sign-ins reuse it. Times on an `e2-standard-4` may differ: measuring them is a first step in
-[03](https://github.com/BirdWatchOS/factory/blob/017b9b5/docs/plans/agent-machines/03-gcp-plan.md#first-steps).
+sign-ins reuse it.
 
 ## Use it from code
 
@@ -149,10 +120,7 @@ Google's client libraries find the key through Application Default Credentials:
 export GOOGLE_APPLICATION_CREDENTIALS="$PWD/.envs/gcp-factory-admin.json"
 ```
 
-In Node, use the `@google-cloud/compute` package (D70: use a package). Where the control plane
-runs is Open ([O51](./design/decisions.md#o51)). If it runs in Convex, the key's JSON becomes
-an environment variable of that Convex deployment, never a file in the repo, as SendGrid's key
-did ([D76](./design/decisions.md#d76)).
+In Node, use the `@google-cloud/compute` package ([D70](./design/decisions.md#d70)).
 
 ## Keep the key safe
 

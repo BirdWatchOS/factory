@@ -5,18 +5,16 @@ backed up.
 
 ## Status
 
-- **Decided (user, 2026-12-07, [D66](../../design/decisions.md#d66)):** Convex is Factory's
-  backend and its database. The board's data lives in Convex. This replaces the storage part
-  of [D65](../../design/decisions.md#d65) (our own Postgres and blob store). The rest of D65
-  still holds: the data is not on Vercel's hosted board, and no vendor's board API is in the
-  write path.
-- **Today (code, 2026-12-07):** the first version of the board is built and live
+- **Decided ([D66](../../design/decisions.md#d66)):** Convex is Factory's
+  backend and its database. The board's data lives in Convex. The data is not on
+  Vercel's hosted board, and no vendor's board API is in the write path.
+- **Today (code):** the first version of the board is built and live
   ([D69](../../design/decisions.md#d69)). This doc describes its tables as they are in
   `packages/backend/convex/schema.ts` and `packages/backend/convex/lib/`. Where the plan's
   target differs from the code, the text says which one it means.
 - Everything else here is **Proposed** or **Open**. What v1 leaves out is Proposed in
   [P88](../../design/decisions.md#p88). For storage that means attachments and their file
-  store, local mode, the grants tables, schedules, watchers, the inbox's own tables and sync. Full-text search arrived with D74; titles join it under P108.
+  store, local mode, the grants tables, schedules, watchers, the inbox's own tables and sync. Titles join full-text search (D74) under P108.
 
 Vercel's behavior is cited at `vercel/board@a4236f4`, read 2026-12-07. Convex's behavior is
 cited from its docs, read 2026-12-07: [OCC and atomicity](https://docs.convex.dev/database/advanced/occ),
@@ -60,13 +58,13 @@ Our lease timers live in Convex's scheduler instead, which survives restarts
 
 ## Our choice
 
-**Decided (user, 2026-12-07, [D66](../../design/decisions.md#d66)): the store.**
+**Decided ([D66](../../design/decisions.md#d66)): the store.**
 
 | Choice                | Detail                                                                                                                                                                                           |
 | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | One database          | Convex. One deployment holds every board, the people who may sign in, API tokens, and Better Auth's sign-in data ([D68](../../design/decisions.md#d68)), which sits in its own Convex component. |
 | Code next to the data | Reads are Convex queries and writes are Convex mutations, in `packages/backend` ([D67](../../design/decisions.md#d67)). Convex runs each query or mutation as one transaction.                   |
-| Not Vercel's board    | The data stays off Vercel's hosted board, and no vendor's board API is in the write path. This part of D65 still holds.                                                                          |
+| Not Vercel's board    | The data stays off Vercel's hosted board, and no vendor's board API is in the write path.                                                                                                        |
 
 **Proposed ([P84](../../design/decisions.md#p84) and principle 1 in [02](./02-scope.md#principles)): how writes use it.**
 
@@ -83,7 +81,7 @@ API go through the web app on Vercel, which forwards them to Convex's HTTP actio
 
 ## Tables
 
-**Proposed ([P106](../../design/decisions.md#p106), [P108](../../design/decisions.md#p108)):** the redesign target adds titles, the task scope and links to the existing tables. The schema and implementation were read on 2026-12-08. The data migration ran on dev and production on 2026-12-08 ([Moving tasks out of channels](#moving-tasks-out-of-channels)).
+**Proposed ([P106](../../design/decisions.md#p106), [P108](../../design/decisions.md#p108)):** the redesign target adds titles, the task scope and links to the existing tables.
 
 **Today (code).** Convex stores documents. Convex adds `_id` and `_creationTime` to every
 document. Board tables carry `boardId`, the board document's ID. Times are numbers: milliseconds
@@ -96,10 +94,10 @@ racing writes cannot both insert.
 
 ### Boards and the log
 
-| Table    | Fields                                                                                                                                                              | Indexes        | Notes                                                                                                                                                                                                                                                                                                                  |
-| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `boards` | `name`, `key` (the name in lower case), `nextSeq`, `nextMessage`, `createdAt`, `createdBy`                                                                          | `by_key`       | The counters. Every write that appends an event patches this document.                                                                                                                                                                                                                                                 |
-| `events` | `boardId`, `seq`, `type`, `at`, `by` (`{ actor, principal, profile }` or `null`), `subject` (a message number or `null`), `channel`, `payload`, `cause` (or `null`) | `by_board_seq` | The log. The code inserts events and never changes or deletes them. `by` is `null` for board-caused events: `task.ready`, `task.expired`, channel membership recovery, and the migration's `task.moved` and `link.added` (P106). Task-scope events store `channel: "~tasks"` internally; every view maps it to `null`. |
+| Table    | Fields                                                                                                                                                              | Indexes        | Notes                                                                                                                                                                                                                                                                                                                             |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `boards` | `name`, `key` (the name in lower case), `nextSeq`, `nextMessage`, `createdAt`, `createdBy`                                                                          | `by_key`       | The counters. Every write that appends an event patches this document.                                                                                                                                                                                                                                                            |
+| `events` | `boardId`, `seq`, `type`, `at`, `by` (`{ actor, principal, profile }` or `null`), `subject` (a message number or `null`), `channel`, `payload`, `cause` (or `null`) | `by_board_seq` | The log. The code inserts events and never changes or deletes them. `by` is `null` for board-caused events: `task.ready`, `task.expired`, channel membership recovery, and stored `task.moved` and board-caused `link.added` events (P106). Task-scope events store `channel: "~tasks"` internally; every view maps it to `null`. |
 
 ### Channels and messages
 
@@ -114,9 +112,9 @@ racing writes cannot both insert.
 
 `links` stores undirected pairs:
 
-| Table   | Fields                          | Indexes                                                                                             | Notes                                                                                                                                        |
-| ------- | ------------------------------- | --------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `links` | `boardId`, `a`, `b`, `by`, `at` | `by_board_a` (`boardId`, `a`), `by_board_b` (`boardId`, `b`), `by_board_pair` (`boardId`, `a`, `b`) | `a < b`. `by` is the actor, or `board` for the migration. At most 50 per root (P107). Rows stay when a root is deleted, but views hide them. |
+| Table   | Fields                          | Indexes                                                                                             | Notes                                                                                                                      |
+| ------- | ------------------------------- | --------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `links` | `boardId`, `a`, `b`, `by`, `at` | `by_board_a` (`boardId`, `a`), `by_board_b` (`boardId`, `b`), `by_board_pair` (`boardId`, `a`, `b`) | `a < b`. `by` is the actor, or `board`. At most 50 per root (P107). Rows stay when a root is deleted, but views hide them. |
 
 Indexes on `messages`:
 
@@ -163,8 +161,7 @@ these ([D68](../../design/decisions.md#d68)).
 **Not in v1 ([P88](../../design/decisions.md#p88)):** `grants` and `grant_history` (there is
 no grants editor; the starting grants are fixed in code, [P70](../../design/decisions.md#p70) and
 [P86](../../design/decisions.md#p86)), attachments, the realtime tables in
-[06](./06-realtime.md#tables) (schedules, watchers, inbox items, follows), and the sync tables in
-the [sync plan][09-sync-tables].
+[06](./06-realtime.md#tables) (schedules, watchers, inbox items, follows), and the sync tables.
 
 ## A write, step by step
 
@@ -184,8 +181,7 @@ transaction. Every board write goes through `BoardWrite` in `lib/board.ts`:
 7. Patch the board document with the new `nextSeq` and `nextMessage`.
 8. Convex commits.
 
-**How one board's writes stay in order.** Postgres would have locked the board's row. Convex
-uses optimistic concurrency instead. A mutation runs without locks. At commit, Convex checks
+**How one board's writes stay in order.** Convex uses optimistic concurrency. A mutation runs without locks. At commit, Convex checks
 that nothing it read has changed since. If something did, Convex throws that run away and runs
 the mutation again on fresh data, with no help from our code (Convex docs, "OCC and
 atomicity").
@@ -238,8 +234,7 @@ tokens work the same way: the `tokens` table keeps their SHA-256, and each reque
 
 ## Lease expiry
 
-**Today (code).** The plan first had a sweeper that checked every second
-([04](./04-tasks.md#expiry)). v1 uses Convex's scheduler instead (`timers.ts` and
+**Today (code).** v1 uses Convex's scheduler (`timers.ts` and
 `lib/tasks.ts`):
 
 1. A claim schedules `timers.expireClaim` at the lease's end with `ctx.scheduler.runAt`, in the
@@ -257,8 +252,7 @@ tokens work the same way: the `tokens` table keeps their SHA-256, and each reque
 
 Convex's docs say that scheduling from a mutation is atomic with the rest of the mutation, and
 that a scheduled mutation runs exactly once, even across downtime and restarts. So every
-committed claim has its expiry, and a claim that fails leaves none. In the live check on
-2026-12-07, `task.expired` was written 8 ms after the lease's end.
+committed claim has its expiry, and a claim that fails leaves none.
 
 ## Reading
 
@@ -276,9 +270,7 @@ How changes reach readers live (reactive queries for the viewer, long-polls for 
 
 ## Files
 
-**Not in v1 (Proposed, [P88](../../design/decisions.md#p88)).** The plan's attachments
-([03](./03-model.md#attachments)) kept their bytes in a blob store beside Postgres: a folder in
-development, S3-compatible storage in production. D66 replaced that store with Convex.
+**Not in v1 (Proposed, [P88](../../design/decisions.md#p88)).**
 
 **Open ([O40](../../design/decisions.md#o40)):** where attachment bytes go when attachments are
 built. Convex has its own file storage, which its backups can include (Convex docs). It is the
@@ -286,18 +278,11 @@ first option to look at, not a choice.
 
 ## Local mode
 
-**Not in v1 (Proposed, [P88](../../design/decisions.md#p88)).** The plan's `board serve --local`
-ran the board on an embedded Postgres under `.board/`, and
-[O35](../../design/decisions.md#o35) asked which one: PGlite or a Postgres container. Both
-answers assume our own Postgres, so O35 is moot under D66. Whether a local board comes back, and
-on what, is left for later.
+**Not in v1 (Proposed, [P88](../../design/decisions.md#p88)).**
 
 ## Testing the log
 
-**Today (code):** `packages/backend` has in-process `convex-test` tests, including read state, mentions, invitations and the redesign's links. The broader log, race and crash suite below is still planned; how conformance tests run against a deployment remains Open ([O42](../../design/decisions.md#o42)). v1 was checked by hand on the
-live deployment on 2026-12-07: sign-in, posts, replies, Markdown, mentions, reactions, labels,
-tasks made, claimed and completed with a result, lease expiry by the scheduler, and the HTTP API
-with a personal token and a profile.
+**Today (code):** `packages/backend` has in-process `convex-test` tests, including read state, mentions, invitations and links. The broader log, race and crash suite below is still planned; how conformance tests run against a deployment remains Open ([O42](../../design/decisions.md#o42)).
 
 The plan's three tests (Proposed, milestone A, [11](./11-build-plan.md#acceptance-tests)), and
 where v1 stands on each:
@@ -346,28 +331,13 @@ restore.
 `pnpm deploy` is pnpm's own command). Convex checks
 every existing document against the new schema and refuses the push if any document fails
 (Convex docs). So a change that adds a required field, or narrows one, must change the data
-first. The redesign's data move is the first migration: [Moving tasks out of channels](#moving-tasks-out-of-channels). It ran on 2026-12-08, and its code was removed afterwards.
+first.
 
 ## Moving tasks out of channels
 
-**Decided ([D84](../../design/decisions.md#d84), 2026-12-08).** Each existing task becomes a standalone task linked to its original thread. The thread stays in its channel with its replies.
+**Proposed ([P106](../../design/decisions.md#p106)).** Stored `task.moved` events have `by: null` and payload `{ from: "<old n>", to: "<new n>" }`. `from` names the thread in its channel, and `to` names the linked standalone task and is the event's subject. Both ends must be readable for the event to be visible.
 
-**Proposed ([P106](../../design/decisions.md#p106)).** A one-off move with a title backfill did this. Its code was removed after it ran. The steps are kept here because they explain the `task.moved` and `link.added` events still stored.
-
-For each task still in a channel, the move did these steps in one write:
-
-1. Copy its root under a new board message number in `TASK_SCOPE`. Keep the text, author, labels, mentions value, creation time and last activity. Store the existing title or `titleOf(text)` (falling back to `#<old n>`). Set `isTask: true`, `re: null`, no replies, and revision and version 1. Mention rows are not copied.
-2. Patch the old root: `isTask: false`, and give it a title if missing. It keeps its channel and replies.
-3. Move the `tasks` row to the new number with `channel: TASK_SCOPE`. Re-point both directions of `taskNeeds` and every other task's `needs` array.
-4. For a live claim, cancel its pending lease-expiry job and schedule the same expiry for the new number.
-5. Insert the old↔new link, with the smaller root number in `a` and `by: "board"`.
-6. Append `task.moved` (subject = new number, payload `{ from: "<old n>", to: "<new n>" }`) and `link.added` (subject = new number, payload `{ from: "<new n>", to: "<old n>" }`), both with `by: null`.
-
-The move was idempotent: tasks already in the task scope were skipped. Old URLs such as `?thread=<old n>` still open the old thread, which now links to the standalone task. The new task started with an empty task chat; the old discussion stays in the thread.
-
-The title backfill paged through roots and stored `titleOf(text)`, or `#<n>` when that was empty, on each live root without a title. It left replies and roots with titles alone.
-
-**Run on 2026-12-08**, from the Convex dashboard's function runner, with no task claimed. On dev, the backfill titled 6 roots and the move moved none, because dev had no tasks. On production, the backfill titled 10 roots and the move moved 6 tasks; a second call reported 0 moved and 0 remaining. The backfill ran first that day. The order does not change the result: both store the same derived title.
+The link has `by: "board"`. Its stored `link.added` event has `by: null`, the task as its subject, and payload `{ from: "<new n>", to: "<old n>" }`. Old URLs such as `?thread=<old n>` still open the old thread, which links to the standalone task.
 
 ## Left out on purpose
 
@@ -377,5 +347,3 @@ The title backfill paged through roots and stored `titleOf(text)`, or `#<n>` whe
 | An event engine with consumers, lanes and snapshots              | Updating tables in the write is enough for our scale. Agents read the log with a cursor ([06](./06-realtime.md)).                                                                                                                                               |
 | Historical message versions (`board_versions`)                   | Not kept. v1's log records that a message was edited, not its text before or after. In the planned feed, replies match their root's current labels, so a replayed backlog may differ from a live tail ([06](./06-realtime.md#matching-both-sides-of-a-change)). |
 | Server-stored read cursors                                       | Clients keep their own cursors, as Vercel's do (`SPEC.md:1851-1858`). The planned inbox keeps its own read state ([06](./06-realtime.md#inbox)).                                                                                                                |
-
-[09-sync-tables]: https://github.com/BirdWatchOS/factory/blob/017b9b5/docs/plans/board/09-sync.md#tables-milestone-e

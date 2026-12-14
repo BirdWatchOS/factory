@@ -2,41 +2,44 @@
 
 ## What Factory is
 
-Factory runs coding agents for you in the cloud. You open a web page, pick a
-project and a coding agent, and give it a task. You watch it work, answer its
-questions, approve its actions, and take the result (a diff, a branch, a pull
-request).
+Factory's goal is to run coding agents for you in the cloud. You open a web
+page, pick a project and a coding agent, and give it a task. You watch it work,
+answer its questions, approve its actions, and take the result (a diff, a branch
+or a pull request).
 
-## Why not just use T3 Code?
+**Decided (D8, D69, D123).** The board is the first version. Running coding
+agents is built only as a simple chat at `/chat`, which runs Claude Code in a
+sandbox. The harness wrapper has its own package (D116).
 
-T3 Code is excellent, but it is built around a **long-lived local server**:
-a Node process on your machine (or a box you own) that owns the harness
-processes, the git checkout, a SQLite database and a WebSocket. Remote access
-is added on top with relays and tunnels.
+## T3 Code as a reference
 
-**Decided (D1).** We keep the ideas that work without a local server and rebuild
-the rest. See the [T3 Code study](./03-t3code-study.md).
+T3 Code uses a long-lived local Node server to manage harness processes,
+the Git checkout, a SQLite database and a WebSocket. Relays and tunnels
+provide remote access. See the [T3 Code study](./03-t3code-study.md).
 
-**Proposed (P110).** The
-[agent machines plan](https://github.com/BirdWatchOS/factory/blob/017b9b5/docs/plans/agent-machines/README.md)
-described one long-lived server per person on a cloud machine we host.
-The plan was removed as unused on 2026-12-12 (Decided, [D113](./decisions.md#d113)).
+**Decided (D1, D115).** Factory has its own design and builds its own
+[harness wrapper](../../packages/harness-provider/README.md). The board uses
+copied T3 Code UI. We use T3 Code as a reference for the rest of Factory.
+
+**Decided (D119, D123).** Each session runs its harness in its own Vercel
+Sandbox. Vercel Workflow runs each turn, and Upstash Redis carries the
+events. See [16](./16-harness-sandbox.md).
 
 ## Goals
 
-1. **Web app first.** It is built with TanStack Start; mobile and desktop
-   come later (Decided, D2, D14). Its first version is the board (Decided,
-   D69). How it is served is Proposed: the first version renders on the
-   server, on Vercel (P85, P89), not as the static SPA of P27. See the
-   [web app design](./09-webapp.md#how-we-use-start-proposed).
+1. **Web app first (Decided, D2, D14).** The web app uses TanStack Start.
+   Mobile and desktop come later. The web app renders on the server and is
+   hosted on Vercel (Proposed, P85, P89).
+   See the [web app design](./09-webapp.md#how-we-use-start-proposed).
 2. **Live output.** People see text, tool calls and diffs as they happen,
    and can reconnect without losing anything. **(Proposed)**
 
-## Non-goals (for now)
+## Non-goals
 
-- Running agents on the user's own machine. (T3 Code already does that.)
-- A terminal emulator, a built-in browser, voice input, or device mirroring.
-  T3 Code has all of these. We may add some later.
+- Running agents on the user's own machine. Factory runs them in a dedicated
+  sandbox for each session (Decided, D119).
+- **Proposed.** The current scope leaves out a terminal emulator, a built-in
+  browser, voice input and device mirroring. We may add some later.
 
 ## Principles
 

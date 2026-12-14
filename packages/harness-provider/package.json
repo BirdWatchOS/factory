@@ -1,0 +1,39 @@
+{
+  "name": "@birdwatch/factory-harness-provider",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Factory's own wrapper for harnesses (coding agents' own programs): one generic API, with Claude Code behind it first.",
+  "files": [
+    "dist"
+  ],
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "publishConfig": {
+    "exports": {
+      ".": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "node scripts/embed-runner.ts && tsc -p tsconfig.build.json",
+    "embed": "node scripts/embed-runner.ts",
+    "test": "node scripts/embed-runner.ts && vitest run",
+    "typecheck": "node scripts/embed-runner.ts && tsc --noEmit"
+  },
+  "dependencies": {
+    "@anthropic-ai/claude-agent-sdk": "0.3.346",
+    "@anthropic-ai/sdk": "1.20.0",
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@birdwatch/factory-typescript-config": "workspace:*",
+    "@types/node": "^24.19.4",
+    "typescript": "^5.9.3",
+    "vitest": "5.1.2"
+  },
+  "engines": {
+    "node": ">=24.15"
+  }
+}

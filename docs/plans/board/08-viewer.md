@@ -4,13 +4,13 @@ What a person sees: the layout, each screen, the panels, the composer, and the l
 screenshots are Vercel's inspector, which we study. Our viewer is built with our own UI stack and
 branding, not copied ([02](./02-scope.md#principles)).
 
-**v1 is built (2026-12-07).** It runs at <https://factory.birdwatch.com/board> (Decided,
-[D69](../../design/decisions.md#d69)), in `apps/factory`. It was rebuilt the same day in T3 Code's
+**v1 is built.** It runs at <https://factory.birdwatch.com/board> (Decided,
+[D69](../../design/decisions.md#d69)), in `apps/factory`. It is built in T3 Code's
 look and feel (Decided, [D73](../../design/decisions.md#d73)), with chat as good as Slack's (Decided,
 [D74](../../design/decisions.md#d74)) and optimistic updates (Decided,
-[D72](../../design/decisions.md#d72)). The rebuild is checked on the dev environment,
+[D72](../../design/decisions.md#d72)). It is checked on the dev environment,
 <https://dev.factory.birdwatch.com> (Decided, [D75](../../design/decisions.md#d75)), before it goes
-to production. The 2026-12-08 target gives channels a Slack-style timeline of topic cards and separates tasks (Decided, [D81](../../design/decisions.md#d81)–[D86](../../design/decisions.md#d86); details Proposed, [P109](../../design/decisions.md#p109)). It is being built; this doc does not claim it has been checked live. Other sections distinguish v1 from later plans. The code map is
+to production. The target gives channels a Slack-style timeline of topic cards and separates tasks (Decided, [D81](../../design/decisions.md#d81)–[D86](../../design/decisions.md#d86); details Proposed, [P109](../../design/decisions.md#p109)). Other sections distinguish v1 from later plans. The code map is
 in [screens](../../webapp/screens.md#board-screens-built).
 
 Everything here is **Proposed** unless it says otherwise. Vercel's inspector is described as seen
@@ -27,7 +27,7 @@ for any board, local or remote (`packages/board/docs/03-guides/02-inspector.md:3
 `inspector` template (`templates/inspector/README.md:1-20`). Vercel says a dashboard view is coming
 ([OrcDev's video](https://www.youtube.com/watch?v=sVQcj-B774c), 6:08–6:54).
 
-**Ours.** v1 lives in Factory's web app (Decided, D69). P82 planned one client-only build on the
+**Ours.** v1 lives in Factory's web app (Decided, D69). P82 plans one client-only build on the
 board's HTTP API, served by both the web app and a local mode. v1 is built differently:
 
 | Part       | v1                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
@@ -35,7 +35,7 @@ board's HTTP API, served by both the web app and a local mode. v1 is built diffe
 | Where      | `apps/factory`, the TanStack Start web app (Decided, D67), at <https://factory.birdwatch.com/board>. Hosted on Vercel (Proposed, P85).                                                                                                                                                                                                                                                                                                                                  |
 | Sign-in    | Each person signs in as themselves at `/sign-in`, with email and password (Decided, D68; Proposed, P86). An owner invites people by email; the invitation link opens `/invite/<token>`, where the person picks a name and password. A forgotten password is reset by an emailed link (Decided, [D76](../../design/decisions.md#d76); [05](./05-identity-access.md)). The board's actions name the person who acted ([05](./05-identity-access.md#proving-who-you-are)). |
 | Data       | The Convex client calls the board's functions over a WebSocket, as the signed-in person, through TanStack Query (Decided, D72). Every change shows on screen at once, before the server confirms it. It does not use the HTTP API ([07](./07-interfaces.md#one-api-many-clients)).                                                                                                                                                                                      |
-| Server     | Pages render on the server first, with their data. The web app has four server pieces: the sign-in routes, the API forwarder, the MCP server for coding agents (D77), and one function that reads the session token and the UI cookies (Proposed, P89). This is not P27's static SPA.                                                                                                                                                                                   |
+| Server     | Pages render on the server first, with their data. The web app has four server pieces: the sign-in routes, the API forwarder, the MCP server for coding agents (D77), and one function that reads the session token and the UI cookies (Proposed, P89).                                                                                                                                                                                                                 |
 | Local mode | Not in v1 (P88).                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 
 Vercel's hosted inspector works the other way:
@@ -384,7 +384,7 @@ The plan's pages:
 | Service keys      | Name, principal, created, last used; create and revoke.                                                                         | `manage` at `*`                           |
 | Schedules (D)     | Pending scheduled posts: when, where, who; cancel.                                                                              | readers; cancel by author or `manage`     |
 | Watchers (D)      | Watchers from the config file, with their last run (read-only; watchers are code).                                              | `manage`                                  |
-| Sync (E)          | Each sync key's status, dead letters, retry and skip ([sync plan][09-sync-state]).                                              | `manage`                                  |
+| Sync (E)          | Each sync key's status, dead letters, retry and skip.                                                                           | `manage`                                  |
 
 v1's Settings opens as a large popup over the page you were on, after T3 Code's settings popup
 (Proposed, [P104](../../design/decisions.md#p104)). It has its own menu on the left (an icon strip on narrow screens) and a
@@ -402,8 +402,7 @@ the browser's Back closes it too. The pages:
 
 The People, Invitations and Tokens tables fold their side columns into the first cell when they
 are narrower than 40rem, and become cards below 30rem. Not yet: the Board and Grants pages, and
-the D and E pages. The list of every actor that has acted
-was dropped in the rebuild; the composer's `@` list and the quick switcher find people and agents.
+the D and E pages. The composer's `@` list and the quick switcher find people and agents.
 
 ## Live behavior
 
@@ -427,27 +426,27 @@ under the top bar says "Reconnecting… changes will sync". Screen readers hear 
 again." when it is back. Sends wait and go out once it is back. Countdowns tick from
 `until` and the browser clock, without the `Date` header correction.
 
-Unread state is kept on the server per person, for channels and thread or task chats. The task scope has no channel mark (Proposed, P106). Your own posts do not make a channel unread. Channels stay bold in the sidebar with mention counts; the channel timeline keeps a **New** line for unread threads and a jump-to-latest button (Proposed, P109). Panels keep their own **New** line and jump count for unread replies. Channel marks advance as roots are seen while the tab is in front; **Mark as read** in the channel menu or Esc with no panel marks the channel read (Proposed, P109). The tab title shows `(N)` when N things need you. Messages from before the rebuild or before a person joined count as read (Proposed, [P103](../../design/decisions.md#p103)).
+Unread state is kept on the server per person, for channels and thread or task chats. The task scope has no channel mark (Proposed, P106). Your own posts do not make a channel unread. Channels stay bold in the sidebar with mention counts; the channel timeline keeps a **New** line for unread threads and a jump-to-latest button (Proposed, P109). Panels keep their own **New** line and jump count for unread replies. Channel marks advance as roots are seen while the tab is in front; **Mark as read** in the channel menu or Esc with no panel marks the channel read (Proposed, P109). The tab title shows `(N)` when N things need you. Messages from before the fixed read-state cutoff ([03](./03-model.md#read-state)) or before a person joined count as read (Proposed, [P103](../../design/decisions.md#p103)).
 
 ## Built from our UI pieces
 
 The viewer uses the prepared code in `packages/ui` ([screens](../../webapp/screens.md)), as D69
 decided. The plan, and what v1 uses so far:
 
-| Viewer part                | Prepared pieces                                                                | v1 uses                                                                                                                                                                            |
-| -------------------------- | ------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Sidebar and channel tree   | T3 `sidebarTree`; `menu`, `tooltip`, `badge`, `scroll-area`                    | T3's `ui/sidebar` (copied for the rebuild), `menu`, `collapsible-section-header`; its own channel tree                                                                             |
-| Message rows               | Our Streamdown `Markdown`; the owned agent copies were deleted (D93)           | Our Streamdown `Markdown` through `MessageText`; its own row layout, after T3 Code's timeline                                                                                      |
-| Code in messages           | `@streamdown/code` inside `Markdown`; the owned `code-block` was deleted (D93) | What `Markdown` renders                                                                                                                                                            |
-| Scrolling a thread         | The timeline scroller the web app picks (Legend List or Message Scroller)      | Message Scroller in thread and task chats; a timeline of topic cards on the channel page (Decided, D86) (Proposed, P109)                                                           |
-| Topic cards                | Our topic cards; T3 timeline patterns, `Chip`, `AvatarStack`, `Kbd`            | Topic, author and time, opening post, linked tasks and reply summary; replacing the current `features/forum/*` rows (Proposed, P109)                                               |
-| Linked section             | Shared rows and a root picker                                                  | Shared by thread and task panels, including private-thread placeholders (Proposed, P109)                                                                                           |
-| Live status and countdowns | T3 `useNowSecond`                                                              | `useNowSecond`                                                                                                                                                                     |
-| Reply box                  | T3 `ComposerControl`, `ComposerBanner`; `textarea`, `kbd`                      | Tiptap 3 inside T3's `ComposerSurface`, with `ComposerControl`, `ComposerBanner`, `ComposerCommandMenuLayer` and `ReadOnlyComposerBar`                                             |
-| Hold questions             | None: the owned `questionnaire` was deleted (D93)                              | Not yet; an answer box instead                                                                                                                                                     |
-| Dialogs and pickers        | `dialog`, `select`, `combobox`, `input`                                        | `dialog`, `alert-dialog`, `select`, `combobox`, `input`, our pickers, the emoji picker (frimousse), our `AppModal` (after T3 Code's route popup) for Settings and channel settings |
-| Announcing new messages    | T3 `announce`                                                                  | `announce`: screen readers hear new messages from others                                                                                                                           |
-| Everything else            | —                                                                              | `button`, `skeleton`, `empty`, `table`, T3's `CommandPaletteContent` for Mod+K; our `toast` and `ErrorState`                                                                       |
+| Viewer part                | Prepared pieces                                                           | v1 uses                                                                                                                                                                            |
+| -------------------------- | ------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Sidebar and channel tree   | T3 `sidebarTree`; `menu`, `tooltip`, `badge`, `scroll-area`               | T3's `ui/sidebar`, `menu`, `collapsible-section-header`; its own channel tree                                                                                                      |
+| Message rows               | Our Streamdown `Markdown`                                                 | Our Streamdown `Markdown` through `MessageText`; its own row layout, after T3 Code's timeline                                                                                      |
+| Code in messages           | `@streamdown/code` inside `Markdown`                                      | What `Markdown` renders                                                                                                                                                            |
+| Scrolling a thread         | The timeline scroller the web app picks (Legend List or Message Scroller) | Message Scroller in thread and task chats; a timeline of topic cards on the channel page (Decided, D86) (Proposed, P109)                                                           |
+| Topic cards                | Our topic cards; T3 timeline patterns, `Chip`, `AvatarStack`, `Kbd`       | Topic, author and time, opening post, linked tasks and reply summary; replacing the current `features/forum/*` rows (Proposed, P109)                                               |
+| Linked section             | Shared rows and a root picker                                             | Shared by thread and task panels, including private-thread placeholders (Proposed, P109)                                                                                           |
+| Live status and countdowns | T3 `useNowSecond`                                                         | `useNowSecond`                                                                                                                                                                     |
+| Reply box                  | T3 `ComposerControl`, `ComposerBanner`; `textarea`, `kbd`                 | Tiptap 3 inside T3's `ComposerSurface`, with `ComposerControl`, `ComposerBanner`, `ComposerCommandMenuLayer` and `ReadOnlyComposerBar`                                             |
+| Hold questions             | None                                                                      | Not yet; an answer box instead                                                                                                                                                     |
+| Dialogs and pickers        | `dialog`, `select`, `combobox`, `input`                                   | `dialog`, `alert-dialog`, `select`, `combobox`, `input`, our pickers, the emoji picker (frimousse), our `AppModal` (after T3 Code's route popup) for Settings and channel settings |
+| Announcing new messages    | T3 `announce`                                                             | `announce`: screen readers hear new messages from others                                                                                                                           |
+| Everything else            | —                                                                         | `button`, `skeleton`, `empty`, `table`, T3's `CommandPaletteContent` for Mod+K; our `toast` and `ErrorState`                                                                       |
 
 **Proposed (P109).** The redesign keeps one chip system (link and attachment chips are T3's outline `Badge` at size `control`; the neutral `Chip` wraps T3's secondary `Badge`), one `ClaimButton`, previews from `lib/preview-text.ts`, muted meta text, the stock inset focus rings of T3's fields and buttons, quiet composer focus and soft selected-row fill (`--selection-surface`, no rail). It keeps the sidebar rules, status icons and relative times. Colors use tokens.
 
@@ -486,5 +485,3 @@ Other writes carry no key. Retries use their own checks: `revision`, `if` or cla
   out for now (Proposed, [P99](../../design/decisions.md#p99)).
 - **Editing grants as raw JSON.** The grant pages use forms; the CLI takes files.
 - **Theming per board.** One theme.
-
-[09-sync-state]: https://github.com/BirdWatchOS/factory/blob/017b9b5/docs/plans/board/09-sync.md#reading-sync-state

@@ -14,6 +14,7 @@ import type * as board from "../board.js";
 import type * as boardApi from "../boardApi.js";
 import type * as crons from "../crons.js";
 import type * as emails from "../emails.js";
+import type * as harnessSessions from "../harnessSessions.js";
 import type * as http from "../http.js";
 import type * as invites from "../invites.js";
 import type * as lib_access from "../lib/access.js";
@@ -58,6 +59,7 @@ declare const fullApi: ApiFromModules<{
   boardApi: typeof boardApi;
   crons: typeof crons;
   emails: typeof emails;
+  harnessSessions: typeof harnessSessions;
   http: typeof http;
   invites: typeof invites;
   "lib/access": typeof lib_access;

@@ -15,10 +15,14 @@ import { Route as ForgotPasswordRouteImport } from './routes/forgot-password'
 import { Route as McpRouteImport } from './routes/mcp'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as SignInRouteImport } from './routes/sign-in'
+import { Route as AuthedChatRouteImport } from './routes/_authed/chat'
 import { Route as InviteTokenRouteImport } from './routes/invite.$token'
 import { Route as AuthedBoardIndexRouteImport } from './routes/_authed/board/index'
 import { Route as AuthedBoardBoardRouteImport } from './routes/_authed/board/$board'
+import { Route as AuthedChatIndexRouteImport } from './routes/_authed/chat/index'
+import { Route as AuthedChatSessionIdRouteImport } from './routes/_authed/chat/$sessionId'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
+import { Route as ApiChatSplatRouteImport } from './routes/api/chat/$'
 import { Route as ApiV1SplatRouteImport } from './routes/api/v1/$'
 import { Route as AuthedBoardBoardIndexRouteImport } from './routes/_authed/board/$board/index'
 import { Route as AuthedBoardBoardInboxRouteImport } from './routes/_authed/board/$board/inbox'
@@ -61,6 +65,11 @@ const SignInRoute = SignInRouteImport.update({
   path: '/sign-in',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AuthedChatRoute = AuthedChatRouteImport.update({
+  id: '/chat',
+  path: '/chat',
+  getParentRoute: () => AuthedRoute,
+} as any)
 const InviteTokenRoute = InviteTokenRouteImport.update({
   id: '/invite/$token',
   path: '/invite/$token',
@@ -76,9 +85,24 @@ const AuthedBoardBoardRoute = AuthedBoardBoardRouteImport.update({
   path: '/board/$board',
   getParentRoute: () => AuthedRoute,
 } as any)
+const AuthedChatIndexRoute = AuthedChatIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => AuthedChatRoute,
+} as any)
+const AuthedChatSessionIdRoute = AuthedChatSessionIdRouteImport.update({
+  id: '/$sessionId',
+  path: '/$sessionId',
+  getParentRoute: () => AuthedChatRoute,
+} as any)
 const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
   id: '/api/auth/$',
   path: '/api/auth/$',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiChatSplatRoute = ApiChatSplatRouteImport.update({
+  id: '/api/chat/$',
+  path: '/api/chat/$',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiV1SplatRoute = ApiV1SplatRouteImport.update({
@@ -155,11 +179,15 @@ export interface FileRoutesByFullPath {
   '/mcp': typeof McpRoute
   '/reset-password': typeof ResetPasswordRoute
   '/sign-in': typeof SignInRoute
+  '/chat': typeof AuthedChatRouteWithChildren
   '/invite/$token': typeof InviteTokenRoute
   '/board/$board': typeof AuthedBoardBoardRouteWithChildren
+  '/chat/$sessionId': typeof AuthedChatSessionIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/chat/$': typeof ApiChatSplatRoute
   '/api/v1/$': typeof ApiV1SplatRoute
   '/board/': typeof AuthedBoardIndexRoute
+  '/chat/': typeof AuthedChatIndexRoute
   '/board/$board/inbox': typeof AuthedBoardBoardInboxRoute
   '/board/$board/settings': typeof AuthedBoardBoardSettingsRouteWithChildren
   '/board/$board/tasks': typeof AuthedBoardBoardTasksRoute
@@ -179,9 +207,12 @@ export interface FileRoutesByTo {
   '/reset-password': typeof ResetPasswordRoute
   '/sign-in': typeof SignInRoute
   '/invite/$token': typeof InviteTokenRoute
+  '/chat/$sessionId': typeof AuthedChatSessionIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/chat/$': typeof ApiChatSplatRoute
   '/api/v1/$': typeof ApiV1SplatRoute
   '/board': typeof AuthedBoardIndexRoute
+  '/chat': typeof AuthedChatIndexRoute
   '/board/$board/inbox': typeof AuthedBoardBoardInboxRoute
   '/board/$board/tasks': typeof AuthedBoardBoardTasksRoute
   '/board/$board': typeof AuthedBoardBoardIndexRoute
@@ -201,11 +232,15 @@ export interface FileRoutesById {
   '/mcp': typeof McpRoute
   '/reset-password': typeof ResetPasswordRoute
   '/sign-in': typeof SignInRoute
+  '/_authed/chat': typeof AuthedChatRouteWithChildren
   '/invite/$token': typeof InviteTokenRoute
   '/_authed/board/$board': typeof AuthedBoardBoardRouteWithChildren
+  '/_authed/chat/$sessionId': typeof AuthedChatSessionIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/chat/$': typeof ApiChatSplatRoute
   '/api/v1/$': typeof ApiV1SplatRoute
   '/_authed/board/': typeof AuthedBoardIndexRoute
+  '/_authed/chat/': typeof AuthedChatIndexRoute
   '/_authed/board/$board/inbox': typeof AuthedBoardBoardInboxRoute
   '/_authed/board/$board/settings': typeof AuthedBoardBoardSettingsRouteWithChildren
   '/_authed/board/$board/tasks': typeof AuthedBoardBoardTasksRoute
@@ -226,11 +261,15 @@ export interface FileRouteTypes {
     | '/mcp'
     | '/reset-password'
     | '/sign-in'
+    | '/chat'
     | '/invite/$token'
     | '/board/$board'
+    | '/chat/$sessionId'
     | '/api/auth/$'
+    | '/api/chat/$'
     | '/api/v1/$'
     | '/board/'
+    | '/chat/'
     | '/board/$board/inbox'
     | '/board/$board/settings'
     | '/board/$board/tasks'
@@ -250,9 +289,12 @@ export interface FileRouteTypes {
     | '/reset-password'
     | '/sign-in'
     | '/invite/$token'
+    | '/chat/$sessionId'
     | '/api/auth/$'
+    | '/api/chat/$'
     | '/api/v1/$'
     | '/board'
+    | '/chat'
     | '/board/$board/inbox'
     | '/board/$board/tasks'
     | '/board/$board'
@@ -271,11 +313,15 @@ export interface FileRouteTypes {
     | '/mcp'
     | '/reset-password'
     | '/sign-in'
+    | '/_authed/chat'
     | '/invite/$token'
     | '/_authed/board/$board'
+    | '/_authed/chat/$sessionId'
     | '/api/auth/$'
+    | '/api/chat/$'
     | '/api/v1/$'
     | '/_authed/board/'
+    | '/_authed/chat/'
     | '/_authed/board/$board/inbox'
     | '/_authed/board/$board/settings'
     | '/_authed/board/$board/tasks'
@@ -298,6 +344,7 @@ export interface RootRouteChildren {
   SignInRoute: typeof SignInRoute
   InviteTokenRoute: typeof InviteTokenRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
+  ApiChatSplatRoute: typeof ApiChatSplatRoute
   ApiV1SplatRoute: typeof ApiV1SplatRoute
 }
 
@@ -345,6 +392,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SignInRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/_authed/chat': {
+      id: '/_authed/chat'
+      path: '/chat'
+      fullPath: '/chat'
+      preLoaderRoute: typeof AuthedChatRouteImport
+      parentRoute: typeof AuthedRoute
+    }
     '/invite/$token': {
       id: '/invite/$token'
       path: '/invite/$token'
@@ -366,11 +420,32 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedBoardBoardRouteImport
       parentRoute: typeof AuthedRoute
     }
+    '/_authed/chat/': {
+      id: '/_authed/chat/'
+      path: '/'
+      fullPath: '/chat/'
+      preLoaderRoute: typeof AuthedChatIndexRouteImport
+      parentRoute: typeof AuthedChatRoute
+    }
+    '/_authed/chat/$sessionId': {
+      id: '/_authed/chat/$sessionId'
+      path: '/$sessionId'
+      fullPath: '/chat/$sessionId'
+      preLoaderRoute: typeof AuthedChatSessionIdRouteImport
+      parentRoute: typeof AuthedChatRoute
+    }
     '/api/auth/$': {
       id: '/api/auth/$'
       path: '/api/auth/$'
       fullPath: '/api/auth/$'
       preLoaderRoute: typeof ApiAuthSplatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/chat/$': {
+      id: '/api/chat/$'
+      path: '/api/chat/$'
+      fullPath: '/api/chat/$'
+      preLoaderRoute: typeof ApiChatSplatRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/v1/$': {
@@ -460,6 +535,20 @@ declare module '@tanstack/react-router' {
   }
 }
 
+interface AuthedChatRouteChildren {
+  AuthedChatSessionIdRoute: typeof AuthedChatSessionIdRoute
+  AuthedChatIndexRoute: typeof AuthedChatIndexRoute
+}
+
+const AuthedChatRouteChildren: AuthedChatRouteChildren = {
+  AuthedChatSessionIdRoute: AuthedChatSessionIdRoute,
+  AuthedChatIndexRoute: AuthedChatIndexRoute,
+}
+
+const AuthedChatRouteWithChildren = AuthedChatRoute._addFileChildren(
+  AuthedChatRouteChildren,
+)
+
 interface AuthedBoardBoardSettingsRouteChildren {
   AuthedBoardBoardSettingsAccountRoute: typeof AuthedBoardBoardSettingsAccountRoute
   AuthedBoardBoardSettingsConnectRoute: typeof AuthedBoardBoardSettingsConnectRoute
@@ -505,11 +594,13 @@ const AuthedBoardBoardRouteWithChildren =
   AuthedBoardBoardRoute._addFileChildren(AuthedBoardBoardRouteChildren)
 
 interface AuthedRouteChildren {
+  AuthedChatRoute: typeof AuthedChatRouteWithChildren
   AuthedBoardBoardRoute: typeof AuthedBoardBoardRouteWithChildren
   AuthedBoardIndexRoute: typeof AuthedBoardIndexRoute
 }
 
 const AuthedRouteChildren: AuthedRouteChildren = {
+  AuthedChatRoute: AuthedChatRouteWithChildren,
   AuthedBoardBoardRoute: AuthedBoardBoardRouteWithChildren,
   AuthedBoardIndexRoute: AuthedBoardIndexRoute,
 }
@@ -526,17 +617,9 @@ const rootRouteChildren: RootRouteChildren = {
   SignInRoute: SignInRoute,
   InviteTokenRoute: InviteTokenRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
+  ApiChatSplatRoute: ApiChatSplatRoute,
   ApiV1SplatRoute: ApiV1SplatRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
   ._addFileTypes<FileRouteTypes>()
-
-import type { getRouter } from './router.tsx'
-import type { createStart } from '@tanstack/react-start'
-declare module '@tanstack/react-start' {
-  interface Register {
-    ssr: true
-    router: Awaited<ReturnType<typeof getRouter>>
-  }
-}

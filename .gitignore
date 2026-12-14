@@ -9,8 +9,10 @@ node_modules
 
 # build output
 dist
+packages/harness-provider/src/runner/files.generated.ts
 .output
 .nitro
+.swc
 .tanstack
 .vercel
 *.tsbuildinfo
