@@ -4,8 +4,8 @@ How Factory runs a [harness](./02-glossary.md#harnesses) for a [session](./02-gl
 Today this is the simple chat at `/chat` in the web app (Decided, D123). Each session gets its own
 Vercel Sandbox. A small program inside it, the [runner](./02-glossary.md#harnesses), drives Claude
 Code for one [turn](./02-glossary.md#harnesses) and writes its events to Upstash Redis. A Vercel
-Workflow run for each turn starts the runner, starts it again when it stops, and stops the idle
-sandbox after the turn. Convex keeps the session's record.
+Workflow run for each turn starts the runner and starts it again when it stops. The sandbox stops
+10 minutes after the chat's latest turn event. Convex keeps the session's record.
 
 All sources were read on 2026-12-14. They are listed in the
 [references](./references.md#harness-sandboxes-read-2026-12-14). These products change fast:
@@ -25,6 +25,8 @@ re-read the facts before building on them.
   sandbox and the right conversation, which is saved on the sandbox's disk.
 - **Decided ([D123](./decisions.md#d123)).** Harness sessions run on Vercel Workflow, Upstash
   Redis and Vercel Sandbox. The first version is a simple chat at `/chat` in `apps/factory`.
+- **Decided ([D124](./decisions.md#d124)).** The sandbox stops 10 minutes after the chat's latest
+  turn event, so each new turn pushes the stop back.
 
 ## What Vercel Sandbox keeps and loses
 
@@ -52,15 +54,15 @@ _How one turn's pieces talk to each other._
 
 ### The pieces
 
-| Piece                   | Where it runs                                                            | What it does                                                                                                                                                                  |
-| ----------------------- | ------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| The chat page           | The browser, at `/chat` and `/chat/<sessionId>`                          | Lists the person's sessions, sends messages, shows the events and offers **Stop**. The **Chat** link in the board's sidebar menu opens it.                                    |
-| The chat route          | `apps/factory`: `/api/chat/*` (`src/routes/api/chat/$.ts`)               | Checks sign-in and ownership, takes the turn lock, writes the person's message and starts the turn's workflow run. Handles **Stop**. Serves the events to the page.           |
-| The session record      | Convex: the `harnessSessions` table                                      | The session ID, which Convex makes, the owner, the title, the sandbox name, the conversation ID and the time of the last turn (P122).                                         |
-| The turn's workflow run | Vercel Workflow: `chatTurn` in `apps/factory/src/workflows/chat-turn.ts` | Starts the runner, checks its heartbeat on a timer and starts it again when it stops (P120). Keeps the sandbox up while the runner works, and stops it after the turn (P119). |
-| The runner              | The sandbox                                                              | Runs one turn of Claude Code through the Claude Agent SDK, writes every event to Redis, beats every 5 seconds and exits (P119).                                               |
-| Claude Code             | The sandbox, started by the runner                                       | The harness.                                                                                                                                                                  |
-| The event stream        | Upstash Redis                                                            | One stream for each session, next to the turn lock, the heartbeat, the stop request and each turn's outcome (P121).                                                           |
+| Piece                   | Where it runs                                                            | What it does                                                                                                                                                                                                       |
+| ----------------------- | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| The chat page           | The browser, at `/chat` and `/chat/<sessionId>`                          | Lists the person's sessions, sends messages, shows the events and offers **Stop**. The **Chat** link in the board's sidebar menu opens it.                                                                         |
+| The chat route          | `apps/factory`: `/api/chat/*` (`src/routes/api/chat/$.ts`)               | Checks sign-in and ownership, takes the turn lock, writes the person's message and starts the turn's workflow run. Handles **Stop**. Serves the events to the page.                                                |
+| The session record      | Convex: the `harnessSessions` table                                      | The session ID, which Convex makes, the owner, the title, the sandbox name, the conversation ID and the time of the last turn (P122).                                                                              |
+| The turn's workflow run | Vercel Workflow: `chatTurn` in `apps/factory/src/workflows/chat-turn.ts` | Starts the runner, checks its heartbeat on a timer and starts it again when it stops (P120). Keeps the sandbox up while the runner works, and stops it 10 minutes after the chat's latest turn event (D124, P119). |
+| The runner              | The sandbox                                                              | Runs one turn of Claude Code through the Claude Agent SDK, writes every event to Redis, beats every 5 seconds and exits (P119).                                                                                    |
+| Claude Code             | The sandbox, started by the runner                                       | The harness.                                                                                                                                                                                                       |
+| The event stream        | Upstash Redis                                                            | One stream for each session, next to the turn lock, the heartbeat, the stop request and each turn's outcome (P121).                                                                                                |
 
 ### The flow of a turn
 
@@ -87,8 +89,9 @@ _How one turn's pieces talk to each other._
    minutes, then every 30 seconds (P120).
 8. When Claude Code finishes, the runner writes `turn.ended`, which also frees the turn lock, and
    exits. The workflow run sees the turn's outcome and stops checking.
-9. The workflow run waits 10 minutes, then stops the sandbox when no turn is running in it
-   (P119).
+9. The workflow run waits 10 minutes. Then it stops the sandbox, unless a turn is running or a
+   newer turn has written an event in the last 10 minutes (D124). See
+   [Stopping the idle sandbox](#stopping-the-idle-sandbox).
 10. The page reads new events every second while a turn runs and for 10 seconds after a send or a
     stop, and every 5 seconds otherwise. It does not read while its browser tab is hidden.
 
@@ -113,8 +116,9 @@ as done.
 ### The runner runs one turn
 
 **Proposed (P119).** The runner runs one turn and exits. The workflow run keeps the sandbox up
-while the runner works and stops it soon after the turn, and Vercel saves its disk. The next
-message wakes the sandbox, and the new runner resumes the same conversation from the disk.
+while the runner works. The sandbox stops 10 minutes after the chat's latest turn event, and
+Vercel saves its disk. The next message wakes the sandbox, and the new runner resumes the same
+conversation from the disk.
 
 - **Keeping the sandbox up.** Each Vercel run starts with a 30-minute timeout. Right after it
   starts a runner, and about every 5 minutes while the runner beats, the workflow run extends the
@@ -124,17 +128,50 @@ message wakes the sandbox, and the new runner resumes the same conversation from
   limit of its own: Vercel caps a command's timeout at 5 hours, less than a turn may run. The
   workflow run enforces the turn's time cap instead (`MAX_TURN_MS` in
   `apps/factory/src/workflows/turn-check.ts`, 5 hours 50 minutes).
-- **Stopping after the turn.** After each turn, the workflow run waits 10 minutes, then stops the
-  sandbox when no turn is running, which saves its disk. So a quick next message finds the
-  sandbox awake. If a turn starts just after that check, the stop also stops its runner, and the
-  heartbeat check starts it again. When the check loop itself fails, the run ends without this
-  wait, and the sandbox stops at its timeout.
+- **Stopping after the turn.** The sandbox stops 10 minutes after the chat's latest turn event,
+  which saves its disk. So a quick next message finds the sandbox awake. See
+  [Stopping the idle sandbox](#stopping-the-idle-sandbox).
 - **Saved disks.** The sandbox keeps its 2 newest saved disks, with no expiry. Vercel deletes
   older ones at once. So a chat's files stay until the sandbox is deleted, and they cost storage
   until then (O67). The setting applies when the sandbox is created.
 
 A runner for one turn keeps things simple. Nothing has to stay open between turns, and a crash,
 the timeout and a lost sandbox all take the same restart path.
+
+### Stopping the idle sandbox
+
+**Decided ([D124](./decisions.md#d124)).** The sandbox stops 10 minutes after the chat's latest
+turn event: the newest event in the session's stream. Each new turn pushes the stop back.
+
+**Proposed (P119).** After its turn ends, each turn's workflow run waits 10 minutes
+(`IDLE_STOP_MS` in `apps/factory/src/workflows/turn-check.ts`). Before the wait, it extends the
+sandbox's own timeout when less than 15 minutes are left, so Vercel does not stop the sandbox
+first. After the wait, one step reads the running turn and the newest event in the session's
+stream from Redis, and takes the first row that matches. The decision is `decideIdleStop` in the
+same file.
+
+| What the step finds                                      | What it does                                                                                                   |
+| -------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| Redis could not be read                                  | Logs the error and leaves the sandbox up. The sandbox stops at its timeout.                                    |
+| A turn is running                                        | Leaves the sandbox up. That turn's own run decides after it ends.                                              |
+| No events, or the newest event is this turn's            | Stops the sandbox.                                                                                             |
+| The newest event is at least 10 minutes old              | Stops the sandbox.                                                                                             |
+| Anything else: a newer turn wrote in the last 10 minutes | Leaves the sandbox up, waits until that event is 10 minutes old, then reads again (at most 100 times per run). |
+
+- **An example.** A turn ends at 10:00, and the next one ends at 10:09. At about 10:10, the first
+  turn's run finds the second turn's event, 1 minute old, and waits until about 10:19. By then the
+  second turn's run has stopped the sandbox, or the first run stops it. The waiting also covers a
+  newer turn whose own run never started.
+- **Events without a turn.** An event with no turn, such as a notice that names none, counts by
+  its age. An event whose time cannot be read counts as old.
+- **Stopping.** The step stops the sandbox only when it is running, and Vercel saves its disk.
+  When the stop fails, the step logs the error, and the sandbox stops at its timeout.
+- **A failed turn.** The run waits and stops the sandbox the same way when its turn fails, also
+  when the check loop itself fails.
+- **One race remains.** The step reads Redis first and stops the sandbox after. A message sent in
+  between, or while the stop is in progress, can start its runner just before the sandbox stops.
+  That runner is then gone, and the heartbeat check starts it again, as one of the turn's 3
+  starts.
 
 ### The heartbeat check
 
