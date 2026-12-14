@@ -329,4 +329,25 @@ export default defineSchema({
   })
     .index("by_key", ["boardId", "actor", "key"])
     .index("by_created", ["createdAt"]),
+
+  /**
+   * A chat session (D122): one Vercel Sandbox and one harness conversation, owned by the person
+   * who started it. Its events live in Redis (D120), not here.
+   */
+  harnessSessions: defineTable({
+    /** A lowercase UUID that the create mutation made. */
+    sessionId: v.string(),
+    /** principal = "user:<handle>". */
+    owner: v.string(),
+    title: v.string(),
+    /** The session's own sandbox: factory-chat-<sessionId>. */
+    sandboxName: v.string(),
+    /** The harness conversation to start or resume. Equals sessionId. */
+    conversationId: v.string(),
+    createdAt: v.number(),
+    /** When the last turn started, for the newest-first list. */
+    lastTurnAt: v.number(),
+  })
+    .index("by_session", ["sessionId"])
+    .index("by_owner", ["owner", "lastTurnAt"]),
 });
