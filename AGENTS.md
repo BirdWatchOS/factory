@@ -62,14 +62,15 @@ before you break it.
   generic public API. Each harness gets its own folder behind that API.
   The first is `claude-code/`, for Claude Code through the Claude Agent SDK.
   T3 Code is a reference for the wrapper.
-- **Decided (D119–D123).** Harness sessions run on Vercel Workflow, Upstash
+- **Decided (D119–D124).** Harness sessions run on Vercel Workflow, Upstash
   Redis and Vercel Sandbox. The first version is a simple chat at `/chat` in
   `apps/factory`, at <https://dev.factory.birdwatch.com/chat> on dev. Each
   chat is one session with its own Vercel Sandbox. Each message is one turn: a
   Vercel Workflow run starts the runner in the sandbox and, as the heartbeat
   check, starts it again when it stops (at most 3 starts). The runner drives
   Claude Code for that turn, writes its events to Upstash Redis and exits.
-  Convex keeps each session's record. See
+  The sandbox stops 10 minutes after the chat's latest turn event. Convex
+  keeps each session's record. See
   [16](docs/design/16-harness-sandbox.md). **Proposed (P119–P125)** covers
   how. **Open (O67, O68).** A daily cap on awake hours and when a quiet
   session is archived, and where event history lives.
@@ -95,9 +96,10 @@ before you break it.
   (D91), a restyle lint guard (D92), Google Cloud access (D94), our own
   harness wrapper (D115), the harness-provider package (D116), a sandbox for
   each session (D119), events in Redis (D120), a heartbeat check that resumes
-  the runner (D121), Convex tracking each session's sandbox (D122), and Vercel
+  the runner (D121), Convex tracking each session's sandbox (D122), Vercel
   Workflow, Upstash Redis and Vercel Sandbox with a simple chat at `/chat`
-  (D123). See [decisions.md](docs/design/decisions.md) for the full list.
+  (D123), and the sandbox stopping 10 minutes after the chat's latest turn
+  event (D124). See [decisions.md](docs/design/decisions.md) for the full list.
 - The docs describe the target. The code describes today. When they disagree,
   say which one you mean.
 - Fight scope creep. Find the real constraint, then the smallest model that
@@ -123,9 +125,9 @@ apps/factory/                The web app (@birdwatch/factory-app, D67): TanStack
                              src/styles/: T3 Code's look (D73). src/harness/: the chat's Redis
                              and Vercel Sandbox helpers and its API types. src/workflows/:
                              chat-turn.ts, the Vercel Workflow that runs one chat turn, and
-                             turn-check.ts, its heartbeat check (the workflow() plugin in
-                             vite.config.ts builds them). vitest tests sit
-                             next to the code.
+                             turn-check.ts, the decisions of its heartbeat check and idle
+                             stop (the workflow() plugin in vite.config.ts builds them).
+                             vitest tests sit next to the code.
                              Hosted on Vercel (Proposed, P85): production at
                              factory.birdwatch.com, dev at dev.factory.birdwatch.com (D75).
 packages/backend/            Convex code only (@birdwatch/factory-backend, D66, D67). convex/

@@ -2,10 +2,13 @@ import { describe, expect, it } from "vitest";
 
 import {
   type CheckFacts,
+  IDLE_STOP_MS,
+  type IdleFacts,
   MAX_TURN_MS,
   STARTUP_GRACE_MS,
   checkDelayMs,
   decideCheck,
+  decideIdleStop,
 } from "./turn-check";
 
 const T0 = 1_700_000_000_000;
@@ -89,5 +92,67 @@ describe("checkDelayMs", () => {
     expect(checkDelayMs(29)).toBe(10_000);
     expect(checkDelayMs(30)).toBe(30_000);
     expect(checkDelayMs(500)).toBe(30_000);
+  });
+});
+
+describe("decideIdleStop", () => {
+  const ended = new Date(T0).toISOString();
+
+  function idle(overrides: Partial<IdleFacts> = {}): IdleFacts {
+    return {
+      turnId: "turn-a",
+      running: null,
+      latest: { turnId: "turn-a", at: ended },
+      now: T0 + IDLE_STOP_MS + 5_000,
+      ...overrides,
+    };
+  }
+
+  it("stops when this turn wrote the chat's latest event and no turn runs", () => {
+    expect(decideIdleStop(idle())).toEqual({ kind: "stop" });
+  });
+
+  it("leaves the stop to a running turn's own run", () => {
+    expect(decideIdleStop(idle({ running: "turn-b" }))).toEqual({ kind: "leave" });
+    expect(decideIdleStop(idle({ running: "turn-a", latest: null }))).toEqual({ kind: "leave" });
+  });
+
+  it("waits until a newer turn's latest event is IDLE_STOP_MS old", () => {
+    // turn-a's wait is over, but turn-b ended 37 s ago: check again when it is 10 minutes old.
+    const at = T0 + IDLE_STOP_MS - 32_000;
+    const newer = { turnId: "turn-b", at: new Date(at).toISOString() };
+    expect(decideIdleStop(idle({ latest: newer }))).toEqual({
+      kind: "wait",
+      ms: at + IDLE_STOP_MS - (T0 + IDLE_STOP_MS + 5_000),
+    });
+  });
+
+  it("stops once a newer turn's latest event is IDLE_STOP_MS old", () => {
+    const newer = { turnId: "turn-b", at: new Date(T0 + 1_000).toISOString() };
+    expect(decideIdleStop(idle({ latest: newer, now: T0 + 1_000 + IDLE_STOP_MS }))).toEqual({
+      kind: "stop",
+    });
+    expect(decideIdleStop(idle({ latest: newer, now: T0 + IDLE_STOP_MS }))).toEqual({
+      kind: "wait",
+      ms: 1_000,
+    });
+  });
+
+  it("treats an event without a turn by its age", () => {
+    const notice = { at: new Date(T0 + 60_000).toISOString() };
+    expect(decideIdleStop(idle({ latest: notice, now: T0 + 90_000 }))).toEqual({
+      kind: "wait",
+      ms: IDLE_STOP_MS - 30_000,
+    });
+    expect(decideIdleStop(idle({ latest: notice, now: T0 + 60_000 + IDLE_STOP_MS }))).toEqual({
+      kind: "stop",
+    });
+  });
+
+  it("stops when the stream is empty or the latest time cannot be read", () => {
+    expect(decideIdleStop(idle({ latest: null }))).toEqual({ kind: "stop" });
+    expect(decideIdleStop(idle({ latest: { turnId: "turn-b", at: "not a time" } }))).toEqual({
+      kind: "stop",
+    });
   });
 });

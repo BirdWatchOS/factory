@@ -10,7 +10,7 @@ import {
 } from "@birdwatch/factory-harness-provider";
 import { Sandbox } from "@vercel/sandbox";
 
-import { redisCredentials, runningTurn } from "./redis";
+import { redisCredentials } from "./redis";
 
 /** Where Claude Code works. It lives on the sandbox's disk, so it survives between turns. */
 export const WORK_DIR = "/vercel/sandbox/work";
@@ -167,18 +167,13 @@ export async function keepAwake(name: string): Promise<void> {
 }
 
 /**
- * Stops a chat's sandbox, which saves its disk, when no turn is running in it. A turn that starts
- * right after the check finds its runner gone; the heartbeat check then starts it again.
+ * Stops a chat's sandbox when it is running, which saves its disk. The chat-turn workflow decides
+ * when (decideIdleStop). A turn that starts during the stop finds its runner gone; the heartbeat
+ * check then starts it again.
  */
-export async function stopIfIdle(sessionId: string): Promise<void> {
-  const name = sandboxName(sessionId);
-  try {
-    if (await runningTurn(sessionId)) return;
-    const sandbox = await Sandbox.get({ name });
-    if (sandbox.status === "running") await sandbox.stop();
-  } catch (error) {
-    console.warn(`stopIfIdle ${name}: ${error instanceof Error ? error.message : String(error)}`);
-  }
+export async function stopSandbox(name: string): Promise<void> {
+  const sandbox = await Sandbox.get({ name });
+  if (sandbox.status === "running") await sandbox.stop();
 }
 
 /** Kills the runner of a sandbox that is running. Does nothing to a stopped one. */

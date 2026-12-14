@@ -2,12 +2,12 @@
 // sandbox, then checks the runner's heartbeat until the turn ends, and starts the runner again
 // when it stops before the turn ended. Steps do all the I/O; the workflow only decides. Every way
 // out ends the turn in Redis, so the turn lock is never left held. After the turn, the sandbox
-// is stopped once it has been idle for IDLE_STOP_MS, which saves its disk.
+// is stopped IDLE_STOP_MS after the chat's latest turn event (D124), which saves its disk.
 // Design: docs/design/16-harness-sandbox.md.
 import type { HarnessError, TurnOutcome } from "@birdwatch/factory-harness-provider";
 import { FatalError, sleep } from "workflow";
 
-import { appendEvents, finishTurn, turnFacts } from "../harness/redis";
+import { appendEvents, finishTurn, idleFacts, turnFacts } from "../harness/redis";
 import {
   WORK_DIR,
   ensureRunner,
@@ -16,16 +16,19 @@ import {
   launchRunner,
   missingConfig,
   sandboxName,
-  stopIfIdle,
   stopRunner,
+  stopSandbox,
 } from "../harness/sandbox";
 import {
   type CheckState,
+  IDLE_STOP_MS,
   KEEP_AWAKE_EVERY_MS,
   MAX_ATTEMPTS,
+  MAX_IDLE_CHECKS,
   MAX_UNKNOWN_CHECKS,
   checkDelayMs,
   decideCheck,
+  decideIdleStop,
 } from "./turn-check";
 
 export interface ChatTurnInput {
@@ -46,14 +49,32 @@ interface Launched {
 
 /** The longest error text kept from a failed runner start. */
 const STARTUP_MESSAGE_MAX = 300;
-/** How long the sandbox stays up after a turn, so a quick next message finds it awake. */
-const IDLE_STOP_MS = 10 * 60_000;
 
 export async function chatTurn(input: ChatTurnInput): Promise<void> {
   "use workflow";
-  await runTurn(input);
-  await sleep(IDLE_STOP_MS);
-  await stopSandboxIfIdle(input.sessionId);
+  try {
+    await runTurn(input);
+  } finally {
+    // Also after a failed run, so a crashed turn still stops its sandbox on time.
+    await stopWhenIdle(input);
+  }
+}
+
+/**
+ * Stops the sandbox IDLE_STOP_MS after the chat's latest turn event (D124). Before each wait it
+ * makes sure Vercel's own timeout leaves the sandbox up that long. After the wait it asks
+ * decideIdleStop, and waits again while a newer turn's event is younger than IDLE_STOP_MS; a
+ * running turn's own run takes over.
+ */
+async function stopWhenIdle(input: ChatTurnInput): Promise<void> {
+  let wait = IDLE_STOP_MS;
+  for (let check = 0; check < MAX_IDLE_CHECKS; check += 1) {
+    await keepUpAfterTurn(input.sessionId);
+    await sleep(wait);
+    const next = await stopSandboxIfIdle(input.sessionId, input.turnId);
+    if (next === null) return;
+    wait = next;
+  }
 }
 
 /** Runs the turn to its end. Every way out has ended the turn in Redis. */
@@ -260,10 +281,33 @@ async function noteRestart(sessionId: string, turnId: string, attempt: number): 
   ]);
 }
 
-/** Stops the session's sandbox when no turn is running in it. */
-async function stopSandboxIfIdle(sessionId: string): Promise<void> {
+/**
+ * Extends the sandbox's own timeout when it is short, so Vercel does not stop the sandbox before
+ * the idle stop. It never wakes a stopped sandbox.
+ */
+async function keepUpAfterTurn(sessionId: string): Promise<void> {
   "use step";
-  await stopIfIdle(sessionId);
+  await keepAwake(sandboxName(sessionId));
+}
+
+/**
+ * Asks decideIdleStop what to do and does it. Returns how long to wait before asking again, or
+ * null when this run is done: it stopped the sandbox, or a running turn's own run takes over.
+ * Errors are only logged and end the waiting: the sandbox then stops at its own timeout.
+ */
+async function stopSandboxIfIdle(sessionId: string, turnId: string): Promise<number | null> {
+  "use step";
+  try {
+    const decision = decideIdleStop({ turnId, ...(await idleFacts(sessionId)), now: Date.now() });
+    if (decision.kind === "wait") return decision.ms;
+    if (decision.kind === "stop") await stopSandbox(sandboxName(sessionId));
+    return null;
+  } catch (error) {
+    console.warn(
+      `stopSandboxIfIdle ${sessionId}: ${error instanceof Error ? error.message : String(error)}`,
+    );
+    return null;
+  }
 }
 
 /** Kills the turn's runner in the sandbox. */

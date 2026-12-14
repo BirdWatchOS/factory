@@ -1,5 +1,6 @@
-// The heartbeat check's decisions (D121), kept pure for unit tests. The chat-turn workflow
-// (chat-turn.ts) reads Redis in a step and asks decideCheck what the turn is doing.
+// The heartbeat check's decisions (D121) and the idle stop's (D124), kept pure for unit tests. The
+// chat-turn workflow (chat-turn.ts) reads Redis in a step and asks decideCheck what the turn is
+// doing, and decideIdleStop whether to stop the sandbox after the turn.
 import { TURN_LOCK_TTL_SECONDS } from "@birdwatch/factory-harness-provider";
 
 /**
@@ -62,6 +63,46 @@ export function decideCheck(facts: CheckFacts): CheckState {
   if (!facts.seenAlive && facts.now - facts.launchedAt < STARTUP_GRACE_MS) return "starting";
   if (facts.stop === facts.turnId) return "stop_requested";
   return "lost";
+}
+
+/**
+ * How long the sandbox stays up after the chat's latest turn event, so a quick next message finds
+ * it awake (D124). Every turn's run waits this long after its turn, then asks decideIdleStop.
+ */
+export const IDLE_STOP_MS = 10 * 60_000;
+/** Idle checks one run makes at most before it leaves the sandbox to its own timeout. */
+export const MAX_IDLE_CHECKS = 100;
+
+export interface IdleFacts {
+  /** The turn whose run is asking. */
+  turnId: string;
+  /** The session's running turn (its turn lock), or null. */
+  running: string | null;
+  /** The newest event in the session's stream, or null when it has none. */
+  latest: { turnId?: string; at: string } | null;
+  /** Milliseconds since the epoch, now. */
+  now: number;
+}
+
+/**
+ * stop: stop the sandbox now. leave: a turn is running, and its own run stops the sandbox after
+ * it. wait: a newer turn wrote less than IDLE_STOP_MS ago; check again after ms.
+ */
+export type IdleDecision = { kind: "stop" } | { kind: "leave" } | { kind: "wait"; ms: number };
+
+/**
+ * What a turn's run does after its idle wait (D124). The stop follows the chat's latest turn
+ * event, so every new turn pushes it back. An older turn's run that finds a newer turn's event
+ * waits until that event is IDLE_STOP_MS old and asks again, so the sandbox stops on time even
+ * when the newer turn has no run of its own (its start failed).
+ */
+export function decideIdleStop(facts: IdleFacts): IdleDecision {
+  if (facts.running) return { kind: "leave" };
+  if (!facts.latest || facts.latest.turnId === facts.turnId) return { kind: "stop" };
+  const at = Date.parse(facts.latest.at);
+  if (Number.isNaN(at)) return { kind: "stop" };
+  const left = at + IDLE_STOP_MS - facts.now;
+  return left > 0 ? { kind: "wait", ms: left } : { kind: "stop" };
 }
 
 /**

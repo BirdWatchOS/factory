@@ -111,6 +111,18 @@ export async function readEvents(
   return { events: eventsFromEntries(entries), running: running ?? null };
 }
 
+/** What the idle stop reads: the running turn's turnId, and the newest event in the session's stream. */
+export async function idleFacts(
+  sessionId: string,
+): Promise<{ running: string | null; latest: HarnessEvent | null }> {
+  const [entries, running] = await redis()
+    .multi()
+    .xrevrange(chatKeys.events(sessionId), "+", "-", 1)
+    .get<string>(chatKeys.turn(sessionId))
+    .exec();
+  return { running: running ?? null, latest: eventsFromEntries(entries).at(-1) ?? null };
+}
+
 /** What the heartbeat check reads about a turn: its done key, the beat and the stop request. */
 export async function turnFacts(
   sessionId: string,
