@@ -11,21 +11,18 @@ we pull its later changes without losing ours.
 - **Decided (D52):** copies are grouped in [file sets](./02-glossary.md#copying-from-upstream),
   with a hand-written `manifest.jsonc` and a script-written `lock.json` per
   upstream, and a 3-way merge on sync.
-- **Decided (D51):** the script and the first copy are built, as an exception
-  to the docs-only phase (D8). The first copy is three file sets from T3 Code
-  `cba2f06`, in `packages/ui`. What we took and why:
-  [`vendor/t3code/NOTES.md`](../../vendor/t3code/NOTES.md).
-- **Decided (D60):** code preparation adds six more UI file sets and owned UI
-  copies (D58), without product features. D51 and D60 are exceptions to D8.
-- **Decided (2026-12-07):** the board rebuild adds the `app-shell` file set
-  (T3 Code's sidebar, page header, breadcrumb, page container, command
-  palette body and settings group) and five composer and timeline files. The
-  owner agreed to copying T3 Code's sidebar unchanged (D73), with four new
-  stand-ins, instead of rebuilding it by hand. Why and
-  how the app must use it: [`vendor/t3code/NOTES.md`](../../vendor/t3code/NOTES.md#app-shell-the-app-frame-and-the-sidebar-decision).
-- **Decided (D59):** small helpers from other projects are rewritten with
-  `// After <repo>@<sha> <path>` links. A project becomes an upstream only
-  for code we expect to keep syncing. Today the only upstream is T3 Code.
+- **Decided (D51, D60, D116):** `scripts/upstream/sync.ts`, `vendor/t3code/`,
+  the reusable UI in `packages/ui` and the harness-provider package are exceptions
+  to the docs-only scope (D8).
+  The UI package holds T3 Code file sets and owned copies (D58).
+- **Decided (D73):** the board uses T3 Code's sidebar unchanged, with four
+  stand-ins. The `app-shell` file set contains the sidebar, page header,
+  breadcrumb, page container, command palette body and settings group. See
+  [the app-shell usage notes](../../vendor/t3code/NOTES.md#app-shell-the-app-frame-and-the-sidebar-decision).
+- **Decided (D59, D70):** use a package when it does the job. Write our own
+  small helpers otherwise and link to their sources with
+  `// After <repo>@<sha> <path>`. A project becomes an upstream only for code
+  we expect to keep syncing. T3 Code is our only upstream.
 - **Decided (D54):** the repo lints and formats like T3 Code: oxlint and
   oxfmt at the versions T3 Code pins, with its settings and rules. oxfmt is
   the formatter step of every copy.
@@ -47,8 +44,6 @@ dates, hashes and every edit are recorded in
 [`packages/ui/src/components/NOTES.md`](../../packages/ui/src/components/NOTES.md).
 MIT texts are in [`LICENSES.md`](../../packages/ui/src/components/LICENSES.md)
 beside it. If we want a later registry change, read it and apply it by hand.
-
-The rest of this page describes the vendoring script as built.
 
 ## The idea in one picture
 
@@ -73,9 +68,9 @@ stored.**
 vendor/
 └── t3code/
     ├── manifest.jsonc     what we take (hand-written)
-    ├── lock.json          what we took, from which commit (written by the script)
+    ├── lock.json          the files we copy and their upstream commits (written by the script)
     ├── LICENSE            T3 Code's MIT license, copied as-is
-    └── NOTES.md           why each file set was taken, what was left out, what the copies need
+    └── NOTES.md           file sets, local edits and host app requirements
 scripts/
 ├── upstream/sync.ts       the sync script (Node 24; TypeScript and oxfmt from the root devDependencies)
 └── tsconfig.json          type-checks it (`pnpm typecheck`)
@@ -91,21 +86,16 @@ imports between them keep their shape.
 
 ### Current file sets
 
-Checked against `vendor/t3code/manifest.jsonc` and `vendor/t3code/lock.json`
-on 2026-12-12: 7 file sets, 74 files, all at `cba2f06` and all in
-`packages/ui` (D51, D60, and `app-shell` with the composer and timeline
-additions of 2026-12-07). Unused copies (three whole sets and 30 files) were
-removed on 2026-12-12; see
-[`vendor/t3code/NOTES.md`](../../vendor/t3code/NOTES.md#removed-as-unused-2026-12-12).
+The manifest and lock list 7 file sets with 74 files in `packages/ui`.
+Every set is pinned at `cba2f06` (D51, D60, D73).
 
-The D60 sets and `app-shell` used `deps` and `add` with `--at cba2f06`:
-for an unpinned set their default is `origin/HEAD`. Files added to a set
-already in the lock are copied at its pinned commit by `add`, with no
-`--at`. For the exact files, reasons and local edits, see
+For an unpinned set, `deps` and `add` use `origin/HEAD` by default. Pass
+`--at cba2f06` to use the same commit as the current sets. For a set in the
+lock, `add` copies files at its pinned commit. For the exact files and local
+edits, see
 [`vendor/t3code/NOTES.md`](../../vendor/t3code/NOTES.md).
-`ComposerBanner.tsx` and `ComposerSurface.tsx` have the two recorded local
-edits, the same one in each: removal of T3 Chat theme selectors. Preserve them
-during a merge.
+`ComposerBanner.tsx` and `ComposerSurface.tsx` use generic theme selectors.
+Preserve those local edits during a merge.
 
 ### `manifest.jsonc`: what we take
 
@@ -194,7 +184,7 @@ either, `drop` the file set and `add` it again.
 The [stand-ins](./02-glossary.md#copying-from-upstream) today: `cn` (upstream
 `lib/utils.ts` drags in app state), `useNativeTitlebarHeight` (upstream reads
 T3's desktop bridge), an English-only `gt-react` and `contracts.ts`
-(`EnvironmentId = string`). The sidebar added four on 2026-12-07:
+(`EnvironmentId = string`). The sidebar uses four stand-ins:
 `local-storage.ts` (upstream's storage helpers without Effect, safe on the
 server), `client-settings.ts` (`useClientSettings` over fixed values),
 `schema.ts` (`Boolean` and `Finite` for `effect/Schema`) and
@@ -202,9 +192,11 @@ server), `client-settings.ts` (`useClientSettings` over fixed values),
 `announce`). All are in `packages/ui/src/lib/`. Stand-ins are our code: the
 script never writes them.
 
-### `lock.json`: what we took
+<a id="lockjson-what-we-took"></a>
 
-Written only by the script. Never edited by hand.
+### `lock.json`
+
+Only the script writes the lock. Never edit it by hand.
 
 ```jsonc
 {
@@ -212,8 +204,8 @@ Written only by the script. Never edited by hand.
   "fileSets": {
     "ui-primitives": {
       "commit": "cba2f06bc7fcaf14eb6a43754a03415ba9652c5f", // each file set has its own
-      "commitDate": "2026-12-04",
-      "syncedAt": "2026-12-05T17:47:11.401Z",
+      "commitDate": "<upstream commit date>",
+      "syncedAt": "<sync timestamp>",
       "files": {
         "apps/web/src/components/ui/button.tsx": {
           "to": "packages/ui/src/vendor/t3code/components/ui/button.tsx",
@@ -232,10 +224,10 @@ Written only by the script. Never edited by hand.
   change without diffing text.
 - `copiedHash` is the sha256 of the transformed upstream file. After a merge it
   is still the hash of the pristine copy, not of our merged file.
-- `deletedUpstream` (only when set) marks a file upstream deleted while we had
-  edited it. We keep the file; `status` lists it. If upstream brings the file
-  back, the mark is cleared. If we delete our copy, the next `pull` removes
-  the entry.
+- `deletedUpstream` marks a locally edited file that is absent upstream. We
+  keep the file and `status` lists it. If the file returns upstream, the
+  script clears the mark. If we delete our copy, the next `pull` removes the
+  entry.
 
 Whether a file is [pristine](./02-glossary.md#copying-from-upstream) or modified is **not stored**. The script works it
 out on each run:
@@ -386,13 +378,6 @@ passes unchanged and code we write follows the same rules.
 | Format settings | oxfmt's defaults, plus `package.json` sorting                                                                                 | The same. Markdown is formatted too                                                                                                                                                                                                                                                                                                                                         |
 | Lint rules      | Plugins `eslint`, `oxc`, `react`, `unicorn`, `typescript`; three categories as warnings; React Compiler rules for the web app | The same, without T3 Code's own lint plugin, the `@shadcn/lint` rules other than `no-restyle` (a warning here, D92, without its `CollapsibleTrigger` contract), and the import bans that name T3 Code's modules. React Compiler rules for `apps/factory/src` and `packages/ui/src`. Generated files (`routeTree.gen.ts`, `convex/_generated/`) and build output are ignored |
 
-Why oxfmt and not Biome (measured 2026-12-06): oxfmt 0.79.0 with its
-defaults leaves all 3,824 `.ts`, `.tsx` and `.css` files under T3 Code's
-`apps/web/src` and `packages/` unchanged, apart from the generated files T3
-Code itself does not format. Biome 2.6.10 with the same settings reformats
-107 of them, `ChatView.tsx` among them, so those copies would differ from
-upstream in lines nobody changed.
-
 `pnpm lint` runs oxlint twice:
 
 1. Every file outside vendored folders (`**/src/vendor/**`), with unused
@@ -419,12 +404,11 @@ writing them, and exits 1:
 - An npm package that our `package.json` lacks: add it to the target package.
   `deps` prints upstream's version from T3 Code's `package.json` and its
   `pnpm-workspace.yaml` catalog. Some T3 Code dependencies are patched
-  (`@pierre/diffs`) or local tarballs (`@pierre/words`); those need a
-  decision, not a copy. `packages/ui` does not install `@pierre/diffs` today
-  (removed on 2026-12-12, unused); when the viewer is built, pin 1.7.2. T3
-  Code's runtime fixes are not in that release; carry them as a pnpm patch
-  before the viewer ships (**Proposed, P31**; source comparison
-  read 2026-12-06, recorded in `vendor/t3code/NOTES.md`).
+  (`@pierre/diffs`) or local tarballs (`@pierre/words`). Check how to handle
+  each before adding it. **Proposed (P31).** Add `@pierre/diffs` at 1.7.2
+  when building the diff viewer. Carry T3 Code's runtime fixes as a pnpm
+  patch because 1.7.2 lacks them. See [the source comparison](../../vendor/t3code/NOTES.md#the-diff-viewer-why-it-waits)
+  (read 2026-12-06).
 - An upstream file: add it to a file set, or write a stand-in and list it in
   `replacements`.
 - A stand-in the manifest points at that does not exist: write it.
@@ -432,9 +416,8 @@ writing them, and exits 1:
   large (200+ subpath exports each) and built on Effect. Copy the one small
   file you need into a file set, or rewrite it.
 
-Add file sets in dependency order. For the first copy: `ui-helpers`, then
-`ui-primitives`, then `diff-viewer` (removed on 2026-12-12). The current sets
-are listed above.
+Add file sets in dependency order. For example, add `ui-helpers` before
+`ui-primitives`.
 
 ## Rules
 
@@ -472,8 +455,7 @@ are listed above.
 
 ## The reference checkout
 
-- `_references/t3code` is a full clone of `github.com/pingdotgg/t3code`
-  (16,642 commits at `cba2f06`, not shallow), and is git-ignored.
+- `_references/t3code` is a git-ignored full clone of `github.com/pingdotgg/t3code`.
 - The script reads upstream files from git objects (`git ls-tree`,
   `git cat-file`), never from the checkout's working tree. The default target
   is `origin/HEAD` as last fetched; only a checkout without it falls back to
@@ -482,7 +464,7 @@ are listed above.
   needs no checkout. If a pinned commit is missing (for example after a
   shallow re-clone), `status` warns and skips that file set; the other
   commands fail clearly, as they do when the checkout is missing.
-- Anyone can rebuild it: `git clone https://github.com/pingdotgg/t3code.git _references/t3code`.
+- To create the checkout, run `git clone https://github.com/pingdotgg/t3code.git _references/t3code`.
 
 ## Other projects
 
@@ -491,15 +473,3 @@ The script supports `--upstream <name>` with `vendor/<name>/manifest.jsonc`,
 we expect to keep syncing. Today T3 Code is the only upstream. Rewrite
 small helpers from other projects and link them with
 `// After <repo>@<sha> <path>` comments.
-
-## Alternatives considered
-
-| Option                                                                                     | Why not                                                                                                                                                 |
-| ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Depend on T3 Code packages from npm                                                        | Not published as libraries; huge Effect graph; T3 Code-specific.                                                                                        |
-| git submodule / subtree of the whole repo                                                  | Pulls all of T3 Code; edits are awkward; branding comes along.                                                                                          |
-| Patch stack (store our edits as `.patch` files over pristine copies, like `patch-package`) | Works, but two places to look for every file. The 3-way merge gives the same result with one file.                                                      |
-| Copy by hand, no lock                                                                      | What the user wants to avoid: no way to know what changed upstream.                                                                                     |
-| Commit in each file's header                                                               | Conflicts on every merge of an edited file. The lock holds the commit.                                                                                  |
-| Store pristine or modified in the lock                                                     | Goes stale on every edit and every reformat. Computed on each run instead.                                                                              |
-| Registry adapter in the sync script                                                        | Rejected: registry JSON has no commit to pin; about 1,500 lines of owned components will be edited anyway (D58). Read and apply wanted changes by hand. |

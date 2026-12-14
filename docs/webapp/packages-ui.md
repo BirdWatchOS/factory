@@ -1,18 +1,14 @@
 # `packages/ui` inventory
 
-Everything in `packages/ui` on 2026-12-06, plus `src/components/markdown.tsx` and the `app-shell`
-file set (2026-12-07), less the unused copies removed on 2026-12-12.
-`apps/factory` imports it. The package has no `exports` field, so an app imports files by path:
+`apps/factory` imports UI from this package. The package has no `exports` field, so an app imports files by path:
 `@birdwatch/factory-ui/src/...`.
 
 ## `src/vendor/t3code/`: copied from T3 Code
 
-74 files in 7 file sets, all pinned at `cba2f06`. They were copied by the sync script and are
-formatted and linted like upstream. Change them only with `pnpm upstream` (see
-[11](../design/11-upstream-vendoring.md)). The why, the left-out files and the two local edits
-are in [`vendor/t3code/NOTES.md`](../../vendor/t3code/NOTES.md). Copies the app never used (three
-whole file sets and 30 files from the others) were removed on 2026-12-12; NOTES.md lists them
-([Removed as unused](../../vendor/t3code/NOTES.md#removed-as-unused-2026-12-12)).
+**Decided (D7, D51, D52, D54).** The sync script manages 74 T3 Code files in 7 file sets, all
+pinned at `cba2f06`. They use upstream's formatting and lint rules. Use `pnpm upstream` to
+sync them. See [11](../design/11-upstream-vendoring.md) and the
+[vendor notes](../../vendor/t3code/NOTES.md) for the local edits and source paths.
 
 | File set                 | Files | Use it for                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | ------------------------ | ----- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -36,29 +32,24 @@ Things to know when you use them:
 
 ## `src/components/`: owned copies (D58)
 
-Copied once on 2026-12-06 from the shadcn/ui registry (style `base-mira`) and coss ui. They are
-ours to edit. [`NOTES.md`](../../packages/ui/src/components/NOTES.md) holds each file's source
-URL, fetch date and hash, and every edit since the copy. [`LICENSES.md`](../../packages/ui/src/components/LICENSES.md)
+**Decided (D58).** Factory owns these copies from the shadcn/ui registry (style `base-mira`)
+and coss ui. Keep only the copies the app uses. Edit them directly and record each edit in
+[`NOTES.md`](../../packages/ui/src/components/NOTES.md). The notes hold each file's source
+URL, fetch date and hash. [`LICENSES.md`](../../packages/ui/src/components/LICENSES.md)
 holds the MIT texts.
-
-The ten agent files the app never used (Trace, Code Block with its two Shiki highlighter files,
-Message, Bubble, Attachment, Marker, Item and Questionnaire) were deleted on 2026-12-08
-(Decided, D93), so no one builds on a second component system. Two copies remain.
 
 | File                         | What it is                                                                                                                              | Depends on                                                            |
 | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
 | `agent/message-scroller.tsx` | A scroll container that follows new output, keeps its anchor on prepend, and jumps to a message. Renders every row (no virtualization). | `@shadcn/react/message-scroller`                                      |
 | `toast.tsx`                  | coss ui's toast on Base UI (`ToastProvider`, `AnchoredToastProvider`): stacked, swipe to dismiss, success and error animations.         | `@base-ui/react/toast`, T3 `buttonVariants`, keyframes in `agent.css` |
 
-The registry version of `toast` was drawn against shadcn's own button. Ours uses T3 Code's
-vendored `buttonVariants`, which has the variant and size names it uses (it typechecks) but a
-different look.
+`toast` uses the vendored T3 Code `buttonVariants`. Its variant and size names match the
+ones the registry toast expects.
 
 ## `src/components/markdown.tsx`: ours
 
-Written for Factory on 2026-12-07, not copied: no `NOTES.md` row, because it is not an owned
-copy. `Markdown` renders board messages with Streamdown and the hardened config in
-[libraries.md](./libraries.md#streamdown-markdown) (D58). Props: `children` (the text), `origin`
+**Decided (D58).** Factory's `Markdown` renders board messages with Streamdown and the hardened
+config in [libraries.md](./libraries.md#streamdown-markdown). Its props are `children` (the text), `origin`
 (the app's own origin, the only origin images may load from), `renderMention` (draws a chip for
 an actor ID written `@[actor]`), an optional `renderThreadLink` (draws `#12` as a link; the app
 passes one that uses its router) and an optional `className`. Mentions and `#n` links are never
@@ -70,21 +61,20 @@ that loads `@streamdown/code` on its first use.
 
 ## `src/components/app-modal.tsx`: ours
 
-A large popup after T3 Code's route popup (`AppRouteModal`), written on 2026-12-07 with an
-`After` link, because the original imports five modules of T3 Code's app. `AppModal({ label,
-open, onOpenChange, onOpenChangeComplete?, size?: "page" | "panel", children })` and
+**Decided (D91).** `AppModal` follows T3 Code's `AppRouteModal`. The file cites it with an
+`After` comment. It exports `AppModal({ label,
+open, onOpenChange, onOpenChangeComplete?, size?: "page" | "content" | "panel", children })` and
 `AppModalClose()`. It closes only on a press that starts and ends on the backdrop, ignores a
-held Esc, and returns focus to the opener after a keyboard close. Settings uses the `page` size
+held Esc, and returns focus to the opener after a keyboard close. Settings uses the `content` size
 and channel settings the `panel` size.
 
 ## `src/styles/agent.css`: owned CSS
 
-The Tailwind utilities the owned copies need: shadcn's `scroll-fade-t` and `scroll-fade-b`
-(copied from the npm package `shadcn@4.24.1`, `dist/tailwind.css`; the other scroll-fade
-utilities were removed on 2026-12-12, unused) and coss's toast keyframes. We copied these
-sections instead of importing `shadcn/tailwind.css`, because that package is the shadcn CLI and
-would bring its 32 dependencies. The `shimmer` section, used only by the deleted Trace and
-Attachment, was removed on 2026-12-08 (D93). Import it once in the app's CSS, after Tailwind:
+The stylesheet supplies shadcn's `scroll-fade-t` and `scroll-fade-b` utilities and the coss ui
+toast keyframes. The fade utilities come from `dist/tailwind.css` in `shadcn@4.24.1`.
+See the [source notes](../../packages/ui/src/components/NOTES.md#provenance) (read 2026-12-06).
+The owned CSS keeps the shadcn CLI and its dependencies out of the app. Import it once in
+the app's CSS, after Tailwind:
 
 ```css
 @import "@birdwatch/factory-ui/src/styles/agent.css";

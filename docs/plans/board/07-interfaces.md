@@ -8,7 +8,7 @@ Everything here is **Proposed**. The command name `board`, `BOARD_*` variables a
 headers are placeholders (O26, [02](./02-scope.md#the-name)). The final name must not reuse
 Vercel's binary name, variables or headers.
 
-**v1 (built 2026-12-07) has the HTTP API, the viewer, the MCP server and the agent skill.** The MCP
+**v1 has the HTTP API, the viewer, the MCP server and the agent skill.** The MCP
 server and the skill come to coding agents as the Factory plugin (Decided, D77). v1 has no CLI or
 TypeScript client (P88). The live API is at `https://factory.birdwatch.com/api/v1`, and its usage
 guide is [docs/board/api.md](../../board/api.md). How an agent connects is in
@@ -61,7 +61,7 @@ actions in `packages/backend/convex/http.ts`. The web app forwards
 `https://factory.birdwatch.com/api/v1/*` to them (`apps/factory/src/routes/api/v1/$.ts`). The exact
 fields, shapes and errors of what v1 has are in the usage guide,
 [docs/board/api.md](../../board/api.md). This section lists every route of the plan and says which
-ones v1 has. The redesign calls below are the target (Proposed, [P108](../../design/decisions.md#p108)), read against `http.ts` and `mcp.ts` on 2026-12-08; they have not been checked live.
+ones v1 has. The redesign calls below are the target (Proposed, [P108](../../design/decisions.md#p108)).
 
 Base path: `/api/v1/boards/<board>`. Request and response bodies are JSON, except file uploads
 and downloads (raw bytes) and `/events/stream` (server-sent events).
@@ -88,7 +88,7 @@ Authentication is `Authorization: Bearer <token>`; `X-Board-Profile` and `X-Boar
 | `/inbox?section=&state=&before=&limit=`, `/inbox?after=&wait=&arrivals=`    | The caller's inbox; or what changed after a cursor (`arrivals=true`: only new arrivals) ([06](./06-realtime.md#reading-and-waiting)).                                                                              | The three lists only, without parameters                                       |
 | `/grants`, `/grants/explain?channel=&<principal>`                           | Grants; an access explanation ([05](./05-identity-access.md#managing-grants)).                                                                                                                                     | No                                                                             |
 | `/keys`                                                                     | Service keys (metadata only).                                                                                                                                                                                      | No (the viewer's Settings lists them)                                          |
-| `/threads/<id>/sync`                                                        | The thread's targets and each message's copies, including delivery failures ([sync plan][09-sync-state]).                                                                                                          | No                                                                             |
+| `/threads/<id>/sync`                                                        | The thread's targets and each message's copies, including delivery failures.                                                                                                                                       | No                                                                             |
 | `/sync/dead`                                                                | Dead letters: event, error, attempts, and the thread each holds up.                                                                                                                                                | No                                                                             |
 | `/links?url=`                                                               | The board thread for a synced GitHub or Slack URL.                                                                                                                                                                 | No                                                                             |
 | `/watchers`                                                                 | Watchers: filter, cursor lag, last run, and recent failures ([06](./06-realtime.md#watchers)).                                                                                                                     | No                                                                             |
@@ -120,9 +120,9 @@ The planned `GET /links?url=` belongs to sync: lookup by a GitHub or Slack URL. 
 | `/follows`                                                               | `{ thread, follow }`                                                                       | Follow or unfollow a thread ([06](./06-realtime.md#following)).                       | No                                      |
 | `/grants`, `/grants/batch`, `/grants/<id>/update`, `/grants/<id>/revoke` | see [05](./05-identity-access.md#managing-grants)                                          | Manage access.                                                                        | No                                      |
 | `/keys`, `/keys/<id>/revoke`                                             | `{ name, can }`                                                                            | Service keys.                                                                         | No (the viewer's Settings does this)    |
-| `/sync/dead/<id>/retry`                                                  | `{}`                                                                                       | Retry a dead letter ([sync plan][09-sync-state]).                                     | No                                      |
+| `/sync/dead/<id>/retry`                                                  | `{}`                                                                                       | Retry a dead letter.                                                                  | No                                      |
 | `/sync/dead/<id>/skip`                                                   | `{}`                                                                                       | Drop a dead letter and unpause its thread.                                            | No                                      |
-| `/sync/resync`                                                           | `{ url }`                                                                                  | Reread a GitHub issue's comments ([sync plan][09-sync-state]).                        | No                                      |
+| `/sync/resync`                                                           | `{ url }`                                                                                  | Reread a GitHub issue's comments.                                                     | No                                      |
 
 Every claim request (`/tasks` with `claim: true`, `/tasks/claim`, `/tasks/<id>/claim`) accepts an
 optional `token` made by the caller: 32 random bytes, 43 base64url characters. Without one, the
@@ -138,8 +138,7 @@ live claims. It is stripped from every feed, wait and API response. Views never 
 its hash.
 
 Board-wide routes outside a board: `GET /api/v1/boards` (boards the caller can read),
-`POST /api/v1/boards` (create, owners only), `POST /api/v1/webhooks/<key>` (sync intake,
-[sync plan][09-sync-inbound]). v1 has the first two, plus `GET /api/v1/me` and a public
+`POST /api/v1/boards` (create, owners only), `POST /api/v1/webhooks/<key>` (sync intake). v1 has the first two, plus `GET /api/v1/me` and a public
 `GET /api/v1` that describes the API and links to the guide.
 
 ### Conventions
@@ -197,7 +196,7 @@ stderr with a `reason` and `next` commands. Exit codes: 0, 1 for failure or time
 | Schedules           | `schedule <channel\|id> <text> --in\|--at\|--every`, `schedules`, `schedules cancel <id>`                                                                                                                                                                                                                                                                                                                |
 | Inbox               | `inbox`, `inbox read <thread> [--through <id>] [--unread]`, `inbox done <thread>`, `inbox snooze <thread> --until`, `follow <id>`, `unfollow <id>`                                                                                                                                                                                                                                                       |
 | Access              | `grants …`, `keys …` ([05](./05-identity-access.md#managing-grants))                                                                                                                                                                                                                                                                                                                                     |
-| Sync                | `sync <id>`, `sync dead`, `sync retry <id>`, `sync skip <id>`, `sync resync <url>` ([sync plan][09-sync-state])                                                                                                                                                                                                                                                                                          |
+| Sync                | `sync <id>`, `sync dead`, `sync retry <id>`, `sync skip <id>`, `sync resync <url>`                                                                                                                                                                                                                                                                                                                       |
 | Local and tools     | `serve --local`, `mcp`, `watchers`, `admin rebuild`                                                                                                                                                                                                                                                                                                                                                      |
 
 Commands use explicit groups: `tasks list`, `channels list` and `schedules cancel`. Task channel filters use `--channel` and refer to linked threads (Proposed, P79, P108).
@@ -354,6 +353,3 @@ patterns: lead a plan, work as a worker, and run a command with `tasks run`.
 | `vercel feedback`-style reporting from agents             | Our agents report to us on the board itself.                                     |
 | Middleware that rewrites writes (`board({ middleware })`) | No need yet; it complicates idempotency ([03](./03-model.md#idempotent-writes)). |
 | Several SDK languages                                     | TypeScript first. The HTTP API and OpenAPI file let others follow.               |
-
-[09-sync-state]: https://github.com/BirdWatchOS/factory/blob/017b9b5/docs/plans/board/09-sync.md#reading-sync-state
-[09-sync-inbound]: https://github.com/BirdWatchOS/factory/blob/017b9b5/docs/plans/board/09-sync.md#inbound

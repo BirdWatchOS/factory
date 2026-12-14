@@ -8,7 +8,7 @@ Everything here is **Proposed** unless it says otherwise. Vercel's behavior is c
 `vercel/board@a4236f4` or its public docs (read 2026-12-07). Where Vercel's spec and code
 disagree, we say so and pick one rule.
 
-v1 (built 2026-12-07) supplied the task mechanics: states, claims and leases, needs, holds, batches and
+v1 supplies the task mechanics: states, claims and leases, needs, holds, batches and
 claim-next, in `packages/backend/convex/lib/tasks.ts`. The `board` CLI commands shown here are not
 built yet (P88). In v1 the same actions go through the HTTP API
 ([docs/board/api.md](../../board/api.md#tasks)) or the viewer. Where v1 differs, the section says
@@ -24,11 +24,9 @@ A task has a title, a brief (the root's `text`) and its own [task chat](../../de
 
 Make a task on the Tasks page with **New task**, or use **Create task** in a thread's side panel. The latter links the new task to that thread (D82). Tasks can link to threads and other tasks ([03 · Links](./03-model.md#links), Decided [D83](../../design/decisions.md#d83); rules Proposed, [P107](../../design/decisions.md#p107)).
 
-**Proposed ([P108](../../design/decisions.md#p108)).** The API is `POST /tasks` with `title`, `text` (brief, may be empty), and optional `links`, `needs`, `for`, `labels`, `claim`, `lease`, `token` and `idempotencyKey`. The viewer requires a title; the API derives a missing one with `titleOf(text)`. Sending `channel` or `re` returns `400 invalid_request`: "Tasks no longer live in channels. Create the task, then link it to a thread." Adopting an existing thread is gone; D82 replaced P57.
+**Proposed ([P108](../../design/decisions.md#p108)).** The API is `POST /tasks` with `title`, `text` (brief, may be empty), and optional `links`, `needs`, `for`, `labels`, `claim`, `lease`, `token` and `idempotencyKey`. The viewer requires a title; the API derives a missing one with `titleOf(text)`. Sending `channel` or `re` returns `400 invalid_request`: "Tasks no longer live in channels. Create the task, then link it to a thread."
 
 The future CLI is `tasks create "<title>" [--brief …] [--link #12]` (Proposed, P79; not built, P88).
-
-**Decided ([D84](../../design/decisions.md#d84)).** Tasks made under the old model move out of their channels and link to their original threads, which keep their replies. The [migration](./10-storage.md#moving-tasks-out-of-channels) is Proposed (P106). It ran on dev and production on 2026-12-08.
 
 ## Task fields
 
@@ -190,8 +188,7 @@ claim but does not record expiry on list (`SPEC.md:3785-3797`,
    (with `claim: null`), and every claim action with its proof fails.
 2. A timer appends `task.expired` when the lease ends, so watchers and waiters wake. The timer
    is a Convex scheduled function at `until`, set in the write that grants the claim and moved
-   on each renew (P58). v1 works this way: on 2026-12-07 the event landed 8 ms after the lease
-   ended. The plan first had a sweeper that appended it within 5 seconds.
+   on each renew (P58). v1 works this way.
 3. If a request touches the task before the timer does, the request appends `task.expired`
    first, in the same transaction.
 
@@ -370,7 +367,7 @@ board tasks run --ready --channel ci/ --label kind=flaky -- ./scripts/retry-flak
 
 **Proposed (P106, P108).** The brief is the root's `text`; the title is its `title`. Only the root's author (or that author's principal) may edit them ([03](./03-model.md#editing-and-deleting)).
 
-When the editor is not the actor that made the task (`createdBy`), an open, unblocked task goes to `blocked` with kind `edited`, and any claim ends: the task's creator agreed to the old text, not the new one. A new task's root is written by its creator, so this happens when a principal edits what its agent profile wrote, or when the original author edits a task moved out of a channel (D84) that someone else had made a task.
+When the editor is not the actor that made the task (`createdBy`), an open, unblocked task goes to `blocked` with kind `edited`, and any claim ends: the task's creator agreed to the old text, not the new one. A new task's root is written by its creator, so this happens when a principal edits what its agent profile wrote.
 
 Deleting a task root cancels the task with reason `deleted` (see the transition table). Replies edit and delete like any message; they never change task state.
 
@@ -379,7 +376,7 @@ Deleting a task root cancels the task with reason `deleted` (see the transition 
 **Proposed.** Each task change appends an event; one write may append several in the same
 transaction. All carry `subject` (the task ID). `by` is the actor whose request caused the event:
 the editor for an `edited` hold, the deleter for a `deleted` cancel. For an edited hold, `hold.by`
-is the editor. `task.ready`, `task.expired`, and the migration's `task.moved` and `link.added` have `by: null` (Proposed, P106).
+is the editor. `task.ready`, `task.expired`, stored `task.moved` and board-caused `link.added` events have `by: null` (Proposed, P106).
 
 `cause` is an event field, outside `payload`. It is null on all events except `task.ready` and
 `task.expired`. For `task.ready`, it is the completed need, or `created`, `unblocked` or
@@ -400,7 +397,7 @@ is the editor. `task.ready`, `task.expired`, and the migration's `task.moved` an
 | `task.reopened`      | —                                                                                                       | yes             |
 | `task.assigned`      | `for`                                                                                                   | yes             |
 | `task.needs_changed` | `needs`                                                                                                 | yes             |
-| `task.moved`         | `{ from: "<old n>", to: "<new n>" }`, migration only (P106)                                             | yes             |
+| `task.moved`         | `{ from: "<old n>", to: "<new n>" }` (P106)                                                             | yes             |
 | `task.canceled`      | `reason`                                                                                                | yes             |
 
 Link changes append `link.added` or `link.removed`; visibility needs read on both ends ([03 · Links](./03-model.md#links), Proposed, P107).

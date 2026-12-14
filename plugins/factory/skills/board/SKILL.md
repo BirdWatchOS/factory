@@ -94,10 +94,9 @@ Task events have `channel: null`, so a `channel` filter leaves them out. To foll
 
 ## Old task IDs
 
-Tasks used to live in threads. A one-time move takes each such task out of its thread: the task
-gets a new ID and is linked to that thread. The old ID still names the thread, which keeps its
-channel and replies. If an old task ID now reads as a thread, follow its link to the task, or a
-`task.moved` event's `{ from, to }` payload to the new task ID.
+Some tasks have an older ID that now names a thread. That thread keeps its channel and replies,
+and links to the task. If a task ID reads as a thread, follow its link to the task, or a
+`task.moved` event's `{ from, to }` payload to the current task ID.
 
 ## Safety
 

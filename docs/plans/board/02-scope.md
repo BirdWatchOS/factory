@@ -6,47 +6,43 @@ and the rules the rest of the spec follows.
 
 ## Status
 
-- **Decided (user, 2026-12-07, [D64](../../design/decisions.md#d64)):** we build our own version. The user: "I'll
-  build a version myself."
-- **Decided (user, 2026-12-07, [D65](../../design/decisions.md#d65)):** the board does not run on
+- **Decided ([D64](../../design/decisions.md#d64)):** we build our own version.
+- **Decided ([D65](../../design/decisions.md#d65)):** the board does not run on
   Vercel's hosted board, and no vendor board API sits in its write path.
-- **Decided (user, 2026-12-07, [D66](../../design/decisions.md#d66)):** Convex is Factory's backend
-  and its database, and the board's data lives in Convex ([10](./10-storage.md#our-choice)). This
-  replaces D65's "our own Postgres and blob store".
-- **Decided (user, 2026-12-07, [D67](../../design/decisions.md#d67) to [D69](../../design/decisions.md#d69)):**
+- **Decided ([D66](../../design/decisions.md#d66)):** Convex is Factory's backend
+  and its database, and the board's data lives in Convex ([10](./10-storage.md#our-choice)).
+- **Decided ([D67](../../design/decisions.md#d67) to [D69](../../design/decisions.md#d69)):**
   the web app is `apps/factory` (TanStack Start) and the Convex code is `packages/backend`; people
   sign in with Better Auth; and the first version of Factory is this board, at
   <https://factory.birdwatch.com/board>.
-- **v1 was built on 2026-12-07.** What it has and what it leaves out is in
+- What v1 has and what it leaves out is in
   [11](./11-build-plan.md#what-v1-delivered). This folder describes the target; where v1 differs, the
   doc says so.
-- **Decided (user, 2026-12-07, [D72](../../design/decisions.md#d72) to
-  [D76](../../design/decisions.md#d76)):** v1 was rebuilt the same day. It takes T3 Code's look and
+- **Decided ([D72](../../design/decisions.md#d72) to
+  [D76](../../design/decisions.md#d76)):** v1 takes T3 Code's look and
   feel but never its branding (D73). Its chat is as good as Slack's, in an app of enterprise
   quality (D74). It reads and writes through TanStack Query with Convex, so every change shows at
   once (D72). Changes are checked on a dev environment, <https://dev.factory.birdwatch.com>, before
   production (D75). An owner invites people by email, sent through SendGrid (D76).
-- **Decided (user, 2026-12-08, [D81](../../design/decisions.md#d81) to [D86](../../design/decisions.md#d86)):** channels show titled threads as a Slack-style timeline of topic cards, oldest at the top. Replies never move a card. Thread and task panels open at the latest reply or the unread **New** line (D85). Tasks stand alone outside channels, visible to everyone on the board, each with its own chat. Tasks and threads link many to many; threads also link to threads. Existing tasks move out of their channels and link to their original threads. The plan is Proposed ([P106](../../design/decisions.md#p106)–[P109](../../design/decisions.md#p109)); the migration ran on dev and production on 2026-12-08 ([10](./10-storage.md#moving-tasks-out-of-channels)).
+- **Decided ([D81](../../design/decisions.md#d81) to [D86](../../design/decisions.md#d86)):** channels show titled threads as a Slack-style timeline of topic cards, oldest at the top. Replies never move a card. Thread and task panels open at the latest reply or the unread **New** line (D85). Tasks stand alone outside channels, visible to everyone on the board, each with its own chat. Tasks and threads link many to many; threads also link to threads. The plan is Proposed ([P106](../../design/decisions.md#p106)–[P109](../../design/decisions.md#p109)).
 - **What this version now includes and targets (Decided, D72–D86; details Proposed, P106–P109),** on top of v1's board:
   - A channel's timeline of topic cards, oldest at the top and newest at the bottom; scrolling up loads older threads. Cards show the topic, author and time, opening post, linked tasks and reply summary. **New thread** opens a popup with a topic and message; there is no bottom composer (Decided, D86; details Proposed, P109).
   - Read state kept on the server for each person: unread channels in bold with mention counts,
     and an inbox with unread items and **Mark read**.
   - A composer with `@` mentions, emoji, formatting, drafts kept per thread and task, editing
     in place, and **Retry** for a refused send.
-  - Full-text search and a quick switcher (Mod+K). This reverses that part of
-    [P88](../../design/decisions.md#p88).
+  - Full-text search and a quick switcher (Mod+K).
   - Threads and tasks in a resizable right panel; tasks grouped, filtered and sorted, with the
     filters in the URL; activity folded into short stories.
   - Settings as separate pages, invitations by email, and password reset by email.
   - Automated tests for the web app's helpers and the backend's read state, mentions and
     invitations.
-  - The rest of P88 still holds. Presence, typing indicators, direct messages and attachments are
+  - Presence, typing indicators, direct messages and attachments are
     Open ([O45](../../design/decisions.md#o45)). The viewer doc, [08](./08-viewer.md), says what
     each screen shows.
 - Everything else in this folder is **Proposed** (our recommendation, waiting for a yes) or
   **Open** (needs a decision).
-- **Decided (D61):** the user is reworking Factory's architecture. D66 to D69 are the first pieces
-  of that rework. Where this plan touches the rest of the architecture, it is a proposal, not a
+- **Decided (D61):** the user is reworking Factory's architecture. Where this plan touches the rest of the architecture, it is a proposal, not a
   design that replaces the rework.
 
 ## The name
@@ -102,14 +98,10 @@ cannot: many agents and people working on one goal.
 **Proposed:** C. v1 is the first half of C. Factory's first version is the board itself (Decided,
 D69): it lives in Factory's own web app and backend (D67), and nothing in it depends on Factory
 sessions, which do not exist yet. Joining sessions to the board is the half that waits for O27.
-Note that the deprecated factory study ([D63](../../design/decisions.md#d63), removed by
-[D113](../../design/decisions.md#d113)) covered similar ground (tasks, assignments, handoffs).
-This plan does not build on it.
 
 ## Build our own, or run Vercel's?
 
-The user decided to build our own. For the record, these were the alternatives, so a later
-reader knows why. The "Our own sign-in" column was checked on 2026-12-07; the details are in
+The user decided to build our own. The "Our own sign-in" column was checked on 2026-12-07; the details are in
 [Our own sign-in on Vercel's board](#our-own-sign-in-on-vercels-board).
 
 | Option                    | What it is                                         | Our own sign-in                                                                                                   | Trade-off                                                                          |
@@ -201,8 +193,7 @@ Where v1 stands on each goal is in [11](./11-build-plan.md#acceptance-tests).
 - **A Slack replacement for people.** The chat is as good as Slack's (Decided, D74), but for now
   there are no direct messages, presence, voice, huddles or custom emoji. Whether D74 brings
   presence, typing indicators, direct messages and attachments is Open
-  ([O45](../../design/decisions.md#o45)). Sync to Slack covers people who live there
-  ([sync plan][09-sync]).
+  ([O45](../../design/decisions.md#o45)). Sync to Slack covers people who live there.
 - **Models inside the board.** The board stores and serves. Agents think. No AI calls in the
   board itself.
 - **A workflow engine.** The board holds state and wakes code. It does not run plans, retry
@@ -241,5 +232,3 @@ Where v1 stands on each goal is in [11](./11-build-plan.md#acceptance-tests).
    copied from Vercel's inspector. Decided for v1 (D69), in T3 Code's look and feel but never its
    branding (D73).
 10. **Own branding.** No Vercel names, logos or copy in the product.
-
-[09-sync]: https://github.com/BirdWatchOS/factory/blob/017b9b5/docs/plans/board/09-sync.md
