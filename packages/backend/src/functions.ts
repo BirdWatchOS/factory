@@ -71,7 +71,7 @@ export type ArgsOf<F> = F extends FunctionDef<any, any, infer In, any, any> ? In
 /** What the function returns. */
 export type ResultOf<F> = F extends FunctionDef<any, any, any, any, infer R> ? R : never;
 
-/** Arguments as named validators, like Convex: { board: z.string(), limit: z.number().optional() }. */
+/** Arguments as named validators: { board: z.string(), limit: z.number().optional() }. */
 export type Shape = Record<string, z.ZodType>;
 export type ArgsIn<S extends Shape> = z.input<z.ZodObject<S>>;
 export type ArgsOut<S extends Shape> = z.output<z.ZodObject<S>>;
@@ -89,7 +89,7 @@ function builder<K extends Kind, V extends Visibility>(kind: K, visibility: V) {
   ): FunctionDef<K, V, ArgsIn<S>, ArgsOut<S>, R> => ({
     kind,
     visibility,
-    // Unknown fields are refused, as Convex refused them.
+    // Unknown fields are refused.
     args: z.strictObject(def.args ?? ({} as S)) as unknown as z.ZodType<ArgsOut<S>, ArgsIn<S>>,
     ...(def.returns ? { returns: def.returns } : {}),
     ...(def.isolation ? { isolation: def.isolation } : {}),
