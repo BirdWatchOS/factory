@@ -90,7 +90,7 @@ test("a mark moves forward only, unless you mark unread from a message", async (
 });
 
 test("without a mark, messages from before read state are read and newer ones are unread", async () => {
-  // convex-test keeps time moving forward across transactions, so start in the past.
+  // Post before read state was released, then move the clock past the release.
   vi.setSystemTime(READS_EPOCH_MS - 60 * 60 * 1000);
   const { toan, ana } = await setup();
   await toan.mutation(api.board.post, { board, channel: "old", text: "Before the release" });

@@ -1,6 +1,6 @@
 // Emoji names for reactions. A reaction is stored by its Unicode CLDR short name (thumbs_up,
 // eyes, check_mark_button); a skin tone adds _tone1 … _tone5 (thumbs_up_tone3).
-// Pure: no Convex imports, so the web app can use the same rules for optimistic reactions.
+// Pure: no database imports, so the web app can use the same rules for optimistic reactions.
 import emojiData from "unicode-emoji-json/data-by-emoji.json";
 
 interface EmojiEntry {
