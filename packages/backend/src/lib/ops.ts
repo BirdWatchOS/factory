@@ -1,0 +1,562 @@
+// The board's operations, written once. board.ts exposes them to the signed-in person in
+// the viewer; boardApi.ts exposes them to API token holders through http.ts.
+import type * as z from "zod";
+
+import type { Board } from "../db/rows";
+import { sql } from "../db/sql";
+import type { ArgsOut, MutationCtx, QueryCtx } from "../functions";
+import { boardTopic, peopleTopic } from "../realtime";
+import { linkRoots, unlinkRoots, linkViews } from "./links";
+import {
+  boardIdFor,
+  BoardWrite,
+  checkIdempotency,
+  findBoard,
+  lockBoard,
+  storeIdempotency,
+  SystemWrite,
+} from "./board";
+import { loadAccess } from "./access";
+import { can, type Caller, hidden, withAccess } from "./caller";
+import * as channelOps from "./channels";
+import * as content from "./content";
+import { fail } from "./errors";
+import { requestHash } from "./hash";
+import * as reads from "./reads";
+import { keepsReads, setChannelRead, setThreadRead } from "./readState";
+import { searchMessages } from "./search";
+import * as tasks from "./tasks";
+import * as check from "./validate";
+import type { args } from "./args";
+import type { postResultV, taskResultV } from "./validators";
+
+type WCtx = MutationCtx & { caller: Caller };
+type RCtx = QueryCtx & { caller: Caller };
+type A<K extends keyof typeof args> = ArgsOut<(typeof args)[K]>;
+
+/** The board, and the caller with the board's channel access loaded (lib/access.ts). */
+async function boardFor(ctx: RCtx | WCtx, name: string) {
+  const board = await findBoard(ctx.db, name);
+  return { board, caller: await withAccess(ctx.db, board, ctx.caller) };
+}
+
+async function inBoard<T>(ctx: WCtx, name: string, run: (w: BoardWrite) => Promise<T>): Promise<T> {
+  const board = await lockBoard(ctx.db, name);
+  const caller = await withAccess(ctx.db, board, ctx.caller);
+  const w = new BoardWrite(ctx, board, caller);
+  const out = await run(w);
+  await w.commit();
+  return out;
+}
+
+/** Runs a create once per idempotency key; a replay returns the stored result. */
+async function once<T extends Record<string, unknown>>(
+  w: BoardWrite,
+  route: string,
+  input: Record<string, unknown>,
+  run: () => Promise<T>,
+): Promise<T & { replayed?: boolean }> {
+  const key = check.idempotencyKey(input.idempotencyKey);
+  const hash = requestHash(route, input);
+  const found = await checkIdempotency(w, key, hash);
+  if (found) {
+    // A replay never shows what a private channel now hides from the caller.
+    const replay = found.replay as Record<string, unknown>;
+    const view = (replay.message ??
+      replay.task ??
+      (Array.isArray(replay.tasks) ? replay.tasks[0] : undefined)) as
+      | { id?: unknown; channel?: unknown }
+      | undefined;
+    if (view && typeof view.channel === "string" && hidden(w.caller, view.channel)) {
+      fail("message_not_found", `No message #${String(view.id)}.`);
+    }
+    return { ...(replay as T), replayed: true };
+  }
+  const result = await run();
+  const stored = { ...result } as Record<string, unknown>;
+  if (stored.claim && typeof stored.claim === "object") {
+    const { token: _token, ...claim } = stored.claim as Record<string, unknown>;
+    stored.claim = claim;
+  }
+  await storeIdempotency(w, key, hash, stored);
+  return result;
+}
+
+const num = check.messageNumber;
+
+// ---------- boards ----------
+
+export async function createBoard(ctx: WCtx, a: A<"createBoard">) {
+  if (!can(ctx.caller, null, "manage")) fail("forbidden", "Only owners create boards.");
+  const name = check.boardName(a.name);
+  const key = name.toLowerCase();
+  const existing = await ctx.db.maybe<Board>(sql`select * from boards where key = ${key}`);
+  if (existing) fail("conflict", `A board named ${existing.name} exists.`);
+  await ctx.db.insert("boards", {
+    name,
+    key,
+    nextMessage: 1,
+    nextSeq: 1,
+    createdAt: Date.now(),
+    createdBy: ctx.caller.actor,
+  });
+  // The list of boards changed.
+  ctx.changed(peopleTopic());
+  return { name };
+}
+
+export async function listBoards(ctx: RCtx) {
+  const boards = await ctx.db.many<Pick<Board, "name" | "createdAt">>(
+    sql`select name, created_at from boards order by created_at, id limit 100`,
+  );
+  return boards.map((b) => ({ name: b.name, createdAt: b.createdAt }));
+}
+
+// ---------- messages ----------
+
+export async function createChannel(ctx: WCtx, a: A<"createChannel">) {
+  const { board: _b, ...input } = a;
+  return await inBoard(ctx, a.board, (w) => channelOps.createChannel(w, input));
+}
+
+export async function updateChannel(ctx: WCtx, a: A<"updateChannel">) {
+  const { board: _b, ...input } = a;
+  return await inBoard(ctx, a.board, (w) => channelOps.updateChannel(w, input));
+}
+
+export async function addMembers(ctx: WCtx, a: A<"addMembers">) {
+  return await inBoard(ctx, a.board, (w) =>
+    channelOps.addMembers(w, { path: a.path, members: a.members }),
+  );
+}
+
+export async function removeMember(ctx: WCtx, a: A<"removeMember">) {
+  return await inBoard(ctx, a.board, (w) =>
+    channelOps.removeMember(w, { path: a.path, member: a.member }),
+  );
+}
+
+export async function joinChannel(ctx: WCtx, a: A<"joinChannel">) {
+  return await inBoard(ctx, a.board, (w) => channelOps.joinChannel(w, { path: a.path }));
+}
+
+export async function leaveChannel(ctx: WCtx, a: A<"leaveChannel">) {
+  return await inBoard(ctx, a.board, (w) => channelOps.leaveChannel(w, { path: a.path }));
+}
+
+/** Recovery run by hand, as the board itself: adds a member to any channel. */
+export async function adminAddMember(ctx: MutationCtx, a: A<"adminAddMember">) {
+  const board = await lockBoard(ctx.db, a.board);
+  const w = new SystemWrite(ctx, board);
+  const out = await channelOps.adminAddMember(w, { path: a.path, principal: a.principal });
+  await w.commit();
+  return out;
+}
+
+export async function post(ctx: WCtx, a: A<"post">): Promise<z.infer<typeof postResultV>> {
+  return await inBoard(ctx, a.board, (w) =>
+    once(w, `post ${a.board}`, a, async () => {
+      const posted = await content.postMessage(w, {
+        ...(a.channel !== undefined ? { channel: a.channel } : {}),
+        ...(a.re !== undefined ? { re: num(a.re) } : {}),
+        ...(a.after !== undefined ? { after: num(a.after) } : {}),
+        text: a.text,
+        ...(a.title !== undefined ? { title: a.title } : {}),
+        labels: check.labelMap(a.labels),
+        clientKey: check.idempotencyKey(a.idempotencyKey),
+      });
+      return {
+        message: await reads.viewOf(w.db, w.board, posted.message, w.now, w.caller),
+        warnings: posted.warnings,
+        ...(posted.notInChannel.length > 0 ? { notInChannel: posted.notInChannel } : {}),
+      };
+    }),
+  );
+}
+
+export async function edit(ctx: WCtx, a: A<"edit">) {
+  return await inBoard(ctx, a.board, (w) =>
+    content.editMessage(w, num(a.id), {
+      ...(a.text !== undefined ? { text: a.text } : {}),
+      ...(a.title !== undefined ? { title: a.title } : {}),
+      ...(a.revision !== undefined ? { revision: a.revision } : {}),
+    }),
+  );
+}
+
+export async function remove(ctx: WCtx, a: A<"remove">) {
+  return await inBoard(ctx, a.board, (w) =>
+    content.deleteMessage(w, num(a.id), a.revision !== undefined ? { revision: a.revision } : {}),
+  );
+}
+
+export async function react(ctx: WCtx, a: A<"react">) {
+  return await inBoard(ctx, a.board, (w) =>
+    content.react(w, num(a.id), {
+      emoji: a.emoji,
+      ...(a.remove !== undefined ? { remove: a.remove } : {}),
+    }),
+  );
+}
+
+export async function labels(ctx: WCtx, a: A<"labels">) {
+  return await inBoard(ctx, a.board, (w) =>
+    content.changeLabels(w, num(a.id), {
+      ...(a.set ? { set: a.set } : {}),
+      ...(a.unset ? { unset: a.unset } : {}),
+      ...(a.if ? { if: a.if } : {}),
+    }),
+  );
+}
+
+// ---------- tasks ----------
+
+export async function createTask(
+  ctx: WCtx,
+  a: A<"createTask">,
+  requireTitle = false,
+): Promise<z.infer<typeof taskResultV>> {
+  if (a.channel !== undefined || a.re !== undefined)
+    fail("invalid_request", tasks.TASK_CHANNEL_ERROR);
+  if (requireTitle) check.title(a.title);
+  if (a.claim && a.idempotencyKey && !a.token) {
+    fail(
+      "invalid_request",
+      "A claiming create with an idempotencyKey must send its own claim token.",
+    );
+  }
+  return await inBoard(ctx, a.board, (w) =>
+    once(w, `task ${a.board}`, a, async () => {
+      const created = await tasks.createTask(w, {
+        ...(a.channel !== undefined ? { channel: a.channel } : {}),
+        ...(a.re !== undefined ? { re: num(a.re) } : {}),
+        ...(a.title !== undefined ? { title: a.title } : {}),
+        ...(a.links !== undefined ? { links: a.links } : {}),
+        ...(a.text !== undefined ? { text: a.text } : {}),
+        ...(a.labels ? { labels: a.labels } : {}),
+        ...(a.needs ? { needs: a.needs } : {}),
+        ...(a.for !== undefined ? { for: a.for } : {}),
+        ...(a.claim !== undefined ? { claim: a.claim } : {}),
+        ...(a.lease !== undefined ? { lease: a.lease } : {}),
+        ...(a.token !== undefined ? { token: a.token } : {}),
+        clientKey: check.idempotencyKey(a.idempotencyKey),
+      });
+      return {
+        task: created.task,
+        ...(created.claim ? { claim: created.claim } : {}),
+        warnings: created.warnings as Array<{ handle: string; candidates: string[] }>,
+        ...(created.notInChannel.length > 0 ? { notInChannel: created.notInChannel } : {}),
+      };
+    }),
+  );
+}
+
+export async function createBatch(ctx: WCtx, a: A<"createBatch">) {
+  return await inBoard(ctx, a.board, (w) =>
+    once(w, `batch ${a.board}`, a, async () =>
+      tasks.createBatch(w, {
+        channel: a.channel,
+        tasks: a.tasks.map(({ brief, ...task }) => ({ ...task, text: task.text ?? brief ?? "" })),
+      }),
+    ),
+  );
+}
+
+export async function claim(ctx: WCtx, a: A<"claim">) {
+  return await inBoard(ctx, a.board, (w) =>
+    tasks.claimTask(w, num(a.id), {
+      token: a.token,
+      ...(a.lease !== undefined ? { lease: a.lease } : {}),
+    }),
+  );
+}
+
+export async function claimNext(ctx: WCtx, a: A<"claimNext">) {
+  return await inBoard(ctx, a.board, (w) =>
+    tasks.claimNext(w, {
+      token: a.token,
+      ...(a.channel !== undefined ? { channel: a.channel } : {}),
+      ...(a.labels ? { labels: a.labels } : {}),
+      ...(a.from ? { from: a.from } : {}),
+      ...(a.lease !== undefined ? { lease: a.lease } : {}),
+    }),
+  );
+}
+
+export async function renew(ctx: WCtx, a: A<"renew">) {
+  return await inBoard(ctx, a.board, (w) =>
+    tasks.renewTask(w, num(a.id), {
+      epoch: a.epoch,
+      token: a.token,
+      ...(a.lease !== undefined ? { lease: a.lease } : {}),
+    }),
+  );
+}
+
+export async function release(ctx: WCtx, a: A<"release">) {
+  return await inBoard(ctx, a.board, (w) => tasks.releaseTask(w, num(a.id), a));
+}
+
+export async function complete(ctx: WCtx, a: A<"complete">) {
+  return await inBoard(ctx, a.board, (w) =>
+    tasks.completeTask(w, num(a.id), {
+      epoch: a.epoch,
+      token: a.token,
+      ...(a.result !== undefined ? { result: a.result } : {}),
+    }),
+  );
+}
+
+export async function failTask(ctx: WCtx, a: A<"fail">) {
+  return await inBoard(ctx, a.board, (w) => tasks.failTask(w, num(a.id), a));
+}
+
+export async function block(ctx: WCtx, a: A<"block">) {
+  return await inBoard(ctx, a.board, (w) =>
+    tasks.blockTask(w, num(a.id), {
+      reason: a.reason,
+      ...(a.kind !== undefined ? { kind: a.kind } : {}),
+      ...(a.token !== undefined ? { token: a.token, epoch: a.epoch ?? -1 } : {}),
+    }),
+  );
+}
+
+export async function unblock(ctx: WCtx, a: A<"unblock">) {
+  return await inBoard(ctx, a.board, (w) => tasks.unblockTask(w, num(a.id)));
+}
+
+export async function reopen(ctx: WCtx, a: A<"reopen">) {
+  return await inBoard(ctx, a.board, (w) => tasks.reopenTask(w, num(a.id)));
+}
+
+export async function assign(ctx: WCtx, a: A<"assign">) {
+  return await inBoard(ctx, a.board, (w) => tasks.assignTask(w, num(a.id), { for: a.for }));
+}
+
+export async function needs(ctx: WCtx, a: A<"needs">) {
+  return await inBoard(ctx, a.board, (w) => tasks.setNeeds(w, num(a.id), { needs: a.needs }));
+}
+
+export async function cancel(ctx: WCtx, a: A<"cancel">) {
+  return await inBoard(ctx, a.board, (w) => tasks.cancelTask(w, num(a.id), { reason: a.reason }));
+}
+
+// ---------- reads ----------
+
+export async function channels(ctx: RCtx, a: A<"channels">) {
+  const { board, caller } = await boardFor(ctx, a.board);
+  return { channels: await reads.listChannels(ctx.db, board, caller) };
+}
+
+export async function threads(ctx: RCtx, a: A<"threads">) {
+  const { board, caller } = await boardFor(ctx, a.board);
+  const { board: _b, ...filters } = a;
+  return await reads.listThreads(ctx.db, board, caller, filters, Date.now());
+}
+
+export async function thread(ctx: RCtx, a: A<"thread">) {
+  const { board, caller } = await boardFor(ctx, a.board);
+  return await reads.getThread(ctx.db, board, caller, num(a.id), Date.now());
+}
+
+export async function taskList(ctx: RCtx, a: A<"tasks">) {
+  const { board, caller } = await boardFor(ctx, a.board);
+  const { board: _b, ...filters } = a;
+  const now = Date.now();
+  const list = await reads.listTasks(ctx.db, board, caller, filters, now);
+  return { ...list, counts: await reads.taskCounts(ctx.db, board, caller, now) };
+}
+
+export async function activity(ctx: RCtx, a: A<"activity">) {
+  const { board, caller } = await boardFor(ctx, a.board);
+  const { board: _b, ...filters } = a;
+  return await reads.activity(ctx.db, board, caller, filters, Date.now());
+}
+
+export async function events(ctx: RCtx, a: A<"events">) {
+  const { board, caller } = await boardFor(ctx, a.board);
+  const { board: _b, subject, ...filters } = a;
+  return await reads.eventsAfter(ctx.db, board, caller, {
+    ...filters,
+    ...(subject !== undefined ? { subject: num(subject) } : {}),
+  });
+}
+
+export async function inbox(ctx: RCtx, a: A<"inbox">) {
+  const { board, caller } = await boardFor(ctx, a.board);
+  return await reads.inbox(ctx.db, board, caller, Date.now());
+}
+
+// ---------- viewer reads: timeline, sidebar, search, pickers ----------
+
+export async function channelInfo(ctx: RCtx, a: A<"channelInfo">) {
+  const { board, caller } = await boardFor(ctx, a.board);
+  return await channelOps.channelInfo(ctx.db, board, caller, a.path);
+}
+
+export async function channelMembers(ctx: RCtx, a: A<"channelMembers">) {
+  const { board, caller } = await boardFor(ctx, a.board);
+  return await channelOps.channelMembers(ctx.db, board, caller, a.path);
+}
+
+export async function browseChannels(ctx: RCtx, a: A<"browseChannels">) {
+  const { board, caller } = await boardFor(ctx, a.board);
+  return await channelOps.browseChannels(ctx.db, board, caller);
+}
+
+export async function sidebar(ctx: RCtx, a: A<"sidebar">) {
+  const { board, caller } = await boardFor(ctx, a.board);
+  return await reads.sidebar(ctx.db, board, caller, Date.now());
+}
+
+export async function search(ctx: RCtx, a: A<"search">) {
+  const { board, caller } = await boardFor(ctx, a.board);
+  return await searchMessages(ctx.db, board, caller, {
+    q: a.q,
+    ...(a.channel !== undefined ? { channel: a.channel } : {}),
+    ...(a.limit !== undefined ? { limit: a.limit } : {}),
+  });
+}
+
+export async function mentionables(ctx: RCtx) {
+  return await reads.mentionables(ctx.db);
+}
+
+// ---------- read marks ----------
+//
+// Marks read only what they need: the board's ID (boardIdFor, never the whole boards row, which
+// every board write updates), the caller's access, the newest message at or below `through` in
+// the channel or thread (the bound a mark may not pass), and the caller's own mark. So a mark
+// does not conflict with writes elsewhere on the board. A mark that moved tells the board's open
+// tabs, so the person's other tabs update.
+
+/** The board's ID, its live update channel, and the caller with its channel access. */
+async function markScope(ctx: WCtx, name: string) {
+  const boardId = await boardIdFor(ctx.db, name);
+  const caller = { ...ctx.caller, access: await loadAccess(ctx.db, boardId, ctx.caller.principal) };
+  // A board's key is its name in lower case (findBoard).
+  return { boardId, caller, topic: boardTopic(name.toLowerCase()) };
+}
+
+/** Moves your mark on a channel. A missing channel, or one you cannot see, changes nothing. */
+export async function markChannelRead(ctx: WCtx, a: A<"markChannelRead">) {
+  const channel = check.channelPath(a.channel);
+  const through = num(a.through);
+  const { boardId, caller, topic } = await markScope(ctx, a.board);
+  if (!keepsReads(caller) || !can(caller, channel, "read")) return null;
+  // The newest root at or below `through`: a mark never points past the channel's roots.
+  const newest = await ctx.db.maybe<{ n: number }>(
+    sql`select n from messages
+        where board_id = ${boardId} and channel = ${channel} and re is null and n <= ${through}
+        order by n desc limit 1`,
+  );
+  if (!newest) return null;
+  const moved = await setChannelRead(ctx.db, {
+    boardId,
+    principal: caller.principal,
+    channel,
+    through: a.unread ? newest.n - 1 : newest.n,
+    force: Boolean(a.unread),
+    now: Date.now(),
+  });
+  if (moved) ctx.changed(topic);
+  return null;
+}
+
+/** The newest message in a thread at or below `through`, or null when it has none. */
+async function newestInThread(ctx: WCtx, boardId: string, root: number, through: number) {
+  return await ctx.db.maybe<{ n: number; channel: string }>(
+    sql`select n, channel from messages
+        where board_id = ${boardId} and re = ${root} and n <= ${through}
+        order by n desc limit 1`,
+  );
+}
+
+export async function markThreadRead(ctx: WCtx, a: A<"markThreadRead">) {
+  const n = num(a.root);
+  const through = num(a.through);
+  const { boardId, caller, topic } = await markScope(ctx, a.board);
+  const missing: () => never = () =>
+    fail("message_not_found", `No message #${String(a.root).replace(/^#/, "")}.`);
+  // A reply in the thread names its root and channel without reading the root, which every
+  // reply updates. Only a reply ID, or a root with no replies yet, reads the message itself.
+  let root = n;
+  let channel: string;
+  let newest = await newestInThread(ctx, boardId, n, through);
+  if (newest) {
+    channel = newest.channel;
+  } else {
+    const target = await ctx.db.maybe<{ channel: string; re: number | null }>(
+      sql`select channel, re from messages where board_id = ${boardId} and n = ${n}`,
+    );
+    if (!target) missing();
+    channel = target.channel;
+    if (target.re !== null) {
+      root = target.re;
+      newest = await newestInThread(ctx, boardId, root, through);
+    }
+  }
+  if (!can(caller, channel, "read")) missing();
+  if (!keepsReads(caller)) return null;
+  const bound = Math.min(through, newest?.n ?? root);
+  const moved = await setThreadRead(ctx.db, {
+    boardId,
+    principal: caller.principal,
+    root,
+    through: a.unread ? bound - 1 : bound,
+    force: Boolean(a.unread),
+    now: Date.now(),
+  });
+  if (moved) ctx.changed(topic);
+  return null;
+}
+
+/**
+ * Marks every unread thread in your inbox read: the same threads the inbox lists (needs you,
+ * mentions, assigned), each through its newest message. Reads only the index rows that name
+ * those threads, their newest messages and your marks; no summaries.
+ */
+export async function markInboxRead(ctx: WCtx, a: A<"markInboxRead">) {
+  const { boardId, caller, topic } = await markScope(ctx, a.board);
+  if (!keepsReads(caller)) return null;
+  const now = Date.now();
+  const roots = await reads.inboxRoots(ctx.db, boardId, caller);
+  if (roots.length === 0) return null;
+  // The newest reply of each thread, in one read.
+  const newest = await ctx.db.many<{ re: number; n: number }>(
+    sql`select re, max(n) as n from messages
+        where board_id = ${boardId} and re = any(${roots}::bigint[])
+        group by re`,
+  );
+  const newestOf = new Map(newest.map((r) => [r.re, r.n]));
+  let moved = false;
+  for (const root of roots) {
+    const wrote = await setThreadRead(ctx.db, {
+      boardId,
+      principal: caller.principal,
+      root,
+      through: newestOf.get(root) ?? root,
+      force: false,
+      now,
+    });
+    moved ||= wrote;
+  }
+  if (moved) ctx.changed(topic);
+  return null;
+}
+
+export async function link(ctx: WCtx, a: A<"link">) {
+  return await inBoard(ctx, a.board, async (w) => {
+    const from = num(a.from),
+      to = num(a.to);
+    await linkRoots(w, from, to, w.caller.actor);
+    const link = (await linkViews(w.db, w.board, w.caller, from, w.now)).find(
+      (v) => "id" in v && v.id === String(to),
+    );
+    if (!link) throw new Error("Created link has no readable view.");
+    return { link };
+  });
+}
+export async function unlink(ctx: WCtx, a: A<"unlink">) {
+  return await inBoard(ctx, a.board, (w) => unlinkRoots(w, num(a.from), num(a.to)));
+}

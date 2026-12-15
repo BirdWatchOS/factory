@@ -1,13 +1,11 @@
-// Channel membership and settings writes, each with an optimistic update (TanStack Query +
-// Convex, D72): the change shows at once in channel info, the member list, Browse channels and
-// the sidebar, and Convex rolls it back if the server refuses. The pure parts are in
+// Channel membership and settings writes, each with an optimistic update (TanStack Query, D72):
+// the change shows at once in channel info, the member list, Browse channels and the sidebar,
+// and is rolled back if the server refuses (data/writes.ts). The pure parts are in
 // channel-optimistic.ts.
-import type { OptimisticLocalStore } from "convex/browser";
-import type { FunctionArgs, FunctionReference, FunctionReturnType } from "convex/server";
-
+import type { OptimisticLocalStore } from "~/data/local-store";
 import { type BoardMutationOptions, useBoardMutation } from "~/data/mutations";
 import { type Me, useMe } from "~/data/queries";
-import { api } from "~/lib/api";
+import { api, type FunctionArgs, type FunctionReference, type FunctionReturnType } from "~/lib/api";
 
 import { handleOf, principalOf } from "./channel-model";
 import {

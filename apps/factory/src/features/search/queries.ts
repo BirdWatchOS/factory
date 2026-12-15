@@ -1,11 +1,10 @@
-// Message search for the quick switcher: Convex full-text search over the messages you can read.
-import { convexQuery } from "@convex-dev/react-query";
+// Message search for the quick switcher: Postgres full-text search over the messages you can read.
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useDebouncedValue } from "@tanstack/react-pacer";
-import type { FunctionReturnType } from "convex/server";
 import { useDeferredValue } from "react";
 
-import { api } from "~/lib/api";
+import { boardQuery } from "~/data/board-query";
+import { api, type FunctionReturnType } from "~/lib/api";
 
 export type SearchResult = FunctionReturnType<typeof api.board.search>[number];
 
@@ -33,9 +32,9 @@ export function useMessageSearch(board: string, query: string): MessageSearch {
   const settled = useDeferredValue(debounced);
   const active = settled.length >= SEARCH_MIN_LENGTH;
   const result = useQuery({
-    ...convexQuery(api.board.search, active ? { board, q: settled, limit: SEARCH_LIMIT } : "skip"),
-    // Each query typed is a live full-text search on the server; drop the ones left behind
-    // soon. keepPreviousData already keeps the last results on screen while the next load.
+    ...boardQuery(api.board.search, active ? { board, q: settled, limit: SEARCH_LIMIT } : "skip"),
+    // Each query typed is a full-text search on the server; drop the ones left behind soon.
+    // keepPreviousData already keeps the last results on screen while the next load.
     gcTime: 5_000,
     placeholderData: keepPreviousData,
   });

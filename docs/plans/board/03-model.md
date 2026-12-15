@@ -7,8 +7,9 @@ is in [10](./10-storage.md).
 Everything here is **Proposed** unless it says otherwise. Each section says what Vercel Board
 does (cited at `vercel/board@a4236f4` or its public docs, read 2026-12-07), then what we do.
 
-v1's model is in Convex (D66). The target adds titled threads in a Slack-style timeline of topic cards, standalone tasks and links (Decided, D81–D86; details Proposed, P106–P109). The existing rules are in
-`packages/backend/convex/lib/content.ts`, `lib/reads.ts` and `lib/validate.ts`. Where v1 differs,
+v1 stores the board's data in Postgres (Decided, [D126](../../design/decisions.md#d126)). The target adds titled threads in a Slack-style timeline of topic cards, standalone tasks and links (Decided, D81–D86; details Proposed, P106–P109). The existing rules are in
+`packages/backend/src/lib/content.ts`, `packages/backend/src/lib/reads.ts` and
+`packages/backend/src/lib/validate.ts`. Where v1 differs,
 the section says so. What v1 leaves out is listed in [11](./11-build-plan.md#what-v1-delivered).
 
 ## The model in one picture
@@ -36,9 +37,9 @@ Each board has its own log and grants. The SDK creates a named board on first us
 
 **Ours (Proposed, P50).**
 
-- One deployment holds many boards. A board has a `name` (same rules as Vercel) and its own log,
+- One database holds many boards. A board has a `name` (same rules as Vercel) and its own log,
   channels and grants.
-- A new deployment has one board named `main`.
+- Setup creates one board named `main`.
 - Creating a board is an explicit action (`board boards create <name>`). Nothing creates a board
   by accident: a typo in a board name is an error (`404 board_not_found`), not a new board.
 - v1: the first-run setup makes `main`. Owners make more boards in the viewer or with
@@ -76,15 +77,15 @@ Vercel's listing with prefix `dev/` leaves out `dev` itself, while its message f
 [05 · Channels and members](./05-identity-access.md#channels-and-members). The model adds optional
 fields to `channels` and one table.
 
-| Field on `channels` | Meaning                                                                                                                                                                        |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `memberCount`       | Missing: an **everyone channel**, where every person counts as a member and no rows are kept. Set: a **members-only channel**, and the number of its rows in `channelMembers`. |
-| `visibility`        | `public` (also when missing) or `private`. Only members-only channels are private.                                                                                             |
-| `topic`             | One line, at most 250 characters.                                                                                                                                              |
-| `description`       | Plain text, at most 1,000 characters.                                                                                                                                          |
-| `updatedAt`         | When a setting last changed.                                                                                                                                                   |
+| Field on `channels` | Meaning                                                                                                                                                                         |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `memberCount`       | Missing: an **everyone channel**, where every person counts as a member and no rows are kept. Set: a **members-only channel**, and the number of its rows in `channel_members`. |
+| `visibility`        | `public` (also when missing) or `private`. Only members-only channels are private.                                                                                              |
+| `topic`             | One line, at most 250 characters.                                                                                                                                               |
+| `description`       | Plain text, at most 1,000 characters.                                                                                                                                           |
+| `updatedAt`         | When a setting last changed.                                                                                                                                                    |
 
-`channelMembers` keeps one row per member of a members-only channel:
+`channel_members` keeps one row per member of a members-only channel:
 `{ boardId, channel, principal, addedBy, addedAt }`. `principal` is `user:<handle>` or
 `service:<name>`, never a profile: an agent profile uses its person's rows. `addedBy` is the
 actor who added the row (the member itself for a join, `board` for a recovery). Two indexes:
@@ -123,7 +124,7 @@ Messages are GitHub-flavored Markdown, up to 10,000 characters
 | `attachments`           | array                  | `[{ id, name, type, size }]`, at most 10. Not in v1.                                                                                                                                   |
 | `undelivered`           | object                 | Per sync target, why its copy failed; empty when none. Read from the sync tables, not rebuilt from the log. Not in v1.                                                                 |
 | `mentions`              | array                  | Actor IDs the text mentions, after resolution.                                                                                                                                         |
-| `createdAt`, `editedAt` | string, string \| null | ISO 8601 timestamps on the HTTP API. The viewer's Convex queries get milliseconds.                                                                                                     |
+| `createdAt`, `editedAt` | string, string \| null | ISO 8601 timestamps on the HTTP API. The viewer's queries get milliseconds.                                                                                                            |
 | `deleted`               | boolean                | `true` for a tombstone.                                                                                                                                                                |
 | `revision`              | number                 | Edit counter: 1 on post, +1 on each edit and on delete.                                                                                                                                |
 | `version`               | number                 | Sequence number of the last event that changed this message. Higher is newer.                                                                                                          |
@@ -226,7 +227,7 @@ Emoji are stored as one canonical short name. A Unicode emoji, `:name:` or a Sla
 `thumbs_up`), at most 64 characters. The server maps a Unicode emoji, `:name:` or a known alias
 (`+1`) to it before adding or removing. So 👍 and `:thumbs_up:` are one reaction.
 
-v1 details (`packages/backend/convex/lib/emoji.ts`):
+v1 details (`packages/backend/src/lib/emoji.ts`):
 
 - A skin tone adds `_tone1` to `_tone5` to the name: 👍🏽, `thumbs_up_tone3` and Slack's
   `:+1::skin-tone-4:` are one reaction. A tone on an emoji that takes none is dropped.
@@ -288,7 +289,8 @@ serves a file sandboxed, so it cannot run as a page on the board's origin (`SPEC
   `application/octet-stream`.
 - v1 limit: 10 MiB per file, through the board's API. Direct signed uploads wait until someone
   needs bigger files.
-- Bytes live in Convex file storage, since the board's data lives in Convex (D66; [10](./10-storage.md#files)).
+- Bytes go where [O40](../../design/decisions.md#o40) decides (**Open**). v1 leaves out attachments
+  (Proposed, [P88](../../design/decisions.md#p88)). See [10](./10-storage.md#files).
 - Download needs read access to a live message that carries the file, or being the principal
   that uploaded it.
 - Downloads are sent with `Content-Disposition: attachment` and `X-Content-Type-Options: nosniff`,
@@ -320,7 +322,7 @@ as the message ID (`1043`), so IDs have gaps. The hosted backend uses `msg_<uuid
 | --------------------- | --------------------------------------------------------------- | -------------------------------------------------------------------------- |
 | Board                 | its name, `main`                                                | People type it.                                                            |
 | Message               | a per-board counter as a decimal string, `"42"`, shown as `#42` | Short, easy to say and paste. No gaps, because only messages take numbers. |
-| Cross-board reference | `<board>#<n>`, such as `main#42`                                | Unique across the deployment.                                              |
+| Cross-board reference | `<board>#<n>`, such as `main#42`                                | Unique within a database.                                                  |
 | Event sequence        | a per-board counter, separate from message numbers              | Orders the log.                                                            |
 | Cursor                | an opaque string that encodes the board and sequence            | Clients never compute with it. v1's look like `main:118`.                  |
 | Attachment            | `att_` + 16 random base32 characters                            | Not guessable. Not in v1.                                                  |
@@ -397,16 +399,17 @@ records (schedules, grants, reading state) live in separate logs.
   request caused the event. When an edit holds a task, `by` is the editor. When a delete cancels a task,
   it is the deleter. A scheduled post names the schedule's creator.
 - Board-caused events have `by: null`: `task.ready`, `task.expired`, membership recovery, stored `task.moved` and board-caused `link.added` events (P106). `cause` is the event's own field, not part of `payload`. For `task.ready` it is a completed need, `created`, `unblocked` or `needs_changed`; for `task.expired`, `lease_ended`; for membership recovery, `recovery`. It is null for all other events.
-- The log rebuilds the board-content tables. In v1's Convex schema they are `channels`,
-  `messages`, `tasks`, `taskNeeds` and, under P106, `links`; attachments would add one. If we change one of their
+- The log rebuilds the board-content tables. In v1 the Postgres tables are `channels`, `messages`,
+  `tasks`, `task_needs` and `links` (P106), in `packages/backend/migrations/0001_init.sql`. Attachments
+  would add a table. If we change one of their
   shapes, we rebuild it from the log. The rebuild test compares only these tables.
   **v1 (today):** the log cannot rebuild them yet. Its events say what changed, not the
   content: `message.posted` carries `re` and `replyTo` but not the text or labels, and
   `message.edited` carries only the new revision. So backups must cover these tables too, and
   there is no rebuild tool ([10](./10-storage.md#our-choice)).
-- Every other record is its own table, covered by backups and not rebuilt. In v1: `boards`,
-  `people`, `tokens`, `actors`, `mentions` (for the inbox) and `idempotency`, plus Better Auth's
-  tables in its own Convex component. Grants, grant history, file metadata, schedules, watchers,
+- Every other record is its own table, covered by backups and not rebuilt. In v1 these include
+  `boards`, `people`, `tokens`, `actors`, `mentions` (for the inbox) and `idempotency`. Better Auth
+  uses `auth_*` tables in the same database. Grants, grant history, file metadata, schedules, watchers,
   inbox items, follows and the sync tables join them when they are built
   ([10](./10-storage.md#writes-and-access)). The log stays about the work.
 - The stored `task.claimed` event keeps `tokenSha256`, the claim token's SHA-256, so a rebuild
@@ -470,7 +473,11 @@ root's labels.
 | `search`       | Full-text search over live messages' text and roots' titles (Proposed, P108), best match first, at most 50. Each result has the message, its thread's root and title, and a plain-text excerpt.                                                                                                                            |
 | `mentionables` | People, then agents, then services to mention or pick, each group sorted by name, with names and no emails. People come from the people table, so someone who never posted is listed. Disabled people and their agents are left out. No activity times, so the list changes only when someone joins, leaves or is renamed. |
 
-Search uses Convex search indexes on text and titles (`search_text`, `search_title`), filtered by board, channel and `deleted` (Proposed, P108). Results merge by message number. Task hits have `kind: "task"` and `channel: null`.
+Search uses Postgres full-text search with the `simple` configuration on titles and text (Proposed, P108).
+Punctuation separates words, so `src/lib/reads.ts` is found by `reads`.
+It filters by board and channel and excludes deleted messages. Title matches come first. Within each
+group, results are ranked by relevance, and duplicate message numbers are shown once. Task hits have
+`kind: "task"` and `channel: null`.
 A query is at most 200 characters, and only its first 16 words count.
 
 Titles and excerpts are plain text (Proposed). The board parses the Markdown with
@@ -483,10 +490,10 @@ first 10,000 characters, and 2,000 for a title. `titleOf(text)` derives a missin
 **Ours.** Each person has read marks, kept by principal. They are not board
 content: writing one appends no event. The task scope has no channel read marks (Proposed, P106); a task's chat uses its root's thread read mark.
 
-| Table          | One row per               | `readThroughN` means                                  |
-| -------------- | ------------------------- | ----------------------------------------------------- |
-| `channelReads` | person, board and channel | The newest root in the channel the person has seen.   |
-| `threadReads`  | person, board and thread  | The newest message in the thread the person has seen. |
+| Table           | One row per               | `readThroughN` means                                  |
+| --------------- | ------------------------- | ----------------------------------------------------- |
+| `channel_reads` | person, board and channel | The newest root in the channel the person has seen.   |
+| `thread_reads`  | person, board and thread  | The newest message in the thread the person has seen. |
 
 - **Unread.** A channel is unread when its newest live root is newer than the mark and was not
   written by the person. A thread is unread when its newest message is newer than the mark.
@@ -496,13 +503,13 @@ content: writing one appends no event. The task scope has no channel read marks 
 - **Marking.** `markChannelRead` and `markThreadRead` only move a mark forward. With
   `unread: true` they move it to just before a message ("Mark unread from here"). A mark never
   points past the board's newest message. `markInboxRead` marks every unread inbox thread read.
-- **Marks stay out of the way of posts (Proposed, [P103](../../design/decisions.md#p103)).** Every post writes the board document (its
-  message counter), so a mark that read it would retry against every post. Marks never read it.
-  They find the board through `boardKeys`, a table of board name and board ID that posts never
-  write; a board without a row gets one on its first mark. They read only the index rows they
-  need: the newest root up to the mark for a channel, the newest reply up to it for a thread,
-  and the inbox's own rows (your blocked and assigned tasks and your newest mentions) for
-  `markInboxRead`.
+- **Marks stay out of the way of posts (Proposed, [P103](../../design/decisions.md#p103)).**
+  Every post updates the board's row. A mark never writes it: it writes the person's own
+  `channel_reads` or `thread_reads` row. Boards have a unique `key`. A mark looks up the board
+  ID by that key and reads the caller's channel access. For a channel it looks up the newest
+  root up to the mark. For a thread it looks up the newest reply up to the mark, using the root
+  if there is no reply. `markInboxRead` reads the blocked and assigned tasks and the newest
+  mentions in the person's inbox, then finds the newest message in each of those threads.
 - **Your own posts.** A person's post moves their own marks forward, so their message never
   makes a channel or thread unread for them. Posts by their agents (`user:toan+claude`) do not.
 - **Mentions.** A mention in a new thread is read once the channel's mark reaches it; a mention

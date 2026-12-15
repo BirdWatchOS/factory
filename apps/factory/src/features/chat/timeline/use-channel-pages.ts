@@ -1,4 +1,4 @@
-// Live pages pin their boundaries when requested, like Convex pagination.
+// Live pages pin their boundaries when requested, so a page never shifts as roots arrive.
 // The newest range grows down to the first boundary so arriving roots leave no gaps.
 import { useStableCallback } from "@birdwatch/factory-ui/src/vendor/t3code/hooks/useStableCallback";
 import { replaceEqualDeep, useQueries, useQuery, useSuspenseQuery } from "@tanstack/react-query";
@@ -9,11 +9,19 @@ import { type TimelinePage, q } from "~/data/queries";
 import { mergeTimelinePages } from "./topic-card-model";
 import { messageNumber } from "./timeline-model";
 
-/** Older pages keep the boundary captured when requested, as in Convex pagination. */
+/**
+ * A page that never loaded shows the error screen. A refetch that fails keeps the page it had:
+ * the next live update or write fetches it again.
+ */
+function failsWithoutData(_error: Error, query: { state: { data: unknown } }): boolean {
+  return query.state.data === undefined;
+}
+
+/** Older pages keep the boundary captured when requested. */
 export function timelinePageQueries(board: string, channel: string, cursors: string[]) {
   return cursors.map((cursor) => ({
     ...q.timeline(board, channel, cursor),
-    throwOnError: true,
+    throwOnError: failsWithoutData,
   }));
 }
 
@@ -22,7 +30,7 @@ export function timelineNewestQuery(board: string, channel: string, cursors: str
   return {
     ...q.timeline(board, channel, undefined, cursors[0]),
     enabled: cursors.length > 0,
-    throwOnError: true,
+    throwOnError: failsWithoutData,
   };
 }
 

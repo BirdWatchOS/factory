@@ -5,10 +5,8 @@
 import { Button } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/button";
 import { Input } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/input";
 import { Spinner } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/spinner";
-import { convexQuery } from "@convex-dev/react-query";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import type { FunctionReturnType } from "convex/server";
 import {
   BanIcon,
   CircleCheckIcon,
@@ -19,8 +17,9 @@ import {
 } from "lucide-react";
 import { type FormEvent, useState } from "react";
 
+import { boardQuery } from "~/data/board-query";
 import { useBoardAction } from "~/data/mutations";
-import { api } from "~/lib/api";
+import { api, type FunctionReturnType } from "~/lib/api";
 import { authClient } from "~/lib/auth-client";
 import { errorCode, errorText } from "~/lib/board";
 
@@ -51,7 +50,7 @@ function openInvite(invite: Invite | null | undefined): OpenInvite | null {
 
 /** The public invite lookup, shared by the route loader and the page. Needs no sign-in. */
 export function inviteQuery(token: string) {
-  return convexQuery(api.invites.lookup, { token });
+  return boardQuery(api.invites.lookup, { token });
 }
 
 const UNUSABLE_CODES: Record<string, Unusable> = {
@@ -190,8 +189,9 @@ function SignedInNotice({ email }: { email: string }) {
 
 export function InviteAccept({ token, signedIn }: { token: string; signedIn: boolean }) {
   const { data: live } = useSuspenseQuery(inviteQuery(token));
-  // The lookup is live, and accepting marks the invitation used before the account exists. Keep
-  // what the page first showed, so the form does not flip to "already used" mid-accept.
+  // The lookup is fetched again once accepting answers, and accepting marks the invitation used
+  // before the account exists. Keep what the page first showed, so the form does not flip to
+  // "already used" mid-accept.
   const [first] = useState(live);
   const invite = live ?? first;
   const [firstOpen] = useState(() => openInvite(live));

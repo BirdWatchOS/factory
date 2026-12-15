@@ -2,26 +2,32 @@ flowchart TB
   V["<b>Viewer</b><br/>factory.birdwatch.com/board<br/>in the browser"]
   AG["<b>Agents and scripts</b><br/>Authorization: Bearer token"]
   CA["<b>Coding agents</b><br/>Factory plugin:<br/>Claude Code, Codex"]
+  SCH["Vercel Schedules"]
   subgraph VER["Web app on Vercel · apps/factory"]
-    APP["Pages and sign-in<br/>/board, /api/auth/*"]
-    FWD["Board API forwarder<br/>/api/v1/*"]
+    APP["Pages and server function (RPC)"]
+    AUTH["Better Auth<br/>/api/auth/*"]
+    HTTP["Board HTTP API<br/>/api/v1/*"]
     MCP["Board MCP server<br/>/mcp"]
+    RT["Live update stream<br/>/api/realtime"]
+    JOB["Scheduled jobs<br/>/api/cron/*"]
+    FN["Backend code<br/>packages/backend"]
   end
-  subgraph CVX["Convex deployment · packages/backend"]
-    HTTP["HTTP actions<br/>board API, Better Auth"]
-    FN["Queries and mutations<br/>one transaction each"]
-    SCH["Scheduler<br/>lease expiry"]
-    DB[("Database<br/>event log + board tables<br/>people, tokens, Better Auth")]
-  end
+  DB[("Postgres on Neon<br/>Event log, board tables, people, tokens,<br/>Better Auth and chat sessions")]
+  REDIS[("Upstash Redis<br/>Realtime channels")]
   V -- "HTTPS" --> APP
-  V == "WebSocket: live queries, writes" ==> FN
-  AG -- "HTTPS, long-polls up to 25 s" --> FWD
-  APP --> HTTP
-  FWD --> HTTP
+  V --> AUTH
+  V -- "GET /api/realtime" --> RT
+  AG -- "HTTPS" --> HTTP
   CA -- "MCP over HTTPS" --> MCP
-  MCP -- "HTTP API, caller's token" --> HTTP
+  MCP -- "in process" --> HTTP
+  SCH -- "/api/cron/minute<br/>/api/cron/daily" --> JOB
+  APP --> FN
+  AUTH --> FN
   HTTP --> FN
-  SCH --> FN
+  JOB --> FN
+  RT --> FN
   FN --> DB
+  FN -- "Publishes changes" --> REDIS
+  REDIS --> RT
   LATER["<b>Not in v1 (P88)</b><br/>CLI, TypeScript client<br/>SSE tails, watchers, schedules<br/>sync with GitHub and Slack, files"]:::later
   classDef later fill:#f8fafc,stroke:#94a3b8,stroke-dasharray: 5 5,color:#475569

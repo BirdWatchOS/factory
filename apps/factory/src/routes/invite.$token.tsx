@@ -1,5 +1,5 @@
 // The invitation page from the email: /invite/<token>. Public; the lookup and the accept need no
-// session (the root starts the Convex connection without one for signed-out visitors).
+// session.
 import { createFileRoute } from "@tanstack/react-router";
 
 import { InviteAccept, inviteQuery } from "~/features/auth/invite-accept";

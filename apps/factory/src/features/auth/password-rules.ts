@@ -1,4 +1,4 @@
-// The password rules Better Auth enforces on the server (packages/backend/convex/auth.ts sets the
+// The password rules Better Auth enforces on the server (packages/backend/src/auth.ts sets the
 // minimum; lib/people.ts checkPassword mirrors both). The forms check them first, so a person
 // sees the problem next to the field instead of after a round trip.
 export const PASSWORD_MIN = 12;

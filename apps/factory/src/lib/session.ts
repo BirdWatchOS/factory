@@ -1,7 +1,7 @@
 // The session and the remembered UI state, read once per page load.
 //
-// getSession() is a server function: it reads the session token and the factory_* cookies of
-// the request. Root beforeLoad calls it through loadSession(). On the server every request gets
+// getSession() is a server function: it reads the Better Auth session and the factory_* cookies
+// of the request. Root beforeLoad calls it through loadSession(). On the server every request gets
 // its own call, and the result lives only in that request's router context. In the browser the
 // first result is kept in this module (sign-in and sign-out both do full page loads, so it
 // cannot go stale), so navigations and hover preloads make no server round trip.
@@ -10,10 +10,9 @@
 // the server renders the same layout the browser will show, with no hydration mismatch.
 import { rootRouteId, useRouteContext } from "@tanstack/react-router";
 import { createServerFn } from "@tanstack/react-start";
-import { getCookies } from "@tanstack/react-start/server";
+import { getCookies, getRequest, setResponseHeader } from "@tanstack/react-start/server";
 import { useSyncExternalStore } from "react";
 
-import { getToken } from "~/lib/auth-server";
 import { validTimeZone } from "~/lib/time";
 
 export type Theme = "system" | "light" | "dark";
@@ -30,8 +29,10 @@ export interface UiState {
 }
 
 export interface Session {
-  /** The Convex token for the signed-in person, or null when signed out. */
-  token: string | null;
+  /** Whether the request carries a valid Better Auth session. */
+  signedIn: boolean;
+  /** The namespace of this deployment's live update channels (data/live-updates.tsx). */
+  realtimeNamespace: string;
   ui: UiState;
 }
 
@@ -95,11 +96,22 @@ export function parseUi(cookies: Record<string, string | undefined>): UiState {
   };
 }
 
-/** Reads the session token and the UI cookies of the current request. */
-export const getSession = createServerFn({ method: "GET" }).handler(async (): Promise<Session> => ({
-  token: (await getToken()) ?? null,
-  ui: parseUi(getCookies()),
-}));
+/** Reads the session and the UI cookies of the current request. */
+export const getSession = createServerFn({ method: "GET" }).handler(async (): Promise<Session> => {
+  // Server code, loaded only here, so the browser bundle never holds it.
+  const [{ sessionFromHeaders }, { realtimeNamespace }] = await Promise.all([
+    import("@birdwatch/factory-backend/auth"),
+    import("@birdwatch/factory-backend/realtime"),
+  ]);
+  const { identity, setCookies } = await sessionFromHeaders(getRequest().headers);
+  // Each page load extends a session that is due, and sends the cookie with the new expiry.
+  if (setCookies.length > 0) setResponseHeader("set-cookie", setCookies);
+  return {
+    signedIn: identity !== null,
+    realtimeNamespace: realtimeNamespace(),
+    ui: parseUi(getCookies()),
+  };
+});
 
 // Browser only. Never touched on the server, where module state is shared by every request.
 let clientSession: Session | undefined;
@@ -116,7 +128,7 @@ export async function loadSession(): Promise<Session> {
   if (!inBrowser()) return await getSession();
   const session = clientSession ?? (await getSession());
   rememberSession(session);
-  return { token: session.token, ui: liveUi ?? session.ui };
+  return { ...session, ui: liveUi ?? session.ui };
 }
 
 /** Seeds the browser's memory with the session the server rendered with. Idempotent. */

@@ -13,7 +13,7 @@ others come later.
 Sandbox, and the first version is the simple chat at `/chat` in `apps/factory`. Each session has
 its own Vercel Sandbox. For each message, a Vercel Workflow run in the web app starts this
 package's runner in the sandbox, and starts it again when it stops. The runner drives the harness
-for that one turn, writes its events to Redis and exits. Convex keeps each session's record. See
+for that one turn, writes its events to Redis and exits. Postgres keeps each session's record. See
 [16 · Running a harness in a sandbox](../../docs/design/16-harness-sandbox.md).
 
 ## What is here
@@ -43,7 +43,7 @@ Tests sit next to the code (`*.test.ts`).
 | The runner and the Claude Code provider | The sandbox                                 | `src/runner/`, `src/claude-code/`                                      |
 | The chat route and the turn's workflow  | The web app, on Vercel                      | `apps/factory/src/routes/api/chat/$.ts`, `apps/factory/src/workflows/` |
 | Sandbox and Redis helpers               | The web app's workflow steps and chat route | `apps/factory/src/harness/`                                            |
-| The session record                      | Convex                                      | `packages/backend/convex/harnessSessions.ts`                           |
+| The session record                      | The web app, in Postgres                    | `packages/backend/src/harnessSessions.ts`                              |
 
 ## The runner
 

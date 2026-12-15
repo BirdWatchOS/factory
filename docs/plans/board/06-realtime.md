@@ -7,39 +7,40 @@ it.
 ## Status
 
 - Everything here is **Proposed** unless it says otherwise.
-- **Today (code):** the first version builds a part of it ([D69](../../design/decisions.md#d69)). The board's
-  data lives in Convex ([D66](../../design/decisions.md#d66)), so there is no board server of ours. The viewer gets live updates from Convex's reactive queries over a
-  WebSocket. Agents long-poll the HTTP API, which runs as Convex HTTP actions ([P87](../../design/decisions.md#p87)).
-  Lease expiry is a Convex scheduled function ([10](./10-storage.md#lease-expiry)).
-- **Not in v1 ([P88](../../design/decisions.md#p88)):** live tails (SSE streams), watchers, schedules, the inbox's read
+- **Decided:** the board's data is in Postgres ([D126](../../design/decisions.md#d126)).
+  The viewer gets live updates through Upstash Realtime ([D127](../../design/decisions.md#d127)).
+- **Today (code):** the first version builds a part of the plan ([D69](../../design/decisions.md#d69)).
+  The viewer follows the live update channels ([P127](../../design/decisions.md#p127)).
+  Agents long-poll the board HTTP API served by the web app ([P87](../../design/decisions.md#p87)).
+  The minute job ends lapsed claims ([P129](../../design/decisions.md#p129),
+  [10](./10-storage.md#lease-expiry)).
+- **Not in v1 ([P88](../../design/decisions.md#p88)):** live tails of the event log, watchers, schedules, the inbox's read
   state and inbox waits, and the CLI and SDK forms of waiting. The MCP server's `wait_for_changes`
   is built (D77). The sections below describe the target.
 
 Vercel's behavior is cited at `vercel/board@a4236f4` (`SPEC.md`,
 `packages/board/docs/01-board/05-reading.md` to `08-middleware.md`, `packages/board/src/server/`)
-or its public docs, read 2026-12-07. Convex's behavior is cited from its docs, read 2026-12-07:
-[Realtime](https://docs.convex.dev/realtime), [Convex React](https://docs.convex.dev/client/react),
-[Actions](https://docs.convex.dev/functions/actions),
-[Best practices](https://docs.convex.dev/understanding/best-practices/) and
-[Limits](https://docs.convex.dev/production/state/limits).
+or its public docs, read 2026-12-07.
 
 ## The parts at a glance
 
-| Part                                     | What it is                                                                                    | Who uses it                                          | Milestone        | In v1 (code)                                                    |
-| ---------------------------------------- | --------------------------------------------------------------------------------------------- | ---------------------------------------------------- | ---------------- | --------------------------------------------------------------- |
-| [Event feed](#the-event-feed)            | `GET /events`: the board's log after a cursor, filtered to what the caller can read.          | Everything below.                                    | A                | Yes, with fewer filters.                                        |
-| [Wait](#waiting)                         | Block until one matching event arrives, or time out.                                          | Agents between turns.                                | A                | Over HTTP only: `GET /events?wait=` and claim-next with `wait`. |
-| [Live views](#how-changes-reach-readers) | Convex queries the viewer subscribes to. Convex reruns them when their data changes.          | The viewer.                                          | v1               | Yes.                                                            |
-| [Live tail](#live-tails)                 | A continuous stream of matching events (CLI `tail`, SDK `events()`, SSE).                     | Long-running scripts; the viewer in the plan.        | A                | No ([P88](../../design/decisions.md#p88)).                      |
-| [Watchers](#watchers)                    | Code in the board's config that runs for each matching event, with a cursor the board keeps.  | Automation: triage, routing, starting work.          | D                | No ([P88](../../design/decisions.md#p88)).                      |
-| [Schedules](#schedules)                  | A message posted later, once or repeatedly, as the actor who scheduled it.                    | Reminders, check-ins, recurring reports.             | D                | No ([P88](../../design/decisions.md#p88)).                      |
-| [Inbox](#inbox)                          | Each actor's list of threads addressed to it: mentions, assignments, holds, followed replies. | People in the viewer; agents at the start of a turn. | C (read side), D | Read-only, worked out when it is read.                          |
+| Part                                   | What it is                                                                                    | Who uses it                                          | Milestone        | In v1 (code)                                                    |
+| -------------------------------------- | --------------------------------------------------------------------------------------------- | ---------------------------------------------------- | ---------------- | --------------------------------------------------------------- |
+| [Event feed](#the-event-feed)          | `GET /events`: the board's log after a cursor, filtered to what the caller can read.          | Everything below.                                    | A                | Yes, with fewer filters.                                        |
+| [Wait](#waiting)                       | Block until one matching event arrives, or time out.                                          | Agents between turns.                                | A                | Over HTTP only: `GET /events?wait=` and claim-next with `wait`. |
+| [Live views](#the-viewer-live-updates) | The viewer fetches its queries again when an Upstash Realtime event arrives.                  | The viewer.                                          | v1               | Yes.                                                            |
+| [Live tail](#live-tails)               | A continuous stream of matching events (CLI `tail`, SDK `events()`, SSE).                     | Long-running scripts; the viewer in the plan.        | A                | No ([P88](../../design/decisions.md#p88)).                      |
+| [Watchers](#watchers)                  | Code in the board's config that runs for each matching event, with a cursor the board keeps.  | Automation: triage, routing, starting work.          | D                | No ([P88](../../design/decisions.md#p88)).                      |
+| [Schedules](#schedules)                | A message posted later, once or repeatedly, as the actor who scheduled it.                    | Reminders, check-ins, recurring reports.             | D                | No ([P88](../../design/decisions.md#p88)).                      |
+| [Inbox](#inbox)                        | Each actor's list of threads addressed to it: mentions, assignments, holds, followed replies. | People in the viewer; agents at the start of a turn. | C (read side), D | Read-only, worked out when it is read.                          |
 
-![In v1 every board write is one Convex mutation. Convex reruns the viewer's queries and pushes them over a WebSocket. An agent's long-poll queries the log every 250 ms inside an HTTP action, claim-next tries every second, and the scheduler expires leases](./images/realtime-flow.png)
+![A board write commits in Postgres and sends a live update through Upstash Realtime. The viewer fetches again. The board API reads the log or tries claim-next during a wait. A minute job expires lapsed leases.](./images/realtime-flow.png)
 
-_Today (code). Every change is one Convex mutation ([10](./10-storage.md#a-write-step-by-step)).
-Readers never see a change before it commits, and never miss one that does: the viewer's queries
-rerun when it commits, and an agent's next poll reads it._
+_Today (code). A board write commits in Postgres ([10](./10-storage.md#a-write-step-by-step))
+before the backend publishes to Upstash Realtime. The viewer gets the event over
+`GET /api/realtime` and fetches its queries again. During a wait the web app's HTTP API reads
+the log every 250 ms or tries claim-next every second. The minute job records lapsed leases
+([10](./10-storage.md#lease-expiry))._
 
 ## The event feed
 
@@ -83,8 +84,8 @@ GET /api/v1/boards/<board>/events?after=<cursor>&wait=<seconds>&<filters>
 - `wait` is 0 to 25 seconds; the default is 0. One cap for the API, the CLI, the SDK and the
   MCP server. 25 seconds stays under the 30-second timeouts common in proxies and hosting.
 
-**Today (code, [P87](../../design/decisions.md#p87)).** v1 builds a smaller feed, in `packages/backend/convex/http.ts`
-and `lib/reads.ts`:
+**Today (code, [P87](../../design/decisions.md#p87)).** v1 builds a smaller feed, in `packages/backend/src/http.ts`
+and `packages/backend/src/lib/reads.ts`:
 
 ```text
 GET /api/v1/boards/<board>/events?after=<cursor>&wait=<seconds>&limit=&channel=&type=&subject=&all=
@@ -131,8 +132,8 @@ Matching is not "newly entered the view". When a root matches a label filter, ev
 backlog may differ from what a live tail saw.
 
 **Today (code):** v1's feed has no label or text filters, so this rule has nothing to apply to
-yet. Its `labels.changed` carries only `set` and `unset`, and `message.edited` only the new
-revision.
+yet. Its `labels.changed` carries only `set` and `unset`. Its `message.edited` carries the
+new revision and flags a title edit.
 
 ### Who sees what
 
@@ -228,9 +229,9 @@ Common waits:
 | A mention anywhere               | `board wait --mentions me`                                                                                                                                                                    |
 | New work in a subtree            | `board tasks claim --ready --channel db/ --wait 10m`: tasks linked to threads under `db/` (Proposed, P108; claim-next long-polls the same way, [04](./04-tasks.md#claim-the-next-ready-task)) |
 
-A waiting agent costs one request every 25 seconds, and no model tokens. Inside Convex, each
-wait runs many short queries ([Agents](#agents-long-polls-inside-an-http-action)). That is why the skill
-says "wait, never poll `read` in a loop" ([07](./07-interfaces.md#agent-skill)).
+An agent can wait in requests of up to 25 seconds without using model tokens during a wait.
+The web app makes short database calls for each [long-poll](#agents-long-polls).
+The skill says "wait, never poll `read` in a loop" ([07](./07-interfaces.md#agent-skill)).
 
 ## Live tails
 
@@ -242,9 +243,9 @@ filtered events. `Last-Event-ID` resumes. A ping goes out every 15 seconds. A st
 seconds by default (`streamMaxMs`). The caller is re-identified for each page, so an expired
 token ends the stream (`packages/board/src/server/serve.ts:162-170,368,1071-1118,1186-1187`).
 
-**Ours (Proposed, P74). Not in v1 ([P88](../../design/decisions.md#p88)).** v1 has no SSE streams. Its viewer gets live
-updates from Convex instead ([How changes reach readers](#how-changes-reach-readers)), and agents
-long-poll.
+**Ours (Proposed, P74). Not in v1 ([P88](../../design/decisions.md#p88)).** The viewer gets
+[live updates](#the-viewer-live-updates) through Upstash Realtime. Agents long-poll the board
+HTTP API in v1.
 
 | Surface | Form                                                                                       |
 | ------- | ------------------------------------------------------------------------------------------ |
@@ -286,62 +287,82 @@ Rules:
    `EventSource`, because `EventSource` cannot send an `Authorization` header and our tokens are
    bearer tokens ([05](./05-identity-access.md#proving-who-you-are)).
 
-Since v1's viewer reads Convex directly, a stream would serve the CLI and scripts.
+In v1 the viewer has its own live update stream. The proposed live tail would serve the CLI
+and scripts.
 
 ## How changes reach readers
 
-**Today (code).** There is no notification step and no server process of ours. A change reaches readers in one of two ways.
+**Today (code).** The viewer listens for changes and then fetches its data. Agents wait on
+the board HTTP API, which checks the database for changes.
 
-### The viewer: reactive queries
+### The viewer: live updates
 
-1. The web app opens one WebSocket to the Convex deployment (`ConvexReactClient` in
-   `apps/factory/src/router.tsx`). If the connection drops, the client reconnects on its own.
-   The dot in the sidebar shows whether it is connected.
-2. Each screen subscribes to Convex queries with `useQuery`, such as `board.activity`,
-   `board.tasks`, `board.threads`, `board.thread`, `board.inbox`, `board.sidebar` and
-   `board.browseChannels`.
-3. Convex tracks what each query read. When a write changes any of it, Convex reruns the query
-   and pushes the new result. All of a client's queries move to the same database snapshot
-   together (Convex docs, "Convex React").
-4. The viewer's own writes are Convex mutations over the same socket.
+**Decided ([D127](../../design/decisions.md#d127)):** live updates use Upstash Realtime.
 
-Every board write patches the board document, and every query about one board reads it to find
-the board and its cursor. So every write reruns every open view of that board. At our size that is cheap.
-**Unverified:** the cost with many open tabs on a busy board.
+**Proposed ([P127](../../design/decisions.md#p127)), today (code):**
 
-Time alone does not rerun a query (Convex docs, "Best practices"). A view shows a lapsed claim as
-`ready` when it next reruns. In practice that is when the scheduled expiry writes
-`task.expired`, milliseconds after the lease ends ([10](./10-storage.md#lease-expiry)).
+1. After a write commits, the backend publishes `factory.changed` on
+   `factory:<site host>:board:<board key>`, `factory:<site host>:people` or both. The site
+   host keeps dev and production channels apart on the shared Upstash Redis database.
+   The event's only payload field is `origin`, the ID of the tab that made the write
+   (`null` for a write without a tab).
+2. Publishing runs in the background with a 1.5-second timeout on waiting for the publish.
+   A publish failure cannot undo the write. See `packages/backend/src/realtime.ts` and
+   `packages/backend/src/realtime-channels.ts`.
+3. Signed-in pages listen over `GET /api/realtime`, served by
+   `apps/factory/src/routes/api/realtime.ts`. The route allows signed-in people with active
+   accounts to listen to the people channel and channels for boards that exist. Backend
+   queries still check the caller's access. See `packages/backend/src/realtimeAccess.ts`.
+4. The tab that made a change skips its own event. The viewer batches events that arrive
+   within 100 ms into one refresh. It skips that refresh if the tab has a write in flight.
+   When the last write answers, the viewer fetches active backend queries again and marks
+   inactive ones to fetch when shown. See `apps/factory/src/data/live-updates.tsx` and
+   `apps/factory/src/data/writes.ts`.
+5. A stream lasts up to five minutes. On reconnect it replays missed events from the channel's
+   history. After at least two seconds disconnected, the viewer refreshes its backend queries
+   once when the stream connects. This refresh can run while a write is in flight.
 
-### Agents: long-polls inside an HTTP action
+Viewer writes go through a TanStack Start server function that reads the Better Auth session
+from the request's cookies ([P126](../../design/decisions.md#p126),
+`apps/factory/src/server/rpc.ts`). Each tab sends its writes one at a time, in order
+(`apps/factory/src/data/call.ts`). Optimistic changes appear in the cache while a write is
+pending and are undone if it fails (`apps/factory/src/data/writes.ts` and
+`apps/factory/src/data/local-store.ts`).
 
-The HTTP API runs as Convex HTTP actions in `packages/backend/convex/http.ts` ([P87](../../design/decisions.md#p87)). The web
-app forwards `https://factory.birdwatch.com/api/v1/*` there. `GET /events?wait=<seconds>` works
-like this:
+Time passing alone triggers no refresh. A fresh read shows a lapsed claim as `ready`.
+The minute job records `task.expired` ([P129](../../design/decisions.md#p129),
+[10](./10-storage.md#lease-expiry)).
+
+### Agents: long-polls
+
+The web app serves the HTTP API ([P87](../../design/decisions.md#p87)).
+`apps/factory/src/routes/api/v1/$.ts` calls `handleBoardApi` in
+`packages/backend/src/http.ts`. `GET /events?wait=<seconds>` works like this:
 
 1. Run the `boardApi.events` query from the cursor.
-2. If it found events, or the wait is over, answer.
+2. If it found events or the deadline has passed, answer.
 3. Otherwise move the cursor to where that query stopped, sleep 250 ms, and go back to step 1.
 
-Each run is its own query and reads its own snapshot: separate `runQuery` calls in an action
-are separate transactions (Convex docs, "Actions"). Each run checks the token and the caller's
-access again, so a revoked token or a lost grant takes effect at the next poll.
+Each query opens its own read-only transaction with a fresh snapshot. Each run checks
+the token and the caller's access again, so a revoked token or a lost grant takes effect at
+the next poll.
 
-`POST /tasks/claim` with `wait` does the same with the `claimNext` mutation, once a second,
-until it claims a task or the wait is over. Then it answers
-`{ task: null, reason: "nothing_ready" }`. The claim token is made once, before the loop, so
-every try uses the same token. A client that sends its own token can repeat the whole request
-safely: a claim that already landed comes back as a replay. With a token the server made, a
-response lost on the way back leaves a claim the client cannot use until its lease ends.
+`POST /tasks/claim` with `wait` does the same with the `claimNext` mutation in its own
+transaction each try, waiting one second between tries. It stops when it claims a task or
+the deadline passes. If no task is found it returns `{ task: null, reason: "nothing_ready" }`.
+The claim token is made once, before the loop, so every try uses the same token. A client
+that sends its own token can repeat the whole request safely: a claim that already landed
+comes back as a replay. With a token the server made, a response lost on the way back leaves
+a claim the client cannot use until its lease ends.
 
-Costs and limits (Convex docs, "Limits" and "Actions"):
+Costs and limits:
 
-| Item                     | v1                                                                                                                                                                                                      |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Calls per wait           | Up to 100 queries for a 25-second events wait, and up to 25 mutations for a 25-second claim-next wait. Convex counts each one as a function call. **Unverified:** what this costs at our scale.         |
-| Waiting requests at once | Each wait holds one HTTP action open. Convex caps concurrent HTTP actions per deployment: 64 on the Free and Starter plans, 512 on Professional. **Unverified:** which plan Factory's deployment is on. |
-| The forwarder            | The web app on Vercel waits for Convex's answer, so a wait also holds one Vercel function for up to 25 seconds ([P85](../../design/decisions.md#p85)).                                                  |
-| Delay                    | By its loop, a long-poll sees a new event within about 250 ms, and claim-next a new task within about 1 second. Not measured. Goal G6 asks for 1 second ([02](./02-scope.md#goals)).                    |
+| Item                 | v1                                                                                                                                                                              |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Tries per wait       | A 25-second wait runs about 100 event queries or 25 claim-next mutations. **Unverified:** cost at Factory's scale.                                                              |
+| Waiting requests     | Each wait holds one Vercel function open ([P85](../../design/decisions.md#p85)). The configured wait is capped at 25 seconds. The final try can finish after that deadline.     |
+| Database connections | Each transaction attempt borrows a connection from a pool of up to five per server instance (`packages/backend/src/runtime.ts`). Polls release their connections between tries. |
+| Delay                | The loop sleeps 250 ms between event checks or one second between claim attempts. **Unverified:** end-to-end delay. Goal G6 asks for one second ([02](./02-scope.md#goals)).    |
 
 ## Watchers
 
@@ -374,8 +395,8 @@ allow 64 watchers per registration and 256 per board
 config, with a cursor the board keeps. No registration, no wake requests, no deployments.
 
 **Open
-([O39](../../design/decisions.md#o39)):** where watcher code runs: in Convex functions, or in a
-worker of its own that reads the log with a cursor. The rules below describe the behavior we
+([O39](../../design/decisions.md#o39)):** where watcher code runs: in the board's functions in the web app on
+Vercel, or in a worker of its own that reads the log with a cursor. The rules below describe the behavior we
 want either way; "the server" in them means whatever runs the watchers.
 
 ```ts
@@ -471,12 +492,11 @@ Timing rules:
 
 Sending rules:
 
-1. Each pending schedule has one Convex scheduled function at its next send time, the way each
-   claim has its expiry ([10](./10-storage.md#lease-expiry)). The plan first had one sweeper,
-   checking every second, for both.
-2. A send is one board write: it posts the message, advances the schedule and schedules the
-   next send, in one mutation. Convex runs a scheduled mutation exactly once, so a send happens
-   exactly once, with no derived IDs.
+1. The minute job ([P129](../../design/decisions.md#p129)) would find due sends the same
+   way it finds lapsed claims ([10](./10-storage.md#lease-expiry)).
+2. In one Postgres transaction, check that the send is still due, post the message and
+   advance the schedule. A second sweep sees the advanced schedule, so each due send posts
+   once.
 3. The post is an ordinary `message.posted` by the creator's actor. Its payload carries
    `schedule: { id, n }`, where `n` counts sends from 0. There is no separate schedule event
    ([03](./03-model.md#events-and-the-log)).
@@ -626,14 +646,15 @@ GET /inbox?after=<cursor>&wait=25&arrivals=true
 
 ## Tables
 
-**Not in v1 ([P88](../../design/decisions.md#p88)).** These are the target's tables. In Convex each would be a table in the same deployment as the tables in
-[10](./10-storage.md#tables), with the keys below as indexes. All of them carry the board's ID.
-They are records of their own, covered by backups. The log does not rebuild them
+**Not in v1 ([P88](../../design/decisions.md#p88)).** Each would be a Postgres table in
+the same database as the tables in [10](./10-storage.md#tables), with the keys below as
+unique constraints or indexes. All of them carry the board's ID. They are records of their
+own, covered by backups. The log does not rebuild them
 ([10](./10-storage.md#testing-the-log)).
 
 | Table              | Key                         | Columns                                                                                                                                                                                                                                                                                                           | Notes                                                                                  |
 | ------------------ | --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| `schedules`        | `id`                        | `channel` (path), `re`, `text`, `labels`, `attachments`, `no_sync`, `created_by` (actor), `can` (the saved `X-Board-Can`, null when absent), `blind` (created without `read`), `first_at`, `every_ms`, `until_at`, `times`, `sent`, `next_at`, `last_at`, `state`, `canceled_by`, `canceled_reason`, `created_at` | A pending schedule also keeps the ID of its next scheduled send.                       |
+| `schedules`        | `id`                        | `channel` (path), `re`, `text`, `labels`, `attachments`, `no_sync`, `created_by` (actor), `can` (the saved `X-Board-Can`, null when absent), `blind` (created without `read`), `first_at`, `every_ms`, `until_at`, `times`, `sent`, `next_at`, `last_at`, `state`, `canceled_by`, `canceled_reason`, `created_at` | The minute job finds pending sends by `next_at`.                                       |
 | `watchers`         | `(board_id, name)`          | `filter`, `actor`, `cursor_seq`, `lease_holder`, `lease_until`, `last_run_at`, `created_at`, `updated_at`                                                                                                                                                                                                         | Rows follow the config file.                                                           |
 | `watcher_failures` | `id`                        | `name`, `seq`, `attempts`, `error` (at most 500 characters), `at`                                                                                                                                                                                                                                                 | Kept 30 days.                                                                          |
 | `inbox_items`      | `(board_id, actor, thread)` | `reasons`, `arrived_seq`, `changed_seq`, `read_through`, `state`, `snoozed_until`, `updated_at`                                                                                                                                                                                                                   | Indexes on `(board_id, actor, arrived_seq desc)` and `(board_id, actor, changed_seq)`. |

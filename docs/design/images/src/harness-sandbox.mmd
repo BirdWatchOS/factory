@@ -1,7 +1,7 @@
 flowchart LR
   person["Person at /chat"]
   route["Web app:<br/>the /api/chat route"]
-  record[("Convex:<br/>the session record")]
+  record[("Postgres:<br/>harness_sessions")]
   subgraph wf["Vercel Workflow run, one per turn"]
     launch["Start step:<br/>wake or create the sandbox,<br/>copy in and start the runner"]
     check["Check loop:<br/>read the heartbeat<br/>every 10 to 30 s,<br/>start the runner again<br/>(at most 3 starts)"]
@@ -14,8 +14,8 @@ flowchart LR
   redis[("Upstash Redis:<br/>event stream, turn lock,<br/>heartbeat, stop request")]
 
   person -->|"send, stop,<br/>read events"| route
-  route -->|"owner check"| record
-  route -->|"start the run"| launch
+  route -->|"create, check ownership,<br/>record the turn time"| record
+  route -->|"start the run with session ID<br/>and conversation ID"| launch
   launch --> check
   launch -->|"start"| runner
   check -.->|"start again"| runner

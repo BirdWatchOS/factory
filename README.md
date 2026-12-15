@@ -14,18 +14,20 @@ and take the result as a diff, branch or pull request.
 > has its own workspace ([D115](docs/design/decisions.md#d115),
 > [D116](docs/design/decisions.md#d116)).
 
-**Decided (D14, D66–D69).** The board uses TanStack Start for the web app,
-Convex for the backend and database, and Better Auth for sign-in. It uses
-copied T3 Code UI files and Factory's own components.
-See [TanStack Start](https://tanstack.com/start), [Convex](https://www.convex.dev)
-and [Better Auth](https://www.better-auth.com).
+**Decided (D14, D67–D69, D126–D127).** The board uses TanStack Start for the
+web app and Better Auth for sign-in. It stores its data in Postgres on Neon
+and gets live updates through Upstash Realtime. It uses copied T3 Code UI
+files and Factory's own components.
+See [TanStack Start](https://tanstack.com/start), [Better Auth](https://www.better-auth.com),
+[Postgres](https://www.postgresql.org/), [Neon](https://neon.com/) and
+[Upstash Realtime](https://upstash.com/docs/realtime/overall/quickstart).
 
 ## What is here
 
 | Path                         | What it is                                                                                                              |
 | ---------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
 | `apps/factory`               | The web app, on TanStack Start. Today it is the board and a simple chat at `/chat`.                                     |
-| `packages/backend`           | The Convex code: the board's data, functions, HTTP API and sign-in.                                                     |
+| `packages/backend`           | Postgres migrations, server functions, the board's HTTP API and sign-in.                                                |
 | `packages/harness-provider`  | Factory's [harness wrapper](packages/harness-provider/README.md), with the runner that drives Claude Code in a sandbox. |
 | `packages/ui`                | UI code: copied T3 Code files, owned components and our Markdown component.                                             |
 | `packages/typescript-config` | Shared TypeScript settings.                                                                                             |
@@ -46,12 +48,16 @@ pnpm install
 pnpm check       # format check and lint
 pnpm typecheck
 pnpm build       # builds the web app and harness wrapper
-pnpm dev         # web app on :3000
+pnpm --filter @birdwatch/factory-backend run migrate
+pnpm dev --env-mode=loose # web app on :3000
 ```
 
-`pnpm dev` needs a Convex deployment that runs `packages/backend`. Set
-`VITE_CONVEX_URL` and `VITE_CONVEX_SITE_URL` to its URLs before you start
-it.
+Before running the migration command, export `DATABASE_URL` for your
+development Postgres database. The command applies the SQL migrations.
+Before starting the web app, also export `BETTER_AUTH_SECRET`,
+`UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` and `SITE_URL`. Use
+your local app URL for `SITE_URL`. The `--env-mode=loose` flag passes
+these variables to the web app.
 
 Start with the [design docs](docs/design/README.md). Coding agents read
 [AGENTS.md](AGENTS.md).

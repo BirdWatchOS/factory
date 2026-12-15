@@ -1,11 +1,11 @@
 flowchart LR
-  W["<b>Any board write</b><br/>one Convex mutation"] --> DB[("events + tables<br/>board document patched")]
-  DB -- "Convex reruns the<br/>queries that read it" --> RQ["Reactive queries"]
-  RQ -- "WebSocket push" --> V["Viewer"]
-  A["Agent"] -- "GET /events?wait=" --> LP["HTTP action<br/>queries the log<br/>every 250 ms"]
+  W["<b>Board content write</b><br/>one Postgres transaction"] --> DB[("Events and board tables<br/>board row updated")]
+  DB -- "After commit" --> R["Upstash Realtime<br/>factory.changed"]
+  R -- "GET /api/realtime" --> V["Viewer fetches its<br/>queries again"]
+  A["Agent"] -- "GET /events?wait=" --> LP["Web app HTTP API<br/>queries the log every 250 ms"]
   LP -. "reads" .-> DB
-  A -- "POST /tasks/claim<br/>with wait" --> CN["HTTP action<br/>tries claim-next<br/>every second"]
+  A -- "POST /tasks/claim<br/>with wait" --> CN["Web app HTTP API<br/>tries claim-next every second"]
   CN --> W
-  S["Scheduler<br/>at each lease end"] -- "task.expired" --> W
+  S["Minute job (Vercel Schedules)<br/>ends lapsed leases"] -- "task.expired" --> W
   LATER["<b>Not in v1 (P88)</b><br/>SSE tails, watchers,<br/>schedules, inbox waits"]:::later
   classDef later fill:#f8fafc,stroke:#94a3b8,stroke-dasharray: 5 5,color:#475569

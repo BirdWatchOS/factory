@@ -1,16 +1,14 @@
 // Settings reads, shared by the route loaders and the pages so both use one cache key.
-import { convexQuery } from "@convex-dev/react-query";
-import type { FunctionReturnType } from "convex/server";
-
-import { api } from "~/lib/api";
+import { boardQuery } from "~/data/board-query";
+import { api, type FunctionReturnType } from "~/lib/api";
 
 export const settingsQ = {
   /** People with access. Owners also see emails and disabled people. */
-  people: () => convexQuery(api.people.list, {}),
+  people: () => boardQuery(api.people.list, {}),
   /** The owner's invitations, newest first (members get none). */
-  invites: () => convexQuery(api.people.invites, {}),
+  invites: () => boardQuery(api.people.invites, {}),
   /** Your personal tokens, plus every service key for owners. */
-  tokens: () => convexQuery(api.people.tokens, {}),
+  tokens: () => boardQuery(api.people.tokens, {}),
 };
 
 export type Person = FunctionReturnType<typeof api.people.list>[number];

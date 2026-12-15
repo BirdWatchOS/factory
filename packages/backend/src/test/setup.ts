@@ -1,0 +1,239 @@
+// Shared setup for the tests (*.test.ts): each test gets its own Postgres in memory (PGlite) with
+// the migrations applied, and the server functions run against it. Live updates are recorded,
+// not published, and work queued with ctx.after waits for finishAfterWork().
+import { PGlite } from "@electric-sql/pglite";
+import type pg from "pg";
+import { afterEach } from "vitest";
+
+import { pgliteDatabase } from "../db/database";
+import { migrate } from "../db/migrate";
+import type { Board } from "../db/rows";
+import { type Db, sql } from "../db/sql";
+import {
+  type ArgsOf,
+  type FunctionDef,
+  type Identity,
+  type ResultOf,
+  runAction,
+  runMutation,
+  runQuery,
+} from "../functions";
+import { setRuntime } from "../runtime";
+
+/** bigint columns are milliseconds and counts: plain numbers, as in production (db/database.ts). */
+const parsers = { 20: (value: string) => Number(value) };
+
+let template: Promise<PGlite> | undefined;
+
+/** Each test's database, closed after the test so a file's memory stays flat. */
+const finishers: Array<() => Promise<void>> = [];
+afterEach(async () => {
+  for (const finish of finishers.splice(0)) await finish();
+});
+
+/** One migrated database per test file; each test starts from a copy of it. */
+async function migratedTemplate(): Promise<PGlite> {
+  template ??= (async () => {
+    const db = new PGlite({ parsers });
+    await migrate({
+      exec: async (text) => {
+        await db.exec(text);
+      },
+      rows: async (text) => (await db.query<Record<string, unknown>>(text)).rows,
+    });
+    return db;
+  })();
+  return await template;
+}
+
+/**
+ * A pg pool stand-in over PGlite for Better Auth (src/auth.ts), which talks to Postgres through
+ * Kysely's pg dialect: connect() and a client whose query() answers like pg's.
+ */
+function pglitePool(db: PGlite): pg.Pool {
+  const client = {
+    query: async (text: string, values?: unknown[]) => {
+      const result = await db.query<Record<string, unknown>>(text, values as unknown[], {
+        parsers,
+      });
+      const command = (/^\s*(\w+)/.exec(text)?.[1] ?? "").toUpperCase();
+      return {
+        rows: result.rows,
+        rowCount: result.affectedRows ?? result.rows.length,
+        command,
+        fields: result.fields,
+      };
+    },
+    release: () => undefined,
+  };
+  return {
+    connect: async () => client,
+    query: client.query,
+    end: async () => undefined,
+    on: () => undefined,
+  } as unknown as pg.Pool;
+}
+
+export interface TestClient {
+  query<F extends FunctionDef<"query">>(fn: F, args: ArgsOf<F>): Promise<ResultOf<F>>;
+  mutation<F extends FunctionDef<"mutation">>(fn: F, args: ArgsOf<F>): Promise<ResultOf<F>>;
+  action<F extends FunctionDef<"action">>(fn: F, args: ArgsOf<F>): Promise<ResultOf<F>>;
+}
+
+export interface Test extends TestClient {
+  /** Runs fn in one write transaction: for fixtures and for checking rows. */
+  run<T>(fn: (db: Db) => Promise<T>): Promise<T>;
+  /** The client signed in as this Better Auth user (subject). */
+  withIdentity(identity: { subject: string; name?: string }): TestClient;
+  /** Every live update published so far, one entry per write. */
+  published: Array<{ channels: string[]; origin: string | null }>;
+  /** Waits until the work queued with ctx.after (emails and the like) has finished. */
+  finishAfterWork(): Promise<void>;
+  /** The database itself. */
+  pglite: PGlite;
+}
+
+function clientFor(identity: Identity): TestClient {
+  return {
+    query: (fn, args) => runQuery(fn, args, { identity }),
+    mutation: (fn, args) => runMutation(fn, args, { identity }),
+    action: (fn, args) => runAction(fn, args, { identity }),
+  };
+}
+
+/** A fresh database for one test, with the runtime pointed at it. */
+export async function newTest(): Promise<Test> {
+  const pglite = (await (await migratedTemplate()).clone()) as PGlite;
+  const database = pgliteDatabase(pglite);
+  const published: Test["published"] = [];
+  const pending = new Set<Promise<unknown>>();
+  finishers.push(async () => {
+    while (pending.size > 0) await Promise.allSettled(pending);
+    await pglite.close();
+  });
+  setRuntime({
+    database,
+    authPool: pglitePool(pglite),
+    publish: async (channels, origin) => {
+      published.push({ channels, origin });
+    },
+    waitUntil: (work) => {
+      const tracked = work.finally(() => pending.delete(tracked));
+      pending.add(tracked);
+    },
+  });
+  return {
+    ...clientFor(null),
+    run: (fn) => database.write(fn),
+    withIdentity: (identity) => clientFor({ subject: identity.subject }),
+    published,
+    finishAfterWork: async () => {
+      while (pending.size > 0) await Promise.allSettled(pending);
+    },
+    pglite,
+  };
+}
+
+/** Adds a board (the main board by default). */
+export async function addBoard(t: Test, name = "main"): Promise<void> {
+  await t.run(async (db) => {
+    await db.insert("boards", {
+      name,
+      key: name.toLowerCase(),
+      nextMessage: 1,
+      nextSeq: 1,
+      createdAt: Date.now(),
+      createdBy: "user:seed",
+    });
+  });
+}
+
+/**
+ * Adds a person who may sign in, and returns the test client signed in as them. They joined a
+ * minute ago, so what is posted from now on is new to them.
+ */
+export async function addPerson(
+  t: Test,
+  handle: string,
+  role: "owner" | "member" = "member",
+  name = handle,
+): Promise<TestClient> {
+  const authUserId = `auth_${handle}`;
+  await t.run(async (db) => {
+    const now = Date.now();
+    await db.insert("people", {
+      authUserId,
+      email: `${handle}@example.com`,
+      name,
+      handle,
+      role,
+      createdAt: now - 60_000,
+      disabledAt: null,
+    });
+    await db.insert("actors", {
+      actor: `user:${handle}`,
+      principal: `user:${handle}`,
+      profile: null,
+      handle,
+      kind: "person",
+      firstSeenAt: now,
+      lastSeenAt: now,
+    });
+  });
+  return t.withIdentity({ subject: authUserId, name });
+}
+
+/** A pre-redesign task fixture, inserted without using the create operation. */
+export async function legacyTask(t: Test, principal: string, channel: string, text: string) {
+  return await t.run(async (db) => {
+    const board = await db.one<Board>(sql`select * from boards where key = 'main'`);
+    const n = board.nextMessage;
+    const now = Date.now();
+    await db.patch("boards", board.id, { nextMessage: n + 1 });
+    await db.insert("messages", {
+      boardId: board.id,
+      n,
+      channel,
+      re: null,
+      replyTo: null,
+      title: null,
+      text,
+      author: { actor: principal, principal, profile: null },
+      labels: [],
+      reactions: [],
+      mentions: [],
+      createdAt: now,
+      editedAt: null,
+      deleted: false,
+      deletedBy: null,
+      revision: 1,
+      version: 1,
+      replyCount: 0,
+      lastReplyN: null,
+      lastPostN: n,
+      lastActivityAt: now,
+      isTask: true,
+      replyActors: null,
+      clientKey: null,
+    });
+    await db.insert("tasks", {
+      boardId: board.id,
+      n,
+      channel,
+      state: "ready",
+      owner: principal,
+      createdBy: principal,
+      assignee: null,
+      assigneePrincipal: null,
+      needs: [],
+      epoch: 0,
+      claim: null,
+      hold: null,
+      result: null,
+      reason: null,
+      createdAt: now,
+      updatedAt: now,
+    });
+    return { id: String(n) };
+  });
+}

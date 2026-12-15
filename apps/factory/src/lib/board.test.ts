@@ -1,7 +1,8 @@
-import { ConvexError } from "convex/values";
+import { BoardError } from "@birdwatch/factory-backend/lib/errors";
 import { describe, expect, it } from "vitest";
 
 import {
+  errorCode,
   errorDetails,
   errorReference,
   errorText,
@@ -87,15 +88,27 @@ describe("previewOf", () => {
 });
 
 describe("errors", () => {
-  const serverError = new Error(
-    "[CONVEX M(board:post)] [Request ID: 7f3c2a19b8e4d650] Server Error\n  Called by client",
-  );
+  const serverError = new Error("[Request ID: 7f3c2a19b8e4d650] Server Error\n  Called by client");
 
-  it("shows a ConvexError's own message", () => {
-    expect(errorText(new ConvexError({ code: "conflict", message: "That name is taken." }))).toBe(
-      "That name is taken.",
-    );
-    expect(errorText(new ConvexError("Plain message."))).toBe("Plain message.");
+  it("shows a BoardError's own message", () => {
+    const conflict = new BoardError({
+      code: "conflict",
+      message: "That name is taken.",
+      status: 409,
+    });
+    expect(errorText(conflict)).toBe("That name is taken.");
+    expect(errorCode(conflict)).toBe("conflict");
+  });
+
+  it("treats the server's internal error as any other failure", () => {
+    const internal = new BoardError({
+      code: "internal",
+      message: "Something went wrong on the board.",
+      status: 500,
+    });
+    expect(errorText(internal)).toBe("Something went wrong. Try again.");
+    expect(errorText(internal, "This page could not load.")).toBe("This page could not load.");
+    expect(errorCode(internal)).toBeNull();
   });
 
   it("hides raw server errors behind a plain sentence", () => {

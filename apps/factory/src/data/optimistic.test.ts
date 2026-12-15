@@ -1,5 +1,4 @@
-import type { OptimisticLocalStore } from "convex/browser";
-import { type FunctionReference, getFunctionName } from "convex/server";
+import { QueryClient } from "@tanstack/react-query";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -37,7 +36,8 @@ import {
   threadWithReadMark,
   toggleReaction,
 } from "~/data/optimistic";
-import { api } from "~/lib/api";
+import { cacheStore } from "~/data/local-store";
+import { api, type FunctionReference } from "~/lib/api";
 import type { MessageView, TaskView } from "~/lib/board";
 import type { TimelinePage, TopicThread } from "~/data/queries";
 
@@ -89,26 +89,11 @@ function summary(root: MessageView, replies = 0) {
   };
 }
 
-/** An in-memory OptimisticLocalStore, keyed by function name and arguments. */
+/** The optimistic store over a fresh query cache, as writes use it (data/local-store.ts). */
 function fakeStore() {
-  const queries = new Map<string, Array<{ args: Record<string, unknown>; value: unknown }>>();
-  const key = (args: unknown) => JSON.stringify(args);
-  const store = {
-    getQuery(query: FunctionReference<"query">, args: Record<string, unknown> = {}) {
-      return queries.get(getFunctionName(query))?.find((q) => key(q.args) === key(args))?.value;
-    },
-    getAllQueries(query: FunctionReference<"query">) {
-      return queries.get(getFunctionName(query)) ?? [];
-    },
-    setQuery(query: FunctionReference<"query">, args: Record<string, unknown>, value: unknown) {
-      const name = getFunctionName(query);
-      const list = (queries.get(name) ?? []).filter((q) => key(q.args) !== key(args));
-      if (value !== undefined) list.push({ args, value });
-      queries.set(name, list);
-    },
-  };
+  const store = cacheStore(new QueryClient());
   return {
-    store: store as unknown as OptimisticLocalStore,
+    store,
     set: (query: FunctionReference<"query">, args: Record<string, unknown>, value: unknown) =>
       store.setQuery(query, args, value),
     get: <T>(query: FunctionReference<"query">, args: Record<string, unknown>) =>

@@ -101,85 +101,47 @@ Used by the [board plan](../plans/board/README.md) (D64).
 - Better Auth with TanStack Start: https://www.better-auth.com/docs/integrations/tanstack
 - Better Auth cookies: https://www.better-auth.com/docs/concepts/cookies
 
-## First version: Convex, Better Auth and hosting (read 2026-12-07)
+## Hosting on Vercel (read 2026-12-07)
 
-Sources for the board's backend (Decided, D66–D69) and hosting (Proposed, P85).
-Convex and Vercel change quickly. Recheck limits before relying on them.
+Sources for hosting (Proposed, P85, P89).
+Vercel changes quickly. Recheck limits before relying on them.
 
-- Convex + Better Auth, TanStack Start guide:
-  https://labs.convex.dev/better-auth/framework-guides/tanstack-start. It
-  installs `convex` (1.25.0 or later), `@convex-dev/better-auth` and
-  `better-auth` (`~1.7.25`). It writes `convex/convex.config.ts`,
-  `auth.config.ts`, `auth.ts` and `http.ts`, and `src/lib/auth-server.ts`,
-  `src/lib/auth-client.ts` and `src/routes/api/auth/$.ts` in the app. It uses
-  `convexBetterAuthReactStart` (`handler`, `getToken`),
-  `ConvexBetterAuthProvider` and `expectAuth`. `SITE_URL` and
-  `BETTER_AUTH_SECRET` are set on the Convex deployment; `VITE_CONVEX_URL`
-  and `VITE_CONVEX_SITE_URL` (ending in `.site`) go to the app. We pin
-  `@convex-dev/better-auth` 0.13.1 and `better-auth` 1.7.30 (D68, P89).
-- Convex HTTP actions: https://docs.convex.dev/functions/http-actions. They are
-  served on the deployment's `.convex.site` domain and routed with
-  `httpRouter` in `convex/http.ts`. Limits on the page: `multipart/form-data`
-  bodies up to 20 MiB, responses up to 100 MiB, 64 MiB of memory. Streaming
-  response bodies work. The page states no execution timeout (P87).
-- Convex scheduled functions:
-  https://docs.convex.dev/scheduling/scheduled-functions. `runAfter` and
-  `runAt`. Scheduling from a mutation is atomic with that mutation. A
-  scheduled mutation runs exactly once; an action runs at most once. One
-  function can schedule up to 1,000 functions, with 8 MB of arguments in
-  total. Lease expiry (`packages/backend/convex/timers.ts`) relies on this,
-  and so does the daily idempotency-key cleanup, which schedules itself again
-  until no old keys are left.
-- Convex OCC and atomicity: https://docs.convex.dev/database/advanced/occ.
-  Optimistic concurrency: a transaction takes no locks up front, and on a
-  conflict Convex runs it again ("several retries if necessary"). The page
-  gives no retry limit ([board 10](../plans/board/10-storage.md)).
-- Convex cron jobs: https://docs.convex.dev/scheduling/cron-jobs. Cron jobs
-  are defined in `convex/crons.ts`; `crons.daily` takes named arguments
-  such as `hourUTC` and `minuteUTC`. Ours deletes old idempotency keys
-  every day at 04:00 UTC ([board 10](../plans/board/10-storage.md#idempotency)).
-- Convex backups: https://docs.convex.dev/database/backup-restore. Manual
-  backups ("Backup Now") are kept 7 days. Scheduled backups need a Convex Pro
-  plan: daily ones are kept 7 days, weekly ones 14 days. Backups can include
-  file storage. A restore wipes the deployment's data and replaces it with
-  the backup's. `npx convex export` writes a ZIP that the CLI can import into
-  the same or another deployment ([board 10](../plans/board/10-storage.md#retention-and-backups), O41).
-- Convex schemas: https://docs.convex.dev/database/schemas. The first push
-  after a schema change checks every existing document, and the push fails if
-  any document does not match (unless `schemaValidation` is `false`)
-  ([board 10](../plans/board/10-storage.md)).
-- Convex indexes: https://docs.convex.dev/database/reading-data/indexes/. The
-  page describes no unique index or unique constraint; `.unique()` is a
-  query method ([board 10](../plans/board/10-storage.md#tables)).
-- Convex realtime: https://docs.convex.dev/realtime. Convex tracks what a
-  query read and updates its subscriptions when that data changes; every
-  subscription moves to the same database snapshot. The page does not mention
-  WebSockets ([board 06](../plans/board/06-realtime.md)).
-- Convex React: https://docs.convex.dev/client/react. `ConvexReactClient`
-  holds a WebSocket to the deployment and reconnects on its own. `useQuery`
-  results update when the data changes, and all of them reflect one state of
-  the database ([board 06](../plans/board/06-realtime.md#the-viewer-reactive-queries)).
-- Convex actions: https://docs.convex.dev/functions/actions. Each
-  `runQuery` or `runMutation` call from an action is its own transaction,
-  not consistent with the others. The page says actions time out after
-  10 minutes and have 64 MB of memory in the Convex runtime
-  ([board 06](../plans/board/06-realtime.md#agents-long-polls-inside-an-http-action)).
-- Convex best practices: https://docs.convex.dev/understanding/best-practices/.
-  A query is not run again when `Date.now()` changes. Each
-  `ctx.runQuery` or `ctx.runMutation` in an action runs in its own
-  transaction ([board 06](../plans/board/06-realtime.md#the-viewer-reactive-queries)).
-- Convex limits: https://docs.convex.dev/production/state/limits.
-  Concurrency is set by deployment class: Free and Starter (S16) allow 64
-  Convex-runtime and HTTP actions at once, Professional (S256) 512. It gives
-  30 minutes for Convex-runtime actions and 10 minutes for Node actions, and
-  does not say which applies to HTTP actions. The Actions page says
-  10 minutes; the two pages disagree
-  ([board 06](../plans/board/06-realtime.md#agents-long-polls-inside-an-http-action)).
 - TanStack Start on Vercel:
   https://vercel.com/docs/frameworks/full-stack/tanstack-start. It deploys
   through the Nitro Vite plugin (`nitro/vite`, with
   `plugins: [tanstackStart(), nitro(), viteReact()]`). The app runs as Vercel
   Functions on Fluid Compute (P85, P89).
+
+## Postgres, live updates and scheduled jobs (read 2026-12-15)
+
+Sources for the database (D126, D128, P128, P131, O41), live updates (D127, P127) and scheduled jobs (P129).
+
+- `@upstash/realtime` 1.2.3 uses Redis Streams over HTTP and serves server-sent events
+  through a handler in the web app's `GET /api/realtime` route, where the app checks
+  the session before the stream opens. Factory publishes the dot-separated event
+  `factory.changed` on channels named `factory:<site host>:people` and
+  `factory:<site host>:board:<board key>` (D127, P127).
+  [npm](https://www.npmjs.com/package/@upstash/realtime),
+  [source](https://github.com/upstash/realtime),
+  [docs](https://upstash.com/docs/realtime/overall/getstarted).
+- node-postgres (`pg` 8.23). The backend uses a `Pool` and sends parameterized queries
+  with placeholders `$1` through `$n` (D128).
+  [Docs](https://node-postgres.com), [source](https://github.com/brianc/node-postgres).
+- PGlite 0.6.3 (`@electric-sql/pglite`) is Postgres compiled to WebAssembly.
+  The backend's tests run it in the Node process (P131). [Docs](https://pglite.dev).
+- Neon hosts Factory's production and dev databases (Postgres 19 on AWS `us-east-2`, D126).
+  Instant restore (point-in-time restore, PITR) restores a branch to an earlier state
+  within its history window. The window length is Open (O41).
+  [Docs](https://neon.com/docs), [branch restore](https://neon.com/docs/introduction/branch-restore).
+- Vercel Schedules is in Beta on all plans. A static schedule in `vercel.json` has
+  a `schedule` (a cron expression) and one target. A `path` target sends an HTTP request
+  to that path on the deployment. The path must start with `/`. Only path targets
+  accept `requestMethod`, which can be GET or POST and defaults to POST. Vercel sends
+  the project's `CRON_SECRET` with requests to path targets. A run can fire more than
+  once, so handlers must be safe to run twice. Factory configures its scheduled jobs
+  in `apps/factory/vercel.json` (P129).
+  [Docs](https://vercel.com/docs/schedules),
+  [configuration](https://vercel.com/docs/schedules/configuration).
 
 ## Coding agent plugins and MCP (read 2026-12-07)
 

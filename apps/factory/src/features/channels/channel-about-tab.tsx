@@ -22,7 +22,7 @@ import { useUpdateChannel } from "./mutations";
 import { NoChannelAccess } from "./no-channel-access";
 import { useNameOf } from "./use-name-of";
 
-// The server's limits (packages/backend/convex/lib/validate.ts).
+// The server's limits (packages/backend/src/lib/validate.ts).
 const TOPIC_MAX = 250;
 const DESCRIPTION_MAX = 1000;
 

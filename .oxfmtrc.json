@@ -5,7 +5,6 @@
     ".claude/**",
     "pnpm-lock.yaml",
     "**/routeTree.gen.ts",
-    "**/convex/_generated/**",
     "**/.output/**",
     "**/.tanstack/**",
     "**/.nitro/**"

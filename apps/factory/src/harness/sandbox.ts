@@ -33,7 +33,7 @@ const RUNNER_PROCESSES = `[/]${HARNESS_DIR.slice(1).replaceAll(".", "[.]")}/`;
 /** The most characters of a failed command's output kept in its error. */
 const OUTPUT_TAIL = 1_500;
 
-/** The sandbox of a chat session. Convex records the same name (harnessSessions). */
+/** The sandbox of a chat session. Its session record holds the same name (harnessSessions). */
 export function sandboxName(sessionId: string): string {
   return `factory-chat-${sessionId}`;
 }

@@ -6,7 +6,7 @@ import { getCookie } from "@tanstack/react-start/server";
 export const LAST_CHANNEL_COOKIE = "factory_last_channel";
 
 const MAX_AGE_SECONDS = 60 * 60 * 24 * 365;
-// The board's channel path rules (packages/backend/convex/lib/validate.ts).
+// The board's channel path rules (packages/backend/src/lib/validate.ts).
 const SEGMENT = /^[a-z0-9][a-z0-9_-]*$/;
 
 export interface LastChannel {

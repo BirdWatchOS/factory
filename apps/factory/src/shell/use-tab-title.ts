@@ -1,11 +1,11 @@
 // The tab title: the page, the board and the app, with what is new in front.
 // "(3) #general · main · Factory" while 3 things need you (the Inbox count), "* Tasks · main ·
 // Factory" while only channels are unread, "#8 Fix the login · main · Factory" with a thread open.
-import { convexQuery } from "@convex-dev/react-query";
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 import { useEffect } from "react";
 
+import { boardQuery } from "~/data/board-query";
 import type { Sidebar } from "~/data/queries";
 import { api } from "~/lib/api";
 import { titleOf } from "~/lib/board";
@@ -61,10 +61,10 @@ export function useTabTitle({
   sidebar: Sidebar;
 }): void {
   const router = useRouter();
-  // "skip", not enabled: false: the Convex query client subscribes to every query in the cache,
-  // even a disabled one. Same arguments as q.thread, so it shares the thread view's cache.
+  // "skip" with no thread open: one shared cache entry that fetches nothing. Same arguments as
+  // q.thread, so it shares the thread view's cache.
   const { data } = useQuery(
-    convexQuery(api.board.thread, thread === null ? "skip" : { board, id: String(thread) }),
+    boardQuery(api.board.thread, thread === null ? "skip" : { board, id: String(thread) }),
   );
   const title = tabTitle({
     board,

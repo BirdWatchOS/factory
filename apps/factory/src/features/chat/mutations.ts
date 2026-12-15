@@ -1,6 +1,6 @@
-// The writes a message row makes, each shown on screen before the server answers. Convex keeps
-// the optimistic change until the server confirms it, and drops it if the server refuses (the
-// default error toast then says why). Recipes from data/optimistic.ts.
+// The writes a message row makes, each shown on screen before the server answers. The optimistic
+// change stays until the server's results replace it, and is put back if the server refuses (the
+// default error toast then says why; data/writes.ts). Recipes from data/optimistic.ts.
 import { useBoardMutation } from "~/data/mutations";
 import {
   type Actor,
