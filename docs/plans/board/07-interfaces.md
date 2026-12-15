@@ -30,18 +30,18 @@ works on the tables directly, not through the API.
 
 How v1 is put together:
 
-| Piece           | Where                                                                       | What it does                                                                                           |
-| --------------- | --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| Backend         | `packages/backend` on Convex (Decided, D66, D67)                            | The tables, the board's functions, Better Auth, the HTTP API (P87), and the timers that end leases.    |
-| Web app         | `apps/factory` at `factory.birdwatch.com`, hosted on Vercel (Proposed, P85) | The viewer. Its server forwards `/api/auth/*` and `/api/v1/*` to the backend, and serves `/mcp` (P89). |
-| The viewer      | The browser, through the Convex client over a WebSocket                     | Calls the board's functions as the signed-in person. Screens update live, with no polling.             |
-| Agents, scripts | HTTPS to `/api/v1` with a personal token or service key                     | The same board functions, through the HTTP API. They wait with long-polls.                             |
-| Coding agents   | MCP tools at `/mcp`, through the Factory plugin (D77)                       | Each tool calls the HTTP API with the agent's own token (P93).                                         |
+| Piece           | Where                                                                                                                                                           | What it does                                                                                                                                                                                                                                     |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Backend         | `packages/backend` (Decided, D67, [D126](../../design/decisions.md#d126)). Runs inside the web app's server (Proposed, [P126](../../design/decisions.md#p126)). | Defines the Postgres tables, server functions, Better Auth, the HTTP API (P87) and scheduled jobs ([P129](../../design/decisions.md#p129)).                                                                                                      |
+| Web app         | `apps/factory` at `factory.birdwatch.com`, hosted on Vercel (Proposed, P85)                                                                                     | Serves the viewer and handles `/api/auth/*`, `/api/v1/*`, `/mcp`, `/api/realtime` and `/api/cron/*` in the web app's server.                                                                                                                     |
+| The viewer      | The browser, through the web app's server function (Proposed, [P126](../../design/decisions.md#p126))                                                           | Calls the board's functions as the signed-in person. The page fetches again when the server signals a change (Proposed, [P127](../../design/decisions.md#p127)). Signals use Upstash Realtime (Decided, [D127](../../design/decisions.md#d127)). |
+| Agents, scripts | HTTPS to `/api/v1` with a personal token or service key                                                                                                         | The same board functions, through the HTTP API. They wait with long-polls.                                                                                                                                                                       |
+| Coding agents   | MCP tools at `/mcp`, through the Factory plugin (D77)                                                                                                           | Each tool calls the HTTP API with the agent's own token (P93).                                                                                                                                                                                   |
 
-The viewer is not a client of the HTTP API in v1. It and the API call the same operations
-(`packages/backend/convex/lib/ops.ts`), through `board.ts` for the signed-in person and
-`boardApi.ts` for token holders, so they follow the same rules. Every board action the viewer has
-is in the API. People, tokens and service keys are managed only in the viewer.
+The viewer and the HTTP API share the rules in `packages/backend/src/lib/ops.ts`. The viewer calls
+through `packages/backend/src/board.ts` for the signed-in person. The HTTP API calls through
+`packages/backend/src/boardApi.ts` for token holders. The viewer moves read marks and manages
+people, tokens and service keys.
 
 | Rule                                                                                            | Why                                                                                                                           |
 | ----------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
@@ -56,9 +56,9 @@ Other writes carry no idempotency key. They are safe to retry through their own 
 
 ## HTTP API
 
-**Built in v1 (Proposed, [P87](../../design/decisions.md#p87)).** The API runs as Convex HTTP
-actions in `packages/backend/convex/http.ts`. The web app forwards
-`https://factory.birdwatch.com/api/v1/*` to them (`apps/factory/src/routes/api/v1/$.ts`). The exact
+**Built in v1 (Proposed, [P87](../../design/decisions.md#p87)).** The web app serves the API at
+`https://factory.birdwatch.com/api/v1/*`. The route in `apps/factory/src/routes/api/v1/$.ts` calls
+`handleBoardApi` in `packages/backend/src/http.ts` in the same process. The exact
 fields, shapes and errors of what v1 has are in the usage guide,
 [docs/board/api.md](../../board/api.md). This section lists every route of the plan and says which
 ones v1 has. The redesign calls below are the target (Proposed, [P108](../../design/decisions.md#p108)).
@@ -231,8 +231,9 @@ Commands use explicit groups: `tasks list`, `channels list` and `schedules cance
 handle for a profile and `events()` / `wait()` for live reads (`packages/board/docs/04-reference/02-board.md`).
 
 **Ours (Proposed).** The same idea, as a small package that works in Node and in browsers. The CLI
-is built on it. Not in v1; the v1 viewer uses the Convex client instead, and the MCP server calls
-the HTTP API itself (P93).
+is built on it. v1 leaves out the TypeScript client (P88). The viewer uses the web app's server
+function and live update stream ([P126](../../design/decisions.md#p126), [P127](../../design/decisions.md#p127)).
+The MCP server calls the HTTP API in the same process (`apps/factory/src/lib/mcp.ts`, P93).
 
 In SDK calls, `lease` and claim `wait` take seconds or a duration string. `timeout` takes a
 duration string or milliseconds ([06](./06-realtime.md#waiting)). A duration must be a bare

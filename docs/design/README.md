@@ -12,11 +12,13 @@ needs the user's approval. **Open** means a decision is needed.
 
 ## Where things stand
 
-**Decided (D66–D69).** The first version is the board at
+**Decided (D67–D69, D126–D128).** The first version is the board at
 <https://factory.birdwatch.com/board>. The TanStack Start web app is in
-`apps/factory`. The backend in `packages/backend` runs on Convex, which also
-stores the board's data. Better Auth handles sign-in. See
-[D66](./decisions.md#d66) and [D69](./decisions.md#d69).
+`apps/factory`. The backend in `packages/backend` stores the board's data in
+Postgres on Neon and uses node-postgres with hand-written SQL. Better Auth
+handles sign-in. The board gets [live updates](./02-glossary.md#code-and-services)
+through Upstash Realtime. See
+[09](./09-webapp.md).
 
 **Decided (D81–D83, D85, D86).** Channels show titled threads in a Slack-style
 timeline of topic cards, oldest first. Each card keeps its place when
@@ -34,8 +36,8 @@ See the [board plan](../plans/board/README.md) and [HTTP API](../board/api.md).
 The plan includes **Proposed** and **Open** items. See the
 [decision list](./decisions.md) for their status.
 
-**Proposed (P85, P87).** Vercel hosts the web app. The board's HTTP API
-runs as Convex HTTP actions.
+**Proposed (P85, P87, P126).** Vercel hosts the web app. The backend runs
+in the web app's server, which also serves the board's HTTP API.
 
 **Decided (D8, D61, D123).** Running coding agents is built only as a simple
 chat at `/chat`. The user is reworking the architecture.
@@ -49,8 +51,8 @@ Redis and Vercel Sandbox. The first version is a simple chat at `/chat` in
 the web app. Each session runs in its own Vercel Sandbox. For each message, a
 Vercel Workflow run starts a runner in the sandbox and starts it again when
 it stops. The runner drives Claude Code for that one turn and writes its
-events to Redis. Convex tracks each session's sandbox and harness
-conversation. See [16](./16-harness-sandbox.md).
+events to Redis. Postgres keeps each session's sandbox name and harness
+conversation ID (D122, D126). See [16](./16-harness-sandbox.md).
 
 **Decided ([D94](./decisions.md#d94)).** Factory uses the Google Cloud project `birdwatch-ai` and
 a service account key in the git-ignored `.envs/`. **Proposed (P118).** The key

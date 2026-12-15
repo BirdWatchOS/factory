@@ -5,7 +5,7 @@ Today this is the simple chat at `/chat` in the web app (Decided, D123). Each se
 Vercel Sandbox. A small program inside it, the [runner](./02-glossary.md#harnesses), drives Claude
 Code for one [turn](./02-glossary.md#harnesses) and writes its events to Upstash Redis. A Vercel
 Workflow run for each turn starts the runner and starts it again when it stops. The sandbox stops
-10 minutes after the chat's latest turn event. Convex keeps the session's record.
+10 minutes after the chat's latest turn event. Postgres keeps the session record (D122, D126).
 
 All sources were read on 2026-12-14. They are listed in the
 [references](./references.md#harness-sandboxes-read-2026-12-14). These products change fast:
@@ -20,7 +20,7 @@ re-read the facts before building on them.
 - **Decided ([D121](./decisions.md#d121)).** A heartbeat check outside the sandbox watches the
   runner. When the runner has stopped or the sandbox has gone to sleep, the check starts it
   again, and the runner carries on by itself.
-- **Decided ([D122](./decisions.md#d122)).** Convex keeps each session's record, with its sandbox
+- **Decided ([D122](./decisions.md#d122), D126).** Postgres keeps each session record, with its sandbox
   and its harness conversation. When a person comes back to a session, Factory resumes the right
   sandbox and the right conversation, which is saved on the sandbox's disk.
 - **Decided ([D123](./decisions.md#d123)).** Harness sessions run on Vercel Workflow, Upstash
@@ -48,7 +48,7 @@ sandbox's disk.
 
 ## The design (Proposed)
 
-![The person's message goes to the chat route, which checks the session record in Convex, writes to Redis and starts a Vercel Workflow run. The run starts the runner in the session's sandbox and checks its heartbeat in Redis on a timer. The runner drives Claude Code and writes events to Redis, which the chat route serves to the page.](./images/harness-sandbox.png)
+![The chat route uses the session record in Postgres to check ownership. It writes the person's message to Redis, starts a Vercel Workflow run and records the turn time in Postgres. The workflow run starts the runner and checks its heartbeat in Redis. The runner drives Claude Code and writes events to Redis, which the chat route serves to the page.](./images/harness-sandbox.png)
 
 _How one turn's pieces talk to each other._
 
@@ -58,7 +58,7 @@ _How one turn's pieces talk to each other._
 | ----------------------- | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | The chat page           | The browser, at `/chat` and `/chat/<sessionId>`                          | Lists the person's sessions, sends messages, shows the events and offers **Stop**. The **Chat** link in the board's sidebar menu opens it.                                                                         |
 | The chat route          | `apps/factory`: `/api/chat/*` (`src/routes/api/chat/$.ts`)               | Checks sign-in and ownership, takes the turn lock, writes the person's message and starts the turn's workflow run. Handles **Stop**. Serves the events to the page.                                                |
-| The session record      | Convex: the `harnessSessions` table                                      | The session ID, which Convex makes, the owner, the title, the sandbox name, the conversation ID and the time of the last turn (P122).                                                                              |
+| The session record      | The `harness_sessions` table in Postgres                                 | The session ID, owner, title, sandbox name, conversation ID, creation time and time of the last turn (P122).                                                                                                       |
 | The turn's workflow run | Vercel Workflow: `chatTurn` in `apps/factory/src/workflows/chat-turn.ts` | Starts the runner, checks its heartbeat on a timer and starts it again when it stops (P120). Keeps the sandbox up while the runner works, and stops it 10 minutes after the chat's latest turn event (D124, P119). |
 | The runner              | The sandbox                                                              | Runs one turn of Claude Code through the Claude Agent SDK, writes every event to Redis, beats every 5 seconds and exits (P119).                                                                                    |
 | Claude Code             | The sandbox, started by the runner                                       | The harness.                                                                                                                                                                                                       |
@@ -68,19 +68,23 @@ _How one turn's pieces talk to each other._
 
 1. A person types a message at `/chat` or `/chat/<sessionId>`. The page sends it to
    `POST /api/chat/sessions` for a new chat, or to `POST /api/chat/sessions/<sessionId>/messages`.
-2. The chat route checks that the person is signed in and owns the session. For a new chat, it
-   first calls Convex's `create` with a title: the message's first line, at most 80 characters.
-   Convex makes the new session's ID and returns it.
+2. The chat route reads the Better Auth session and calls the backend as that person. For a new
+   chat, it calls `harnessSessions.create` with the message's first line as the title, at most
+   80 characters. The backend makes the session ID and inserts the session record in Postgres.
+   The route calls `harnessSessions.get` to read the record and check ownership before starting
+   a turn.
 3. The route takes the session's turn lock in Redis. If a turn is already running, it answers
    `409 busy`.
-4. The route writes `turn.requested` to the session's stream, starts the turn's workflow run and
-   records the time of the turn in Convex. When the workflow run cannot be started, the route
-   ends the turn as `failed`, which frees the turn lock.
-5. The workflow run's first step finds the sandbox `factory-chat-<sessionId>`, or creates it:
-   persistent, with 2 vCPUs, a 30-minute timeout and its 2 newest saved disks kept, on Vercel's
-   default image, which has Node 24. It copies in the runner when the runner's version has
-   changed (P125). Then, unless the turn has already ended, it kills any old runner, starts the
-   runner as a detached process and extends the sandbox's timeout when little of it is left.
+4. The route writes `turn.requested` to the session's stream and starts the turn's workflow run
+   with the session ID and conversation ID. It then calls `harnessSessions.touch` to record the
+   turn time in Postgres. If that update fails, the turn still runs. When the workflow run
+   cannot be started, the route ends the turn as `failed`, which frees the turn lock.
+5. The workflow run's first step builds the sandbox name `factory-chat-<sessionId>` from the
+   session ID and finds or creates the sandbox. It uses a persistent sandbox with 2 vCPUs,
+   a 30-minute timeout and its 2 newest saved disks kept. Vercel's default image has Node 24.
+   The step copies in the runner when the runner's version has changed (P125). Then, unless
+   the turn has already ended, it kills any old runner, starts the runner as a detached process
+   and extends the sandbox's timeout when little of it is left.
 6. The runner checks whether the conversation is already on the disk. It writes
    `runner.started`, then runs Claude Code: a new conversation with the session's conversation
    ID, or a resume of that conversation. Each message and tool call becomes an event in the
@@ -95,10 +99,10 @@ _How one turn's pieces talk to each other._
 10. The page reads new events every second while a turn runs and for 10 seconds after a send or a
     stop, and every 5 seconds otherwise. It does not read while its browser tab is hidden.
 
-**A new chat whose first turn does not start.** The chat exists as soon as Convex has made it. So
-when its first turn cannot start, the error response still carries the new chat's ID. The page
-opens that chat with the message back in the message box and the error under it. Sending again
-from there starts a turn in the same chat, so a retry never makes a second chat.
+**A new chat whose first turn does not start.** The chat exists once its session record commits
+in Postgres. When its first turn cannot start, the error response still carries the new chat's
+ID. The page opens that chat with the message back in the message box and the error under it.
+Sending again from there starts a turn in the same chat, so a retry never makes a second chat.
 
 **Stop.** `POST /api/chat/sessions/<sessionId>/stop` acts on the running turn. With no running
 turn, it answers `409 not_running`.
@@ -261,14 +265,18 @@ types are in `packages/harness-provider/src/generic/types.ts`.
 
 ### The session record
 
-**Proposed (P122).** Convex keeps one `harnessSessions` record for each session: its ID, its
-owner, its title, its sandbox name (`factory-chat-<sessionId>`), its conversation ID (the same as
-the session ID), its creation time and the time of its last turn. The `create` mutation takes
-only a title. It makes the session ID itself, a new lowercase UUID, and returns it. So nobody can
-pick an ID that names another chat's sandbox or Redis keys. The functions (`create`, `get`,
-`list` and `touch` in `packages/backend/convex/harnessSessions.ts`) act only for the signed-in
-owner. To anyone else, a session looks missing. `list` returns the owner's 100 sessions with the
-newest turns. The chat route checks the record before every read and write.
+**Proposed (P122).** Each session has a row in `harness_sessions` in Postgres. It holds the
+session ID, owner, title, sandbox name (`factory-chat-<sessionId>`), conversation ID (the same as
+the session ID), creation time and time of the last turn. The `create` mutation takes only a
+title. It makes a new lowercase UUID for the session ID, so callers cannot pick the ID of
+another chat's sandbox or Redis keys.
+
+The functions `create`, `get`, `list` and `touch` in `packages/backend/src/harnessSessions.ts`
+act for the signed-in owner. To anyone else, a session looks missing. The chat pages use `get`
+and `list` through the web app's server function and TanStack Query
+(`apps/factory/src/data/harness-sessions.ts`). `list` returns up to 100 of the owner's sessions,
+newest turn first. The chat route checks the session record before sending to an existing chat,
+stopping a turn or reading events.
 
 ### Autonomy
 
@@ -383,10 +391,9 @@ team is on the Pro plan, so one Vercel run can last as long as the longest turn.
 - **History.** The chat reads the whole history from Redis, and nothing trims the stream (O68).
 - **One Redis database for every environment.** Dev and production use the same Upstash
   database, and Redis keys do not name their environment: they are `chat:{<sessionId>}:...`.
-  Through the chat's API, chats cannot cross between environments: Convex makes every chat ID,
-  and the API serves a chat only to its owner in that environment's Convex. Claude Code is not held
-  by that check. It can read the Redis token (see **Credentials** above), and that token opens
-  every chat in both environments. **Proposed.** Each environment gets its own Redis database.
+  The backend makes every chat ID. The chat API checks ownership against the Postgres database
+  for its environment. The Redis token that Claude Code can read (see **Credentials** above)
+  opens every chat in both environments. **Proposed.** Each environment gets its own Redis database.
 
 ## Tests still to run
 

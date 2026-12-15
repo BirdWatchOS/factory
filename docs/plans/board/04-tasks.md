@@ -9,7 +9,7 @@ Everything here is **Proposed** unless it says otherwise. Vercel's behavior is c
 disagree, we say so and pick one rule.
 
 v1 supplies the task mechanics: states, claims and leases, needs, holds, batches and
-claim-next, in `packages/backend/convex/lib/tasks.ts`. The `board` CLI commands shown here are not
+claim-next, in `packages/backend/src/lib/tasks.ts`. The `board` CLI commands shown here are not
 built yet (P88). In v1 the same actions go through the HTTP API
 ([docs/board/api.md](../../board/api.md#tasks)) or the viewer. Where v1 differs, the section says
 so.
@@ -165,10 +165,10 @@ and accepts 30–3,600 seconds; the hosted service caps leases at 300 seconds
 | Finished once | Completing twice: the second call is `409 claim_lost`. The first result stands.                                                                                                                                        |
 | Hidden        | A generated token is returned once, on claim. Views and event responses never show the token or its hash. The stored `task.claimed` event keeps the hash so a rebuild restores the claim.                              |
 
-![Sequence: an agent claims and renews, then stalls; its lease ends, a second agent claims and completes, and the first agent's late complete gets claim_lost](./images/claim-lease.png)
+![An agent claims and renews, then stalls. Its lease ends and the minute job writes task.expired. A second agent claims and completes. The first agent's late complete gets claim_lost.](./images/claim-lease.png)
 
-_A lease ends on its own. A crashed agent frees its task without anyone's help, and its late
-writes fail._
+_A lapsed claim shows as ready. The minute job records the expiry, and late writes with the old
+claim fail._
 
 A lease is not exactly-once execution. If an agent stalls past its lease, another agent may
 claim the task while the first one still runs. The first one's writes then fail with
@@ -186,11 +186,11 @@ claim but does not record expiry on list (`SPEC.md:3785-3797`,
 
 1. Time decides. Once `now >= until`, the claim is dead: every read shows the task as `ready`
    (with `claim: null`), and every claim action with its proof fails.
-2. A timer appends `task.expired` when the lease ends, so watchers and waiters wake. The timer
-   is a Convex scheduled function at `until`, set in the write that grants the claim and moved
-   on each renew (P58). v1 works this way.
-3. If a request touches the task before the timer does, the request appends `task.expired`
-   first, in the same transaction.
+2. Vercel Schedules calls `/api/cron/minute` every minute (P58, [P129](../../design/decisions.md#p129)).
+   The job ends lapsed claims and appends `task.expired` with cause `lease_ended`. Readers already
+   show a lapsed claim as ready, so they see no delay.
+3. If a write settles the claim before the minute job runs, it appends `task.expired` in the same
+   transaction, before the event for the write itself.
 
 So views never show a dead claim, and the log always records the expiry before the next claim.
 
