@@ -1,8 +1,6 @@
 // Task queries shared by the Tasks page's loader and its components, so both use one cache key.
-import { convexQuery } from "@convex-dev/react-query";
-import type { FunctionArgs, FunctionReturnType } from "convex/server";
-
-import { api } from "~/lib/api";
+import { boardQuery } from "~/data/board-query";
+import { api, type FunctionArgs, type FunctionReturnType } from "~/lib/api";
 
 /** The `tasks` query's arguments, without the board. */
 export type TasksArgs = Omit<FunctionArgs<typeof api.board.tasks>, "board">;
@@ -20,7 +18,7 @@ export const OPEN_TASKS_ARGS: TasksArgs = { state: "open", limit: TASKS_LIMIT };
 
 export const taskQueries = {
   /** One list of task threads, by number, with the board's task counts. */
-  list: (board: string, args: TasksArgs) => convexQuery(api.board.tasks, { board, ...args }),
+  list: (board: string, args: TasksArgs) => boardQuery(api.board.tasks, { board, ...args }),
   /** The board's open tasks, for pickers and counts. */
-  open: (board: string) => convexQuery(api.board.tasks, { board, ...OPEN_TASKS_ARGS }),
+  open: (board: string) => boardQuery(api.board.tasks, { board, ...OPEN_TASKS_ARGS }),
 };

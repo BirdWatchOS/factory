@@ -1,10 +1,18 @@
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { serveMcp } from "~/lib/mcp";
 
 // Drives the MCP server in process with the official client: no server is started, and the
 // board's HTTP API is a stub that records each call.
+
+const boardApi = vi.hoisted(() => ({
+  handle: (_request: Request): Promise<Response> => Promise.resolve(new Response(null)),
+}));
+
+vi.mock("@birdwatch/factory-backend/http", () => ({
+  handleBoardApi: (request: Request) => boardApi.handle(request),
+}));
 
 type Call = {
   method: string;
@@ -19,9 +27,7 @@ let reply: (call: Call) => { status: number; body: unknown } = () => ({ status: 
 beforeEach(() => {
   calls = [];
   reply = () => ({ status: 200, body: {} });
-  vi.stubEnv("VITE_CONVEX_SITE_URL", "https://convex.test");
-  vi.stubGlobal("fetch", async (input: string | URL | Request, init?: RequestInit) => {
-    const request = new Request(input, init);
+  boardApi.handle = async (request) => {
     const url = new URL(request.url);
     const text = await request.text();
     const call: Call = {
@@ -34,12 +40,7 @@ beforeEach(() => {
     calls.push(call);
     const { status, body } = reply(call);
     return Response.json(body, { status });
-  });
-});
-
-afterEach(() => {
-  vi.unstubAllEnvs();
-  vi.unstubAllGlobals();
+  };
 });
 
 async function connect(legacy: boolean) {

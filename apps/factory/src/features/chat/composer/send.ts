@@ -4,15 +4,14 @@
 // (gcTime: Infinity) so the timeline can show "Not sent · Retry" (useFailedSends).
 import { toastManager } from "@birdwatch/factory-ui/src/components/toast";
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
-import type { OptimisticLocalStore } from "convex/browser";
-import type { FunctionArgs } from "convex/server";
 import { create } from "zustand";
 
+import type { OptimisticLocalStore } from "~/data/local-store";
 import { useBoardMutation } from "~/data/mutations";
 import { addPendingPost, findMessage } from "~/data/optimistic";
 import { type ChannelInfo, type Mentionable, q, useMe } from "~/data/queries";
 import { useAddChannelMembers } from "~/features/channels/mutations";
-import { api } from "~/lib/api";
+import { api, type FunctionArgs } from "~/lib/api";
 import { actorParts } from "~/lib/board";
 
 import { type ComposerTarget, draftKeyFor, drafts } from "./drafts-store";

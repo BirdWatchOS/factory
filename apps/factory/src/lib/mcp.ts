@@ -1,11 +1,12 @@
+import { handleBoardApi } from "@birdwatch/factory-backend/http";
 import { randomBytes } from "@noble/hashes/utils.js";
 import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
 import { base64urlnopad } from "@scure/base";
 import * as z from "zod/v4";
 
 // The board's MCP server, served at https://factory.birdwatch.com/mcp (src/routes/mcp.ts).
-// Every tool calls the board's HTTP API (docs/board/api.md) with the caller's own token and
-// profile, so a tool can do exactly what the same curl call can do (P78). The server keeps no
+// Every tool calls the board's HTTP API (docs/board/api.md) in this process, with the caller's
+// own token and profile, so a tool can do exactly what the same curl call can do (P78). The server keeps no
 // state between requests: a claim's epoch and token go back to the agent, which sends them
 // with update_claim. Setup guide: docs/board/agents.md.
 
@@ -25,21 +26,16 @@ const INSTRUCTIONS = `Factory board: channels hold threads, each with a title. T
 type Query = Record<string, string | number | boolean | string[] | undefined>;
 type ApiResult = { ok: boolean; status: number; body: unknown };
 
+/** The board API runs in this process, so its requests never leave it; their host is not read. */
+const API_ORIGIN = "http://localhost";
+
 async function callApi(
   caller: Caller,
   method: "GET" | "POST",
   path: string,
   options: { query?: Query; body?: Record<string, unknown> } = {},
 ): Promise<ApiResult> {
-  const site = process.env.VITE_CONVEX_SITE_URL;
-  if (!site) {
-    return {
-      ok: false,
-      status: 500,
-      body: { error: { code: "internal", message: "The board API is not configured." } },
-    };
-  }
-  const url = new URL(`/api/v1/${path}`, site);
+  const url = new URL(`/api/v1/${path}`, API_ORIGIN);
   for (const [key, value] of Object.entries(options.query ?? {})) {
     if (value === undefined) continue;
     for (const item of Array.isArray(value) ? value : [value])
@@ -55,7 +51,7 @@ async function callApi(
     headers.set("content-type", "application/json");
     init.body = JSON.stringify(dropUndefined(options.body ?? {}));
   }
-  const response = await fetch(url, init);
+  const response = await handleBoardApi(new Request(url, init));
   const text = await response.text();
   let body: unknown = text;
   try {

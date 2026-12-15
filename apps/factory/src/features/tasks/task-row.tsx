@@ -2,7 +2,6 @@
 // apps/web/src/components/pullRequest/PullRequestListRow.tsx (title, metadata, trailing signals).
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
 import { SharedTooltipTrigger } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/shared-tooltip";
-import { convexQuery } from "@convex-dev/react-query";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useRef, useState } from "react";
@@ -12,6 +11,7 @@ import { Avatar } from "~/components/avatar";
 import { LeaseChip, LeaseText, TaskStateGlyph } from "~/components/task-state";
 import { RelativeTime } from "~/components/time";
 import { useActorNames } from "~/features/chat/queries";
+import { boardQuery } from "~/data/board-query";
 import { isPendingId } from "~/data/optimistic";
 import { q, useMe } from "~/data/queries";
 import { type MessageView } from "~/lib/board";
@@ -229,7 +229,7 @@ function ReadyClaim({ root }: { root: MessageView }) {
   const myName = me.actor && names.get(me.actor) ? authorDisplay(me.actor, names).name : null;
   const { data: info } = useQuery(
     root.channel === null
-      ? convexQuery(api.board.channelInfo, "skip")
+      ? boardQuery(api.board.channelInfo, "skip")
       : q.channelInfo(root.board, root.channel),
   );
   const rights = root.channel === null ? taskScopeRights(me) : info?.rights;

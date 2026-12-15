@@ -1,12 +1,11 @@
 // Types and small helpers for the board viewer.
 import { randomBytes } from "@noble/hashes/utils.js";
 import { base64urlnopad } from "@scure/base";
+import { isBoardError } from "@birdwatch/factory-backend/lib/errors";
 import { MarkdownManager } from "@tiptap/markdown";
-import { ConvexError } from "convex/values";
-import type { FunctionReturnType } from "convex/server";
 import { useSyncExternalStore } from "react";
 
-import type { api } from "~/lib/api";
+import type { api, FunctionReturnType } from "~/lib/api";
 
 export type Thread = NonNullable<FunctionReturnType<typeof api.board.thread>>;
 export type MessageView = Thread["root"];
@@ -135,21 +134,20 @@ export function previewOf(text: string): string {
 
 const GENERIC_ERROR = "Something went wrong. Try again.";
 
+/** The code the server answers with when a function failed on a bug, not a board rule. */
+const INTERNAL = "internal";
+
 /**
- * What to tell a person about an error. A ConvexError carries a message written for people;
+ * What to tell a person about an error. A BoardError carries a message written for people;
  * anything else (a server bug, a timeout, a network failure) gets a plain sentence, and the
  * details go to errorReference and errorDetails.
  */
 export function errorText(error: unknown, fallback: string = GENERIC_ERROR): string {
-  if (error instanceof ConvexError) {
-    const data = error.data as { message?: string } | string | null;
-    if (typeof data === "string") return data;
-    return data?.message ?? fallback;
-  }
+  if (isBoardError(error) && error.data.code !== INTERNAL) return error.data.message;
   return fallback;
 }
 
-/** The server's request ID in a Convex error ("[Request ID: 2f5c…]"), for support. */
+/** A request ID in an error's message ("[Request ID: 2f5c…]"), for support. */
 export function errorReference(error: unknown): string | null {
   const message = error instanceof Error ? error.message : typeof error === "string" ? error : "";
   return /\[Request ID: ([^\]\s]+)\]/.exec(message)?.[1] ?? null;
@@ -161,8 +159,9 @@ export function errorDetails(error: unknown): string {
   return String(error ?? "No details.");
 }
 
+/** A BoardError's code ("not_found", "claim_lost"), or null for any other error. */
 export function errorCode(error: unknown): string | null {
-  return error instanceof ConvexError ? ((error.data as { code?: string }).code ?? null) : null;
+  return isBoardError(error) && error.data.code !== INTERNAL ? error.data.code : null;
 }
 
 export function newKey(): string {

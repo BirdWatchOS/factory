@@ -1,9 +1,7 @@
-// Keep the chosen root's display facts until Convex confirms (or rolls back) the link.
-import type { FunctionArgs } from "convex/server";
-
+// Keep the chosen root's display facts until the server confirms (or refuses) the link.
 import { useBoardMutation } from "~/data/mutations";
 import { type ReadableLink, type ThreadData, useMe } from "~/data/queries";
-import { api } from "~/lib/api";
+import { api, type FunctionArgs } from "~/lib/api";
 
 import { pickedThread, type PickedRoot, sortLinks } from "./link-model";
 

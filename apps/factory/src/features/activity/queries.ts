@@ -1,6 +1,5 @@
 // The Activity page's reads: the board's events, newest first, in pages.
-import { convexQuery } from "@convex-dev/react-query";
-
+import { boardQuery } from "~/data/board-query";
 import { api } from "~/lib/api";
 
 export const ACTIVITY_KINDS = ["messages", "tasks"] as const;
@@ -26,7 +25,7 @@ export function validateActivitySearch(raw: Record<string, unknown>): ActivitySe
  * seq. Keys are always built here, in one order, so the loader and the page share the cache.
  */
 export function activityQuery(board: string, kind: ActivityKind | undefined, before?: number) {
-  return convexQuery(api.board.activity, {
+  return boardQuery(api.board.activity, {
     board,
     limit: ACTIVITY_PAGE,
     ...(kind ? { kind } : {}),
@@ -36,8 +35,8 @@ export function activityQuery(board: string, kind: ActivityKind | undefined, bef
 
 /** Only fetch a thread when the story still needs its title. Shares q.thread's cache key. */
 export function activityTitleQuery(board: string, thread: string | null, title: string | null) {
-  // After shell/use-tab-title.ts: disabled queries still subscribe in the Convex query client.
-  return convexQuery(
+  // After shell/use-tab-title.ts: a skipped query shares one cache entry and fetches nothing.
+  return boardQuery(
     api.board.thread,
     thread === null || title !== null ? "skip" : { board, id: String(thread) },
   );

@@ -1,34 +1,28 @@
-// Whether the live connection to Convex is up, for the reconnecting dot and the offline banner.
+// Whether the live updates stream is up, for the reconnecting dot and the offline banner.
 // After t3code@cba2f06 apps/web/src/components/chat/ConnectionStatusDot.tsx (delay before showing).
 import { useDelayedStatus } from "@birdwatch/factory-ui/src/vendor/t3code/hooks/useDelayedStatus";
-import { useConvex } from "@convex-dev/react-query";
-import { useSyncExternalStore } from "react";
+import { RealtimeContext } from "@upstash/realtime/client";
+import { useContext } from "react";
 
 export type ConnectionStatus = "connected" | "reconnecting";
 
 /** How long the connection must stay down before anything shows, so a blip shows nothing. */
 const SHOW_AFTER_MS = 2000;
 
-type Link = "up" | "down";
-
 /**
- * "reconnecting" once the live connection has been down for 2 seconds (including a first
- * connection that has not opened yet), otherwise "connected". Always "connected" on the server
- * and during hydration. Writes made while reconnecting wait in Convex's queue and send on
- * reconnect, so screens only need to say so.
+ * "reconnecting" once the live updates stream has been down for 2 seconds (including a first
+ * connection that has not opened yet), otherwise "connected". Always "connected" on the server,
+ * during hydration and outside the signed-in app. Writes do not need the stream: each is its own
+ * request, so screens only need to say that other people's changes are on hold.
  */
 export function useConnectionStatus(): ConnectionStatus {
-  const convex = useConvex();
-  // Reduced to a string so the snapshot is stable between changes. The server snapshot never
-  // touches the client, which would otherwise open a socket during server rendering.
-  const link = useSyncExternalStore<Link>(
-    (onChange) => convex.subscribeToConnectionState(onChange),
-    () => (convex.connectionState().isWebSocketConnected ? "up" : "down"),
-    () => "up",
-  );
+  // The stream's status is React state that starts "disconnected" on the server and in the
+  // browser alike, and the delay below keeps it hidden for the first 2 seconds, so hydration
+  // matches.
+  const status = useContext(RealtimeContext)?.status ?? "connected";
   const shown = useDelayedStatus<ConnectionStatus>(
-    "convex-connection",
-    link === "down" ? "reconnecting" : null,
+    "live-updates-connection",
+    status === "connected" ? null : "reconnecting",
     SHOW_AFTER_MS,
   );
   return shown ?? "connected";

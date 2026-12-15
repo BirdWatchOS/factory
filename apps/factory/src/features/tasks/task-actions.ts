@@ -2,8 +2,8 @@
 // Exactly one main action is picked by
 // state (ready: Claim, yours: Complete, waiting for approval: Approve, waiting for an answer:
 // Answer, failed: Reopen), one secondary, and the rest go in a menu with destructive ones last.
-// The rules mirror the server's (packages/backend/convex/lib/tasks.ts); the server stays the
-// judge, and Convex rolls an optimistic change back when it refuses.
+// The rules mirror the server's (packages/backend/src/lib/tasks.ts); the server stays the
+// judge, and an optimistic change is rolled back when it refuses (data/writes.ts).
 // After t3code@cba2f06 apps/web/src/components/issue/IssueDetailPanel.tsx (state menu) and
 // apps/web/src/components/workflows/WorkflowInbox.tsx (one main decision per item).
 import {
@@ -48,7 +48,7 @@ export interface TaskRights {
   owner?: boolean;
 }
 
-/** Person permissions in the task scope, after can() in packages/backend/convex/lib/caller.ts. */
+/** Person permissions in the task scope, after can() in packages/backend/src/lib/caller.ts. */
 export function taskScopeRights(me: Pick<Me, "role">): TaskRights {
   return { post: true, react: true, label: true, manage: me.role === "owner" };
 }
