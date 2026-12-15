@@ -48,7 +48,7 @@ import { errorText } from "~/lib/board";
 import { createChannelKey } from "./pending-channels";
 import { useShell } from "./shell-context";
 
-// The board's channel path rules (packages/backend/convex/lib/validate.ts).
+// The board's channel path rules (packages/backend/src/lib/validate.ts).
 const SEGMENT = /^[a-z0-9][a-z0-9_-]*$/;
 const MAX_LENGTH = 200;
 const MAX_SEGMENTS = 8;

@@ -5,6 +5,7 @@ import { Button } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/bu
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 
+import { LiveUpdates } from "~/data/live-updates";
 import { q, throwRouteError } from "~/data/queries";
 import { validateBoardSearch } from "~/lib/board-search";
 import { authClient } from "~/lib/auth-client";
@@ -34,7 +35,12 @@ function BoardLayout() {
   const { board } = Route.useParams();
   const { data: me } = useSuspenseQuery(q.me());
   if (!me) return <NoProfile />;
-  return <AppShell board={board} me={me} />;
+  return (
+    <>
+      <LiveUpdates board={board} />
+      <AppShell board={board} me={me} />
+    </>
+  );
 }
 
 async function signOut() {

@@ -1,4 +1,4 @@
-// Settings writes. Role changes, disabling, and revoking show at once through Convex optimistic
+// Settings writes. Role changes, disabling, and revoking show at once through optimistic
 // updates on the lists the pages read; the server's answer replaces them, and a refusal rolls
 // them back with an error toast. Invitations and new tokens are actions: they show a spinner.
 import { api } from "~/lib/api";

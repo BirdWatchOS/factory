@@ -1,12 +1,16 @@
-// Task writes. Every task change is a Convex optimistic update (data/optimistic.ts), so the
+// Task writes. Every task change is an optimistic update (data/optimistic.ts), so the
 // state, lease, lists and counts move when you act and roll back if the server refuses.
 // One TanStack mutation carries every change of one task.
 import { toastManager } from "@birdwatch/factory-ui/src/components/toast";
-import { useMutation, type UseMutationResult } from "@tanstack/react-query";
-import type { OptimisticLocalStore } from "convex/browser";
-import { type ConvexReactClient, useConvex } from "convex/react";
+import {
+  type QueryClient,
+  useMutation,
+  type UseMutationResult,
+  useQueryClient,
+} from "@tanstack/react-query";
 
-import { useBoardMutation } from "~/data/mutations";
+import type { OptimisticLocalStore, OptimisticUpdate } from "~/data/local-store";
+import { sendMutation, useBoardMutation } from "~/data/mutations";
 import {
   type Actor,
   pendingMessage,
@@ -20,7 +24,7 @@ import {
   type TaskTransition,
 } from "~/data/optimistic";
 import { useMe } from "~/data/queries";
-import { api } from "~/lib/api";
+import { api, type FunctionArgs, type FunctionReference, type FunctionReturnType } from "~/lib/api";
 import { claims, errorCode, errorText, newKey } from "~/lib/board";
 
 interface TaskRef {
@@ -62,6 +66,22 @@ export type TaskCommand = TaskRef &
     | { kind: "answer"; channel: string | null; text: string; needsMet?: boolean }
   );
 
+/** Sends the writes of one task command, each with its optimistic update. */
+interface TaskWriter {
+  mutation<Mutation extends FunctionReference<"mutation">>(
+    mutation: Mutation,
+    args: FunctionArgs<Mutation>,
+    options?: { optimisticUpdate?: OptimisticUpdate<FunctionArgs<Mutation>> },
+  ): Promise<FunctionReturnType<Mutation>>;
+}
+
+function taskWriter(queryClient: QueryClient): TaskWriter {
+  return {
+    mutation: (mutation, args, options) =>
+      sendMutation(queryClient, mutation, args, options?.optimisticUpdate),
+  };
+}
+
 function patchTask(board: string, id: string, change: TaskTransition, me: Actor) {
   return (store: OptimisticLocalStore) =>
     patchTaskEverywhere(store, board, id, change, me, Date.now());
@@ -69,7 +89,7 @@ function patchTask(board: string, id: string, change: TaskTransition, me: Actor)
 
 /** Sends one task change with its optimistic update, and keeps this tab's claim token in step. */
 async function runTaskCommand(
-  client: ConvexReactClient,
+  client: TaskWriter,
   me: Actor,
   command: TaskCommand,
 ): Promise<unknown> {
@@ -278,11 +298,11 @@ async function claimantChange<T>(
  * way; errors show as a toast.
  */
 export function useTaskCommand(): UseMutationResult<unknown, Error, TaskCommand> {
-  const client = useConvex();
+  const queryClient = useQueryClient();
   const me = useMe();
   return useMutation<unknown, Error, TaskCommand>({
     mutationKey: ["task"],
-    mutationFn: (command) => runTaskCommand(client, me, command),
+    mutationFn: (command) => runTaskCommand(taskWriter(queryClient), me, command),
     onError: (error) => toastManager.add({ type: "error", title: errorText(error) }),
   });
 }

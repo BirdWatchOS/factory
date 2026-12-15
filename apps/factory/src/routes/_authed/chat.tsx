@@ -6,6 +6,7 @@ import { useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 
 import { harnessSessionQueries } from "~/data/harness-sessions";
+import { LiveUpdates } from "~/data/live-updates";
 import { q, throwRouteError } from "~/data/queries";
 import { ChatShell } from "~/features/harness-chat/chat-shell";
 import { authClient } from "~/lib/auth-client";
@@ -26,7 +27,12 @@ export const Route = createFileRoute("/_authed/chat")({
 function ChatLayout() {
   const { data: me } = useSuspenseQuery(q.me());
   if (!me) return <NoProfile />;
-  return <ChatShell />;
+  return (
+    <>
+      <LiveUpdates board={null} />
+      <ChatShell />
+    </>
+  );
 }
 
 async function signOut() {

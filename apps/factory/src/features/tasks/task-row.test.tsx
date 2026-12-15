@@ -128,7 +128,7 @@ describe("standalone task rows", () => {
     expect(html).toContain("Claim");
     expect(channelInfo).not.toHaveBeenCalled();
     expect(query).toHaveBeenCalledWith(
-      expect.objectContaining({ queryKey: ["convexQuery", expect.anything(), "skip"] }),
+      expect.objectContaining({ queryKey: ["board-query", "board.channelInfo", "skip"] }),
     );
   });
 

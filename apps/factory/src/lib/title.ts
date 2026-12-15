@@ -1,5 +1,5 @@
 // A title is one line with no control characters (the server's check.title in
-// packages/backend/convex/lib/validate.ts). Inputs clean pasted text as it arrives, so a title
+// packages/backend/src/lib/validate.ts). Inputs clean pasted text as it arrives, so a title
 // that looks fine never fails on save.
 
 /** Line and paragraph breaks and tabs become spaces; other control characters are dropped. */

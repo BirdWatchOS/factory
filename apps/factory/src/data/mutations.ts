@@ -1,22 +1,28 @@
-// Writes go through TanStack Query's useMutation (isPending, useMutationState, retries by hand)
-// and Convex's own mutation queue. Optimistic changes are Convex optimistic updates, not
-// TanStack onMutate: the Convex bridge writes Convex's local result into the TanStack cache on
-// every push, so it would overwrite onMutate data, while Convex keeps its own optimistic layer
-// across pushes and drops it when the server answers or refuses.
+// Writes go through TanStack Query's useMutation (isPending, useMutationState, retries by hand).
+// When a mutation starts, its call joins the line of writes (data/call.ts), so writes reach the
+// server in the order they were made, and its optimistic change shows at once (data/writes.ts).
+// A refused write puts back what its change replaced.
 //
 // No TanStack `scope`: a scoped mutation waits for the one before it, so its optimistic row
-// would not show until then. Convex already sends one client's mutations in order.
+// would not show until then. data/call.ts already sends one tab's writes in order.
 import { toastManager } from "@birdwatch/factory-ui/src/components/toast";
-import { useConvexAction, useConvexMutation } from "@convex-dev/react-query";
-import { type MutationKey, useMutation, type UseMutationResult } from "@tanstack/react-query";
-import type { OptimisticUpdate } from "convex/browser";
+import {
+  type MutationKey,
+  type QueryClient,
+  useMutation,
+  type UseMutationResult,
+  useQueryClient,
+} from "@tanstack/react-query";
+
+import { call } from "~/data/call";
+import type { OptimisticUpdate } from "~/data/local-store";
+import { runWrite } from "~/data/writes";
 import {
   type FunctionArgs,
   type FunctionReference,
   type FunctionReturnType,
   getFunctionName,
-} from "convex/server";
-
+} from "~/lib/api";
 import { errorText } from "~/lib/board";
 
 export interface BoardMutationOptions<Args, Result> {
@@ -45,6 +51,21 @@ function reportError<Args>(
 }
 
 /**
+ * Sends one mutation with an optional optimistic update, outside a hook: for a change made of
+ * several writes in a row (features/tasks/mutations.ts). Errors are thrown, not shown.
+ */
+export function sendMutation<Mutation extends FunctionReference<"mutation">>(
+  queryClient: QueryClient,
+  mutation: Mutation,
+  args: FunctionArgs<Mutation>,
+  optimistic?: OptimisticUpdate<FunctionArgs<Mutation>>,
+): Promise<FunctionReturnType<Mutation>> {
+  return runWrite(queryClient, optimistic ? (store) => optimistic(store, args) : undefined, () =>
+    call("mutation", mutation, args),
+  );
+}
+
+/**
  * A board mutation with an optional optimistic update. Returns TanStack's mutation result:
  * `mutate` / `mutateAsync` send, `isPending` drives spinners and disabled states.
  * Errors show a toast unless `errorToast: false`.
@@ -57,12 +78,11 @@ export function useBoardMutation<Mutation extends FunctionReference<"mutation">>
   optimistic?: OptimisticUpdate<FunctionArgs<Mutation>>,
   options: BoardMutationOptions<FunctionArgs<Mutation>, FunctionReturnType<Mutation>> = {},
 ): UseMutationResult<FunctionReturnType<Mutation>, Error, FunctionArgs<Mutation>> {
-  const send = useConvexMutation(mutation);
-  const run = optimistic ? send.withOptimisticUpdate(optimistic) : send;
+  const queryClient = useQueryClient();
   const { mutationKey, gcTime, errorToast, onSuccess, onError, onSettled } = options;
   return useMutation<FunctionReturnType<Mutation>, Error, FunctionArgs<Mutation>>({
     mutationKey: mutationKey ?? [getFunctionName(mutation)],
-    mutationFn: (args) => run(args),
+    mutationFn: (args) => sendMutation(queryClient, mutation, args, optimistic),
     ...(gcTime !== undefined ? { gcTime } : {}),
     onSuccess: (result, args) => onSuccess?.(result, args),
     onError: (error, args) => {
@@ -74,18 +94,18 @@ export function useBoardMutation<Mutation extends FunctionReference<"mutation">>
 }
 
 /**
- * A Convex action (people.invite, people.createToken and the like) as a TanStack mutation.
+ * A backend action (people.invite, people.createToken and the like) as a TanStack mutation.
  * Actions cannot be optimistic; show `isPending` instead.
  */
 export function useBoardAction<Action extends FunctionReference<"action">>(
   action: Action,
   options: BoardMutationOptions<FunctionArgs<Action>, FunctionReturnType<Action>> = {},
 ): UseMutationResult<FunctionReturnType<Action>, Error, FunctionArgs<Action>> {
-  const run = useConvexAction(action);
+  const queryClient = useQueryClient();
   const { mutationKey, gcTime, errorToast, onSuccess, onError, onSettled } = options;
   return useMutation<FunctionReturnType<Action>, Error, FunctionArgs<Action>>({
     mutationKey: mutationKey ?? [getFunctionName(action)],
-    mutationFn: (args) => run(args),
+    mutationFn: (args) => runWrite(queryClient, undefined, () => call("action", action, args)),
     ...(gcTime !== undefined ? { gcTime } : {}),
     onSuccess: (result, args) => onSuccess?.(result, args),
     onError: (error, args) => {

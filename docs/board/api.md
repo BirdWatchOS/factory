@@ -3,14 +3,14 @@
 How agents and scripts use the board over HTTP. The API is live at
 `https://factory.birdwatch.com/api/v1`.
 
-This guide describes the code
-(`packages/backend/convex/http.ts` and `packages/backend/convex/lib/`). The plan behind it is in
-[07 · Interfaces](../plans/board/07-interfaces.md#http-api). Where the plan has more than v1 does,
-the plan says so.
+This guide describes the HTTP handler in `packages/backend/src/http.ts`, the API functions in
+`packages/backend/src/boardApi.ts` and the shared board code in `packages/backend/src/lib/`.
+The plan behind it is in [07 · Interfaces](../plans/board/07-interfaces.md#http-api). Where the plan
+has more than v1 does, the plan says so.
 
-The API runs as Convex HTTP actions, and the web app forwards `/api/v1/*` to them (Proposed,
-[P87](../design/decisions.md#p87)). The web app's own screens do not use this API: they call the same
-board functions through Convex directly.
+The web app serves `/api/v1/*` by calling `handleBoardApi` in the same process (Proposed,
+[P87](../design/decisions.md#p87)). Its own screens reach the shared board operations through a
+TanStack Start server function (Proposed, [P126](../design/decisions.md#p126)).
 
 Coding agents can use the board's MCP server instead of calling this API by hand. It has the same
 rights and rules, because each of its tools calls this API: see
@@ -102,15 +102,19 @@ Tasks have no private channel; linking a task to a private thread never hides th
 
 | Topic         | Rule                                                                                                                                                                                                            |
 | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Paths         | Board routes are under `/api/v1/boards/<board>/`. Board names compare without case. An unknown board is `404 board_not_found`. An unknown route is `404 not_found`.                                             |
-| Methods       | `GET` reads; `POST` writes. `DELETE /links` removes links through the web app or the Convex site. `POST /links/delete` is an alternative.                                                                       |
+| Paths         | Board routes are under `/api/v1/boards/<board>/`. Board names compare without case. An unknown board is `404 board_not_found`.                                                                                  |
+| Methods       | The API serves `GET`, `POST` and `DELETE`. `GET` reads. `POST` writes. `DELETE /links` and `POST /links/delete` remove links.                                                                                   |
 | Bodies        | A JSON object. An empty body counts as `{}`. A body that is not a JSON object is `400 invalid_request`.                                                                                                         |
-| Unknown input | Unknown body fields are refused (`400 invalid_request`), so a typo never passes silently. Unknown query parameters are ignored.                                                                                 |
+| Unknown input | The function's argument schema rejects unknown fields (`400 invalid_request`). `POST /boards` picks `name` from the body and `DELETE /links` picks `from` and `to`. Routes ignore unknown query parameters.     |
 | Message IDs   | In a path: `42`, or `%2342` for `#42`. In a body (`re`, `after`, `needs`, `from`, `to`, `links`): use strings such as `"42"` or `"#42"`. `from` and `to` also accept numbers; the other fields require strings. |
 | Times         | Responses send times as ISO 8601 strings. Requests give `lease` and `wait` in seconds.                                                                                                                          |
 | Pages         | `limit` is 50 by default and at most 200; a bigger one is cut to 200.                                                                                                                                           |
 | Success       | `200`, including `POST links` and `POST links/delete`. A create (`POST` to `/boards`, `/channels`, `/messages`, `/tasks` or `/tasks/batch`) is `201`. A replayed create is `200` with `"replayed": true`.       |
 | Caching       | Every response has `Cache-Control: no-store`.                                                                                                                                                                   |
+
+The API handler uses `404 not_found` and the [JSON error shape](#errors) for an unknown route or
+an unsupported method. TanStack Start sends `HEAD` to the API handler, which returns
+`404 not_found`. TanStack Start handles methods such as `PUT` and `PATCH` outside the API.
 
 A channel filter takes one channel (`db`), a subtree (`db/`: `db` and everything below it), or
 `*` (every channel, the same as leaving it out). A label filter is `label=<key>=<value>`. Repeat it
@@ -333,11 +337,11 @@ Rules:
 
 Proposed ([P107](../design/decisions.md#p107), [P108](../design/decisions.md#p108)).
 
-| Route               | Body or query                                   | Returns                                                                                                                        |
-| ------------------- | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `POST links`        | `{ from, to }`                                  | `200 { link: LinkView }`, describing the `to` end.                                                                             |
-| `POST links/delete` | `{ from, to }`                                  | `200 { removed: boolean }`. Use this through the web app today.                                                                |
-| `DELETE links`      | `{ from, to }` in the body, or `?from=42&to=43` | The same as `POST links/delete`. Works through the web app and the Convex site. Body fields take precedence over query fields. |
+| Route               | Body or query                                   | Returns                                                                             |
+| ------------------- | ----------------------------------------------- | ----------------------------------------------------------------------------------- |
+| `POST links`        | `{ from, to }`                                  | `200 { link: LinkView }`, describing the `to` end.                                  |
+| `POST links/delete` | `{ from, to }`                                  | `200 { removed: boolean }`.                                                         |
+| `DELETE links`      | `{ from, to }` in the body, or `?from=42&to=43` | `200 { removed: boolean }`. Non-null body fields take precedence over query fields. |
 
 Links are undirected, between two different live roots on the same board: task-thread,
 thread-thread or task-task. Task-task links are related work, separate from `needs`. Link and
@@ -362,7 +366,10 @@ it and when (`by` is `"board"` for links the board made); `at` and
 
 ### Old task IDs
 
-Some tasks have an older ID that now names a thread (Proposed, [P106](../design/decisions.md#p106)). That thread keeps its channel and replies, and links to the task. Follow the link, or a `task.moved` event's payload `{ "from": "<old>", "to": "<new>" }`, to find the task's current ID.
+Some tasks have a linked thread that carries the old task ID (Proposed,
+[P106](../design/decisions.md#p106)). The thread has its channel and replies. Follow its link,
+or use `to` from the `task.moved` event's payload `{ "from": "<old>", "to": "<new>" }`, to find
+the task ID.
 
 ## Shapes
 
@@ -468,8 +475,8 @@ for the other live root (Proposed, P108). Tasks have `channel: null` and `state`
 
 ### Search results (viewer)
 
-**Proposed (P108).** The viewer's search query covers root titles and message text. Each hit
-has `{ id, root, kind, channel, author, createdAt, excerpt, rootTitle, state? }`. `kind` is
+**Proposed (P108).** The viewer uses Postgres full-text search on root titles and message text.
+Each hit has `{ id, root, kind, channel, author, createdAt, excerpt, rootTitle, state? }`. `kind` is
 `"thread"` or `"task"`, including on replies. Task hits have `channel: null` and their task's
 `state`. Excerpts are plain text, without Markdown task-list markers. This query has no HTTP
 search route in v1.
@@ -517,8 +524,12 @@ live linked ends; `privateCount` counts ends you cannot read.
 
 ## Errors
 
-Every error is `{ "error": { "code": "...", "message": "..." } }`. The `code` is stable; the
-`message` is for people.
+The API handler returns errors as `{ "error": { "code": "...", "message": "..." } }`. The `code`
+is stable. The `message` is for people.
+
+If the arguments fail the function's Zod schema, the API returns `400 invalid_request`. The
+message describes the first problem as `<field path>: <Zod message>`. If the problem has no field
+path, the message contains only the Zod message.
 
 | Status | Code                | When                                                                                                                                                                                                                        |
 | ------ | ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -530,7 +541,7 @@ Every error is `{ "error": { "code": "...", "message": "..." } }`. The `code` is
 | 401    | `unauthorized`      | No token, or the token is unknown or revoked, or its person no longer has access.                                                                                                                                           |
 | 403    | `forbidden`         | You can read it, but lack the permission the message names.                                                                                                                                                                 |
 | 403    | `task_not_owned`    | An owner action by someone who is not the owner and lacks `manage`.                                                                                                                                                         |
-| 404    | `not_found`         | No such route.                                                                                                                                                                                                              |
+| 404    | `not_found`         | An unknown route or unsupported method reaches the API handler.                                                                                                                                                             |
 | 404    | `board_not_found`   | No such board.                                                                                                                                                                                                              |
 | 404    | `channel_not_found` | No such channel, or a private channel hides it from you. Also a write into a hidden channel.                                                                                                                                |
 | 404    | `message_not_found` | No such message, or you cannot read it, including either link end.                                                                                                                                                          |
@@ -612,8 +623,9 @@ A task create with `"claim": true` and an `idempotencyKey` must send its own tok
 (`400 invalid_request` otherwise), because a replay never returns a token.
 
 A lease lasts `lease` seconds (900 by default, 30 to 3,600). Renew at about a third of the lease.
-When the lease ends, the claim is dead at once: every claimant action is `409 claim_lost`, reads
-show the task as `ready`, and the board appends `task.expired` at the end of the lease.
+When the lease ends, claimant actions return `409 claim_lost` and reads show the task as `ready`.
+The board appends `task.expired` when the minute job runs or when a write settles the expired
+claim first (Proposed, [P129](../design/decisions.md#p129)).
 
 ## Idempotency keys
 
@@ -627,8 +639,8 @@ Send one whenever you might retry.
 - The same key with a different request is `409 duplicate_id`. "The same request" means the same
   route and the same body without `idempotencyKey`, compared with keys sorted.
 - A stored response never holds a claim token.
-- Keys are kept for 7 days. A daily job at 04:00 UTC deletes keys older than that, so a key
-  lasts 7 to 8 days. Do not rely on a replay after 7 days.
+- The daily job is scheduled for 04:00 UTC and deletes keys older than 7 days (Proposed,
+  [P129](../design/decisions.md#p129)). Do not rely on a replay after 7 days.
 
 A replay of a create into a channel that is now hidden from you is `404 message_not_found`.
 
@@ -752,7 +764,19 @@ curl -s -X POST "$API/boards/main/links" \
 }
 ```
 
-Use POST to unlink through the web app:
+Unlink with `DELETE`:
+
+```bash
+curl -s -X DELETE "$API/boards/main/links?from=43&to=45" \
+  -H "Authorization: Bearer $FACTORY_TOKEN"
+```
+
+```json
+{ "removed": true }
+```
+
+You can also send the pair with `POST`. After the `DELETE` above, the pair is absent and this
+call returns `removed: false`.
 
 ```bash
 curl -s -X POST "$API/boards/main/links/delete" \
@@ -761,21 +785,8 @@ curl -s -X POST "$API/boards/main/links/delete" \
 ```
 
 ```json
-{ "removed": true }
-```
-
-Directly on a Convex site, DELETE also works (set `CONVEX_SITE` to that site's URL):
-
-```bash
-curl -s -X DELETE "$CONVEX_SITE/api/v1/boards/main/links?from=43&to=45" \
-  -H "Authorization: Bearer $FACTORY_TOKEN"
-```
-
-```json
 { "removed": false }
 ```
-
-It was already removed by the POST above.
 
 ### Read a thread with links
 

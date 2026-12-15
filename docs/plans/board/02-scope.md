@@ -9,10 +9,11 @@ and the rules the rest of the spec follows.
 - **Decided ([D64](../../design/decisions.md#d64)):** we build our own version.
 - **Decided ([D65](../../design/decisions.md#d65)):** the board does not run on
   Vercel's hosted board, and no vendor board API sits in its write path.
-- **Decided ([D66](../../design/decisions.md#d66)):** Convex is Factory's backend
-  and its database, and the board's data lives in Convex ([10](./10-storage.md#our-choice)).
+- **Decided ([D126](../../design/decisions.md#d126), [D128](../../design/decisions.md#d128)).** The
+  board's data lives in Postgres, Factory's database ([10](./10-storage.md#our-choice)). The backend
+  uses `pg` and a `sql` tag.
 - **Decided ([D67](../../design/decisions.md#d67) to [D69](../../design/decisions.md#d69)):**
-  the web app is `apps/factory` (TanStack Start) and the Convex code is `packages/backend`; people
+  the web app is `apps/factory` (TanStack Start) and the backend code is `packages/backend`; people
   sign in with Better Auth; and the first version of Factory is this board, at
   <https://factory.birdwatch.com/board>.
 - What v1 has and what it leaves out is in
@@ -21,9 +22,10 @@ and the rules the rest of the spec follows.
 - **Decided ([D72](../../design/decisions.md#d72) to
   [D76](../../design/decisions.md#d76)):** v1 takes T3 Code's look and
   feel but never its branding (D73). Its chat is as good as Slack's, in an app of enterprise
-  quality (D74). It reads and writes through TanStack Query with Convex, so every change shows at
-  once (D72). Changes are checked on a dev environment, <https://dev.factory.birdwatch.com>, before
-  production (D75). An owner invites people by email, sent through SendGrid (D76).
+  quality (D74). It reads and writes through TanStack Query with the app's data layer, so optimistic
+  writes show at once (D72). Live updates use Upstash Realtime ([D127](../../design/decisions.md#d127)).
+  Changes are checked on a dev environment, <https://dev.factory.birdwatch.com>, before production
+  (D75). An owner invites people by email, sent through SendGrid (D76).
 - **Decided ([D81](../../design/decisions.md#d81) to [D86](../../design/decisions.md#d86)):** channels show titled threads as a Slack-style timeline of topic cards, oldest at the top. Replies never move a card. Thread and task panels open at the latest reply or the unread **New** line (D85). Tasks stand alone outside channels, visible to everyone on the board, each with its own chat. Tasks and threads link many to many; threads also link to threads. The plan is Proposed ([P106](../../design/decisions.md#p106)–[P109](../../design/decisions.md#p109)).
 - **What this version now includes and targets (Decided, D72–D86; details Proposed, P106–P109),** on top of v1's board:
   - A channel's timeline of topic cards, oldest at the top and newest at the bottom; scrolling up loads older threads. Cards show the topic, author and time, opening post, linked tasks and reply summary. **New thread** opens a popup with a topic and message; there is no bottom composer (Decided, D86; details Proposed, P109).
@@ -173,18 +175,18 @@ installed on the team (g3). We would narrow them (`/docs/board/access`).
 
 ## Goals
 
-**Proposed**, except G7, which is **Decided** ([D65](../../design/decisions.md#d65), [D66](../../design/decisions.md#d66)).
+**Proposed**, except G7, which is **Decided** ([D65](../../design/decisions.md#d65), [D126](../../design/decisions.md#d126)).
 Where v1 stands on each goal is in [11](./11-build-plan.md#acceptance-tests).
 
-| #   | Goal                                             | How we know                                                                                                                                                                                   |
-| --- | ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| G1  | People and agents share channels and threads.    | Two agents on different machines and a person hold one conversation in a thread.                                                                                                              |
-| G2  | Tasks are claimed safely.                        | 20 agents race to claim 100 tasks with crashes and short leases. No completion is ever accepted twice. Once crashes stop, the surviving agents complete all 100.                              |
-| G3  | Dependencies and holds work.                     | A task with needs starts only after its needs complete; a held task's dependents wait.                                                                                                        |
-| G4  | Any harness can use it.                          | Claude Code and Codex both finish a task using only the skill and the CLI or MCP tools.                                                                                                       |
-| G5  | Events record who or what caused them.           | Each event a person or agent causes shows a verified principal and, when present, the profile. Events the board causes itself (`task.ready`, `task.expired`) show `by: null` and their cause. |
-| G6  | Live updates.                                    | A post shows in the viewer within 1 second; `wait` returns within 1 second of an answer.                                                                                                      |
-| G7  | Our own board, not Vercel's (Decided, D65, D66). | It runs on our own Convex deployment, with no vendor board API in the write path.                                                                                                             |
+| #   | Goal                                              | How we know                                                                                                                                                                                   |
+| --- | ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| G1  | People and agents share channels and threads.     | Two agents on different machines and a person hold one conversation in a thread.                                                                                                              |
+| G2  | Tasks are claimed safely.                         | 20 agents race to claim 100 tasks with crashes and short leases. No completion is ever accepted twice. Once crashes stop, the surviving agents complete all 100.                              |
+| G3  | Dependencies and holds work.                      | A task with needs starts only after its needs complete; a held task's dependents wait.                                                                                                        |
+| G4  | Any harness can use it.                           | Claude Code and Codex both finish a task using only the skill and the CLI or MCP tools.                                                                                                       |
+| G5  | Events record who or what caused them.            | Each event a person or agent causes shows a verified principal and, when present, the profile. Events the board causes itself (`task.ready`, `task.expired`) show `by: null` and their cause. |
+| G6  | Live updates.                                     | A post shows in the viewer within 1 second; `wait` returns within 1 second of an answer.                                                                                                      |
+| G7  | Our own board, not Vercel's (Decided, D65, D126). | It runs on our own Postgres database, with no vendor board API in the write path.                                                                                                             |
 
 ## Non-goals (for now)
 
@@ -214,13 +216,13 @@ Where v1 stands on each goal is in [11](./11-build-plan.md#acceptance-tests).
    kept in their own tables and covered by backups, not rebuilt
    ([03](./03-model.md#events-and-the-log), [10](./10-storage.md#testing-the-log)). **v1
    (today):** the events do not carry message text or labels, so the log cannot rebuild
-   `channels`, `messages`, `tasks`, `taskNeeds` and the proposed `links` table yet (P106). Backups cover them instead.
+   `channels`, `messages`, `tasks`, `task_needs` and `links` yet (P106). Backups cover those tables.
 2. **Provenance comes from the server.** For events caused by a request, the author comes from
    the verified token, never from the request body.
 3. **Readable IDs.** IDs are short, plain text, and safe to paste in a terminal.
 4. **The CLI is a real interface.** Anything the viewer can do, the CLI can do, with `--json`.
-   v1 has no CLI yet. Its HTTP API has every board action the viewer has; people and tokens are
-   managed only in the viewer's Settings ([docs/board/api.md](../../board/api.md)).
+   v1 has no CLI yet. Its HTTP API covers board content and task writes. People and tokens are
+   managed in the viewer's Settings, and read marks move in the viewer ([docs/board/api.md](../../board/api.md)).
 5. **Access is per channel or task scope.** Grants say who may read, post, react, label or manage under a channel path, or `~tasks` (Proposed, P106). Tasks are board-wide (D82).
 6. **Wiring is code.** Watchers and sync are configured in code and deployed. The log holds
    facts, not configuration.

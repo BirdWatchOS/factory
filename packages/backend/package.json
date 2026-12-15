@@ -2,30 +2,37 @@
   "name": "@birdwatch/factory-backend",
   "version": "0.0.0",
   "private": true,
-  "description": "Factory's backend: Convex functions, schema and Better Auth. Deployed to Convex.",
+  "description": "Factory's backend: Postgres tables, server functions, the board's HTTP API and Better Auth.",
   "type": "module",
+  "exports": {
+    "./*": "./src/*.ts"
+  },
   "scripts": {
-    "deploy": "convex deploy",
+    "migrate": "tsx scripts/migrate.ts",
+    "seed": "tsx scripts/seed.ts",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit -p convex"
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@convex-dev/better-auth": "0.13.1",
     "@noble/hashes": "2.5.0",
     "@scure/base": "2.4.0",
     "@sendgrid/mail": "8.1.6",
+    "@upstash/realtime": "1.2.3",
+    "@upstash/redis": "^1.41.1",
+    "@vercel/functions": "4.0.1",
     "better-auth": "1.7.30",
-    "convex": "1.51.1",
-    "convex-helpers": "0.1.138",
     "mdast-util-from-markdown": "2.1.0",
+    "pg": "8.23.1",
     "safe-stable-stringify": "3.0.1",
-    "unicode-emoji-json": "0.9.0"
+    "unicode-emoji-json": "0.9.0",
+    "zod": "4.6.7"
   },
   "devDependencies": {
-    "@edge-runtime/vm": "5.0.0",
+    "@electric-sql/pglite": "0.6.3",
     "@types/mdast": "4.0.4",
     "@types/node": "^24.19.4",
-    "convex-test": "0.0.76",
+    "@types/pg": "^8.23.1",
+    "tsx": "^4.23.16",
     "typescript": "^5.9.3",
     "vitest": "5.1.2"
   }

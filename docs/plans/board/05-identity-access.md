@@ -10,8 +10,9 @@ Auth (Decided, [D68](../../design/decisions.md#d68)). Vercel's behavior is cited
 
 v1 has principals, profiles and actors, personal tokens and service keys, the
 five permissions and fixed starting access. It has no grants and no `X-Board-Can`, and no CLI
-(P88 leaves out the CLI and a grants editor). The rules are in `packages/backend/convex/lib/caller.ts`; people and tokens are in
-`packages/backend/convex/people.ts`; invitations are in `invites.ts` and the emails in `emails.ts`.
+(P88 leaves out the CLI and a grants editor). The rules are in `packages/backend/src/lib/caller.ts`.
+People and tokens are in `packages/backend/src/people.ts`. Invitations are in
+`packages/backend/src/invites.ts`, and the emails are in `packages/backend/src/emails.ts`.
 Where v1 differs, the section says so.
 
 ## Principal, profile, actor
@@ -114,18 +115,20 @@ question in two: what the board needs from every caller, and how each caller get
 4. Credentials expire or can be revoked, and revoking takes effect within a minute. In v1 it
    takes effect on the next request, because every request looks the token up.
 
-The viewer does not use the HTTP API. It calls the board's functions in Convex directly, as the
-signed-in person (below). Both paths run the same rules (`packages/backend/convex/lib/ops.ts`).
+The viewer calls the board's functions through the web app's server function in
+`apps/factory/src/server/rpc.ts` (Proposed, [P126](../../design/decisions.md#p126)). It reads the
+Better Auth session from the request cookies and calls as the signed-in person. This path and the
+HTTP API run the same rules in `packages/backend/src/lib/ops.ts`.
 
 **How callers get a token (Proposed, P67, with one Open item).**
 
-| Caller                          | How it gets a token                                                                                                                                                                                                                                                                                                                               |
-| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A person in the viewer          | Built in v1. The person signs in with email and password through Better Auth (Decided, D68; email and password only is Proposed, [P86](../../design/decisions.md#p86)). Better Auth's Convex component turns the session into a short-lived token, and the browser's Convex client sends it with every call. Convex checks it (`auth.config.ts`). |
-| A person's CLI and local agents | Built in v1 as a **personal token**: the person makes one in the viewer's Settings. It starts `fpt_`, is shown once, is stored only as its SHA-256, and can be revoked. It acts as the person; agents add `X-Board-Profile`. Target: `board login` (OAuth device flow) stores one for the CLI, and agents use `board --as claude …`.              |
-| A service                       | Built in v1. A **service key** made by an owner in Settings. It starts `fsk_`, acts as `service:<name>`, is shown once, stored as a hash and revocable. Its access is set in the same step ([Starting grants](#starting-grants)). A service has one live key at a time. Target: `board keys create ci-bot`.                                       |
-| A GitHub Actions run            | Later: GitHub's OIDC token, trusted per repository, no stored secret. A grant may narrow it to a workflow, branch or event. Naming the repository alone admits pull-request runs too.                                                                                                                                                             |
-| A local board                   | With local mode, which v1 leaves out (P88): the local server writes a token file readable only by the OS user, as Vercel's local board does.                                                                                                                                                                                                      |
+| Caller                          | How it gets a token                                                                                                                                                                                                                                                                                                                  |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| A person in the viewer          | Built in v1. The person signs in with email and password through Better Auth (Decided, D68; email and password only is Proposed, [P86](../../design/decisions.md#p86)). The browser sends the session cookie with each call. Better Auth checks the session in `packages/backend/src/auth.ts`.                                       |
+| A person's CLI and local agents | Built in v1 as a **personal token**: the person makes one in the viewer's Settings. It starts `fpt_`, is shown once, is stored only as its SHA-256, and can be revoked. It acts as the person; agents add `X-Board-Profile`. Target: `board login` (OAuth device flow) stores one for the CLI, and agents use `board --as claude …`. |
+| A service                       | Built in v1. A **service key** made by an owner in Settings. It starts `fsk_`, acts as `service:<name>`, is shown once, stored as a hash and revocable. Its access is set in the same step ([Starting grants](#starting-grants)). A service has one live key at a time. Target: `board keys create ci-bot`.                          |
+| A GitHub Actions run            | Later: GitHub's OIDC token, trusted per repository, no stored secret. A grant may narrow it to a workflow, branch or event. Naming the repository alone admits pull-request runs too.                                                                                                                                                |
+| A local board                   | With local mode, which v1 leaves out (P88): the local server writes a token file readable only by the OS user, as Vercel's local board does.                                                                                                                                                                                         |
 
 O33 asked which sign-in method people use. D68 (Better Auth) answers it in part, and P86 (email
 and password) proposes the rest.
@@ -135,8 +138,11 @@ and password) proposes the rest.
 - Sign-up is closed. People join by email invitation (Decided,
   [D76](../../design/decisions.md#d76)): see [Invitations](#invitations).
 - A person's handle is the part of their email before the `@`: `ada@example.com` is `user:ada`.
-- The first owner, the admin account with the handle `toan`, is made by the first-run setup
-  (`packages/backend/convex/seed.ts`), which also makes the board `main`.
+- The first owner, the admin account with the handle `toan`, is made by first-run setup
+  (`packages/backend/src/seed.ts`), which also makes the board `main`.
+  Run `pnpm --filter @birdwatch/factory-backend run seed --email <email> --name "<name>"` once per
+  new database. The script in `packages/backend/scripts/seed.ts` reads the password from
+  `SEED_PASSWORD` and uses `DATABASE_URL`, `BETTER_AUTH_SECRET` and `SITE_URL` for that environment.
 - Owners can make another person an owner or a member. Nobody changes their own role. Making an
   owner a member withdraws the invitations they sent that are still open (Proposed, [P101](../../design/decisions.md#p101)).
 - Owners can disable a person and enable them again (`people.setDisabled`). A disabled person
@@ -188,7 +194,7 @@ because we have no platform issuer, and add OIDC trust (GitHub first) when CI ne
 | Revoke       | `people.revokeInvite` withdraws a pending or expired invite. Its link stops working.                                                                                                                                                    |
 | Resend       | `people.resendInvite` sends a new link with a new 7-day expiry. The old link stops working.                                                                                                                                             |
 | Failed email | If SendGrid refuses the email, nothing is kept: a new invite is removed, and a resend keeps the old link. The owner sees `email_failed`.                                                                                                |
-| Not set up   | Without `SENDGRID_API_KEY`, `EMAIL_FROM` or `SITE_URL` on the deployment, inviting fails with `email_not_configured` and stores nothing.                                                                                                |
+| Not set up   | Without `SENDGRID_API_KEY`, `EMAIL_FROM` or `SITE_URL` on the web app, inviting fails with `email_not_configured` and stores nothing.                                                                                                   |
 | The list     | `people.invites` lists up to 200 open invites (pending or expired) and the 100 newest accepted ones, newest first. Revoked ones drop out. Open invites are read through their own index, so old history never pushes them off the list. |
 | The email    | Plain text and simple HTML in our own words. Click, open and subscription tracking are off, so the link is not rewritten and nothing tracks the reader.                                                                                 |
 
@@ -196,8 +202,8 @@ The `invites` table keeps `email` (lower case), `role`, `tokenHash`, `invitedBy`
 `invitedByName`, `createdAt`, `expiresAt`, `lastSentAt`, and `acceptedAt` or `revokedAt` once
 they happen. Rows stay after use, as a record of who invited whom.
 
-Each deployment has its own `SENDGRID_API_KEY`, `EMAIL_FROM` and `SITE_URL`, so the dev
-deployment's emails link to the dev web app.
+Each Vercel project has its own `SENDGRID_API_KEY`, `EMAIL_FROM` and `SITE_URL`. The dev project's
+emails link to the dev web app.
 
 ## Password reset
 
@@ -205,8 +211,9 @@ deployment's emails link to the dev web app.
 
 1. The sign-in page's "Forgot password?" calls Better Auth's `requestPasswordReset({ email })`.
    The answer is the same whether or not the email has an account.
-2. Better Auth makes a token that works for 1 hour, once. Its `sendResetPassword` hook
-   (`auth.ts`) schedules `emails.sendPasswordReset`, so a slow send never holds the request.
+2. Better Auth makes a single-use token that works for 1 hour. Its `sendResetPassword` hook in
+   `packages/backend/src/auth.ts` starts the action in `packages/backend/src/emails.ts` in the
+   background, so a slow send never holds the request.
 3. That action emails `<SITE_URL>/reset-password?token=<token>`, but only when the email belongs
    to a person who may sign in: one with a person record who is not disabled. The greeting uses
    the person's Factory name. At most one reset email goes to an address every 15 minutes
@@ -218,9 +225,8 @@ deployment's emails link to the dev web app.
 
 **Ours (Proposed, [P100](../../design/decisions.md#p100)).** Two layers limit guessing passwords and sending mail.
 
-**Per client IP.** Better Auth's rate limiter, with its counts stored in the database (the Better
-Auth component's `rateLimit` table), so every Convex isolate sees the same counts. Over a limit,
-Better Auth answers `429`.
+**Per client IP.** Better Auth stores the counts in the Postgres table `auth_rate_limit` so every
+server instance sees the same counts. Better Auth answers `429` over a limit.
 
 | Path (under `/api/auth`)  | Limit per IP                                    |
 | ------------------------- | ----------------------------------------------- |
@@ -231,18 +237,12 @@ Better Auth answers `429`.
 | `/change-password`        | 5 a minute                                      |
 | Everything else           | No limit (the session check runs on every page) |
 
-Convex replaces `x-forwarded-for` with the address that called it. For the web app that is a
-Vercel server, so every person would share one count. The web app's auth proxy
-(`apps/factory/src/lib/auth-server.ts`) therefore sends the caller's IP, from Vercel's
-`x-real-ip`, in the header `x-factory-client-ip`, and drops any copy the caller sent. Better
-Auth reads that header first (`advanced.ipAddress.ipAddressHeaders` in `auth.ts`).
+Better Auth reads the client IP from Vercel's `x-real-ip` and falls back to `x-forwarded-for`
+(`IP_HEADERS` in `packages/backend/src/auth.ts`).
 
-Someone who calls the Convex site directly can set that header to anything. **Open ([O46](../../design/decisions.md#o46)):** a secret
-shared by the proxy and Convex would close this; it needs a new environment variable on both.
-Until then, the per-email limits below hold whatever the IP says.
-
-**Per email.** Kept in the `authLimits` table (`authGuard.ts`); a daily job removes rows untouched
-for a day.
+**Per email.** The `auth_limits` table keeps sign-in and reset counts
+(`packages/backend/src/authGuard.ts`). The daily job deletes rows untouched for a day
+(Proposed, [P129](../../design/decisions.md#p129)).
 
 - **Sign-in.** After 10 wrong passwords for one email in 15 minutes, signing in with that email
   answers `429` until the 15 minutes pass. A right password clears the count.
@@ -465,9 +465,9 @@ thread". Tasks and their needs are board-wide. Linking to a private thread never
 Services still need task-scope grants to read tasks. A replay of a create into a channel now
 hidden is `404`.
 
-**Recovery.** If every member of a private channel is gone, a deployer runs the internal
-function `board:adminAddMember` (`{ board, path, principal }`) from the Convex dashboard. There is
-no web route for it.
+**Recovery.** If every member of a private channel is gone, a deployer calls the internal mutation
+`adminAddMember` (`{ board, path, principal }`) in `packages/backend/src/board.ts` with `runMutation`
+from a one-off script connected to the database. There is no route or bundled script for it.
 
 **Limits and costs.** A board has at most 1,000 private channels; each request reads all of them
 and the caller's memberships in them once, and refuses rather than work from a list cut short.
@@ -571,7 +571,7 @@ Invitations add these codes. They reach only the viewer, never the HTTP API:
 | 409    | `conflict`             | The email already has access, or already has an account.                      |
 | 429    | `rate_limited`         | A resend within 60 seconds of the last send, or a 51st invitation in an hour. |
 | 502    | `email_failed`         | SendGrid refused the email.                                                   |
-| 503    | `email_not_configured` | The deployment has no `SENDGRID_API_KEY`, `EMAIL_FROM` or `SITE_URL`.         |
+| 503    | `email_not_configured` | The web app has no `SENDGRID_API_KEY`, `EMAIL_FROM` or `SITE_URL`.            |
 
 ## Grants stop at the board
 

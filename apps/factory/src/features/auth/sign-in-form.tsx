@@ -1,5 +1,5 @@
-// Email and password sign-in. A full page load follows, so the server and the Convex client both
-// pick up the new session.
+// Email and password sign-in. A full page load follows, so the server rendering and the browser
+// both pick up the new session.
 import { Button } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/button";
 import { Input } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/input";
 import { Spinner } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/spinner";

@@ -1,11 +1,9 @@
-// Up in an empty composer edits your newest message there. A thread's query, or an earlier
-// "your threads here" query, may already hold it; otherwise one small query finds it (your last
-// 20 threads in the channel, or the thread). A channel's timeline pages are not in TanStack's
-// cache (Convex's usePaginatedQuery keeps them), so they are not searched here.
-import { convexQuery } from "@convex-dev/react-query";
+// Up in an empty composer edits your newest message there. A thread's query, the channel's
+// timeline pages, or an earlier "your threads here" query may already hold it; otherwise one
+// small query finds it (your last 20 threads in the channel, or the thread).
 import type { QueryClient } from "@tanstack/react-query";
-import { type FunctionReference, getFunctionName } from "convex/server";
 
+import { BOARD_QUERY, boardQuery, boardQueryParts } from "~/data/board-query";
 import { isPendingId } from "~/data/optimistic";
 import { q } from "~/data/queries";
 import { api } from "~/lib/api";
@@ -37,14 +35,6 @@ function asRecord(value: unknown): Record<string, unknown> | null {
   return value !== null && typeof value === "object" ? (value as Record<string, unknown>) : null;
 }
 
-function functionName(ref: unknown): string | null {
-  try {
-    return getFunctionName(ref as FunctionReference<"query">);
-  } catch {
-    return null;
-  }
-}
-
 /** Your newest message for the target among the queries already in the cache, or null. */
 export function lastOwnMessageInCache(
   queryClient: QueryClient,
@@ -52,17 +42,17 @@ export function lastOwnMessageInCache(
   actor: string,
 ): string | null {
   const newest = newestBy(actor);
-  for (const query of queryClient.getQueryCache().findAll({ queryKey: ["convexQuery"] })) {
-    const [, ref, rawArgs] = query.queryKey as [string, unknown, unknown];
-    const args = asRecord(rawArgs);
+  for (const query of queryClient.getQueryCache().findAll({ queryKey: [BOARD_QUERY] })) {
+    const parts = boardQueryParts(query.queryKey);
+    const args = asRecord(parts?.args);
     const data = asRecord(query.state.data);
-    if (!args || !data || args.board !== target.board) continue;
-    const name = functionName(ref);
+    if (!parts || !args || !data || args.board !== target.board) continue;
+    const name = parts.name;
     if ("root" in target) {
-      if (name !== "board:thread" || String(args.id) !== String(target.root)) continue;
+      if (name !== "board.thread" || String(args.id) !== String(target.root)) continue;
       for (const reply of (data.replies as Candidate[] | undefined) ?? []) newest.consider(reply);
       if (!newest.found()) newest.consider(data.root as Candidate | undefined);
-    } else if (name === "board:threads" && args.channel === target.channel) {
+    } else if (name === "board.threads" && args.channel === target.channel) {
       const threads = (data.threads as Array<{ root: Candidate }> | undefined) ?? [];
       for (const thread of threads) newest.consider(thread.root);
     }
@@ -84,7 +74,7 @@ export async function fetchLastOwnMessage(
     if (!newest.found()) newest.consider(thread.root);
   } else {
     const result = await queryClient.fetchQuery(
-      convexQuery(api.board.threads, {
+      boardQuery(api.board.threads, {
         board: target.board,
         channel: target.channel,
         by: actor,

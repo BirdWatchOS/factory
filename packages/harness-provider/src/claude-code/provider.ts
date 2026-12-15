@@ -1,7 +1,7 @@
 /**
  * The Claude Code provider: runs one turn through the Claude Agent SDK's query().
  *
- * The conversation id is the chat's session id, which Convex makes when the chat is created. A
+ * The conversation id is the chat's session id, which the backend makes when the chat is created. A
  * new conversation is started with that id; later turns resume it from Claude's config folder on
  * the sandbox's disk.
  * Claude Code runs with every permission granted: the sandbox is the guard.

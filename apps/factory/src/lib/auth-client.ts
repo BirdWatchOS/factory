@@ -1,4 +1,4 @@
-import { convexClient } from "@convex-dev/better-auth/client/plugins";
 import { createAuthClient } from "better-auth/react";
 
-export const authClient = createAuthClient({ plugins: [convexClient()] });
+// Better Auth's routes are served by this app (/api/auth/*), so the client needs no base URL.
+export const authClient = createAuthClient();

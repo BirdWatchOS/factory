@@ -15,7 +15,6 @@ import {
 } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/empty";
 import { Spinner } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/spinner";
 import { minuteTick } from "@birdwatch/factory-ui/src/vendor/t3code/client-runtime/clock";
-import { convexQuery } from "@convex-dev/react-query";
 import { keepPreviousData, useQueries, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ActivityIcon, HashIcon, PlusIcon, UserPlusIcon } from "lucide-react";
@@ -23,6 +22,7 @@ import { useRef, useState, useSyncExternalStore } from "react";
 
 import { ErrorState } from "~/components/error-state";
 import { RowSkeleton } from "~/components/row-skeleton";
+import { boardQuery } from "~/data/board-query";
 import { q, useMe } from "~/data/queries";
 import { api } from "~/lib/api";
 import type { ActivityRow } from "~/lib/board";
@@ -70,7 +70,7 @@ function useActivityMinute(): number {
 function useEmojiGlyph(enabled: boolean): (name: string) => string | null {
   const { data } = useQuery({
     queryKey: ["emoji-glyph"],
-    queryFn: async () => (await import("@birdwatch/factory-backend/convex/lib/emoji")).emojiGlyph,
+    queryFn: async () => (await import("@birdwatch/factory-backend/lib/emoji")).emojiGlyph,
     enabled: enabled && typeof window !== "undefined",
     staleTime: Number.POSITIVE_INFINITY,
     gcTime: Number.POSITIVE_INFINITY,
@@ -123,7 +123,7 @@ export function ActivityFeed({
   const headOlder = head.data?.older ?? null;
   const gap = boundary !== undefined && headOlder !== null && headOlder > boundary;
   const bridge = useQuery(
-    convexQuery(
+    boardQuery(
       api.board.activity,
       gap ? { board, limit: BRIDGE_LIMIT, ...(kind ? { kind } : {}), before: headOlder } : "skip",
     ),

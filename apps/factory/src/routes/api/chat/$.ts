@@ -1,6 +1,13 @@
+import { api } from "@birdwatch/factory-backend/api";
+import { identityFromHeaders } from "@birdwatch/factory-backend/auth";
+import {
+  type Identity,
+  type ResultOf,
+  runMutation,
+  runQuery,
+} from "@birdwatch/factory-backend/functions";
+import { isBoardError } from "@birdwatch/factory-backend/lib/errors";
 import { createFileRoute } from "@tanstack/react-router";
-import { ConvexHttpClient } from "convex/browser";
-import type { FunctionReturnType } from "convex/server";
 import { start } from "workflow/api";
 
 import type {
@@ -28,15 +35,14 @@ import {
   runningTurn,
   turnFacts,
 } from "~/harness/redis";
-import { api } from "~/lib/api";
-import { getToken } from "~/lib/auth-server";
 import { chatTurn } from "~/workflows/chat-turn";
 
-// The chat API behind /chat (D119–D122). Convex keeps each session's record and checks who owns
-// it; Redis keeps its events and its turn lock; each turn runs as a chatTurn workflow
+// The chat API behind /chat (D119–D122). The database keeps each session's record and checks who
+// owns it (packages/backend/src/harnessSessions.ts), called as the signed-in person; Redis keeps
+// its events and its turn lock; each turn runs as a chatTurn workflow
 // (src/workflows/chat-turn.ts). Request and response shapes: src/harness/api-types.ts.
 
-type Session = NonNullable<FunctionReturnType<typeof api.harnessSessions.get>>;
+type Session = NonNullable<ResultOf<typeof api.harnessSessions.get>>;
 
 /** The largest request body read, in characters: a message of TEXT_MAX with room for escapes. */
 const BODY_MAX = TEXT_MAX * 8;
@@ -76,15 +82,6 @@ function logError(where: string, error: unknown): void {
   console.error(`chat api, ${where}: ${error instanceof Error ? error.message : String(error)}`);
 }
 
-/** A Convex client that calls functions as the signed-in person. */
-function convexAs(token: string): ConvexHttpClient {
-  const url = process.env.VITE_CONVEX_URL;
-  if (!url) throw new Error("VITE_CONVEX_URL is not set.");
-  const client = new ConvexHttpClient(url);
-  client.setAuth(token);
-  return client;
-}
-
 /** The message text of a JSON { text } body, or null when the body or the text is not valid. */
 async function readText(request: Request): Promise<string | null> {
   const raw = await request.text();
@@ -110,7 +107,7 @@ function invalidText(): Response {
  * be started, the turn is ended as failed, which frees the lock.
  */
 async function startTurn(
-  convex: ConvexHttpClient,
+  identity: Identity,
   session: Session,
   text: string,
 ): Promise<string | Refusal> {
@@ -135,9 +132,9 @@ async function startTurn(
     return NOT_SENT;
   }
   // The turn runs either way; a missed lastTurnAt only moves the chat in the list.
-  await convex
-    .mutation(api.harnessSessions.touch, { sessionId })
-    .catch((error: unknown) => logError("touch", error));
+  await runMutation(api.harnessSessions.touch, { sessionId }, { identity }).catch(
+    (error: unknown) => logError("touch", error),
+  );
   return turnId;
 }
 
@@ -145,21 +142,23 @@ async function dispatch(
   route: ChatRoute,
   request: Request,
   url: URL,
-  convex: ConvexHttpClient,
+  identity: Identity,
 ): Promise<Response> {
   if (route.kind === "create") {
     const text = await readText(request);
     if (text === null) return invalidText();
-    const sessionId = await convex.mutation(api.harnessSessions.create, {
-      title: sessionTitle(text),
-    });
+    const sessionId = await runMutation(
+      api.harnessSessions.create,
+      { title: sessionTitle(text) },
+      { identity },
+    );
     // The chat exists from here on, so every failure names it: the page opens it instead of
     // creating another one when the person tries again.
     let started: string | Refusal;
     try {
-      const session = await convex.query(api.harnessSessions.get, { sessionId });
+      const session = await runQuery(api.harnessSessions.get, { sessionId }, { identity });
       if (!session) throw new Error("The new session could not be read back.");
-      started = await startTurn(convex, session, text);
+      started = await startTurn(identity, session, text);
     } catch (error) {
       logError("create", error);
       started = NOT_SENT;
@@ -174,15 +173,23 @@ async function dispatch(
   if (route.kind === "send") {
     const text = await readText(request);
     if (text === null) return invalidText();
-    const session = await convex.query(api.harnessSessions.get, { sessionId: route.sessionId });
+    const session = await runQuery(
+      api.harnessSessions.get,
+      { sessionId: route.sessionId },
+      { identity },
+    );
     if (!session) return notFound();
-    const started = await startTurn(convex, session, text);
+    const started = await startTurn(identity, session, text);
     if (typeof started !== "string") return problem(started.status, started.code, started.message);
     const body: SendMessageResponse = { turnId: started };
     return json(body);
   }
 
-  const session = await convex.query(api.harnessSessions.get, { sessionId: route.sessionId });
+  const session = await runQuery(
+    api.harnessSessions.get,
+    { sessionId: route.sessionId },
+    { identity },
+  );
   if (!session) return notFound();
   if (route.kind === "stop") {
     const running = await runningTurn(session.sessionId);
@@ -203,11 +210,9 @@ async function dispatch(
   return json(body);
 }
 
-/** The board's error code a Convex function failed with (packages/backend/convex/lib/errors.ts). */
-function convexErrorCode(error: unknown): unknown {
-  if (typeof error !== "object" || error === null || !("data" in error)) return undefined;
-  const data: unknown = error.data;
-  return typeof data === "object" && data !== null && "code" in data ? data.code : undefined;
+/** The board's error code a backend function failed with (packages/backend/src/lib/errors.ts). */
+function boardErrorCode(error: unknown): string | undefined {
+  return isBoardError(error) ? error.data.code : undefined;
 }
 
 async function handle(request: Request): Promise<Response> {
@@ -217,12 +222,12 @@ async function handle(request: Request): Promise<Response> {
   if (request.method === "POST" && isCrossSite(request.headers)) {
     return problem(401, "unauthorized", "Requests from other sites are not allowed.");
   }
-  const token = await getToken();
-  if (!token) return problem(401, "unauthorized", "Sign in first.");
+  const identity = await identityFromHeaders(request.headers);
+  if (!identity) return problem(401, "unauthorized", "Sign in first.");
   try {
-    return await dispatch(route, request, url, convexAs(token));
+    return await dispatch(route, request, url, identity);
   } catch (error) {
-    const code = convexErrorCode(error);
+    const code = boardErrorCode(error);
     if (code === "unauthorized") return problem(401, "unauthorized", "Sign in again.");
     if (code === "not_found") return notFound();
     logError(route.kind, error);

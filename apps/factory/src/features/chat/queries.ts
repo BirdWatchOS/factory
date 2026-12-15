@@ -1,11 +1,10 @@
 // Reads the channel and thread screens share. Built like data/queries.ts, so a loader and a
 // component use the same cache key.
-import { convexQuery } from "@convex-dev/react-query";
 import { useQuery } from "@tanstack/react-query";
-import type { FunctionReturnType } from "convex/server";
 
+import { boardQuery } from "~/data/board-query";
 import { q } from "~/data/queries";
-import { api } from "~/lib/api";
+import { api, type FunctionReturnType } from "~/lib/api";
 
 /** How many results the channel search shows. */
 export const CHANNEL_SEARCH_LIMIT = 20;
@@ -13,11 +12,11 @@ export const CHANNEL_SEARCH_LIMIT = 20;
 export const chatQueries = {
   /**
    * Full-text search inside one channel (roots and replies), best match first. `text` null
-   * skips it: a disabled Convex query still holds a live subscription, a skipped one does not.
-   * Closed searches leave the cache after a few seconds instead of staying subscribed.
+   * skips it: every closed search shares the one skipped cache entry, which fetches nothing.
+   * Closed searches leave the cache after a few seconds instead of staying in it.
    */
   channelSearch: (board: string, channel: string, text: string | null) => ({
-    ...convexQuery(
+    ...boardQuery(
       api.board.search,
       text === null ? "skip" : { board, q: text, channel, limit: CHANNEL_SEARCH_LIMIT },
     ),

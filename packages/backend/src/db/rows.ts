@@ -1,0 +1,307 @@
+// The rows of Factory's tables (migrations/0001_init.sql), as the app reads them: camelCase keys,
+// times as milliseconds, jsonb columns as plain values. A column that may be empty is null.
+
+export interface Author {
+  actor: string;
+  principal: string;
+  profile: string | null;
+}
+
+export type Role = "owner" | "member";
+export type TaskState =
+  | "waiting"
+  | "ready"
+  | "claimed"
+  | "blocked"
+  | "completed"
+  | "failed"
+  | "canceled";
+export type Permission = "read" | "post" | "react" | "label" | "manage";
+export interface GrantEntry {
+  channel: string;
+  can: Permission[];
+}
+/** Who can find a members-only channel: everyone in the board, or only its members. */
+export type ChannelVisibility = "public" | "private";
+
+/** A person who may sign in. principal = "user:<handle>". */
+export interface Person {
+  id: string;
+  authUserId: string;
+  email: string;
+  name: string;
+  handle: string;
+  role: Role;
+  createdAt: number;
+  disabledAt: number | null;
+}
+
+/** An API token. A person token acts as that person; a service key as service:<name>. */
+export interface Token {
+  id: string;
+  kind: "person" | "service";
+  name: string;
+  principal: string;
+  hash: string;
+  hint: string;
+  can: GrantEntry[] | null;
+  createdBy: string;
+  createdAt: number;
+  lastUsedAt: number | null;
+  revokedAt: number | null;
+}
+
+/** A principal or profile that has acted. actor = principal or principal+profile. */
+export interface Actor {
+  id: string;
+  actor: string;
+  principal: string;
+  profile: string | null;
+  handle: string;
+  kind: "person" | "agent" | "service";
+  firstSeenAt: number;
+  lastSeenAt: number;
+}
+
+export interface Board {
+  id: string;
+  name: string;
+  key: string;
+  nextMessage: number;
+  nextSeq: number;
+  createdAt: number;
+  createdBy: string;
+}
+
+/**
+ * A channel. With memberCount null it is an everyone channel; otherwise a members-only channel
+ * whose members are channel_members rows. visibility null means public.
+ */
+export interface Channel {
+  id: string;
+  boardId: string;
+  path: string;
+  createdAt: number;
+  createdBy: string;
+  threadCount: number;
+  lastActivityAt: number;
+  visibility: ChannelVisibility | null;
+  memberCount: number | null;
+  topic: string | null;
+  description: string | null;
+  updatedAt: number | null;
+}
+
+export interface ChannelMember {
+  id: string;
+  boardId: string;
+  channel: string;
+  principal: string;
+  addedBy: string;
+  addedAt: number;
+}
+
+export interface Label {
+  key: string;
+  value: string;
+}
+export interface Reaction {
+  emoji: string;
+  actors: string[];
+}
+
+/** A root (re null) or a reply. Thread fields are kept on roots only. */
+export interface Message {
+  id: string;
+  boardId: string;
+  n: number;
+  channel: string;
+  re: number | null;
+  replyTo: number | null;
+  title: string | null;
+  text: string;
+  author: Author;
+  labels: Label[];
+  reactions: Reaction[];
+  mentions: string[];
+  createdAt: number;
+  editedAt: number | null;
+  deleted: boolean;
+  deletedBy: string | null;
+  revision: number;
+  version: number;
+  replyCount: number;
+  lastReplyN: number | null;
+  lastPostN: number;
+  lastActivityAt: number;
+  isTask: boolean;
+  /** Roots only: up to 5 distinct reply authors, newest first. */
+  replyActors: string[] | null;
+  /** The idempotency key the message was created with, so a client can match its pending row. */
+  clientKey: string | null;
+}
+
+export interface Link {
+  id: string;
+  boardId: string;
+  a: number;
+  b: number;
+  by: string;
+  at: number;
+}
+
+export interface TaskClaim {
+  actor: string;
+  principal: string;
+  until: number;
+  tokenSha256: string;
+}
+export interface TaskHold {
+  kind: string | null;
+  reason: string;
+  by: string;
+  at: number;
+}
+
+/** Task state for a root that is a task. n is the root's message number. */
+export interface Task {
+  id: string;
+  boardId: string;
+  n: number;
+  channel: string;
+  state: TaskState;
+  owner: string;
+  createdBy: string;
+  assignee: string | null;
+  assigneePrincipal: string | null;
+  needs: number[];
+  epoch: number;
+  claim: TaskClaim | null;
+  hold: TaskHold | null;
+  result: string | null;
+  reason: string | null;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface TaskNeed {
+  id: string;
+  boardId: string;
+  task: number;
+  need: number;
+}
+
+/** One entry in the board's ordered log. by = null only for events the board causes itself. */
+export interface BoardEvent {
+  id: string;
+  boardId: string;
+  seq: number;
+  type: string;
+  at: number;
+  by: Author | null;
+  subject: number | null;
+  channel: string | null;
+  payload: Record<string, unknown>;
+  cause: string | null;
+}
+
+export interface Mention {
+  id: string;
+  boardId: string;
+  n: number;
+  root: number;
+  actor: string;
+  principal: string;
+  by: string;
+  at: number;
+  channel: string | null;
+}
+
+export interface ChannelRead {
+  id: string;
+  boardId: string;
+  principal: string;
+  channel: string;
+  readThroughN: number;
+  updatedAt: number;
+}
+
+export interface ThreadRead {
+  id: string;
+  boardId: string;
+  principal: string;
+  root: number;
+  readThroughN: number;
+  updatedAt: number;
+}
+
+export interface Invite {
+  id: string;
+  email: string;
+  role: Role;
+  tokenHash: string;
+  invitedBy: string;
+  invitedByName: string;
+  createdAt: number;
+  expiresAt: number;
+  lastSentAt: number;
+  acceptedAt: number | null;
+  revokedAt: number | null;
+}
+
+export interface AuthLimit {
+  id: string;
+  key: string;
+  count: number;
+  windowStart: number;
+  updatedAt: number;
+}
+
+export interface IdempotencyKey {
+  id: string;
+  boardId: string;
+  actor: string;
+  key: string;
+  requestHash: string;
+  response: unknown;
+  createdAt: number;
+}
+
+/** A chat session (D122). Its events live in Redis (D120). */
+export interface HarnessSession {
+  id: string;
+  sessionId: string;
+  owner: string;
+  title: string;
+  sandboxName: string;
+  conversationId: string;
+  createdAt: number;
+  lastTurnAt: number;
+}
+
+/** Every app table by its SQL name. Better Auth's auth_* tables are Better Auth's own. */
+export interface Tables {
+  people: Person;
+  tokens: Token;
+  actors: Actor;
+  boards: Board;
+  channels: Channel;
+  channel_members: ChannelMember;
+  messages: Message;
+  links: Link;
+  tasks: Task;
+  task_needs: TaskNeed;
+  events: BoardEvent;
+  mentions: Mention;
+  channel_reads: ChannelRead;
+  thread_reads: ThreadRead;
+  invites: Invite;
+  auth_limits: AuthLimit;
+  idempotency: IdempotencyKey;
+  harness_sessions: HarnessSession;
+}
+
+export type TableName = keyof Tables;
+/** A new row: the id is made by the database unless given. */
+export type NewRow<T extends TableName> = Omit<Tables[T], "id"> & { id?: string };
+export type RowPatch<T extends TableName> = Partial<Omit<Tables[T], "id">>;

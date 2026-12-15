@@ -16,6 +16,7 @@ import { Route as McpRouteImport } from './routes/mcp'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as SignInRouteImport } from './routes/sign-in'
 import { Route as AuthedChatRouteImport } from './routes/_authed/chat'
+import { Route as ApiRealtimeRouteImport } from './routes/api/realtime'
 import { Route as InviteTokenRouteImport } from './routes/invite.$token'
 import { Route as AuthedBoardIndexRouteImport } from './routes/_authed/board/index'
 import { Route as AuthedBoardBoardRouteImport } from './routes/_authed/board/$board'
@@ -23,6 +24,8 @@ import { Route as AuthedChatIndexRouteImport } from './routes/_authed/chat/index
 import { Route as AuthedChatSessionIdRouteImport } from './routes/_authed/chat/$sessionId'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
 import { Route as ApiChatSplatRouteImport } from './routes/api/chat/$'
+import { Route as ApiCronDailyRouteImport } from './routes/api/cron/daily'
+import { Route as ApiCronMinuteRouteImport } from './routes/api/cron/minute'
 import { Route as ApiV1SplatRouteImport } from './routes/api/v1/$'
 import { Route as AuthedBoardBoardIndexRouteImport } from './routes/_authed/board/$board/index'
 import { Route as AuthedBoardBoardInboxRouteImport } from './routes/_authed/board/$board/inbox'
@@ -70,6 +73,11 @@ const AuthedChatRoute = AuthedChatRouteImport.update({
   path: '/chat',
   getParentRoute: () => AuthedRoute,
 } as any)
+const ApiRealtimeRoute = ApiRealtimeRouteImport.update({
+  id: '/api/realtime',
+  path: '/api/realtime',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const InviteTokenRoute = InviteTokenRouteImport.update({
   id: '/invite/$token',
   path: '/invite/$token',
@@ -103,6 +111,16 @@ const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
 const ApiChatSplatRoute = ApiChatSplatRouteImport.update({
   id: '/api/chat/$',
   path: '/api/chat/$',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiCronDailyRoute = ApiCronDailyRouteImport.update({
+  id: '/api/cron/daily',
+  path: '/api/cron/daily',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiCronMinuteRoute = ApiCronMinuteRouteImport.update({
+  id: '/api/cron/minute',
+  path: '/api/cron/minute',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiV1SplatRoute = ApiV1SplatRouteImport.update({
@@ -180,11 +198,14 @@ export interface FileRoutesByFullPath {
   '/reset-password': typeof ResetPasswordRoute
   '/sign-in': typeof SignInRoute
   '/chat': typeof AuthedChatRouteWithChildren
+  '/api/realtime': typeof ApiRealtimeRoute
   '/invite/$token': typeof InviteTokenRoute
   '/board/$board': typeof AuthedBoardBoardRouteWithChildren
   '/chat/$sessionId': typeof AuthedChatSessionIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/chat/$': typeof ApiChatSplatRoute
+  '/api/cron/daily': typeof ApiCronDailyRoute
+  '/api/cron/minute': typeof ApiCronMinuteRoute
   '/api/v1/$': typeof ApiV1SplatRoute
   '/board/': typeof AuthedBoardIndexRoute
   '/chat/': typeof AuthedChatIndexRoute
@@ -206,10 +227,13 @@ export interface FileRoutesByTo {
   '/mcp': typeof McpRoute
   '/reset-password': typeof ResetPasswordRoute
   '/sign-in': typeof SignInRoute
+  '/api/realtime': typeof ApiRealtimeRoute
   '/invite/$token': typeof InviteTokenRoute
   '/chat/$sessionId': typeof AuthedChatSessionIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/chat/$': typeof ApiChatSplatRoute
+  '/api/cron/daily': typeof ApiCronDailyRoute
+  '/api/cron/minute': typeof ApiCronMinuteRoute
   '/api/v1/$': typeof ApiV1SplatRoute
   '/board': typeof AuthedBoardIndexRoute
   '/chat': typeof AuthedChatIndexRoute
@@ -233,11 +257,14 @@ export interface FileRoutesById {
   '/reset-password': typeof ResetPasswordRoute
   '/sign-in': typeof SignInRoute
   '/_authed/chat': typeof AuthedChatRouteWithChildren
+  '/api/realtime': typeof ApiRealtimeRoute
   '/invite/$token': typeof InviteTokenRoute
   '/_authed/board/$board': typeof AuthedBoardBoardRouteWithChildren
   '/_authed/chat/$sessionId': typeof AuthedChatSessionIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/chat/$': typeof ApiChatSplatRoute
+  '/api/cron/daily': typeof ApiCronDailyRoute
+  '/api/cron/minute': typeof ApiCronMinuteRoute
   '/api/v1/$': typeof ApiV1SplatRoute
   '/_authed/board/': typeof AuthedBoardIndexRoute
   '/_authed/chat/': typeof AuthedChatIndexRoute
@@ -262,11 +289,14 @@ export interface FileRouteTypes {
     | '/reset-password'
     | '/sign-in'
     | '/chat'
+    | '/api/realtime'
     | '/invite/$token'
     | '/board/$board'
     | '/chat/$sessionId'
     | '/api/auth/$'
     | '/api/chat/$'
+    | '/api/cron/daily'
+    | '/api/cron/minute'
     | '/api/v1/$'
     | '/board/'
     | '/chat/'
@@ -288,10 +318,13 @@ export interface FileRouteTypes {
     | '/mcp'
     | '/reset-password'
     | '/sign-in'
+    | '/api/realtime'
     | '/invite/$token'
     | '/chat/$sessionId'
     | '/api/auth/$'
     | '/api/chat/$'
+    | '/api/cron/daily'
+    | '/api/cron/minute'
     | '/api/v1/$'
     | '/board'
     | '/chat'
@@ -314,11 +347,14 @@ export interface FileRouteTypes {
     | '/reset-password'
     | '/sign-in'
     | '/_authed/chat'
+    | '/api/realtime'
     | '/invite/$token'
     | '/_authed/board/$board'
     | '/_authed/chat/$sessionId'
     | '/api/auth/$'
     | '/api/chat/$'
+    | '/api/cron/daily'
+    | '/api/cron/minute'
     | '/api/v1/$'
     | '/_authed/board/'
     | '/_authed/chat/'
@@ -342,9 +378,12 @@ export interface RootRouteChildren {
   McpRoute: typeof McpRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
   SignInRoute: typeof SignInRoute
+  ApiRealtimeRoute: typeof ApiRealtimeRoute
   InviteTokenRoute: typeof InviteTokenRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
   ApiChatSplatRoute: typeof ApiChatSplatRoute
+  ApiCronDailyRoute: typeof ApiCronDailyRoute
+  ApiCronMinuteRoute: typeof ApiCronMinuteRoute
   ApiV1SplatRoute: typeof ApiV1SplatRoute
 }
 
@@ -399,6 +438,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedChatRouteImport
       parentRoute: typeof AuthedRoute
     }
+    '/api/realtime': {
+      id: '/api/realtime'
+      path: '/api/realtime'
+      fullPath: '/api/realtime'
+      preLoaderRoute: typeof ApiRealtimeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/invite/$token': {
       id: '/invite/$token'
       path: '/invite/$token'
@@ -446,6 +492,20 @@ declare module '@tanstack/react-router' {
       path: '/api/chat/$'
       fullPath: '/api/chat/$'
       preLoaderRoute: typeof ApiChatSplatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/cron/daily': {
+      id: '/api/cron/daily'
+      path: '/api/cron/daily'
+      fullPath: '/api/cron/daily'
+      preLoaderRoute: typeof ApiCronDailyRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/cron/minute': {
+      id: '/api/cron/minute'
+      path: '/api/cron/minute'
+      fullPath: '/api/cron/minute'
+      preLoaderRoute: typeof ApiCronMinuteRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/v1/$': {
@@ -615,9 +675,12 @@ const rootRouteChildren: RootRouteChildren = {
   McpRoute: McpRoute,
   ResetPasswordRoute: ResetPasswordRoute,
   SignInRoute: SignInRoute,
+  ApiRealtimeRoute: ApiRealtimeRoute,
   InviteTokenRoute: InviteTokenRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
   ApiChatSplatRoute: ApiChatSplatRoute,
+  ApiCronDailyRoute: ApiCronDailyRoute,
+  ApiCronMinuteRoute: ApiCronMinuteRoute,
   ApiV1SplatRoute: ApiV1SplatRoute,
 }
 export const routeTree = rootRouteImport

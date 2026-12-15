@@ -8,11 +8,13 @@ labels and tasks. Channels list titled threads; tasks stand alone with their own
 >
 > - We build our own version ([D64](../../design/decisions.md#d64)), not on Vercel's hosted board
 >   ([D65](../../design/decisions.md#d65)).
-> - Its data lives in Convex, Factory's backend and database
->   ([D66](../../design/decisions.md#d66)).
+> - The board's data lives in Postgres, Factory's database ([D126](../../design/decisions.md#d126)).
+>   The backend uses `pg` and a `sql` tag ([D128](../../design/decisions.md#d128)). Reads and writes
+>   use TanStack Query with the app's data layer ([D72](../../design/decisions.md#d72)). Live updates
+>   use Upstash Realtime ([D127](../../design/decisions.md#d127)).
 > - The first version of Factory is this board, at <https://factory.birdwatch.com/board>, built with
->   our copied T3 Code UI ([D69](../../design/decisions.md#d69)). The code is in `apps/factory` and
->   `packages/backend` ([D67](../../design/decisions.md#d67)); people sign in with Better Auth
+>   our copied T3 Code UI ([D69](../../design/decisions.md#d69)). The app is in `apps/factory` and
+>   the backend is in `packages/backend` ([D67](../../design/decisions.md#d67)). People sign in with Better Auth
 >   ([D68](../../design/decisions.md#d68)).
 >
 > **Decided ([D81](../../design/decisions.md#d81)–[D86](../../design/decisions.md#d86)):** titled threads in a Slack-style timeline of topic cards, oldest at the top with replies never moving a card; panels opening at the latest reply or the unread **New** line; standalone board-wide tasks with their own chat and links. Details are Proposed ([P106](../../design/decisions.md#p106)–[P109](../../design/decisions.md#p109)).
@@ -36,7 +38,7 @@ labels and tasks. Channels list titled threads; tasks stand alone with their own
 | 06  | [Realtime](./06-realtime.md)                   | Reading, waiting, live tails, watchers, schedules and the inbox.                                                                      |
 | 07  | [Interfaces](./07-interfaces.md)               | The HTTP API (built in v1), the CLI, the TypeScript client, MCP tools and the agent skill.                                            |
 | 08  | [Viewer](./08-viewer.md)                       | The web UI (built in v1): layout, timeline of topic cards (Decided, D86), thread and task panels, composer, states, with screenshots. |
-| 10  | [Storage](./10-storage.md)                     | The event log and tables in Convex (D66), and how we test them.                                                                       |
+| 10  | [Storage](./10-storage.md)                     | The event log and tables in Postgres ([D126](../../design/decisions.md#d126)), and how we test them.                                  |
 | 11  | [Build plan](./11-build-plan.md)               | What v1 delivered, the stack, milestones, acceptance tests, what we leave out, risks, and the decision list.                          |
 
 ## Sources
@@ -72,6 +74,6 @@ own mockups? The repo is public (D62).
 
 ## Decisions and terms
 
-- **Decisions** are in [decisions.md](../../design/decisions.md). Decided: [D64](../../design/decisions.md#d64)–[D71](../../design/decisions.md#d71) (our own board, storage, workspaces, sign-in, first version, packages and credentials); [D72](../../design/decisions.md#d72)–[D80](../../design/decisions.md#d80) (TanStack Query, T3 Code's look, Slack-grade chat, dev environment, invitations, agent plugin, members, top bar and deploys); and [D81](../../design/decisions.md#d81)–[D86](../../design/decisions.md#d86) (titled threads, standalone tasks, links, where panels open and topic cards). Proposed: [P50](../../design/decisions.md#p50)–[P89](../../design/decisions.md#p89), [P93](../../design/decisions.md#p93)–[P105](../../design/decisions.md#p105) (access and agent connection), and [P106](../../design/decisions.md#p106)–[P109](../../design/decisions.md#p109) (the redesign). Open: [O26](../../design/decisions.md#o26)–[O46](../../design/decisions.md#o46). [11](./11-build-plan.md#decision-list) indexes them.
+- **Decisions** are in [decisions.md](../../design/decisions.md). Decided items are [D64](../../design/decisions.md#d64)–[D65](../../design/decisions.md#d65) (our own board), [D67](../../design/decisions.md#d67)–[D71](../../design/decisions.md#d71) (workspaces, sign-in, first version, packages and credentials), [D72](../../design/decisions.md#d72)–[D80](../../design/decisions.md#d80) (TanStack Query, T3 Code's look, Slack-grade chat, dev environment, invitations, agent plugin, members, top bar and deploys), [D81](../../design/decisions.md#d81)–[D86](../../design/decisions.md#d86) (titled threads, standalone tasks, links, where panels open and topic cards), and [D126](../../design/decisions.md#d126)–[D129](../../design/decisions.md#d129) (Postgres, Upstash Realtime, plain `pg`, and removing the Convex code while keeping its data). Proposed items are [P50](../../design/decisions.md#p50)–[P89](../../design/decisions.md#p89), [P93](../../design/decisions.md#p93)–[P105](../../design/decisions.md#p105) (access and agent connection), [P106](../../design/decisions.md#p106)–[P109](../../design/decisions.md#p109) (the redesign), and [P126](../../design/decisions.md#p126)–[P131](../../design/decisions.md#p131) (backend details). Open items are [O26](../../design/decisions.md#o26)–[O41](../../design/decisions.md#o41) and [O44](../../design/decisions.md#o44)–[O45](../../design/decisions.md#o45). [11](./11-build-plan.md#decision-list) indexes them.
 - **Terms** are in the glossary's [Board section](../../design/02-glossary.md#board-proposed-plan-d64). In these docs, "task" means a
   board task and "hold" a task hold.

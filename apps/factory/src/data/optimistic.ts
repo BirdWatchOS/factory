@@ -1,13 +1,11 @@
-// Optimistic changes: pure functions over Convex query results, applied through Convex's
-// optimistic local store (withOptimisticUpdate). Convex keeps them across server pushes and
-// rolls them back when the mutation fails, and the TanStack Query cache follows Convex.
+// Optimistic changes: pure functions over backend query results, applied through the optimistic
+// local store over the TanStack Query cache (data/local-store.ts). data/writes.ts keeps them until
+// the server's results replace them, and puts the earlier results back when the write fails.
 //
 // Every function here builds new objects and returns the input itself when nothing changed, so
 // unrelated rows keep their identity and do not re-render.
-import type { OptimisticLocalStore } from "convex/browser";
-import type { FunctionReference, FunctionReturnType } from "convex/server";
-
-import { api } from "~/lib/api";
+import type { OptimisticLocalStore } from "~/data/local-store";
+import { api, type FunctionReference, type FunctionReturnType } from "~/lib/api";
 import { titleOf, type MessageView, type TaskState, type TaskView } from "~/lib/board";
 
 // ---------- shapes ----------
@@ -509,7 +507,7 @@ function openState(needs: string[], needsMet: boolean | undefined): TaskState {
 /**
  * The task after a change, as the server will make it (lib/tasks.ts). Claim moves the epoch
  * on by one with a lease of `lease` seconds (900 by default). The server stays the judge: if
- * it refuses, Convex drops this change.
+ * it refuses, the write puts back the earlier results (data/writes.ts).
  */
 export function applyTaskTransition(
   task: TaskView,

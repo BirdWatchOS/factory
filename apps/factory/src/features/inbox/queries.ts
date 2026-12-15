@@ -1,16 +1,14 @@
 // The Inbox: blocked tasks that wait on you, mentions of you, and tasks assigned to you. The
 // server sends three lists; the page shows them as tabs, or all together newest first.
-import { convexQuery } from "@convex-dev/react-query";
-import type { FunctionReturnType } from "convex/server";
-
-import { api } from "~/lib/api";
+import { boardQuery } from "~/data/board-query";
+import { api, type FunctionReturnType } from "~/lib/api";
 
 export type InboxData = FunctionReturnType<typeof api.board.inbox>;
 export type InboxThread = InboxData["needsYou"][number];
 export type InboxMention = InboxData["mentions"][number];
 
 export function inboxQuery(board: string) {
-  return convexQuery(api.board.inbox, { board });
+  return boardQuery(api.board.inbox, { board });
 }
 
 export const INBOX_TABS = ["unread", "needs", "mentions", "assigned"] as const;

@@ -6,13 +6,7 @@
 // Design: docs/design/11-upstream-vendoring.md.
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "ignorePatterns": [
-    "**/routeTree.gen.ts",
-    "**/convex/_generated/**",
-    "**/.output/**",
-    "**/.tanstack/**",
-    "**/.nitro/**"
-  ],
+  "ignorePatterns": ["**/routeTree.gen.ts", "**/.output/**", "**/.tanstack/**", "**/.nitro/**"],
   "plugins": ["eslint", "oxc", "react", "unicorn", "typescript"],
   "jsPlugins": ["@shadcn/lint"],
   // Upstream: shadcn: { ui: "~/components/ui" }. Our copies of T3 Code's primitives, imported by
@@ -110,32 +104,6 @@
         "react/set-state-in-render": "error",
         "react/static-components": "error",
         "react/unsupported-syntax": "error"
-      }
-    },
-    // Reads and writes in the web app go through TanStack Query (D72), so the cache and the
-    // optimistic updates see every one. Convex's own React hooks would bypass both. Only the data
-    // layer, the bridge between the two, may use them. Decided: docs/design/decisions.md (D72).
-    {
-      "files": ["apps/factory/src/**/*.{ts,tsx}"],
-      "rules": {
-        "eslint/no-restricted-imports": [
-          "error",
-          {
-            "paths": [
-              {
-                "name": "convex/react",
-                "importNames": ["useQuery", "useMutation"],
-                "message": "Use convexQuery with TanStack Query (~/data/queries) or useBoardMutation (~/data/mutations)."
-              }
-            ]
-          }
-        ]
-      }
-    },
-    {
-      "files": ["apps/factory/src/data/**/*.{ts,tsx}"],
-      "rules": {
-        "eslint/no-restricted-imports": "off"
       }
     },
     // Upstream: apps/web/src/** without apps/web/src/components/ui/**, as an error. Call sites

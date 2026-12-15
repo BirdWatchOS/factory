@@ -1,5 +1,5 @@
 // @mentions as chips. A chip is stored as "@[actor]" (for example "@[user:toan+claude]"), the
-// form the server's mention parser reads (packages/backend/convex/lib/content.ts), and stored
+// form the server's mention parser reads (packages/backend/src/lib/content.ts), and stored
 // mentions turn back into chips when a message is edited. Backspace removes a chip whole.
 import { type JSONContent } from "@tiptap/core";
 import Mention from "@tiptap/extension-mention";

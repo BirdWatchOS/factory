@@ -4,15 +4,17 @@
 
 - The first client is a **web app** (D2).
 - The web app uses **TanStack Start** ([D14](./decisions.md#d14)).
-- The web app is `apps/factory` (`@birdwatch/factory-app`). Its backend and
-  its database are Convex, and the Convex code lives in `packages/backend`
-  (D66, D67).
-- People sign in with Better Auth, through the `@convex-dev/better-auth`
-  component (D68).
+- The web app is `apps/factory` (`@birdwatch/factory-app`). The backend
+  workspace is `packages/backend` (`@birdwatch/factory-backend`) (D67).
+- Factory stores its data in Postgres on Neon (D126). The backend uses
+  node-postgres (`pg`) and hand-written SQL (D128).
+- People sign in with Better Auth (D68).
 - The first version is the board, at `https://factory.birdwatch.com/board`,
   built with the copied T3 Code UI and our owned UI copies (D69).
-- Board data goes through TanStack Query paired with Convex, so changes show
-  on screen at once (D72).
+- Board data goes through TanStack Query and the web app's data layer, so
+  changes show on screen at once (D72).
+- The web app receives [live updates](./02-glossary.md#code-and-services)
+  through Upstash Realtime (D127).
 - The web app uses T3 Code's style and design, never its branding (D73).
 - The chat is as good as Slack's, in an app of enterprise quality, with
   full-text search (D74).
@@ -27,9 +29,42 @@
 on TanStack Start 1.170, Vite 8 with Nitro, React 19 with the React Compiler,
 and Tailwind 4.
 
-**Decided (D72).** The app reads and writes board data through TanStack
-Query and the [Convex deployment](./02-glossary.md#code-and-services).
-Reactive queries update screens over a WebSocket without polling.
+**Decided (D72).** The app reads and writes board data through TanStack Query
+and the data layer in `apps/factory/src/data`.
+
+| File under `apps/factory`                                | What it does                                                                                                                                                                               |
+| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `src/lib/api.ts`                                         | Gives typed references to public backend functions, such as `api.board.thread`.                                                                                                            |
+| `src/data/board-query.ts`                                | Builds TanStack Query options so loaders and components share a cache entry for each function and its arguments.                                                                           |
+| `src/data/call.ts`                                       | Calls the web app's server function. It sends writes from the tab one at a time, in order.                                                                                                 |
+| `src/data/writes.ts` and `src/data/local-store.ts`       | Apply optimistic changes to the cache at once and undo them if a write fails. After the last pending write answers, active backend queries fetch again and the rest fetch when next shown. |
+| `src/data/live-updates.tsx` and `src/data/connection.ts` | Listen for live updates and report when the stream is reconnecting (D127, P127).                                                                                                           |
+
+**Proposed (P127).** After a write commits, the backend publishes a
+`factory.changed` event through Upstash Realtime on the channels the write
+affects. The event carries the originating tab ID when there is one. It
+carries no board or chat content.
+
+| Channel                                 | Changes it covers                                                                |
+| --------------------------------------- | -------------------------------------------------------------------------------- |
+| `factory:<site host>:board:<board key>` | Board content, channels, members and read marks.                                 |
+| `factory:<site host>:people`            | People, roles, invitations, tokens, the list of boards and chat session records. |
+
+The site host comes from `SITE_URL` and keeps the channels of dev and
+production apart on the shared Upstash Redis database. The chat also uses
+that database for its events. `GET /api/realtime` checks for a signed-in
+person with an enabled account before opening a stream. It allows that
+site's people channel and the channels of boards that exist. A board page
+listens to its board channel and the people channel. A chat page listens to
+the people channel for session records.
+
+The tab that made a write skips its own event. Other tabs fetch their active
+backend queries again, grouping events that arrive close together into one
+refresh. After a gap of at least 2 seconds, the app shows a reconnecting
+status. When the stream connects after that gap, the app refreshes active
+backend queries once and marks the rest for a fetch when next shown. See the
+[Postgres, live updates and scheduled jobs sources](./references.md#postgres-live-updates-and-scheduled-jobs-read-2026-12-15)
+(read 2026-12-15).
 
 **Decided (D58, D69, D73).** From `packages/ui` the app uses the T3 Code
 primitives (button, dialog, input, menu, tooltip and others), the owned toast,
@@ -45,20 +80,20 @@ rendering, server functions and server routes. Factory uses Node 24. See the
 Factory shares Vite, React 19 and TanStack Router with T3 Code's web app
 (`_references/t3code/apps/web`). This keeps the copied UI close to upstream.
 
-| Concern           | T3 Code uses                                                 | Factory                                                                                                                                                                               |
-| ----------------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Framework / build | React 19, Vite (vite-plus), React Compiler                   | **TanStack Start** on Vite 8 with Nitro, React 19 and React Compiler (Decided, D14)                                                                                                   |
-| Router            | TanStack Router (generated route tree)                       | TanStack Router file routes in `apps/factory/src/routes/`; `tsr generate` writes the route tree (today)                                                                               |
-| Backend and data  | A long-lived local Node server with SQLite, over a WebSocket | Convex: database, functions, scheduled functions and HTTP actions (Decided, D66); the code is in `packages/backend` (Decided, D67)                                                    |
-| Sign-in           | —                                                            | Better Auth through `@convex-dev/better-auth` (Decided, D68); email and password only (Proposed, P86)                                                                                 |
-| State             | Effect atoms (`@effect/atom-react`) + Zustand                | TanStack Query (`@tanstack/react-query`) paired with Convex through `@convex-dev/react-query`, for optimistic UI (Decided, D72)                                                       |
-| Styling           | Tailwind 4, `tailwind-merge`, `class-variance-authority`     | Same, with T3 Code's look: palette, geometry, glass and fonts (Decided, D73), in `apps/factory/src/styles/theme.css` and `chat.css`                                                   |
-| Primitives        | `components/ui` on `@base-ui/react`                          | Vendored from T3 Code into `packages/ui` (Decided, D51); shadcn theme variable names (Proposed, P49), defined in `apps/factory/src/styles/theme.css`                                  |
-| Composer          | Tiptap 3                                                     | Tiptap 3 in the board's composer, styled by `.composer-tiptap` in `apps/factory/src/styles/chat.css`                                                                                  |
-| Markdown          | `@pierre/words` (patched WASM build) + KaTeX                 | Streamdown with a hardened config and `@streamdown/code` (Shiki) (Decided, D58), in `packages/ui/src/components/markdown.tsx`; links, mentions and `#12` thread links (Proposed, P95) |
-| Code + diffs      | `@pierre/diffs`, `@pierre/trees`                             | `@pierre/diffs` viewer (Proposed, P31) and `@pierre/trees` file tree (Decided, D58). Install both when the diff viewer is built.                                                      |
-| Long timelines    | `@legendapp/list`                                            | Legend List by default for session timelines, with a comparison against Message Scroller before choosing (Proposed).                                                                  |
-| Icons             | `lucide-react`                                               | Same (today)                                                                                                                                                                          |
+| Concern           | T3 Code uses                                                 | Factory                                                                                                                                                                                     |
+| ----------------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Framework / build | React 19, Vite (vite-plus), React Compiler                   | **TanStack Start** on Vite 8 with Nitro, React 19 and React Compiler (Decided, D14)                                                                                                         |
+| Router            | TanStack Router (generated route tree)                       | TanStack Router file routes in `apps/factory/src/routes/`; `tsr generate` writes the route tree (today)                                                                                     |
+| Backend and data  | A long-lived local Node server with SQLite, over a WebSocket | Postgres on Neon and hand-written SQL through node-postgres (Decided, D126, D128). The backend workspace is `packages/backend` (Decided, D67). It runs inside the web app (Proposed, P126). |
+| Sign-in           | —                                                            | Better Auth (Decided, D68) in the web app, with its tables in Postgres (D126). Email and password only (Proposed, P86).                                                                     |
+| State             | Effect atoms (`@effect/atom-react`) + Zustand                | TanStack Query and optimistic updates (Decided, D72). Upstash Realtime delivers live updates (Decided, D127).                                                                               |
+| Styling           | Tailwind 4, `tailwind-merge`, `class-variance-authority`     | Same, with T3 Code's look: palette, geometry, glass and fonts (Decided, D73), in `apps/factory/src/styles/theme.css` and `chat.css`                                                         |
+| Primitives        | `components/ui` on `@base-ui/react`                          | Vendored from T3 Code into `packages/ui` (Decided, D51); shadcn theme variable names (Proposed, P49), defined in `apps/factory/src/styles/theme.css`                                        |
+| Composer          | Tiptap 3                                                     | Tiptap 3 in the board's composer, styled by `.composer-tiptap` in `apps/factory/src/styles/chat.css`                                                                                        |
+| Markdown          | `@pierre/words` (patched WASM build) + KaTeX                 | Streamdown with a hardened config and `@streamdown/code` (Shiki) (Decided, D58), in `packages/ui/src/components/markdown.tsx`; links, mentions and `#12` thread links (Proposed, P95)       |
+| Code + diffs      | `@pierre/diffs`, `@pierre/trees`                             | `@pierre/diffs` viewer (Proposed, P31) and `@pierre/trees` file tree (Decided, D58). Install both when the diff viewer is built.                                                            |
+| Long timelines    | `@legendapp/list`                                            | Legend List by default for session timelines, with a comparison against Message Scroller before choosing (Proposed).                                                                        |
+| Icons             | `lucide-react`                                               | Same (today)                                                                                                                                                                                |
 
 **Proposed (P49).** Use shadcn's CSS variable names, including `--background`,
 `--foreground`, `--muted`, `--muted-foreground`, `--border`, `--ring`,
@@ -93,35 +128,55 @@ The paths are in `apps/factory/src/styles/app.css`.
 
 ### How we use Start (Proposed)
 
-**Proposed (P89).** The web app renders on the server and has four
-server pieces.
+**Proposed (P89).** The web app renders on the server. Its server functions
+and routes run the backend in the web app's process (P126).
 
-| Piece                     | File                                    | What it does                                                                                                                                                   |
-| ------------------------- | --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `/api/auth/*` route       | `apps/factory/src/routes/api/auth/$.ts` | Passes Better Auth's requests on to the Convex deployment, through `handler` from `convexBetterAuthReactStart` (`src/lib/auth-server.ts`).                     |
-| `/api/v1/*` route         | `apps/factory/src/routes/api/v1/$.ts`   | Forwards the board's HTTP API to the Convex HTTP actions (P87). It passes on only the `Authorization`, `Content-Type`, `X-Board-Profile` and `Accept` headers. |
-| `/mcp` route              | `apps/factory/src/routes/mcp.ts`        | The board's MCP server for coding agents (D77, P93). Its tools call the board's HTTP API with the caller's own token (`src/lib/mcp.ts`).                       |
-| `getAuth` server function | `apps/factory/src/routes/__root.tsx`    | Reads the session token on the server before the first render, so a signed-in page renders signed in.                                                          |
+| Piece                                           | File                                      | What it does                                                                                                                                                   |
+| ----------------------------------------------- | ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/api/auth/*` route                             | `apps/factory/src/routes/api/auth/$.ts`   | Serves Better Auth's sign-in, sign-out and password reset requests (D68, P86).                                                                                 |
+| `/api/v1/*` route                               | `apps/factory/src/routes/api/v1/$.ts`     | Serves the board's HTTP API through `handleBoardApi` in `packages/backend/src/http.ts` (P87).                                                                  |
+| `/mcp` route                                    | `apps/factory/src/routes/mcp.ts`          | Serves the board's MCP tools for coding agents (D77, P93). The tools call `handleBoardApi` in the same process with the caller's own token (`src/lib/mcp.ts`). |
+| `/api/realtime` route                           | `apps/factory/src/routes/api/realtime.ts` | Checks access and opens the live update stream (D127, P127).                                                                                                   |
+| `/api/cron/minute` and `/api/cron/daily` routes | `apps/factory/src/routes/api/cron/`       | Run scheduled jobs (P129).                                                                                                                                     |
+| `getSession` server function                    | `apps/factory/src/lib/session.ts`         | Reads the Better Auth session and UI cookies before the first render. The root route calls it through `loadSession`.                                           |
+| `callFunction` server function                  | `apps/factory/src/server/rpc.ts`          | Reads the Better Auth session from the request's cookies and calls a public backend function by name (P126).                                                   |
 
-**Decided (D123).** The chat adds one more server route: `/api/chat/*`
+**Proposed (P126).** `packages/backend/src/functions.ts` defines public and
+internal [server functions](./02-glossary.md#code-and-services) for queries,
+mutations and actions. Zod checks their arguments. Each query reads a single
+read-only `REPEATABLE READ` snapshot.
+Each mutation runs in one `SERIALIZABLE` transaction. A board write runs
+`READ COMMITTED` instead and locks its board's row first, so writes to one
+board wait in line and each reads what the last one stored. On a serialization
+conflict, a deadlock or a unique-key clash, the transaction can run again, up
+to 8 attempts total.
+Mutation handlers do database work. Email and other outside work runs after
+the commit through `ctx.after` or in an action. An action can call queries
+and mutations, each in its own transaction.
+
+**Decided (D128).** The backend uses the `sql` tag in
+`packages/backend/src/db/sql.ts` to send hand-written SQL and its parameters
+through node-postgres.
+
+**Proposed (P131).** `pnpm --filter @birdwatch/factory-backend test` runs
+Vitest against PGlite, Postgres in memory. Each test that uses the database
+gets its own copy of a migrated database (`packages/backend/src/test/setup.ts`). The tests run
+without a server.
+
+**Decided (D123).** The chat uses the `/api/chat/*` server route
 (`apps/factory/src/routes/api/chat/$.ts`). It creates chats, sends messages, stops turns and
 serves events. Each turn runs as a Vercel Workflow run, which the `workflow()` plugin in
 `apps/factory/vite.config.ts` builds. See [16](./16-harness-sandbox.md#the-flow-of-a-turn).
 
-A route on the app's own domain passes sign-in to Convex, so the session
-cookie belongs to the app, and `getToken` reads it on the server. See the
-[`@convex-dev/better-auth` guide for TanStack Start](./references.md#first-version-convex-better-auth-and-hosting-read-2026-12-07)
-(read 2026-12-07).
-
-Agents can call the forwarder at `https://factory.birdwatch.com/api/v1/...`.
+Agents can call the board's HTTP API at `https://factory.birdwatch.com/api/v1/...` (P87).
 The MCP server uses `https://factory.birdwatch.com/mcp` (Decided, D77).
 
 ### Hosting (Proposed, P85)
 
-**Decided (D75):** a dev environment runs beside production:
-`https://dev.factory.birdwatch.com`, served by the Vercel project
-`factory-dev` from the git branch `dev`, with its own Convex dev deployment
-and its own data.
+**Decided (D75, D126).** The Vercel project `factory-dev` serves the dev
+environment at `https://dev.factory.birdwatch.com` from the `dev` branch.
+Dev and production each have their own Postgres database named `factory`
+on Neon in AWS `us-east-2` (Ohio).
 
 - Vercel project `factory`, root directory `apps/factory`, framework
   `tanstack-start` (in `apps/factory/vercel.json`), Node 24 (`engines` in
@@ -130,34 +185,64 @@ and its own data.
 - DNS: a CNAME record `factory.birdwatch.com` → `cname.vercel-dns.com`, in
   the `birdwatch.com` zone on Route 53 (Amazon's DNS service).
 - **Merging deploys (Decided, D80).** Vercel watches the GitHub repo. A push
-  or merge to `main` deploys production. The build pushes the backend to the
-  production Convex deployment (with `CONVEX_DEPLOY_KEY`, a sensitive
-  variable of the Vercel project `factory`), then builds the web app. A push
-  or merge to `dev` deploys the dev environment the same way. Each project's
-  ignore-build command skips every other branch, so pull requests get no
-  preview deployment.
+  or merge to `main` deploys production. A push or merge to `dev` deploys
+  the dev environment. Each project skips builds for other branches.
+- **Proposed (P128).** The build command in `apps/factory/vercel.json`
+  runs `pnpm --filter @birdwatch/factory-backend run migrate` before building
+  the web app. The command uses the project's `DATABASE_URL`. It applies
+  `packages/backend/migrations/NNNN_name.sql` files in name order and records
+  them in `schema_migrations`. Each file runs in its own transaction under
+  an advisory lock.
+- **Proposed (P129).** Vercel Schedules runs `expire-claims` every minute.
+  `GET /api/cron/minute` ends lapsed task claims with `lease_ended`. Reads
+  already show lapsed claims as ready. The `daily-cleanup` job calls
+  `GET /api/cron/daily` at 04:00 UTC to delete idempotency keys older than 7
+  days and per-email sign-in and reset limits untouched for a day. Both
+  routes return `401` unless the request sends the project's `CRON_SECRET`
+  as a bearer token.
+- **Proposed (P130).** `apps/factory/vercel.json` runs functions in `cle1`
+  (Cleveland), near the Neon databases, because a request makes several
+  database round trips. See the [Postgres, live updates and scheduled jobs
+  sources](./references.md#postgres-live-updates-and-scheduled-jobs-read-2026-12-15)
+  (read 2026-12-15).
 - To deploy by hand, run `vercel deploy --prod` from the repo root. The project link is
   in `.vercel/` (git-ignored). `.vercelignore` keeps `.envs/`, `.env*`,
   `_references/`, `.agents/`, `.claude/`, `node_modules` and build output
   out of the upload.
-- The Vercel project sets `VITE_CONVEX_URL` (the deployment's
-  `.convex.cloud` URL) and `VITE_CONVEX_SITE_URL` (its `.convex.site` URL,
-  where HTTP actions run). Any `VITE_*` variable is bundled into the client:
-  never put a secret there. `BETTER_AUTH_SECRET` and `SITE_URL` are
-  environment variables of the Convex deployment, as the Better Auth guide
-  sets them.
+- Each Vercel project sets `DATABASE_URL`, `BETTER_AUTH_SECRET`, `SITE_URL`,
+  `SENDGRID_API_KEY`, `EMAIL_FROM`, `CRON_SECRET`, `UPSTASH_REDIS_REST_URL`,
+  `UPSTASH_REDIS_REST_TOKEN` and `ANTHROPIC_API_KEY`.
+- `.envs/.env.production` holds production values, including `CRON_SECRET`,
+  and `DEV_*` values, including `DEV_CRON_SECRET` (D71). `.envs/.env.dev`
+  holds the dev database's `DATABASE_URL`. For `pnpm dev`, use the dev
+  database's `DATABASE_URL` and set `BETTER_AUTH_SECRET`, `SITE_URL`,
+  `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN`.
 
 ## Sign-in
 
-**Decided (D68):** Better Auth signs people in, through the
-`@convex-dev/better-auth` component. Its tables live in Convex.
+**Decided (D68, D126).** Better Auth 1.7 runs inside the web app at
+`/api/auth/*`. Its configuration is in `packages/backend/src/auth.ts` and its
+tables are in Postgres. The session cookie belongs to the web app's domain.
+See the [Better Auth and TanStack Start sources](./references.md#web-app-tanstack-start-read-2026-12-05)
+(read 2026-12-05).
 
-**Proposed (P86):** email and password only, with passwords of at least 12
-characters. Public sign-up is off. An owner invites people by email, and
-password reset mails go out the same way, through SendGrid (Decided, D76).
-`seed:setup` (`packages/backend/convex/seed.ts`) adds the
-first owner and the board `main`, once, after the first deploy. Every page
-under `/board` or `/chat` needs a signed-in person; anyone else goes to `/sign-in`.
+**Proposed (P86).** People sign in with email and a password of at least 12
+characters. Owners invite new people by email. Invitations and
+password reset emails go through SendGrid (Decided, D76).
+Every page under `/board` or `/chat` needs a signed-in person. The app sends
+signed-out visitors to `/sign-in`.
+
+Run the seed script once for a new database to add the first owner and the
+board `main` (`packages/backend/scripts/seed.ts`). Set `SEED_PASSWORD`,
+`DATABASE_URL`, `BETTER_AUTH_SECRET` and `SITE_URL` for that deployment.
+
+```sh
+pnpm --filter @birdwatch/factory-backend run seed --email you@example.com --name "Your Name"
+```
+
+**Proposed (P100).** Better Auth limits sign-in by client address using
+Vercel's `x-real-ip` and `x-forwarded-for` headers. Factory also limits
+sign-in attempts and password reset emails per email address.
 
 Agents do not sign in. They call the board's HTTP API with a personal token or
 a service key (P87; see the [board API](../board/api.md)).

@@ -18,7 +18,6 @@ import {
 import { SharedTooltipTrigger } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/shared-tooltip";
 import { Spinner } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/spinner";
 import { Textarea } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/textarea";
-import { convexQuery } from "@convex-dev/react-query";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import {
@@ -54,6 +53,7 @@ import { ClockTime, RelativeTime } from "~/components/time";
 import { useActorNames } from "~/features/chat/queries";
 import { useEditMutation } from "~/features/chat/mutations";
 import { useHoldScrollPosition } from "~/features/chat/message/hold-scroll-position";
+import { boardQuery } from "~/data/board-query";
 import { q, useMe } from "~/data/queries";
 import { api } from "~/lib/api";
 import { type MessageView, type TaskView, type Thread, actorName } from "~/lib/board";
@@ -429,9 +429,9 @@ function AssigneeRow({
   names: ReadonlyMap<string, string>;
   note: string | null;
 }) {
-  // A skipped query, not enabled: false: a disabled query would still hold a Convex subscription.
+  // A skipped query when you cannot assign: one shared cache entry that fetches nothing.
   const mentionables = useQuery(
-    actions.canAssign ? q.mentionables() : convexQuery(api.board.mentionables, "skip"),
+    actions.canAssign ? q.mentionables() : boardQuery(api.board.mentionables, "skip"),
   ).data;
   // The server lets you assign only your own actors: you, or one of your agents.
   const options: ActorOption[] = (mentionables ?? []).filter((option) =>
@@ -584,7 +584,7 @@ function NeedsRow({
   needsRefs: readonly TaskRef[];
 }) {
   const open = useQuery(
-    actions.canChangeNeeds ? taskQueries.open(board) : convexQuery(api.board.tasks, "skip"),
+    actions.canChangeNeeds ? taskQueries.open(board) : boardQuery(api.board.tasks, "skip"),
   ).data;
   if (!actions.canChangeNeeds) {
     if (task.needs.length === 0) return null;

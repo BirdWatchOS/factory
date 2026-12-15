@@ -1,9 +1,9 @@
-// What the board shows while the live connection is down. Each part waits until the connection
-// has been down for 2 seconds (useConnectionStatus), so a blip shows nothing.
+// What the board shows while the live updates stream is down. Each part waits until the stream
+// has been down for 2 seconds (useConnectionStatus), so a blip shows nothing. Everything is
+// fetched again once it is back (data/live-updates.tsx).
 // - ConnectionStatus: the reconnecting dot beside the board name.
 // - ConnectionBanner: a slim line under every page's top bar, so it shows with the sidebar
-//   closed and on phones too. Writes made meanwhile look saved (they are queued), so it says
-//   they will sync.
+//   closed and on phones too.
 // - ConnectionAnnouncer: the one live region screen readers hear. It is always mounted and only
 //   its text changes, which is what screen readers announce.
 // After t3code@cba2f06 apps/web/src/components/ConnectionStatusDot.tsx.
@@ -13,7 +13,7 @@ import { useState } from "react";
 
 import { useConnectionStatus } from "~/data/connection";
 
-const LABEL = "Reconnecting. Your changes are sent when the connection is back.";
+const LABEL = "Reconnecting. Live updates are paused until the connection is back.";
 
 export function ConnectionStatus() {
   const status = useConnectionStatus();
@@ -51,7 +51,7 @@ export function ConnectionBanner() {
       data-connection-banner=""
     >
       <CloudOffIcon className="size-3.5 shrink-0" />
-      <span className="truncate">Reconnecting… changes will sync</span>
+      <span className="truncate">Reconnecting… live updates paused</span>
     </div>
   );
 }
@@ -64,7 +64,7 @@ export function ConnectionAnnouncer() {
   const [dropped, setDropped] = useState(false);
   if (down && !dropped) setDropped(true);
   const text = down
-    ? "Reconnecting. Your changes will sync when the connection is back."
+    ? "Reconnecting. Live updates are paused until the connection is back."
     : dropped
       ? "Connected again."
       : "";

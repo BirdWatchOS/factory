@@ -1,6 +1,6 @@
 // Emoji names for `:` completion and ":name:" shortcuts, loaded the first time someone types `:`
 // so the names stay out of the first page load. Names follow the server's emoji rules
-// (packages/backend/convex/lib/emoji.ts): CLDR short names like thumbs_up, plus a few aliases.
+// (packages/backend/src/lib/emoji.ts): CLDR short names like thumbs_up, plus a few aliases.
 import { matchSorter, rankings } from "match-sorter";
 import { useEffect, useSyncExternalStore } from "react";
 
@@ -54,7 +54,7 @@ const listeners = new Set<() => void>();
 async function build(): Promise<EmojiIndex> {
   const [data, emoji] = await Promise.all([
     import("unicode-emoji-json/data-by-emoji.json"),
-    import("@birdwatch/factory-backend/convex/lib/emoji"),
+    import("@birdwatch/factory-backend/lib/emoji"),
   ]);
   const entries = Object.entries(data.default as Record<string, EmojiEntry>);
   const aliasesOf = new Map<string, string[]>();
