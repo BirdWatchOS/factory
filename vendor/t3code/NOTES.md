@@ -80,7 +80,7 @@ instead of rebuilding it by hand. An unchanged copy syncs with no thought; a han
   `WorkspaceBreadcrumb`, `WorkspacePageContainer`, `CommandPaletteContent` (the body of the
   quick switcher) and `SettingsGroup`.
 - Not copied: `components/RightPanelSheet.tsx`. The app does not use it: the board's right
-  panel is its own `apps/factory-new/src/shell/right-panel.tsx`, on `ui/sheet`.
+  panel is its own `apps/factory/src/shell/right-panel.tsx`, on `ui/sheet`.
 
 ### Code preparation file sets (D60): what we left out
 
@@ -191,7 +191,7 @@ The primitives import no CSS. Their class names expect the host stylesheet (upst
 `apps/web/src/index.css`) to define these. **Decided (D73):** the app uses T3
 Code's look and feel, palette and geometry included, but never its branding: no named themes
 (such as T3 Chat's), stage art, wordmark or product copy. Our values live in
-`apps/factory-new/src/styles/theme.css` and `chat.css`, written after `index.css` (see
+`apps/factory/src/styles/theme.css` and `chat.css`, written after `index.css` (see
 [THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md)).
 
 This list comes from the vendored files: their class names and their `var(--…)` and
@@ -199,7 +199,7 @@ This list comes from the vendored files: their class names and their `var(--…)
 
 - **React Compiler.** Upstream builds `apps/web` with it (`@vitejs/plugin-react` with
   `compiler: true`), and its lint rules ban manual `useMemo` and `useCallback`. The copies
-  work without it but re-render more. `apps/factory-new` turns it on.
+  work without it but re-render more. `apps/factory` turns it on.
 - **Tailwind 4**, class-based dark mode: `@custom-variant dark (&:is(.dark, .dark *));`.
   Tailwind must scan `packages/ui/src` (`@source`).
 - **Base rules**: `* { @apply border-border outline-ring/50; }`. Components use bare

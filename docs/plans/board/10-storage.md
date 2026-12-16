@@ -327,7 +327,7 @@ and whether to test a restore.
 `pnpm --filter @birdwatch/factory-backend run migrate` to apply them in filename order.
 Each file runs in its own transaction under a Postgres advisory lock. The same transaction
 records the filename in `schema_migrations`. The Vercel `buildCommand` in
-`apps/factory-new/vercel.json` runs migrations before building the app.
+`apps/factory/vercel.json` runs migrations before building the app.
 
 ## Moving tasks out of channels
 

@@ -18,7 +18,7 @@ See the [installed package sources](../design/references.md#web-ui-libraries-and
 
 ## In the web app
 
-`apps/factory-new/package.json` pins these build and UI libraries. Versions and licenses
+`apps/factory/package.json` pins these build and UI libraries. Versions and licenses
 come from the workspace and installed `package.json` files (read 2026-12-16).
 
 | Library                        | Version      | License | For                                                                              |
@@ -31,21 +31,21 @@ come from the workspace and installed `package.json` files (read 2026-12-16).
 | `frimousse`                    | 0.4.0        | MIT     | The emoji picker (P94).                                                          |
 | `emojibase-data`               | 18.0.0       | MIT     | The picker's emoji list, served from our own origin (P94).                       |
 | `match-sorter`                 | 8.3.2        | MIT     | Ranks matches in the pickers (people, tasks, channels, labels).                  |
-| `date-fns`, `@date-fns/tz`     | 4.4.0, 1.5.0 | MIT     | Times in the reader's time zone, through `apps/factory-new/src/lib/time.ts`.     |
+| `date-fns`, `@date-fns/tz`     | 4.4.0, 1.5.0 | MIT     | Times in the reader's time zone, through `apps/factory/src/lib/time.ts`.         |
 
 The two fonts are under the SIL Open Font License, and they ship inside the build, so they
 belong in `THIRD_PARTY_NOTICES.md`.
 
 ## Emoji picker (frimousse)
 
-`apps/factory-new/src/components/emoji-picker.tsx` wraps frimousse's `EmojiPicker` parts in our
+`apps/factory/src/components/emoji-picker.tsx` wraps frimousse's `EmojiPicker` parts in our
 popover: search, the emoji grid (8 columns), the hovered emoji's name and the skin tone choice.
 It hands back the emoji character.
 
 - frimousse fetches `<emojibaseUrl>/en/data.json` and `messages.json`. Its default
   `emojibaseUrl` is a public CDN; ours is `/emojibase`, so no CDN is called at run time.
-- Before `next build`, `apps/factory-new/scripts/copy-emojibase.ts` copies `data.json` and
-  `messages.json` from `emojibase-data/en/` to `apps/factory-new/public/emojibase/en/`.
+- Before `next build`, `apps/factory/scripts/copy-emojibase.ts` copies `data.json` and
+  `messages.json` from `emojibase-data/en/` to `apps/factory/public/emojibase/en/`.
 - frimousse 0.4.0 lists `emojibase-data` ^16 as its own dependency; we serve 18.0.0, which has
   the same file shape (emoji with `label`, `emoji`, `group`, `tags`, `version` and `skins`, and
   a `messages.json` with `groups` and `skinTones`, the fields frimousse reads). Re-check when
@@ -139,10 +139,10 @@ A single newline in a message shows as a line break (`white-space: pre-line` on 
 - Tailwind must scan Streamdown's files, or its classes are missing. With pnpm the files live
   under `packages/ui/node_modules/streamdown/dist/` (a link into `node_modules/.pnpm`). Point an
   `@source` at that path from the app's CSS, and at `@streamdown/code/dist/`.
-  `apps/factory-new/src/styles/app.css` does this.
+  `apps/factory/src/styles/app.css` does this.
 - `@streamdown/code` uses Shiki's JavaScript engine. The Turbopack alias in
-  `apps/factory-new/next.config.ts` points `shiki/wasm` at a stand-in that throws
-  (`apps/factory-new/src/lib/shiki-wasm-stub.ts`). This keeps WebAssembly out of the build.
+  `apps/factory/next.config.ts` points `shiki/wasm` at a stand-in that throws
+  (`apps/factory/src/lib/shiki-wasm-stub.ts`). This keeps WebAssembly out of the build.
 - Mermaid, math and CJK are separate plugins. The app uses Streamdown without them.
 - **Open.** Should Markdown and diffs share Pierre's highlighter? See [09](../design/09-webapp.md#stack).
 

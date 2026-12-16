@@ -8,7 +8,7 @@ import type { BundledLanguage, CodeHighlighterPlugin, ThemeInput } from "streamd
 
 /**
  * The languages @streamdown/code highlights: every key of Shiki 4.6's bundledLanguages (ids and
- * aliases). apps/factory-new/src/components/message-text.test.tsx checks it against the plugin.
+ * aliases). apps/factory/src/components/message-text.test.tsx checks it against the plugin.
  */
 export const CODE_LANGUAGES: readonly BundledLanguage[] = [
   "abap",

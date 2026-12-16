@@ -12,7 +12,7 @@ Claude Code through the Claude Agent SDK (`@anthropic-ai/claude-agent-sdk` 0.3.3
 others come later.
 
 **Decided (D119–D123, D131, D135).** Harness sessions run on Vercel Workflow and Upstash Redis,
-and the first version is the simple chat at `/chat` in `apps/factory-new`. Each session runs on a
+and the first version is the simple chat at `/chat` in `apps/factory`. Each session runs on a
 [host](../../docs/design/02-glossary.md#harnesses): today its own Vercel Sandbox, later also a
 machine. The [runner](../../docs/design/02-glossary.md#harnesses) is this package's program. For
 each message, the chat turn's Vercel Workflow run in the web app starts the runner on the host, and
@@ -43,13 +43,13 @@ Tests sit next to the code (`*.test.ts`).
 
 ## What runs where
 
-| Part                                        | Where it runs                               | Code                                                                                                    |
-| ------------------------------------------- | ------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| Generic types, Redis keys and scripts       | The web app and the host                    | `src/generic/`                                                                                          |
-| The runner and the Claude Code folder       | The host: the sandbox today                 | `src/runner/`, `src/claude-code/`                                                                       |
-| The chat route and the chat turn's workflow | The web app, on Vercel                      | In `apps/factory-new/src/`: `app/api/chat/[[...path]]/route.ts`, `server/chat-api.ts` and `workflows/`. |
-| Sandbox and Redis helpers                   | The web app's workflow steps and chat route | `apps/factory-new/src/harness/`                                                                         |
-| The session record                          | The web app, in Postgres                    | `packages/backend/src/harnessSessions.ts`                                                               |
+| Part                                        | Where it runs                               | Code                                                                                                |
+| ------------------------------------------- | ------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| Generic types, Redis keys and scripts       | The web app and the host                    | `src/generic/`                                                                                      |
+| The runner and the Claude Code folder       | The host: the sandbox today                 | `src/runner/`, `src/claude-code/`                                                                   |
+| The chat route and the chat turn's workflow | The web app, on Vercel                      | In `apps/factory/src/`: `app/api/chat/[[...path]]/route.ts`, `server/chat-api.ts` and `workflows/`. |
+| Sandbox and Redis helpers                   | The web app's workflow steps and chat route | `apps/factory/src/harness/`                                                                         |
+| The session record                          | The web app, in Postgres                    | `packages/backend/src/harnessSessions.ts`                                                           |
 
 ## The runner
 

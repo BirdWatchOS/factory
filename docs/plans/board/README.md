@@ -13,7 +13,7 @@ labels and tasks. Channels list titled threads; tasks stand alone with their own
 >   use TanStack Query with the app's data layer ([D72](../../design/decisions.md#d72)). Live updates
 >   use Upstash Realtime ([D127](../../design/decisions.md#d127)).
 > - The first version of Factory is this board, at <https://factory.birdwatch.com/board>, built with
->   our copied T3 Code UI ([D69](../../design/decisions.md#d69)). The Next.js app in `apps/factory-new`
+>   our copied T3 Code UI ([D69](../../design/decisions.md#d69)). The Next.js app in `apps/factory`
 >   serves static pages that load data in the browser ([D141](../../design/decisions.md#d141)). The
 >   backend is in `packages/backend` ([D67](../../design/decisions.md#d67)). People sign in with
 >   Better Auth ([D68](../../design/decisions.md#d68)).
