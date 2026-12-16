@@ -1,6 +1,5 @@
 // Clock times, day labels and ages, always in the person's time zone (date-fns + @date-fns/tz).
-// Signed-in pages use the browser's current zone. The provider also accepts the zone remembered
-// in the factory_tz cookie as a fallback.
+// Signed-in pages render only in the browser, so they use the browser's current zone.
 import { TZDate } from "@date-fns/tz";
 import {
   differenceInCalendarDays,
@@ -15,7 +14,7 @@ import { createContext, createElement, type ReactNode, use, useSyncExternalStore
 /** The zone used when no valid time zone is available. */
 export const FALLBACK_TIME_ZONE = "UTC";
 
-/** The zone name when the runtime knows it, else null. Guards cookie values before use. */
+/** The zone name when the runtime knows it, else null. */
 export function validTimeZone(value: string | null | undefined): string | null {
   if (!value) return null;
   try {
@@ -39,19 +38,9 @@ const TimeZoneContext = createContext<string>(FALLBACK_TIME_ZONE);
 
 const subscribeNever = () => () => {};
 
-/**
- * Gives every time on the page one zone. The browser reads its current zone. The fallback
- * snapshot uses `value` from the factory_tz cookie if valid, or UTC.
- */
-export function TimeZoneProvider({
-  value,
-  children,
-}: {
-  value: string | null | undefined;
-  children: ReactNode;
-}) {
-  const serverZone = validTimeZone(value) ?? FALLBACK_TIME_ZONE;
-  const zone = useSyncExternalStore(subscribeNever, browserTimeZone, () => serverZone);
+/** Gives every time on the page one zone: the browser's, or UTC outside a browser. */
+export function TimeZoneProvider({ children }: { children: ReactNode }) {
+  const zone = useSyncExternalStore(subscribeNever, browserTimeZone, () => FALLBACK_TIME_ZONE);
   return createElement(TimeZoneContext, { value: zone }, children);
 }
 
