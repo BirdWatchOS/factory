@@ -8,5 +8,4 @@ export const UI_COOKIES = {
   threadWidth: "factory_thread_width",
   channelsOpen: "factory_channels_open",
   theme: "factory_theme",
-  tz: "factory_tz",
 } as const satisfies Record<keyof UiState, string>;

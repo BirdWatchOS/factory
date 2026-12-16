@@ -4,13 +4,12 @@
 // namespace. It comes from GET /api/session (src/server/session.ts) once per page load: sign-in
 // and sign-out both load the page again, so it cannot go stale.
 //
-// The UI values (sidebar, thread panel, channels section, theme, time zone) live in cookies, which
+// The UI values (sidebar, thread panel, channels section, theme) live in cookies, which
 // the browser reads itself. The pages that use them render only in the browser
 // (app/(signed-in)/layout.tsx), so their first render already shows the remembered layout.
 import { queryOptions, useSuspenseQuery } from "@tanstack/react-query";
 import { useSyncExternalStore } from "react";
 
-import { validTimeZone } from "~/lib/time";
 import { UI_COOKIES } from "~/lib/ui-cookies";
 
 export type Theme = "system" | "light" | "dark";
@@ -22,8 +21,6 @@ export interface UiState {
   threadWidth: number | null;
   channelsOpen: boolean;
   theme: Theme;
-  /** The browser's time zone as of its last visit; null on a first visit. */
-  tz: string | null;
 }
 
 export interface Session {
@@ -43,7 +40,6 @@ export const DEFAULT_UI: UiState = {
   threadWidth: null,
   channelsOpen: true,
   theme: "system",
-  tz: null,
 };
 
 const MAX_AGE_SECONDS = 60 * 60 * 24 * 365;
@@ -81,7 +77,6 @@ export function parseUi(cookies: Record<string, string | undefined>): UiState {
     threadWidth: parseWidth(read("threadWidth")),
     channelsOpen: parseFlag(read("channelsOpen"), DEFAULT_UI.channelsOpen),
     theme: parseTheme(read("theme")),
-    tz: validTimeZone(read("tz")),
   };
 }
 

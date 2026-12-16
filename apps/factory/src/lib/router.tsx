@@ -232,15 +232,6 @@ export function useSearch<T>(validate?: (search: Search) => T): T | Search {
   }, [query, validate]);
 }
 
-/** True once the page has hydrated in the browser. */
-export function useHydrated(): boolean {
-  return useSyncExternalStore(subscribeNever, getTrue, getFalse);
-}
-
-const subscribeNever = () => () => undefined;
-const getTrue = () => true;
-const getFalse = () => false;
-
 export type LinkProps = Omit<ComponentProps<"a">, "href"> &
   Target & {
     /** A ready address on this site, used as it is instead of to, params and search. */

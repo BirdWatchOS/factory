@@ -1,6 +1,6 @@
 import { publicFunction } from "@birdwatch/factory-backend/api";
 import { sessionFromHeaders } from "@birdwatch/factory-backend/auth";
-import { type Kind, runFunction } from "@birdwatch/factory-backend/functions";
+import { runFunction } from "@birdwatch/factory-backend/functions";
 import { type BoardErrorData, isBoardError } from "@birdwatch/factory-backend/lib/errors";
 import * as z from "zod";
 
@@ -11,17 +11,9 @@ import { isCrossSite } from "~/harness/chat-request";
 // session the request's cookies carry, and answers JSON: { ok: true, value } or
 // { ok: false, error } with the board error's code, message and status.
 
-export interface RpcInput {
-  kind: Kind;
-  /** The function's name, such as "board.thread". */
-  name: string;
-  args: unknown;
-  /** The browser tab that asked, so its own live update echo can be skipped. */
-  origin: string | null;
-}
-
 export type RpcResult = { ok: true; value: unknown } | { ok: false; error: BoardErrorData };
 
+/** A call: the function's kind and name ("board.thread"), its args, and the browser tab that asked. */
 const rpcInput = z.object({
   kind: z.enum(["query", "mutation", "action"]),
   name: z.string().max(200),
