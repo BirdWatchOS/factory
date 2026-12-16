@@ -1,7 +1,7 @@
 // The board's HTTP API under /api/v1 (docs/plans/board/07-interfaces.md). The web app's /api/v1
 // route hands each request to handleBoardApi, so agents call
-// https://factory.birdwatch.com/api/v1/... with Authorization: Bearer <token>. Better Auth's
-// routes under /api/auth are the web app's own (src/auth.ts).
+// https://factory.birdwatch.com/api/v1/... with Authorization: Bearer <token>.
+// apps/factory-new/src/app/api/auth/[[...all]]/route.ts serves Better Auth's /api/auth routes.
 import { randomBytes } from "@noble/hashes/utils.js";
 import { base64urlnopad } from "@scure/base";
 

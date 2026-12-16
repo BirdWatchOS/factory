@@ -6,7 +6,5 @@ _references
 .agents
 .claude
 **/node_modules
-**/.output
-**/.tanstack
-**/.nitro
+**/.next
 **/.turbo

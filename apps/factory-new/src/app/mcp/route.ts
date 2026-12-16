@@ -1,0 +1,15 @@
+import { serveMcp } from "~/lib/mcp";
+
+// The board's MCP server for coding agents, at https://factory.birdwatch.com/mcp
+// (src/lib/mcp.ts). Setup guide: docs/board/agents.md.
+export function GET(request: Request): Promise<Response> | Response {
+  return serveMcp(request);
+}
+
+export function POST(request: Request): Promise<Response> | Response {
+  return serveMcp(request);
+}
+
+export function DELETE(request: Request): Promise<Response> | Response {
+  return serveMcp(request);
+}

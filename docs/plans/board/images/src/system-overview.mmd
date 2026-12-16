@@ -3,8 +3,10 @@ flowchart TB
   AG["<b>Agents and scripts</b><br/>Authorization: Bearer token"]
   CA["<b>Coding agents</b><br/>Factory plugin:<br/>Claude Code, Codex"]
   SCH["Vercel Schedules"]
-  subgraph VER["Web app on Vercel · apps/factory"]
-    APP["Pages and server function (RPC)"]
+  subgraph VER["Web app on Vercel · apps/factory-new"]
+    PAGES["Static pages"]
+    APP["Board reads and writes<br/>POST /api/rpc"]
+    SESSION["Sign-in state and live update namespace<br/>GET /api/session"]
     AUTH["Better Auth<br/>/api/auth/*"]
     HTTP["Board HTTP API<br/>/api/v1/*"]
     MCP["Board MCP server<br/>/mcp"]
@@ -14,7 +16,9 @@ flowchart TB
   end
   DB[("Postgres on Neon<br/>Event log, board tables, people, tokens,<br/>Better Auth and chat sessions")]
   REDIS[("Upstash Redis<br/>Realtime channels")]
-  V -- "HTTPS" --> APP
+  PAGES --> V
+  V --> APP
+  V --> SESSION
   V --> AUTH
   V -- "GET /api/realtime" --> RT
   AG -- "HTTPS" --> HTTP
@@ -22,6 +26,7 @@ flowchart TB
   MCP -- "in process" --> HTTP
   SCH -- "/api/cron/minute<br/>/api/cron/daily" --> JOB
   APP --> FN
+  SESSION --> FN
   AUTH --> FN
   HTTP --> FN
   JOB --> FN

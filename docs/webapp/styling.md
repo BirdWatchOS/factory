@@ -12,7 +12,7 @@ from the copied T3 components in `packages/ui/src/vendor/t3code` before an owned
 hand-written code.
 
 `packages/ui` imports no CSS from its components. The app that uses it sets up Tailwind and
-defines the theme. In `apps/factory/src/styles/` three files do that:
+defines the theme. In `apps/factory-new/src/styles/` three files do that:
 
 | File        | What it holds                                                                                                                                                                                |
 | ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -22,7 +22,9 @@ defines the theme. In `apps/factory/src/styles/` three files do that:
 
 ## Setup
 
-- **Tailwind 4** with class-based dark mode: `@custom-variant dark (&:is(.dark, .dark *));`.
+- **Tailwind 4** runs through `@tailwindcss/turbopack` in `apps/factory-new/next.config.ts`.
+  Dark mode uses `@custom-variant dark (&:is(.dark, .dark *));`. The root layout puts
+  `src/lib/theme-script.ts` inline so the browser applies the theme before the first paint.
   `theme.css` also defines `light`, `any-hover` (hover-only actions on devices that also have
   a mouse) and `wco` (a desktop window variant, kept so copied classes stay valid).
 - **Scan the package and the libraries** with `@source`: `packages/ui/src`, and Streamdown's
@@ -39,7 +41,8 @@ defines the theme. In `apps/factory/src/styles/` three files do that:
   The page background is `--app-chrome-background`, and the page does not bounce at its edges
   (`overscroll-behavior: none`).
 - **Owned CSS** in `agent.css` supplies `scroll-fade-t`, `scroll-fade-b` and the toast animations.
-- **React Compiler**: on in the app's build. T3 Code builds with it, and its copies assume it.
+- **React Compiler** runs through `babel-plugin-react-compiler` with `reactCompiler: true`
+  in `apps/factory-new/next.config.ts`. T3 Code builds with it, and its copies assume it.
 
 ## Fonts (Proposed, P105)
 
@@ -53,8 +56,8 @@ License.
 | `--font-emoji` | Apple Color Emoji, Segoe UI Emoji, Noto Color Emoji, Factory Emoji (the emoji picker and reactions use it)           |
 
 Apple devices keep their system font, as in T3 Code. Everyone else gets Inter Variable
-(`@fontsource-variable/inter`); its Latin file is preloaded from the page head. Noto Color Emoji's
-files (`@fontsource/noto-color-emoji`) draw emoji where the system has no color emoji font.
+(`@fontsource-variable/inter`), imported in `app.css`. Noto Color Emoji's files
+(`@fontsource/noto-color-emoji`) draw emoji where the system has no color emoji font.
 `styles/emoji-font.css` declares them under our own family name, "Factory Emoji", so a system
 that has Noto Color Emoji installed uses it (`local()` first) and never downloads it; each
 range downloads only when a page shows a character in it. The `font-emoji` utility also sets
@@ -199,7 +202,7 @@ kebab-case names. Copied and ported T3 files keep T3's names and exports
 (Decided, [D92](../design/decisions.md#d92)). A call site may add only layout classes, such as
 `mt-4`, `w-full` or `shrink-0`, to a copied T3 Code primitive (an import from
 `packages/ui/src/vendor/t3code/components/ui`). Color, type, spacing, shape, effects and motion
-stay in the primitive and its variants. The rule covers `apps/factory/src` and the owned code
+stay in the primitive and its variants. The rule covers `apps/factory-new/src` and the owned code
 in `packages/ui/src`. Its settings are in `.oxlintrc.json`, after
 `t3code@cba2f06 vite.config.ts` without its `CollapsibleTrigger` contract.
 

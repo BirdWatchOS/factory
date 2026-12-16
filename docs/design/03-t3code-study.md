@@ -304,11 +304,12 @@ The CLI gets its own process group (`detached: true`, :464-468). A background wa
 
 ## 9. Web UI
 
-Stack (`apps/web/package.json`): React 19, Vite (vite-plus), TanStack Router,
+T3 Code's web stack (`apps/web/package.json`): React 19, Vite (vite-plus), TanStack Router,
 Effect atoms + Zustand, Tailwind 4, Base UI primitives under
 `components/ui` (65 files), Tiptap composer, `@pierre/words` (patched,
 WASM markdown), `@pierre/diffs` for diffs, `@legendapp/list` for the
-virtualized timeline, React Compiler on. Details in [web app](./09-webapp.md).
+virtualized timeline, React Compiler on. See what the board uses in
+[Web app and clients](./09-webapp.md).
 
 **Decided (D58).** The web app renders Markdown with Streamdown. The shadcn/ui
 Message Scroller and coss ui toast are owned copies.

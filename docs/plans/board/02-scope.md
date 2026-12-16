@@ -12,10 +12,10 @@ and the rules the rest of the spec follows.
 - **Decided ([D126](../../design/decisions.md#d126), [D128](../../design/decisions.md#d128)).** The
   board's data lives in Postgres ([10](./10-storage.md#our-choice)). The backend
   uses `pg` and a `sql` tag.
-- **Decided ([D67](../../design/decisions.md#d67) to [D69](../../design/decisions.md#d69)):**
-  the web app is `apps/factory` (TanStack Start) and the backend code is `packages/backend`; people
-  sign in with Better Auth; and the first version of Factory is this board, at
-  <https://factory.birdwatch.com/board>.
+- **Decided ([D67](../../design/decisions.md#d67) to [D69](../../design/decisions.md#d69),
+  [D141](../../design/decisions.md#d141)).** The Next.js web app is in `apps/factory-new` and the
+  backend is in `packages/backend`. People sign in with Better Auth. The first version of Factory
+  is this board, at <https://factory.birdwatch.com/board>.
 - What v1 has and what it leaves out is in
   [11](./11-build-plan.md#what-v1-delivered). This folder describes the target; where v1 differs, the
   doc says so.

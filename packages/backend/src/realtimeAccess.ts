@@ -1,6 +1,6 @@
 // Who may listen to which live update channels. The web app's stream at GET /api/realtime
-// (apps/factory/src/routes/api/realtime.ts) asks here before it opens. A channel's events say
-// only that something changed, never what, and every read after one still goes through the
+// (apps/factory-new/src/app/api/realtime/route.ts) asks here before it opens. A channel's events
+// say only that something changed, never what, and every read after one still goes through the
 // server functions, which check access. So a signed-in person who is not disabled may listen to
 // this deployment's people channel and to the channel of any board that exists.
 import * as z from "zod";

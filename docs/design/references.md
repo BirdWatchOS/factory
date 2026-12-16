@@ -93,24 +93,24 @@ cites repo paths and lines at this commit.
 
 Used by the [board plan](../plans/board/README.md) (D64).
 
-## Web app: TanStack Start (read 2026-12-05)
+## Web app: Next.js (read 2026-12-16)
 
-- TanStack Start 1.0 announcement: https://tanstack.com/blog/tanstack-start-1-0
-- Hosting: https://tanstack.com/start/latest/docs/framework/react/guide/hosting
-- Nitro Vite plugin on Vercel: https://vercel.com/kb/guide/nitro-vite-plugin
-- Better Auth with TanStack Start: https://www.better-auth.com/docs/integrations/tanstack
-- Better Auth cookies: https://www.better-auth.com/docs/concepts/cookies
+Sources for [Web app and clients](./09-webapp.md) (D141). These docs ship with Next.js 16.5.2
+in `apps/factory-new/node_modules/next/dist/docs/`.
 
-## Hosting on Vercel (read 2026-12-07)
+- `app/guides/keeping-pages-static.md` covers keeping output static at each stage of navigation.
+- `app/api-reference/file-conventions/route-segment-config/ensureStatic.md` covers the static requirement and build checks.
+- `app/guides/single-page-applications.md` covers loading data and rendering in the browser.
+- `app/guides/preventing-flash-before-hydration.md` covers applying the theme before the first paint.
+- `app/api-reference/file-conventions/error.md` covers error screens for route segments.
 
-Sources for hosting (Proposed, P85, P89).
+## Hosting on Vercel (read 2026-12-16)
+
+Source for hosting (Proposed, P85).
 Vercel changes quickly. Recheck limits before relying on them.
 
-- TanStack Start on Vercel:
-  https://vercel.com/docs/frameworks/full-stack/tanstack-start. It deploys
-  through the Nitro Vite plugin (`nitro/vite`, with
-  `plugins: [tanstackStart(), nitro(), viteReact()]`). The app runs as Vercel
-  Functions on Fluid Compute (P85, P89).
+- `apps/factory-new/vercel.json` sets the Next.js framework preset, the build command,
+  the function region and the two scheduled jobs.
 
 ## Postgres, live updates and scheduled jobs (read 2026-12-15)
 
@@ -139,7 +139,7 @@ Sources for the database (D126, D128, P128, P131, O41), live updates (D127, P127
   accept `requestMethod`, which can be GET or POST and defaults to POST. Vercel sends
   the project's `CRON_SECRET` with requests to path targets. A run can fire more than
   once, so handlers must be safe to run twice. The web app's scheduled jobs are configured
-  in `apps/factory/vercel.json` (P129).
+  in `apps/factory-new/vercel.json` (P129).
   [Docs](https://vercel.com/docs/schedules),
   [configuration](https://vercel.com/docs/schedules/configuration).
 
@@ -222,7 +222,9 @@ P119–P125, O67, O68).
 
 **Vercel Workflow** (`workflow` 5.10.1):
 
-- Workflow SDK with TanStack Start: https://workflow-sdk.dev/docs/getting-started/tanstack-start
+- Next.js integration, read 2026-12-16 from `apps/factory-new/node_modules/workflow/docs/`:
+  `getting-started/next.mdx` shows how to set it up. `api-reference/workflow-next/with-workflow.mdx`
+  covers `withWorkflow` from `workflow/next`.
 - Vercel World (system environment variables, per-run limits): https://workflow-sdk.dev/worlds/vercel
 - Pricing and run limits (events per run, replay): https://vercel.com/docs/workflows/pricing
 - The QuickJS engine and memory snapshots (`WORKFLOW_VM`, `WORKFLOW_SNAPSHOT_THRESHOLD`, the
@@ -314,7 +316,7 @@ Sources for [17 · Running a harness on a machine](./17-harness-machines.md) and
 - Function limits: https://vercel.com/docs/functions/limitations and
   https://vercel.com/docs/functions/configuring-functions/duration. A step runs inside one function
   call, so the function's maximum duration bounds it: 300 seconds on Hobby, 800 on Pro.
-- The package's own docs, in `apps/factory/node_modules/workflow/docs/`:
+- The package's own docs, in `apps/factory-new/node_modules/workflow/docs/`:
   `foundations/workflows-and-steps.mdx` (`sleep()` suspends without using resources),
   `foundations/errors-and-retries.mdx` (a step is retried up to 3 times; `RetryableError` and
   `FatalError`), `foundations/idempotency.mdx` (a step's body can run more than once) and

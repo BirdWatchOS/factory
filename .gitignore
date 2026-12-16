@@ -11,10 +11,8 @@ node_modules
 dist
 packages/harness-provider/src/runner/files.generated.ts
 packages/harness-provider/src/supervisor/files.generated.ts
-.output
-.nitro
+.next
 .swc
-.tanstack
 .vercel
 *.tsbuildinfo
 

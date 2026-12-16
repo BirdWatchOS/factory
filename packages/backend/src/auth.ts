@@ -25,7 +25,7 @@ const IP_HEADERS = ["x-real-ip", "x-forwarded-for"];
 /**
  * Requests per IP and window (seconds) on the routes that send email or check a password.
  * Every other route is not limited here: they need a session, and counting them would add a
- * database write to each page load.
+ * database write to each API call.
  */
 const RATE_RULES = {
   "/sign-in/email": { window: 60, max: 10 },

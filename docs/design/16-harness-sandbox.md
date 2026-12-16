@@ -35,7 +35,7 @@ re-read the facts before building on them.
   and its harness conversation. When a person comes back to a session, the next chat turn resumes
   the right host and the right conversation, which is saved on that host's disk.
 - **Decided ([D123](./decisions.md#d123)).** Harness sessions run on Vercel Workflow, Upstash
-  Redis and Vercel Sandbox. The first version is a simple chat at `/chat` in `apps/factory`.
+  Redis and Vercel Sandbox. The first version is a simple chat at `/chat` in `apps/factory-new`.
 - **Decided ([D124](./decisions.md#d124)).** The sandbox stops 10 minutes after its session's latest
   chat turn event, so each new chat turn pushes the stop back.
 - **Decided ([D130](./decisions.md#d130)).** When a chat turn ends because it reached the chat turn
@@ -74,15 +74,15 @@ _How one chat turn's pieces talk to each other._
 
 ### The pieces
 
-| Piece                        | Where it runs                                                            | What it does                                                                                                                                                                                                                         |
-| ---------------------------- | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| The chat page                | The browser, at `/chat` and `/chat/<sessionId>`                          | Lists the person's sessions, sends messages, shows the events and offers **Stop**. The **Chat** link in the board's sidebar menu opens it.                                                                                           |
-| The chat route               | `apps/factory`: `/api/chat/*` (`src/routes/api/chat/$.ts`)               | Checks sign-in and ownership, takes the turn lock, writes the person's message and starts the chat turn's workflow run. Handles **Stop**. Serves the events to the page.                                                             |
-| The session record           | The `harness_sessions` table in Postgres                                 | The session ID, owner, title, host, sandbox name or machine ID, model, auth method, conversation ID, continue limit, creation time and time of the last chat turn (P122, P132, P137).                                                |
-| The chat turn's workflow run | Vercel Workflow: `chatTurn` in `apps/factory/src/workflows/chat-turn.ts` | Starts the runner, and starts it again when it stops (P120). Starts the next chat turn after the chat turn time limit (P132). Keeps the sandbox up, and stops it 10 minutes after its session's latest chat turn event (D124, P119). |
-| The runner                   | The sandbox                                                              | The harness provider's program. Runs one chat turn of Claude Code through the Claude Agent SDK, writes every event to Redis, beats every 5 seconds and exits (P119).                                                                 |
-| Claude Code                  | The sandbox, started by the runner                                       | The harness.                                                                                                                                                                                                                         |
-| The event stream             | Upstash Redis                                                            | One stream for each session, next to the turn lock, the heartbeat, the stop request and each chat turn's outcome (P121).                                                                                                             |
+| Piece                        | Where it runs                                                                | What it does                                                                                                                                                                                                                         |
+| ---------------------------- | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| The chat page                | The browser, at `/chat` and `/chat/<sessionId>`                              | Lists the person's sessions, sends messages, shows the events and offers **Stop**. The **Chat** link in the board's sidebar menu opens it.                                                                                           |
+| The chat route               | `apps/factory-new`: `/api/chat/*` (`src/app/api/chat/[[...path]]/route.ts`)  | Calls `src/server/chat-api.ts` to check sign-in and ownership, take the turn lock, write the person's message and start the chat turn's workflow run. Handles **Stop** and serves events to the page.                                |
+| The session record           | The `harness_sessions` table in Postgres                                     | The session ID, owner, title, host, sandbox name or machine ID, model, auth method, conversation ID, continue limit, creation time and time of the last chat turn (P122, P132, P137).                                                |
+| The chat turn's workflow run | Vercel Workflow: `chatTurn` in `apps/factory-new/src/workflows/chat-turn.ts` | Starts the runner, and starts it again when it stops (P120). Starts the next chat turn after the chat turn time limit (P132). Keeps the sandbox up, and stops it 10 minutes after its session's latest chat turn event (D124, P119). |
+| The runner                   | The sandbox                                                                  | The harness provider's program. Runs one chat turn of Claude Code through the Claude Agent SDK, writes every event to Redis, beats every 5 seconds and exits (P119).                                                                 |
+| Claude Code                  | The sandbox, started by the runner                                           | The harness.                                                                                                                                                                                                                         |
+| The event stream             | Upstash Redis                                                                | One stream for each session, next to the turn lock, the heartbeat, the stop request and each chat turn's outcome (P121).                                                                                                             |
 
 ### The flow of a chat turn
 
@@ -155,7 +155,7 @@ conversation from the disk.
 - **No time limit on the runner's command.** The command that starts the runner has no time
   limit of its own: Vercel caps a command's timeout at 5 hours, less than a chat turn may run. The
   workflow run enforces the chat turn time limit instead (`MAX_TURN_MS` in
-  `apps/factory/src/workflows/turn-check.ts`, 5 hours 50 minutes).
+  `apps/factory-new/src/workflows/turn-check.ts`, 5 hours 50 minutes).
 - **Stopping after the chat turn.** The sandbox stops 10 minutes after its session's latest chat
   turn event, which saves its disk. So a quick next message finds the sandbox awake. See
   [Stopping the idle sandbox](#stopping-the-idle-sandbox).
@@ -172,7 +172,7 @@ crash, the timeout and a lost sandbox all take the same restart path.
 chat turn event: the newest event in the session's stream. Each new chat turn pushes the stop back.
 
 **Proposed (P119).** After its chat turn ends, each chat turn's workflow run waits 10 minutes
-(`IDLE_STOP_MS` in `apps/factory/src/workflows/turn-check.ts`). Before the wait, it extends the
+(`IDLE_STOP_MS` in `apps/factory-new/src/workflows/turn-check.ts`). Before the wait, it extends the
 sandbox's own timeout when less than 15 minutes are left, so Vercel does not stop the sandbox
 first. After the wait, one step reads the running chat turn and the newest event in the session's
 stream from Redis, and takes the first row that matches. The decision is `decideIdleStop` in the
@@ -263,7 +263,7 @@ the person sets.
 **Proposed ([P132](./decisions.md#p132)).** How it works, on both hosts:
 
 - **What continues.** Only a chat turn that reaches the chat turn time limit: the heartbeat check's
-  `too_long` state (`MAX_TURN_MS` in `apps/factory/src/workflows/turn-check.ts`, 5 hours 50
+  `too_long` state (`MAX_TURN_MS` in `apps/factory-new/src/workflows/turn-check.ts`, 5 hours 50
   minutes). A chat turn that ends any other way never continues: `completed`, `interrupted`, `lost`,
   or `failed` for any other reason. So the person's **Stop** ends auto-continue, also a Stop that
   arrives just as the chat turn reaches the limit.
@@ -351,11 +351,12 @@ The functions `create`, `get`, `list`, `touch` and `setContinueLimit` in
 `packages/backend/src/harnessSessions.ts` act for the signed-in owner. To anyone else, a session
 looks missing. Auto-continue runs with no signed-in person, so the chat turn's workflow run uses two
 internal functions: `continueSettings` reads the owner and the continue limit, and
-`touchFromWorkflow` records the chat turn time. The chat pages use `get`
-and `list` through the web app's server function and TanStack Query
-(`apps/factory/src/data/harness-sessions.ts`). `list` returns up to 100 of the owner's sessions,
-newest chat turn first. The chat route checks the session record before sending to an existing chat,
-stopping a chat turn or reading events.
+`touchFromWorkflow` records the chat turn time.
+
+The chat pages use TanStack Query to call `get`
+and `list` from the browser through `POST /api/rpc` (`apps/factory-new/src/data/harness-sessions.ts`).
+`list` returns up to 100 of the owner's sessions, newest chat turn first. The chat route checks
+the session record before sending to an existing chat, stopping a chat turn or reading events.
 
 ### Autonomy
 
@@ -438,9 +439,8 @@ on the Pro plan, so one Vercel run can last as long as the longest chat turn.
   `.envs/.env.production` (D71), never in the repo.
 - Each Vercel project also sets `WORKFLOW_VM=quickjs`, so a long chat turn's workflow run uses
   memory snapshots (see [the heartbeat check](#the-heartbeat-check)).
-- `apps/factory/vite.config.ts` sets `nitro({ traceDeps: ["zod"] })`. The workflow step bundle
-  loads zod at run time, through `@vercel/sandbox`, so Nitro must copy zod into the server
-  output. Without it, every server request fails with "Cannot find module 'zod'".
+- `apps/factory-new/next.config.ts` uses `withWorkflow` from `workflow/next`. It builds the chat's
+  workflows in `src/workflows/` and serves them at `/.well-known/workflow/`.
 - The app reaches Vercel Sandbox with the Vercel project's own OIDC token, so it needs no other
   Vercel key.
 - The app's build, typecheck and tests first write the runner files
