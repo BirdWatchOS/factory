@@ -3,6 +3,13 @@
   "framework": "nextjs",
   "buildCommand": "pnpm --filter @birdwatch/factory-backend run migrate && pnpm --filter @birdwatch/factory-app build",
   "regions": ["cle1"],
+  "git": {
+    "deploymentEnabled": {
+      "**": false,
+      "main": true,
+      "dev": true
+    }
+  },
   "schedules": {
     "expire-claims": {
       "schedule": "* * * * *",
