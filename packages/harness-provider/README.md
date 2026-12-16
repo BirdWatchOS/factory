@@ -43,13 +43,13 @@ Tests sit next to the code (`*.test.ts`).
 
 ## What runs where
 
-| Part                                        | Where it runs                               | Code                                                                                                  |
-| ------------------------------------------- | ------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| Generic types, Redis keys and scripts       | The web app and the host                    | `src/generic/`                                                                                        |
-| The runner and the Claude Code folder       | The host: the sandbox today                 | `src/runner/`, `src/claude-code/`                                                                     |
-| The chat route and the chat turn's workflow | The web app, on Vercel                      | In `apps/factory-new/src/`: `app/api/chat/[...path]/route.ts`, `server/chat-api.ts` and `workflows/`. |
-| Sandbox and Redis helpers                   | The web app's workflow steps and chat route | `apps/factory-new/src/harness/`                                                                       |
-| The session record                          | The web app, in Postgres                    | `packages/backend/src/harnessSessions.ts`                                                             |
+| Part                                        | Where it runs                               | Code                                                                                                    |
+| ------------------------------------------- | ------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| Generic types, Redis keys and scripts       | The web app and the host                    | `src/generic/`                                                                                          |
+| The runner and the Claude Code folder       | The host: the sandbox today                 | `src/runner/`, `src/claude-code/`                                                                       |
+| The chat route and the chat turn's workflow | The web app, on Vercel                      | In `apps/factory-new/src/`: `app/api/chat/[[...path]]/route.ts`, `server/chat-api.ts` and `workflows/`. |
+| Sandbox and Redis helpers                   | The web app's workflow steps and chat route | `apps/factory-new/src/harness/`                                                                         |
+| The session record                          | The web app, in Postgres                    | `packages/backend/src/harnessSessions.ts`                                                               |
 
 ## The runner
 

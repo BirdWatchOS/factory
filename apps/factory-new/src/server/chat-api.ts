@@ -300,7 +300,7 @@ function boardErrorCode(error: unknown): string | undefined {
   return isBoardError(error) ? error.data.code : undefined;
 }
 
-/** Serves one request to /api/chat/* (app/api/chat/[...path]/route.ts). */
+/** Serves one request to /api/chat/* (app/api/chat/[[...path]]/route.ts). */
 export async function handleChatApi(request: Request): Promise<Response> {
   const url = new URL(request.url);
   const route = matchRoute(request.method, url.pathname);
