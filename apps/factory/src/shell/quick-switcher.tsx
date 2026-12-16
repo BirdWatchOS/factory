@@ -126,7 +126,7 @@ function SwitcherContent({ initialQuery, onClose }: { initialQuery: string; onCl
     if (page === "activity") void navigate({ to: "/board/$board", params: { board } });
     if (page === "inbox") void navigate({ to: "/board/$board/inbox", params: { board } });
     if (page === "tasks") void navigate({ to: "/board/$board/tasks", params: { board } });
-    if (page === "settings") void navigate({ to: "/board/$board/settings", params: { board } });
+    if (page === "settings") void navigate({ to: "/settings" });
   };
   const runAction = (action: SwitcherAction) => {
     if (action === "new-channel") shell.openCreateChannel();

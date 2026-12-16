@@ -1,6 +1,6 @@
 # 03 · T3 Code study
 
-What T3 Code is, how it works, and what Factory takes from it.
+What T3 Code is, how it works, and what we take from it for Factory.
 
 The study describes T3 Code at commit `cba2f06` (read 2026-12-04). T3 Code
 paths are relative to `_references/t3code`. See [references](./references.md#t3-code).
@@ -162,7 +162,7 @@ code or T3 Code's docs say it. **Inference** is our reading.
 
 | T3 Code word         | What it means                                                                                                                              | Source                                         |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------- |
-| Provider             | The agent program T3 Code drives, such as Claude Code or Codex. Factory calls this a harness.                                              | docs/internals/00_glossary.md:35               |
+| Provider             | The agent program T3 Code drives, such as Claude Code or Codex. We call this a harness.                                                    | docs/internals/00_glossary.md:35               |
 | Provider instance    | One configured provider, with its own settings. Several can exist for the same kind of provider.                                           | 00_glossary.md:37                              |
 | Adapter              | The code that speaks one provider's own protocol.                                                                                          | 00_glossary.md:38                              |
 | Thread               | The saved conversation. It "survives provider process exits".                                                                              | 00_glossary.md:15                              |
@@ -310,10 +310,10 @@ Effect atoms + Zustand, Tailwind 4, Base UI primitives under
 WASM markdown), `@pierre/diffs` for diffs, `@legendapp/list` for the
 virtualized timeline, React Compiler on. Details in [web app](./09-webapp.md).
 
-**Decided (D58).** Factory renders Markdown with Streamdown. The shadcn/ui
+**Decided (D58).** The web app renders Markdown with Streamdown. The shadcn/ui
 Message Scroller and coss ui toast are owned copies.
 
-**Proposed (P31).** Factory's diff viewer needs a Pierre worker provider, a
+**Proposed (P31).** The diff viewer needs a Pierre worker provider, a
 theme hook and a pnpm patch with T3 Code's runtime fixes. The fixes are
 absent from `@pierre/diffs` 1.7.2 (source comparison read 2026-12-06). See
 [`vendor/t3code/NOTES.md`](../../vendor/t3code/NOTES.md).
@@ -340,56 +340,58 @@ every row. Use one library for scrolling. See the
 
 ## 11. What Factory uses
 
-**Decided (D1, D7, D87).** Factory has its own design. The board
+**Decided (D1, D7, D87).** Factory's design is our own. The board
 uses T3 Code's UI primitives, helpers and design tokens. The sync script
-copies the files into `packages/ui`. Factory uses its own branding (D73).
+copies the files into `packages/ui`. The web app uses Factory branding (D73).
 See the [web app design](./09-webapp.md).
 
 **Decided (D51, D60, D69, D116, D123).** Vendoring, UI code preparation, the board, the
 harness-provider package and the chat at `/chat` are exceptions to the documentation-only
 phase (D8).
 
-**Proposed.** Adapt T3 Code's timeline techniques and write Factory's own
-chat, sidebar and diff panel controllers around Factory state. T3 Code's
+**Proposed.** Adapt T3 Code's timeline techniques and write our own
+chat, sidebar and diff panel controllers around the web app's state. T3 Code's
 desktop helpers, terminal, browser, voice and device features are outside
 the first version's scope.
 
-**Decided (D115, D116).** Factory builds its own
-[harness wrapper](../../packages/harness-provider/README.md). The package
+**Decided (D115, D116).** We build our own
+[harness provider](../../packages/harness-provider/README.md). The package
 exposes a generic API. Its first harness is Claude Code, through the Claude
-Agent SDK. T3 Code is a reference for the wrapper.
+Agent SDK. T3 Code is a reference for the harness provider.
 
-**Decided (D119–D124).** Each session's harness runs in its own Vercel Sandbox. A Vercel
-Workflow run for each turn starts the runner and starts it again when it stops. The sandbox stops
-10 minutes after the chat's latest turn event ([16](./16-harness-sandbox.md)). [Section 7](#7-keeping-a-coding-agent-running) explains how
+**Decided (D119–D124, D131, D137).** A sandbox session's harness runs in its own Vercel Sandbox, and
+a session can also run on a machine, where a supervisor starts the runners
+([17](./17-harness-machines.md)). A Vercel Workflow
+run for each chat turn starts the runner and starts it again when it stops. The sandbox stops 10 minutes
+after its session's latest chat turn event ([16](./16-harness-sandbox.md)). [Section 7](#7-keeping-a-coding-agent-running) explains how
 T3 Code keeps its agents running on a server that stays on.
 
-**Proposed.** What Factory takes from section 7 for the runner in each sandbox. Take means now,
+**Proposed.** What the runner and the machine's supervisor take from section 7. Take means now,
 Take later means once the need shows up, and Skip means not at all.
 
-| Technique                                                                                                                        | Verdict    | Why                                                                                                                                                                                        |
-| -------------------------------------------------------------------------------------------------------------------------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| systemd service with `Restart=always`, a restart delay and a start limit                                                         | Skip       | A sandbox has no service manager we control. The turn's workflow run starts the runner again, at most 3 times per turn (P120).                                                             |
-| A system service with a `User=`, or a user service with lingering turned on                                                      | Skip       | Same reason.                                                                                                                                                                               |
-| Separate launcher with the server as its child                                                                                   | Skip       | The app copies the runner into the sandbox and replaces it when its version changes (P125).                                                                                                |
-| A lock the OS frees on crash, plus a distinct "already running" exit code                                                        | Take       | Adapted: the app kills any old runner before it starts one, and the turn lock in Redis lets one turn run at a time (P121).                                                                 |
-| Agents in a low-priority systemd slice, server protected from the out-of-memory killer                                           | Skip       | One session per sandbox, so agents do not share a machine.                                                                                                                                 |
-| A prompt queue whose iterable never ends, one process per conversation                                                           | Take later | The runner runs one turn and exits, and the next turn resumes the conversation from the disk (P119). Worth it only if starting each turn proves slow.                                      |
-| Close idle processes, but hold them while background work is pending (with a maximum)                                            | Take later | The runner exits when its turn ends, and the sandbox stops 10 minutes after the chat's latest turn event (D124, P119). Background work stops with the sandbox.                             |
-| Process group plus a pipe-closed watcher, so the agent dies with the server                                                      | Take       | Adapted: before a runner starts, the app kills every process started from the runner's folder, the old runner's Claude Code included.                                                      |
-| Record each agent's process ID and start time, and clean them up at startup                                                      | Skip       | The kill by the runner's folder covers it.                                                                                                                                                 |
-| Treat the end of the event stream as "process lost", plus stall timers                                                           | Take       | Adapted: a missing heartbeat counts as a lost runner (P120). A stall timer is not built; no turn runs longer than 6 hours.                                                                 |
-| Choose the conversation ID yourself, store it, resume by it, and keep Claude's config folder on a persistent disk                | Take       | The conversation ID is the session ID. Postgres stores it in `harness_sessions` (D122, D126, P122). Claude Code's config folder is on the sandbox's saved disk.                            |
-| Claude's resume variables for a cut-off turn                                                                                     | Skip       | A restarted runner resumes the conversation and tells Claude Code to carry on, at most 3 starts per turn (P120).                                                                           |
-| A fresh session with a summary when resume fails                                                                                 | Take later | Needed only after resume itself is solid.                                                                                                                                                  |
-| Command, events and planned effects saved in one write; notify after the commit                                                  | Take later | The app writes the person's message to the stream before it starts the turn's workflow run (P121). Planned effects come with Factory's own push and PR tools.                              |
-| Command receipts and fixed effect IDs                                                                                            | Take       | Every turn has an ID, and a turn's end is recorded once, so a second try to end it does nothing (P121).                                                                                    |
-| On recovery, cancel effects tied to the dead process and replay only safe ones                                                   | Take later | A restarted runner carries on the whole cut-off turn. v1 has no approvals to cancel (P123).                                                                                                |
-| Save "continue" intents on planned shutdown; send the fixed continue message on start, with a cap and the "never continue" rules | Take       | Adapted: the workflow run starts the runner again with a fixed carry-on message, at most 3 starts per turn (P120).                                                                         |
-| Hold a user's unsent message for review instead of resending it                                                                  | Take       | Adapted: a turn whose runner cannot start ends as `failed`, and the person decides whether to send again. A restarted runner does send the message again, inside its carry-on note (P120). |
-| Trial start, activation gate and database backup for updates                                                                     | Skip       | A runner update is a new set of files with a new version, copied in before the next start (P125).                                                                                          |
-| Usage-limit auto resume                                                                                                          | Take later | Nice to have. T3 has it off by default (packages/contracts/src/settings.ts:1541-1542).                                                                                                     |
-| Codex's one shared process per configured Codex provider                                                                         | Take later | Only when Codex is added.                                                                                                                                                                  |
-| Keep-awake and battery or screen-lock checks                                                                                     | Skip       | The workflow run extends the sandbox's timeout while the runner beats (P119).                                                                                                              |
-| Unused lease expiry on outbox rows                                                                                               | Skip       | Not needed: the heartbeat key in Redis expires by itself.                                                                                                                                  |
-| Idle `/compact` before the prompt cache expires                                                                                  | Skip       | An optimization, not about staying up.                                                                                                                                                     |
+| Technique                                                                                                                        | Verdict    | Why                                                                                                                                                                                                                                                                       |
+| -------------------------------------------------------------------------------------------------------------------------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| systemd service with `Restart=always`, a restart delay and a start limit                                                         | Skip       | A sandbox has no service manager we control. The chat turn's workflow run starts the runner again, at most 3 times per chat turn (P120). A machine's supervisor does run as a systemd service that starts it again ([17](./17-harness-machines.md#the-supervisor), P133). |
+| A system service with a `User=`, or a user service with lingering turned on                                                      | Skip       | Same reason.                                                                                                                                                                                                                                                              |
+| Separate launcher with the server as its child                                                                                   | Skip       | The app copies the runner into the sandbox and replaces it when its version changes (P125).                                                                                                                                                                               |
+| A lock the OS frees on crash, plus a distinct "already running" exit code                                                        | Take       | Adapted: the app kills any old runner before it starts one, and the turn lock in Redis lets one chat turn run at a time (P121).                                                                                                                                           |
+| Agents in a low-priority systemd slice, server protected from the out-of-memory killer                                           | Skip       | One session per sandbox, so agents do not share a sandbox. A machine runs many sessions (D132), so there the runners run in a lower-priority slice and the out-of-memory killer spares the supervisor ([17](./17-harness-machines.md#the-supervisor), P133).              |
+| A prompt queue whose iterable never ends, one process per conversation                                                           | Take later | The runner runs one chat turn and exits, and the next chat turn resumes the conversation from the disk (P119). Worth it only if starting each chat turn proves slow.                                                                                                      |
+| Close idle processes, but hold them while background work is pending (with a maximum)                                            | Take later | The runner exits when its chat turn ends, and the sandbox stops 10 minutes after its session's latest chat turn event (D124, P119). Background work stops with the sandbox.                                                                                               |
+| Process group plus a pipe-closed watcher, so the agent dies with the server                                                      | Take       | Adapted: before a runner starts, the app kills every process started from the runner's folder, the old runner's Claude Code included.                                                                                                                                     |
+| Record each agent's process ID and start time, and clean them up at startup                                                      | Skip       | The kill by the runner's folder covers it.                                                                                                                                                                                                                                |
+| Treat the end of the event stream as "process lost", plus stall timers                                                           | Take       | Adapted: a missing heartbeat counts as a lost runner (P120). A stall timer is not built; no chat turn runs longer than 6 hours.                                                                                                                                           |
+| Choose the conversation ID yourself, store it, resume by it, and keep Claude's config folder on a persistent disk                | Take       | The conversation ID is the session ID. Postgres stores it in `harness_sessions` (D122, D126, P122). Claude Code's config folder is on the sandbox's saved disk.                                                                                                           |
+| Claude's resume variables for a cut-off turn                                                                                     | Skip       | A restarted runner resumes the conversation and tells Claude Code to carry on, at most 3 starts per chat turn (P120).                                                                                                                                                     |
+| A fresh session with a summary when resume fails                                                                                 | Take later | Needed only after resume itself is solid.                                                                                                                                                                                                                                 |
+| Command, events and planned effects saved in one write; notify after the commit                                                  | Take later | The app writes the person's message to the stream before it starts the chat turn's workflow run (P121). Planned effects come with our own push and PR tools.                                                                                                              |
+| Command receipts and fixed effect IDs                                                                                            | Take       | Every chat turn has an ID, and a chat turn's end is recorded once, so a second try to end it does nothing (P121).                                                                                                                                                         |
+| On recovery, cancel effects tied to the dead process and replay only safe ones                                                   | Take later | A restarted runner carries on the whole cut-off chat turn. v1 has no approvals to cancel (P123).                                                                                                                                                                          |
+| Save "continue" intents on planned shutdown; send the fixed continue message on start, with a cap and the "never continue" rules | Take       | Adapted: the workflow run starts the runner again with a fixed carry-on message, at most 3 starts per chat turn (P120).                                                                                                                                                   |
+| Hold a user's unsent message for review instead of resending it                                                                  | Take       | Adapted: a chat turn whose runner cannot start ends as `failed`, and the person decides whether to send again. A restarted runner does send the message again, inside its carry-on note (P120).                                                                           |
+| Trial start, activation gate and database backup for updates                                                                     | Skip       | A runner update is a new set of files with a new version, copied in before the next start (P125).                                                                                                                                                                         |
+| Usage-limit auto resume                                                                                                          | Take later | Nice to have. T3 has it off by default (packages/contracts/src/settings.ts:1541-1542).                                                                                                                                                                                    |
+| Codex's one shared process per configured Codex provider                                                                         | Take later | Only when Codex is added.                                                                                                                                                                                                                                                 |
+| Keep-awake and battery or screen-lock checks                                                                                     | Skip       | The workflow run extends the sandbox's timeout while the runner beats (P119).                                                                                                                                                                                             |
+| Unused lease expiry on outbox rows                                                                                               | Skip       | Not needed: the heartbeat key in Redis expires by itself.                                                                                                                                                                                                                 |
+| Idle `/compact` before the prompt cache expires                                                                                  | Skip       | An optimization, not about staying up.                                                                                                                                                                                                                                    |

@@ -58,7 +58,7 @@ It hands back the emoji character.
 Streamdown renders streaming markdown: it closes unfinished syntax while text is still
 arriving, splits the text into blocks and re-renders only the growing one.
 
-**Decided (D58).** Factory hardens Streamdown. In 2.8.1 the default `harden` step allows every image URL, every
+**Decided (D58).** The Markdown component hardens Streamdown. In 2.8.1 the default `harden` step allows every image URL, every
 link prefix, every protocol, and `data:` images (we read `defaultRehypePlugins.harden` at
 runtime on 2026-12-06). Harness output is untrusted, so an image URL in it could send data to
 any server the moment it renders.

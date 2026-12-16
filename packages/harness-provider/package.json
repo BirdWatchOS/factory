@@ -8,11 +8,15 @@
   ],
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./machine": "./src/machine.ts",
+    "./supervisor-files": "./src/supervisor/files.generated.ts"
   },
   "publishConfig": {
     "exports": {
-      ".": "./dist/index.js"
+      ".": "./dist/index.js",
+      "./machine": "./dist/machine.js",
+      "./supervisor-files": "./dist/supervisor/files.generated.js"
     }
   },
   "scripts": {

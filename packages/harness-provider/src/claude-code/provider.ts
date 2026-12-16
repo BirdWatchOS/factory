@@ -1,10 +1,11 @@
 /**
- * The Claude Code provider: runs one turn through the Claude Agent SDK's query().
+ * The Claude Code part of the harness provider: runs one chat turn through the Claude Agent
+ * SDK's query().
  *
  * The conversation id is the chat's session id, which the backend makes when the chat is created. A
- * new conversation is started with that id; later turns resume it from Claude's config folder on
- * the sandbox's disk.
- * Claude Code runs with every permission granted: the sandbox is the guard.
+ * new conversation is started with that id; later chat turns resume it from Claude's config folder
+ * on the host's disk.
+ * Claude Code runs with every permission granted: the host is the guard.
  */
 import { query } from "@anthropic-ai/claude-agent-sdk";
 import { access, readdir } from "node:fs/promises";
@@ -15,12 +16,12 @@ import type { TurnInput } from "../generic/types.ts";
 import { closeOpenTools, createMapState, mapMessage } from "./map.ts";
 
 /**
- * The prompt for one run of a turn: the person's message, or, for a restarted runner that resumes
- * the conversation, a note that carries the message. The runner cannot tell whether the cut-off
- * run got the message into the conversation, so the note always holds it.
+ * The prompt for one run of a chat turn: the person's message, or, for a restarted runner that
+ * resumes the conversation, a note that carries the message. The runner cannot tell whether the
+ * cut-off run got the message into the conversation, so the note always holds it.
  */
 // After t3code@cba2f06 apps/server/src/orchestration-v2/RestartContinuation.ts (the prompt that
-// carries on a turn a restart cut off).
+// carries on a chat turn a restart cut off).
 export function turnPrompt(input: TurnInput, open: TurnContext["open"]): string {
   if (input.attempt === 1 || open === "new") return input.text;
   return [
@@ -32,6 +33,36 @@ export function turnPrompt(input: TurnInput, open: TurnContext["open"]): string 
 
 /** Env variables Claude Code must not see. */
 const HIDDEN_ENV = ["UPSTASH_REDIS_REST_URL", "UPSTASH_REDIS_REST_TOKEN", "FACTORY_TURN"];
+
+/**
+ * Env variables that would make Claude Code sign in some other way than the subscription login on
+ * the machine. They are removed when the auth method is subscription, so a key left in the env
+ * can never take over a subscription session.
+ */
+export const SUBSCRIPTION_HIDDEN_ENV = [
+  "ANTHROPIC_API_KEY",
+  "ANTHROPIC_AUTH_TOKEN",
+  "CLAUDE_CODE_OAUTH_TOKEN",
+  "ANTHROPIC_BASE_URL",
+  "CLAUDE_CODE_USE_BEDROCK",
+  "CLAUDE_CODE_USE_VERTEX",
+] as const;
+
+/**
+ * The env Claude Code runs with: a copy of env without the runner's own settings and, for the
+ * subscription auth method, without SUBSCRIPTION_HIDDEN_ENV.
+ */
+export function harnessEnv(
+  env: Record<string, string | undefined>,
+  input: TurnInput,
+): Record<string, string | undefined> {
+  const result: Record<string, string | undefined> = { ...env };
+  for (const name of HIDDEN_ENV) delete result[name];
+  if (input.authMethod === "subscription") {
+    for (const name of SUBSCRIPTION_HIDDEN_ENV) delete result[name];
+  }
+  return result;
+}
 
 export function createClaudeCodeProvider(): Provider {
   return {
@@ -48,8 +79,7 @@ async function runTurn(ctx: TurnContext): Promise<TurnResult> {
   if (ctx.signal.aborted) abortController.abort();
   else ctx.signal.addEventListener("abort", onAbort, { once: true });
 
-  const env: Record<string, string | undefined> = { ...process.env };
-  for (const name of HIDDEN_ENV) delete env[name];
+  const env = harnessEnv(process.env, input);
 
   const prompt = turnPrompt(input, ctx.open);
   const state = createMapState(input.turnId);

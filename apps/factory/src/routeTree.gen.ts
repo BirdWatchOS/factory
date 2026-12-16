@@ -16,28 +16,32 @@ import { Route as McpRouteImport } from './routes/mcp'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as SignInRouteImport } from './routes/sign-in'
 import { Route as AuthedChatRouteImport } from './routes/_authed/chat'
+import { Route as AuthedSettingsRouteImport } from './routes/_authed/settings'
 import { Route as ApiRealtimeRouteImport } from './routes/api/realtime'
 import { Route as InviteTokenRouteImport } from './routes/invite.$token'
 import { Route as AuthedBoardIndexRouteImport } from './routes/_authed/board/index'
 import { Route as AuthedBoardBoardRouteImport } from './routes/_authed/board/$board'
 import { Route as AuthedChatIndexRouteImport } from './routes/_authed/chat/index'
 import { Route as AuthedChatSessionIdRouteImport } from './routes/_authed/chat/$sessionId'
+import { Route as AuthedSettingsIndexRouteImport } from './routes/_authed/settings/index'
+import { Route as AuthedSettingsAccountRouteImport } from './routes/_authed/settings/account'
+import { Route as AuthedSettingsConnectRouteImport } from './routes/_authed/settings/connect'
+import { Route as AuthedSettingsMachinesRouteImport } from './routes/_authed/settings/machines'
+import { Route as AuthedSettingsPeopleRouteImport } from './routes/_authed/settings/people'
+import { Route as AuthedSettingsServiceKeysRouteImport } from './routes/_authed/settings/service-keys'
+import { Route as AuthedSettingsTokensRouteImport } from './routes/_authed/settings/tokens'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
 import { Route as ApiChatSplatRouteImport } from './routes/api/chat/$'
 import { Route as ApiCronDailyRouteImport } from './routes/api/cron/daily'
 import { Route as ApiCronMinuteRouteImport } from './routes/api/cron/minute'
+import { Route as ApiMachinesSplatRouteImport } from './routes/api/machines/$'
 import { Route as ApiV1SplatRouteImport } from './routes/api/v1/$'
 import { Route as AuthedBoardBoardIndexRouteImport } from './routes/_authed/board/$board/index'
 import { Route as AuthedBoardBoardInboxRouteImport } from './routes/_authed/board/$board/inbox'
-import { Route as AuthedBoardBoardSettingsRouteImport } from './routes/_authed/board/$board/settings'
 import { Route as AuthedBoardBoardTasksRouteImport } from './routes/_authed/board/$board/tasks'
 import { Route as AuthedBoardBoardCSplatRouteImport } from './routes/_authed/board/$board/c/$'
 import { Route as AuthedBoardBoardSettingsIndexRouteImport } from './routes/_authed/board/$board/settings/index'
-import { Route as AuthedBoardBoardSettingsAccountRouteImport } from './routes/_authed/board/$board/settings/account'
-import { Route as AuthedBoardBoardSettingsConnectRouteImport } from './routes/_authed/board/$board/settings/connect'
-import { Route as AuthedBoardBoardSettingsPeopleRouteImport } from './routes/_authed/board/$board/settings/people'
-import { Route as AuthedBoardBoardSettingsServiceKeysRouteImport } from './routes/_authed/board/$board/settings/service-keys'
-import { Route as AuthedBoardBoardSettingsTokensRouteImport } from './routes/_authed/board/$board/settings/tokens'
+import { Route as AuthedBoardBoardSettingsSplatRouteImport } from './routes/_authed/board/$board/settings/$'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -73,6 +77,11 @@ const AuthedChatRoute = AuthedChatRouteImport.update({
   path: '/chat',
   getParentRoute: () => AuthedRoute,
 } as any)
+const AuthedSettingsRoute = AuthedSettingsRouteImport.update({
+  id: '/settings',
+  path: '/settings',
+  getParentRoute: () => AuthedRoute,
+} as any)
 const ApiRealtimeRoute = ApiRealtimeRouteImport.update({
   id: '/api/realtime',
   path: '/api/realtime',
@@ -103,6 +112,42 @@ const AuthedChatSessionIdRoute = AuthedChatSessionIdRouteImport.update({
   path: '/$sessionId',
   getParentRoute: () => AuthedChatRoute,
 } as any)
+const AuthedSettingsIndexRoute = AuthedSettingsIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => AuthedSettingsRoute,
+} as any)
+const AuthedSettingsAccountRoute = AuthedSettingsAccountRouteImport.update({
+  id: '/account',
+  path: '/account',
+  getParentRoute: () => AuthedSettingsRoute,
+} as any)
+const AuthedSettingsConnectRoute = AuthedSettingsConnectRouteImport.update({
+  id: '/connect',
+  path: '/connect',
+  getParentRoute: () => AuthedSettingsRoute,
+} as any)
+const AuthedSettingsMachinesRoute = AuthedSettingsMachinesRouteImport.update({
+  id: '/machines',
+  path: '/machines',
+  getParentRoute: () => AuthedSettingsRoute,
+} as any)
+const AuthedSettingsPeopleRoute = AuthedSettingsPeopleRouteImport.update({
+  id: '/people',
+  path: '/people',
+  getParentRoute: () => AuthedSettingsRoute,
+} as any)
+const AuthedSettingsServiceKeysRoute =
+  AuthedSettingsServiceKeysRouteImport.update({
+    id: '/service-keys',
+    path: '/service-keys',
+    getParentRoute: () => AuthedSettingsRoute,
+  } as any)
+const AuthedSettingsTokensRoute = AuthedSettingsTokensRouteImport.update({
+  id: '/tokens',
+  path: '/tokens',
+  getParentRoute: () => AuthedSettingsRoute,
+} as any)
 const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
   id: '/api/auth/$',
   path: '/api/auth/$',
@@ -123,6 +168,11 @@ const ApiCronMinuteRoute = ApiCronMinuteRouteImport.update({
   path: '/api/cron/minute',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiMachinesSplatRoute = ApiMachinesSplatRouteImport.update({
+  id: '/api/machines/$',
+  path: '/api/machines/$',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiV1SplatRoute = ApiV1SplatRouteImport.update({
   id: '/api/v1/$',
   path: '/api/v1/$',
@@ -138,12 +188,6 @@ const AuthedBoardBoardInboxRoute = AuthedBoardBoardInboxRouteImport.update({
   path: '/inbox',
   getParentRoute: () => AuthedBoardBoardRoute,
 } as any)
-const AuthedBoardBoardSettingsRoute =
-  AuthedBoardBoardSettingsRouteImport.update({
-    id: '/settings',
-    path: '/settings',
-    getParentRoute: () => AuthedBoardBoardRoute,
-  } as any)
 const AuthedBoardBoardTasksRoute = AuthedBoardBoardTasksRouteImport.update({
   id: '/tasks',
   path: '/tasks',
@@ -156,39 +200,15 @@ const AuthedBoardBoardCSplatRoute = AuthedBoardBoardCSplatRouteImport.update({
 } as any)
 const AuthedBoardBoardSettingsIndexRoute =
   AuthedBoardBoardSettingsIndexRouteImport.update({
-    id: '/',
-    path: '/',
-    getParentRoute: () => AuthedBoardBoardSettingsRoute,
+    id: '/settings/',
+    path: '/settings/',
+    getParentRoute: () => AuthedBoardBoardRoute,
   } as any)
-const AuthedBoardBoardSettingsAccountRoute =
-  AuthedBoardBoardSettingsAccountRouteImport.update({
-    id: '/account',
-    path: '/account',
-    getParentRoute: () => AuthedBoardBoardSettingsRoute,
-  } as any)
-const AuthedBoardBoardSettingsConnectRoute =
-  AuthedBoardBoardSettingsConnectRouteImport.update({
-    id: '/connect',
-    path: '/connect',
-    getParentRoute: () => AuthedBoardBoardSettingsRoute,
-  } as any)
-const AuthedBoardBoardSettingsPeopleRoute =
-  AuthedBoardBoardSettingsPeopleRouteImport.update({
-    id: '/people',
-    path: '/people',
-    getParentRoute: () => AuthedBoardBoardSettingsRoute,
-  } as any)
-const AuthedBoardBoardSettingsServiceKeysRoute =
-  AuthedBoardBoardSettingsServiceKeysRouteImport.update({
-    id: '/service-keys',
-    path: '/service-keys',
-    getParentRoute: () => AuthedBoardBoardSettingsRoute,
-  } as any)
-const AuthedBoardBoardSettingsTokensRoute =
-  AuthedBoardBoardSettingsTokensRouteImport.update({
-    id: '/tokens',
-    path: '/tokens',
-    getParentRoute: () => AuthedBoardBoardSettingsRoute,
+const AuthedBoardBoardSettingsSplatRoute =
+  AuthedBoardBoardSettingsSplatRouteImport.update({
+    id: '/settings/$',
+    path: '/settings/$',
+    getParentRoute: () => AuthedBoardBoardRoute,
   } as any)
 
 export interface FileRoutesByFullPath {
@@ -198,27 +218,31 @@ export interface FileRoutesByFullPath {
   '/reset-password': typeof ResetPasswordRoute
   '/sign-in': typeof SignInRoute
   '/chat': typeof AuthedChatRouteWithChildren
+  '/settings': typeof AuthedSettingsRouteWithChildren
   '/api/realtime': typeof ApiRealtimeRoute
   '/invite/$token': typeof InviteTokenRoute
   '/board/$board': typeof AuthedBoardBoardRouteWithChildren
   '/chat/$sessionId': typeof AuthedChatSessionIdRoute
+  '/settings/account': typeof AuthedSettingsAccountRoute
+  '/settings/connect': typeof AuthedSettingsConnectRoute
+  '/settings/machines': typeof AuthedSettingsMachinesRoute
+  '/settings/people': typeof AuthedSettingsPeopleRoute
+  '/settings/service-keys': typeof AuthedSettingsServiceKeysRoute
+  '/settings/tokens': typeof AuthedSettingsTokensRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/chat/$': typeof ApiChatSplatRoute
   '/api/cron/daily': typeof ApiCronDailyRoute
   '/api/cron/minute': typeof ApiCronMinuteRoute
+  '/api/machines/$': typeof ApiMachinesSplatRoute
   '/api/v1/$': typeof ApiV1SplatRoute
   '/board/': typeof AuthedBoardIndexRoute
   '/chat/': typeof AuthedChatIndexRoute
+  '/settings/': typeof AuthedSettingsIndexRoute
   '/board/$board/inbox': typeof AuthedBoardBoardInboxRoute
-  '/board/$board/settings': typeof AuthedBoardBoardSettingsRouteWithChildren
   '/board/$board/tasks': typeof AuthedBoardBoardTasksRoute
   '/board/$board/': typeof AuthedBoardBoardIndexRoute
   '/board/$board/c/$': typeof AuthedBoardBoardCSplatRoute
-  '/board/$board/settings/account': typeof AuthedBoardBoardSettingsAccountRoute
-  '/board/$board/settings/connect': typeof AuthedBoardBoardSettingsConnectRoute
-  '/board/$board/settings/people': typeof AuthedBoardBoardSettingsPeopleRoute
-  '/board/$board/settings/service-keys': typeof AuthedBoardBoardSettingsServiceKeysRoute
-  '/board/$board/settings/tokens': typeof AuthedBoardBoardSettingsTokensRoute
+  '/board/$board/settings/$': typeof AuthedBoardBoardSettingsSplatRoute
   '/board/$board/settings/': typeof AuthedBoardBoardSettingsIndexRoute
 }
 export interface FileRoutesByTo {
@@ -230,22 +254,26 @@ export interface FileRoutesByTo {
   '/api/realtime': typeof ApiRealtimeRoute
   '/invite/$token': typeof InviteTokenRoute
   '/chat/$sessionId': typeof AuthedChatSessionIdRoute
+  '/settings/account': typeof AuthedSettingsAccountRoute
+  '/settings/connect': typeof AuthedSettingsConnectRoute
+  '/settings/machines': typeof AuthedSettingsMachinesRoute
+  '/settings/people': typeof AuthedSettingsPeopleRoute
+  '/settings/service-keys': typeof AuthedSettingsServiceKeysRoute
+  '/settings/tokens': typeof AuthedSettingsTokensRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/chat/$': typeof ApiChatSplatRoute
   '/api/cron/daily': typeof ApiCronDailyRoute
   '/api/cron/minute': typeof ApiCronMinuteRoute
+  '/api/machines/$': typeof ApiMachinesSplatRoute
   '/api/v1/$': typeof ApiV1SplatRoute
   '/board': typeof AuthedBoardIndexRoute
   '/chat': typeof AuthedChatIndexRoute
+  '/settings': typeof AuthedSettingsIndexRoute
   '/board/$board/inbox': typeof AuthedBoardBoardInboxRoute
   '/board/$board/tasks': typeof AuthedBoardBoardTasksRoute
   '/board/$board': typeof AuthedBoardBoardIndexRoute
   '/board/$board/c/$': typeof AuthedBoardBoardCSplatRoute
-  '/board/$board/settings/account': typeof AuthedBoardBoardSettingsAccountRoute
-  '/board/$board/settings/connect': typeof AuthedBoardBoardSettingsConnectRoute
-  '/board/$board/settings/people': typeof AuthedBoardBoardSettingsPeopleRoute
-  '/board/$board/settings/service-keys': typeof AuthedBoardBoardSettingsServiceKeysRoute
-  '/board/$board/settings/tokens': typeof AuthedBoardBoardSettingsTokensRoute
+  '/board/$board/settings/$': typeof AuthedBoardBoardSettingsSplatRoute
   '/board/$board/settings': typeof AuthedBoardBoardSettingsIndexRoute
 }
 export interface FileRoutesById {
@@ -257,27 +285,31 @@ export interface FileRoutesById {
   '/reset-password': typeof ResetPasswordRoute
   '/sign-in': typeof SignInRoute
   '/_authed/chat': typeof AuthedChatRouteWithChildren
+  '/_authed/settings': typeof AuthedSettingsRouteWithChildren
   '/api/realtime': typeof ApiRealtimeRoute
   '/invite/$token': typeof InviteTokenRoute
   '/_authed/board/$board': typeof AuthedBoardBoardRouteWithChildren
   '/_authed/chat/$sessionId': typeof AuthedChatSessionIdRoute
+  '/_authed/settings/account': typeof AuthedSettingsAccountRoute
+  '/_authed/settings/connect': typeof AuthedSettingsConnectRoute
+  '/_authed/settings/machines': typeof AuthedSettingsMachinesRoute
+  '/_authed/settings/people': typeof AuthedSettingsPeopleRoute
+  '/_authed/settings/service-keys': typeof AuthedSettingsServiceKeysRoute
+  '/_authed/settings/tokens': typeof AuthedSettingsTokensRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/chat/$': typeof ApiChatSplatRoute
   '/api/cron/daily': typeof ApiCronDailyRoute
   '/api/cron/minute': typeof ApiCronMinuteRoute
+  '/api/machines/$': typeof ApiMachinesSplatRoute
   '/api/v1/$': typeof ApiV1SplatRoute
   '/_authed/board/': typeof AuthedBoardIndexRoute
   '/_authed/chat/': typeof AuthedChatIndexRoute
+  '/_authed/settings/': typeof AuthedSettingsIndexRoute
   '/_authed/board/$board/inbox': typeof AuthedBoardBoardInboxRoute
-  '/_authed/board/$board/settings': typeof AuthedBoardBoardSettingsRouteWithChildren
   '/_authed/board/$board/tasks': typeof AuthedBoardBoardTasksRoute
   '/_authed/board/$board/': typeof AuthedBoardBoardIndexRoute
   '/_authed/board/$board/c/$': typeof AuthedBoardBoardCSplatRoute
-  '/_authed/board/$board/settings/account': typeof AuthedBoardBoardSettingsAccountRoute
-  '/_authed/board/$board/settings/connect': typeof AuthedBoardBoardSettingsConnectRoute
-  '/_authed/board/$board/settings/people': typeof AuthedBoardBoardSettingsPeopleRoute
-  '/_authed/board/$board/settings/service-keys': typeof AuthedBoardBoardSettingsServiceKeysRoute
-  '/_authed/board/$board/settings/tokens': typeof AuthedBoardBoardSettingsTokensRoute
+  '/_authed/board/$board/settings/$': typeof AuthedBoardBoardSettingsSplatRoute
   '/_authed/board/$board/settings/': typeof AuthedBoardBoardSettingsIndexRoute
 }
 export interface FileRouteTypes {
@@ -289,27 +321,31 @@ export interface FileRouteTypes {
     | '/reset-password'
     | '/sign-in'
     | '/chat'
+    | '/settings'
     | '/api/realtime'
     | '/invite/$token'
     | '/board/$board'
     | '/chat/$sessionId'
+    | '/settings/account'
+    | '/settings/connect'
+    | '/settings/machines'
+    | '/settings/people'
+    | '/settings/service-keys'
+    | '/settings/tokens'
     | '/api/auth/$'
     | '/api/chat/$'
     | '/api/cron/daily'
     | '/api/cron/minute'
+    | '/api/machines/$'
     | '/api/v1/$'
     | '/board/'
     | '/chat/'
+    | '/settings/'
     | '/board/$board/inbox'
-    | '/board/$board/settings'
     | '/board/$board/tasks'
     | '/board/$board/'
     | '/board/$board/c/$'
-    | '/board/$board/settings/account'
-    | '/board/$board/settings/connect'
-    | '/board/$board/settings/people'
-    | '/board/$board/settings/service-keys'
-    | '/board/$board/settings/tokens'
+    | '/board/$board/settings/$'
     | '/board/$board/settings/'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -321,22 +357,26 @@ export interface FileRouteTypes {
     | '/api/realtime'
     | '/invite/$token'
     | '/chat/$sessionId'
+    | '/settings/account'
+    | '/settings/connect'
+    | '/settings/machines'
+    | '/settings/people'
+    | '/settings/service-keys'
+    | '/settings/tokens'
     | '/api/auth/$'
     | '/api/chat/$'
     | '/api/cron/daily'
     | '/api/cron/minute'
+    | '/api/machines/$'
     | '/api/v1/$'
     | '/board'
     | '/chat'
+    | '/settings'
     | '/board/$board/inbox'
     | '/board/$board/tasks'
     | '/board/$board'
     | '/board/$board/c/$'
-    | '/board/$board/settings/account'
-    | '/board/$board/settings/connect'
-    | '/board/$board/settings/people'
-    | '/board/$board/settings/service-keys'
-    | '/board/$board/settings/tokens'
+    | '/board/$board/settings/$'
     | '/board/$board/settings'
   id:
     | '__root__'
@@ -347,27 +387,31 @@ export interface FileRouteTypes {
     | '/reset-password'
     | '/sign-in'
     | '/_authed/chat'
+    | '/_authed/settings'
     | '/api/realtime'
     | '/invite/$token'
     | '/_authed/board/$board'
     | '/_authed/chat/$sessionId'
+    | '/_authed/settings/account'
+    | '/_authed/settings/connect'
+    | '/_authed/settings/machines'
+    | '/_authed/settings/people'
+    | '/_authed/settings/service-keys'
+    | '/_authed/settings/tokens'
     | '/api/auth/$'
     | '/api/chat/$'
     | '/api/cron/daily'
     | '/api/cron/minute'
+    | '/api/machines/$'
     | '/api/v1/$'
     | '/_authed/board/'
     | '/_authed/chat/'
+    | '/_authed/settings/'
     | '/_authed/board/$board/inbox'
-    | '/_authed/board/$board/settings'
     | '/_authed/board/$board/tasks'
     | '/_authed/board/$board/'
     | '/_authed/board/$board/c/$'
-    | '/_authed/board/$board/settings/account'
-    | '/_authed/board/$board/settings/connect'
-    | '/_authed/board/$board/settings/people'
-    | '/_authed/board/$board/settings/service-keys'
-    | '/_authed/board/$board/settings/tokens'
+    | '/_authed/board/$board/settings/$'
     | '/_authed/board/$board/settings/'
   fileRoutesById: FileRoutesById
 }
@@ -384,6 +428,7 @@ export interface RootRouteChildren {
   ApiChatSplatRoute: typeof ApiChatSplatRoute
   ApiCronDailyRoute: typeof ApiCronDailyRoute
   ApiCronMinuteRoute: typeof ApiCronMinuteRoute
+  ApiMachinesSplatRoute: typeof ApiMachinesSplatRoute
   ApiV1SplatRoute: typeof ApiV1SplatRoute
 }
 
@@ -438,6 +483,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedChatRouteImport
       parentRoute: typeof AuthedRoute
     }
+    '/_authed/settings': {
+      id: '/_authed/settings'
+      path: '/settings'
+      fullPath: '/settings'
+      preLoaderRoute: typeof AuthedSettingsRouteImport
+      parentRoute: typeof AuthedRoute
+    }
     '/api/realtime': {
       id: '/api/realtime'
       path: '/api/realtime'
@@ -480,6 +532,55 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedChatSessionIdRouteImport
       parentRoute: typeof AuthedChatRoute
     }
+    '/_authed/settings/': {
+      id: '/_authed/settings/'
+      path: '/'
+      fullPath: '/settings/'
+      preLoaderRoute: typeof AuthedSettingsIndexRouteImport
+      parentRoute: typeof AuthedSettingsRoute
+    }
+    '/_authed/settings/account': {
+      id: '/_authed/settings/account'
+      path: '/account'
+      fullPath: '/settings/account'
+      preLoaderRoute: typeof AuthedSettingsAccountRouteImport
+      parentRoute: typeof AuthedSettingsRoute
+    }
+    '/_authed/settings/connect': {
+      id: '/_authed/settings/connect'
+      path: '/connect'
+      fullPath: '/settings/connect'
+      preLoaderRoute: typeof AuthedSettingsConnectRouteImport
+      parentRoute: typeof AuthedSettingsRoute
+    }
+    '/_authed/settings/machines': {
+      id: '/_authed/settings/machines'
+      path: '/machines'
+      fullPath: '/settings/machines'
+      preLoaderRoute: typeof AuthedSettingsMachinesRouteImport
+      parentRoute: typeof AuthedSettingsRoute
+    }
+    '/_authed/settings/people': {
+      id: '/_authed/settings/people'
+      path: '/people'
+      fullPath: '/settings/people'
+      preLoaderRoute: typeof AuthedSettingsPeopleRouteImport
+      parentRoute: typeof AuthedSettingsRoute
+    }
+    '/_authed/settings/service-keys': {
+      id: '/_authed/settings/service-keys'
+      path: '/service-keys'
+      fullPath: '/settings/service-keys'
+      preLoaderRoute: typeof AuthedSettingsServiceKeysRouteImport
+      parentRoute: typeof AuthedSettingsRoute
+    }
+    '/_authed/settings/tokens': {
+      id: '/_authed/settings/tokens'
+      path: '/tokens'
+      fullPath: '/settings/tokens'
+      preLoaderRoute: typeof AuthedSettingsTokensRouteImport
+      parentRoute: typeof AuthedSettingsRoute
+    }
     '/api/auth/$': {
       id: '/api/auth/$'
       path: '/api/auth/$'
@@ -508,6 +609,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiCronMinuteRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/machines/$': {
+      id: '/api/machines/$'
+      path: '/api/machines/$'
+      fullPath: '/api/machines/$'
+      preLoaderRoute: typeof ApiMachinesSplatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/v1/$': {
       id: '/api/v1/$'
       path: '/api/v1/$'
@@ -529,13 +637,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedBoardBoardInboxRouteImport
       parentRoute: typeof AuthedBoardBoardRoute
     }
-    '/_authed/board/$board/settings': {
-      id: '/_authed/board/$board/settings'
-      path: '/settings'
-      fullPath: '/board/$board/settings'
-      preLoaderRoute: typeof AuthedBoardBoardSettingsRouteImport
-      parentRoute: typeof AuthedBoardBoardRoute
-    }
     '/_authed/board/$board/tasks': {
       id: '/_authed/board/$board/tasks'
       path: '/tasks'
@@ -552,45 +653,17 @@ declare module '@tanstack/react-router' {
     }
     '/_authed/board/$board/settings/': {
       id: '/_authed/board/$board/settings/'
-      path: '/'
+      path: '/settings'
       fullPath: '/board/$board/settings/'
       preLoaderRoute: typeof AuthedBoardBoardSettingsIndexRouteImport
-      parentRoute: typeof AuthedBoardBoardSettingsRoute
+      parentRoute: typeof AuthedBoardBoardRoute
     }
-    '/_authed/board/$board/settings/account': {
-      id: '/_authed/board/$board/settings/account'
-      path: '/account'
-      fullPath: '/board/$board/settings/account'
-      preLoaderRoute: typeof AuthedBoardBoardSettingsAccountRouteImport
-      parentRoute: typeof AuthedBoardBoardSettingsRoute
-    }
-    '/_authed/board/$board/settings/connect': {
-      id: '/_authed/board/$board/settings/connect'
-      path: '/connect'
-      fullPath: '/board/$board/settings/connect'
-      preLoaderRoute: typeof AuthedBoardBoardSettingsConnectRouteImport
-      parentRoute: typeof AuthedBoardBoardSettingsRoute
-    }
-    '/_authed/board/$board/settings/people': {
-      id: '/_authed/board/$board/settings/people'
-      path: '/people'
-      fullPath: '/board/$board/settings/people'
-      preLoaderRoute: typeof AuthedBoardBoardSettingsPeopleRouteImport
-      parentRoute: typeof AuthedBoardBoardSettingsRoute
-    }
-    '/_authed/board/$board/settings/service-keys': {
-      id: '/_authed/board/$board/settings/service-keys'
-      path: '/service-keys'
-      fullPath: '/board/$board/settings/service-keys'
-      preLoaderRoute: typeof AuthedBoardBoardSettingsServiceKeysRouteImport
-      parentRoute: typeof AuthedBoardBoardSettingsRoute
-    }
-    '/_authed/board/$board/settings/tokens': {
-      id: '/_authed/board/$board/settings/tokens'
-      path: '/tokens'
-      fullPath: '/board/$board/settings/tokens'
-      preLoaderRoute: typeof AuthedBoardBoardSettingsTokensRouteImport
-      parentRoute: typeof AuthedBoardBoardSettingsRoute
+    '/_authed/board/$board/settings/$': {
+      id: '/_authed/board/$board/settings/$'
+      path: '/settings/$'
+      fullPath: '/board/$board/settings/$'
+      preLoaderRoute: typeof AuthedBoardBoardSettingsSplatRouteImport
+      parentRoute: typeof AuthedBoardBoardRoute
     }
   }
 }
@@ -609,45 +682,46 @@ const AuthedChatRouteWithChildren = AuthedChatRoute._addFileChildren(
   AuthedChatRouteChildren,
 )
 
-interface AuthedBoardBoardSettingsRouteChildren {
-  AuthedBoardBoardSettingsAccountRoute: typeof AuthedBoardBoardSettingsAccountRoute
-  AuthedBoardBoardSettingsConnectRoute: typeof AuthedBoardBoardSettingsConnectRoute
-  AuthedBoardBoardSettingsPeopleRoute: typeof AuthedBoardBoardSettingsPeopleRoute
-  AuthedBoardBoardSettingsServiceKeysRoute: typeof AuthedBoardBoardSettingsServiceKeysRoute
-  AuthedBoardBoardSettingsTokensRoute: typeof AuthedBoardBoardSettingsTokensRoute
-  AuthedBoardBoardSettingsIndexRoute: typeof AuthedBoardBoardSettingsIndexRoute
+interface AuthedSettingsRouteChildren {
+  AuthedSettingsAccountRoute: typeof AuthedSettingsAccountRoute
+  AuthedSettingsConnectRoute: typeof AuthedSettingsConnectRoute
+  AuthedSettingsMachinesRoute: typeof AuthedSettingsMachinesRoute
+  AuthedSettingsPeopleRoute: typeof AuthedSettingsPeopleRoute
+  AuthedSettingsServiceKeysRoute: typeof AuthedSettingsServiceKeysRoute
+  AuthedSettingsTokensRoute: typeof AuthedSettingsTokensRoute
+  AuthedSettingsIndexRoute: typeof AuthedSettingsIndexRoute
 }
 
-const AuthedBoardBoardSettingsRouteChildren: AuthedBoardBoardSettingsRouteChildren =
-  {
-    AuthedBoardBoardSettingsAccountRoute: AuthedBoardBoardSettingsAccountRoute,
-    AuthedBoardBoardSettingsConnectRoute: AuthedBoardBoardSettingsConnectRoute,
-    AuthedBoardBoardSettingsPeopleRoute: AuthedBoardBoardSettingsPeopleRoute,
-    AuthedBoardBoardSettingsServiceKeysRoute:
-      AuthedBoardBoardSettingsServiceKeysRoute,
-    AuthedBoardBoardSettingsTokensRoute: AuthedBoardBoardSettingsTokensRoute,
-    AuthedBoardBoardSettingsIndexRoute: AuthedBoardBoardSettingsIndexRoute,
-  }
+const AuthedSettingsRouteChildren: AuthedSettingsRouteChildren = {
+  AuthedSettingsAccountRoute: AuthedSettingsAccountRoute,
+  AuthedSettingsConnectRoute: AuthedSettingsConnectRoute,
+  AuthedSettingsMachinesRoute: AuthedSettingsMachinesRoute,
+  AuthedSettingsPeopleRoute: AuthedSettingsPeopleRoute,
+  AuthedSettingsServiceKeysRoute: AuthedSettingsServiceKeysRoute,
+  AuthedSettingsTokensRoute: AuthedSettingsTokensRoute,
+  AuthedSettingsIndexRoute: AuthedSettingsIndexRoute,
+}
 
-const AuthedBoardBoardSettingsRouteWithChildren =
-  AuthedBoardBoardSettingsRoute._addFileChildren(
-    AuthedBoardBoardSettingsRouteChildren,
-  )
+const AuthedSettingsRouteWithChildren = AuthedSettingsRoute._addFileChildren(
+  AuthedSettingsRouteChildren,
+)
 
 interface AuthedBoardBoardRouteChildren {
   AuthedBoardBoardInboxRoute: typeof AuthedBoardBoardInboxRoute
-  AuthedBoardBoardSettingsRoute: typeof AuthedBoardBoardSettingsRouteWithChildren
   AuthedBoardBoardTasksRoute: typeof AuthedBoardBoardTasksRoute
   AuthedBoardBoardIndexRoute: typeof AuthedBoardBoardIndexRoute
   AuthedBoardBoardCSplatRoute: typeof AuthedBoardBoardCSplatRoute
+  AuthedBoardBoardSettingsSplatRoute: typeof AuthedBoardBoardSettingsSplatRoute
+  AuthedBoardBoardSettingsIndexRoute: typeof AuthedBoardBoardSettingsIndexRoute
 }
 
 const AuthedBoardBoardRouteChildren: AuthedBoardBoardRouteChildren = {
   AuthedBoardBoardInboxRoute: AuthedBoardBoardInboxRoute,
-  AuthedBoardBoardSettingsRoute: AuthedBoardBoardSettingsRouteWithChildren,
   AuthedBoardBoardTasksRoute: AuthedBoardBoardTasksRoute,
   AuthedBoardBoardIndexRoute: AuthedBoardBoardIndexRoute,
   AuthedBoardBoardCSplatRoute: AuthedBoardBoardCSplatRoute,
+  AuthedBoardBoardSettingsSplatRoute: AuthedBoardBoardSettingsSplatRoute,
+  AuthedBoardBoardSettingsIndexRoute: AuthedBoardBoardSettingsIndexRoute,
 }
 
 const AuthedBoardBoardRouteWithChildren =
@@ -655,12 +729,14 @@ const AuthedBoardBoardRouteWithChildren =
 
 interface AuthedRouteChildren {
   AuthedChatRoute: typeof AuthedChatRouteWithChildren
+  AuthedSettingsRoute: typeof AuthedSettingsRouteWithChildren
   AuthedBoardBoardRoute: typeof AuthedBoardBoardRouteWithChildren
   AuthedBoardIndexRoute: typeof AuthedBoardIndexRoute
 }
 
 const AuthedRouteChildren: AuthedRouteChildren = {
   AuthedChatRoute: AuthedChatRouteWithChildren,
+  AuthedSettingsRoute: AuthedSettingsRouteWithChildren,
   AuthedBoardBoardRoute: AuthedBoardBoardRouteWithChildren,
   AuthedBoardIndexRoute: AuthedBoardIndexRoute,
 }
@@ -681,8 +757,18 @@ const rootRouteChildren: RootRouteChildren = {
   ApiChatSplatRoute: ApiChatSplatRoute,
   ApiCronDailyRoute: ApiCronDailyRoute,
   ApiCronMinuteRoute: ApiCronMinuteRoute,
+  ApiMachinesSplatRoute: ApiMachinesSplatRoute,
   ApiV1SplatRoute: ApiV1SplatRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
   ._addFileTypes<FileRouteTypes>()
+
+import type { getRouter } from './router.tsx'
+import type { createStart } from '@tanstack/react-start'
+declare module '@tanstack/react-start' {
+  interface Register {
+    ssr: true
+    router: Awaited<ReturnType<typeof getRouter>>
+  }
+}

@@ -359,7 +359,7 @@ Costs and limits:
 
 | Item                 | v1                                                                                                                                                                              |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Tries per wait       | A 25-second wait runs about 100 event queries or 25 claim-next mutations. **Unverified:** cost at Factory's scale.                                                              |
+| Tries per wait       | A 25-second wait runs about 100 event queries or 25 claim-next mutations. **Unverified:** cost at the board's scale.                                                            |
 | Waiting requests     | Each wait holds one Vercel function open ([P85](../../design/decisions.md#p85)). The configured wait is capped at 25 seconds. The final try can finish after that deadline.     |
 | Database connections | Each transaction attempt borrows a connection from a pool of up to five per server instance (`packages/backend/src/runtime.ts`). Polls release their connections between tries. |
 | Delay                | The loop sleeps 250 ms between event checks or one second between claim attempts. **Unverified:** end-to-end delay. Goal G6 asks for one second ([02](./02-scope.md#goals)).    |

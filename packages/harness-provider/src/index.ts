@@ -1,7 +1,8 @@
 /**
- * The public entry of the harness provider. Everything here is generic: no harness's own types
- * appear, and importing it loads no harness SDK. The app uses the event types, the Redis layout,
- * and the runner's files, which it writes into each session's sandbox.
+ * The public entry of the harness provider. Importing it loads no harness SDK and no node:
+ * module, so the browser can use it. The web app uses the event types, the Redis layout, the list
+ * of harnesses with their models and auth methods, and the runner's files, which go to each session's host. The machine protocol is in the server-only
+ * entry `@birdwatch/factory-harness-provider/machine`.
  */
 export type * from "./generic/types.ts";
 export {
@@ -15,6 +16,7 @@ export {
   chatKeys,
   eventsFromEntries,
 } from "./generic/keys.ts";
+export { CLAUDE_CODE, HARNESSES, isKnownModel, type HarnessInfo } from "./claude-code/info.ts";
 export {
   CLAUDE_AGENT_SDK_VERSION,
   RUNNER_ENTRY,

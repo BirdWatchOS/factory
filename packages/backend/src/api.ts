@@ -5,9 +5,10 @@ import type { AnyFunction } from "./functions";
 import * as board from "./board";
 import * as harnessSessions from "./harnessSessions";
 import * as invites from "./invites";
+import * as machines from "./machines";
 import * as people from "./people";
 
-export const api = { board, harnessSessions, invites, people };
+export const api = { board, harnessSessions, invites, machines, people };
 export type Api = typeof api;
 
 /** A public function by its name ("board.thread"), or null when there is none. */

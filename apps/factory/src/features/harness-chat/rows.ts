@@ -1,30 +1,80 @@
 // The /chat timeline as rows: the pure step from a session's events (read from
 // GET /api/chat/sessions/<id>/events) to what the page draws, so it can be tested without a browser.
-import type { HarnessEvent, Item } from "@birdwatch/factory-harness-provider";
+import type { AuthMethod, HarnessEvent, Item } from "@birdwatch/factory-harness-provider";
 
 export type ToolItem = Extract<Item, { kind: "tool" }>;
 
-/** How a turn ended when it did not complete. */
+/** How a chat turn ended when it did not complete. */
 export type EndedOutcome = "interrupted" | "failed" | "lost";
 
+/** An automatic continue: the nth in a row, of at most `of`. */
+export interface AutoContinue {
+  n: number;
+  of: number;
+}
+
 export type ChatRow =
-  /** The person's message (turn.requested). */
-  | { kind: "person"; key: string; turnId: string; text: string; at: string }
-  /** A message from Claude. */
+  /**
+   * The person's message (turn.requested), or auto-continue's: auto is set when the workflow run
+   * of a chat turn that reached the chat turn time limit started this chat turn itself.
+   */
+  | {
+      kind: "person";
+      key: string;
+      turnId: string;
+      text: string;
+      at: string;
+      auto: AutoContinue | null;
+    }
+  /** A message from the harness. */
   | { kind: "assistant"; key: string; turnId: string; text: string }
   /** One tool call. Its row keeps its place when the call completes. */
   | { kind: "tool"; key: string; turnId: string; item: ToolItem }
-  /** A turn that was stopped, failed or was lost. A completed turn draws nothing. */
-  | { kind: "ended"; key: string; turnId: string; outcome: EndedOutcome; message: string | null }
+  /**
+   * A chat turn that was stopped, failed or was lost. A completed chat turn draws nothing.
+   * signInAgain: it failed signing in with the machine's subscription login, so the page points
+   * to Settings → Machines.
+   */
+  | {
+      kind: "ended";
+      key: string;
+      turnId: string;
+      outcome: EndedOutcome;
+      message: string | null;
+      signInAgain: boolean;
+    }
   /** A short line from the app or the runner, such as a restart. */
   | { kind: "notice"; key: string; level: "info" | "warning"; message: string };
 
-/** What the page says when a later turn could not find the earlier conversation on disk. */
+/** What the page says when a later chat turn could not find the earlier conversation on disk. */
 export const NEW_CONVERSATION_NOTICE =
   "Claude Code started a new conversation, so it does not remember the earlier messages in this chat.";
 
+/**
+ * Notices that say the chat turn is still starting: the runner stopped and starts again, or, on
+ * a machine, the machine is starting or the runner is being installed on it.
+ */
+const STARTING_NOTICES: ReadonlySet<string> = new Set([
+  "runner_restarted",
+  "machine_starting",
+  "runner_installing",
+]);
+
+/** Notices about bringing a machine up, drawn as info lines. */
+const MACHINE_NOTICES: ReadonlySet<string> = new Set(["machine_starting", "runner_installing"]);
+
+/** What the session is, as far as drawing its rows needs. */
+export interface ChatRowsOptions {
+  /** The session's auth method. Absent means "api_key". */
+  authMethod?: AuthMethod;
+}
+
 /** Events in seq order to rows. Events repeated by seq are drawn once. */
-export function buildChatRows(events: readonly HarnessEvent[]): ChatRow[] {
+export function buildChatRows(
+  events: readonly HarnessEvent[],
+  options: ChatRowsOptions = {},
+): ChatRow[] {
+  const subscription = options.authMethod === "subscription";
   const rows: ChatRow[] = [];
   const indexOf = new Map<string, number>();
   const put = (row: ChatRow) => {
@@ -37,7 +87,7 @@ export function buildChatRows(events: readonly HarnessEvent[]): ChatRow[] {
     }
   };
   /**
-   * Marks the turn's tool calls that are still running as interrupted. A runner that stopped
+   * Marks the chat turn's tool calls that are still running as interrupted. A runner that stopped
    * cannot finish them, and the runner started after it does not know them.
    */
   const interruptTools = (turnId: string) => {
@@ -58,11 +108,13 @@ export function buildChatRows(events: readonly HarnessEvent[]): ChatRow[] {
           turnId: event.turnId,
           text: event.text,
           at: event.at,
+          auto: event.auto ?? null,
         });
         break;
       case "runner.started":
         if (event.attempt > 1) interruptTools(event.turnId);
-        // The first turn always opens a new conversation; a later one means the old one is gone.
+        // The first chat turn always opens a new conversation; a later one means the old one is
+        // gone.
         if (event.opened === "new" && firstTurn !== null && event.turnId !== firstTurn) {
           put({
             kind: "notice",
@@ -93,8 +145,8 @@ export function buildChatRows(events: readonly HarnessEvent[]): ChatRow[] {
         }
         break;
       case "turn.ended":
-        // A completed turn's own tool calls always end with item.completed before turn.ended, so
-        // one still running here was cut off, whatever the outcome.
+        // A completed chat turn's own tool calls always end with item.completed before
+        // turn.ended, so one still running here was cut off, whatever the outcome.
         interruptTools(event.turnId);
         if (event.outcome !== "completed") {
           put({
@@ -103,6 +155,7 @@ export function buildChatRows(events: readonly HarnessEvent[]): ChatRow[] {
             turnId: event.turnId,
             outcome: event.outcome,
             message: event.error?.message ?? null,
+            signInAgain: subscription && event.outcome === "failed" && event.error?.code === "auth",
           });
         }
         break;
@@ -113,7 +166,7 @@ export function buildChatRows(events: readonly HarnessEvent[]): ChatRow[] {
         put({
           kind: "notice",
           key: `notice:${event.seq}`,
-          level: event.level,
+          level: MACHINE_NOTICES.has(event.code) ? "info" : event.level,
           message: event.message,
         });
         break;
@@ -153,7 +206,7 @@ export function mergeEvents(
   return [...bySeq.values()].sort((a, b) => a.seq - b.seq);
 }
 
-/** The running turn as the page shows it: starting until a runner has started on it. */
+/** The running chat turn as the page shows it: starting until a runner has started on it. */
 export interface ActiveTurn {
   turnId: string;
   phase: "starting" | "working";
@@ -162,8 +215,9 @@ export interface ActiveTurn {
 }
 
 /**
- * The turn the server says is running, unless its turn.ended has already arrived. A restart
- * notice puts it back to starting until the next runner starts.
+ * The chat turn the server says is running, unless its turn.ended has already arrived. A restart
+ * notice, or a machine that is starting or installing the runner, puts it back to starting until
+ * the next runner starts.
  */
 export function activeTurn(
   events: readonly HarnessEvent[],
@@ -177,7 +231,7 @@ export function activeTurn(
     if (event.type === "turn.ended") return null;
     if (event.type === "turn.requested") since = event.at;
     else if (event.type === "runner.started") phase = "working";
-    else if (event.type === "notice" && event.code === "runner_restarted") phase = "starting";
+    else if (event.type === "notice" && STARTING_NOTICES.has(event.code)) phase = "starting";
   }
   return { turnId: running, phase, since };
 }

@@ -5,7 +5,7 @@ import { createContext, use } from "react";
 import type { Me, Sidebar } from "~/data/queries";
 
 /** The kind of page in the board, from the route. "other" is a page the shell does not name. */
-export type Section = "activity" | "inbox" | "tasks" | "settings" | "channel" | "other";
+export type Section = "activity" | "inbox" | "tasks" | "channel" | "other";
 
 /** What the right panel shows: a thread (with a reply to flash), or a channel's details. */
 export type PanelContent =

@@ -44,7 +44,7 @@ Each board has its own log and grants. The SDK creates a named board on first us
   by accident: a typo in a board name is an error (`404 board_not_found`), not a new board.
 - v1: the first-run setup makes `main`. Owners make more boards in the viewer or with
   `POST /api/v1/boards`. Board names compare without case.
-- **Open (O29):** does a board map to a Factory project? A board per project fits Factory's
+- **Open (O29):** does a board map to a Factory project? A board per project fits the web app's
   "pick a project" flow, but some work spans projects. We suggest leaving boards free-standing
   in v1 and linking them to projects later.
 

@@ -2,12 +2,16 @@ import { describe, expect, it } from "vitest";
 
 import {
   type CheckFacts,
+  type ContinueFacts,
   IDLE_STOP_MS,
   type IdleFacts,
   MAX_TURN_MS,
   STARTUP_GRACE_MS,
+  TIME_LIMIT_MESSAGE,
+  type TurnEnding,
   checkDelayMs,
   decideCheck,
+  decideContinue,
   decideIdleStop,
 } from "./turn-check";
 
@@ -39,7 +43,7 @@ describe("decideCheck", () => {
     expect(decideCheck(facts({ attempt: 2, beat: "turn-a:2" }))).toBe("alive");
   });
 
-  it("does not count a beat from another attempt or another turn", () => {
+  it("does not count a beat from another attempt or another chat turn", () => {
     const late = T0 + STARTUP_GRACE_MS + 1;
     expect(decideCheck(facts({ attempt: 2, beat: "turn-a:1", now: late }))).toBe("lost");
     expect(decideCheck(facts({ beat: "turn-b:1", now: late }))).toBe("lost");
@@ -54,13 +58,13 @@ describe("decideCheck", () => {
     expect(decideCheck(facts({ now: T0 + STARTUP_GRACE_MS }))).toBe("lost");
   });
 
-  it("ends a stopped turn whose runner is gone instead of starting it again", () => {
+  it("ends a stopped chat turn whose runner is gone instead of starting it again", () => {
     const late = T0 + STARTUP_GRACE_MS + 1;
     expect(decideCheck(facts({ now: late, stop: "turn-a" }))).toBe("stop_requested");
     expect(decideCheck(facts({ now: late, stop: "turn-b" }))).toBe("lost");
   });
 
-  it("stops a turn that ran too long, even while it beats", () => {
+  it("stops a chat turn that ran too long, even while it beats", () => {
     const now = T0 + MAX_TURN_MS + 1;
     expect(decideCheck(facts({ now, launchedAt: now - 1_000, beat: "turn-a:3", attempt: 3 }))).toBe(
       "too_long",
@@ -108,16 +112,16 @@ describe("decideIdleStop", () => {
     };
   }
 
-  it("stops when this turn wrote the chat's latest event and no turn runs", () => {
+  it("stops when this chat turn wrote the session's latest event and no chat turn runs", () => {
     expect(decideIdleStop(idle())).toEqual({ kind: "stop" });
   });
 
-  it("leaves the stop to a running turn's own run", () => {
+  it("leaves the stop to a running chat turn's own run", () => {
     expect(decideIdleStop(idle({ running: "turn-b" }))).toEqual({ kind: "leave" });
     expect(decideIdleStop(idle({ running: "turn-a", latest: null }))).toEqual({ kind: "leave" });
   });
 
-  it("waits until a newer turn's latest event is IDLE_STOP_MS old", () => {
+  it("waits until a newer chat turn's latest event is IDLE_STOP_MS old", () => {
     // turn-a's wait is over, but turn-b ended 37 s ago: check again when it is 10 minutes old.
     const at = T0 + IDLE_STOP_MS - 32_000;
     const newer = { turnId: "turn-b", at: new Date(at).toISOString() };
@@ -127,7 +131,7 @@ describe("decideIdleStop", () => {
     });
   });
 
-  it("stops once a newer turn's latest event is IDLE_STOP_MS old", () => {
+  it("stops once a newer chat turn's latest event is IDLE_STOP_MS old", () => {
     const newer = { turnId: "turn-b", at: new Date(T0 + 1_000).toISOString() };
     expect(decideIdleStop(idle({ latest: newer, now: T0 + 1_000 + IDLE_STOP_MS }))).toEqual({
       kind: "stop",
@@ -138,7 +142,7 @@ describe("decideIdleStop", () => {
     });
   });
 
-  it("treats an event without a turn by its age", () => {
+  it("treats an event without a chat turn by its age", () => {
     const notice = { at: new Date(T0 + 60_000).toISOString() };
     expect(decideIdleStop(idle({ latest: notice, now: T0 + 90_000 }))).toEqual({
       kind: "wait",
@@ -154,5 +158,52 @@ describe("decideIdleStop", () => {
     expect(decideIdleStop(idle({ latest: { turnId: "turn-b", at: "not a time" } }))).toEqual({
       kind: "stop",
     });
+  });
+});
+
+describe("decideContinue", () => {
+  function after(overrides: Partial<ContinueFacts> = {}): ContinueFacts {
+    return { ending: "too_long", continues: 0, limit: 3, ...overrides };
+  }
+
+  it("continues a chat turn the person sent that reached the time limit, as 1 of the limit", () => {
+    expect(decideContinue(after())).toEqual({ kind: "continue", n: 1, of: 3 });
+  });
+
+  it("counts automatic continues in a row up to the limit, then stops", () => {
+    expect(decideContinue(after({ continues: 1 }))).toEqual({ kind: "continue", n: 2, of: 3 });
+    expect(decideContinue(after({ continues: 2 }))).toEqual({ kind: "continue", n: 3, of: 3 });
+    expect(decideContinue(after({ continues: 3 }))).toEqual({ kind: "none" });
+    expect(decideContinue(after({ continues: 10, limit: 10 }))).toEqual({ kind: "none" });
+  });
+
+  it("follows the limit as it is now: lowered stops the chain, 0 is off", () => {
+    expect(decideContinue(after({ continues: 2, limit: 1 }))).toEqual({ kind: "none" });
+    expect(decideContinue(after({ limit: 0 }))).toEqual({ kind: "none" });
+    expect(decideContinue(after({ continues: 3, limit: 5 }))).toEqual({
+      kind: "continue",
+      n: 4,
+      of: 5,
+    });
+  });
+
+  it("never continues any other ending, a Stop included", () => {
+    const others: TurnEnding[] = ["done", "stop_requested", "lost", "unknown", "start_failed"];
+    for (const ending of others) {
+      expect(decideContinue(after({ ending }))).toEqual({ kind: "none" });
+    }
+  });
+
+  it("does not continue a session that is gone", () => {
+    expect(decideContinue(after({ limit: null }))).toEqual({ kind: "none" });
+  });
+});
+
+describe("TIME_LIMIT_MESSAGE", () => {
+  it("names the chat turn time limit", () => {
+    expect(MAX_TURN_MS).toBe((5 * 60 + 50) * 60_000);
+    expect(TIME_LIMIT_MESSAGE).toBe(
+      "The chat turn reached its time limit of 5 h 50 min and was stopped.",
+    );
   });
 });

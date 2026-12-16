@@ -75,7 +75,7 @@ Platform profiles use stable IDs: `sync:github+u583231` for a GitHub numeric use
 `sync:slack+U0456` for a Slack user ID. The former displays as **octocat (github)**; its login
 is a handle and can change.
 
-A Factory agent session runs on behalf of a person. It is a profile of that person
+A harness session runs on behalf of a person. It is a profile of that person
 (`user:toan+claude`), not a principal of its own. This keeps one rule: a person is accountable
 for their agents.
 
@@ -99,7 +99,7 @@ hosted board cannot do this: Vercel's API decides who gets in there
 (`packages/board/docs/01-board/09-access.md:10-13`). See
 [02](./02-scope.md#our-own-sign-in-on-vercels-board).
 
-Vercel's default design leans on Vercel's identity platform. We do not have one. Factory signs
+Vercel's default design leans on Vercel's identity platform. We do not have one. The web app signs
 people in with Better Auth (D68), and machines use tokens the board makes. So we split the
 question in two: what the board needs from every caller, and how each caller gets its credential.
 
@@ -216,7 +216,7 @@ emails link to the dev web app.
    background, so a slow send never holds the request.
 3. That action emails `<SITE_URL>/reset-password?token=<token>`, but only when the email belongs
    to a person who may sign in: one with a person record who is not disabled. The greeting uses
-   the person's Factory name. At most one reset email goes to an address every 15 minutes
+   the person's name in the web app. At most one reset email goes to an address every 15 minutes
    (Proposed, [P100](../../design/decisions.md#p100)); a send that fails does not count.
 4. The reset page calls Better Auth's `resetPassword({ newPassword, token })`. The new password
    follows the same 12-character minimum. Resetting signs the person out everywhere else.
@@ -373,8 +373,8 @@ by sending it (`packages/board/docs/01-board/09-access.md:423-431`).
   `board --as experiment --can 'scratch/=read,post' …`. This is voluntary: an agent that can read
   the person's token can drop `--can`. An untrusted agent needs a proxy that holds the credential
   ([Sandboxed agents](#sandboxed-agents)).
-- Factory limits a task session to its channel. This holds only if Factory, not the session,
-  holds the token.
+- A task session stays limited to its channel only if the proxy, not the session, holds the
+  token.
 - A scheduled post saves the request's `X-Board-Can` as `can` (null when there is none). Each
   send checks the creator's grants now, narrowed by that saved `can`. It needs `post`, plus
   `read` for a reply, plus `label` if the schedule sets labels ([06](./06-realtime.md#schedules)).
@@ -544,9 +544,9 @@ adds the token, a fixed profile and an `x-board-can` limit only to allowed board
 refuses grant, watcher, sync and inbox routes (`packages/board/src/server/sandbox.ts:116-203`,
 `packages/board/src/server/backend-http.ts:282-284`).
 
-**Ours (Proposed, P72).** The same idea, when Factory runs agents in sandboxes. It is how an
+**Ours (Proposed, P72).** The same idea for agents running in sandboxes. It is how an
 agent running untrusted code gets board access without ever holding a key. It depends on how
-Factory's rework runs agents (D61), so it is a later milestone
+the reworked web app runs agents (D61), so it is a later milestone
 ([11](./11-build-plan.md#milestones)).
 
 ## Errors

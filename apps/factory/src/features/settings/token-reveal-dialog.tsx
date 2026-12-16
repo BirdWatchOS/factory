@@ -48,7 +48,7 @@ export function TokenRevealDialog({
               <AlertDialogDescription>
                 “{shown.name}” acts as{" "}
                 <span className="font-normal text-foreground">{shown.principal}</span>. This is the
-                only time it is shown: Factory keeps only a fingerprint of it. If you lose it,
+                only time it is shown: the server keeps only a fingerprint of it. If you lose it,
                 revoke it and make a new one.
               </AlertDialogDescription>
             </AlertDialogHeader>
