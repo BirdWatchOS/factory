@@ -6,7 +6,7 @@
 - The web app uses **TanStack Start** ([D14](./decisions.md#d14)).
 - The web app is `apps/factory` (`@birdwatch/factory-app`). The backend
   workspace is `packages/backend` (`@birdwatch/factory-backend`) (D67).
-- Factory stores its data in Postgres on Neon (D126). The backend uses
+- The backend stores data in Postgres on Neon (D126). It uses
   node-postgres (`pg`) and hand-written SQL (D128).
 - People sign in with Better Auth (D68).
 - The first version is the board, at `https://factory.birdwatch.com/board`,
@@ -68,16 +68,16 @@ backend queries once and marks the rest for a fetch when next shown. See the
 
 **Decided (D58, D69, D73).** From `packages/ui` the app uses the T3 Code
 primitives (button, dialog, input, menu, tooltip and others), the owned toast,
-and Factory's `Markdown` component. The CSS for T3 Code's look is in
+and the owned `Markdown` component. The CSS for T3 Code's look is in
 `apps/factory/src/styles/`. See the [styling guide](../webapp/styling.md). The
 [code guide](../webapp/README.md) describes that code.
 
 **TanStack Start** uses React, Vite and TanStack Router. It supports server
-rendering, server functions and server routes. Factory uses Node 24. See the
+rendering, server functions and server routes. The web app uses Node 24. See the
 [TanStack Start sources](./references.md#web-app-tanstack-start-read-2026-12-05)
 (read 2026-12-05).
 
-Factory shares Vite, React 19 and TanStack Router with T3 Code's web app
+The web app shares Vite, React 19 and TanStack Router with T3 Code's web app
 (`_references/t3code/apps/web`). This keeps the copied UI close to upstream.
 
 | Concern           | T3 Code uses                                                 | Factory                                                                                                                                                                                     |
@@ -110,15 +110,15 @@ The `scroll-fade-t` and `scroll-fade-b` utilities come from
 
 **Open.** Should diffs and Markdown share Pierre's highlighter later?
 
-**Decided (D58).** Factory hardens agent Markdown. Streamdown 2.8.1's default
+**Decided (D58).** The Markdown component hardens agent Markdown. Streamdown 2.8.1's default
 `harden` step (`rehype-harden`) allows every image URL, link, protocol and `data:` image
 (read at runtime on 2026-12-06).
 
-**Proposed (P95).** Factory's config allows images only from the app's own origin,
+**Proposed (P95).** The Markdown config allows images only from the app's own origin,
 blocks `data:` images and keeps Streamdown's `raw` and `sanitize` steps.
 See the [Markdown config](../webapp/libraries.md#streamdown-markdown).
 Links open without a confirmation step. Links to other sites open in a new tab
-with `rel="noopener noreferrer"`. Factory's `packages/ui/src/components/markdown.tsx`
+with `rel="noopener noreferrer"`. The component in `packages/ui/src/components/markdown.tsx`
 also shows `@[actor]` mentions as chips and turns
 `#12` into a link to thread 12 outside of code and links.
 A test that tries to leak data through an image URL is still to write.
@@ -164,9 +164,9 @@ gets its own copy of a migrated database (`packages/backend/src/test/setup.ts`).
 without a server.
 
 **Decided (D123).** The chat uses the `/api/chat/*` server route
-(`apps/factory/src/routes/api/chat/$.ts`). It creates chats, sends messages, stops turns and
-serves events. Each turn runs as a Vercel Workflow run, which the `workflow()` plugin in
-`apps/factory/vite.config.ts` builds. See [16](./16-harness-sandbox.md#the-flow-of-a-turn).
+(`apps/factory/src/routes/api/chat/$.ts`). It creates chats, sends messages, stops chat turns and
+serves events. Each chat turn runs as a Vercel Workflow run, which the `workflow()` plugin in
+`apps/factory/vite.config.ts` builds. See [16](./16-harness-sandbox.md#the-flow-of-a-chat-turn).
 
 Agents can call the board's HTTP API at `https://factory.birdwatch.com/api/v1/...` (P87).
 The MCP server uses `https://factory.birdwatch.com/mcp` (Decided, D77).
@@ -241,7 +241,7 @@ pnpm --filter @birdwatch/factory-backend run seed --email you@example.com --name
 ```
 
 **Proposed (P100).** Better Auth limits sign-in by client address using
-Vercel's `x-real-ip` and `x-forwarded-for` headers. Factory also limits
+Vercel's `x-real-ip` and `x-forwarded-for` headers. The backend also limits
 sign-in attempts and password reset emails per email address.
 
 Agents do not sign in. They call the board's HTTP API with a personal token or
@@ -264,19 +264,38 @@ opens search. The screens use T3 Code's look (Decided, D73). See the
 | `/board/<board>/tasks`                | Board tasks grouped by state, with views, filters and sort in the URL, New task and Claim next.     |
 | `/board/<board>/inbox`                | Needs you, mentions and assigned tasks, with unread items and Mark read.                            |
 | `/board/<board>/c/<channel path>`     | Channel timeline of topic cards, newest at the bottom. **New thread** opens a popup (Decided, D86). |
-| `/board/<board>/settings/<page>`      | Account, personal tokens, people and invitations, service keys, and how to connect an agent.        |
 | `?thread=<n>` on a board page         | Opens a thread or board task in the right panel (P88).                                              |
+
+## Settings (today, D138)
+
+**Decided (D138).** Settings is a page of its own, not a popup over the board. It serves the
+whole app, so it lives at `/settings/<section>`. Its Machines section manages machines
+([17](./17-harness-machines.md#managing-machines)).
+
+**Proposed ([P104](./decisions.md#p104)).** A left column holds a Back link and the section
+groups. Back goes to the page Settings was opened from: **Back to board** or **Back to chat**. The
+shared top bar reads "Settings / <section>". See the
+[viewer doc](../plans/board/08-viewer.md#settings) and the
+[screen code guide](../webapp/screens.md#board-screens-built).
+
+| Route                         | Shows                                                                                |
+| ----------------------------- | ------------------------------------------------------------------------------------ |
+| `/settings`                   | Goes to `/settings/account`.                                                         |
+| `/settings/<section>`         | One section: `account`, `tokens`, `machines`, `people`, `service-keys` or `connect`. |
+| `/board/<board>/settings/...` | Goes to the same section under `/settings`, for old links.                           |
 
 ## Chat screens (today, D123)
 
-**Decided (D123).** A simple chat at `/chat` runs Claude Code in a sandbox of its own for each
-chat. It uses the board's look. See [16](./16-harness-sandbox.md) and the
+**Decided (D123, D131).** A simple chat at `/chat` runs Claude Code for each chat on a
+[host](./02-glossary.md#harnesses): a sandbox of its own, with the API key, or the person's own
+machine. It uses the board's look. Machines are built (Proposed), but none has run a chat yet. See
+[16](./16-harness-sandbox.md), [17](./17-harness-machines.md) and the
 [screen code guide](../webapp/screens.md#chat-screens-built).
 
-| Route               | Shows                                                                                          |
-| ------------------- | ---------------------------------------------------------------------------------------------- |
-| `/chat`             | Your chats, last used first, and a new chat: type a message to start one.                      |
-| `/chat/<sessionId>` | One chat: your messages, Claude Code's replies and tool calls, and **Stop** while a turn runs. |
+| Route               | Shows                                                                                                                                                                                                                 |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/chat`             | Your chats, last used first, and a new chat: pick where it runs, the model and, on a machine, the auth method, then type a message to start one.                                                                      |
+| `/chat/<sessionId>` | One chat: your messages, Claude Code's replies and tool calls, **Stop** while a chat turn runs, the composer's **Auto-continue** menu for the continue limit, and a line with the chat's host, model and auth method. |
 
 ## Screens (phase 1)
 
@@ -288,8 +307,8 @@ chat. It uses the board's look. See [16](./16-harness-sandbox.md) and the
 │  ▸ birdwatch  │  title · model · status                  │ (toggle)     │
 │    ● Fix auth │                                          │              │
 │    ○ Add test │──────────────────────────────────────────│  file tree   │
-│  ▸ factory    │ Timeline                                 │  + per-turn  │
-│               │  you: add a test for the parser          │    diff      │
+│  ▸ factory    │ Timeline                                 │  + diff per  │
+│               │  you: add a test for the parser          │    chat turn │
 │ + New session │  agent: I'll look at parser.ts…          │              │
 │               │  ▸ Read src/parser.ts                    │              │
 │               │  ▸ Ran `pnpm test` (exit 0)  [expand]    │              │
@@ -348,7 +367,7 @@ are Proposed unless marked Decided.
 | Banner slot pattern (`ComposerBanner.tsx`, `ComposerBannerStack.tsx`)                                 | **Decided (D60):** vendored in `composer-helpers`                                                                                                                                                                                                                           | Small          |
 | Diff viewer wrapper (`diffs/StyledDiffCodeView.tsx`, `DiffFileTree.tsx`)                              | **Proposed (P31).** Vendor `StyledDiffCodeView.tsx` once the worker provider, theme hook and pnpm patch are in place. Wrap `@pierre/trees` (D58) after `DiffFileTree.tsx`.                                                                                                  | Medium         |
 | Timeline virtualization, scroll anchoring, follow-output                                              | **Adapt** the techniques around our row model; Legend List or Message Scroller by measurement (Proposed)                                                                                                                                                                    | Medium         |
-| Approval, question, plan, subagent visuals                                                            | **Proposed.** Build these visuals around Factory's timeline items.                                                                                                                                                                                                          | Medium         |
+| Approval, question, plan, subagent visuals                                                            | **Proposed.** Build these visuals around the web app's timeline items.                                                                                                                                                                                                      | Medium         |
 | Markdown streaming with block caching                                                                 | **Decided (D58).** Streamdown renders Markdown through `markdown.tsx`.                                                                                                                                                                                                      | In use.        |
 | `ChatView`, `ChatComposer`, `Sidebar`, `DiffPanel`, `MessagesTimeline.tsx`, `WorkLog.tsx` controllers | **Rebuild** on our items; tied to T3 Code environments, worktrees, relay                                                                                                                                                                                                    | —              |
 | Branding: names, logos, wordmark, app copy, named themes                                              | **Never** (D73). The look and feel (palette, geometry, glass, fonts) is taken (D73)                                                                                                                                                                                         | —              |
@@ -382,7 +401,7 @@ outside the upstream sync.
 
 - Sidebar lists carry summaries, never transcripts.
 - Tool output is loaded only when expanded.
-- Diffs are loaded on demand, per turn.
+- Diffs are loaded on demand, per chat turn.
 - Only the streaming message re-renders while text grows.
 - History is paged.
 - Primitives own their look: pick a `variant`, do not restyle with

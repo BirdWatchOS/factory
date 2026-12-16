@@ -6,7 +6,7 @@ backed up.
 ## Status
 
 - **Decided ([D126](../../design/decisions.md#d126), [D128](../../design/decisions.md#d128)):**
-  Factory uses Postgres on Neon. Production and dev each have a database named `factory`.
+  The backend uses Postgres on Neon. Production and dev each have a database named `factory`.
   The backend uses `pg` and hand-written SQL through the `sql` tag in
   `packages/backend/src/db/sql.ts`.
 - **Today (code):** the first version of the board is built
@@ -316,7 +316,7 @@ Backups need to cover records the log cannot rebuild: `people`, `tokens`, `actor
   (`auth_limits`) untouched for more than 1 day. Those are its only cleanup targets.
 
 Neon keeps a point-in-time restore window. **Unverified:** the length of that window on
-Factory's plan. A restore remains untested. The log cannot rebuild v1's board tables.
+our Neon plan. A restore remains untested. The log cannot rebuild v1's board tables.
 **Open ([O41](../../design/decisions.md#o41)):** how long the restore window should be,
 and whether to test a restore.
 

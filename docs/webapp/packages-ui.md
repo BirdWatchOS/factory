@@ -32,7 +32,7 @@ Things to know when you use them:
 
 ## `src/components/`: owned copies (D58)
 
-**Decided (D58).** Factory owns these copies from the shadcn/ui registry (style `base-mira`)
+**Decided (D58).** We maintain these owned copies from the shadcn/ui registry (style `base-mira`)
 and coss ui. Keep only the copies the app uses. Edit them directly and record each edit in
 [`NOTES.md`](../../packages/ui/src/components/NOTES.md). The notes hold each file's source
 URL, fetch date and hash. [`LICENSES.md`](../../packages/ui/src/components/LICENSES.md)
@@ -48,7 +48,7 @@ ones the registry toast expects.
 
 ## `src/components/markdown.tsx`: ours
 
-**Decided (D58).** Factory's `Markdown` renders board messages with Streamdown and the hardened
+**Decided (D58).** The `Markdown` component renders board messages with Streamdown and the hardened
 config in [libraries.md](./libraries.md#streamdown-markdown). Its props are `children` (the text), `origin`
 (the app's own origin, the only origin images may load from), `renderMention` (draws a chip for
 an actor ID written `@[actor]`), an optional `renderThreadLink` (draws `#12` as a link; the app
