@@ -86,7 +86,7 @@ else
         copy_file "$src_file" "$DEST_REPO/${src_file#"$SOURCE_REPO"/}"
     done < <(find "$SOURCE_REPO" \
         -type d \( -name node_modules -o -name .git -o -name .envs -o -name _references -o -name .claude \
-            -o -name .turbo -o -name .vercel -o -name .output -o -name .nitro -o -name .tanstack -o -name dist \) -prune \
+            -o -name .turbo -o -name .vercel -o -name .next -o -name dist \) -prune \
         -o -type f \( -name ".env" -o -name ".env.*" \) ! -name "*.example" -print)
 
     if [ -f "$SOURCE_REPO/.vercel/project.json" ]; then

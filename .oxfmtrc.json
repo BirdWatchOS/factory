@@ -4,10 +4,8 @@
     ".agents/**",
     ".claude/**",
     "pnpm-lock.yaml",
-    "**/routeTree.gen.ts",
-    "**/.output/**",
-    "**/.tanstack/**",
-    "**/.nitro/**"
+    "**/.next/**",
+    "**/next-env.d.ts"
   ],
   "sortPackageJson": {}
 }

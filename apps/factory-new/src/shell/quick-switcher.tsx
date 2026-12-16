@@ -1,0 +1,457 @@
+// The quick switcher (Mod+K, or Search in the sidebar): jump to a channel, a thread by number, a
+// page or a person's tasks, search messages, or run an action (such as Browse channels). Rows
+// open on click or Enter. Loaded on first use (lazy-dialogs.ts).
+// After t3code@cba2f06 apps/web/src/components/CommandPalette.tsx and CommandPaletteResults.tsx
+// (grouped Autocomplete inside CommandPaletteContent; a row runs on click and on Enter).
+import { itemMeta } from "~/lib/item-label";
+import { cn } from "@birdwatch/factory-ui/src/lib/utils";
+import {
+  CommandCollection,
+  CommandDialog,
+  CommandDialogPopup,
+  CommandGroup,
+  CommandGroupLabel,
+  CommandItem,
+  CommandList,
+  CommandShortcut,
+} from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/command";
+import { CommandPaletteContent } from "@birdwatch/factory-ui/src/vendor/t3code/components/CommandPaletteContent";
+import { Spinner } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/spinner";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "~/lib/router";
+import {
+  ActivityIcon,
+  InboxIcon,
+  KeyboardIcon,
+  LayoutListIcon,
+  ListTodoIcon,
+  MessagesSquareIcon,
+  PlusIcon,
+  SettingsIcon,
+  SquarePenIcon,
+  SunMoonIcon,
+} from "lucide-react";
+import { useState, useSyncExternalStore } from "react";
+
+import { AgentTag } from "~/components/actor-name";
+import { Chip } from "~/components/chip";
+import { CountBadge } from "~/components/count-badge";
+import { Avatar } from "~/components/avatar";
+import { activityQuery, activityTitleQuery } from "~/features/activity/queries";
+
+import { q, type ThreadData } from "~/data/queries";
+import { ChannelIcon } from "~/features/channels/channel-icon";
+import { openBrowseChannels } from "~/features/channels/channel-dialogs-store";
+import { SearchResultRow } from "~/features/search/search-results";
+import { useMessageSearch } from "~/features/search/queries";
+import { TaskStateGlyph } from "~/components/task-state";
+import { rootTitle, useOpenRoot } from "~/features/search/root-link";
+import { threadSearch } from "~/lib/navigation";
+import { useAppearance } from "~/lib/theme";
+
+import {
+  buildSwitcherGroups,
+  pickRecentRoots,
+  type RecentRoot,
+  switcherListHeight,
+  type SwitcherAction,
+  type SwitcherItem,
+  type SwitcherPage,
+} from "./quick-switcher-model";
+import { useShell } from "./shell-context";
+import { nextTheme, themeLabel } from "./theme-choice";
+
+export function QuickSwitcher({
+  open,
+  initialQuery,
+  onOpenChange,
+}: {
+  open: boolean;
+  /** Text already in the box when it opens. */
+  initialQuery: string;
+  onOpenChange: (open: boolean) => void;
+}) {
+  return (
+    <CommandDialog onOpenChange={onOpenChange} open={open}>
+      {/* Offset T3's viewport padding to 160px at 900px; retain at least 16px on short screens. */}
+      <CommandDialogPopup
+        aria-label="Search"
+        className="sm:mt-[calc(max(16px,min(160px,17.777778vh))-max(min(25vh,calc(90vh-26.25rem)),10vh))] max-h-[min(80dvh,564px)] max-w-[560px]"
+      >
+        <SwitcherContent initialQuery={initialQuery} onClose={() => onOpenChange(false)} />
+      </CommandDialogPopup>
+    </CommandDialog>
+  );
+}
+
+function subscribeToResize(onChange: () => void) {
+  window.addEventListener("resize", onChange);
+  return () => window.removeEventListener("resize", onChange);
+}
+
+/**
+ * The stock popup tops out at 564px: 92px go to the input, footer and border, which leaves 472px
+ * for the list, so it ends on a whole row instead of clipping one.
+ */
+function useListMaxHeight(): number {
+  const viewport = useSyncExternalStore(
+    subscribeToResize,
+    () => window.innerHeight,
+    () => 900,
+  );
+  return Math.max(0, Math.min(472, Math.floor(viewport * 0.8) - 92));
+}
+
+function SwitcherContent({ initialQuery, onClose }: { initialQuery: string; onClose: () => void }) {
+  const shell = useShell();
+  const { board } = shell;
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const openRoot = useOpenRoot();
+  const { theme, setTheme } = useAppearance();
+  const [query, setQuery] = useState(initialQuery);
+  const { data: people = [] } = useQuery(q.mentionables());
+  const search = useMessageSearch(board, query);
+  const { data: activity } = useQuery(activityQuery(board, undefined));
+  const listMaxHeight = useListMaxHeight();
+  const groups = buildSwitcherGroups({
+    query,
+    channels: shell.sidebar.channels,
+    people,
+    messages: search.results,
+    recent: pickRecentRoots(activity?.rows ?? []),
+  });
+
+  const openPage = (page: SwitcherPage) => {
+    if (page === "activity") void navigate({ to: "/board/$board", params: { board } });
+    if (page === "inbox") void navigate({ to: "/board/$board/inbox", params: { board } });
+    if (page === "tasks") void navigate({ to: "/board/$board/tasks", params: { board } });
+    if (page === "settings") void navigate({ to: "/settings" });
+  };
+  const runAction = (action: SwitcherAction) => {
+    if (action === "new-channel") shell.openCreateChannel();
+    if (action === "browse-channels") openBrowseChannels();
+    if (action === "new-task") shell.openNewTask();
+    if (action === "change-theme") setTheme(nextTheme(theme));
+    if (action === "shortcuts") shell.openShortcuts();
+  };
+  const run = (item: SwitcherItem) => {
+    onClose();
+    switch (item.kind) {
+      case "recent": {
+        const data = queryClient.getQueryData<ThreadData>(
+          q.thread(board, Number(item.root.id)).queryKey,
+        );
+        openRoot(board, data?.root ?? item.root);
+        return;
+      }
+      case "channel":
+        void navigate({ to: "/board/$board/c/$", params: { board, _splat: item.channel.path } });
+        return;
+      case "thread": {
+        const data = queryClient.getQueryData<ThreadData>(q.thread(board, item.number).queryKey);
+        if (data) openRoot(board, data.root);
+        else void navigate({ to: ".", search: threadSearch(item.number) });
+        return;
+      }
+      case "page":
+        openPage(item.page);
+        return;
+      case "person":
+        // The Tasks page, filtered to what this person or agent is assigned.
+        void navigate({
+          to: "/board/$board/tasks",
+          params: { board },
+          search: { assignee: item.person.actor },
+        });
+        return;
+      case "root": {
+        const { root, id, channel } = item.result;
+        openRoot(board, { id: root, channel }, id === root ? undefined : id);
+        return;
+      }
+      case "action":
+        runAction(item.action);
+        return;
+    }
+  };
+
+  // The spinner sits on the first group the server's results fill.
+  const searchGroup = groups.find(
+    (group) => group.value === "threads" || group.value === "tasks",
+  )?.value;
+  const typed = query.trim().length > 0;
+  return (
+    <CommandPaletteContent
+      items={groups}
+      mode="none"
+      onValueChange={(next, details) => {
+        if (details.reason !== "item-press") setQuery(next);
+      }}
+      value={query}
+      inputProps={{
+        "aria-label": "Search",
+        placeholder: "Search channels, threads, tasks and people…",
+      }}
+      panelSize="fill"
+      footerActionLabel="Open"
+      footerTrailing={
+        <span className="hidden shrink-0 sm:inline">Find an item by number: #17</span>
+      }
+    >
+      {groups.length > 0 ? (
+        <div
+          className="flex min-h-0 flex-col"
+          style={{ maxHeight: switcherListHeight(groups, listMaxHeight) }}
+        >
+          <CommandList scrollAreaClassName="min-h-0 max-h-[inherit]">
+            {groups.map((group, index) => (
+              // Owned layout keeps the model's 8px gap, 36px heading and 32px rows.
+              <div className={index > 0 ? "mt-2" : undefined} key={group.value}>
+                <CommandGroup items={group.items}>
+                  <div className="flex h-9 items-center">
+                    <CommandGroupLabel>
+                      <span className="flex items-center gap-1.5">
+                        {group.label}
+                        {search.pending && group.value === searchGroup ? (
+                          <Spinner aria-hidden className="size-3" />
+                        ) : null}
+                      </span>
+                    </CommandGroupLabel>
+                  </div>
+                  <CommandCollection>
+                    {(item: SwitcherItem) => (
+                      <CommandItem
+                        key={item.value}
+                        onClick={() => run(item)}
+                        onMouseDown={(event) => event.preventDefault()}
+                        value={item.value}
+                      >
+                        <div className="flex h-5 min-w-0 flex-1 items-center gap-2 text-sm">
+                          <SwitcherRow board={board} item={item} query={query} />
+                        </div>
+                      </CommandItem>
+                    )}
+                  </CommandCollection>
+                </CommandGroup>
+              </div>
+            ))}
+          </CommandList>
+        </div>
+      ) : null}
+      <div className="shrink-0">
+        <SearchStatus
+          empty={groups.length === 0}
+          failed={search.failed}
+          pending={search.pending && search.results.length === 0}
+          query={typed ? query.trim() : ""}
+        />
+      </div>
+    </CommandPaletteContent>
+  );
+}
+
+function SearchStatus({
+  query,
+  empty,
+  pending,
+  failed,
+}: {
+  query: string;
+  empty: boolean;
+  pending: boolean;
+  failed: boolean;
+}) {
+  if (failed) {
+    return (
+      <p className="px-4 py-3 text-destructive-foreground text-sm" role="alert">
+        Search failed. Try again in a moment.
+      </p>
+    );
+  }
+  if (pending) {
+    return (
+      <p className="px-4 py-3 text-muted-foreground text-sm" role="status">
+        Searching threads and tasks…
+      </p>
+    );
+  }
+  if (empty && query) {
+    return (
+      <p className="py-10 text-center text-muted-foreground text-sm" role="status">
+        Nothing matches “{query}”.
+      </p>
+    );
+  }
+  return null;
+}
+
+const PAGE_ICONS = {
+  activity: ActivityIcon,
+  inbox: InboxIcon,
+  tasks: ListTodoIcon,
+  settings: SettingsIcon,
+} as const;
+
+const ACTION_ICONS = {
+  "new-channel": PlusIcon,
+  "browse-channels": LayoutListIcon,
+  "new-task": SquarePenIcon,
+  "change-theme": SunMoonIcon,
+  shortcuts: KeyboardIcon,
+} as const;
+
+function SwitcherRow({ board, item, query }: { board: string; item: SwitcherItem; query: string }) {
+  const { theme } = useAppearance();
+  switch (item.kind) {
+    case "recent":
+      return <RecentRow board={board} root={item.root} />;
+    case "channel": {
+      const { channel } = item;
+      return (
+        <>
+          <ChannelIcon
+            className="size-4"
+            kind={channel.kind}
+            openTo={channel.openTo}
+            visibility={channel.visibility}
+          />
+          <span
+            className={cn(
+              "min-w-0 flex-1 truncate",
+              (channel.unread || channel.mentions > 0) && "font-semibold text-foreground",
+            )}
+          >
+            {channel.path}
+          </span>
+          {channel.mentions > 0 ? (
+            <CountBadge
+              count={channel.mentions}
+              label={`${channel.mentions} unread ${channel.mentions === 1 ? "mention" : "mentions"}`}
+            />
+          ) : null}
+        </>
+      );
+    }
+    case "thread":
+      return <ThreadRow board={board} number={item.number} />;
+    case "page": {
+      const Icon = PAGE_ICONS[item.page];
+      return (
+        <>
+          <Icon aria-hidden className="size-4" />
+          <span className="min-w-0 flex-1 truncate">{item.label}</span>
+        </>
+      );
+    }
+    case "person": {
+      const { person } = item;
+      return (
+        <>
+          <Avatar actor={person.actor} kind={person.kind} size="xs" />
+          <span className="min-w-0 truncate">{person.name}</span>
+          {person.kind === "person" ? (
+            <span className="shrink-0 text-muted-foreground text-xs">@{person.handle}</span>
+          ) : person.kind === "agent" ? (
+            <AgentTag className="shrink-0" />
+          ) : (
+            <Chip size="sm" tone="neutral">
+              Service
+            </Chip>
+          )}
+          <CommandShortcut>Assigned tasks</CommandShortcut>
+        </>
+      );
+    }
+    case "root":
+      return <SearchResultRow query={query} result={item.result} />;
+    case "action": {
+      const Icon = ACTION_ICONS[item.action];
+      return (
+        <>
+          <Icon aria-hidden className="size-4" />
+          <span className="min-w-0 flex-1 truncate">{item.label}</span>
+          {item.action === "change-theme" ? (
+            <CommandShortcut>
+              {themeLabel(theme)} → {themeLabel(nextTheme(theme))}
+            </CommandShortcut>
+          ) : null}
+        </>
+      );
+    }
+  }
+}
+
+/** "#12", with the thread's title once it loads. */
+function ThreadRow({ board, number }: { board: string; number: number }) {
+  // The whole thread loads for its title, once per number typed: let the ones typed past go.
+  const { data, isError } = useQuery({ ...q.thread(board, number), gcTime: 5_000 });
+  const meta = data
+    ? itemMeta({
+        id: data.root.id,
+        channel: data.root.channel,
+        kind: data.root.channel === null ? "task" : "thread",
+      })
+    : `Item #${number}`;
+  return (
+    <>
+      {data?.root.channel === null ? (
+        data.root.task ? (
+          <TaskStateGlyph state={data.root.task.state} className="size-4" />
+        ) : (
+          <ListTodoIcon aria-hidden className="size-4 text-muted-foreground" />
+        )
+      ) : (
+        <MessagesSquareIcon aria-hidden className="size-4 text-muted-foreground" />
+      )}
+      <span
+        className={cn(
+          "min-w-0 flex-1 truncate font-normal",
+          data ? "text-foreground" : "text-muted-foreground",
+        )}
+      >
+        {data
+          ? rootTitle(data.root)
+          : isError
+            ? "No thread or task with this number"
+            : "Open thread or task"}
+      </span>
+      <span
+        className="w-28 shrink-0 truncate text-right text-xs text-muted-foreground tabular-nums"
+        title={meta}
+      >
+        {meta}
+      </span>
+    </>
+  );
+}
+
+function RecentRow({ board, root }: { board: string; root: RecentRoot }) {
+  const { data } = useQuery(
+    activityTitleQuery(board, root.id, root.channel === null && !root.state ? null : root.title),
+  );
+  const state = data?.root.task?.state ?? root.state;
+  const channel = data ? data.root.channel : root.channel;
+  const meta = itemMeta({ id: root.id, channel, kind: channel === null ? "task" : "thread" });
+  const title = data
+    ? rootTitle(data.root)
+    : (root.title ?? `Open ${channel === null ? "task" : "thread"}`);
+  return (
+    <>
+      {state ? (
+        <TaskStateGlyph state={state} className="size-4" />
+      ) : channel === null ? (
+        <ListTodoIcon aria-hidden className="size-4 text-muted-foreground" />
+      ) : (
+        <MessagesSquareIcon aria-hidden className="size-4 text-muted-foreground" />
+      )}
+      <span className="min-w-0 flex-1 truncate">{title}</span>
+      <span
+        className="w-28 shrink-0 truncate text-right text-xs text-muted-foreground tabular-nums"
+        title={meta}
+      >
+        {meta}
+      </span>
+    </>
+  );
+}

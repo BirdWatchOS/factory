@@ -13,9 +13,10 @@ labels and tasks. Channels list titled threads; tasks stand alone with their own
 >   use TanStack Query with the app's data layer ([D72](../../design/decisions.md#d72)). Live updates
 >   use Upstash Realtime ([D127](../../design/decisions.md#d127)).
 > - The first version of Factory is this board, at <https://factory.birdwatch.com/board>, built with
->   our copied T3 Code UI ([D69](../../design/decisions.md#d69)). The app is in `apps/factory` and
->   the backend is in `packages/backend` ([D67](../../design/decisions.md#d67)). People sign in with Better Auth
->   ([D68](../../design/decisions.md#d68)).
+>   our copied T3 Code UI ([D69](../../design/decisions.md#d69)). The Next.js app in `apps/factory-new`
+>   serves static pages that load data in the browser ([D141](../../design/decisions.md#d141)). The
+>   backend is in `packages/backend` ([D67](../../design/decisions.md#d67)). People sign in with
+>   Better Auth ([D68](../../design/decisions.md#d68)).
 >
 > **Decided ([D81](../../design/decisions.md#d81)–[D86](../../design/decisions.md#d86)):** titled threads in a Slack-style timeline of topic cards, oldest at the top with replies never moving a card; panels opening at the latest reply or the unread **New** line; standalone board-wide tasks with their own chat and links. Details are Proposed ([P106](../../design/decisions.md#p106)–[P109](../../design/decisions.md#p109)).
 >

@@ -9,8 +9,8 @@ The plan behind it is in [07 · Interfaces](../plans/board/07-interfaces.md#http
 has more than v1 does, the plan says so.
 
 The web app serves `/api/v1/*` by calling `handleBoardApi` in the same process (Proposed,
-[P87](../design/decisions.md#p87)). Its own screens reach the shared board operations through a
-TanStack Start server function (Proposed, [P126](../design/decisions.md#p126)).
+[P87](../design/decisions.md#p87)). The viewer calls the backend's public functions through
+`POST /api/rpc` (Proposed, [P126](../design/decisions.md#p126)).
 
 Coding agents can use the board's MCP server instead of calling this API by hand. It has the same
 rights and rules, because each of its tools calls this API: see
@@ -113,8 +113,9 @@ Tasks have no private channel; linking a task to a private thread never hides th
 | Caching       | Every response has `Cache-Control: no-store`.                                                                                                                                                                   |
 
 The API handler uses `404 not_found` and the [JSON error shape](#errors) for an unknown route or
-an unsupported method. TanStack Start sends `HEAD` to the API handler, which returns
-`404 not_found`. TanStack Start handles methods such as `PUT` and `PATCH` outside the API.
+an unsupported method. Next.js passes `HEAD` to the `GET` handler, which returns `404` for that
+method. Next.js answers `OPTIONS` with `204` and an `Allow` header. It returns `405` for `PUT` and
+`PATCH`.
 
 A channel filter takes one channel (`db`), a subtree (`db/`: `db` and everything below it), or
 `*` (every channel, the same as leaving it out). A label filter is `label=<key>=<value>`. Repeat it

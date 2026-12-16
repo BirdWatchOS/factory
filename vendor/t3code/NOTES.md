@@ -67,24 +67,20 @@ instead of rebuilding it by hand. An unchanged copy syncs with no thought; a han
   `~/hooks/useLocalStorage`, `effect/Schema` and `~/lib/accessibilityAnnouncements`. Its
   `gt-react` import uses the same stand-in as the other copies. `pnpm upstream deps app-shell`
   reports no gaps.
-- **How the app must use it.** Upstream reads local storage when the provider is created. That
-  is fine for T3 Code, which renders only in the browser. Factory renders on the server, so:
-  - Never pass `storageKey`, to `SidebarProvider` or in `resizable`. Then nothing reads local
-    storage, and the server draws the same sidebar as the browser.
-  - Keep the open state and the width in cookies: pass `defaultOpen` from the cookie, set
-    `--sidebar-width` through `SidebarProvider`'s `style`, and save a new width from
-    `resizable.onResize`.
-  - `useMediaQuery` answers `false` on the server, so the server draws the desktop sidebar.
-    Phones switch to the sheet after hydration.
+- **How the app uses it.** The signed-in pages render in the browser (Decided, D141).
+  - The browser reads the sidebar's open state and width from cookies. Pass the open state to
+    `SidebarProvider` as `defaultOpen` and set `--sidebar-width` through its `style`.
+  - Save the open state through `SidebarCookieSync` and the width from `resizable.onResize`.
+    Leave `storageKey` unset on `SidebarProvider` and in `resizable` so cookies are the source.
+  - On phones, the sidebar opens in a sheet.
 - `threadSidebarWidth.ts`: `clampThreadSidebarWidth(width, min, max)` takes three numbers.
-  `resolveThreadSidebarMaximumWidth(viewportWidth)` needs the window's width, so call it only
-  in the browser, never during server rendering.
+  `resolveThreadSidebarMaximumWidth(viewportWidth)` takes the browser window's width.
 - The rest of the set is markup with no app state: `WorkspacePageHeader` (the 52px titlebar;
   it takes `COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS` from `workspaceTitlebar.ts`),
   `WorkspaceBreadcrumb`, `WorkspacePageContainer`, `CommandPaletteContent` (the body of the
   quick switcher) and `SettingsGroup`.
 - Not copied: `components/RightPanelSheet.tsx`. The app does not use it: the board's right
-  panel is its own `apps/factory/src/shell/right-panel.tsx`, on `ui/sheet`.
+  panel is its own `apps/factory-new/src/shell/right-panel.tsx`, on `ui/sheet`.
 
 ### Code preparation file sets (D60): what we left out
 
@@ -195,7 +191,7 @@ The primitives import no CSS. Their class names expect the host stylesheet (upst
 `apps/web/src/index.css`) to define these. **Decided (D73):** the app uses T3
 Code's look and feel, palette and geometry included, but never its branding: no named themes
 (such as T3 Chat's), stage art, wordmark or product copy. Our values live in
-`apps/factory/src/styles/theme.css` and `chat.css`, written after `index.css` (see
+`apps/factory-new/src/styles/theme.css` and `chat.css`, written after `index.css` (see
 [THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md)).
 
 This list comes from the vendored files: their class names and their `var(--…)` and
@@ -203,7 +199,7 @@ This list comes from the vendored files: their class names and their `var(--…)
 
 - **React Compiler.** Upstream builds `apps/web` with it (`@vitejs/plugin-react` with
   `compiler: true`), and its lint rules ban manual `useMemo` and `useCallback`. The copies
-  work without it but re-render more. `apps/factory` turns it on.
+  work without it but re-render more. `apps/factory-new` turns it on.
 - **Tailwind 4**, class-based dark mode: `@custom-variant dark (&:is(.dark, .dark *));`.
   Tailwind must scan `packages/ui/src` (`@source`).
 - **Base rules**: `* { @apply border-border outline-ring/50; }`. Components use bare

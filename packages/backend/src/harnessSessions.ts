@@ -1,9 +1,9 @@
 // Chat sessions (D122): who owns each one, its title, its host (a sandbox or a machine), its
 // harness, model provider, model and auth method, its harness conversation and its continue
 // limit. The host, harness, model provider, model and auth method are fixed when the session
-// starts. The web app's chat API (apps/factory/src/routes/api/chat/$.ts) calls these as the
-// signed-in person; the chat-turn workflow (apps/factory/src/workflows/chat-turn.ts) calls the
-// internal ones without a person. A session's events live in Redis (D120), not in Postgres.
+// starts. The chat API (apps/factory-new/src/server/chat-api.ts) and /api/rpc run session functions
+// as the signed-in person. The chat-turn workflow (apps/factory-new/src/workflows/chat-turn.ts)
+// calls internal functions without a person. Redis holds the session's events (D120).
 import * as z from "zod";
 
 import type { HarnessSession, Machine } from "./db/rows";

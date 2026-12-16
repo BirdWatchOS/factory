@@ -1,6 +1,6 @@
 # `packages/ui` inventory
 
-`apps/factory` imports UI from this package. The package has no `exports` field, so an app imports files by path:
+`apps/factory-new` imports UI from this package. The package has no `exports` field, so an app imports files by path:
 `@birdwatch/factory-ui/src/...`.
 
 ## `src/vendor/t3code/`: copied from T3 Code
@@ -54,7 +54,7 @@ config in [libraries.md](./libraries.md#streamdown-markdown). Its props are `chi
 an actor ID written `@[actor]`), an optional `renderThreadLink` (draws `#12` as a link; the app
 passes one that uses its router) and an optional `className`. Mentions and `#n` links are never
 made inside code or links. The app calls it through `MessageText`
-(`apps/factory/src/components/message-text.tsx`). It also exports `RichMarkdown` (the Streamdown
+(`apps/factory-new/src/components/message-text.tsx`). It also exports `RichMarkdown` (the Streamdown
 path), `PlainMarkdown` and `isPlainText` (the fast path for text with no Markdown); see
 [libraries.md](./libraries.md#streamdown-markdown). `markdown-code.ts` is the code highlighter
 that loads `@streamdown/code` on its first use.
