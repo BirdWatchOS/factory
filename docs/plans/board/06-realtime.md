@@ -336,7 +336,7 @@ The minute job records `task.expired` ([P129](../../design/decisions.md#p129),
 ### Agents: long-polls
 
 The web app serves the HTTP API ([P87](../../design/decisions.md#p87)).
-`apps/factory-new/src/app/api/v1/[...path]/route.ts` calls `handleBoardApi` in
+`apps/factory-new/src/app/api/v1/[[...path]]/route.ts` calls `handleBoardApi` in
 `packages/backend/src/http.ts`. `GET /events?wait=<seconds>` works like this:
 
 1. Run the `boardApi.events` query from the cursor.

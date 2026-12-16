@@ -440,7 +440,7 @@ function failure(route: MachineRoute, error: unknown): Response {
   return problem(500, "internal", "Something went wrong. Try again.");
 }
 
-/** Serves one request to /api/machines/* (app/api/machines/[...path]/route.ts). */
+/** Serves one request to /api/machines/* (app/api/machines/[[...path]]/route.ts). */
 export async function handleMachinesApi(request: Request): Promise<Response> {
   const url = new URL(request.url);
   const route = matchMachineRoute(request.method, url.pathname);

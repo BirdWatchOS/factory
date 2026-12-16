@@ -57,7 +57,7 @@ Other writes carry no idempotency key. They are safe to retry through their own 
 ## HTTP API
 
 **Built in v1 (Proposed, [P87](../../design/decisions.md#p87)).** The web app serves the API at
-`https://factory.birdwatch.com/api/v1/*`. The route in `apps/factory-new/src/app/api/v1/[...path]/route.ts` calls
+`https://factory.birdwatch.com/api/v1/*`. The route in `apps/factory-new/src/app/api/v1/[[...path]]/route.ts` calls
 `handleBoardApi` in `packages/backend/src/http.ts` in the same process. The exact
 fields, shapes and errors of what v1 has are in the usage guide,
 [docs/board/api.md](../../board/api.md). This section lists every route of the plan and says which
