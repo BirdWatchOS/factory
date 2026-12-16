@@ -17,7 +17,10 @@
     "typecheck": "turbo run typecheck && tsc -p scripts",
     "test": "turbo run test",
     "clean": "rm -rf node_modules .turbo",
-    "upstream": "node scripts/upstream/sync.ts"
+    "upstream": "node scripts/upstream/sync.ts",
+    "worktree": "bash scripts/create-worktree.sh",
+    "worktree:remove": "bash scripts/remove-worktree.sh",
+    "worktree:setup": "bash scripts/setup-worktree.sh"
   },
   "devDependencies": {
     "@shadcn/lint": "0.1.5",
