@@ -2,8 +2,8 @@
 // apps/web/src/hooks/useLocalStorage.ts, which is built on Effect. Same calls, same JSON
 // storage format and the same error handling, without Effect.
 // Safe on the server: there is no storage there, so reads return null and writes do nothing.
-// Factory never passes the sidebar a `storageKey`: it keeps sidebar state in cookies, so the
-// server draws the same sidebar as the browser. These helpers keep the copied sidebar whole.
+// Factory never passes the sidebar a `storageKey`: it keeps sidebar state in cookies
+// (apps/factory/src/lib/session.ts). These helpers keep the copied sidebar whole.
 // After t3code@cba2f06 apps/web/src/hooks/useLocalStorage.ts
 import type { Codec } from "./schema";
 
