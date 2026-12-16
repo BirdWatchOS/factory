@@ -10,7 +10,7 @@ first.
 ## Set up
 
 Follow [Getting started](README.md#getting-started) in the README.
-The web app is in `apps/factory-new`. The setup runs it with `next dev`.
+The web app is in `apps/factory`. The setup runs it with `next dev`.
 
 ## Before you open a pull request
 

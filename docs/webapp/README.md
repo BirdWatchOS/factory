@@ -1,6 +1,6 @@
 # Web app code guide
 
-This guide covers the web app in `apps/factory-new` and the shared UI in `packages/ui` (D60).
+This guide covers the web app in `apps/factory` and the shared UI in `packages/ui` (D60).
 See [09 · Web app and clients](../design/09-webapp.md) for the design.
 
 **Decided (D69, D73).** The board is Factory's first version and uses T3 Code's look.
@@ -15,12 +15,12 @@ thread and task panels, and the New thread dialog.
 
 ## Where things stand
 
-| Part               | Today                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `apps/factory-new` | The static Next.js web app (D67, D141), where new screens go. It holds the board: the app shell, channels as timelines of topic cards (D86), chat, standalone tasks, shared Linked section, activity, the inbox, settings and the sign-in pages. It also holds the chat at `/chat` (D123). TanStack Query manages reads and optimistic updates (Decided, D72). Upstash Realtime delivers live updates (Decided, D127). It uses the T3 Code copies (the sidebar, the composer pieces and the primitives), the owned toast and message scroller, and `markdown.tsx`. Its theme and host CSS are in `apps/factory-new/src/styles/` (see [styling.md](./styling.md)). How it is organized is [below](#how-the-web-app-is-organized). |
-| `packages/ui`      | All shared UI code: copies from T3 Code, owned copies of shadcn/ui and coss ui components, our `Markdown` component (`src/components/markdown.tsx`), stand-ins, one stylesheet, and the UI libraries, pinned.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| Part           | Today                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/factory` | The static Next.js web app (D67, D141), where new screens go. It holds the board: the app shell, channels as timelines of topic cards (D86), chat, standalone tasks, shared Linked section, activity, the inbox, settings and the sign-in pages. It also holds the chat at `/chat` (D123). TanStack Query manages reads and optimistic updates (Decided, D72). Upstash Realtime delivers live updates (Decided, D127). It uses the T3 Code copies (the sidebar, the composer pieces and the primitives), the owned toast and message scroller, and `markdown.tsx`. Its theme and host CSS are in `apps/factory/src/styles/` (see [styling.md](./styling.md)). How it is organized is [below](#how-the-web-app-is-organized). |
+| `packages/ui`  | All shared UI code: copies from T3 Code, owned copies of shadcn/ui and coss ui components, our `Markdown` component (`src/components/markdown.tsx`), stand-ins, one stylesheet, and the UI libraries, pinned.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 
-`pnpm typecheck` and `pnpm check` cover `packages/ui` and `apps/factory-new`.
+`pnpm typecheck` and `pnpm check` cover `packages/ui` and `apps/factory`.
 The app's typecheck runs the harness embed, `next typegen` and `tsc --noEmit`.
 The build runs the harness embed, copies the [emoji data](./libraries.md#emoji-picker-frimousse)
 and runs `next build`. Lint and format skip `.next/` and `next-env.d.ts`.
@@ -31,7 +31,7 @@ A change goes to the dev environment, `https://dev.factory.birdwatch.com`
 
 ## How the web app is organized
 
-Paths are under `apps/factory-new/src/`.
+Paths are under `apps/factory/src/`.
 
 | Folder        | What is in it                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -89,10 +89,10 @@ time and more).
 
 ## Board code
 
-- The board shell is in `apps/factory-new/src/app/(signed-in)/board/[board]/`. The static page
+- The board shell is in `apps/factory/src/app/(signed-in)/board/[board]/`. The static page
   loads its data and renders the shell in the browser (Decided, D141).
 - The theme: T3 Code's palette and geometry, written as our own CSS (Decided, D73), with the
-  variables the T3 Code copies read, in `apps/factory-new/src/styles/`. See [styling.md](./styling.md).
+  variables the T3 Code copies read, in `apps/factory/src/styles/`. See [styling.md](./styling.md).
 - The data layer uses TanStack Query for reads and optimistic updates (Decided, D72).
 - The board's screens: see [screens.md](./screens.md#board-screens-built).
 - `packages/ui/src/components/markdown.tsx`: Streamdown with the hardened config (Decided, D58).

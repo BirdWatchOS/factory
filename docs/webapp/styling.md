@@ -12,7 +12,7 @@ from the copied T3 components in `packages/ui/src/vendor/t3code` before an owned
 hand-written code.
 
 `packages/ui` imports no CSS from its components. The app that uses it sets up Tailwind and
-defines the theme. In `apps/factory-new/src/styles/` three files do that:
+defines the theme. In `apps/factory/src/styles/` three files do that:
 
 | File        | What it holds                                                                                                                                                                                |
 | ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -22,7 +22,7 @@ defines the theme. In `apps/factory-new/src/styles/` three files do that:
 
 ## Setup
 
-- **Tailwind 4** runs through `@tailwindcss/turbopack` in `apps/factory-new/next.config.ts`.
+- **Tailwind 4** runs through `@tailwindcss/turbopack` in `apps/factory/next.config.ts`.
   Dark mode uses `@custom-variant dark (&:is(.dark, .dark *));`. The root layout puts
   `src/lib/theme-script.ts` inline so the browser applies the theme before the first paint.
   `theme.css` also defines `light`, `any-hover` (hover-only actions on devices that also have
@@ -42,7 +42,7 @@ defines the theme. In `apps/factory-new/src/styles/` three files do that:
   (`overscroll-behavior: none`).
 - **Owned CSS** in `agent.css` supplies `scroll-fade-t`, `scroll-fade-b` and the toast animations.
 - **React Compiler** runs through `babel-plugin-react-compiler` with `reactCompiler: true`
-  in `apps/factory-new/next.config.ts`. T3 Code builds with it, and its copies assume it.
+  in `apps/factory/next.config.ts`. T3 Code builds with it, and its copies assume it.
 
 ## Fonts (Proposed, P105)
 
@@ -202,7 +202,7 @@ kebab-case names. Copied and ported T3 files keep T3's names and exports
 (Decided, [D92](../design/decisions.md#d92)). A call site may add only layout classes, such as
 `mt-4`, `w-full` or `shrink-0`, to a copied T3 Code primitive (an import from
 `packages/ui/src/vendor/t3code/components/ui`). Color, type, spacing, shape, effects and motion
-stay in the primitive and its variants. The rule covers `apps/factory-new/src` and the owned code
+stay in the primitive and its variants. The rule covers `apps/factory/src` and the owned code
 in `packages/ui/src`. Its settings are in `.oxlintrc.json`, after
 `t3code@cba2f06 vite.config.ts` without its `CollapsibleTrigger` contract.
 

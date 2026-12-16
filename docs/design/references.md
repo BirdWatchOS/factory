@@ -96,7 +96,7 @@ Used by the [board plan](../plans/board/README.md) (D64).
 ## Web app: Next.js (read 2026-12-16)
 
 Sources for [Web app and clients](./09-webapp.md) (D141). These docs ship with Next.js 16.5.2
-in `apps/factory-new/node_modules/next/dist/docs/`.
+in `apps/factory/node_modules/next/dist/docs/`.
 
 - `app/guides/keeping-pages-static.md` covers keeping output static at each stage of navigation.
 - `app/api-reference/file-conventions/route-segment-config/ensureStatic.md` covers the static requirement and build checks.
@@ -109,7 +109,7 @@ in `apps/factory-new/node_modules/next/dist/docs/`.
 Source for hosting (Proposed, P85).
 Vercel changes quickly. Recheck limits before relying on them.
 
-- `apps/factory-new/vercel.json` sets the Next.js framework preset, the build command,
+- `apps/factory/vercel.json` sets the Next.js framework preset, the build command,
   the function region and the two scheduled jobs.
 
 ## Postgres, live updates and scheduled jobs (read 2026-12-15)
@@ -139,7 +139,7 @@ Sources for the database (D126, D128, P128, P131, O41), live updates (D127, P127
   accept `requestMethod`, which can be GET or POST and defaults to POST. Vercel sends
   the project's `CRON_SECRET` with requests to path targets. A run can fire more than
   once, so handlers must be safe to run twice. The web app's scheduled jobs are configured
-  in `apps/factory-new/vercel.json` (P129).
+  in `apps/factory/vercel.json` (P129).
   [Docs](https://vercel.com/docs/schedules),
   [configuration](https://vercel.com/docs/schedules/configuration).
 
@@ -222,7 +222,7 @@ P119–P125, O67, O68).
 
 **Vercel Workflow** (`workflow` 5.10.1):
 
-- Next.js integration, read 2026-12-16 from `apps/factory-new/node_modules/workflow/docs/`:
+- Next.js integration, read 2026-12-16 from `apps/factory/node_modules/workflow/docs/`:
   `getting-started/next.mdx` shows how to set it up. `api-reference/workflow-next/with-workflow.mdx`
   covers `withWorkflow` from `workflow/next`.
 - Vercel World (system environment variables, per-run limits): https://workflow-sdk.dev/worlds/vercel
@@ -316,7 +316,7 @@ Sources for [17 · Running a harness on a machine](./17-harness-machines.md) and
 - Function limits: https://vercel.com/docs/functions/limitations and
   https://vercel.com/docs/functions/configuring-functions/duration. A step runs inside one function
   call, so the function's maximum duration bounds it: 300 seconds on Hobby, 800 on Pro.
-- The package's own docs, in `apps/factory-new/node_modules/workflow/docs/`:
+- The package's own docs, in `apps/factory/node_modules/workflow/docs/`:
   `foundations/workflows-and-steps.mdx` (`sleep()` suspends without using resources),
   `foundations/errors-and-retries.mdx` (a step is retried up to 3 times; `RetryableError` and
   `FatalError`), `foundations/idempotency.mdx` (a step's body can run more than once) and

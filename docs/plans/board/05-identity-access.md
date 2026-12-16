@@ -116,7 +116,7 @@ question in two: what the board needs from every caller, and how each caller get
    takes effect on the next request, because every request looks the token up.
 
 The viewer calls the board's functions through `POST /api/rpc` (Proposed,
-[P126](../../design/decisions.md#p126)). The handler in `apps/factory-new/src/server/rpc.ts` reads
+[P126](../../design/decisions.md#p126)). The handler in `apps/factory/src/server/rpc.ts` reads
 the Better Auth session from the request cookies and calls as the signed-in person. This path and
 the HTTP API run the same rules in `packages/backend/src/lib/ops.ts`.
 

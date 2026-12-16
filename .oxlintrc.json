@@ -89,7 +89,7 @@
   "overrides": [
     // Upstream: apps/web/src/**/*.{ts,tsx}. React Compiler rules for our React code.
     {
-      "files": ["apps/factory-new/src/**/*.{ts,tsx}", "packages/ui/src/**/*.{ts,tsx}"],
+      "files": ["apps/factory/src/**/*.{ts,tsx}", "packages/ui/src/**/*.{ts,tsx}"],
       "rules": {
         "react/exhaustive-effect-dependencies": "error",
         "react/globals": "error",
@@ -110,7 +110,7 @@
     // may add only layout classes to the copied T3 Code primitives; the rest of the look stays in
     // the primitive. A warning for now (Decided, D92).
     {
-      "files": ["apps/factory-new/src/**/*.{ts,tsx}", "packages/ui/src/**/*.{ts,tsx}"],
+      "files": ["apps/factory/src/**/*.{ts,tsx}", "packages/ui/src/**/*.{ts,tsx}"],
       "excludeFiles": ["packages/ui/src/vendor/**"],
       "rules": {
         "shadcn/no-restyle": ["warn", { "allow": ["layout"] }]

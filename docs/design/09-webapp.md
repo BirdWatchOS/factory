@@ -5,7 +5,7 @@
 - The first client is a **web app** (D2).
 - The web app uses **Next.js**. Its pages are static and load data in the browser
   from the app's API ([D141](./decisions.md#d141)).
-- The web app is `apps/factory-new` (`@birdwatch/factory-app`). The backend
+- The web app is `apps/factory` (`@birdwatch/factory-app`). The backend
   workspace is `packages/backend` (`@birdwatch/factory-backend`) (D67).
 - The backend stores data in Postgres on Neon (D126). It uses
   node-postgres (`pg`) and hand-written SQL (D128).
@@ -26,15 +26,15 @@
 
 ## Stack
 
-**Decided (D67, D69, D141).** `apps/factory-new` runs the board on Next.js
+**Decided (D67, D69, D141).** `apps/factory` runs the board on Next.js
 16.5.2 with the App Router in `src/app/`. It uses Turbopack, React 19.3 and
 Tailwind 4. In `next.config.ts`, `reactCompiler: true` turns on the React
 Compiler through `babel-plugin-react-compiler`.
 
 **Decided (D72).** The app reads and writes board data through TanStack Query
-and the data layer in `apps/factory-new/src/data`.
+and the data layer in `apps/factory/src/data`.
 
-| File under `apps/factory-new`                            | What it does                                                                                                                                                                               |
+| File under `apps/factory`                                | What it does                                                                                                                                                                               |
 | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `src/lib/api.ts`                                         | Gives typed references to public backend functions, such as `api.board.thread`.                                                                                                            |
 | `src/data/board-query.ts`                                | Builds TanStack Query options. Prefetches and reads share a cache entry for each function and its arguments.                                                                               |
@@ -71,7 +71,7 @@ backend queries once and marks the rest for a fetch when next shown. See the
 **Decided (D58, D69, D73).** From `packages/ui` the app uses the T3 Code
 primitives (button, dialog, input, menu, tooltip and others), the owned toast,
 and the owned `Markdown` component. The CSS for T3 Code's look is in
-`apps/factory-new/src/styles/`. See the [styling guide](../webapp/styling.md). The
+`apps/factory/src/styles/`. See the [styling guide](../webapp/styling.md). The
 [code guide](../webapp/README.md) describes that code.
 
 The web app uses Node 24. It shares React 19 and the React Compiler with
@@ -80,13 +80,13 @@ T3 Code's web app (`_references/t3code/apps/web`).
 | Concern           | T3 Code uses                                                 | Factory                                                                                                                                                                                     |
 | ----------------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Framework / build | React 19, Vite (vite-plus), React Compiler                   | Next.js 16 on Turbopack, React 19 and React Compiler (Decided, D141)                                                                                                                        |
-| Router            | TanStack Router (generated route tree)                       | Next.js App Router in `apps/factory-new/src/app/` (Decided, D141).                                                                                                                          |
+| Router            | TanStack Router (generated route tree)                       | Next.js App Router in `apps/factory/src/app/` (Decided, D141).                                                                                                                              |
 | Backend and data  | A long-lived local Node server with SQLite, over a WebSocket | Postgres on Neon and hand-written SQL through node-postgres (Decided, D126, D128). The backend workspace is `packages/backend` (Decided, D67). It runs inside the web app (Proposed, P126). |
 | Sign-in           | —                                                            | Better Auth (Decided, D68) in the web app, with its tables in Postgres (D126). Email and password only (Proposed, P86).                                                                     |
 | State             | Effect atoms (`@effect/atom-react`) + Zustand                | TanStack Query and optimistic updates (Decided, D72). Upstash Realtime delivers live updates (Decided, D127).                                                                               |
-| Styling           | Tailwind 4, `tailwind-merge`, `class-variance-authority`     | Same, with T3 Code's look: palette, geometry, glass and fonts (Decided, D73), in `apps/factory-new/src/styles/theme.css` and `chat.css`                                                     |
-| Primitives        | `components/ui` on `@base-ui/react`                          | Vendored from T3 Code into `packages/ui` (Decided, D51); shadcn theme variable names (Proposed, P49), defined in `apps/factory-new/src/styles/theme.css`                                    |
-| Composer          | Tiptap 3                                                     | Tiptap 3 in the board's composer, styled by `.composer-tiptap` in `apps/factory-new/src/styles/chat.css`                                                                                    |
+| Styling           | Tailwind 4, `tailwind-merge`, `class-variance-authority`     | Same, with T3 Code's look: palette, geometry, glass and fonts (Decided, D73), in `apps/factory/src/styles/theme.css` and `chat.css`                                                         |
+| Primitives        | `components/ui` on `@base-ui/react`                          | Vendored from T3 Code into `packages/ui` (Decided, D51); shadcn theme variable names (Proposed, P49), defined in `apps/factory/src/styles/theme.css`                                        |
+| Composer          | Tiptap 3                                                     | Tiptap 3 in the board's composer, styled by `.composer-tiptap` in `apps/factory/src/styles/chat.css`                                                                                        |
 | Markdown          | `@pierre/words` (patched WASM build) + KaTeX                 | Streamdown with a hardened config and `@streamdown/code` (Shiki) (Decided, D58), in `packages/ui/src/components/markdown.tsx`; links, mentions and `#12` thread links (Proposed, P95)       |
 | Code + diffs      | `@pierre/diffs`, `@pierre/trees`                             | `@pierre/diffs` viewer (Proposed, P31) and `@pierre/trees` file tree (Decided, D58). Install both when the diff viewer is built.                                                            |
 | Long timelines    | `@legendapp/list`                                            | Legend List by default for session timelines, with a comparison against Message Scroller before choosing (Proposed).                                                                        |
@@ -94,7 +94,7 @@ T3 Code's web app (`_references/t3code/apps/web`).
 
 **Proposed (P49).** Use shadcn's CSS variable names, including `--background`,
 `--foreground`, `--muted`, `--muted-foreground`, `--border`, `--ring`,
-`--radius` and `--primary`. In `apps/factory-new/src/styles/theme.css` these
+`--radius` and `--primary`. In `apps/factory/src/styles/theme.css` these
 variables carry T3 Code's default palette (Decided, D73). The stylesheet
 also defines the utilities the T3 Code copies use. See the
 [styling guide](../webapp/styling.md).
@@ -121,7 +121,7 @@ also shows `@[actor]` mentions as chips and turns
 A test that tries to leak data through an image URL is still to write.
 
 Tailwind's `@source` must reach Streamdown's files through pnpm's layout.
-The paths are in `apps/factory-new/src/styles/app.css`.
+The paths are in `apps/factory/src/styles/app.css`.
 
 ### Pages and API
 
@@ -156,7 +156,7 @@ The app root, board, Settings and chat each have an `error.tsx` screen.
 **Proposed (P126).** The backend runs in the web app's process.
 
 Next.js route handlers serve the API. Paths in the table are relative to
-`apps/factory-new/src/`.
+`apps/factory/src/`.
 
 | Route                                 | File                                                          | What it does                                                                                                                                                    |
 | ------------------------------------- | ------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -194,7 +194,7 @@ without a server.
 
 **Decided (D123).** The chat API creates chats, sends messages, stops chat
 turns and serves events. Each chat turn runs as a Vercel Workflow run.
-`withWorkflow` from `workflow/next` in `apps/factory-new/next.config.ts`
+`withWorkflow` from `workflow/next` in `apps/factory/next.config.ts`
 builds the workflows in `src/workflows/` and serves them at
 `/.well-known/workflow/`. See [16](./16-harness-sandbox.md#the-flow-of-a-chat-turn).
 
@@ -208,15 +208,15 @@ environment at `https://dev.factory.birdwatch.com` from the `dev` branch.
 Dev and production each have their own Postgres database named `factory`
 on Neon in AWS `us-east-2` (Ohio).
 
-- The `factory` and `factory-dev` projects build from `apps/factory-new`.
-  Both use the Next.js framework preset (`apps/factory-new/vercel.json`)
-  and Node 24 (`apps/factory-new/package.json`). The build output is `.next/`.
+- The `factory` and `factory-dev` projects build from `apps/factory`.
+  Both use the Next.js framework preset (`apps/factory/vercel.json`)
+  and Node 24 (`apps/factory/package.json`). The build output is `.next/`.
 - DNS: a CNAME record `factory.birdwatch.com` → `cname.vercel-dns.com`, in
   the `birdwatch.com` zone on Route 53 (Amazon's DNS service).
 - **Merging deploys (Decided, D80).** Vercel watches the GitHub repo. A push
   or merge to `main` deploys production. A push or merge to `dev` deploys
   the dev environment. Each project skips builds for other branches.
-- **Proposed (P128).** The build command in `apps/factory-new/vercel.json`
+- **Proposed (P128).** The build command in `apps/factory/vercel.json`
   runs `pnpm --filter @birdwatch/factory-backend run migrate` before building
   the web app. The command uses the project's `DATABASE_URL`. It applies
   `packages/backend/migrations/NNNN_name.sql` files in name order and records
@@ -229,7 +229,7 @@ on Neon in AWS `us-east-2` (Ohio).
   days and per-email sign-in and reset limits untouched for a day. Both
   routes return `401` unless the request sends the project's `CRON_SECRET`
   as a bearer token.
-- **Proposed (P130).** `apps/factory-new/vercel.json` runs functions in `cle1`
+- **Proposed (P130).** `apps/factory/vercel.json` runs functions in `cle1`
   (Cleveland), near the Neon databases, because a request makes several
   database round trips. See the [Postgres, live updates and scheduled jobs
   sources](./references.md#postgres-live-updates-and-scheduled-jobs-read-2026-12-15)
@@ -244,7 +244,7 @@ on Neon in AWS `us-east-2` (Ohio).
 - `.envs/.env.production` holds production values, including `CRON_SECRET`,
   and `DEV_*` values, including `DEV_CRON_SECRET` (D71). `.envs/.env.dev`
   holds the dev database's `DATABASE_URL`. For `pnpm dev` (`next dev` in
-  `apps/factory-new`), use the dev database's `DATABASE_URL` and set
+  `apps/factory`), use the dev database's `DATABASE_URL` and set
   `BETTER_AUTH_SECRET`, `SITE_URL`,
   `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN`.
 
@@ -253,7 +253,7 @@ on Neon in AWS `us-east-2` (Ohio).
 **Decided (D68, D126).** Better Auth 1.7 runs inside the web app at
 `/api/auth/*`. Its configuration is in `packages/backend/src/auth.ts` and its
 tables are in Postgres. The session cookie belongs to the web app's domain.
-See the [Better Auth route handler](../../apps/factory-new/src/app/api/auth/%5B...all%5D/route.ts).
+See the [Better Auth route handler](../../apps/factory/src/app/api/auth/%5B...all%5D/route.ts).
 
 **Proposed (P86).** People sign in with email and a password of at least 12
 characters. Owners invite new people by email. Invitations and
@@ -390,16 +390,16 @@ T3 Code copies. Upstream paths and edits are in
 [`vendor/t3code/NOTES.md`](../../vendor/t3code/NOTES.md). The plans below
 are Proposed unless marked Decided.
 
-| Piece                                                                                                 | Plan                                                                                                                                                                                                                                                                            | Work           |
-| ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------- |
-| `components/ui` primitives (button, dialog, menu, popover, select, tooltip, …)                        | **Decided (D51, D87).** `ui-primitives` contains 35 files and `ui-helpers` contains 4. The board uses the T3 Code tokens and utilities in `apps/factory-new/src/styles/theme.css`. The owned coss ui toast (D58) and scroll fades use `packages/ui/src/styles/agent.css` (D60). | Small. In use. |
-| Banner slot pattern (`ComposerBanner.tsx`, `ComposerBannerStack.tsx`)                                 | **Decided (D60):** vendored in `composer-helpers`                                                                                                                                                                                                                               | Small          |
-| Diff viewer wrapper (`diffs/StyledDiffCodeView.tsx`, `DiffFileTree.tsx`)                              | **Proposed (P31).** Vendor `StyledDiffCodeView.tsx` once the worker provider, theme hook and pnpm patch are in place. Wrap `@pierre/trees` (D58) after `DiffFileTree.tsx`.                                                                                                      | Medium         |
-| Timeline virtualization, scroll anchoring, follow-output                                              | **Adapt** the techniques around our row model; Legend List or Message Scroller by measurement (Proposed)                                                                                                                                                                        | Medium         |
-| Approval, question, plan, subagent visuals                                                            | **Proposed.** Build these visuals around the web app's timeline items.                                                                                                                                                                                                          | Medium         |
-| Markdown streaming with block caching                                                                 | **Decided (D58).** Streamdown renders Markdown through `markdown.tsx`.                                                                                                                                                                                                          | In use.        |
-| `ChatView`, `ChatComposer`, `Sidebar`, `DiffPanel`, `MessagesTimeline.tsx`, `WorkLog.tsx` controllers | **Rebuild** on our items; tied to T3 Code environments, worktrees, relay                                                                                                                                                                                                        | —              |
-| Branding: names, logos, wordmark, app copy, named themes                                              | **Never** (D73). The look and feel (palette, geometry, glass, fonts) is taken (D73)                                                                                                                                                                                             | —              |
+| Piece                                                                                                 | Plan                                                                                                                                                                                                                                                                        | Work           |
+| ----------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------- |
+| `components/ui` primitives (button, dialog, menu, popover, select, tooltip, …)                        | **Decided (D51, D87).** `ui-primitives` contains 35 files and `ui-helpers` contains 4. The board uses the T3 Code tokens and utilities in `apps/factory/src/styles/theme.css`. The owned coss ui toast (D58) and scroll fades use `packages/ui/src/styles/agent.css` (D60). | Small. In use. |
+| Banner slot pattern (`ComposerBanner.tsx`, `ComposerBannerStack.tsx`)                                 | **Decided (D60):** vendored in `composer-helpers`                                                                                                                                                                                                                           | Small          |
+| Diff viewer wrapper (`diffs/StyledDiffCodeView.tsx`, `DiffFileTree.tsx`)                              | **Proposed (P31).** Vendor `StyledDiffCodeView.tsx` once the worker provider, theme hook and pnpm patch are in place. Wrap `@pierre/trees` (D58) after `DiffFileTree.tsx`.                                                                                                  | Medium         |
+| Timeline virtualization, scroll anchoring, follow-output                                              | **Adapt** the techniques around our row model; Legend List or Message Scroller by measurement (Proposed)                                                                                                                                                                    | Medium         |
+| Approval, question, plan, subagent visuals                                                            | **Proposed.** Build these visuals around the web app's timeline items.                                                                                                                                                                                                      | Medium         |
+| Markdown streaming with block caching                                                                 | **Decided (D58).** Streamdown renders Markdown through `markdown.tsx`.                                                                                                                                                                                                      | In use.        |
+| `ChatView`, `ChatComposer`, `Sidebar`, `DiffPanel`, `MessagesTimeline.tsx`, `WorkLog.tsx` controllers | **Rebuild** on our items; tied to T3 Code environments, worktrees, relay                                                                                                                                                                                                    | —              |
+| Branding: names, logos, wordmark, app copy, named themes                                              | **Never** (D73). The look and feel (palette, geometry, glass, fonts) is taken (D73)                                                                                                                                                                                         | —              |
 
 **Decided (D60, D73).** The UI package also contains these T3 Code file sets.
 

@@ -310,24 +310,24 @@ the board HTTP API, which checks the database for changes.
    A publish failure cannot undo the write. See `packages/backend/src/realtime.ts` and
    `packages/backend/src/realtime-channels.ts`.
 3. Signed-in pages listen over `GET /api/realtime`, served by
-   `apps/factory-new/src/app/api/realtime/route.ts`. The route allows signed-in people with active
+   `apps/factory/src/app/api/realtime/route.ts`. The route allows signed-in people with active
    accounts to listen to the people channel and channels for boards that exist. Backend
    queries still check the caller's access. See `packages/backend/src/realtimeAccess.ts`.
 4. The tab that made a change skips its own event. The viewer batches events that arrive
    within 100 ms into one refresh. It skips that refresh if the tab has a write in flight.
    When the last write answers, the viewer fetches active backend queries again and marks
-   inactive ones to fetch when shown. See `apps/factory-new/src/data/live-updates.tsx` and
-   `apps/factory-new/src/data/writes.ts`.
+   inactive ones to fetch when shown. See `apps/factory/src/data/live-updates.tsx` and
+   `apps/factory/src/data/writes.ts`.
 5. A stream lasts up to five minutes. On reconnect it replays missed events from the channel's
    history. After at least two seconds disconnected, the viewer refreshes its backend queries
    once when the stream connects. This refresh can run while a write is in flight.
 
 The viewer sends each write to `POST /api/rpc`. The handler reads the Better Auth session from
-the request's cookies ([P126](../../design/decisions.md#p126), `apps/factory-new/src/server/rpc.ts`).
+the request's cookies ([P126](../../design/decisions.md#p126), `apps/factory/src/server/rpc.ts`).
 Each tab sends its writes one at a time, in order
-(`apps/factory-new/src/data/call.ts`). Optimistic changes appear in the cache while a write is
-pending and are undone if it fails (`apps/factory-new/src/data/writes.ts` and
-`apps/factory-new/src/data/local-store.ts`).
+(`apps/factory/src/data/call.ts`). Optimistic changes appear in the cache while a write is
+pending and are undone if it fails (`apps/factory/src/data/writes.ts` and
+`apps/factory/src/data/local-store.ts`).
 
 Time passing alone triggers no refresh. A fresh read shows a lapsed claim as `ready`.
 The minute job records `task.expired` ([P129](../../design/decisions.md#p129),
@@ -336,7 +336,7 @@ The minute job records `task.expired` ([P129](../../design/decisions.md#p129),
 ### Agents: long-polls
 
 The web app serves the HTTP API ([P87](../../design/decisions.md#p87)).
-`apps/factory-new/src/app/api/v1/[[...path]]/route.ts` calls `handleBoardApi` in
+`apps/factory/src/app/api/v1/[[...path]]/route.ts` calls `handleBoardApi` in
 `packages/backend/src/http.ts`. `GET /events?wait=<seconds>` works like this:
 
 1. Run the `boardApi.events` query from the cursor.
