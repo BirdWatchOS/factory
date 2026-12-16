@@ -5,7 +5,7 @@ import { q, throwRouteError } from "~/data/queries";
 import { PeopleSection } from "~/features/settings/people-section";
 import { settingsQ } from "~/features/settings/queries";
 
-export const Route = createFileRoute("/_authed/board/$board/settings/people")({
+export const Route = createFileRoute("/_authed/settings/people")({
   loader: async ({ context: { queryClient } }) => {
     try {
       const me = await queryClient.ensureQueryData(q.me());

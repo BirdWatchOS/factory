@@ -17,19 +17,18 @@ import { useShell } from "../shell-context";
 import { BadgeTooltip } from "./badge-tooltip";
 
 /**
- * While a navigation loads, whether it goes to the page `to` (with `fuzzy`, or below it).
- * Null when nothing is loading: the current page decides then.
+ * While a navigation loads, whether it goes to the page `to`. Null when nothing is loading: the
+ * current page decides then.
  */
-export function usePendingRoute(): (
-  to: "/board/$board" | "/board/$board/inbox" | "/board/$board/tasks" | "/board/$board/settings",
+function usePendingRoute(): (
+  to: "/board/$board" | "/board/$board/inbox" | "/board/$board/tasks",
   board: string,
-  fuzzy?: boolean,
 ) => boolean | null {
   const matchRoute = useMatchRoute();
   const pending = useRouterState({ select: (state) => state.status === "pending" });
-  return (to, board, fuzzy = false) =>
+  return (to, board) =>
     pending
-      ? Boolean(matchRoute({ to, params: { board }, pending: true, fuzzy, includeSearch: false }))
+      ? Boolean(matchRoute({ to, params: { board }, pending: true, includeSearch: false }))
       : null;
 }
 

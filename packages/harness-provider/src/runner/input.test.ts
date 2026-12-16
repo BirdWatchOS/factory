@@ -16,6 +16,24 @@ describe("parseTurnInput", () => {
     expect(parseTurnInput(JSON.stringify({ ...turn, model: "claude-x" })).model).toBe("claude-x");
   });
 
+  it("reads the auth method only when it is set", () => {
+    expect(parseTurnInput(JSON.stringify(turn))).not.toHaveProperty("authMethod");
+    expect(parseTurnInput(JSON.stringify({ ...turn, authMethod: "api_key" })).authMethod).toBe(
+      "api_key",
+    );
+    expect(parseTurnInput(JSON.stringify({ ...turn, authMethod: "subscription" })).authMethod).toBe(
+      "subscription",
+    );
+  });
+
+  it.each(["", "API_KEY", "oauth", 1, null, true])("rejects the auth method %j", (authMethod) => {
+    expect(() => parseTurnInput(JSON.stringify({ ...turn, authMethod }))).toThrow(
+      new RunnerSetupError(
+        "FACTORY_TURN.authMethod must be api_key or subscription when it is set.",
+      ),
+    );
+  });
+
   it.each([
     [undefined, /FACTORY_TURN is not set/],
     ["{", /not valid JSON/],

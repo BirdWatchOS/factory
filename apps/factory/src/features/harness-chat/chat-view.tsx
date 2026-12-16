@@ -1,6 +1,8 @@
-// One chat at /chat/<sessionId>: the person's messages and Claude's work, oldest first, with
-// the composer under them. It follows new rows while you are at the end, shows a working line
-// while a turn runs, and the composer's Stop asks the running turn to stop.
+// One chat at /chat/<sessionId>: the person's messages and the harness's work, oldest first,
+// with the composer under them. It follows new rows while you are at the end, shows a working
+// line while a chat turn runs, and the composer's Stop asks the running chat turn to stop. The
+// composer's footer holds the session's continue limit (continue-limit-menu.tsx) and, read-only,
+// what the session runs with: its host, model and auth method, fixed when it started.
 // After t3code@cba2f06 apps/web/src/components/ChatView.tsx (the scroller column with the
 // composer under it) and features/chat/thread/thread-view.tsx (the same layout on the board).
 import {
@@ -13,8 +15,9 @@ import {
 } from "@birdwatch/factory-ui/src/components/agent/message-scroller";
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
 import { Button } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/button";
+import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useEffect, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 
 import { ErrorState } from "~/components/error-state";
 import { NotFound } from "~/components/not-found";
@@ -24,7 +27,9 @@ import type { HarnessSession } from "~/data/harness-sessions";
 import { JumpToLatest, SCROLL_EDGE_PX } from "~/features/chat/timeline/jump-to-latest";
 
 import { ChatApiError, chatApi, sendErrorText } from "./api";
+import { authMethodLabel } from "./auth-method-menu";
 import { ChatComposer } from "./chat-composer";
+import { ContinueLimitMenu } from "./continue-limit-menu";
 import {
   AssistantMessage,
   CHAT_LANE,
@@ -34,6 +39,8 @@ import {
   TurnEndedRow,
   WorkingRow,
 } from "./chat-rows";
+import { chatMachinesQuery } from "./host-menu";
+import { modelLabel } from "./model-menu";
 import {
   clearFailedSend,
   peekFailedSend,
@@ -57,16 +64,64 @@ function rowGap(row: ChatRow, previous: ChatRow | undefined): string {
 function RowBody({ row }: { row: ChatRow }) {
   switch (row.kind) {
     case "person":
-      return <PersonMessage text={row.text} />;
+      return <PersonMessage auto={row.auto} text={row.text} />;
     case "assistant":
       return <AssistantMessage text={row.text} />;
     case "tool":
       return <ToolCallRow item={row.item} />;
     case "ended":
-      return <TurnEndedRow message={row.message} outcome={row.outcome} />;
+      return row.signInAgain ? (
+        <div className="flex flex-col gap-1">
+          <TurnEndedRow message={row.message} outcome={row.outcome} />
+          <SignInAgainHint />
+        </div>
+      ) : (
+        <TurnEndedRow message={row.message} outcome={row.outcome} />
+      );
     case "notice":
       return <NoticeRow level={row.level} message={row.message} />;
   }
+}
+
+/** Under a chat turn that failed signing in with the machine's subscription login. */
+function SignInAgainHint() {
+  return (
+    <p className="px-0.5 text-center text-xs leading-5 text-muted-foreground">
+      Sign in again in{" "}
+      <Link
+        className="font-medium text-foreground underline-offset-4 hover:underline"
+        to="/settings/machines"
+      >
+        Settings → Machines
+      </Link>
+      .
+    </p>
+  );
+}
+
+/**
+ * What the session runs with, read-only: "My machine · Claude Opus · Subscription" or
+ * "Sandbox · Claude Opus · API key". The machine's name comes from the machines list; a machine
+ * missing from it was deleted.
+ */
+function SessionSettings({ session }: { session: HarnessSession }) {
+  const onMachine = session.host === "machine";
+  const { data: machineList } = useQuery({
+    ...chatMachinesQuery(),
+    enabled: onMachine,
+    refetchInterval: false,
+  });
+  let host = "Sandbox";
+  if (onMachine) {
+    const machine = machineList?.machines.find((each) => each.machineId === session.machineId);
+    host = machine?.name ?? (machineList ? "Deleted machine" : "Machine");
+  }
+  const text = [host, modelLabel(session.model), authMethodLabel(session.authMethod)].join(" · ");
+  return (
+    <span className="min-w-0 truncate px-1.5 text-xs text-muted-foreground" title={text}>
+      {text}
+    </span>
+  );
 }
 
 export function ChatView({ session }: { session: HarnessSession }) {
@@ -85,18 +140,38 @@ export function ChatView({ session }: { session: HarnessSession }) {
         key={session.sessionId}
         scrollEdgeThreshold={SCROLL_EDGE_PX}
       >
-        <ChatBody sessionId={session.sessionId} />
+        <ChatBody
+          authMethod={session.authMethod}
+          host={session.host}
+          settings={
+            <>
+              <ContinueLimitMenu limit={session.continueLimit} sessionId={session.sessionId} />
+              <SessionSettings session={session} />
+            </>
+          }
+          sessionId={session.sessionId}
+        />
       </MessageScrollerProvider>
     </Page>
   );
 }
 
-function ChatBody({ sessionId }: { sessionId: string }) {
+function ChatBody({
+  sessionId,
+  host,
+  authMethod,
+  settings,
+}: {
+  sessionId: string;
+  host: HarnessSession["host"];
+  authMethod: HarnessSession["authMethod"];
+  settings: ReactNode;
+}) {
   const query = useChatEvents(sessionId);
   const refresh = useRefreshChatEvents();
   const { scrollToEnd } = useMessageScroller();
   const pending = usePendingMessages((state) => state[sessionId]);
-  // A first message sent from the new chat page whose turn did not start.
+  // A first message sent from the new chat page whose chat turn did not start.
   const [failedSend] = useState(() => peekFailedSend(sessionId));
   useEffect(() => {
     clearFailedSend(sessionId);
@@ -106,7 +181,7 @@ function ChatBody({ sessionId }: { sessionId: string }) {
   const [error, setError] = useState<string | null>(failedSend?.error ?? null);
 
   const events = query.data?.events ?? NO_EVENTS;
-  const rows = useMemo(() => buildChatRows(events), [events]);
+  const rows = useMemo(() => buildChatRows(events, { authMethod }), [events, authMethod]);
   const shownPending = pending && !pendingArrived(pending, events) ? pending : null;
   const active = activeTurn(events, query.data?.running ?? null);
   const working = active !== null || shownPending !== null;
@@ -144,8 +219,8 @@ function ChatBody({ sessionId }: { sessionId: string }) {
         setStopping(null);
         setError(
           failure instanceof ChatApiError
-            ? `Couldn't stop Claude: ${failure.message}`
-            : "Couldn't stop Claude. Try again.",
+            ? `Couldn't stop the chat turn: ${failure.message}`
+            : "Couldn't stop the chat turn. Try again.",
         );
       },
     );
@@ -159,7 +234,7 @@ function ChatBody({ sessionId }: { sessionId: string }) {
     ? null
     : query.error instanceof ChatApiError && query.error.code === "unauthorized"
       ? sendErrorText(query.error)
-      : "Lost touch with Factory. Trying again…";
+      : "Lost touch with the server. Trying again…";
 
   return (
     <>
@@ -207,6 +282,7 @@ function ChatBody({ sessionId }: { sessionId: string }) {
                 {working ? (
                   <MessageScrollerItem className={cn(CHAT_LANE, "pt-3")} messageId="working">
                     <WorkingRow
+                      host={host}
                       phase={active ? active.phase : sending ? "sending" : "starting"}
                       since={active?.since ?? null}
                       stopping={active !== null && stopping === active.turnId}
@@ -234,9 +310,12 @@ function ChatBody({ sessionId }: { sessionId: string }) {
           onSend={send}
           onStop={stop}
           placeholder={
-            working ? "Claude is working. You can send when it is done." : "Message Claude Code"
+            working
+              ? "Claude Code is working. You can send when it is done."
+              : "Message Claude Code"
           }
           sending={sending}
+          settings={settings}
           stopping={active !== null && stopping === active.turnId}
           working={working}
         />

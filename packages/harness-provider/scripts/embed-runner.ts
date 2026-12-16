@@ -1,15 +1,19 @@
 /**
- * Writes src/runner/files.generated.ts: the runner's source files as strings, which the app
- * writes into each session's sandbox, and a version that changes whenever one of them or the
- * Agent SDK version changes, so the app knows when to write them again.
+ * Writes two generated files, both git-ignored:
+ *
+ * - src/runner/files.generated.ts: the runner's source files as strings, which the web app's
+ *   server writes to each session's host, and a version that changes whenever one of them or the
+ *   Agent SDK version changes, so the server knows when to write them again.
+ * - src/supervisor/files.generated.ts: the supervisor's source files as strings, which the web
+ *   app's server puts in each machine's startup script, and their version.
  *
  *   node scripts/embed-runner.ts
  *
- * build, typecheck and test run it first. The generated file is git-ignored.
+ * build, typecheck and test run it first.
  */
-import { createHash } from "node:crypto";
 import { readFile, readdir, rename, writeFile } from "node:fs/promises";
 import { join, relative, sep } from "node:path";
+import { filesVersion } from "../src/generic/files-version.ts";
 
 /** The folders under src/ that the runner needs. */
 export const EMBED_DIRS = ["generic", "claude-code", "runner"] as const;
@@ -17,36 +21,54 @@ export const GENERATED_FILE = "runner/files.generated.ts";
 export const RUNNER_ENTRY = "runner/main.ts";
 export const SDK_PACKAGE = "@anthropic-ai/claude-agent-sdk";
 
-/** Every .ts file under EMBED_DIRS except tests and the generated file, by path from src/, sorted. */
-export async function collectRunnerFiles(srcDir: string): Promise<Record<string, string>> {
+/** The folders under src/ that the supervisor needs, and its files from other folders. */
+export const SUPERVISOR_DIRS = ["generic", "machine", "supervisor"] as const;
+export const SUPERVISOR_EXTRA_FILES = ["runner/redis.ts", "claude-code/login.ts"] as const;
+export const SUPERVISOR_GENERATED_FILE = "supervisor/files.generated.ts";
+export const SUPERVISOR_ENTRY = "supervisor/main.ts";
+const GENERATED_FILES = new Set([GENERATED_FILE, SUPERVISOR_GENERATED_FILE]);
+
+/** Every .ts file under dirs except tests, test fakes (testing/) and the generated files, by path from src/. */
+async function collectDirs(srcDir: string, dirs: readonly string[]): Promise<string[]> {
   const paths: string[] = [];
-  for (const dir of EMBED_DIRS) {
+  for (const dir of dirs) {
     const entries = await readdir(join(srcDir, dir), { recursive: true, withFileTypes: true });
     for (const entry of entries) {
       if (!entry.isFile() || !entry.name.endsWith(".ts")) continue;
       const path = relative(srcDir, join(entry.parentPath, entry.name)).split(sep).join("/");
-      if (path.endsWith(".test.ts") || path === GENERATED_FILE) continue;
+      if (path.endsWith(".test.ts") || path.includes("/testing/") || GENERATED_FILES.has(path)) {
+        continue;
+      }
       paths.push(path);
     }
   }
-  paths.sort();
+  return paths;
+}
+
+async function readFiles(srcDir: string, paths: string[]): Promise<Record<string, string>> {
   const files: Record<string, string> = {};
-  for (const path of paths) files[path] = await readFile(join(srcDir, path), "utf8");
+  for (const path of [...new Set(paths)].sort()) {
+    files[path] = await readFile(join(srcDir, path), "utf8");
+  }
   return files;
 }
 
-/** The first 16 hex characters of a sha256 over the files and the SDK version. */
+/** Every .ts file under EMBED_DIRS except tests and the generated files, by path from src/, sorted. */
+export async function collectRunnerFiles(srcDir: string): Promise<Record<string, string>> {
+  return readFiles(srcDir, await collectDirs(srcDir, EMBED_DIRS));
+}
+
+/** The supervisor's files: SUPERVISOR_DIRS and SUPERVISOR_EXTRA_FILES, without tests or generated files. */
+export async function collectSupervisorFiles(srcDir: string): Promise<Record<string, string>> {
+  return readFiles(srcDir, [
+    ...(await collectDirs(srcDir, SUPERVISOR_DIRS)),
+    ...SUPERVISOR_EXTRA_FILES,
+  ]);
+}
+
+/** The first 16 hex characters of a sha256 over the files and the SDK version (filesVersion). */
 export function runnerVersion(files: Record<string, string>, sdkVersion: string): string {
-  const hash = createHash("sha256");
-  for (const path of Object.keys(files).sort()) {
-    hash
-      .update(path)
-      .update("\0")
-      .update(files[path] ?? "")
-      .update("\0");
-  }
-  hash.update(sdkVersion);
-  return hash.digest("hex").slice(0, 16);
+  return filesVersion(files, sdkVersion);
 }
 
 export function renderRunnerModule(files: Record<string, string>, sdkVersion: string): string {
@@ -69,26 +91,63 @@ export function renderRunnerModule(files: Record<string, string>, sdkVersion: st
   ].join("\n");
 }
 
-/** Writes the generated file for the package in packageDir. Leaves it alone when nothing changed. */
-export async function embedRunner(packageDir: string): Promise<{ path: string; changed: boolean }> {
+export function renderSupervisorModule(files: Record<string, string>): string {
+  if (!(SUPERVISOR_ENTRY in files)) {
+    throw new Error(`${SUPERVISOR_ENTRY} is missing from the supervisor files.`);
+  }
+  return [
+    "// Generated by scripts/embed-runner.ts. Do not edit.",
+    "export const SUPERVISOR_FILES: Readonly<Record<string, string>> = {",
+    ...Object.keys(files)
+      .sort()
+      .map((path) => `  ${JSON.stringify(path)}: ${JSON.stringify(files[path])},`),
+    "};",
+    `export const SUPERVISOR_ENTRY = ${JSON.stringify(SUPERVISOR_ENTRY)};`,
+    `export const SUPERVISOR_VERSION = ${JSON.stringify(filesVersion(files, "supervisor"))};`,
+    "",
+  ].join("\n");
+}
+
+/** Writes content to path unless it already holds it. */
+async function writeGenerated(path: string, content: string): Promise<boolean> {
+  const existing = await readFile(path, "utf8").catch(() => undefined);
+  if (existing === content) return false;
+  // Write and rename, so a build running at the same time never reads half a file.
+  const temporary = `${path}.${process.pid}.tmp`;
+  await writeFile(temporary, content);
+  await rename(temporary, path);
+  return true;
+}
+
+/**
+ * Writes both generated files for the package in packageDir. Leaves each alone when nothing
+ * changed. path and changed are the runner's file; supervisor is the supervisor's.
+ */
+export async function embedRunner(packageDir: string): Promise<{
+  path: string;
+  changed: boolean;
+  supervisor: { path: string; changed: boolean };
+}> {
   const pkg = JSON.parse(await readFile(join(packageDir, "package.json"), "utf8")) as {
     dependencies?: Record<string, string>;
   };
   const sdkVersion = pkg.dependencies?.[SDK_PACKAGE];
   if (!sdkVersion) throw new Error(`package.json has no ${SDK_PACKAGE} dependency.`);
   const srcDir = join(packageDir, "src");
-  const content = renderRunnerModule(await collectRunnerFiles(srcDir), sdkVersion);
+  const runner = renderRunnerModule(await collectRunnerFiles(srcDir), sdkVersion);
+  const supervisor = renderSupervisorModule(await collectSupervisorFiles(srcDir));
   const path = join(srcDir, GENERATED_FILE);
-  const existing = await readFile(path, "utf8").catch(() => undefined);
-  if (existing === content) return { path, changed: false };
-  // Write and rename, so a build running at the same time never reads half a file.
-  const temporary = `${path}.${process.pid}.tmp`;
-  await writeFile(temporary, content);
-  await rename(temporary, path);
-  return { path, changed: true };
+  const supervisorPath = join(srcDir, SUPERVISOR_GENERATED_FILE);
+  return {
+    path,
+    changed: await writeGenerated(path, runner),
+    supervisor: { path: supervisorPath, changed: await writeGenerated(supervisorPath, supervisor) },
+  };
 }
 
 if (import.meta.main) {
-  const { path, changed } = await embedRunner(join(import.meta.dirname, ".."));
-  console.log(`${changed ? "wrote" : "unchanged"} ${relative(process.cwd(), path)}`);
+  const { path, changed, supervisor } = await embedRunner(join(import.meta.dirname, ".."));
+  for (const file of [{ path, changed }, supervisor]) {
+    console.log(`${file.changed ? "wrote" : "unchanged"} ${relative(process.cwd(), file.path)}`);
+  }
 }

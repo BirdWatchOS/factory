@@ -1,6 +1,6 @@
 // The chat's composer: a plain text box in the board's composer card. Enter sends, Shift+Enter
-// starts a new line. While a turn runs the send button becomes Stop; you can keep typing, and
-// the message sends once the turn is over.
+// starts a new line. While a chat turn runs the send button becomes Stop; you can keep typing,
+// and the message sends once the chat turn is over.
 // After features/chat/composer/composer.tsx (ComposerCard) and t3code@cba2f06
 // apps/web/src/components/chat/ComposerPrimaryActions.tsx (the stop button).
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
@@ -10,7 +10,7 @@ import {
   ComposerSurface,
 } from "@birdwatch/factory-ui/src/vendor/t3code/components/chat/ComposerSurface";
 import { SharedTooltipTrigger } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/shared-tooltip";
-import { type KeyboardEvent, useEffect, useRef, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
 
 import { SendButton } from "~/features/chat/composer/send-button";
 
@@ -22,10 +22,10 @@ const TEXTAREA_CLASS =
 function StopButton({ stopping, onStop }: { stopping: boolean; onStop: () => void }) {
   return (
     <SharedTooltipTrigger
-      label={stopping ? "Stopping…" : "Stop Claude"}
+      label={stopping ? "Stopping…" : "Stop the chat turn"}
       render={
         <button
-          aria-label={stopping ? "Stopping" : "Stop Claude"}
+          aria-label={stopping ? "Stopping" : "Stop the chat turn"}
           className="flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-full bg-destructive/90 text-white shadow-xs shadow-destructive/24 inset-shadow-control-highlight transition-colors duration-150 hover:bg-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:inset-shadow-control-pressed active:shadow-none disabled:cursor-default disabled:opacity-64 disabled:hover:bg-destructive/90 sm:size-8 [&_svg]:pointer-events-none"
           disabled={stopping}
           onClick={onStop}
@@ -50,12 +50,13 @@ export function ChatComposer({
   placeholder,
   autoFocus = false,
   initialText = "",
+  settings = null,
 }: {
   /** Sends the text. Resolves false when it failed; the text then comes back into the box. */
   onSend: (text: string) => Promise<boolean>;
   /** Shown as the Stop button while `working`. */
   onStop?: () => void;
-  /** A turn runs: sending waits, and Stop shows when `onStop` is given. */
+  /** A chat turn runs: sending waits, and Stop shows when `onStop` is given. */
   working: boolean;
   stopping?: boolean;
   /** A send is on its way. */
@@ -65,8 +66,10 @@ export function ChatComposer({
   placeholder: string;
   /** Focus on mount, except on touch screens, where it would open the keyboard. */
   autoFocus?: boolean;
-  /** The text the box starts with, such as a first message whose turn did not start. */
+  /** The text the box starts with, such as a first message whose chat turn did not start. */
   initialText?: string;
+  /** The chat's settings, shown in the footer after the harness's name. */
+  settings?: ReactNode;
 }) {
   const [text, setText] = useState(initialText);
   const box = useRef<HTMLTextAreaElement>(null);
@@ -137,6 +140,7 @@ export function ChatComposer({
                     >
                       Claude Code
                     </span>
+                    {settings}
                   </div>
                   <div className="flex shrink-0 items-center gap-2">
                     {working && onStop ? (

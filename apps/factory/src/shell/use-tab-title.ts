@@ -16,7 +16,6 @@ const PAGE_TITLES: Partial<Record<Section, string>> = {
   activity: "Activity",
   inbox: "Inbox",
   tasks: "Tasks",
-  settings: "Settings",
 };
 
 export function tabTitle({

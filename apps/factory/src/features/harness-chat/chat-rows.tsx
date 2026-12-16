@@ -1,9 +1,9 @@
-// The rows of a chat: the person's messages as bubbles on the right, Claude's messages as
-// Markdown, tool calls as compact rows that open to show their input and output, how a turn
-// ended, notices, and the working line at the end.
+// The rows of a chat: the person's messages as bubbles on the right (auto-continue's messages
+// among them, labeled), the harness's messages as Markdown, tool calls as compact rows that open
+// to show their input and output, how a chat turn ended, notices, and the working line at the end.
 // After t3code@cba2f06 apps/web/src/components/chat/TimelineUserMessageRow.tsx (the bubble),
 // apps/web/src/components/chat/WorkLog.tsx and TimelineWorkEntryRow.tsx (the tool rows and
-// their expanded body), and TimelineSystemDivider.tsx (how a turn ended).
+// their expanded body), and TimelineSystemDivider.tsx (how a chat turn ended).
 import type { ToolKind } from "@birdwatch/factory-harness-provider";
 import { Markdown } from "@birdwatch/factory-ui/src/components/markdown";
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
@@ -21,6 +21,7 @@ import {
   type LucideIcon,
   OctagonXIcon,
   PlugIcon,
+  RefreshCwIcon,
   TerminalIcon,
   TriangleAlertIcon,
   UnplugIcon,
@@ -31,7 +32,13 @@ import { createIsomorphicFn } from "@tanstack/react-start";
 import { getRequestUrl } from "@tanstack/react-start/server";
 import { useId, useState } from "react";
 
-import { type EndedOutcome, type ToolItem, toolInputText, toolSummary } from "./rows";
+import {
+  type AutoContinue,
+  type EndedOutcome,
+  type ToolItem,
+  toolInputText,
+  toolSummary,
+} from "./rows";
 
 /** The chat's lane: centered at the chat width, with the page's side padding. */
 export const CHAT_LANE = "chat-content-lane px-4 sm:px-6";
@@ -52,19 +59,37 @@ const STATUS_LABELS: Partial<Record<ToolItem["status"], string>> = {
   interrupted: "Stopped",
 };
 
-/** The person's message. Pending: sent from this tab and not yet in the events. */
-export function PersonMessage({ text, pending = false }: { text: string; pending?: boolean }) {
+/**
+ * The person's message. Pending: sent from this tab and not yet in the events. auto: auto-continue
+ * sent it after a chat turn reached the chat turn time limit; a label above says so.
+ */
+export function PersonMessage({
+  text,
+  pending = false,
+  auto = null,
+}: {
+  text: string;
+  pending?: boolean;
+  auto?: AutoContinue | null;
+}) {
   return (
-    <div className="flex flex-col items-end">
+    <div className="flex flex-col items-end gap-1">
+      {auto ? (
+        <h3 className="flex items-center gap-1 px-1 text-xs text-muted-foreground">
+          <RefreshCwIcon aria-hidden className="size-3 shrink-0" />
+          Auto-continue {auto.n} of {auto.of}
+        </h3>
+      ) : null}
       <div
         aria-busy={pending || undefined}
         className={cn(
           "min-w-0 max-w-[80%] whitespace-pre-wrap rounded-2xl bg-message p-3 text-message-foreground text-sm leading-[21px] wrap-anywhere",
           pending && "opacity-60",
+          auto && "bg-transparent text-muted-foreground ring-1 ring-border ring-inset",
         )}
         data-user-message-bubble=""
       >
-        <h3 className="sr-only">You</h3>
+        {auto ? null : <h3 className="sr-only">You</h3>}
         {text}
       </div>
     </div>
@@ -80,14 +105,14 @@ const pageOrigin = createIsomorphicFn()
   .client(() => window.location.origin);
 
 const renderMention = (actor: string) => `@${actor}`;
-// Claude's "#12" means an issue or a pull request, not a board thread.
+// The harness's "#12" means an issue or a pull request, not a board thread.
 const renderNumber = (number: number) => `#${number}`;
 
-/** A message from Claude, as Markdown. */
+/** A message from the harness, as Markdown. */
 export function AssistantMessage({ text }: { text: string }) {
   return (
     <div className="min-w-0">
-      <h3 className="sr-only">Claude</h3>
+      <h3 className="sr-only">Claude Code</h3>
       <Markdown
         className="min-w-0 text-sm leading-[21px] text-foreground [&>:first-child]:mt-0! [&>:last-child]:mb-0!"
         origin={pageOrigin()}
@@ -194,7 +219,7 @@ const ENDED: Record<EndedOutcome, { label: string; icon: LucideIcon; danger: boo
   lost: { label: "Lost", icon: UnplugIcon, danger: true },
 };
 
-/** A turn that did not complete, with the error when there is one. */
+/** A chat turn that did not complete, with the error when there is one. */
 export function TurnEndedRow({
   outcome,
   message,
@@ -249,22 +274,27 @@ function Elapsed({ since }: { since: string }) {
   );
 }
 
-/** The line at the end of the chat while a turn runs. */
+/** The line at the end of the chat while a chat turn runs. */
 export function WorkingRow({
   phase,
   since,
   stopping = false,
+  host = "sandbox",
 }: {
   phase: "sending" | "starting" | "working";
   since?: string | null;
   stopping?: boolean;
+  /** The session's host, for the starting line. */
+  host?: "sandbox" | "machine";
 }) {
   const label = stopping
     ? "Stopping…"
     : phase === "sending"
       ? "Sending…"
       : phase === "starting"
-        ? "Starting the sandbox…"
+        ? host === "machine"
+          ? "Starting on your machine…"
+          : "Starting the sandbox…"
         : "Working…";
   return (
     <div className="flex min-h-6 items-center gap-1.5 px-0.5 text-sm text-muted-foreground">

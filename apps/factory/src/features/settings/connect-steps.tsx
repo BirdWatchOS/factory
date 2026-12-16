@@ -139,11 +139,7 @@ export function ConnectSteps({ board }: { board: string }) {
         <SettingsRow
           control={
             <>
-              <Button
-                render={<Link params={{ board }} to="/board/$board/settings/tokens" />}
-                size="compact"
-                variant="ghost"
-              >
+              <Button render={<Link to="/settings/tokens" />} size="compact" variant="ghost">
                 Your tokens
               </Button>
               <Button onClick={() => setCreating(true)} size="compact" variant="outline">

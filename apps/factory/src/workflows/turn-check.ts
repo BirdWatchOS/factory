@@ -1,13 +1,15 @@
-// The heartbeat check's decisions (D121) and the idle stop's (D124), kept pure for unit tests. The
-// chat-turn workflow (chat-turn.ts) reads Redis in a step and asks decideCheck what the turn is
-// doing, and decideIdleStop whether to stop the sandbox after the turn.
+// The heartbeat check's decisions (D121), auto-continue's and the idle stop's (D124), kept pure
+// for unit tests. Each chat turn's workflow run (chat-turn.ts) reads Redis in a step and asks
+// decideCheck what the chat turn is doing, decideContinue whether to start the next chat turn
+// itself after one that reached the chat turn time limit, and decideIdleStop whether to stop the
+// sandbox after the chat turn.
 import { TURN_LOCK_TTL_SECONDS } from "@birdwatch/factory-harness-provider";
 
 /**
- * done: the turn has ended. alive: its runner beats. starting: its runner has not beaten yet but
- * may still be starting. stop_requested: no runner, and the person asked to stop. too_long: the
- * turn ran past MAX_TURN_MS. lost: no runner, and none is starting. unknown: the check could not
- * read Redis; the workflow's check step returns it, never decideCheck.
+ * done: the chat turn has ended. alive: its runner beats. starting: its runner has not beaten yet
+ * but may still be starting. stop_requested: no runner, and the person asked to stop. too_long:
+ * the chat turn ran past MAX_TURN_MS. lost: no runner, and none is starting. unknown: the check
+ * could not read Redis; the workflow's check step returns it, never decideCheck.
  */
 export type CheckState =
   | "done"
@@ -24,7 +26,7 @@ export interface CheckFacts {
   attempt: number;
   /** An earlier check saw this attempt's runner beat. */
   seenAlive: boolean;
-  /** The turn's done key exists. */
+  /** The chat turn's done key exists. */
   done: boolean;
   /** The beat key: `<turnId>:<attempt>` of the runner that beat last, or null. */
   beat: string | null;
@@ -34,22 +36,29 @@ export interface CheckFacts {
   now: number;
   /** When this attempt's runner was started. */
   launchedAt: number;
-  /** When the turn's first runner start began. */
+  /** When the chat turn's first runner start began. */
   startedAt: number;
 }
 
 /** How long a new runner has to send its first beat. It no longer applies once the runner beat. */
 export const STARTUP_GRACE_MS = 120_000;
 /**
- * The longest a turn runs: the turn lock's life less 10 minutes, so the check ends the turn and
- * frees the lock before the lock could expire under it and let another turn in.
+ * The chat turn time limit: the longest a chat turn runs. It is the turn lock's life less 10
+ * minutes, so the heartbeat check ends the chat turn and frees the lock before the lock could
+ * expire under it and let another chat turn in.
  */
 export const MAX_TURN_MS = (TURN_LOCK_TTL_SECONDS - 600) * 1000;
-/** Runner starts per turn, the first included. */
+/** MAX_TURN_MS as people read it: "5 h 50 min". */
+const MAX_TURN_HOURS = Math.floor(MAX_TURN_MS / 3_600_000);
+const MAX_TURN_MINUTES = Math.round((MAX_TURN_MS % 3_600_000) / 60_000);
+const MAX_TURN_TEXT = `${MAX_TURN_HOURS} h ${MAX_TURN_MINUTES} min`;
+/** How a chat turn that reached the chat turn time limit ended, as the chat shows it. */
+export const TIME_LIMIT_MESSAGE = `The chat turn reached its time limit of ${MAX_TURN_TEXT} and was stopped.`;
+/** Runner starts per chat turn, the first included. */
 export const MAX_ATTEMPTS = 3;
-/** How often the check extends a working sandbox's session (keepAwake). */
+/** How often the heartbeat check extends a working sandbox's Vercel run (keepAwake). */
 export const KEEP_AWAKE_EVERY_MS = 5 * 60_000;
-/** Checks in a row that could not read Redis before the turn is stopped and ends as failed. */
+/** Checks in a row that could not read Redis before the chat turn is stopped and ends as failed. */
 export const MAX_UNKNOWN_CHECKS = 30;
 /** Checks that wait FAST_CHECK_MS before them; later ones wait SLOW_CHECK_MS. */
 const FAST_CHECKS = 30;
@@ -66,17 +75,58 @@ export function decideCheck(facts: CheckFacts): CheckState {
 }
 
 /**
- * How long the sandbox stays up after the chat's latest turn event, so a quick next message finds
- * it awake (D124). Every turn's run waits this long after its turn, then asks decideIdleStop.
+ * How a chat turn's workflow run ended it: the check state it ended in, or start_failed when a
+ * runner start failed. Only too_long, reached when this run ended the chat turn at the chat turn
+ * time limit and the person had not asked to stop it, can be followed by auto-continue.
+ */
+export type TurnEnding = Exclude<CheckState, "alive" | "starting"> | "start_failed";
+
+/**
+ * Auto-continue's message: after a chat turn reached the chat turn time limit, its workflow run
+ * starts the next chat turn with this text.
+ */
+export const CONTINUE_TEXT = "Continue where you left off.";
+
+export interface ContinueFacts {
+  /** How the chat turn before ended. */
+  ending: TurnEnding;
+  /** Automatic continues in a row up to that chat turn: 0 for a message the person sent. */
+  continues: number;
+  /** The session's continue limit (0 is off), read now; null when the session is gone. */
+  limit: number | null;
+}
+
+/**
+ * continue: send CONTINUE_TEXT as automatic continue number n, of at most `of` in a row.
+ * none: leave the chat as it is.
+ */
+export type ContinueDecision = { kind: "continue"; n: number; of: number } | { kind: "none" };
+
+/**
+ * Auto-continue: after a chat turn reached the chat turn time limit, its workflow run starts the
+ * next chat turn itself, while fewer automatic continues than the session's continue limit came
+ * in a row. Every other ending, a person's Stop included, ends the chain; the person's next
+ * message starts the count over.
+ */
+export function decideContinue(facts: ContinueFacts): ContinueDecision {
+  if (facts.ending !== "too_long" || facts.limit === null) return { kind: "none" };
+  if (facts.continues >= facts.limit) return { kind: "none" };
+  return { kind: "continue", n: facts.continues + 1, of: facts.limit };
+}
+
+/**
+ * How long the sandbox stays up after the session's latest chat turn event, so a quick next
+ * message finds it awake (D124). Every chat turn's workflow run waits this long after its chat
+ * turn, then asks decideIdleStop.
  */
 export const IDLE_STOP_MS = 10 * 60_000;
 /** Idle checks one run makes at most before it leaves the sandbox to its own timeout. */
 export const MAX_IDLE_CHECKS = 100;
 
 export interface IdleFacts {
-  /** The turn whose run is asking. */
+  /** The chat turn whose workflow run is asking. */
   turnId: string;
-  /** The session's running turn (its turn lock), or null. */
+  /** The session's running chat turn (its turn lock), or null. */
   running: string | null;
   /** The newest event in the session's stream, or null when it has none. */
   latest: { turnId?: string; at: string } | null;
@@ -85,16 +135,18 @@ export interface IdleFacts {
 }
 
 /**
- * stop: stop the sandbox now. leave: a turn is running, and its own run stops the sandbox after
- * it. wait: a newer turn wrote less than IDLE_STOP_MS ago; check again after ms.
+ * stop: stop the sandbox now. leave: a chat turn is running, and its own workflow run stops the
+ * sandbox after it. wait: a newer chat turn wrote less than IDLE_STOP_MS ago; check again after
+ * ms.
  */
 export type IdleDecision = { kind: "stop" } | { kind: "leave" } | { kind: "wait"; ms: number };
 
 /**
- * What a turn's run does after its idle wait (D124). The stop follows the chat's latest turn
- * event, so every new turn pushes it back. An older turn's run that finds a newer turn's event
- * waits until that event is IDLE_STOP_MS old and asks again, so the sandbox stops on time even
- * when the newer turn has no run of its own (its start failed).
+ * What a chat turn's workflow run does after its idle wait (D124). The stop follows the session's
+ * latest chat turn event, so every new chat turn pushes it back. An older chat turn's run that
+ * finds a newer chat turn's event waits until that event is IDLE_STOP_MS old and asks again, so
+ * the sandbox stops on time even when the newer chat turn has no run of its own (its start
+ * failed).
  */
 export function decideIdleStop(facts: IdleFacts): IdleDecision {
   if (facts.running) return { kind: "leave" };
@@ -107,7 +159,7 @@ export function decideIdleStop(facts: IdleFacts): IdleDecision {
 
 /**
  * The wait before check number `index` (0 first): 10 s for the first 5 minutes, then 30 s.
- * A long turn then writes fewer workflow events, and a lost runner is still found within a
+ * A long chat turn then writes fewer workflow events, and a lost runner is still found within a
  * minute of its last beat.
  */
 export function checkDelayMs(index: number): number {

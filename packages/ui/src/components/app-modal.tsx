@@ -1,5 +1,5 @@
-// The large modal for the Settings popup and the Channel settings popup: a page-sized surface over
-// a blurred backdrop with T3's responsive viewport padding, the whole window on phones.
+// The large modal for the Channel settings popup: a page-sized surface over a blurred backdrop
+// with T3's responsive viewport padding, the whole window on phones.
 // After t3code@cba2f06 apps/web/src/components/AppRouteModal.tsx: the same viewport, popup
 // classes and close rules. The caller owns the open state, so there is no router, command palette,
 // native titlebar or voice indicator here.
@@ -15,22 +15,18 @@ import { SharedTooltipTrigger } from "../vendor/t3code/components/ui/shared-tool
 
 const POPUP_SIZE = {
   page: "sm:max-h-[60rem] sm:max-w-[80rem]",
-  // Top-anchored where a full-height popup would start, so switching sections never moves the
-  // header or the nav: only the bottom edge follows the content.
-  content:
-    "sm:w-[min(1120px,100vw-80px)] sm:h-auto sm:max-h-[min(680px,100dvh-96px)] sm:mt-[calc((100dvh-min(680px,100dvh-96px))/2-24px)] lg:mt-[calc((100dvh-min(680px,100dvh-96px))/2-40px)]",
   panel: "sm:max-h-[min(44rem,100%)] sm:max-w-3xl",
 } as const;
 
 export interface AppModalProps {
-  /** The popup's accessible name, for example "Settings". */
+  /** The popup's accessible name, for example "#general settings". */
   label: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** Called when the open or close animation has finished. */
   onOpenChangeComplete?: (open: boolean) => void;
-  /** "page" is up to 80rem by 60rem with T3’s responsive viewport margins; "panel" is up to 48rem by 44rem. "content" is up to 1120px wide and follows its content up to 680px. Phones fill the window. */
-  size?: "page" | "content" | "panel";
+  /** "page" is up to 80rem by 60rem with T3’s responsive viewport margins; "panel" is up to 48rem by 44rem. Phones fill the window. */
+  size?: "page" | "panel";
   children: ReactNode;
 }
 
@@ -94,10 +90,7 @@ export function AppModal({
       <DialogPrimitive.Portal>
         <DialogBackdrop />
         <DialogPrimitive.Viewport
-          className={cn(
-            "fixed inset-0 z-50 flex items-center justify-center sm:p-6 sm:pt-6 lg:p-10",
-            size === "content" && "sm:items-start",
-          )}
+          className="fixed inset-0 z-50 flex items-center justify-center sm:p-6 sm:pt-6 lg:p-10"
           onPointerDown={(event) => {
             backdropPressRef.current = event.target === event.currentTarget;
           }}

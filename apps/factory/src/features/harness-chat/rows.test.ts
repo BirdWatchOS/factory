@@ -39,7 +39,7 @@ function tool(id: string, status: ToolItem["status"], input = '{"command":"ls -l
 }
 
 describe("buildChatRows", () => {
-  it("draws the person, Claude's messages and tool calls in order", () => {
+  it("draws the person, the harness's messages and tool calls in order", () => {
     const rows = buildChatRows(
       log(
         { type: "turn.requested", turnId: "t1", text: "List files", by: "user:toan" },
@@ -76,7 +76,7 @@ describe("buildChatRows", () => {
     expect(rows.map((row) => row.kind)).toEqual(["person"]);
   });
 
-  it("says so when a later turn opens a new conversation, not when it resumes", () => {
+  it("says so when a later chat turn opens a new conversation, not when it resumes", () => {
     const rows = buildChatRows(
       log(
         { type: "turn.requested", turnId: "t1", text: "One", by: "user:toan" },
@@ -93,7 +93,7 @@ describe("buildChatRows", () => {
     expect(rows[3]).toMatchObject({ message: NEW_CONVERSATION_NOTICE });
   });
 
-  it("marks the turn's running tool calls and shows how it ended", () => {
+  it("marks the chat turn's running tool calls and shows how it ended", () => {
     const rows = buildChatRows(
       log(
         { type: "turn.requested", turnId: "t1", text: "Build", by: "user:toan" },
@@ -177,7 +177,7 @@ describe("buildChatRows", () => {
     expect(rows[1]).toMatchObject({ item: { id: "tool1", status: "interrupted" } });
   });
 
-  it("never shows a call still running at the end of a completed turn as done", () => {
+  it("never shows a call still running at the end of a completed chat turn as done", () => {
     const rows = buildChatRows(
       log(
         { type: "turn.requested", turnId: "t1", text: "Test", by: "user:toan" },
@@ -190,6 +190,98 @@ describe("buildChatRows", () => {
     expect(rows.map((row) => row.kind)).toEqual(["person", "tool", "tool"]);
     expect(rows[1]).toMatchObject({ item: { id: "tool1", status: "done" } });
     expect(rows[2]).toMatchObject({ item: { id: "tool2", status: "interrupted" } });
+  });
+
+  it("marks an auto-continue message after the chat turn time limit, with n of N", () => {
+    const rows = buildChatRows(
+      log(
+        { type: "turn.requested", turnId: "t1", text: "Port the app", by: "user:toan" },
+        {
+          type: "turn.ended",
+          turnId: "t1",
+          outcome: "failed",
+          error: { code: "unknown", message: "The chat turn reached its time limit." },
+        },
+        {
+          type: "turn.requested",
+          turnId: "t2",
+          text: "Continue where you left off.",
+          by: "user:toan",
+          auto: { n: 1, of: 3 },
+        },
+      ),
+    );
+    expect(rows.map((row) => row.kind)).toEqual(["person", "ended", "person"]);
+    expect(rows[0]).toMatchObject({ kind: "person", auto: null });
+    expect(rows[2]).toMatchObject({
+      kind: "person",
+      turnId: "t2",
+      text: "Continue where you left off.",
+      auto: { n: 1, of: 3 },
+    });
+  });
+
+  it("draws the machine's starting and install notices as info lines", () => {
+    const rows = buildChatRows(
+      log(
+        { type: "turn.requested", turnId: "t1", text: "Build", by: "user:toan" },
+        {
+          type: "notice",
+          turnId: "t1",
+          level: "info",
+          code: "machine_starting",
+          message: "Starting the machine. This can take a few minutes.",
+        },
+        {
+          type: "notice",
+          turnId: "t1",
+          level: "warning",
+          code: "runner_installing",
+          message: "Installing the runner on the machine.",
+        },
+        { type: "runner.started", turnId: "t1", attempt: 1, opened: "new" },
+      ),
+    );
+    expect(rows.map((row) => row.kind)).toEqual(["person", "notice", "notice"]);
+    expect(rows[1]).toMatchObject({
+      level: "info",
+      message: "Starting the machine. This can take a few minutes.",
+    });
+    expect(rows[2]).toMatchObject({
+      level: "info",
+      message: "Installing the runner on the machine.",
+    });
+  });
+
+  describe("pointing a failed sign-in to Settings → Machines", () => {
+    const failed = (code: "auth" | "startup", outcome: "failed" | "lost" = "failed") =>
+      log(
+        { type: "turn.requested", turnId: "t1", text: "Build", by: "user:toan" },
+        {
+          type: "turn.ended",
+          turnId: "t1",
+          outcome,
+          error: { code, message: "Claude Code's subscription login on this machine has ended." },
+        },
+      );
+
+    it("does so for a subscription session's chat turn that failed with an auth error", () => {
+      const rows = buildChatRows(failed("auth"), { authMethod: "subscription" });
+      expect(rows[1]).toMatchObject({ kind: "ended", outcome: "failed", signInAgain: true });
+    });
+
+    it("does not for the API key auth method, another error, or a chat turn that was lost", () => {
+      expect(buildChatRows(failed("auth"), { authMethod: "api_key" })[1]).toMatchObject({
+        signInAgain: false,
+      });
+      expect(buildChatRows(failed("auth"))[1]).toMatchObject({ signInAgain: false });
+      expect(buildChatRows(failed("startup"), { authMethod: "subscription" })[1]).toMatchObject({
+        signInAgain: false,
+      });
+      expect(
+        buildChatRows(failed("auth", "lost"), { authMethod: "subscription" })[1],
+      ).toMatchObject({ signInAgain: false });
+    });
   });
 });
 
@@ -239,8 +331,42 @@ describe("activeTurn", () => {
     expect(activeTurn(events.slice(0, 4), "t1")?.phase).toBe("working");
     expect(activeTurn(events, "t1")).toBeNull();
     expect(activeTurn(events, null)).toBeNull();
-    // The server knows the turn before its first event arrives.
+    // The server knows the chat turn before its first event arrives.
     expect(activeTurn([], "t9")).toEqual({ turnId: "t9", phase: "starting", since: null });
+  });
+
+  it("is starting while the machine starts or installs the runner", () => {
+    const events = log(
+      { type: "turn.requested", turnId: "t1", text: "a", by: "user:toan" },
+      {
+        type: "notice",
+        turnId: "t1",
+        level: "info",
+        code: "machine_starting",
+        message: "Starting the machine. This can take a few minutes.",
+      },
+      { type: "runner.started", turnId: "t1", attempt: 1, opened: "new" },
+      {
+        type: "notice",
+        turnId: "t1",
+        level: "warning",
+        code: "runner_restarted",
+        message: "Restarting.",
+      },
+      { type: "runner.started", turnId: "t1", attempt: 2, opened: "resumed" },
+      {
+        type: "notice",
+        turnId: "t1",
+        level: "info",
+        code: "runner_installing",
+        message: "Installing the runner on the machine.",
+      },
+    );
+    expect(activeTurn(events.slice(0, 2), "t1")?.phase).toBe("starting");
+    expect(activeTurn(events.slice(0, 3), "t1")?.phase).toBe("working");
+    expect(activeTurn(events.slice(0, 5), "t1")?.phase).toBe("working");
+    // A notice that comes after a runner started puts the chat turn back to starting.
+    expect(activeTurn(events, "t1")?.phase).toBe("starting");
   });
 });
 

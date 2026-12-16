@@ -1,7 +1,7 @@
 // A session's events, read by polling GET /api/chat/sessions/<id>/events?after=<last seq>: every
-// second while a turn runs (and for 10 seconds after a send), else every 5 seconds. Each read
-// adds only what is new to the cached list, so a session opened again shows at once and catches
-// up. Polling pauses while the tab is hidden.
+// second while a chat turn runs (and for 10 seconds after a send), else every 5 seconds. Each
+// read adds only what is new to the cached list, so a session opened again shows at once and
+// catches up. Polling pauses while the tab is hidden.
 import type { HarnessEvent } from "@birdwatch/factory-harness-provider";
 import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 
@@ -11,7 +11,7 @@ import { lastSeq, mergeEvents } from "./rows";
 export interface ChatEvents {
   /** Unique by seq, in seq order. */
   events: readonly HarnessEvent[];
-  /** The running turn's id, or null. */
+  /** The running chat turn's id, or null. */
   running: string | null;
 }
 

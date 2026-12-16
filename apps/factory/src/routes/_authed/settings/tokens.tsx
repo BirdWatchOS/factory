@@ -5,7 +5,7 @@ import { q, throwRouteError } from "~/data/queries";
 import { settingsQ } from "~/features/settings/queries";
 import { TokensSection } from "~/features/settings/tokens-section";
 
-export const Route = createFileRoute("/_authed/board/$board/settings/tokens")({
+export const Route = createFileRoute("/_authed/settings/tokens")({
   loader: async ({ context: { queryClient } }) => {
     try {
       await Promise.all([
