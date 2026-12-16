@@ -13,7 +13,7 @@ needs the user's approval. **Open** means a decision is needed.
 ## Where things stand
 
 **Decided (D67–D69, D126–D128, D141).** The first version is the board at
-<https://factory.birdwatch.com/board>. The Next.js web app in `apps/factory-new`
+<https://factory.birdwatch.com/board>. The Next.js web app in `apps/factory`
 serves static pages that load data in the browser from the
 [app's API](./02-glossary.md#code-and-services).
 
@@ -100,7 +100,7 @@ The repo uses Turborepo and shares TypeScript settings in
 **Decided (D51, D58, D60).** The UI code in `packages/ui` includes copied T3
 Code files, owned shadcn/ui and coss ui components, and the owned Markdown
 component. The [web code guide](../webapp/README.md) describes how
-`apps/factory-new` uses it.
+`apps/factory` uses it.
 
 **Decided (D7, D52, D54).** The repo lints and formats like T3 Code. Use the
 sync script to copy T3 Code files. The git-ignored `_references/t3code`

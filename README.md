@@ -26,7 +26,7 @@ See [Web app and clients](docs/design/09-webapp.md), [Better Auth](https://www.b
 
 | Path                         | What it is                                                                                                                 |
 | ---------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `apps/factory-new`           | The Next.js web app. It serves the board and a simple chat at `/chat`.                                                     |
+| `apps/factory`               | The Next.js web app. It serves the board and a simple chat at `/chat`.                                                     |
 | `packages/backend`           | Postgres migrations, server functions, the board's HTTP API and sign-in.                                                   |
 | `packages/harness-provider`  | The [harness-provider package](packages/harness-provider/README.md), with the runner that drives Claude Code in a sandbox. |
 | `packages/ui`                | UI code: copied T3 Code files, owned components and our Markdown component.                                                |

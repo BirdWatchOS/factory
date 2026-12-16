@@ -1,5 +1,5 @@
 // Every server function by module. For example, "board.thread" is api.board.thread. The web app's
-// POST /api/rpc (apps/factory-new/src/server/rpc.ts) uses publicFunction to find public functions.
+// POST /api/rpc (apps/factory/src/server/rpc.ts) uses publicFunction to find public functions.
 // Tests and server code can import the functions directly.
 import type { AnyFunction } from "./functions";
 import * as board from "./board";

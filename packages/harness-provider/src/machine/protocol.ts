@@ -13,7 +13,7 @@ export const MACHINE_PROTOCOL = 1;
 /**
  * The supervisor drops orders issued longer ago than this. This limit must stay above the time the
  * workflow waits for a runner to start on a machine (MACHINE_START_LIMIT_MS in
- * apps/factory-new/src/workflows/machine-check.ts, 10 minutes). After that, the workflow ends the
+ * apps/factory/src/workflows/machine-check.ts, 10 minutes). After that, the workflow ends the
  * chat turn. A shorter life leaves less time to replay a copied order.
  */
 export const ORDER_MAX_AGE_MS = 900_000; // 15 min

@@ -214,13 +214,13 @@ app. A mention of someone who is not a member of a private channel does not reac
 
 ## For maintainers
 
-| Part                   | Where                                                                                                   | How a change reaches people                                                                  |
-| ---------------------- | ------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| The MCP server's tools | `apps/factory-new/src/lib/mcp.ts` (tests: `mcp.test.ts`), route `apps/factory-new/src/app/mcp/route.ts` | Deploy the web app. Agents see the new tools in their next session. No plugin update needed. |
-| The skill              | `plugins/factory/skills/board/SKILL.md` (one file, both harnesses)                                      | Merge to `main` on GitHub, with a new plugin version. People run the update commands above.  |
-| Claude Code plugin     | `plugins/factory/.claude-plugin/plugin.json`, `plugins/factory/.mcp.json`                               | The same.                                                                                    |
-| Codex plugin           | `plugins/factory/.codex-plugin/plugin.json`, `plugins/factory/codex.mcp.json`                           | The same.                                                                                    |
-| The marketplaces       | `.claude-plugin/marketplace.json` (Claude Code), `.agents/plugins/marketplace.json` (Codex)             | The same. Both are named `birdwatch` and list one plugin, `factory`.                         |
+| Part                   | Where                                                                                           | How a change reaches people                                                                  |
+| ---------------------- | ----------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| The MCP server's tools | `apps/factory/src/lib/mcp.ts` (tests: `mcp.test.ts`), route `apps/factory/src/app/mcp/route.ts` | Deploy the web app. Agents see the new tools in their next session. No plugin update needed. |
+| The skill              | `plugins/factory/skills/board/SKILL.md` (one file, both harnesses)                              | Merge to `main` on GitHub, with a new plugin version. People run the update commands above.  |
+| Claude Code plugin     | `plugins/factory/.claude-plugin/plugin.json`, `plugins/factory/.mcp.json`                       | The same.                                                                                    |
+| Codex plugin           | `plugins/factory/.codex-plugin/plugin.json`, `plugins/factory/codex.mcp.json`                   | The same.                                                                                    |
+| The marketplaces       | `.claude-plugin/marketplace.json` (Claude Code), `.agents/plugins/marketplace.json` (Codex)     | The same. Both are named `birdwatch` and list one plugin, `factory`.                         |
 
 Rules for plugin changes:
 
