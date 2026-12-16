@@ -3,12 +3,12 @@
 Factory is under the [MIT license](LICENSE). These parts were copied from other
 projects and keep their own licenses.
 
-| What                                                            | Where in this repo                                                                            | Source                                                    | License                                                    |
-| --------------------------------------------------------------- | --------------------------------------------------------------------------------------------- | --------------------------------------------------------- | ---------------------------------------------------------- |
-| T3 Code UI files                                                | `packages/ui/src/vendor/t3code/` (see [T3 Code](#t3-code) below)                              | [pingdotgg/t3code](https://github.com/pingdotgg/t3code)   | MIT: [vendor/t3code/LICENSE](vendor/t3code/LICENSE)        |
-| T3 Code stylesheet, adapted                                     | `apps/factory/src/styles/theme.css`, `chat.css` and `app.css` (see [T3 Code](#t3-code) below) | [pingdotgg/t3code](https://github.com/pingdotgg/t3code)   | MIT: [vendor/t3code/LICENSE](vendor/t3code/LICENSE)        |
-| shadcn/ui and coss ui components                                | `packages/ui/src/components/`, `packages/ui/src/styles/agent.css`                             | [shadcn-ui/ui](https://github.com/shadcn-ui/ui), coss ui  | MIT: [LICENSES.md](packages/ui/src/components/LICENSES.md) |
-| Agent skills (`grill-with-docs`, `grilling`, `domain-modeling`) | `.agents/skills/`                                                                             | [mattpocock/skills](https://github.com/mattpocock/skills) | MIT: below                                                 |
+| What                                                            | Where in this repo                                                                                            | Source                                                    | License                                                    |
+| --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- | ---------------------------------------------------------- |
+| T3 Code UI files                                                | `packages/ui/src/vendor/t3code/` (see [T3 Code](#t3-code) below)                                              | [pingdotgg/t3code](https://github.com/pingdotgg/t3code)   | MIT: [vendor/t3code/LICENSE](vendor/t3code/LICENSE)        |
+| T3 Code stylesheet, adapted                                     | `apps/factory-new/src/styles/theme.css` and `chat.css`, imported by `app.css` (see [T3 Code](#t3-code) below) | [pingdotgg/t3code](https://github.com/pingdotgg/t3code)   | MIT: [vendor/t3code/LICENSE](vendor/t3code/LICENSE)        |
+| shadcn/ui and coss ui components                                | `packages/ui/src/components/`, `packages/ui/src/styles/agent.css`                                             | [shadcn-ui/ui](https://github.com/shadcn-ui/ui), coss ui  | MIT: [LICENSES.md](packages/ui/src/components/LICENSES.md) |
+| Agent skills (`grill-with-docs`, `grilling`, `domain-modeling`) | `.agents/skills/`                                                                                             | [mattpocock/skills](https://github.com/mattpocock/skills) | MIT: below                                                 |
 
 The pinned commit of each copy is in `vendor/t3code/lock.json`,
 `packages/ui/src/components/NOTES.md` and `skills-lock.json`.
@@ -38,14 +38,13 @@ files we edited (`ComposerBanner.tsx` and `ComposerSurface.tsx`). Added on
   `components/chat/composerMenuHighlight.ts`, `components/chat/ReadOnlyComposerBar.tsx`,
   `components/chat/ThreadDetailsSection.tsx`
 
-**Adapted stylesheet.** `apps/factory/src/styles/theme.css` (tokens, palette,
-geometry, glass surfaces, scrollbars and utilities) and
-`apps/factory/src/styles/chat.css` (chat Markdown, the chat lane, the composer
+**Adapted stylesheet.** `apps/factory-new/src/styles/theme.css` (base rules, tokens,
+palette, geometry, glass surfaces, scrollbars and utilities) and
+`apps/factory-new/src/styles/chat.css` (chat Markdown, the chat lane, the composer
 editor and the message highlight) are our own CSS, adapted from T3 Code's
 `apps/web/src/index.css` at `cba2f06`, with T3 Code's look, palette and geometry
-(D73). So are the base rules in `apps/factory/src/styles/app.css`. Each file says so in
-an "After" comment at its top. T3 Code's named themes and its branded selectors are
-left out.
+(D73). Both files have an "After" comment at the top. The app loads them through
+`apps/factory-new/src/styles/app.css`. T3 Code's named themes and its branded selectors are left out.
 
 **Code written after T3 Code.** Our stand-ins in `packages/ui/src/lib/` and any file
 with a `// After t3code@cba2f06 <path>` comment are our own code, written after the

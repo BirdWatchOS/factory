@@ -10,10 +10,12 @@ first.
 ## Set up
 
 Follow [Getting started](README.md#getting-started) in the README.
+The web app is in `apps/factory-new`. The setup runs it with `next dev`.
 
 ## Before you open a pull request
 
 - `pnpm check`, `pnpm typecheck` and `pnpm build` pass.
+  The web app runs `next typegen` before `tsc --noEmit` and builds with `next build`.
 - Docs follow [Writing docs](AGENTS.md#writing-docs). Describe the current state
   in plain English and short sentences. Label each design statement
   **Decided**, **Proposed** or **Open**. Only the maintainers move an item to Decided.

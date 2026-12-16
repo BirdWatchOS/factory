@@ -30,10 +30,9 @@ See [16](./16-harness-sandbox.md) and [17](./17-harness-machines.md).
 
 ## Goals
 
-1. **Web app first (Decided, D2, D14).** The web app uses TanStack Start.
-   Mobile and desktop come later. The web app renders on the server and is
-   hosted on Vercel (Proposed, P85, P89).
-   See the [web app design](./09-webapp.md#how-we-use-start-proposed).
+1. **Web app first (Decided, D2, D141).** Next.js serves static pages that
+   load data in the browser. Mobile and desktop come later. Vercel hosts
+   the web app (Proposed, P85). See the [web app design](./09-webapp.md).
 2. **Live output.** People see text, tool calls and diffs as they happen,
    and can reconnect without losing anything. **(Proposed)**
 

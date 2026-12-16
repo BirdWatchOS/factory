@@ -1,0 +1,8 @@
+# Next.js build output and generated types
+/.next/
+/out/
+next-env.d.ts
+
+# The emoji picker's data, copied from emojibase-data before each build (scripts/copy-emojibase.ts)
+/public/emojibase/
+/.swc

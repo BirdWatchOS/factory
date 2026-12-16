@@ -23,7 +23,9 @@ before you break it.
 - **Decided (D69).** Factory's first version is the board at
   <https://factory.birdwatch.com/board>. It uses the copied T3 Code UI and
   owned components in `packages/ui` (D58, D60).
-- **Decided (D14, D67, D68, D72).** `apps/factory` is the TanStack Start web app.
+- **Decided (D67, D68, D72, D141).** The Next.js web app in `apps/factory-new`
+  uses the App Router. It serves static pages that load data in the browser
+  from the [app's API](docs/design/02-glossary.md#code-and-services).
   `packages/backend` holds the Postgres schema and server functions. Better Auth
   signs people in. The board uses TanStack Query with the app's data layer for
   optimistic UI.
@@ -46,10 +48,9 @@ before you break it.
   panels open at the latest reply or the unread **New** line. Tasks belong
   to the board and have their own chats. Tasks and threads can link many to
   many. Threads can also link to other threads.
-- **Proposed (P85–P89).** The web app is hosted on Vercel and renders on the
-  server. Sign-in uses email and password with closed sign-up. The web app
-  serves the board's HTTP API (P87). P88 lists what the first version leaves
-  out of the board plan.
+- **Proposed (P85–P89).** Vercel hosts the web app. Sign-in uses email and
+  password with closed sign-up. The web app serves the board's HTTP API
+  (P87). P88 lists what the first version leaves out of the board plan.
 - **Proposed (P126–P131).** The backend runs in the web app's server (P126).
   The people channel and each board's channel carry live updates (P127).
   Numbered SQL files define database migrations (P128).
@@ -74,7 +75,7 @@ before you break it.
   T3 Code is a reference for the harness provider.
 - **Decided (D119–D124, D130–D137, D140).** Harness sessions run on Vercel Workflow
   and Upstash Redis. The first version is a simple chat at `/chat` in
-  `apps/factory`, at <https://dev.factory.birdwatch.com/chat> on dev. Each
+  `apps/factory-new`, at <https://dev.factory.birdwatch.com/chat> on dev. Each
   chat is one session on one host (D131): its own Vercel Sandbox, with the API
   key auth method, or a machine, with the API key or a subscription, which is
   always available there (D140). A machine is a real computer, a Google Cloud
@@ -111,9 +112,9 @@ before you break it.
   package when it does the job (Decided, D70: "for anything that has package, use it").
 - Code and docs that were removed stay removed. Do not restore them unless
   the user asks.
-- **Decided so far.** TanStack Start for the web app (D14), the web UI
-  libraries (D58), lint and format like T3 Code (D54), the workspaces (D67),
-  Better Auth (D68), the board as the first version (D69), packages for helpers
+- **Decided so far.** The web UI libraries (D58), lint and format like T3 Code
+  (D54), the workspaces (D67), Better Auth (D68), the board as the first
+  version (D69), packages for helpers
   (D70), new credentials in `.envs/.env.production` (D71), TanStack Query with
   the app's data layer (D72), T3 Code's look (D73), Slack-grade chat (D74),
   the dev environment (D75), email invitations (D76), the board's
@@ -138,8 +139,9 @@ before you break it.
   (D134), the words for running a harness (D135), a person owning each
   machine (D136), a supervisor on each machine that starts runners (D137),
   Settings as a full page with a section to manage machines (D138), Google
-  Cloud calls through `@googleapis/compute` (D139), and the subscription auth
-  method always available on a machine (D140).
+  Cloud calls through `@googleapis/compute` (D139), the subscription auth
+  method always available on a machine (D140), and static Next.js pages that
+  load data from the app's API in the browser (D141).
   See [decisions.md](docs/design/decisions.md) for the full list.
 - The docs describe the target. The code describes today. When they disagree,
   say which one you mean.
@@ -151,27 +153,36 @@ before you break it.
 What exists today:
 
 ```text
-apps/factory/                The web app (@birdwatch/factory-app, D67): TanStack Start 1.170 on
-                             Vite 8 with Nitro, React 19 + React Compiler, Tailwind 4 (port 3000
-                             in dev). src/routes/: the board under /board (D69), the chat under
-                             /chat (D123), Settings under /settings (D138; the old
-                             /board/<board>/settings addresses redirect there), the public pages
-                             /sign-in, /invite/<token>,
-                             /forgot-password and /reset-password, and server routes:
+apps/factory-new/            The web app (@birdwatch/factory-app, D67, D141): Next.js 16.5.2 with
+                             the App Router, Turbopack, React 19.3 + React Compiler, Tailwind 4,
+                             Cache Components and Partial Prefetching (port 3000 in dev).
+                             src/app/: static pages for /board (D69), /chat (D123),
+                             /settings/<section> (D138), /sign-in, /invite/<token>,
+                             /forgot-password and /reset-password. layout.tsx sets
+                             ensureStatic = "navigation" to keep page output static.
+                             next.config.ts redirects / to /board, /settings to /settings/account and
+                             /board/<board>/settings/... to the matching Settings section,
+                             with /settings/account as the default.
+                             Route handlers:
                              /api/auth/* (Better Auth), /api/v1/* (the board's HTTP API, served
                              by the web app, P87), /mcp (the board's MCP server for coding
                              agents, src/lib/mcp.ts, D77), /api/chat/* (the chat's API),
-                             /api/realtime (live updates, P127), /api/cron/* (scheduled jobs,
-                             P129) and /api/machines/* (the machines API: Settings →
-                             Machines and the subscription sign-in, 17).
+                             /api/realtime (live updates, P127), /api/cron/minute and
+                             /api/cron/daily (scheduled jobs, P129), /api/machines/* (Settings →
+                             Machines and subscription sign-in, 17), /api/rpc (board reads and
+                             writes), /api/session (sign-in state and live update namespace)
+                             and /.well-known/workflow/ (Vercel Workflow).
                              src/shell/: the board's frame (sidebar, top bar, right panel, Mod+K).
                              src/features/: chat, channels, links, tasks, activity, inbox, search,
                              settings (the Settings page's sections, left column and Back link),
                              auth, harness-chat (the /chat pages), machines (Settings →
                              Machines). src/data/:
                              the app's data layer for TanStack Query, optimistic updates (D72)
-                             and live updates (D127). src/server/rpc.ts exposes public backend
-                             functions to the web app (P126).
+                             and live updates (D127). src/server/: rpc.ts runs public backend
+                             functions (P126). session.ts checks the session. chat-api.ts,
+                             machines-api.ts and scheduled-job.ts handle their API requests.
+                             src/lib/router.tsx wraps Next.js links and navigation.
+                             src/lib/theme-script.ts sets the theme before the first paint.
                              src/styles/: T3 Code's look (D73). src/harness/: the chat's Redis
                              and Vercel Sandbox helpers and its API types. src/harness/machines/:
                              the machine provider calls (Google Cloud, through
@@ -181,9 +192,11 @@ apps/factory/                The web app (@birdwatch/factory-app, D67): TanStack
                              chat-turn.ts, the Vercel Workflow that runs one chat turn, and
                              turn-check.ts, the decisions of its heartbeat check, auto-continue
                              and idle stop; machine-start.ts and machine-check.ts start the
-                             runner on a machine (the workflow() plugin in vite.config.ts builds
-                             them).
-                             vitest tests sit next to the code.
+                             runner on a machine. withWorkflow from workflow/next in
+                             next.config.ts builds and serves the workflows.
+                             scripts/copy-emojibase.ts copies the emoji data into public/ before
+                             each build. Build output is in .next/. Vitest tests sit next to
+                             the code.
                              Hosted on Vercel (Proposed, P85): production at
                              factory.birdwatch.com, dev at dev.factory.birdwatch.com (D75).
 packages/backend/            The backend workspace (@birdwatch/factory-backend, D67, D126).
@@ -231,17 +244,18 @@ packages/ui/                 src/vendor/t3code/ holds 74 copied T3 Code files in
                              src/components/ holds owned shadcn/coss copies and markdown.tsx
                              (ours: hardened Streamdown); src/styles/agent.css holds their CSS;
                              src/lib/ holds stand-ins. UI libraries installed (D58). Used by
-                             apps/factory.
+                             apps/factory-new.
 scripts/upstream/sync.ts     The sync script: copies and syncs upstream code (D51).
 scripts/*-worktree.sh        Worktrees beside the main checkout (D125): create-worktree.sh,
                              setup-worktree.sh and remove-worktree.sh. See docs/worktrees.md.
 vendor/t3code/               manifest.jsonc, lock.json, LICENSE, NOTES.md for the UI file sets.
 .oxlintrc.json               oxlint 1.94.0 with T3 Code's lint rules (D54), including React
-                             Compiler rules and the restyle guard (D92).
+                             Compiler rules and the restyle guard (D92). Skips .next/ and
+                             next-env.d.ts.
 .oxfmtrc.json                oxfmt 0.79.0 with T3 Code's settings (D54). Formats Markdown and
                              copied files too. See pnpm format below for the exclusions.
-.vercelignore                Keeps .envs/, .env*, _references/, .agents/, .claude/ and build
-                             output out of what `vercel deploy` uploads.
+.vercelignore                Keeps .envs/, .env, .env.*, _references/, .agents/, .claude/,
+                             node_modules/, .next/ and .turbo/ out of Vercel uploads.
 .envs/                       Git-ignored. .env.production holds deploy keys, secrets and the
                              admin account. .env.dev holds the dev database's DATABASE_URL.
                              gcp-factory-admin.json is the Google Cloud service account key
@@ -249,8 +263,8 @@ vendor/t3code/               manifest.jsonc, lock.json, LICENSE, NOTES.md for th
 docs/design/                 The design docs: 00, 02, 03, 09, 11, 16, 17, decisions.md,
                              references.md, images/ (PNG diagrams, Mermaid sources in
                              images/src/).
-docs/webapp/                 Guide to the UI code in packages/ui, and how apps/factory uses it
-                             (D60).
+docs/webapp/                 Guide to the UI code in packages/ui, and how apps/factory-new uses
+                             it (D60).
 docs/board/api.md            The board's HTTP API (Proposed, P87).
 docs/board/agents.md         How coding agents connect to the board: the setup guide a person hands
                              to their agent, and how to change the plugin (D77).
@@ -296,16 +310,16 @@ package requires Node 24.15 or later.
 | Command                                                                                         | What it does today                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | ----------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `pnpm install`                                                                                  | Install all workspaces (`corepack pnpm install` when pnpm is not on the PATH).                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| `pnpm dev`                                                                                      | `turbo run dev` runs the web app on :3000 (`vite dev` in `apps/factory`). Set `DATABASE_URL` to the dev database, never production. Set `BETTER_AUTH_SECRET`, `SITE_URL`, `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN`. Run `pnpm dev --env-mode=loose` when these variables are exported from the shell. Start it only when the user asks. Check changes on the dev environment.                                                                                                                                                          |
-| `pnpm build`                                                                                    | Runs `turbo run build`: in `apps/factory`, the harness embed (the runner files, `pnpm --filter @birdwatch/factory-harness-provider run embed`) and then `vite build`; in `packages/harness-provider`, the embed and then its TypeScript build. Nitro writes Vercel's build output when it builds on Vercel.                                                                                                                                                                                                                                           |
-| `pnpm lint`                                                                                     | oxlint runs T3 Code's rules on owned code first, then on vendored code with the unused-disable-directive report off (P32). The config skips generated route trees and `.output/`, `.tanstack/` and `.nitro/`. It applies React Compiler rules and warns when owned code restyles copied UI primitives (D92).                                                                                                                                                                                                                                          |
-| `pnpm format`                                                                                   | oxfmt formats the repo, including Markdown. It skips git-ignored files and the paths in `.oxfmtrc.json` (`.agents/`, `.claude/`, `pnpm-lock.yaml`, generated route trees and `.output/`, `.tanstack/` and `.nitro/`).                                                                                                                                                                                                                                                                                                                                 |
+| `pnpm dev`                                                                                      | `turbo run dev` runs the web app on :3000 (`next dev` in `apps/factory-new`). Set `DATABASE_URL` to the dev database, never production. Set `BETTER_AUTH_SECRET`, `SITE_URL`, `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN`. Run `pnpm dev --env-mode=loose` when these variables are exported from the shell. Start it only when the user asks. Check changes on the dev environment.                                                                                                                                                      |
+| `pnpm build`                                                                                    | Runs `turbo run build`. In `apps/factory-new`, it runs the harness embed, `node scripts/copy-emojibase.ts`, then `next build`. In `packages/harness-provider`, it runs the embed and then the TypeScript build. Vercel builds with the Next.js preset.                                                                                                                                                                                                                                                                                                |
+| `pnpm lint`                                                                                     | oxlint runs T3 Code's rules on owned code first, then on vendored code with the unused-disable-directive report off (P32). The config skips `.next/` and `next-env.d.ts`. It applies React Compiler rules and warns when owned code restyles copied UI primitives (D92).                                                                                                                                                                                                                                                                              |
+| `pnpm format`                                                                                   | oxfmt formats the repo, including Markdown. It skips git-ignored files and the paths in `.oxfmtrc.json` (`.agents/`, `.claude/`, `pnpm-lock.yaml`, `.next/` and `next-env.d.ts`).                                                                                                                                                                                                                                                                                                                                                                     |
 | `pnpm check`                                                                                    | `oxfmt --check`, then `pnpm lint`. CI-safe, read-only.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| `pnpm typecheck`                                                                                | `turbo run typecheck` runs the harness embed, then `tsr generate && tsc --noEmit`, in `apps/factory`. Both `packages/backend` and `packages/ui` run `tsc --noEmit`. The harness-provider package runs the embed, then `tsc --noEmit`. Then `tsc -p scripts` checks scripts.                                                                                                                                                                                                                                                                           |
+| `pnpm typecheck`                                                                                | `turbo run typecheck` runs the harness embed, then `next typegen` and `tsc --noEmit` in `apps/factory-new`. Both `packages/backend` and `packages/ui` run `tsc --noEmit`. The harness-provider package runs the embed, then `tsc --noEmit`. Then `tsc -p scripts` checks scripts.                                                                                                                                                                                                                                                                     |
 | `pnpm --filter @birdwatch/factory-backend run migrate`                                          | Applies numbered SQL migrations to the database at `DATABASE_URL` (P128). The Vercel build runs this before building the web app.                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | A push or merge to `main` (or `dev`) on GitHub                                                  | Deploys production (or the dev environment) on its own (Decided, D80). The Vercel project `factory` (or `factory-dev`) runs migrations against its own database, then builds the web app. Builds for other branches are skipped, so pull requests get no preview. Push or merge only when the user asks.                                                                                                                                                                                                                                              |
-| `vercel deploy --prod`                                                                          | Deploys the web app to production (Vercel project `factory`) from the repo root. `.vercel/` (git-ignored) links the project, whose root directory is `apps/factory` (P85); `.vercelignore` keeps secrets out of the upload. Deploy only when the user asks.                                                                                                                                                                                                                                                                                           |
-| `VERCEL_ORG_ID=<VERCEL_TEAM_ID> VERCEL_PROJECT_ID=<DEV_VERCEL_PROJECT_ID> vercel deploy --prod` | Deploys from the repo root to the Vercel project `factory-dev` at `https://dev.factory.birdwatch.com` (D75). The build runs migrations against the dev database, then builds the web app. Check a change here before production.                                                                                                                                                                                                                                                                                                                      |
+| `vercel deploy --prod`                                                                          | Deploys the web app to production (Vercel project `factory`) from the repo root. `.vercel/` (git-ignored) links the project, whose root directory is `apps/factory-new` (P85); `.vercelignore` keeps secrets out of the upload. Deploy only when the user asks.                                                                                                                                                                                                                                                                                       |
+| `VERCEL_ORG_ID=<VERCEL_TEAM_ID> VERCEL_PROJECT_ID=<DEV_VERCEL_PROJECT_ID> vercel deploy --prod` | Deploys from the repo root to the Vercel project `factory-dev` at `https://dev.factory.birdwatch.com` (D75). The project's root directory is `apps/factory-new` (P85). The build runs migrations against the dev database, then builds the web app. Check a change here before production.                                                                                                                                                                                                                                                            |
 | `pnpm upstream <command>`                                                                       | The sync script: `status`, `diff`, `deps`, `add`, `pull`, `check`, `drop`. See below.                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `pnpm worktree --name <name>`                                                                   | Makes a git worktree beside the main checkout, `../factory-<name>`, on a new branch `feat/<name>` from `origin/main`, then sets it up. In a terminal it asks for each value. See [docs/worktrees.md](docs/worktrees.md) (D125).                                                                                                                                                                                                                                                                                                                       |
 | `pnpm worktree:setup`                                                                           | Sets up the checkout it runs in: copies the env files and `.vercel/project.json` from the main checkout, links `.envs/`, `_references/` and `.claude/settings.local.json` to the main checkout's, runs `pnpm install --frozen-lockfile`, and checks Node, pnpm, `gh` and `vercel`. Run it first in a worktree made any other way, such as Claude Code's `.claude/worktrees/`.                                                                                                                                                                         |
@@ -428,7 +442,7 @@ The board uses copied T3 Code UI files under the rules below (D7, D52).
   value without printing it; never copy a value into docs, code or logs.
 - Code copied from another project keeps its license. Add it to
   `THIRD_PARTY_NOTICES.md`.
-- TanStack Start, the UI libraries, hosting platforms and coding agent
+- Next.js, the UI libraries, hosting platforms and coding agent
   harnesses change fast. Check facts against current docs
   before you rely on them, and mark anything you could not check as unverified.
 - Do not commit, push or open a PR unless the user asks.

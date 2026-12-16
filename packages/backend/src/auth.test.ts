@@ -56,7 +56,7 @@ test("a session due for extending is extended only with a cookie to send back", 
   expect(await identityFromHeaders(new Headers({ cookie }))).not.toBeNull();
   expect(await expiresAt(t)).toBe(signedInUntil);
 
-  // Page loads and board calls extend it and hand back the cookie with the new expiry.
+  // /api/session and /api/rpc extend it when due and send back the cookie with the new expiry.
   const { identity, setCookies } = await sessionFromHeaders(new Headers({ cookie }));
   expect(identity).not.toBeNull();
   expect(await expiresAt(t)).toBe(signedInUntil + 2 * DAY);

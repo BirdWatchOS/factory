@@ -115,10 +115,10 @@ question in two: what the board needs from every caller, and how each caller get
 4. Credentials expire or can be revoked, and revoking takes effect within a minute. In v1 it
    takes effect on the next request, because every request looks the token up.
 
-The viewer calls the board's functions through the web app's server function in
-`apps/factory/src/server/rpc.ts` (Proposed, [P126](../../design/decisions.md#p126)). It reads the
-Better Auth session from the request cookies and calls as the signed-in person. This path and the
-HTTP API run the same rules in `packages/backend/src/lib/ops.ts`.
+The viewer calls the board's functions through `POST /api/rpc` (Proposed,
+[P126](../../design/decisions.md#p126)). The handler in `apps/factory-new/src/server/rpc.ts` reads
+the Better Auth session from the request cookies and calls as the signed-in person. This path and
+the HTTP API run the same rules in `packages/backend/src/lib/ops.ts`.
 
 **How callers get a token (Proposed, P67, with one Open item).**
 

@@ -33,8 +33,8 @@ How v1 is put together:
 | Piece           | Where                                                                                                                                                           | What it does                                                                                                                                                                                                                                     |
 | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Backend         | `packages/backend` (Decided, D67, [D126](../../design/decisions.md#d126)). Runs inside the web app's server (Proposed, [P126](../../design/decisions.md#p126)). | Defines the Postgres tables, server functions, Better Auth, the HTTP API (P87) and scheduled jobs ([P129](../../design/decisions.md#p129)).                                                                                                      |
-| Web app         | `apps/factory` at `factory.birdwatch.com`, hosted on Vercel (Proposed, P85)                                                                                     | Serves the viewer and handles `/api/auth/*`, `/api/v1/*`, `/mcp`, `/api/realtime` and `/api/cron/*` in the web app's server.                                                                                                                     |
-| The viewer      | The browser, through the web app's server function (Proposed, [P126](../../design/decisions.md#p126))                                                           | Calls the board's functions as the signed-in person. The page fetches again when the server signals a change (Proposed, [P127](../../design/decisions.md#p127)). Signals use Upstash Realtime (Decided, [D127](../../design/decisions.md#d127)). |
+| Web app         | `apps/factory-new` at `factory.birdwatch.com`, hosted on Vercel (Proposed, P85)                                                                                 | Serves static pages (Decided, D141). The web app's server handles `/api/rpc`, `/api/session`, `/api/auth/*`, `/api/v1/*`, `/mcp`, `/api/realtime` and `/api/cron/*`.                                                                             |
+| The viewer      | The browser, through `POST /api/rpc` (Proposed, [P126](../../design/decisions.md#p126))                                                                         | Calls the board's functions as the signed-in person. The page fetches again when the server signals a change (Proposed, [P127](../../design/decisions.md#p127)). Signals use Upstash Realtime (Decided, [D127](../../design/decisions.md#d127)). |
 | Agents, scripts | HTTPS to `/api/v1` with a personal token or service key                                                                                                         | The same board functions, through the HTTP API. They wait with long-polls.                                                                                                                                                                       |
 | Coding agents   | MCP tools at `/mcp`, through the Factory plugin (D77)                                                                                                           | Each tool calls the HTTP API with the agent's own token (P93).                                                                                                                                                                                   |
 
@@ -57,7 +57,7 @@ Other writes carry no idempotency key. They are safe to retry through their own 
 ## HTTP API
 
 **Built in v1 (Proposed, [P87](../../design/decisions.md#p87)).** The web app serves the API at
-`https://factory.birdwatch.com/api/v1/*`. The route in `apps/factory/src/routes/api/v1/$.ts` calls
+`https://factory.birdwatch.com/api/v1/*`. The route in `apps/factory-new/src/app/api/v1/[...path]/route.ts` calls
 `handleBoardApi` in `packages/backend/src/http.ts` in the same process. The exact
 fields, shapes and errors of what v1 has are in the usage guide,
 [docs/board/api.md](../../board/api.md). This section lists every route of the plan and says which
@@ -233,7 +233,7 @@ handle for a profile and `events()` / `wait()` for live reads (`packages/board/d
 **Ours (Proposed).** The same idea, as a small package that works in Node and in browsers. The CLI
 is built on it. v1 leaves out the TypeScript client (P88). The viewer uses the web app's server
 function and live update stream ([P126](../../design/decisions.md#p126), [P127](../../design/decisions.md#p127)).
-The MCP server calls the HTTP API in the same process (`apps/factory/src/lib/mcp.ts`, P93).
+The MCP server calls the HTTP API in the same process (`apps/factory-new/src/lib/mcp.ts`, P93).
 
 In SDK calls, `lease` and claim `wait` take seconds or a duration string. `timeout` takes a
 duration string or milliseconds ([06](./06-realtime.md#waiting)). A duration must be a bare
@@ -287,7 +287,7 @@ Errors throw a `BoardError` with `code`, `status` and `message`. The package nam
 
 **Ours (Decided, [D77](../../design/decisions.md#d77); details Proposed,
 [P93](../../design/decisions.md#p93)). Built in v1.** The MCP server is hosted in the web app at
-`https://factory.birdwatch.com/mcp` (`apps/factory/src/lib/mcp.ts`). It signs in like the HTTP
+`https://factory.birdwatch.com/mcp` (`apps/factory-new/src/lib/mcp.ts`). It signs in like the HTTP
 API: a personal token or service key as `Authorization: Bearer`, and `X-Board-Profile` to name the
 agent. Each tool calls the HTTP API with those headers, so it has exactly the caller's rights
 (P78). Agents get it through the Factory plugin for Claude Code and Codex; setup and the full tool
