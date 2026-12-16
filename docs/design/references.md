@@ -118,7 +118,7 @@ Sources for the database (D126, D128, P128, P131, O41), live updates (D127, P127
 
 - `@upstash/realtime` 1.2.3 uses Redis Streams over HTTP and serves server-sent events
   through a handler in the web app's `GET /api/realtime` route, where the app checks
-  the session before the stream opens. Factory publishes the dot-separated event
+  the session before the stream opens. The backend publishes the dot-separated event
   `factory.changed` on channels named `factory:<site host>:people` and
   `factory:<site host>:board:<board key>` (D127, P127).
   [npm](https://www.npmjs.com/package/@upstash/realtime),
@@ -129,7 +129,7 @@ Sources for the database (D126, D128, P128, P131, O41), live updates (D127, P127
   [Docs](https://node-postgres.com), [source](https://github.com/brianc/node-postgres).
 - PGlite 0.6.3 (`@electric-sql/pglite`) is Postgres compiled to WebAssembly.
   The backend's tests run it in the Node process (P131). [Docs](https://pglite.dev).
-- Neon hosts Factory's production and dev databases (Postgres 19 on AWS `us-east-2`, D126).
+- Neon hosts the production and dev databases (Postgres 19 on AWS `us-east-2`, D126).
   Instant restore (point-in-time restore, PITR) restores a branch to an earlier state
   within its history window. The window length is Open (O41).
   [Docs](https://neon.com/docs), [branch restore](https://neon.com/docs/introduction/branch-restore).
@@ -138,7 +138,7 @@ Sources for the database (D126, D128, P128, P131, O41), live updates (D127, P127
   to that path on the deployment. The path must start with `/`. Only path targets
   accept `requestMethod`, which can be GET or POST and defaults to POST. Vercel sends
   the project's `CRON_SECRET` with requests to path targets. A run can fire more than
-  once, so handlers must be safe to run twice. Factory configures its scheduled jobs
+  once, so handlers must be safe to run twice. The web app's scheduled jobs are configured
   in `apps/factory/vercel.json` (P129).
   [Docs](https://vercel.com/docs/schedules),
   [configuration](https://vercel.com/docs/schedules/configuration).
@@ -198,7 +198,7 @@ texts for the owned copies (Decided, D58).
 
 ## oxlint and oxfmt (read 2026-12-06)
 
-**Decided (D54).** Factory uses the linter and formatter versions T3 Code pins.
+**Decided (D54).** The repo uses the linter and formatter versions T3 Code pins.
 
 - T3 Code's setup: root `vite.config.ts` `lint` and `fmt` blocks, `pnpm-workspace.yaml` catalog
   (`vite-plus: 1.8.0`), root `package.json` (`vp lint --report-unused-disable-directives`,
@@ -261,6 +261,155 @@ P119–P125, O67, O68).
 - Sessions and choosing the session ID: https://code.claude.com/docs/en/agent-sdk/sessions
 - `sdk.d.ts`: `spawnClaudeCodeProcess` (line 2765), the Claude Code version check
   (lines 2178–2183), `sessionId` (lines 2339–2343)
+
+## Harness machines (read 2026-12-15)
+
+Sources for [17 · Running a harness on a machine](./17-harness-machines.md) and auto-continue in
+[16](./16-harness-sandbox.md#auto-continue) (D130–D134, D136–D140, P132–P141).
+
+**Claude Code:**
+
+- Legal and compliance: https://code.claude.com/docs/en/legal-and-compliance.
+  "Authentication and credential use", in full: "Developers building products or services that
+  interact with Claude's capabilities, including those using the Agent SDK, should use API key
+  authentication through Claude Console or a supported cloud provider. Anthropic does not permit
+  third-party developers to offer Claude.ai login into their own applications, or to route
+  requests through Free, Pro, Max, or Ultra plan credentials on behalf of their users. Moreover,
+  developers may not collect, store, or intermediate Claude.ai credentials or session tokens —
+  sign-in to a Claude account must complete through Anthropic's own flow." It adds that this does
+  not "prevent an end user from signing in to the unmodified Claude Code binary with their own
+  Claude subscription, including where a platform hosts Claude Code", and sends questions about
+  permitted sign-in methods to Anthropic's sales team. It lets a company use its own API key "for use by the customer's own authorized users".
+  "Can customers offer Claude Code in their products?": the binary must not be modified, and
+  customers "may not pay for, resell, or intermediate Claude usage on their end users' behalf".
+  "Acceptable use": plan usage limits "assume ordinary, individual usage of Claude Code and the
+  Agent SDK".
+- Agent SDK overview: https://code.claude.com/docs/en/agent-sdk/overview. "Unless previously
+  approved, Anthropic does not allow third party developers to offer claude.ai login or rate limits
+  for their products, including agents built on the Claude Agent SDK. Use the API key
+  authentication methods described in the Quickstart instead."
+- Authentication: https://code.claude.com/docs/en/authentication. `claude auth login`, the sign-in
+  link and the `Paste code here if prompted` prompt, one sign-in for each config folder
+  (`CLAUDE_CONFIG_DIR`), "Using Claude Code doesn't extend the login", `claude auth status --text`
+  for when a subscription login expires, and the order Claude Code picks credentials in (`ANTHROPIC_API_KEY`
+  before a subscription login; always the key in a run without a terminal).
+  On Linux the login is `.credentials.json` (mode 0600) in `~/.claude`, or in `CLAUDE_CONFIG_DIR`
+  when it is set. In the Agent SDK and `-p` mode, `ANTHROPIC_API_KEY` always wins when it is
+  present. `claude setup-token` makes a one-year token that it saves nowhere.
+- CLI reference: https://code.claude.com/docs/en/cli-reference. `claude auth login` takes
+  `--claudeai` (the default), `--console`, `--email` and `--sso`. `claude auth status` prints JSON,
+  and exits 0 when signed in and 1 when not.
+- Troubleshooting: https://code.claude.com/docs/en/troubleshoot-install. "Parallel sessions on one
+  machine share a saved login and coordinate its renewal so that only one process refreshes the
+  token at a time." A copied `.credentials.json` breaks the login.
+- Checked by running the Claude Code 2.1.346 that the Agent SDK 0.3.346 bundles, with a scratch
+  config folder: `claude auth login` runs with no terminal and no browser. It prints the sign-in
+  link and `Paste code here if prompted >` on stdout and reads one line. A code without its `#` gets
+  "Copy all of it, including the # in the middle.", and a wrong code exits 1.
+
+**Vercel Workflow** (`workflow` 5.10.1):
+
+- Pricing and limits: https://vercel.com/docs/workflows/pricing. No limit on how long a run lasts or
+  a sleep waits. At most 25,000 events per run on the Node.js runtime.
+- Function limits: https://vercel.com/docs/functions/limitations and
+  https://vercel.com/docs/functions/configuring-functions/duration. A step runs inside one function
+  call, so the function's maximum duration bounds it: 300 seconds on Hobby, 800 on Pro.
+- The package's own docs, in `apps/factory/node_modules/workflow/docs/`:
+  `foundations/workflows-and-steps.mdx` (`sleep()` suspends without using resources),
+  `foundations/errors-and-retries.mdx` (a step is retried up to 3 times; `RetryableError` and
+  `FatalError`), `foundations/idempotency.mdx` (a step's body can run more than once) and
+  `api-reference/workflow-globals.mdx` (`crypto.randomUUID()` in a workflow function gives the same
+  value on replay).
+
+**Vercel Sandbox:**
+
+- Pricing and quotas: https://vercel.com/docs/sandbox/pricing. The longest Vercel run is 45 minutes
+  on Hobby and 24 hours on Pro and Enterprise. Each sandbox has a 64 GB disk. Pro allows at most 8
+  vCPUs and 16 GB of memory.
+
+**Compute Engine:**
+
+- Instance lifecycle: https://docs.cloud.google.com/compute/docs/instances/instance-lifecycle.
+  A stopped (`TERMINATED`) machine bills no CPU or memory; disks bill while they exist.
+- Stopping and starting: https://docs.cloud.google.com/compute/docs/instances/stop-start-instance.
+  `sudo shutdown -h now` shuts a Linux guest down cleanly. A machine starts again only once it has
+  fully stopped (`TERMINATED`).
+- Instance resource: https://docs.cloud.google.com/compute/docs/reference/rest/v1/instances.
+  `lastStartTimestamp` is the "Last start timestamp in RFC3339 text format".
+- Identity-Aware Proxy TCP forwarding: https://docs.cloud.google.com/iap/docs/using-tcp-forwarding.
+  SSH to machines that have no external IP address, through a tunnel from the range
+  `35.235.240.0/20`, which "contains all IP addresses that IAP uses for TCP forwarding".
+- Cloud NAT: https://docs.cloud.google.com/nat/docs/overview. Machines without external addresses
+  reach the internet, and Cloud NAT "doesn't allow unsolicited inbound connections".
+- Creating a VM: https://docs.cloud.google.com/compute/docs/instances/create-start-instance. The
+  permissions each part of a create needs: `compute.instances.create`, `compute.subnetworks.use`,
+  `compute.subnetworks.useExternalIp`, `compute.instances.setMetadata`,
+  `compute.instances.setLabels`, `compute.instances.setServiceAccount` and `compute.disks.create`.
+- Starting a VM through the REST API:
+  https://docs.cloud.google.com/compute/docs/reference/rest/v1/instances/start. An optional
+  `requestId`, a non-zero UUID, makes Google ignore a repeat of a request it already completed. How
+  long Google remembers one is not documented.
+- Waiting for an operation:
+  https://docs.cloud.google.com/compute/docs/reference/rest/v1/zoneOperations/wait. It waits at most
+  2 minutes, on a best-effort basis, and can return before the operation is done.
+- Reading an operation:
+  https://docs.cloud.google.com/compute/docs/reference/rest/v1/zoneOperations/get.
+  `GET .../projects/{project}/zones/{zone}/operations/{operation}`, which needs the permission
+  `compute.zoneOperations.get`. Finished operations are kept for a limited time, which the page
+  does not give.
+- Handling API responses:
+  https://docs.cloud.google.com/compute/docs/api/how-tos/api-requests-responses. A changing request
+  returns an Operation, and "Your request is not complete until the `Operation` resource's status
+  returns as `DONE`"; then the operation shows whether there were errors. `get` returns at once, so
+  the caller reads it again.
+- Resource availability errors:
+  https://docs.cloud.google.com/compute/docs/troubleshooting/troubleshooting-resource-availability.
+  For the REST API, "the error details appear in the operation's `error.errors[]` array".
+- Startup scripts on Linux:
+  https://docs.cloud.google.com/compute/docs/instances/startup-scripts/linux. A `startup-script`
+  value of up to 256 KB, run as root by the guest environment on every boot, once the network is up.
+- Custom metadata: https://docs.cloud.google.com/compute/docs/metadata/setting-custom-metadata. At
+  most 256 KB for each value, 128 bytes for each key and 512 KB in all.
+- The metadata server: https://docs.cloud.google.com/compute/docs/metadata/overview and
+  https://docs.cloud.google.com/compute/docs/metadata/querying-metadata. "Any process that can query
+  the metadata URL has access to all values in the metadata server", and "You must sandbox any
+  process that shouldn't be able to access the metadata server." Its addresses are `169.254.169.254`
+  and `fd20:ce::254`.
+- OS images: https://docs.cloud.google.com/compute/docs/images/os-details. Debian 12 is the family
+  `debian-12` in `debian-cloud`, supported until 2028-06-30.
+- Prices: a balanced persistent disk is about $0.10 per GiB-month in `us-central1`
+  (https://cloud.google.com/compute/disks-image-pricing). An external IPv4 address in use costs
+  $0.005 an hour (https://cloud.google.com/vpc/network-pricing). E2 machines get no sustained use
+  discounts (https://docs.cloud.google.com/compute/docs/sustained-use-discounts). Google's own
+  machine price page was too large to read; `e2-standard-4` at about $0.134 an hour in `us-central1`
+  comes from a third-party tracker:
+  https://www.economize.cloud/resources/gcp/pricing/compute-engine/e2-standard-4/.
+- Client packages, from npm: `@google-cloud/compute` 7.11.0 is 118 MB unpacked, and each of its
+  clients loads a 12 MB protobuf JSON file (https://www.npmjs.com/package/@google-cloud/compute).
+  `google-auth-library` 11.4.1 is 804 KB (https://www.npmjs.com/package/google-auth-library).
+- `@googleapis/compute` 51.0.0, read 2026-12-16 from the published package
+  (https://www.npmjs.com/package/@googleapis/compute): Google's client for Compute Engine's REST
+  API, under the Apache-2.0 license. Its main entry, `build/index.js`, loads the alpha, beta,
+  preview and v1 APIs; `build/v1.js` holds v1 alone. Its README says the library is in maintenance
+  mode and points new applications to `@google-cloud/compute`.
+- Vercel OIDC with Google Cloud: https://vercel.com/docs/oidc/gcp. Signing in to Google Cloud with
+  Vercel's identity tokens instead of a key, which v1 leaves out.
+
+**Upstash Redis:**
+
+- REST API: https://upstash.com/docs/redis/features/restapi. It has no blocking commands, such as
+  BLPOP or a blocking XREAD, so the supervisor polls.
+- Prices: https://upstash.com/pricing/redis and https://upstash.com/docs/redis/overall/pricing.
+  $0.20 per 100,000 commands, with 500,000 free a month. The docs do not say how the commands inside
+  a script call count.
+- ACL users: https://upstash.com/docs/redis/commands/server/acl-setuser. A Redis user limited to
+  some keys, for the Redis user for each machine that v1 leaves out.
+
+**Node.js:**
+
+- Release index: https://nodejs.org/dist/index.json. The newest Node 24 was v24.24.0 (LTS), released
+  2026-12-07. The startup script installs the official tarball, because Debian 12 ships Node 18
+  (https://sources.debian.org/api/src/nodejs/).
 
 ## Google Cloud access (read 2026-12-10)
 

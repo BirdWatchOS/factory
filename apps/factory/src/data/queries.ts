@@ -52,7 +52,10 @@ export type Mentionable = FunctionReturnType<typeof api.board.mentionables>[numb
  */
 export function useMe(): Me {
   const { data } = useSuspenseQuery(q.me());
-  if (!data) throw new Error("useMe() needs the board layout, which handles a missing profile.");
+  if (!data)
+    throw new Error(
+      "useMe() needs a layout that handles a missing profile (the board or Settings).",
+    );
   return data;
 }
 

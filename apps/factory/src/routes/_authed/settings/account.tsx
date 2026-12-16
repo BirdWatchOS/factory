@@ -16,7 +16,7 @@ import { SettingsRow } from "~/features/settings/settings-row";
 import { SettingsSection } from "~/features/settings/settings-section";
 import { authClient } from "~/lib/auth-client";
 
-export const Route = createFileRoute("/_authed/board/$board/settings/account")({
+export const Route = createFileRoute("/_authed/settings/account")({
   loader: async ({ context: { queryClient } }) => {
     try {
       await queryClient.ensureQueryData(q.me());

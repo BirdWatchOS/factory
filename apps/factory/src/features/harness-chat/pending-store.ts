@@ -6,12 +6,18 @@ import type { PendingMessage } from "./rows";
 
 export const usePendingMessages = create<Record<string, PendingMessage | undefined>>(() => ({}));
 
-/** Sets (or, with null, clears) the session's pending message. One at a time: sends wait for the turn. */
+/**
+ * Sets (or, with null, clears) the session's pending message. One at a time: sends wait for the
+ * chat turn.
+ */
 export function setPendingMessage(sessionId: string, pending: PendingMessage | null): void {
   usePendingMessages.setState({ [sessionId]: pending ?? undefined });
 }
 
-/** A first message whose chat was made but whose turn did not start, and what the composer says. */
+/**
+ * A first message whose chat was made but whose chat turn did not start, and what the composer
+ * says.
+ */
 export interface FailedSend {
   text: string;
   error: string;

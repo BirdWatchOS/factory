@@ -188,11 +188,7 @@ export function ActivityFeed({
                 </Button>
               )}
               {kind === undefined && me.role === "owner" ? (
-                <Button
-                  render={<Link params={{ board }} to="/board/$board/settings/people" />}
-                  size="sm"
-                  variant="outline"
-                >
+                <Button render={<Link to="/settings/people" />} size="sm" variant="outline">
                   <UserPlusIcon aria-hidden="true" />
                   Invite people
                 </Button>

@@ -1,13 +1,30 @@
-// One chat turn as a Vercel Workflow run (D121, D123). It starts the runner in the session's
-// sandbox, then checks the runner's heartbeat until the turn ends, and starts the runner again
-// when it stops before the turn ended. Steps do all the I/O; the workflow only decides. Every way
-// out ends the turn in Redis, so the turn lock is never left held. After the turn, the sandbox
-// is stopped IDLE_STOP_MS after the chat's latest turn event (D124), which saves its disk.
-// Design: docs/design/16-harness-sandbox.md.
-import type { HarnessError, TurnOutcome } from "@birdwatch/factory-harness-provider";
+// One chat turn as a Vercel Workflow run (D121, D123, D133), on its session's host: a sandbox or a
+// machine (D131). It starts the runner, then checks the runner's heartbeat until the chat turn
+// ends, and starts the runner again when it stops before the chat turn ended. On a sandbox, a step
+// starts the runner through Vercel's API and the heartbeat check keeps the sandbox awake while the
+// runner works. On a machine, startOnMachine (machine-start.ts) brings the machine up and asks its
+// supervisor to start the runner. Steps do all the I/O; the workflow only decides. Every way out
+// ends the chat turn in Redis, so the turn lock is never left held. A chat turn that reached the
+// chat turn time limit may be followed by an automatic continue: a new chat turn with its own run
+// on the same host. After the chat turn, a sandbox is stopped IDLE_STOP_MS after its session's
+// latest chat turn event (D124), which saves its disk. A machine's supervisor stops the machine
+// itself, with a scheduled job as a backstop (D134).
+// Design: docs/design/16-harness-sandbox.md and docs/design/17-harness-machines.md.
+import type { AuthMethod, HarnessError, TurnOutcome } from "@birdwatch/factory-harness-provider";
 import { FatalError, sleep } from "workflow";
+import { start } from "workflow/api";
+import { HookConflictError } from "workflow/errors";
 
-import { appendEvents, finishTurn, idleFacts, turnFacts } from "../harness/redis";
+import { type HostRef, hostOf } from "../harness/hosts";
+import {
+  appendEvents,
+  finishTurn,
+  idleFacts,
+  lockTurn,
+  releaseTurn,
+  runningTurn,
+  turnFacts,
+} from "../harness/redis";
 import {
   WORK_DIR,
   ensureRunner,
@@ -19,25 +36,38 @@ import {
   stopRunner,
   stopSandbox,
 } from "../harness/sandbox";
+import { startOnMachine, stopOnMachine } from "./machine-start";
 import {
+  CONTINUE_TEXT,
   type CheckState,
   IDLE_STOP_MS,
   KEEP_AWAKE_EVERY_MS,
   MAX_ATTEMPTS,
   MAX_IDLE_CHECKS,
   MAX_UNKNOWN_CHECKS,
+  TIME_LIMIT_MESSAGE,
+  type TurnEnding,
   checkDelayMs,
   decideCheck,
+  decideContinue,
   decideIdleStop,
 } from "./turn-check";
 
 export interface ChatTurnInput {
   sessionId: string;
   turnId: string;
-  /** The person's message. */
+  /** The message: the person's, or CONTINUE_TEXT for an automatic continue. */
   text: string;
   /** The harness conversation to start or resume. */
   conversationId: string;
+  /** Automatic continues in a row: 0 for a message the person sent, n for the nth automatic one. */
+  continues: number;
+  /** The session's host. Absent in runs started before machines: the session's sandbox. */
+  host?: HostRef;
+  /** The model, as a name the harness accepts (such as "opus"); null or absent: the default. */
+  model?: string | null;
+  /** How the harness signs in to its model provider. Absent: the API key. */
+  authMethod?: AuthMethod;
 }
 
 interface Launched {
@@ -53,18 +83,26 @@ const STARTUP_MESSAGE_MAX = 300;
 export async function chatTurn(input: ChatTurnInput): Promise<void> {
   "use workflow";
   try {
-    await runTurn(input);
+    const ending = await runTurn(input);
+    // Before the idle stop, which then finds the new chat turn running and leaves the sandbox up.
+    // The new chat turn's ID is made here, so a step that runs again works on the same chat turn.
+    if (ending === "too_long") {
+      const turnId = crypto.randomUUID();
+      const n = await claimContinue(input, ending, turnId);
+      if (n !== null) await launchContinue(input, turnId, n);
+    }
   } finally {
-    // Also after a failed run, so a crashed turn still stops its sandbox on time.
-    await stopWhenIdle(input);
+    // Also after a failed run, so a crashed chat turn still stops its sandbox on time. A machine's
+    // supervisor stops the machine itself (D134).
+    if (hostOf(input).kind === "sandbox") await stopWhenIdle(input);
   }
 }
 
 /**
- * Stops the sandbox IDLE_STOP_MS after the chat's latest turn event (D124). Before each wait it
- * makes sure Vercel's own timeout leaves the sandbox up that long. After the wait it asks
- * decideIdleStop, and waits again while a newer turn's event is younger than IDLE_STOP_MS; a
- * running turn's own run takes over.
+ * Stops the sandbox IDLE_STOP_MS after its session's latest chat turn event (D124). Before each
+ * wait it makes sure Vercel's own timeout leaves the sandbox up that long. After the wait it asks
+ * decideIdleStop, and waits again while a newer chat turn's event is younger than IDLE_STOP_MS; a
+ * running chat turn's own run takes over.
  */
 async function stopWhenIdle(input: ChatTurnInput): Promise<void> {
   let wait = IDLE_STOP_MS;
@@ -77,12 +115,13 @@ async function stopWhenIdle(input: ChatTurnInput): Promise<void> {
   }
 }
 
-/** Runs the turn to its end. Every way out has ended the turn in Redis. */
-async function runTurn(input: ChatTurnInput): Promise<void> {
+/** Runs the chat turn to its end and says how it ended. Every way out has ended it in Redis. */
+async function runTurn(input: ChatTurnInput): Promise<TurnEnding> {
   const { sessionId, turnId } = input;
+  const onSandbox = hostOf(input).kind === "sandbox";
   let attempt = 1;
   let launched = await startOrEnd(input, attempt);
-  if (!launched) return;
+  if (!launched) return "start_failed";
   const startedAt = launched.startedAt;
 
   try {
@@ -106,17 +145,17 @@ async function runTurn(input: ChatTurnInput): Promise<void> {
         seenAlive,
         startedAt,
         launchedAt: launched.launchedAt,
-        keepAwake: wake,
+        keepAwake: wake && onSandbox,
       });
       if (state === "unknown") {
         unknowns += 1;
         if (unknowns < MAX_UNKNOWN_CHECKS) continue;
-        await stopTurnRunner(sessionId);
+        await stopTurnRunner(input);
         await endTurn(sessionId, turnId, "failed", {
           code: "unknown",
-          message: "The turn's heartbeat check could not reach Redis.",
+          message: "The chat turn's heartbeat check could not reach Redis.",
         });
-        return;
+        return "unknown";
       }
       unknowns = 0;
       if (state === "alive") {
@@ -124,54 +163,60 @@ async function runTurn(input: ChatTurnInput): Promise<void> {
         if (wake) sinceKeepAwake = 0;
       }
       if (state === "alive" || state === "starting") continue;
-      if (state === "done") return;
+      if (state === "done") return "done";
       if (state === "stop_requested") {
+        await stopSlowMachineRunner(input);
         await endTurn(sessionId, turnId, "interrupted");
-        return;
+        return "stop_requested";
       }
       if (state === "too_long") {
-        await stopTurnRunner(sessionId);
-        await endTurn(sessionId, turnId, "failed", {
-          code: "unknown",
-          message: "The turn ran for too long and was stopped.",
-        });
-        return;
+        await stopTurnRunner(input);
+        return await endAtTimeLimit(sessionId, turnId);
       }
       if (attempt >= MAX_ATTEMPTS) {
+        await stopSlowMachineRunner(input);
         await endTurn(sessionId, turnId, "lost", {
           code: "unknown",
           message: `The runner stopped ${MAX_ATTEMPTS} times.`,
         });
-        return;
+        return "lost";
       }
       attempt += 1;
       seenAlive = false;
       await noteRestart(sessionId, turnId, attempt);
       launched = await startOrEnd(input, attempt);
-      if (!launched) return;
+      if (!launched) return "start_failed";
     }
   } catch (error) {
-    // The runner may still be working; kill it so nothing writes after the turn ended.
-    await stopTurnRunner(sessionId);
+    // The runner may still be working; kill it so nothing writes after the chat turn ended.
+    await stopTurnRunner(input);
     await endTurn(sessionId, turnId, "failed", {
       code: "unknown",
-      message: "The turn's heartbeat check failed.",
+      message: "The chat turn's heartbeat check failed.",
     });
     throw error;
   }
 }
 
-/** Starts the runner, or ends the turn as failed when it cannot be started. */
+/**
+ * Starts the runner on the session's host, or ends the chat turn as failed when it cannot be
+ * started. On a machine, a start that failed ends the chat turn with its own code and message.
+ */
 async function startOrEnd(input: ChatTurnInput, attempt: number): Promise<Launched | null> {
+  const host = hostOf(input);
+  let error: HarnessError;
   try {
-    return await startRunner(input, attempt);
-  } catch (error) {
-    await endTurn(input.sessionId, input.turnId, "failed", {
-      code: "startup",
-      message: startupMessage(error),
-    });
-    return null;
+    if (host.kind === "sandbox") return await startRunner(input, attempt);
+    const started = await startOnMachine(input, host.machineId, attempt);
+    if (started.kind === "launched") {
+      return { startedAt: started.startedAt, launchedAt: started.launchedAt };
+    }
+    error = { code: started.code, message: started.message };
+  } catch (thrown) {
+    error = { code: "startup", message: startupMessage(thrown) };
   }
+  await endTurn(input.sessionId, input.turnId, "failed", error);
+  return null;
 }
 
 /** A short, one-line reason a runner start failed. */
@@ -187,7 +232,7 @@ function startupMessage(error: unknown): string {
 
 /**
  * Gets the sandbox, makes sure it has this build's runner, and starts the runner. Then extends the
- * sandbox's session when it has little time left, so every turn starts with enough of it.
+ * sandbox's Vercel run when it has little time left, so every chat turn starts with enough of it.
  */
 async function startRunner(input: ChatTurnInput, attempt: number): Promise<Launched> {
   "use step";
@@ -198,8 +243,8 @@ async function startRunner(input: ChatTurnInput, attempt: number): Promise<Launc
   }
   const sandbox = await getSandbox(sandboxName(input.sessionId));
   await ensureRunner(sandbox);
-  // Stop ends a turn whose runner has not beaten yet, which frees the turn lock. Start no runner
-  // for it then: launching kills every runner in the sandbox, a newer turn's included.
+  // Stop ends a chat turn whose runner has not beaten yet, which frees the turn lock. Start no
+  // runner for it then: launching kills every runner in the sandbox, a newer chat turn's included.
   if ((await turnFacts(input.sessionId, input.turnId)).done) {
     return { startedAt, launchedAt: Date.now() };
   }
@@ -210,6 +255,7 @@ async function startRunner(input: ChatTurnInput, attempt: number): Promise<Launc
     text: input.text,
     conversationId: input.conversationId,
     cwd: WORK_DIR,
+    ...(input.model ? { model: input.model } : {}),
   });
   const launchedAt = Date.now();
   await keepAwake(sandboxName(input.sessionId));
@@ -224,13 +270,13 @@ interface CheckArgs {
   seenAlive: boolean;
   startedAt: number;
   launchedAt: number;
-  /** Also extend the sandbox's session when the runner is alive. */
+  /** Also extend the sandbox's Vercel run when the runner is alive. */
   keepAwake: boolean;
 }
 
 /**
- * Reads the turn's keys and decides what the turn is doing. A failed Redis read gives unknown
- * instead of failing the step, so a short Redis outage only costs a check.
+ * Reads the chat turn's keys and decides what the chat turn is doing. A failed Redis read gives
+ * unknown instead of failing the step, so a short Redis outage only costs a check.
  */
 async function checkTurn(args: CheckArgs): Promise<CheckState> {
   "use step";
@@ -256,7 +302,150 @@ async function checkTurn(args: CheckArgs): Promise<CheckState> {
   return state;
 }
 
-/** Ends the turn unless it has ended already. */
+/**
+ * Ends a chat turn that reached the chat turn time limit as failed. Returns too_long when this
+ * ended it, stop_requested when the person had asked to stop it first, and done when it had already
+ * ended: only too_long may be followed by an automatic continue.
+ */
+async function endAtTimeLimit(sessionId: string, turnId: string): Promise<TurnEnding> {
+  "use step";
+  const { stop } = await turnFacts(sessionId, turnId);
+  const seq = await finishTurn(sessionId, turnId, "failed", {
+    code: "unknown",
+    message: TIME_LIMIT_MESSAGE,
+  });
+  if (seq === 0) return "done";
+  return stop === turnId ? "stop_requested" : "too_long";
+}
+
+/**
+ * Auto-continue, first half: when decideContinue allows it, takes the session's turn lock for the
+ * new chat turn, turnId, and writes its turn.requested with CONTINUE_TEXT. Returns the new chat
+ * turn's count of automatic continues, or null when nothing is sent. The continue limit is read
+ * now, so a lowered limit stops the chain. The person's message wins: when another chat turn holds
+ * the turn lock, nothing is sent. A step can run again after it worked, so a second run finds its
+ * own lock, writes turn.requested only when the stream does not have it yet, and never takes the
+ * lock again for a chat turn that has ended (the person stopped it). Errors are logged and end the
+ * chain; this step never throws.
+ */
+async function claimContinue(
+  input: ChatTurnInput,
+  ending: TurnEnding,
+  turnId: string,
+): Promise<number | null> {
+  "use step";
+  const { sessionId } = input;
+  try {
+    // Loaded here, inside the step, so the workflow's own bundle never loads the backend.
+    const [{ runQuery }, sessions] = await Promise.all([
+      import("@birdwatch/factory-backend/functions"),
+      import("@birdwatch/factory-backend/harnessSessions"),
+    ]);
+    const settings = await runQuery(sessions.continueSettings, { sessionId });
+    const decision = decideContinue({
+      ending,
+      continues: input.continues,
+      limit: settings?.continueLimit ?? null,
+    });
+    if (decision.kind !== "continue" || !settings) return null;
+    const locked = await lockTurn(sessionId, turnId);
+    if (!locked && (await runningTurn(sessionId)) !== turnId) return null;
+    try {
+      if ((await turnFacts(sessionId, turnId)).done) {
+        // An earlier run of this step claimed the chat turn and the person stopped it, which freed
+        // the lock this run has just taken again.
+        if (locked) await releaseTurn(sessionId, turnId);
+        return null;
+      }
+      // An earlier run of this step took the lock; it may have written turn.requested too. No other
+      // event of this chat turn exists before launchContinue starts its run.
+      const { latest } = await idleFacts(sessionId);
+      const requested: { turnId?: string } | null = locked ? null : latest;
+      if (requested?.turnId !== turnId) {
+        await appendEvents(sessionId, [
+          {
+            type: "turn.requested",
+            turnId,
+            text: CONTINUE_TEXT,
+            by: settings.owner,
+            auto: { n: decision.n, of: decision.of },
+          },
+        ]);
+      }
+      return decision.n;
+    } catch (error) {
+      logWarning("claimContinue", sessionId, error);
+      await finishTurn(sessionId, turnId, "failed", {
+        code: "startup",
+        message: "The automatic continue could not be started.",
+      });
+      return null;
+    }
+  } catch (error) {
+    logWarning("claimContinue", sessionId, error);
+    return null;
+  }
+}
+
+/**
+ * Auto-continue, second half: starts the chatTurn run of the new chat turn that claimContinue
+ * claimed, and records lastTurnAt. The run's hook token is tied to the chat turn, so a second run
+ * of this step cannot start a second run for it: start throws HookConflictError while the first run
+ * holds the token, and a chat turn that has ended needs no run. A run that could not be started
+ * ends the chat turn as failed, which frees the turn lock. Errors are logged; this step never
+ * throws.
+ */
+async function launchContinue(input: ChatTurnInput, turnId: string, n: number): Promise<void> {
+  "use step";
+  const { sessionId } = input;
+  try {
+    // The person stopped the chat turn, or its run has already run it to its end.
+    if ((await turnFacts(sessionId, turnId)).done) return;
+    await start(
+      chatTurn,
+      [
+        {
+          sessionId,
+          turnId,
+          text: CONTINUE_TEXT,
+          conversationId: input.conversationId,
+          continues: n,
+          ...(input.host ? { host: input.host } : {}),
+          ...(input.model !== undefined ? { model: input.model } : {}),
+          ...(input.authMethod ? { authMethod: input.authMethod } : {}),
+        },
+      ],
+      { hook: { token: `chat-turn:${turnId}` } },
+    );
+  } catch (error) {
+    // A conflict means an earlier run of this step started the chat turn's run.
+    if (!HookConflictError.is(error)) {
+      logWarning("launchContinue", sessionId, error);
+      await finishTurn(sessionId, turnId, "failed", {
+        code: "startup",
+        message: "The automatic continue could not be started.",
+      }).catch((finishError: unknown) => logWarning("launchContinue end", sessionId, finishError));
+      return;
+    }
+  }
+  // The chat turn runs either way; a missed lastTurnAt only moves the chat in the list.
+  try {
+    const [{ runMutation }, sessions] = await Promise.all([
+      import("@birdwatch/factory-backend/functions"),
+      import("@birdwatch/factory-backend/harnessSessions"),
+    ]);
+    await runMutation(sessions.touchFromWorkflow, { sessionId });
+  } catch (error) {
+    logWarning("launchContinue touch", sessionId, error);
+  }
+}
+
+/** Logs an error's message only. */
+function logWarning(where: string, sessionId: string, error: unknown): void {
+  console.warn(`${where} ${sessionId}: ${error instanceof Error ? error.message : String(error)}`);
+}
+
+/** Ends the chat turn unless it has ended already. */
 async function endTurn(
   sessionId: string,
   turnId: string,
@@ -276,7 +465,7 @@ async function noteRestart(sessionId: string, turnId: string, attempt: number): 
       turnId,
       level: "warning",
       code: "runner_restarted",
-      message: `The sandbox stopped before the turn finished. Starting it again (attempt ${attempt} of ${MAX_ATTEMPTS}).`,
+      message: `The runner stopped before the chat turn finished. Starting it again (attempt ${attempt} of ${MAX_ATTEMPTS}).`,
     },
   ]);
 }
@@ -291,8 +480,8 @@ async function keepUpAfterTurn(sessionId: string): Promise<void> {
 }
 
 /**
- * Asks decideIdleStop what to do and does it. Returns how long to wait before asking again, or
- * null when this run is done: it stopped the sandbox, or a running turn's own run takes over.
+ * Asks decideIdleStop what to do and does it. Returns how long to wait before asking again, or null
+ * when this run is done: it stopped the sandbox, or a running chat turn's own run takes over.
  * Errors are only logged and end the waiting: the sandbox then stops at its own timeout.
  */
 async function stopSandboxIfIdle(sessionId: string, turnId: string): Promise<number | null> {
@@ -310,8 +499,33 @@ async function stopSandboxIfIdle(sessionId: string, turnId: string): Promise<num
   }
 }
 
-/** Kills the turn's runner in the sandbox. */
-async function stopTurnRunner(sessionId: string): Promise<void> {
+/**
+ * On a machine, kills a runner that stopped beating but may only be slow, before its chat turn
+ * ends as lost or interrupted: nothing else would stop it, since the supervisor and the backstop
+ * job count it as work and the runner only watches the stop key, which ending the chat turn
+ * deletes. The stop order kills the session's runner only while it still runs this chat turn. On a
+ * sandbox the idle stop ends such a runner, and stopRunner kills every runner in the sandbox,
+ * not only this chat turn's.
+ */
+async function stopSlowMachineRunner(input: ChatTurnInput): Promise<void> {
+  if (hostOf(input).kind === "machine") await stopTurnRunner(input);
+}
+
+/** Kills the chat turn's runner on the session's host. */
+async function stopTurnRunner(input: ChatTurnInput): Promise<void> {
+  const host = hostOf(input);
+  if (host.kind === "sandbox") await stopSandboxRunner(input.sessionId);
+  else {
+    await stopOnMachine({
+      sessionId: input.sessionId,
+      turnId: input.turnId,
+      machineId: host.machineId,
+    });
+  }
+}
+
+/** Kills the chat turn's runner in the sandbox. */
+async function stopSandboxRunner(sessionId: string): Promise<void> {
   "use step";
   await stopRunner(sandboxName(sessionId));
 }

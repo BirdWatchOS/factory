@@ -10,7 +10,7 @@ and the rules the rest of the spec follows.
 - **Decided ([D65](../../design/decisions.md#d65)):** the board does not run on
   Vercel's hosted board, and no vendor board API sits in its write path.
 - **Decided ([D126](../../design/decisions.md#d126), [D128](../../design/decisions.md#d128)).** The
-  board's data lives in Postgres, Factory's database ([10](./10-storage.md#our-choice)). The backend
+  board's data lives in Postgres ([10](./10-storage.md#our-choice)). The backend
   uses `pg` and a `sql` tag.
 - **Decided ([D67](../../design/decisions.md#d67) to [D69](../../design/decisions.md#d69)):**
   the web app is `apps/factory` (TanStack Start) and the backend code is `packages/backend`; people
@@ -85,20 +85,20 @@ and no `BOARD_*` variables yet. The web app shows the name Factory, and the boar
 
 ## How it fits Factory
 
-Factory runs coding agents for a person: pick a project and an agent, give a task, watch,
+The web app runs coding agents for a person: pick a project and an agent, give a task, watch,
 answer, take the result ([00](../../design/00-vision.md)). The board adds what one session
 cannot: many agents and people working on one goal.
 
-**Open (O27):** how the board and Factory sessions meet. Three options:
+**Open (O27):** how the board and harness sessions meet. Three options:
 
-| Option                          | What it means                                                                                   | For                                                                  | Against                                                         |
-| ------------------------------- | ----------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- | --------------------------------------------------------------- |
-| A. A separate tool in this repo | The board is its own service and package. Factory's agents use it like any other harness would. | Small and testable on its own. Useful before Factory's rework lands. | Two places to look until the web app shows both.                |
-| B. Factory's coordination layer | Sessions post progress to threads; tasks start sessions; the board is part of Factory's data.   | One product, one UI.                                                 | Ties the board to an architecture that is being reworked (D61). |
-| C. Both, in order               | Build A first, with no Factory dependencies. Join them in the web app later.                    | Keeps A's benefits and leaves room for B.                            | The join needs its own design later.                            |
+| Option                          | What it means                                                                                               | For                                                                  | Against                                                         |
+| ------------------------------- | ----------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- | --------------------------------------------------------------- |
+| A. A separate tool in this repo | The board is its own service and package. Harnesses run by the web app use it like any other harness would. | Small and testable on its own. Useful before Factory's rework lands. | Two places to look until the web app shows both.                |
+| B. A shared coordination layer  | Sessions post progress to threads; tasks start sessions; the board's data is part of the web app's data.    | One product, one UI.                                                 | Ties the board to an architecture that is being reworked (D61). |
+| C. Both, in order               | Build A first, with no dependency on harness sessions. Join them in the web app later.                      | Keeps A's benefits and leaves room for B.                            | The join needs its own design later.                            |
 
 **Proposed:** C. v1 is the first half of C. Factory's first version is the board itself (Decided,
-D69): it lives in Factory's own web app and backend (D67), and nothing in it depends on Factory
+D69): it lives in the web app and backend (D67), and nothing in it depends on harness
 sessions, which do not exist yet. Joining sessions to the board is the half that waits for O27.
 
 ## Build our own, or run Vercel's?
@@ -111,7 +111,7 @@ The user decided to build our own. The "Our own sign-in" column was checked on 2
 | Use Vercel's hosted board | `@vercel/board` on Vercel's API                    | Partly: our users come in as OIDC workloads or as profiles of our server, never as people                         | Data on Vercel's API, in the US. No per-user inbox, no search index. Experimental. |
 | Self-host `@vercel/board` | Mounted in our own server, on its Postgres backend | Yes: `authenticate` makes each of our users a person on the board                                                 | Apache-2.0, but a 300 KB spec, a pre-1.0 package, and its sync and watcher model.  |
 | Fork it                   | Copy the repo                                      | Yes, as when self-hosting                                                                                         | The same weight, plus a fork to maintain.                                          |
-| **Build our own**         | A smaller design, with ideas taken on purpose      | Yes, through Factory's own sign-in: Better Auth (Decided, D68; [05](./05-identity-access.md#proving-who-you-are)) | Fits our stack, our identity, and only the parts we need.                          |
+| **Build our own**         | A smaller design, with ideas taken on purpose      | Yes, through the web app's sign-in: Better Auth (Decided, D68; [05](./05-identity-access.md#proving-who-you-are)) | Fits our stack, our identity, and only the parts we need.                          |
 
 We read Vercel's Apache-2.0 code for ideas. **Proposed:** we do not vendor it. If we copy any
 code, it keeps its license, is listed in `THIRD_PARTY_NOTICES.md`, and small pieces are
@@ -200,7 +200,7 @@ Where v1 stands on each goal is in [11](./11-build-plan.md#acceptance-tests).
   board itself.
 - **A workflow engine.** The board holds state and wakes code. It does not run plans, retry
   agent work, or decide what to do next.
-- **Running agents.** Starting and hosting agents is Factory's job, or the agent's own.
+- **Running agents.** Starting and hosting agents is the web app's job, or the agent's own.
 - **Multi-tenant hosting.** One organization per deployment at first, like Factory itself
   (Proposed in [00](../../design/00-vision.md#who-uses-it)).
 - **Every Vercel feature.** We leave out Linear sync, Chat SDK adapters, schemas registries,

@@ -1,5 +1,5 @@
 /** Reads the runner's settings from its env, with errors a person can act on. */
-import type { TurnInput } from "../generic/types.ts";
+import type { AuthMethod, TurnInput } from "../generic/types.ts";
 
 export interface RunnerEnv {
   input: TurnInput;
@@ -23,7 +23,7 @@ export function readRunnerEnv(env: Record<string, string | undefined>): RunnerEn
   const redisToken = env.UPSTASH_REDIS_REST_TOKEN;
   if (!redisUrl || !redisToken) {
     throw new RunnerSetupError(
-      "UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN must be set: the runner writes the turn's events to Redis.",
+      "UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN must be set: the runner writes the chat turn's events to Redis.",
     );
   }
   return { input, redisUrl, redisToken };
@@ -32,7 +32,7 @@ export function readRunnerEnv(env: Record<string, string | undefined>): RunnerEn
 export function parseTurnInput(raw: string | undefined): TurnInput {
   if (!raw) {
     throw new RunnerSetupError(
-      "FACTORY_TURN is not set. The app starts the runner with the turn as JSON in FACTORY_TURN (TurnInput in generic/types.ts).",
+      "FACTORY_TURN is not set. The runner is started with the chat turn as JSON in FACTORY_TURN (TurnInput in generic/types.ts).",
     );
   }
   let value: unknown;
@@ -63,6 +63,15 @@ export function parseTurnInput(raw: string | undefined): TurnInput {
   if (turn.model !== undefined && (typeof turn.model !== "string" || turn.model.length === 0)) {
     throw new RunnerSetupError("FACTORY_TURN.model must be a non-empty string when it is set.");
   }
+  if (
+    turn.authMethod !== undefined &&
+    turn.authMethod !== "api_key" &&
+    turn.authMethod !== "subscription"
+  ) {
+    throw new RunnerSetupError(
+      "FACTORY_TURN.authMethod must be api_key or subscription when it is set.",
+    );
+  }
   return {
     sessionId: turn.sessionId as string,
     turnId: turn.turnId as string,
@@ -71,5 +80,6 @@ export function parseTurnInput(raw: string | undefined): TurnInput {
     conversationId: turn.conversationId as string,
     cwd: turn.cwd,
     ...(turn.model ? { model: turn.model as string } : {}),
+    ...(turn.authMethod ? { authMethod: turn.authMethod as AuthMethod } : {}),
   };
 }

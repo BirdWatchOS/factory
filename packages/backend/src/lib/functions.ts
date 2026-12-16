@@ -52,6 +52,27 @@ export function viewerMutation<S extends Shape = {}, R = unknown>(
   });
 }
 
+/**
+ * A mutation for the signed-in person that only server code runs, with the identity of the
+ * request it serves. The web app's RPC cannot call it (api.ts publicFunction), so a server route
+ * that checks the request first, such as the chat route for a new chat, is the only way in.
+ * Records that they acted.
+ */
+export function internalViewerMutation<S extends Shape = {}, R = unknown>(
+  def: Def<ViewerMutationCtx, S, R>,
+) {
+  return internalMutation<S, R>({
+    ...(def.args ? { args: def.args } : {}),
+    ...(def.returns ? { returns: def.returns } : {}),
+    ...(def.isolation ? { isolation: def.isolation } : {}),
+    handler: async (ctx, args) => {
+      const caller = await viewerCaller(ctx);
+      await touchActor(ctx.db, caller, Date.now());
+      return await def.handler({ ...ctx, caller }, args);
+    },
+  });
+}
+
 type WithAuth<S extends Shape> = S & { auth: typeof authArg };
 type AuthArgs = { auth: z.output<typeof authArg> } & Record<string, unknown>;
 

@@ -1,9 +1,9 @@
 # Access to Google Cloud
 
-How to use Factory's Google Cloud service account key with `gcloud` or client libraries.
+How to use the Google Cloud service account key with `gcloud` or client libraries.
 
-**Decided ([D94](./design/decisions.md#d94)).** Factory uses the Google Cloud project
-`birdwatch-ai` and keeps its service account key in the git-ignored `.envs/` directory.
+**Decided ([D94](./design/decisions.md#d94)).** We use the Google Cloud project
+`birdwatch-ai` and keep its service account key in the git-ignored `.envs/` directory.
 
 **Proposed ([P118](./design/decisions.md#p118)).** Limit the key to Compute Engine.
 
@@ -14,9 +14,9 @@ See the [Google Cloud sources](./design/references.md#google-cloud-access-read-2
 
 | Part                  | Value                                                | Notes                                                                                                                                 |
 | --------------------- | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| Project               | `birdwatch-ai`                                       | Billing is already on. Other Birdwatch AI work lives here too, so every Factory name starts with `factory-`.                          |
+| Project               | `birdwatch-ai`                                       | Billing is already on. Other Birdwatch AI work lives here too, so every name this project uses starts with `factory-`.                |
 | Admin service account | `factory-admin@birdwatch-ai.iam.gserviceaccount.com` | The account the key signs in as.                                                                                                      |
-| VM service account    | `factory-vm@birdwatch-ai.iam.gserviceaccount.com`    | The account available to Factory VMs. It can only write logs and metrics.                                                             |
+| VM service account    | `factory-vm@birdwatch-ai.iam.gserviceaccount.com`    | The account VMs run as. It can only write logs and metrics.                                                                           |
 | Key file              | `.envs/gcp-factory-admin.json`                       | The key of `factory-admin`. Readable by its owner only (mode 600), git-ignored, and kept out of Vercel by `.vercelignore`.            |
 | Settings              | `GCP_*` lines in `.envs/.env.production`             | Project, region, zone, both service accounts, the key file's path and the key's ID.                                                   |
 | gcloud profile        | `factory`, on the user's Mac                         | Signed in with the key, set to `birdwatch-ai`, `us-central1` and `us-central1-a`. The `default` profile still signs in as the person. |
@@ -114,13 +114,58 @@ sign-ins reuse it.
 
 ## Use it from code
 
-Google's client libraries find the key through Application Default Credentials:
+**Decided ([D139](./design/decisions.md#d139)).** The web app's server calls Compute Engine through
+[`@googleapis/compute`](https://www.npmjs.com/package/@googleapis/compute), Google's REST client
+for Compute Engine. **Proposed ([P141](./design/decisions.md#p141)).** It uses the client's v1 API,
+and the `google-auth-library` package signs the calls.
+
+- **The key.** The server setting `GCP_SERVICE_ACCOUNT_KEY` holds a service account's JSON key: a
+  Sensitive variable in the Vercel projects, and a line in `.envs/.env.production`
+  ([D71](./design/decisions.md#d71)). Vercel has no key file, so the code parses the setting and
+  passes the key's fields to google-auth-library's JWT client, with the scope
+  `https://www.googleapis.com/auth/compute`. The client signs every call with it. Only a service
+  account key is accepted.
+- **The other settings** are `GCP_PROJECT_ID`, `GCP_ZONE` and `GCP_VM_SERVICE_ACCOUNT`.
+- **The calls** are the client's `instances` methods get, insert, start, stop, setMetadata and
+  delete, which go to
+  `https://compute.googleapis.com/compute/v1/projects/<GCP_PROJECT_ID>/zones/<zone>/instances`.
+  Each call that changes something passes a `requestId`. When Google Cloud accepts a call to
+  create, start or rewrite a machine, the web app's server reads the call's operation again with
+  `zoneOperations.get`, under `.../zones/<zone>/operations/<name>`, because Google Cloud can still
+  fail it there, as for a full zone. See [17: Google Cloud calls](./design/17-harness-machines.md#google-cloud-calls).
+
+On this Mac, Google's libraries and tools find a key file through Application Default Credentials:
 
 ```bash
 export GOOGLE_APPLICATION_CREDENTIALS="$PWD/.envs/gcp-factory-admin.json"
 ```
 
-In Node, use the `@google-cloud/compute` package ([D70](./design/decisions.md#d70)).
+### A narrower key for the web app's server
+
+**Proposed ([P141](./design/decisions.md#p141)).** `factory-admin` holds `roles/compute.admin` over
+every Compute Engine resource in `birdwatch-ai`. We recommend that the web app's server hold the key
+of a narrower service account instead, with a custom role that has only these permissions:
+
+| Permission                                                     | What it is for                                                          |
+| -------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| `compute.instances.get`                                        | Reading a machine's state                                               |
+| `compute.instances.create`, `compute.disks.create`             | Creating a machine and its boot disk                                    |
+| `compute.instances.start`, `compute.instances.stop`            | Starting and stopping a machine                                         |
+| `compute.instances.setMetadata`, `compute.instances.setLabels` | Setting the startup script, the boot hash, the bootstrap and the labels |
+| `compute.instances.setServiceAccount`                          | Running a new machine as `factory-vm`                                   |
+| `compute.instances.delete`                                     | Deleting a machine                                                      |
+| `compute.zoneOperations.get`                                   | Reading how an accepted create, start or metadata call went             |
+| `compute.subnetworks.use`, `compute.subnetworks.useExternalIp` | The `default` network and a public address                              |
+
+The account also gets `roles/iam.serviceAccountUser` on `factory-vm` only, so it can run machines as
+that account and no other.
+
+A project Owner must create the role and the account, from the `default` profile:
+`gcloud iam roles create`, `gcloud iam service-accounts create`, and `add-iam-policy-binding`
+commands like the one in [change what the key can do](#change-what-the-key-can-do). Until then, the
+web app's server uses the `factory-admin` key. Google's guide to creating a VM lists the permissions
+each part of a create needs, and the reference for `zoneOperations.get` names its permission
+([sources](./design/references.md#harness-machines-read-2026-12-15), read 2026-12-15).
 
 ## Keep the key safe
 

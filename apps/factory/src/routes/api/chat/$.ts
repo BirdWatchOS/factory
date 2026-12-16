@@ -20,12 +20,17 @@ import type {
 import {
   type ChatRoute,
   TEXT_MAX,
+  TEXT_RULE,
   isCrossSite,
   matchRoute,
   messageText,
   parseAfter,
+  parseCreateBody,
+  sessionHost,
   sessionTitle,
 } from "~/harness/chat-request";
+import { missingMachineConfig } from "~/harness/machines/config";
+import { readLogins } from "~/harness/machines/machine-redis";
 import {
   appendEvents,
   finishTurn,
@@ -36,13 +41,16 @@ import {
   turnFacts,
 } from "~/harness/redis";
 import { chatTurn } from "~/workflows/chat-turn";
+import { MACHINE_DELETED_MESSAGE } from "~/workflows/machine-check";
 
-// The chat API behind /chat (D119–D122). The database keeps each session's record and checks who
-// owns it (packages/backend/src/harnessSessions.ts), called as the signed-in person; Redis keeps
-// its events and its turn lock; each turn runs as a chatTurn workflow
+// The chat API behind /chat (D119–D122, D131). The database keeps each session's record, with its
+// host (a sandbox or the person's own machine), model and auth method, and checks who owns it
+// (packages/backend/src/harnessSessions.ts), called as the signed-in person; Redis keeps its
+// events and its turn lock; each chat turn runs as a chatTurn workflow run on the session's host
 // (src/workflows/chat-turn.ts). Request and response shapes: src/harness/api-types.ts.
 
 type Session = NonNullable<ResultOf<typeof api.harnessSessions.get>>;
+type Machine = NonNullable<ResultOf<typeof api.machines.forHost>>;
 
 /** The largest request body read, in characters: a message of TEXT_MAX with room for escapes. */
 const BODY_MAX = TEXT_MAX * 8;
@@ -64,7 +72,7 @@ function problem(
   return json(body, status);
 }
 
-/** Why a turn did not start: the error response's status, code and message. */
+/** Why a chat turn did not start: the error response's status, code and message. */
 interface Refusal {
   status: number;
   code: ApiErrorCode;
@@ -77,19 +85,31 @@ const NOT_SENT: Refusal = {
   message: "The message could not be sent. Try again.",
 };
 
+const MACHINE_DELETED: Refusal = {
+  status: 409,
+  code: "machine_deleted",
+  message: MACHINE_DELETED_MESSAGE,
+};
+
+const SIGNED_OUT: Refusal = {
+  status: 409,
+  code: "signed_out",
+  message: "Sign in on your machine in Settings → Machines first.",
+};
+
 /** Logs an error's message only: no stack, no request data. */
 function logError(where: string, error: unknown): void {
   console.error(`chat api, ${where}: ${error instanceof Error ? error.message : String(error)}`);
 }
 
-/** The message text of a JSON { text } body, or null when the body or the text is not valid. */
-async function readText(request: Request): Promise<string | null> {
+/** The JSON body, or undefined when it is too large or not JSON. Never logged. */
+async function readBody(request: Request): Promise<unknown> {
   const raw = await request.text();
-  if (raw.length > BODY_MAX) return null;
+  if (raw.length > BODY_MAX) return undefined;
   try {
-    return messageText(JSON.parse(raw));
+    return JSON.parse(raw) as unknown;
   } catch {
-    return null;
+    return undefined;
   }
 }
 
@@ -98,13 +118,44 @@ function notFound(): Response {
 }
 
 function invalidText(): Response {
-  return problem(400, "invalid", `A message is 1 to ${TEXT_MAX} characters of text.`);
+  return problem(400, "invalid", TEXT_RULE);
 }
 
 /**
- * Starts a turn: takes the session's turn lock, records the person's message and starts the
- * chatTurn workflow. Returns the turnId, or why the turn did not start. When the workflow cannot
- * be started, the turn is ended as failed, which frees the lock.
+ * The machine's verified subscription login status for the session's harness, or null when it is
+ * unknown: none written yet, a signature that fails, or Redis or the machine's keys could not be
+ * read. The supervisor checks the login again before it starts the runner.
+ */
+async function loginStatus(
+  session: Session,
+  machine: Machine,
+): Promise<{ loggedIn: boolean } | null> {
+  try {
+    return (await readLogins(machine))[session.harness];
+  } catch (error) {
+    logError("login status", error);
+    return null;
+  }
+}
+
+/**
+ * Why a chat turn cannot start on the session's machine, or null when it may: the machine was
+ * deleted, or a subscription session's subscription login is known to be signed out.
+ */
+async function machineRefusal(session: Session, machineId: string): Promise<Refusal | null> {
+  const machine = await runQuery(api.machines.forHost, { machineId });
+  if (!machine || machine.deletedAt !== null) return MACHINE_DELETED;
+  if (session.authMethod !== "subscription") return null;
+  const status = await loginStatus(session, machine);
+  return status !== null && !status.loggedIn ? SIGNED_OUT : null;
+}
+
+/**
+ * Starts a chat turn: on a machine, first checks that the chat turn can run there; then takes the
+ * session's turn lock, records the person's message and starts the chatTurn workflow on the
+ * session's host, with its model and auth method. Returns the turnId, or why the chat turn did not
+ * start. When the workflow cannot be started, the chat turn is ended as failed, which frees the
+ * lock.
  */
 async function startTurn(
   identity: Identity,
@@ -112,26 +163,42 @@ async function startTurn(
   text: string,
 ): Promise<string | Refusal> {
   const { sessionId } = session;
+  const host = sessionHost(session);
+  if (host.kind === "machine") {
+    const refusal = await machineRefusal(session, host.machineId);
+    if (refusal) return refusal;
+  }
   const turnId = crypto.randomUUID();
   if (!(await lockTurn(sessionId, turnId))) {
     return {
       status: 409,
       code: "busy",
-      message: "Claude is still working on the last message. Wait or stop it.",
+      message: "Still working on the last message. Wait or stop it.",
     };
   }
   try {
     await appendEvents(sessionId, [{ type: "turn.requested", turnId, text, by: session.owner }]);
-    await start(chatTurn, [{ sessionId, turnId, text, conversationId: session.conversationId }]);
+    await start(chatTurn, [
+      {
+        sessionId,
+        turnId,
+        text,
+        conversationId: session.conversationId,
+        continues: 0,
+        host,
+        model: session.model,
+        authMethod: session.authMethod,
+      },
+    ]);
   } catch (error) {
-    logError("start turn", error);
+    logError("start chat turn", error);
     await finishTurn(sessionId, turnId, "failed", {
       code: "startup",
-      message: "The turn could not be started.",
-    }).catch((finishError: unknown) => logError("end turn", finishError));
+      message: "The chat turn could not be started.",
+    }).catch((finishError: unknown) => logError("end chat turn", finishError));
     return NOT_SENT;
   }
-  // The turn runs either way; a missed lastTurnAt only moves the chat in the list.
+  // The chat turn runs either way; a missed lastTurnAt only moves the chat in the list.
   await runMutation(api.harnessSessions.touch, { sessionId }, { identity }).catch(
     (error: unknown) => logError("touch", error),
   );
@@ -145,13 +212,32 @@ async function dispatch(
   identity: Identity,
 ): Promise<Response> {
   if (route.kind === "create") {
-    const text = await readText(request);
-    if (text === null) return invalidText();
-    const sessionId = await runMutation(
-      api.harnessSessions.create,
-      { title: sessionTitle(text) },
-      { identity },
-    );
+    const parsed = parseCreateBody(await readBody(request));
+    if ("error" in parsed) return problem(400, "invalid", parsed.error);
+    const { text, host, model, authMethod } = parsed;
+    if (host.kind === "machine" && missingMachineConfig().length > 0) {
+      return problem(400, "invalid", "Machines are not set up on this server.");
+    }
+    let sessionId: string;
+    try {
+      // The backend checks that the machine is live and the person's own.
+      sessionId = await runMutation(
+        api.harnessSessions.create,
+        {
+          title: sessionTitle(text),
+          host: host.kind,
+          machineId: host.kind === "machine" ? host.machineId : null,
+          model,
+          authMethod,
+        },
+        { identity },
+      );
+    } catch (error) {
+      if (host.kind === "machine" && boardErrorCode(error) === "not_found") {
+        return problem(404, "not_found", "No such machine.");
+      }
+      throw error;
+    }
     // The chat exists from here on, so every failure names it: the page opens it instead of
     // creating another one when the person tries again.
     let started: string | Refusal;
@@ -171,7 +257,7 @@ async function dispatch(
   }
 
   if (route.kind === "send") {
-    const text = await readText(request);
+    const text = messageText(await readBody(request));
     if (text === null) return invalidText();
     const session = await runQuery(
       api.harnessSessions.get,
@@ -196,9 +282,9 @@ async function dispatch(
     if (!running) return problem(409, "not_running", "Nothing is running in this chat.");
     const { beat } = await turnFacts(session.sessionId, running);
     if (!beat?.startsWith(`${running}:`)) {
-      // No runner of this turn beats, so none may be left to read a stop request, and the
-      // workflow run may be gone too. End the turn here. The stop request below still reaches a
-      // runner that is only now starting, at its first beat.
+      // No runner of this chat turn beats, so none may be left to read a stop request, and
+      // the workflow run may be gone too. End the chat turn here. The stop request below still
+      // reaches a runner that is only now starting, at its first beat.
       await finishTurn(session.sessionId, running, "interrupted");
     }
     await requestStop(session.sessionId, running);

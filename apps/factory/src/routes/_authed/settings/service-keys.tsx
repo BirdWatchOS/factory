@@ -7,7 +7,7 @@ import { settingsQ } from "~/features/settings/queries";
 import { SettingsEmpty, SettingsSection } from "~/features/settings/settings-section";
 import { TokensSection } from "~/features/settings/tokens-section";
 
-export const Route = createFileRoute("/_authed/board/$board/settings/service-keys")({
+export const Route = createFileRoute("/_authed/settings/service-keys")({
   loader: async ({ context: { queryClient } }) => {
     try {
       await Promise.all([

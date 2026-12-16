@@ -8,7 +8,7 @@ labels and tasks. Channels list titled threads; tasks stand alone with their own
 >
 > - We build our own version ([D64](../../design/decisions.md#d64)), not on Vercel's hosted board
 >   ([D65](../../design/decisions.md#d65)).
-> - The board's data lives in Postgres, Factory's database ([D126](../../design/decisions.md#d126)).
+> - The board's data lives in Postgres ([D126](../../design/decisions.md#d126)).
 >   The backend uses `pg` and a `sql` tag ([D128](../../design/decisions.md#d128)). Reads and writes
 >   use TanStack Query with the app's data layer ([D72](../../design/decisions.md#d72)). Live updates
 >   use Upstash Realtime ([D127](../../design/decisions.md#d127)).

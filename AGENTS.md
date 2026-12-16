@@ -33,7 +33,7 @@ before you break it.
   delivers live updates. Factory has no Convex code, Convex projects or Convex
   credentials. See [D129](docs/design/decisions.md#d129).
 - **Decided (D73, D74, D78, D79).** The board uses T3 Code's look and feel
-  with Factory's own branding. It aims for Slack-grade chat and enterprise
+  with Factory branding. It aims for Slack-grade chat and enterprise
   quality. Channel members are managed in a popup. Every page uses T3 Code's
   top bar layout.
 - **Decided (D75, D76, D80).** Check changes in the dev environment before
@@ -67,28 +67,46 @@ before you break it.
 - **Decided (D8, D61, D123).** Running coding agents is built only as the
   simple chat at `/chat`. The user is reworking the architecture. Do not
   design architecture beyond the board and the chat unless the user asks.
-- **Decided (D115, D116).** Factory builds its own wrapper for
+- **Decided (D115, D116).** We build our own harness provider for
   [harnesses](docs/design/decisions.md#d115). The
-  [harness-provider package](packages/harness-provider/README.md) has a
-  generic public API. Each harness gets its own folder behind that API.
+  [harness-provider package](packages/harness-provider/README.md) has a generic public API. Each harness gets its own folder behind that API.
   The first is `claude-code/`, for Claude Code through the Claude Agent SDK.
-  T3 Code is a reference for the wrapper.
-- **Decided (D119–D124).** Harness sessions run on Vercel Workflow, Upstash
-  Redis and Vercel Sandbox. The first version is a simple chat at `/chat` in
+  T3 Code is a reference for the harness provider.
+- **Decided (D119–D124, D130–D137, D140).** Harness sessions run on Vercel Workflow
+  and Upstash Redis. The first version is a simple chat at `/chat` in
   `apps/factory`, at <https://dev.factory.birdwatch.com/chat> on dev. Each
-  chat is one session with its own Vercel Sandbox. Each message is one turn: a
-  Vercel Workflow run starts the runner in the sandbox and, as the heartbeat
-  check, starts it again when it stops (at most 3 starts). The runner drives
-  Claude Code for that turn, writes its events to Upstash Redis and exits.
-  The sandbox stops 10 minutes after the chat's latest turn event. Postgres
-  keeps each session's record (D122, D126). See
-  [16](docs/design/16-harness-sandbox.md). **Proposed (P119–P125)** covers
-  how. **Open (O67, O68).** A daily cap on awake hours and when a quiet
-  session is archived, and where event history lives.
-- **Decided (D94).** Factory has Google Cloud access: the project
-  `birdwatch-ai` and its service account key in `.envs/`.
+  chat is one session on one host (D131): its own Vercel Sandbox, with the API
+  key auth method, or a machine, with the API key or a subscription, which is
+  always available there (D140). A machine is a real computer, a Google Cloud
+  VM first; a person owns it, and it runs its owner's sessions, many at once
+  (D132, D136). Machines are built (Proposed), but no machine has run a chat
+  yet.
+  Each message is one chat turn: a Vercel Workflow run starts the runner on
+  the host and, as the heartbeat check, starts it again when it stops (at most
+  3 starts), on both hosts (D133). On a machine, the always-running supervisor
+  starts each runner (D137). The runner, the harness provider's program,
+  drives Claude Code for that chat turn, writes its events to Upstash Redis
+  and exits. When a chat turn reaches the chat turn time limit, its workflow
+  run starts the next chat turn, up to the session's continue limit
+  (auto-continue, D130). The sandbox stops 10 minutes after its session's
+  latest chat turn event; a machine stops on its own when no session is
+  running on it (D134). Postgres keeps each session's record (D122, D126).
+  The glossary defines these words (D135). See
+  [16](docs/design/16-harness-sandbox.md) and
+  [17](docs/design/17-harness-machines.md). **Proposed (P119–P125,
+  P132–P141)** covers how. **Open (O67, O68).** A daily cap on awake hours and
+  when a quiet session is archived, and where event history lives.
+- **Decided (D138).** Settings is a page of its own at `/settings/<section>`,
+  not a popup. Its Machines section manages machines (Proposed, P140).
+  **Proposed (P104).** A left column beside the shared top bar
+  holds a Back link and the section groups.
+- **Decided (D94).** Google Cloud access: the project `birdwatch-ai` and its
+  service account key in `.envs/`.
   **Proposed (P118).** The key is limited to managing Compute Engine.
-  See [docs/gcp-access.md](docs/gcp-access.md).
+  **Proposed (P138).** The Google Cloud machines run in this project.
+  **Decided (D139).** The web app's server calls Compute Engine through
+  `@googleapis/compute`, Google's REST client for Compute Engine.
+  **Proposed (P141)** covers how. See [docs/gcp-access.md](docs/gcp-access.md).
 - Do not build features or add workspaces unless the user asks. Use a
   package when it does the job (Decided, D70: "for anything that has package, use it").
 - Code and docs that were removed stay removed. Do not restore them unless
@@ -105,14 +123,23 @@ before you break it.
   tokens and UI components (D87), true black dark mode (D88), T3 Code's type
   scale (D89), conventions for owned code (D90), T3 Code's stock overlays
   (D91), a restyle lint guard (D92), Google Cloud access (D94), our own
-  harness wrapper (D115), the harness-provider package (D116), a sandbox for
-  each session (D119), events in Redis (D120), a heartbeat check that resumes
+  harness provider (D115), the harness-provider package (D116), a sandbox of its
+  own for each sandbox session (D119), events in Redis (D120), a heartbeat check that resumes
   the runner (D121), Postgres tracking each session's sandbox and harness
   conversation (D122), Vercel Workflow, Upstash Redis and Vercel Sandbox with
-  a simple chat at `/chat` (D123), the sandbox stopping 10 minutes after the
-  chat's latest turn event (D124), Postgres on Neon (D126), live updates
-  through Upstash Realtime (D127), plain node-postgres (D128), and no Convex
-  ([D129](docs/design/decisions.md#d129)).
+  a simple chat at `/chat` (D123), the sandbox stopping 10 minutes after its
+  session's latest chat turn event (D124), worktrees beside the main checkout (D125),
+  Postgres on Neon (D126), live updates through Upstash Realtime (D127), plain
+  node-postgres (D128), no Convex ([D129](docs/design/decisions.md#d129)),
+  auto-continue (D130), two hosts: a sandbox with the API key or a machine
+  with the API key or a subscription (D131), many sessions at once on a
+  machine (D132), Vercel Workflow and the heartbeat check on both hosts
+  (D133), a machine that stops on its own when no session is running on it
+  (D134), the words for running a harness (D135), a person owning each
+  machine (D136), a supervisor on each machine that starts runners (D137),
+  Settings as a full page with a section to manage machines (D138), Google
+  Cloud calls through `@googleapis/compute` (D139), and the subscription auth
+  method always available on a machine (D140).
   See [decisions.md](docs/design/decisions.md) for the full list.
 - The docs describe the target. The code describes today. When they disagree,
   say which one you mean.
@@ -127,24 +154,35 @@ What exists today:
 apps/factory/                The web app (@birdwatch/factory-app, D67): TanStack Start 1.170 on
                              Vite 8 with Nitro, React 19 + React Compiler, Tailwind 4 (port 3000
                              in dev). src/routes/: the board under /board (D69), the chat under
-                             /chat (D123), the public pages /sign-in, /invite/<token>,
+                             /chat (D123), Settings under /settings (D138; the old
+                             /board/<board>/settings addresses redirect there), the public pages
+                             /sign-in, /invite/<token>,
                              /forgot-password and /reset-password, and server routes:
                              /api/auth/* (Better Auth), /api/v1/* (the board's HTTP API, served
                              by the web app, P87), /mcp (the board's MCP server for coding
                              agents, src/lib/mcp.ts, D77), /api/chat/* (the chat's API),
-                             /api/realtime (live updates, P127) and /api/cron/* (scheduled jobs,
-                             P129).
+                             /api/realtime (live updates, P127), /api/cron/* (scheduled jobs,
+                             P129) and /api/machines/* (the machines API: Settings →
+                             Machines and the subscription sign-in, 17).
                              src/shell/: the board's frame (sidebar, top bar, right panel, Mod+K).
                              src/features/: chat, channels, links, tasks, activity, inbox, search,
-                             settings, auth, harness-chat (the /chat pages). src/data/:
+                             settings (the Settings page's sections, left column and Back link),
+                             auth, harness-chat (the /chat pages), machines (Settings →
+                             Machines). src/data/:
                              the app's data layer for TanStack Query, optimistic updates (D72)
                              and live updates (D127). src/server/rpc.ts exposes public backend
                              functions to the web app (P126).
                              src/styles/: T3 Code's look (D73). src/harness/: the chat's Redis
-                             and Vercel Sandbox helpers and its API types. src/workflows/:
+                             and Vercel Sandbox helpers and its API types. src/harness/machines/:
+                             the machine provider calls (Google Cloud, through
+                             @googleapis/compute, D139), bringing a machine up, the server's
+                             side of the machine's Redis keys, the backstop job and the
+                             supervisor's startup script (17). src/workflows/:
                              chat-turn.ts, the Vercel Workflow that runs one chat turn, and
-                             turn-check.ts, the decisions of its heartbeat check and idle
-                             stop (the workflow() plugin in vite.config.ts builds them).
+                             turn-check.ts, the decisions of its heartbeat check, auto-continue
+                             and idle stop; machine-start.ts and machine-check.ts start the
+                             runner on a machine (the workflow() plugin in vite.config.ts builds
+                             them).
                              vitest tests sit next to the code.
                              Hosted on Vercel (Proposed, P85): production at
                              factory.birdwatch.com, dev at dev.factory.birdwatch.com (D75).
@@ -159,7 +197,8 @@ packages/backend/            The backend workspace (@birdwatch/factory-backend, 
                              and acceptance. auth.ts configures Better Auth and authGuard.ts
                              limits sign-in and reset attempts. emails.ts sends invitations
                              and password resets through SendGrid (D76). harnessSessions.ts
-                             stores the chat's session records (D122). jobs.ts runs the
+                             stores the chat's session records (D122). machines.ts stores the
+                             machine records (17). jobs.ts runs the
                              scheduled jobs (P129). timers.ts handles lease expiry and old
                              idempotency keys. seed.ts sets up the first owner and board.
                              realtime.ts publishes live updates and serves the stream.
@@ -172,12 +211,19 @@ packages/backend/            The backend workspace (@birdwatch/factory-backend, 
                              scripts/migrate.ts applies migrations and scripts/seed.ts sets up
                              a new database. The web app imports @birdwatch/factory-backend/<path>
                              and deploys the backend as part of its server (P126).
-packages/harness-provider/   The harness wrapper (@birdwatch/factory-harness-provider, D115, D116).
+packages/harness-provider/   The harness provider (@birdwatch/factory-harness-provider, D115, D116,
+                             D135): runs a harness with a model provider, model and auth method.
                              src/generic/: the generic types, the Redis keys and scripts, and the
-                             provider interface. src/claude-code/: Claude Code through the Claude
-                             Agent SDK. src/runner/: the runner the sandbox runs.
+                             interface each harness folder implements. src/claude-code/: Claude
+                             Code through the Claude Agent SDK. src/runner/: the runner, its
+                             program that runs one chat turn on a host. src/machine/: the machine
+                             protocol (Redis keys and scripts, signed messages, the sealed API
+                             key), on the server-only subpath /machine. src/supervisor/: the
+                             supervisor, the always-running program on a machine (17).
                              scripts/embed-runner.ts writes src/runner/files.generated.ts
                              (git-ignored), the runner files the web app copies into each sandbox.
+                             It also writes src/supervisor/files.generated.ts (git-ignored), the
+                             supervisor files a machine's startup script installs.
 packages/typescript-config/  Shared tsconfig: base.json (NodeNext, strict,
                              noUncheckedIndexedAccess), used by packages/ui,
                              packages/harness-provider and scripts.
@@ -187,6 +233,8 @@ packages/ui/                 src/vendor/t3code/ holds 74 copied T3 Code files in
                              src/lib/ holds stand-ins. UI libraries installed (D58). Used by
                              apps/factory.
 scripts/upstream/sync.ts     The sync script: copies and syncs upstream code (D51).
+scripts/*-worktree.sh        Worktrees beside the main checkout (D125): create-worktree.sh,
+                             setup-worktree.sh and remove-worktree.sh. See docs/worktrees.md.
 vendor/t3code/               manifest.jsonc, lock.json, LICENSE, NOTES.md for the UI file sets.
 .oxlintrc.json               oxlint 1.94.0 with T3 Code's lint rules (D54), including React
                              Compiler rules and the restyle guard (D92).
@@ -198,7 +246,7 @@ vendor/t3code/               manifest.jsonc, lock.json, LICENSE, NOTES.md for th
                              admin account. .env.dev holds the dev database's DATABASE_URL.
                              gcp-factory-admin.json is the Google Cloud service account key
                              (D94). Never print, copy or commit their values.
-docs/design/                 The design docs: 00, 02, 03, 09, 11, 16, decisions.md,
+docs/design/                 The design docs: 00, 02, 03, 09, 11, 16, 17, decisions.md,
                              references.md, images/ (PNG diagrams, Mermaid sources in
                              images/src/).
 docs/webapp/                 Guide to the UI code in packages/ui, and how apps/factory uses it
@@ -206,7 +254,8 @@ docs/webapp/                 Guide to the UI code in packages/ui, and how apps/f
 docs/board/api.md            The board's HTTP API (Proposed, P87).
 docs/board/agents.md         How coding agents connect to the board: the setup guide a person hands
                              to their agent, and how to change the plugin (D77).
-docs/gcp-access.md           Using Factory's Google Cloud access (D94, P118).
+docs/gcp-access.md           Using the Google Cloud project and key (D94, P118).
+docs/worktrees.md            Making, setting up and removing worktrees (D125).
 plugins/factory/             The Factory plugin for Claude Code and Codex (D77): one manifest and
                              one MCP settings file each, and the shared board skill
                              (skills/board/SKILL.md). Bump the version in both manifests on any
@@ -232,10 +281,11 @@ Code guide (D60): [docs/webapp](docs/webapp/README.md).
 | How T3 Code works    | [03](docs/design/03-t3code-study.md)                                                                          |
 | Web app and clients  | [09](docs/design/09-webapp.md)                                                                                |
 | Copying from T3 Code | [11](docs/design/11-upstream-vendoring.md)                                                                    |
-| Harness and chat     | [16](docs/design/16-harness-sandbox.md)                                                                       |
+| Harness and chat     | [16](docs/design/16-harness-sandbox.md), [17](docs/design/17-harness-machines.md)                             |
 | Web UI code          | [docs/webapp](docs/webapp/README.md)                                                                          |
 | The board            | [board plan](docs/plans/board/README.md), [HTTP API](docs/board/api.md), [agents guide](docs/board/agents.md) |
 | Google Cloud access  | [docs/gcp-access.md](docs/gcp-access.md) (D94)                                                                |
+| Worktrees            | [docs/worktrees.md](docs/worktrees.md) (D125)                                                                 |
 
 ## Commands
 
@@ -257,6 +307,9 @@ package requires Node 24.15 or later.
 | `vercel deploy --prod`                                                                          | Deploys the web app to production (Vercel project `factory`) from the repo root. `.vercel/` (git-ignored) links the project, whose root directory is `apps/factory` (P85); `.vercelignore` keeps secrets out of the upload. Deploy only when the user asks.                                                                                                                                                                                                                                                                                           |
 | `VERCEL_ORG_ID=<VERCEL_TEAM_ID> VERCEL_PROJECT_ID=<DEV_VERCEL_PROJECT_ID> vercel deploy --prod` | Deploys from the repo root to the Vercel project `factory-dev` at `https://dev.factory.birdwatch.com` (D75). The build runs migrations against the dev database, then builds the web app. Check a change here before production.                                                                                                                                                                                                                                                                                                                      |
 | `pnpm upstream <command>`                                                                       | The sync script: `status`, `diff`, `deps`, `add`, `pull`, `check`, `drop`. See below.                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `pnpm worktree --name <name>`                                                                   | Makes a git worktree beside the main checkout, `../factory-<name>`, on a new branch `feat/<name>` from `origin/main`, then sets it up. In a terminal it asks for each value. See [docs/worktrees.md](docs/worktrees.md) (D125).                                                                                                                                                                                                                                                                                                                       |
+| `pnpm worktree:setup`                                                                           | Sets up the checkout it runs in: copies the env files and `.vercel/project.json` from the main checkout, links `.envs/`, `_references/` and `.claude/settings.local.json` to the main checkout's, runs `pnpm install --frozen-lockfile`, and checks Node, pnpm, `gh` and `vercel`. Run it first in a worktree made any other way, such as Claude Code's `.claude/worktrees/`.                                                                                                                                                                         |
+| `pnpm worktree:remove`                                                                          | Removes the worktrees you pick from a list, after one question. `--merged` picks the ones whose branches `origin/dev` or `origin/main` merged.                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `pnpm test`                                                                                     | Runs workspace test scripts with `turbo run test`. The web app runs the harness embed first, then Vitest for its pure helpers, the chat's event reducer and the MCP server, driven through the official MCP client. The backend runs Vitest on PGlite (P131), with SendGrid faked. The harness-provider package runs the embed, then Vitest for its Claude Code event mapping. Run one with `pnpm --filter @birdwatch/factory-app test`, `pnpm --filter @birdwatch/factory-backend test` or `pnpm --filter @birdwatch/factory-harness-provider test`. |
 | `pnpm clean`                                                                                    | Removes root `node_modules` and `.turbo`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 
@@ -287,9 +340,13 @@ Stop what you start by the PID you captured; never kill by name pattern.
   `D<n>` with the date. Fix every doc that describes it. Rewrite or delete
   the old row instead of marking it.
 - Define a term once, in `02-glossary.md`. Elsewhere, use it and link it.
+- Factory is the project's name. Do not write it as something that acts or
+  owns (not 'Factory sends', 'Factory's key'); name the part that acts: the
+  web app, its server, the chat turn's workflow run, the supervisor, the runner
+  or the harness.
 - Cite sources with the date you read them, and add them to `references.md`.
   Vendor prices, limits and terms change: re-read them before relying on them.
-- New doc: next free number (`17-...md`) and a row in the README reading
+- New doc: next free number (`18-...md`) and a row in the README reading
   order table.
 - Diagrams: write Mermaid in `docs/design/images/src/<name>.mmd`, render
   it to `images/<name>.png` (command in the
@@ -326,8 +383,7 @@ before making architecture choices beyond the decisions in
 
 ## Code from upstream (T3 Code)
 
-**Decided (D1, D115).** Factory has its own design and its own harness
-wrapper. Use [T3 Code as a reference](docs/design/03-t3code-study.md).
+**Decided (D1, D115).** Factory's design and the harness provider are our own. Use [T3 Code as a reference](docs/design/03-t3code-study.md).
 The board uses copied T3 Code UI files under the rules below (D7, D52).
 
 - `_references/` is read-only and git-ignored. Never edit, build in, or
@@ -365,8 +421,8 @@ The board uses copied T3 Code UI files under the rules below (D7, D52).
 ## Safety
 
 - Never write to `_references/`.
-- Never commit secrets: `.env*`, `.envs/`, provider keys, tokens, harness
-  auth files. The repo is public (D62): anything committed and pushed is
+- Never commit secrets: `.env*`, `.envs/`, model provider API keys, tokens,
+  subscription logins. The repo is public (D62): anything committed and pushed is
   published.
 - New credentials go in `.envs/.env.production` (Decided, D71). Read one
   value without printing it; never copy a value into docs, code or logs.

@@ -463,7 +463,7 @@ These are in Vercel's "not in v1" list too (`SPEC.md:4208-4249`), and we agree:
 
 - **Moving a task's ownership** to another principal.
 - **Assigning to another principal's profile.** `for` must be one of the owner's own actors or
-  `null`. **Open (O31):** Factory may want a person to assign work to a shared team agent. That
+  `null`. **Open (O31):** we may want to let a person assign work to a shared team agent. That
   needs a rule for whose instructions the agent takes, so it waits.
 - **Reopening completed work.** A review that finds a problem creates a new fix task that needs
   nothing and links to the old one. The history stays honest.

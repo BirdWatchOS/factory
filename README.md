@@ -10,33 +10,33 @@ and take the result as a diff, branch or pull request.
 > ([D69](docs/design/decisions.md#d69)). Running coding agents is built only
 > as a simple chat at `/chat`, which runs Claude Code in a sandbox of its own
 > ([D8](docs/design/decisions.md#d8), [D123](docs/design/decisions.md#d123)).
-> The maintainers are reworking the architecture ([D61](docs/design/decisions.md#d61)). The harness wrapper
+> The maintainers are reworking the architecture ([D61](docs/design/decisions.md#d61)). The harness provider
 > has its own workspace ([D115](docs/design/decisions.md#d115),
 > [D116](docs/design/decisions.md#d116)).
 
 **Decided (D14, D67–D69, D126–D127).** The board uses TanStack Start for the
 web app and Better Auth for sign-in. It stores its data in Postgres on Neon
 and gets live updates through Upstash Realtime. It uses copied T3 Code UI
-files and Factory's own components.
+files and the owned components.
 See [TanStack Start](https://tanstack.com/start), [Better Auth](https://www.better-auth.com),
 [Postgres](https://www.postgresql.org/), [Neon](https://neon.com/) and
 [Upstash Realtime](https://upstash.com/docs/realtime/overall/quickstart).
 
 ## What is here
 
-| Path                         | What it is                                                                                                              |
-| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| `apps/factory`               | The web app, on TanStack Start. Today it is the board and a simple chat at `/chat`.                                     |
-| `packages/backend`           | Postgres migrations, server functions, the board's HTTP API and sign-in.                                                |
-| `packages/harness-provider`  | Factory's [harness wrapper](packages/harness-provider/README.md), with the runner that drives Claude Code in a sandbox. |
-| `packages/ui`                | UI code: copied T3 Code files, owned components and our Markdown component.                                             |
-| `packages/typescript-config` | Shared TypeScript settings.                                                                                             |
-| `plugins/factory`            | The Factory plugin: lets Claude Code and Codex use the board ([setup](docs/board/agents.md)).                           |
-| `scripts/upstream`           | The script that copies and syncs code from T3 Code.                                                                     |
-| `docs/design`                | Design docs and the [decision list](docs/design/decisions.md).                                                          |
-| `docs/webapp`                | A guide to the UI code in `packages/ui`.                                                                                |
-| `docs/board`                 | The board's [HTTP API](docs/board/api.md), and how to [connect a coding agent](docs/board/agents.md).                   |
-| `docs/plans/board`           | The [board plan](docs/plans/board/README.md) (D64).                                                                     |
+| Path                         | What it is                                                                                                                 |
+| ---------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `apps/factory`               | The web app, on TanStack Start. Today it is the board and a simple chat at `/chat`.                                        |
+| `packages/backend`           | Postgres migrations, server functions, the board's HTTP API and sign-in.                                                   |
+| `packages/harness-provider`  | The [harness-provider package](packages/harness-provider/README.md), with the runner that drives Claude Code in a sandbox. |
+| `packages/ui`                | UI code: copied T3 Code files, owned components and our Markdown component.                                                |
+| `packages/typescript-config` | Shared TypeScript settings.                                                                                                |
+| `plugins/factory`            | The Factory plugin: lets Claude Code and Codex use the board ([setup](docs/board/agents.md)).                              |
+| `scripts/upstream`           | The script that copies and syncs code from T3 Code.                                                                        |
+| `docs/design`                | Design docs and the [decision list](docs/design/decisions.md).                                                             |
+| `docs/webapp`                | A guide to the UI code in `packages/ui`.                                                                                   |
+| `docs/board`                 | The board's [HTTP API](docs/board/api.md), and how to [connect a coding agent](docs/board/agents.md).                      |
+| `docs/plans/board`           | The [board plan](docs/plans/board/README.md) (D64).                                                                        |
 
 ## Getting started
 
@@ -47,7 +47,7 @@ Run `corepack enable` to pick the pinned pnpm version.
 pnpm install
 pnpm check       # format check and lint
 pnpm typecheck
-pnpm build       # builds the web app and harness wrapper
+pnpm build       # builds the web app and harness-provider package
 pnpm --filter @birdwatch/factory-backend run migrate
 pnpm dev --env-mode=loose # web app on :3000
 ```

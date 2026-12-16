@@ -131,9 +131,7 @@ const SECTIONS: Partial<Record<string, Section>> = {
 function useRouteSection(): { section: Section; channel: string | null } {
   const routeId = useMatches({ select: (matches) => matches.at(-1)?.routeId ?? "" });
   const splat = useParams({ strict: false, select: (params) => params._splat });
-  const section: Section =
-    SECTIONS[routeId] ??
-    (routeId.startsWith("/_authed/board/$board/settings") ? "settings" : "other");
+  const section: Section = SECTIONS[routeId] ?? "other";
   const channel = section === "channel" ? (splat ?? "").replace(/\/+$/, "") || null : null;
   return { section, channel };
 }

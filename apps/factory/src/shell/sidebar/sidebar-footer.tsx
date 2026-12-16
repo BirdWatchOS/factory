@@ -6,19 +6,18 @@ import {
   SidebarFooter,
   SidebarMenuButton,
 } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/sidebar";
-import { Link } from "@tanstack/react-router";
+import { Link, useMatchRoute } from "@tanstack/react-router";
 import { SettingsIcon } from "lucide-react";
 
 import { useAppearance } from "~/lib/theme";
 
-import { useShell } from "../shell-context";
 import { nextTheme, THEME_CHOICES, themeLabel } from "../theme-choice";
-import { usePendingRoute } from "./nav-items";
 import { UserMenu } from "./user-menu";
 
 export function BoardSidebarFooter() {
-  const { board, section } = useShell();
-  const pendingRoute = usePendingRoute();
+  // Settings is a page of its own, so its button is active only while that page loads.
+  const matchRoute = useMatchRoute();
+  const settingsActive = Boolean(matchRoute({ to: "/settings", pending: true, fuzzy: true }));
   const { theme, setTheme } = useAppearance();
   const choice = THEME_CHOICES.find((each) => each.value === theme) ?? THEME_CHOICES[0];
   const following = nextTheme(theme);
@@ -28,8 +27,8 @@ export function BoardSidebarFooter() {
         <SharedTooltipTrigger label="Settings" render={<span className="flex" />} side="top">
           <SidebarMenuButton
             aria-label="Settings"
-            isActive={pendingRoute("/board/$board/settings", board, true) ?? section === "settings"}
-            render={<Link params={{ board }} to="/board/$board/settings" />}
+            isActive={settingsActive}
+            render={<Link to="/settings" />}
             size="icon"
           >
             <SettingsIcon aria-hidden className="size-4" />
