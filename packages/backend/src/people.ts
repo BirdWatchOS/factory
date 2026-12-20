@@ -1,14 +1,15 @@
-// People who may sign in, email invitations, and API tokens: person tokens (act as you,
-// optionally through a profile such as "claude") and service keys (act as service:<name>,
-// with listed access). The invite page itself is in invites.ts.
+// People who may sign in, their profile photos, email invitations, and API tokens: person tokens
+// (act as you, optionally through a profile such as "claude") and service keys (act as
+// service:<name>, with listed access). The invite page itself is in invites.ts.
 import { base64urlnopad } from "@scure/base";
 import { randomBytes } from "@noble/hashes/utils.js";
 import * as z from "zod";
 
-import type { Actor, Invite, Person, Token } from "./db/rows";
-import { sql } from "./db/sql";
+import type { Actor, FileRow, Invite, Person, Token } from "./db/rows";
+import { type Db, sql } from "./db/sql";
 import { action, internalMutation, internalQuery, type MutationCtx } from "./functions";
 import { sendInvite } from "./emails";
+import { finishFile, startAnswer } from "./files";
 import {
   discard,
   type InviterCache,
@@ -22,10 +23,26 @@ import {
 } from "./invites";
 import { audit } from "./lib/audit";
 import { endSessions } from "./lib/authUsers";
-import { can, viewerCaller } from "./lib/caller";
+import { can, type Caller, viewerCaller } from "./lib/caller";
 import { emailConfig } from "./lib/email";
 import { fail } from "./lib/errors";
-import { viewerMutation, viewerQuery } from "./lib/functions";
+import { FileMissing } from "./lib/fileStore";
+import { FILE_LIMITS, normalizeType, PHOTO_TYPES } from "./lib/fileRules";
+import {
+  checkSize,
+  fileNotFound,
+  fileRow,
+  fileStore,
+  previewKeyOf,
+  purgeFiles,
+  startRow,
+} from "./lib/files";
+import {
+  internalViewerMutation,
+  internalViewerQuery,
+  viewerMutation,
+  viewerQuery,
+} from "./lib/functions";
 import { sha256Hex } from "./lib/hash";
 import { dropMemberships, liveServiceKey } from "./lib/members";
 import {
@@ -36,9 +53,10 @@ import {
   personName,
   refuseLoadTestPerson,
 } from "./lib/people";
+import { CropOutsideImage, isFinalPreviewError, renderPreview } from "./lib/previews";
 import { channelScope } from "./lib/validate";
 import { isTaskScope } from "./lib/scope";
-import { grantEntry, permission } from "./lib/validators";
+import { grantEntry, permission, startUploadResultV } from "./lib/validators";
 import { boardTopic, peopleTopic } from "./realtime";
 
 const role = z.union([z.literal("owner"), z.literal("member")]);
@@ -207,6 +225,280 @@ export const setDisabled = viewerMutation({
       ctx.changed(peopleTopic());
     }
     return null;
+  },
+});
+
+// ---------- profile photos ----------
+//
+// A person's photo is a file with purpose avatar (no board), named by people.avatar_file. Only
+// the person changes their own photo (Proposed). The browser uploads the original with the same
+// three steps as an attachment: startPhoto (the upload start), the post to S3, then setPhoto,
+// which runs the upload finish and makes the 256 × 256 preview with the person's crop before it
+// answers, then deletes the original: only the crop is kept, so no one reads the rest of the
+// picture or its EXIF data (a phone photo's location). The session file route serves the preview
+// (and nothing else of a photo), cached for a year: a new photo is a new file. A disabled
+// person's photo is hidden until they are restored (Proposed). Load-test people have no photos.
+
+const PHOTO_TYPE_PROBLEM = "Use a PNG, JPEG, WebP or GIF photo.";
+
+/** The signed-in person's row, refused for load-test people (the load-board script owns them). */
+async function ownPerson(
+  db: Pick<Db, "maybe">,
+  caller: Caller,
+  lock: "" | "for update" = "",
+): Promise<Person> {
+  const p = await db.maybe<Person>(
+    sql`select * from people where handle = ${caller.handle} ${sql.raw(lock)}`,
+  );
+  if (!p || caller.kind !== "person") fail("forbidden", "Only people have a profile photo.");
+  refuseLoadTestPerson(p);
+  return p;
+}
+
+const startPhotoArgs = {
+  name: z.string().max(4_096),
+  type: z.string().max(1_024),
+  size: z.number(),
+  idempotencyKey: z.string().optional(),
+};
+
+/** The photo upload start's write: a PNG, JPEG, WebP or GIF of up to 10 MiB, under the caps. */
+export const startPhotoRow = internalViewerMutation({
+  args: startPhotoArgs,
+  isolation: "read committed",
+  handler: async (ctx, a) => {
+    const person = await ownPerson(ctx.db, ctx.caller);
+    if (!PHOTO_TYPES.has(normalizeType(a.type))) fail("unsupported_type", PHOTO_TYPE_PROBLEM);
+    const size = checkSize(a.size, FILE_LIMITS.photoBytes, "A photo can be up to 10 MB.");
+    return await startRow(ctx, {
+      purpose: "avatar",
+      board: null,
+      keyPrefix: `avatar/${person.id}`,
+      route: "people.startPhoto",
+      name: a.name,
+      type: a.type,
+      size,
+      idempotencyKey: a.idempotencyKey,
+    });
+  },
+});
+
+/**
+ * Starts uploading a profile photo: the upload start for a PNG, JPEG, WebP or GIF of up to 10 MB.
+ * The same answer as files.startUpload; the browser then posts the photo to S3 and calls setPhoto.
+ */
+export const startPhoto = action({
+  args: startPhotoArgs,
+  returns: startUploadResultV,
+  handler: async (ctx, a) => {
+    fileStore();
+    const { file, replayed } = await ctx.runMutation(startPhotoRow, a);
+    return await startAnswer(file, replayed);
+  },
+});
+
+/** The caller's own photo upload, and whether it is already their photo. */
+export const photoForSet = internalViewerQuery({
+  args: { id: z.string() },
+  handler: async (ctx, a): Promise<{ file: FileRow; current: boolean }> => {
+    const person = await ownPerson(ctx.db, ctx.caller);
+    const file = await fileRow(ctx.db, a.id);
+    if (!file || file.principal !== ctx.caller.principal || file.purpose !== "avatar") {
+      fileNotFound(a.id);
+    }
+    return { file, current: person.avatarFile === file.id };
+  },
+});
+
+/**
+ * Retires a photo that is no longer anyone's: deleted now, its objects removed after the write
+ * commits (or by the minute job).
+ */
+async function retirePhoto(ctx: MutationCtx, id: string | null): Promise<void> {
+  if (id === null) return;
+  const gone = await ctx.db.exec(
+    sql`update files set state = 'deleted', deleted_at = ${Date.now()}::bigint
+        where id = ${id} and purpose = 'avatar' and state = 'ready'`,
+  );
+  if (gone > 0) ctx.after(() => purgeFiles([id]));
+}
+
+/**
+ * setPhoto's write, after the preview is in S3: locks the person and the file, stores the
+ * preview's facts, makes the file the person's photo, and deletes the old one. A file the
+ * one-day cleanup deleted meanwhile gets purged_at cleared, so the purge job also removes the
+ * preview just made, and answers expired.
+ */
+export const setPhotoRow = internalViewerMutation({
+  args: {
+    id: z.string(),
+    previewKey: z.string(),
+    placeholder: z.string(),
+    animated: z.boolean(),
+    hasAlpha: z.boolean(),
+    width: z.number(),
+    height: z.number(),
+  },
+  handler: async (ctx, a): Promise<"set" | "same" | "expired"> => {
+    const person = await ownPerson(ctx.db, ctx.caller, "for update");
+    const file = await fileRow(ctx.db, a.id, "for update");
+    if (!file || file.principal !== ctx.caller.principal || file.purpose !== "avatar") {
+      fileNotFound(a.id);
+    }
+    if (file.state === "deleted") {
+      await ctx.db.exec(
+        sql`update files set purged_at = null,
+              deleted_at = greatest(coalesce(deleted_at, 0) + 1, ${Date.now()}::bigint)
+            where id = ${file.id}`,
+      );
+      return "expired";
+    }
+    if (file.state !== "ready") fail("upload_incomplete", "The photo isn't uploaded yet.");
+    if (person.avatarFile === file.id) return "same";
+    await ctx.db.exec(
+      sql`update files set preview_state = 'ready', preview_key = ${a.previewKey},
+            placeholder = ${a.placeholder}, animated = ${a.animated}, has_alpha = ${a.hasAlpha},
+            width = coalesce(width, ${a.width}::int), height = coalesce(height, ${a.height}::int)
+          where id = ${file.id}`,
+    );
+    await ctx.db.patch("people", person.id, { avatarFile: file.id });
+    await retirePhoto(ctx, person.avatarFile);
+    ctx.changed(peopleTopic());
+    return "set";
+  },
+});
+
+/**
+ * Deletes a photo upload setPhoto refused (not a photo, or unreadable), unless it became the
+ * person's photo meanwhile.
+ */
+export const dropPhotoUploadRow = internalViewerMutation({
+  args: { id: z.string() },
+  handler: async (ctx, a): Promise<void> => {
+    const person = await ownPerson(ctx.db, ctx.caller, "for update");
+    const file = await fileRow(ctx.db, a.id, "for update");
+    if (!file || file.principal !== ctx.caller.principal || person.avatarFile === file.id) return;
+    await retirePhoto(ctx, file.id);
+  },
+});
+
+/** removePhoto's write: the person has no photo any more, and the old one is deleted. */
+export const removePhotoRow = internalViewerMutation({
+  args: {},
+  handler: async (ctx): Promise<void> => {
+    const person = await ownPerson(ctx.db, ctx.caller, "for update");
+    if (person.avatarFile === null) return;
+    await ctx.db.patch("people", person.id, { avatarFile: null });
+    await retirePhoto(ctx, person.avatarFile);
+    ctx.changed(peopleTopic());
+  },
+});
+
+/**
+ * A square of the photo, in the pixels of the image after its EXIF rotation: at least 64, or the
+ * photo's short side when that is smaller (renderPreview checks it against the image).
+ */
+const cropV = z.strictObject({
+  x: z.number().int().min(0),
+  y: z.number().int().min(0),
+  size: z.number().int().min(1),
+});
+
+/**
+ * Sets or removes your profile photo. `file` is an upload from startPhoto that was posted to S3:
+ * this runs its upload finish (the checked type must be a PNG, JPEG, WebP or GIF), makes its
+ * 256 × 256 preview from `crop` (or around the most interesting part without one) before it
+ * answers, makes it your photo, deletes the original (only the crop is kept) and deletes the old
+ * photo. An animated image becomes a still photo. An upload it refuses is deleted. null removes
+ * your photo. Only you change your own photo; open tabs hear of it on the people channel.
+ */
+export const setPhoto = action({
+  args: { file: z.string().nullable(), crop: cropV.optional() },
+  returns: z.null(),
+  handler: async (ctx, a) => {
+    if (a.file === null) {
+      await ctx.runMutation(removePhotoRow, {});
+      return null;
+    }
+    const store = fileStore();
+    const loaded = await ctx.runQuery(photoForSet, { id: a.file });
+    // Setting the photo you already have changes nothing (a retry after a lost answer).
+    if (loaded.current) return null;
+    const file = await finishFile(ctx, loaded.file);
+    const refuse = async (message: string): Promise<never> => {
+      await ctx.runMutation(dropPhotoUploadRow, { id: file.id });
+      fail("unsupported_type", message);
+    };
+    if (!PHOTO_TYPES.has(file.type ?? "")) await refuse(PHOTO_TYPE_PROBLEM);
+    let preview: Awaited<ReturnType<typeof renderPreview>>;
+    try {
+      preview = await renderPreview(await store.get(file.key), {
+        purpose: "avatar",
+        crop: a.crop,
+      });
+    } catch (error) {
+      if (error instanceof CropOutsideImage) {
+        fail(
+          "invalid_request",
+          "The crop must be a square inside the photo, at least 64 pixels or the photo's short side.",
+        );
+      }
+      if (isFinalPreviewError(error)) {
+        await refuse("This photo can't be read. Use a smaller PNG, JPEG, WebP or GIF.");
+      }
+      // A call that raced another with the same upload: the other made it the photo and deleted
+      // the original.
+      if (
+        error instanceof FileMissing &&
+        (await ctx.runQuery(photoForSet, { id: a.file })).current
+      ) {
+        return null;
+      }
+      throw error;
+    }
+    const previewKey = previewKeyOf(file.id);
+    await store.put(previewKey, preview.bytes, "image/webp");
+    const saved = await ctx.runMutation(setPhotoRow, {
+      id: file.id,
+      previewKey,
+      placeholder: preview.placeholder,
+      animated: preview.animated,
+      hasAlpha: preview.hasAlpha,
+      width: preview.width,
+      height: preview.height,
+    });
+    if (saved === "expired") fail("upload_expired", "This upload expired. Start it again.");
+    // Only the crop is kept. A failed delete leaves the original unreadable (the file routes serve
+    // a photo only as its preview) until the photo is replaced or removed, when the purge takes it.
+    if (saved === "set") {
+      await store.remove([file.key]).catch((error: unknown) => {
+        console.warn(`Deleting the original of photo ${file.id} failed`, error);
+      });
+    }
+    return null;
+  },
+});
+
+/**
+ * Who has a profile photo: the file ID by principal (user:<handle>), for every person with a
+ * photo ready to show. Disabled people are left out, so an owner who disables someone also hides
+ * their photo everywhere until they are restored (Proposed). Load-test people are left out, and a
+ * load-test person gets none (they may read only their own board's people's photos, and those
+ * have none).
+ */
+export const photos = viewerQuery({
+  args: {},
+  returns: z.strictObject({ photos: z.record(z.string(), z.string()) }),
+  handler: async (ctx) => {
+    if (ctx.caller.loadBoardId) return { photos: {} };
+    const rows = await ctx.db.many<{ handle: string; avatarFile: string }>(
+      sql`select p.handle, p.avatar_file from people p
+          join files f on f.id = p.avatar_file
+          where ${listedOn(null)} and p.disabled_at is null
+            and f.state = 'ready' and f.preview_state = 'ready'
+          order by p.handle`,
+    );
+    return { photos: Object.fromEntries(rows.map((r) => [`user:${r.handle}`, r.avatarFile])) };
   },
 });
 

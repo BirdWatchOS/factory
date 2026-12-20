@@ -120,15 +120,20 @@ function uploaderSql(caller: Caller): SqlQuery {
  * board's ID, never one taken from the request, and the caller was built for it (withAccess,
  * which keeps a load-test person on their own board). Direct messages add their clause next to the
  * message one, and agent tokens narrow the uploader to its own actor. A profile photo is readable
- * by anyone signed in, except that a load-test person sees only photos of their own board's people.
+ * by anyone signed in only while it is the photo of a person who is not disabled and its preview
+ * is made (an upload nobody took, or a disabled person's photo, is hidden), and only as its
+ * preview (readableFile); a load-test person sees only photos of their own board's people.
  */
 export function fileReadableSql(caller: Caller, boardId: string | null): SqlQuery {
   const usable = sql`f.state = 'ready' and f.scan in ('off', 'clean')`;
-  const photo = caller.loadBoardId
-    ? sql`exists (select 1 from people p where p.avatar_file = f.id
-                      and p.load_board_id = ${caller.loadBoardId}::uuid)`
+  const sameBoard = caller.loadBoardId
+    ? sql`p.load_board_id = ${caller.loadBoardId}::uuid`
     : sql`true`;
-  if (boardId === null) return sql`(${usable} and f.purpose = 'avatar' and ${photo})`;
+  if (boardId === null) {
+    return sql`(${usable} and f.purpose = 'avatar' and f.preview_state = 'ready'
+      and exists (select 1 from people p where p.avatar_file = f.id
+                    and p.disabled_at is null and ${sameBoard}))`;
+  }
   return sql`(${usable} and f.purpose = 'attachment' and f.board_id = ${boardId}::uuid
     and (${uploaderSql(caller)} or exists (
       select 1 from message_files mf

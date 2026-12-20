@@ -222,7 +222,7 @@ packages/backend/            The backend workspace (@birdwatch/factory-backend, 
                              lists the server functions and resolves public calls (P126).
                              board.ts serves the board UI and boardApi.ts serves token holders
                              through http.ts (the board's HTTP API, P87). people.ts manages
-                             people, invitations and tokens. invites.ts handles invite links
+                             people, photos, invitations and tokens. invites.ts handles invite links
                              and acceptance. auth.ts configures Better Auth and authGuard.ts
                              limits sign-in and reset attempts. rateLimits.ts charges each
                              HTTP API request, MCP tool call and /api/rpc call to its token,

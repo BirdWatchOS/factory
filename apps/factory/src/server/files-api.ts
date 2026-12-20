@@ -23,6 +23,7 @@ import { getRuntime } from "@birdwatch/factory-backend/runtime";
 //   Vercel-CDN-Cache-Control: no-store keeps every preview out of Vercel's CDN cache, and makes
 //   the CDN pass Cache-Control to the browser unchanged: with Cache-Control alone, it strips
 //   stale-while-revalidate (vercel.com/docs/caching/cache-control-headers, read 2026-12-20).
+// - A profile photo answers only ?preview=1, its 256 × 256 crop: every other form is 404.
 //
 // It reads the session without extending it (50 images on a page must not try 50 times), and
 // charges one read before it answers 401, so calls without a session count toward the address's
@@ -86,10 +87,12 @@ export async function handleFileGet(request: Request, id: string): Promise<Respo
         startedAt,
       );
     }
-    const found = await runQuery(access, { id }, { identity });
     const query = new URL(request.url).searchParams;
+    const preview = query.get("preview") === "1";
+    // A profile photo answers only ?preview=1 (its crop), never its original.
+    const found = await runQuery(access, { id, preview }, { identity });
 
-    if (query.get("preview") === "1") {
+    if (preview) {
       if (found.view.preview !== "ready") return errorAnswer(notFound(id), startedAt);
       const etag = `"${found.view.id}-p"`;
       const headers = new Headers({

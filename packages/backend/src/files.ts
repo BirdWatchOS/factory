@@ -237,8 +237,14 @@ export const finishUploadRow = internalMutation({
     }
     // null: a failed finish of the same bytes gave the claim up; this finish's copy still holds.
     if (file.etag !== null && file.etag !== a.claimed) return { outcome: "lost", file };
+    // A profile photo's preview is made with its crop by people.setPhoto, before it answers, never
+    // in the background or by the retry job.
     const preview =
-      PREVIEW_TYPES.has(a.type) && file.size <= FILE_LIMITS.previewBytes ? "pending" : "none";
+      file.purpose === "attachment" &&
+      PREVIEW_TYPES.has(a.type) &&
+      file.size <= FILE_LIMITS.previewBytes
+        ? "pending"
+        : "none";
     const ready = await ctx.db.one<FileRow>(
       sql`update files set state = 'ready', type = ${a.type}, etag = ${a.etag},
             width = ${a.width}::int, height = ${a.height}::int, text_lines = ${a.textLines}::smallint,
@@ -393,15 +399,18 @@ export interface FileAccess {
 /**
  * A file the caller may read, with the caller built for the file's own board (never a board taken
  * from the request), or file_not_found: missing, deleted and hidden all look the same. A
- * load-test person on another board gets "not found" too.
+ * load-test person on another board gets "not found" too. A profile photo is readable only as its
+ * preview (`preview`), never its original, even by the person: others see only the crop.
  */
 export async function readableFile(
   db: ViewerQueryCtx["db"],
   caller: Caller,
   id: string,
+  options: { preview?: boolean } = {},
 ): Promise<{ file: FileRow; board: Board | null; caller: Caller }> {
   const file = await fileRow(db, id);
   if (!file) fileNotFound(id);
+  if (file.purpose === "avatar" && !options.preview) fileNotFound(id);
   let board: Board | null = null;
   let onBoard = caller;
   if (file.boardId !== null) {
@@ -424,12 +433,13 @@ export async function readableFile(
 /**
  * The session file route's check: the file when the signed-in person may read it, else
  * file_not_found (missing, deleted and hidden all look the same). The rule runs on the file's own
- * board, with the caller built for that board.
+ * board, with the caller built for that board. `preview` is true for ?preview=1, the only way a
+ * profile photo is read.
  */
 export const access = internalViewerQuery({
-  args: { id: z.string() },
+  args: { id: z.string(), preview: z.boolean().optional() },
   handler: async (ctx, a): Promise<FileAccess> =>
-    accessOf((await readableFile(ctx.db, ctx.caller, a.id)).file),
+    accessOf((await readableFile(ctx.db, ctx.caller, a.id, { preview: a.preview })).file),
 });
 
 /** What a file route needs of a readable file: its view and its keys. */

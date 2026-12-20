@@ -39,6 +39,7 @@ import { type Me, q } from "~/data/queries";
 import { useMarkChannelRead } from "~/data/read-state";
 import { useChannelDialogs } from "~/features/channels/channel-dialogs-store";
 import { useWindowFileDropGuard } from "~/features/files/drop-target";
+import { resetFilesScroll, resetFilesView } from "~/features/files/files-list-store";
 import { useMediaViewer } from "~/features/files/media-viewer-store";
 import { validateBoardSearch } from "~/lib/board-search";
 import { closeThreadSearch, taskSearch, threadSearch } from "~/lib/navigation";
@@ -46,6 +47,7 @@ import { useNavigate, usePathEffect, useSearch } from "~/lib/router";
 import { useUi } from "~/lib/session";
 
 import { ConnectionAnnouncer, ConnectionBanner } from "./connection-status";
+import { afterThreadChange, type FilesPanel, NO_FILES_PANEL, openedFromFiles } from "./files-panel";
 import { rememberLastChannel } from "./last-channel";
 import {
   ChannelDialogsHost,
@@ -61,6 +63,7 @@ import { usePanelAnimations } from "./panel-animations";
 import { HistoryButtons, PanelToggles } from "./panel-controls";
 import { RightPanel, usePanelPlacement } from "./right-panel";
 import {
+  type FilesScope,
   type PanelContent,
   type Section,
   type Shell,
@@ -167,10 +170,13 @@ function ShellProvider({ board, me, children }: { board: string; me: Me; childre
   // The image viewer opens from any image through its store; its code loads the first time.
   const viewerLoaded = useOpenedOnce(useMediaViewer((state) => state.open !== null));
   const [detailsOpen, setDetailsOpen] = useState(false);
+  // The Files list (features/files/files-list.tsx) and the list Open in thread came from.
+  const [files, setFiles] = useState<FilesPanel>(NO_FILES_PANEL);
   const [lastThread, setLastThread] = useState(thread === null ? null : { board, thread, task });
   const [seen, setSeen] = useState({ thread, channel, task });
   // Adjusted while rendering, not in an effect, so the panel never shows a stale kind for a
-  // frame: a newly opened thread replaces the details, and so does another channel.
+  // frame: a newly opened thread replaces the details and the Files list, and so does another
+  // channel. Closing a thread the Files list opened shows the list again.
   if (seen.thread !== thread || seen.channel !== channel || seen.task !== task) {
     setSeen({ thread, channel, task });
     if (thread !== null && (seen.thread !== thread || seen.task !== task))
@@ -178,14 +184,24 @@ function ShellProvider({ board, me, children }: { board: string; me: Me; childre
     if ((thread !== null && seen.thread !== thread) || seen.channel !== channel) {
       setDetailsOpen(false);
     }
+    setFiles(
+      seen.channel !== channel ? NO_FILES_PANEL : afterThreadChange(files, seen.thread, thread),
+    );
   }
   const reopenable = lastThread !== null && lastThread.board === board ? lastThread.thread : null;
   const panel: PanelContent | null =
     thread !== null
-      ? { kind: "thread", thread, ...(search.message ? { message: search.message } : {}) }
-      : detailsOpen && channel !== null
-        ? { kind: "details", channel }
-        : null;
+      ? {
+          kind: "thread",
+          thread,
+          ...(search.message ? { message: search.message } : {}),
+          ...(files.back?.thread === thread ? { fromFiles: true } : {}),
+        }
+      : files.files !== null
+        ? { kind: "files", scope: files.files }
+        : detailsOpen && channel !== null
+          ? { kind: "details", channel }
+          : null;
 
   const openThread = (number: number) =>
     void navigate({
@@ -194,8 +210,17 @@ function ShellProvider({ board, me, children }: { board: string; me: Me; childre
     });
   const closeThread = () => void navigate({ to: ".", search: closeThreadSearch });
   const closePanel = () => {
+    // Forgotten first, so closing a thread the Files list opened does not show the list again.
+    setFiles(NO_FILES_PANEL);
     if (thread !== null) closeThread();
     setDetailsOpen(false);
+  };
+  const openFiles = (scope: FilesScope, options: { keepFilters?: boolean } = {}) => {
+    if (options.keepFilters) resetFilesScroll();
+    else resetFilesView();
+    setFiles({ files: scope, back: null });
+    setDetailsOpen(false);
+    if (thread !== null) closeThread();
   };
   const toggleThreadPanel = () => {
     if (thread !== null) closeThread();
@@ -207,6 +232,7 @@ function ShellProvider({ board, me, children }: { board: string; me: Me; childre
       return;
     }
     if (channel === null) return;
+    setFiles(NO_FILES_PANEL);
     if (thread !== null) closeThread();
     setDetailsOpen(true);
   };
@@ -275,6 +301,17 @@ function ShellProvider({ board, me, children }: { board: string; me: Me; childre
     toggleDetails,
     togglePanel,
     closePanel,
+    openFiles,
+    openFromFiles: (message) => {
+      const root = Number(message.root);
+      setFiles((current) => openedFromFiles(current, root));
+      void navigate({
+        to: ".",
+        search: (message.channel === null ? taskSearch : threadSearch)(root, message.id),
+      });
+    },
+    // Closing the thread the list opened shows the list again (afterThreadChange).
+    backToFiles: closeThread,
   };
   return (
     <ShellContext value={shell}>

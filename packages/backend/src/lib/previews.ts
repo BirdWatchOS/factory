@@ -31,6 +31,14 @@ export interface Preview {
   height: number;
 }
 
+/** A photo's crop that does not lie inside the image, or is under 64 pixels (or the short side). */
+export class CropOutsideImage extends Error {
+  constructor() {
+    super("The crop lies outside the image, or is too small.");
+    this.name = "CropOutsideImage";
+  }
+}
+
 /** A failure that trying again cannot fix: too many pixels, or a format sharp cannot read. */
 export function isFinalPreviewError(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error);
@@ -43,6 +51,9 @@ function shownSize(meta: Metadata): { width: number; height: number } {
   const height = meta.height ?? 0;
   return (meta.orientation ?? 1) >= 5 ? { width: height, height: width } : { width, height };
 }
+
+/** The smallest crop of a photo, in its pixels; a photo whose short side is smaller is cropped to it. */
+const MIN_CROP = 64;
 
 export async function renderPreview(
   input: Uint8Array,
@@ -59,11 +70,11 @@ export async function renderPreview(
       if (
         crop.x < 0 ||
         crop.y < 0 ||
-        crop.size < 1 ||
+        crop.size < Math.min(MIN_CROP, width, height) ||
         crop.x + crop.size > width ||
         crop.y + crop.size > height
       ) {
-        throw new Error("The crop lies outside the image.");
+        throw new CropOutsideImage();
       }
       image = image
         .extract({ left: crop.x, top: crop.y, width: crop.size, height: crop.size })

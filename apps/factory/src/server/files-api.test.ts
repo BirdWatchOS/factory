@@ -13,6 +13,7 @@ const backend = vi.hoisted(() => ({
   charges: [] as unknown[],
   refuse: null as unknown,
   found: null as unknown,
+  asked: [] as unknown[],
   hasStore: true,
   signed: [] as Array<{ key: string; type: string; disposition: string; seconds: number }>,
 }));
@@ -31,8 +32,12 @@ vi.mock("@birdwatch/factory-backend/rateLimits", () => ({
 vi.mock("@birdwatch/factory-backend/files", () => ({ access: { name: "files.access" } }));
 
 vi.mock("@birdwatch/factory-backend/functions", () => ({
-  runQuery: () =>
-    backend.found instanceof Error ? Promise.reject(backend.found) : Promise.resolve(backend.found),
+  runQuery: (_fn: unknown, args: unknown) => {
+    backend.asked.push(args);
+    return backend.found instanceof Error
+      ? Promise.reject(backend.found)
+      : Promise.resolve(backend.found);
+  },
 }));
 
 vi.mock("@birdwatch/factory-backend/runtime", () => ({
@@ -76,6 +81,7 @@ beforeEach(() => {
   backend.charges = [];
   backend.refuse = null;
   backend.found = found("image/png");
+  backend.asked = [];
   backend.hasStore = true;
   backend.signed = [];
 });
@@ -166,6 +172,14 @@ describe("the session file route", () => {
     expect((await get("?preview=1")).headers.get("cache-control")).toBe(
       "private, max-age=31536000, immutable",
     );
+    // The check knows which form is asked for: a profile photo is read only as its preview.
+    backend.asked = [];
+    await get("?preview=1");
+    await get("?link=1");
+    expect(backend.asked).toEqual([
+      { id: ID, preview: true },
+      { id: ID, preview: false },
+    ]);
     backend.found = found("image/png", {}, "pending");
     expect((await get("?preview=1")).status).toBe(404);
   });

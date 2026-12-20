@@ -54,6 +54,7 @@ import { useActorNames } from "~/features/chat/queries";
 import { useEditMutation } from "~/features/chat/mutations";
 import { useHoldScrollPosition } from "~/features/chat/message/hold-scroll-position";
 import { AttachmentList } from "~/features/files/attachment-list";
+import { TaskChatFiles } from "~/features/files/task-files";
 import { boardQuery } from "~/data/board-query";
 import { q, useMe } from "~/data/queries";
 import { api } from "~/lib/api";
@@ -170,6 +171,9 @@ export function TaskDetails({
           ) : null}
         </div>
       ) : null}
+
+      {/* The chat's files, not the brief's (they show just above). */}
+      <TaskChatFiles board={board} root={root} />
 
       <dl className="flex flex-col gap-2">
         {!embedded ? (

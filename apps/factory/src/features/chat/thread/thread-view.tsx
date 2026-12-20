@@ -178,6 +178,7 @@ export function ThreadView({
   id,
   highlight,
   onClose,
+  onBack,
 }: {
   board: string;
   /** The root message number (a reply's number is moved to its root). */
@@ -185,6 +186,8 @@ export function ThreadView({
   /** A message (root or reply) to scroll to and flash (?message=). */
   highlight?: string;
   onClose: () => void;
+  /** Back to the Files list, when it opened this thread: a Back button in the header. */
+  onBack?: (() => void) | undefined;
 }) {
   const me = useMe();
   const navigate = useNavigate();
@@ -261,6 +264,7 @@ export function ThreadView({
         channel={data?.root.channel ?? null}
         headingId={headingId}
         headingRef={heading}
+        onBack={onBack}
         onClose={onClose}
         root={rootId ?? id}
         scrolled={scrolled && !stripShown}
