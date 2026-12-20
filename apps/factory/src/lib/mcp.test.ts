@@ -175,11 +175,17 @@ describe("tool requests", () => {
     expect(Object.fromEntries(calls[0]!.query)).toEqual({ before: "50" });
   });
 
-  it("refuses an empty search, without calling the API", async () => {
+  it("passes a blank or padded search to the API, as GET /search takes it", async () => {
+    reply = () => ({ status: 200, body: { results: [], next: null } });
     const client = await connect(false);
-    const result = await client.callTool({ name: "search", arguments: { q: "" } });
-    expect(result.isError).toBe(true);
-    expect(calls).toEqual([]);
+    const blank = await client.callTool({ name: "search", arguments: { q: "" } });
+    expect(blank.isError).toBeFalsy();
+    expect(calls[0]!.query.get("q")).toBe("");
+    // The server trims before it counts the 200 characters.
+    const padded = `     ${"x".repeat(200)}`;
+    const long = await client.callTool({ name: "search", arguments: { q: padded } });
+    expect(long.isError).toBeFalsy();
+    expect(calls[1]!.query.get("q")).toBe(padded);
   });
 
   it("sends label filters as key=value query parameters", async () => {

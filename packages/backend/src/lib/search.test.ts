@@ -36,7 +36,7 @@ test.each([
 test.each(["", "   ", "-deploy", '-"dry run"', "...///", "*", "- -", '""'])(
   "parseSearch(%j) matches nothing",
   (q) => {
-    expect(parseSearch(q)).toEqual({ tsquery: null, words: [] });
+    expect(parseSearch(q)).toEqual({ tsquery: null, words: [], required: [] });
   },
 );
 
@@ -73,15 +73,22 @@ test("every query the parser makes is one Postgres accepts", async () => {
     "-a* -b* c:*",
     "1.2.3 v1 0x1F",
     "ab* cd* ef*",
+    "¹ -x",
+    "½",
+    "① foo",
   ];
   await t.run(async (db) => {
     for (const q of hostile) {
-      const { tsquery } = parseSearch(q);
+      const { tsquery, required } = parseSearch(q);
       if (tsquery === null) continue;
-      const row = await db.one<{ q: string }>(
-        sql`select to_tsquery('simple', ${tsquery})::text as q`,
+      const row = await db.one<{ q: string; words: boolean }>(
+        sql`select to_tsquery('simple', ${tsquery})::text as q,
+              (select bool_and(numnode(to_tsquery('simple', w)) > 0)
+               from unnest(${required}::text[]) as w) as words`,
       );
       expect(typeof row.q, q).toBe("string");
+      // A word Postgres makes nothing of fails the search's check, so it finds nothing.
+      expect(row.words, q).toBe(!["¹ -x", "½", "① foo"].includes(q));
     }
   });
 });

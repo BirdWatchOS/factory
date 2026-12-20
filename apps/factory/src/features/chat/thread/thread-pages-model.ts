@@ -14,14 +14,19 @@ export type ThreadFocus = "auto" | "latest" | "start";
 
 /**
  * The pages the panel holds: the opening page (null: the newest page, q.thread), the pages
- * loaded above it (`before` cursors) and below it (`after` cursors). A jump replaces the window
- * and bumps `generation`, which gives the list a fresh scroller.
+ * loaded above it (`before` cursors) and below it (`after` cursors). The newest page moves as
+ * replies arrive; `fill` holds the `after` cursors of the pages that close the gap it leaves above
+ * itself, and `pinned` the first reply it held when the window opened, which stays in the list.
+ * A jump replaces the window and bumps `generation`, which gives the list a fresh scroller.
  */
 export interface ThreadWindow {
   generation: number;
   opening: ThreadCursor | null;
   older: string[];
   newer: string[];
+  fill: string[];
+  /** The newest page's first reply when the window opened; null until that page loads. */
+  pinned: number | null;
   focus: ThreadFocus;
 }
 
@@ -36,8 +41,18 @@ export function openWindow(
     opening,
     older: [],
     newer: [],
+    fill: [],
+    pinned: null,
     focus,
   };
+}
+
+/**
+ * The reply a window at the newest page keeps from its first load: the page's first stored
+ * reply, or the first reply to come when the page has none.
+ */
+export function pinOf(head: ThreadData): number {
+  return pageRange(head)?.[0] ?? (messageNumber(head.root) ?? 0) + 1;
 }
 
 /**
@@ -68,7 +83,7 @@ export interface PageSlot {
 
 const byNumber = (a: string, b: string) => Number(a) - Number(b);
 
-/** The window's pages oldest first: before pages, the opening page, after pages. */
+/** The window's pages oldest first: before pages, fill pages, the opening page, after pages. */
 export function windowSlots(window: ThreadWindow): PageSlot[] {
   const slot = (cursor: ThreadCursor | null): PageSlot => ({
     key: cursor === null ? "head" : Object.entries(cursor)[0]!.join(":"),
@@ -76,6 +91,7 @@ export function windowSlots(window: ThreadWindow): PageSlot[] {
   });
   return [
     ...window.older.toSorted(byNumber).map((before) => slot({ before })),
+    ...window.fill.toSorted(byNumber).map((after) => ({ key: `fill:${after}`, cursor: { after } })),
     slot(window.opening),
     ...window.newer.toSorted(byNumber).map((after) => slot({ after })),
   ];
@@ -115,23 +131,32 @@ export function mergeThreadPages(pages: ReadonlyArray<ThreadData | undefined>): 
 }
 
 /**
- * A before cursor that closes a gap, or null. Only the newest page moves: as replies arrive its
- * first reply moves on, leaving a gap above the page that was loaded before it. Each page's
- * `older` must meet the page below it; where it does not, a page before that `older` fills in.
- * `opening` is the opening page and `pages` the before pages by cursor.
+ * An `after` cursor for a page that closes a gap, or null. Only the newest page moves: as replies
+ * arrive its first reply moves on, past the replies the window must keep showing. Those run up
+ * to the highest of the pinned reply and the before cursors (each before page ends right under
+ * its cursor, a reply). Fill pages cover them from there, each one starting after the last reply
+ * of the one before it, so the window gains about one page per 200 new replies and never two
+ * pages over the same replies. `fills` are the fill pages by cursor.
  */
 export function gapCursor(
   window: ThreadWindow,
   opening: ThreadData | undefined,
-  pages: ReadonlyMap<string, ThreadData | undefined>,
+  fills: ReadonlyMap<string, ThreadData | undefined>,
 ): string | null {
-  let above = opening;
-  for (const cursor of window.older.toSorted(byNumber).toReversed()) {
-    if (!above) return null;
-    if (above.older !== null && Number(above.older) > Number(cursor)) return above.older;
-    above = pages.get(cursor);
+  if (window.opening !== null || !opening || opening.older === null) return null;
+  const keep = Math.max(window.pinned ?? 0, ...window.older.map(Number));
+  if (keep <= 0) return null;
+  // Every reply up to `reach` is in the window.
+  let reach = keep - 1;
+  for (const cursor of window.fill.toSorted(byNumber)) {
+    if (Number(cursor) > reach) break;
+    const fill = fills.get(cursor);
+    if (!fill) return null;
+    const range = pageRange(fill);
+    if (range === null) return null;
+    reach = Math.max(reach, range[1]);
   }
-  return null;
+  return Number(opening.older) > reach + 1 ? String(reach) : null;
 }
 
 /** The numbers of a page's first and last stored reply, or null for an empty page. */
@@ -150,7 +175,9 @@ function pageRange(page: ThreadData): [number, number] | null {
 /**
  * Which pages stay live (their queries enabled, so live updates refetch them): pages not loaded
  * yet, the page at the newest reply, and the pages within one of those holding the replies on
- * screen. `visible` is the lowest and highest reply number on screen; null keeps every page live.
+ * screen. `visible` is the lowest and highest message number on screen (the root's number when
+ * only the opening post shows); null, before the screen is known, keeps every page live. When no
+ * loaded page holds those numbers, the nearest one counts as shown.
  */
 export function livePages(
   pages: ReadonlyArray<ThreadData | undefined>,
@@ -158,11 +185,12 @@ export function livePages(
 ): boolean[] {
   if (visible === null) return pages.map(() => true);
   const [low, high] = visible;
-  const shown = pages.flatMap((page, index) => {
-    const range = page ? pageRange(page) : null;
-    return range && range[0] <= high && range[1] >= low ? [index] : [];
-  });
-  if (shown.length === 0) return pages.map(() => true);
+  const ranges = pages.map((page) => (page ? pageRange(page) : null));
+  const distance = (range: [number, number] | null) =>
+    range === null ? Infinity : Math.max(0, range[0] - high, low - range[1]);
+  const nearest = Math.min(...ranges.map(distance));
+  if (nearest === Infinity) return pages.map(() => true);
+  const shown = ranges.flatMap((range, index) => (distance(range) === nearest ? [index] : []));
   const from = Math.min(...shown) - 1;
   const to = Math.max(...shown) + 1;
   return pages.map(

@@ -239,7 +239,9 @@ function registerTools(server: McpServer, caller: Caller) {
         'Find messages you can read: thread and task roots and their replies. Every word must match, in the title or the text. "exact phrase" keeps words together, -word leaves a word out, word* matches the start of a word. Best match first. Returns { results, next }; pass next back for the following page. Each result has id, root, kind (thread or task), channel (null for tasks), author, createdAt, excerpt, rootTitle and a task\'s state.',
       inputSchema: z.object({
         board,
-        q: z.string().min(1).max(200).describe("The search, at most 200 characters."),
+        q: z
+          .string()
+          .describe("The search, at most 200 characters once trimmed. A blank one finds nothing."),
         channel: channelFilter,
         limit: z
           .number()

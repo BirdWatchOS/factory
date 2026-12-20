@@ -65,9 +65,16 @@ function termQuery(term: Term): string {
  * The search language as one to_tsquery: every term must match, excluded terms must not.
  * `tsquery` is null when no term would match anything: an empty query, only punctuation, or only
  * exclusions (a search for what is missing would read the whole board). `words` are the words to
- * match, for excerpts.
+ * match, for excerpts. `required` holds each of them quoted for to_tsquery: Postgres makes no
+ * word of some characters the parser keeps (superscripts such as ¹, fractions such as ½, circled
+ * numbers such as ①), so the search checks in SQL that each one is a word, and finds nothing when
+ * one is not. Otherwise Postgres would drop it, and "¹ -x" would read the whole board.
  */
-export function parseSearch(q: string): { tsquery: string | null; words: string[] } {
+export function parseSearch(q: string): {
+  tsquery: string | null;
+  words: string[];
+  required: string[];
+} {
   const terms: Term[] = [];
   let i = 0;
   while (i < q.length && terms.length < MAX_TERMS) {
@@ -101,11 +108,13 @@ export function parseSearch(q: string): { tsquery: string | null; words: string[
     if (parts.length > 0) terms.push({ parts, prefix, negate });
   }
   const positive = terms.filter((term) => !term.negate);
-  if (positive.length === 0) return { tsquery: null, words: [] };
+  if (positive.length === 0) return { tsquery: null, words: [], required: [] };
   const negative = terms.filter((term) => term.negate);
+  const words = positive.flatMap((term) => term.parts);
   return {
     tsquery: [...positive, ...negative].map(termQuery).join(" & "),
-    words: positive.flatMap((term) => term.parts),
+    words,
+    required: words.map(quote),
   };
 }
 
@@ -136,6 +145,15 @@ interface Cursor {
 }
 
 const RANK = /^\d+(\.\d+)?(e[+-]?\d+)?$/;
+/** The range of Postgres's real: a rank outside it fails the cast. */
+const REAL_MAX = 3.4e38;
+const REAL_MIN = 1.2e-38;
+
+/** A rank Postgres can cast to real: 0, or a finite number within the real's range. */
+function fitsReal(rank: string): boolean {
+  const value = Number(rank);
+  return value === 0 || (Number.isFinite(value) && value >= REAL_MIN && value <= REAL_MAX);
+}
 
 function encodeCursor(cursor: Cursor): string {
   return base64urlnopad.encode(new TextEncoder().encode(JSON.stringify(cursor)));
@@ -153,7 +171,8 @@ function decodeCursor(value: string): Cursor {
     bad();
   }
   const { r, n } = (parsed ?? {}) as Partial<Cursor>;
-  if (typeof r !== "string" || !RANK.test(r) || !Number.isSafeInteger(n) || n! < 1) bad();
+  if (typeof r !== "string" || !RANK.test(r) || !fitsReal(r) || !Number.isSafeInteger(n) || n! < 1)
+    bad();
   return { r: r!, n: n! };
 }
 
@@ -176,7 +195,7 @@ export async function searchMessages(db: Reader, board: Board, caller: Caller, i
   }
   const scope = check.channelScope(input.channel);
   const after = input.next === undefined || input.next === "" ? null : decodeCursor(input.next);
-  const { tsquery, words } = parseSearch(q);
+  const { tsquery, words, required } = parseSearch(q);
   if (tsquery === null) return { results: [], next: null };
 
   // One query: the matches in channels the caller may read, ranked, then one page. The readable
@@ -187,6 +206,8 @@ export async function searchMessages(db: Reader, board: Board, caller: Caller, i
           from messages m
           where m.board_id = ${board.id} and m.deleted = false
             and ${SEARCH_VECTOR} @@ to_tsquery('simple', ${tsquery})
+            and (select bool_and(numnode(to_tsquery('simple', w)) > 0)
+                 from unnest(${required}::text[]) as w)
             and m.channel in (${readableChannelsSql(caller, board.id)})
             ${
               scope === null

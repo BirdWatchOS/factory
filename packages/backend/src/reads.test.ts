@@ -31,6 +31,7 @@ async function addReplies(
   root: number,
   count: number,
   authorOf: (i: number) => string = () => "user:toan",
+  channel = "general",
 ) {
   await t.run(async (db) => {
     const b = await db.one<{ id: string }>(sql`select id from boards where key = ${board}`);
@@ -41,7 +42,7 @@ async function addReplies(
       await db.insert("messages", {
         boardId: b.id,
         n: root + i,
-        channel: "general",
+        channel,
         re: root,
         replyTo: null,
         title: null,
@@ -305,9 +306,75 @@ test("GET threads/<id> passes the paging arguments through, and agents get no un
   expect(both.status).toBe(400);
   expect((both.body.error as { code: string }).code).toBe("invalid_request");
   expect((await get(`around=${root + 999}`)).status).toBe(404);
+  // Parsing is no stricter than before paging: an empty cursor is absent, and a limit that is not
+  // a whole number from 1 is ignored.
+  for (const query of ["before=", "after=", "around=", "before=&limit=", "limit=abc", "limit=0"]) {
+    const lenient = await get(query);
+    expect(lenient.status, query).toBe(200);
+    expect(ids(lenient.body as never), query).toEqual(replies(251, 450));
+  }
   const agent = await get("", "claude");
   expect(agent.body.firstUnread).toBeNull();
   expect([agent.body.unreadOlder, agent.body.unreadNewer]).toEqual([0, 0]);
+});
+
+test("a task's chat pages like a thread, and a service key needs a grant on ~tasks", async () => {
+  const t = await newTest();
+  await addBoard(t);
+  const toan = await addPerson(t, "toan", "owner");
+  const { task } = await toan.mutation(api.board.createTask, { board, title: "A busy task" });
+  const root = Number(task.id);
+  await addReplies(t, root, 250, undefined, "~tasks");
+  const replies = (from: number, to: number) =>
+    Array.from({ length: to - from + 1 }, (_, i) => String(root + from + i));
+  const read = (extra: Record<string, string> = {}) =>
+    toan.query(api.board.thread, { board, id: task.id, ...extra });
+
+  const head = await read();
+  expect(ids(head)).toEqual(replies(51, 250));
+  expect(head?.older).toBe(String(root + 51));
+  expect(head?.next).toBeNull();
+  expect(head?.truncated).toBe(true);
+  expect(head?.replyCount).toBe(250);
+  const above = await read({ before: head!.older! });
+  expect(ids(above)).toEqual(replies(1, 50));
+  expect(above?.older).toBeNull();
+  expect(above?.next).toBe(String(root + 50));
+  const start = await read({ after: task.id });
+  expect(ids(start)).toEqual(replies(1, 200));
+  expect(ids(await read({ after: start!.next! }))).toEqual(replies(201, 250));
+
+  const tokens = { without: "fsk_no_tasks", with: "fsk_tasks" };
+  await t.run(async (db) => {
+    for (const [name, token] of Object.entries(tokens)) {
+      await db.insert("tokens", {
+        kind: "service",
+        name,
+        principal: `service:${name}`,
+        hash: sha256Hex(token),
+        hint: "test",
+        can: [{ channel: name === "with" ? "~tasks" : "general", can: ["read"] }],
+        createdBy: "user:toan",
+        createdAt: Date.now(),
+        lastUsedAt: null,
+        revokedAt: null,
+      });
+    }
+  });
+  const get = async (token: string, query: string) => {
+    const response = await handleBoardApi(
+      new Request(`https://factory.test/api/v1/boards/main/threads/${task.id}?${query}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      }),
+    );
+    return { status: response.status, body: (await response.json()) as Record<string, unknown> };
+  };
+  for (const query of ["", `before=${root + 51}`, `after=${root}`, `around=${root + 100}`]) {
+    expect((await get(tokens.without, query)).status, query).toBe(404);
+  }
+  const granted = await get(tokens.with, `before=${root + 51}`);
+  expect(granted.status).toBe(200);
+  expect(ids(granted.body as never)).toEqual(replies(1, 50));
 });
 
 test("a thread returns your read mark, and no truncated flag when it is whole", async () => {

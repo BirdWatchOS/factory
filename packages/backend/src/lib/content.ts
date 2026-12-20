@@ -321,7 +321,11 @@ export async function postMessage(w: BoardWrite, input: PostInput): Promise<Post
     re = root.n;
     replyTo = target.re === null ? null : target.n;
     if (input.after !== undefined && input.after !== root.lastPostN) {
-      fail("newer_message", "A newer message arrived in this thread. Read it, then send again.");
+      fail(
+        "newer_message",
+        "A newer message arrived in this thread. Read the thread by its root ID, with no cursor, " +
+          "for the newest message; then send again with that message's ID as after.",
+      );
     }
   }
   if (Object.keys(labels).length > 0) need(w.caller, channel, "label");

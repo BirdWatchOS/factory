@@ -706,22 +706,32 @@ typing and speed all need them.
   thread's title and its text, so the title and text vectors are searched as one, with one GIN
   index on that combined expression (`messages_search`, migration `0005_search.sql`). The title
   is weighted above the text, so one rank puts title matches first, and the index covers live
-  messages only, as every search does (Proposed). One query ranks the matches in the channels
-  `readableChannelsSql` gives, before its limit, and pages with an opaque `next` cursor on the
+  messages only, as every search does (Proposed). A phrase may run from a title into its text.
+  Postgres makes no word of some characters the parser keeps (`¹`, `½`, `①`), so the query checks
+  that each word to match is one, and finds nothing when one is not (Proposed). One query ranks
+  the matches in the channels `readableChannelsSql` gives, before its limit, and pages with an opaque `next` cursor on the
   rank and the message number; so nothing is read and thrown away, and the old 200-hit cap is
   gone. `GET /search` and the MCP `search` tool answer `{ results, next }`. The viewer's
   `board.search` keeps answering a plain list, the first page, so tabs on an older build keep
-  working through a deploy, and no screen pages search until the search page (Proposed). Mod+K
-  and the link picker add `*` to the last word while you type, so `deploy fai` still finds
-  "deploy failed"; the HTTP API and MCP match exactly what they are sent. The channel search
-  says when it shows only its 20 best matches (Proposed). The two older indexes, one on titles
-  and one on text, are dropped by a later migration once production runs the new search. The
+  working through a deploy, and no screen pages search until the search page (Proposed). Mod+K,
+  the link picker and the channel search add `*` to the last word while you type, so
+  `deploy fai` still finds "deploy failed", and leave out a last word of one letter, so
+  `deploy f` keeps what `deploy` found; the HTTP API and MCP match exactly what they are sent.
+  The channel search asks for 21 results, shows 20, and says so only when more match. It and
+  Mod+K show a one-line hint of the language: "Every word must match. “exact phrase”, -leave out,
+  prefix*" (Proposed). The two older indexes, one on titles and one on text, are dropped by a later migration once production runs the new search. The
   filters come in Find and organise, as SQL with the access rule above, with their indexes: on
   `(board_id, created_at)`, on the author and on file names; no query reads them before then
   (Proposed). Two risks are measured on the load-test board in the Fast and correct wave: the
   `simple` text config does not stem, so "deploy" misses "deployed" (an `english` index beside it
-  would fix that); and ranking a common word reads every match. If ranking misses the speed
-  standard, relevance ranks the newest 5,000 matches and the page says so.
+  would fix that); and ranking a common word reads every match and builds each one's vector
+  again from its title and text, since the index stores no vector. The measure's search set
+  holds the most common seeded words and two-letter prefixes such as `de*`, which Mod+K sends
+  while you type. If ranking misses the speed standard, relevance ranks the newest 5,000 matches
+  and the page says so. That window still builds 5,000 vectors per search, so a stored vector
+  column with the index on it is the stronger fix (Proposed). The index is not per board, so a
+  search on `main` on dev also reads the load-test board's entries; `btree_gin` on the board and
+  the vector would keep them apart (Open).
 - **Sidebar.** Table `sidebar_prefs (principal, board_id, sections jsonb, channels jsonb)`. Drag
   uses `@dnd-kit`, the package T3 Code uses.
 - **All unreads.** A backend `unreads(board)` query reuses the sidebar's read marks and follows.

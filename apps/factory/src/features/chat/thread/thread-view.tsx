@@ -393,13 +393,17 @@ function ThreadBody({
       markSoon(highestSeen);
   }, [anchorArmed, active, holdRead, caughtUp, highestSeen, markSoon]);
 
-  // Which replies are on screen, so pages far from it stop refetching.
+  // Which replies are on screen, so pages far from it stop refetching. When only the items
+  // above the replies show (the opening post, Linked, the divider), the root's number stands in,
+  // so the first page stays live and the rest go idle.
   const visibleNumbers = visibility.visibleMessageIds
     .map((key) => {
       const message = byKey.get(key);
       return key === "root" || key === "task" || !message ? null : messageNumber(message);
     })
     .filter((n) => n !== null);
+  const onlyAbove = visibleNumbers.length === 0 && visibility.visibleMessageIds.length > 0;
+  if (onlyAbove && rootN !== null) visibleNumbers.push(rootN);
   const lowestShown = visibleNumbers.length > 0 ? Math.min(...visibleNumbers) : null;
   const highestShown = visibleNumbers.length > 0 ? Math.max(...visibleNumbers) : null;
   const { showRange } = pages;
@@ -645,7 +649,10 @@ function ThreadBody({
 
   // The header's scroll border belongs to this thread's list; the next thread starts without it.
   useEffect(() => () => onScrolledChange(false), [onScrolledChange]);
-  // The strip stands in for the opening post while it is scrolled away or not loaded yet.
+  // The strip stands in for the opening post while it is scrolled away or not loaded yet. While
+  // it is not loaded, it also counts as hidden, so the frame it first renders in keeps the strip
+  // until it is measured, rather than blinking it off.
+  if (!showOpening && !openingHidden) setOpeningHidden(true);
   const stripShown = !showOpening || openingHidden;
   useEffect(() => onStripChange(stripShown), [stripShown, onStripChange]);
   useEffect(() => () => onStripChange(false), [onStripChange]);

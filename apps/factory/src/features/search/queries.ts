@@ -16,18 +16,29 @@ export const SEARCH_MAX_LENGTH = 200;
 const SEARCH_LIMIT = 20;
 const DEBOUNCE_MS = 250;
 
+/** Letters and digits in a word. */
+const wordChars = (word: string) => word.match(/[\p{L}\p{N}]/gu)?.length ?? 0;
+
 /**
  * The search as typed so far, with the last word as a prefix: every word must match on the
- * server, so "deploy fai" finds "deploy failed" while you type. Adds `*` to the last word only
- * when the text does not end in a space, no phrase is open, the word is not excluded (-word) or
- * already a prefix, and it ends in at least 2 letters or digits.
+ * server, so "deploy fai" finds "deploy failed" while you type. The text is trimmed and cut to
+ * the server's 200 characters. A last word just begun (one letter or digit, or a lone "-") is
+ * left out until it has two, so "deploy f" still shows what "deploy" found. Then `*` goes on the
+ * last word when no phrase is open, the word is not excluded (-word) or already a prefix, it ends
+ * in at least 2 letters or digits, and the `*` fits in the 200 characters.
  */
 export function asYouType(text: string): string {
-  if (text === "" || /\s$/.test(text)) return text;
-  if ((text.match(/"/g)?.length ?? 0) % 2 === 1) return text;
-  const last = text.split(/\s/).at(-1) ?? "";
-  if (last.startsWith("-") || last.endsWith("*")) return text;
-  return /[\p{L}\p{N}]{2}$/u.test(last) ? `${text}*` : text;
+  let query = text.trim().slice(0, SEARCH_MAX_LENGTH).trimEnd();
+  if ((query.match(/"/g)?.length ?? 0) % 2 === 1) return query;
+  let last = query.split(/\s/).at(-1) ?? "";
+  if (last !== query && !last.endsWith("*") && wordChars(last) < 2) {
+    query = query.slice(0, query.length - last.length).trimEnd();
+    last = query.split(/\s/).at(-1) ?? "";
+  }
+  if (last.startsWith("-") || last.endsWith("*") || query.length >= SEARCH_MAX_LENGTH) {
+    return query;
+  }
+  return /[\p{L}\p{N}]{2}$/u.test(last) ? `${query}*` : query;
 }
 
 export interface MessageSearch {
@@ -43,7 +54,7 @@ export interface MessageSearch {
  * word is a prefix (asYouType).
  */
 export function useMessageSearch(board: string, query: string): MessageSearch {
-  const text = query.trim().slice(0, SEARCH_MAX_LENGTH);
+  const text = query.trim();
   const [debounced] = useDebouncedValue(text, { wait: DEBOUNCE_MS });
   const settled = useDeferredValue(debounced);
   const active = settled.length >= SEARCH_MIN_LENGTH;

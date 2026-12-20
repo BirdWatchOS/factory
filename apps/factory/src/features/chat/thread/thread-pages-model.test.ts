@@ -9,6 +9,7 @@ import {
   mergeThreadPages,
   openingFor,
   openWindow,
+  pinOf,
   type ThreadWindow,
   windowSlots,
 } from "./thread-pages-model";
@@ -105,8 +106,23 @@ describe("the window's pages", () => {
       opening: { after: "1" },
       older: [],
       newer: [],
+      fill: [],
+      pinned: null,
       focus: "start",
     });
+  });
+  it("puts fill pages between the before pages and the newest page", () => {
+    const window: ThreadWindow = { ...openWindow(null), older: ["801"], fill: ["1000", "800"] };
+    expect(windowSlots(window)).toEqual([
+      { key: "before:801", cursor: { before: "801" } },
+      { key: "fill:800", cursor: { after: "800" } },
+      { key: "fill:1000", cursor: { after: "1000" } },
+      { key: "head", cursor: null },
+    ]);
+  });
+  it("pins the newest page's first reply, or the first reply to come", () => {
+    expect(pinOf(page(801, 1000))).toBe(801);
+    expect(pinOf(page(2, 1, { older: null }))).toBe(2);
   });
 });
 
@@ -141,30 +157,82 @@ describe("merging pages", () => {
   });
 });
 
+/**
+ * The server for a thread whose replies are numbered 2 to `newest`: the newest page, and the
+ * page after a cursor, 200 replies each.
+ */
+function server(newest: number) {
+  return {
+    head: () => page(Math.max(2, newest - 199), newest, newest > 201 ? {} : { older: null }),
+    after: (cursor: string) =>
+      page(Number(cursor) + 1, Math.min(Number(cursor) + 200, newest), {
+        older: String(Number(cursor) + 1),
+        next: Number(cursor) + 200 < newest ? String(Number(cursor) + 200) : null,
+      }),
+  };
+}
+
+/** Adds fill pages, as use-thread-pages does, until the window has no gap. */
+function fillGaps(window: ThreadWindow, newest: number): ThreadWindow {
+  const at = server(newest);
+  const fill = [...window.fill];
+  for (;;) {
+    const current = { ...window, fill };
+    const fills = new Map(fill.map((cursor) => [cursor, at.after(cursor)]));
+    const gap = gapCursor(current, at.head(), fills);
+    if (gap === null || fill.includes(gap)) return current;
+    fill.push(gap);
+  }
+}
+
 describe("gaps between pages", () => {
-  it("fills the gap the newest page leaves as replies arrive", () => {
-    const window: ThreadWindow = { ...openWindow(null), older: ["801"] };
-    const pages = new Map([["801", page(601, 800)]]);
+  it("fills the gap above the newest page from the page above it", () => {
+    const window: ThreadWindow = { ...openWindow(null), pinned: 801, older: ["801"] };
+    const fills = new Map<string, ThreadData>();
     // Nothing new: the newest page still starts at 801.
-    expect(gapCursor(window, page(801, 1000), pages)).toBeNull();
-    // 50 new replies moved the newest page on to 851.
-    expect(gapCursor(window, page(851, 1050), pages)).toBe("851");
+    expect(gapCursor(window, page(801, 1000), fills)).toBeNull();
+    // 50 new replies moved the newest page on to 851: one page from 801 covers them.
+    expect(gapCursor(window, page(851, 1050), fills)).toBe("800");
+    const filled = { ...window, fill: ["800"] };
+    fills.set("800", page(801, 1000, { next: "1000" }));
+    expect(gapCursor(filled, page(851, 1050), fills)).toBeNull();
+    // 250 new replies: the next fill page starts after the last reply of the first one.
+    expect(gapCursor(filled, page(1051, 1250), fills)).toBe("1000");
   });
-  it("keeps filling while a filler page does not reach the page below", () => {
-    const window: ThreadWindow = { ...openWindow(null), older: ["801", "1301"] };
-    const pages = new Map([
-      ["801", page(601, 800)],
-      ["1301", page(1101, 1300)],
-    ]);
-    expect(gapCursor(window, page(1301, 1500), pages)).toBe("1101");
-    const filled: ThreadWindow = { ...window, older: [...window.older, "1101"] };
-    pages.set("1101", page(901, 1100));
-    expect(gapCursor(filled, page(1301, 1500), pages)).toBe("901");
+  it("keeps the newest page's first reply when no page above is loaded", () => {
+    const window: ThreadWindow = { ...openWindow(null), pinned: 801 };
+    expect(gapCursor(window, page(801, 1000), new Map())).toBeNull();
+    expect(gapCursor(window, page(802, 1001), new Map())).toBe("800");
   });
-  it("waits for pages that are still loading", () => {
-    const window: ThreadWindow = { ...openWindow(null), older: ["801", "1301"] };
+  it("waits for pages that are still loading, and leaves other openings alone", () => {
+    const window: ThreadWindow = { ...openWindow(null), pinned: 801, fill: ["800"] };
     expect(gapCursor(window, undefined, new Map())).toBeNull();
-    expect(gapCursor(window, page(1301, 1500), new Map([["1301", undefined]]))).toBeNull();
+    expect(gapCursor(window, page(1051, 1250), new Map([["800", undefined]]))).toBeNull();
+    expect(gapCursor({ ...openWindow(null), older: [] }, page(851, 1050), new Map())).toBeNull();
+    const around: ThreadWindow = { ...openWindow({ around: "500" }), pinned: 801 };
+    expect(gapCursor(around, page(851, 1050), new Map())).toBeNull();
+  });
+  it("keeps the window and its live pages bounded while replies arrive", () => {
+    // 1,000 replies; the reader loaded the page above the newest one and reads replies 700-720.
+    let window: ThreadWindow = { ...openWindow(null), pinned: 802, older: ["802"] };
+    for (let newest = 1001; newest <= 1400; newest++) {
+      window = fillGaps(window, newest);
+      const slots = windowSlots(window);
+      const at = server(newest);
+      const pages = slots.map((slot) =>
+        slot.cursor === null
+          ? at.head()
+          : "before" in slot.cursor
+            ? page(602, 801, { next: "801" })
+            : at.after((slot.cursor as { after: string }).after),
+      );
+      // One page per 200 new replies at most, never one per reply.
+      expect(window.fill.length).toBeLessThanOrEqual(Math.ceil((newest - 1000) / 200));
+      expect(livePages(pages, [700, 720]).filter(Boolean).length).toBeLessThanOrEqual(3);
+      // Every reply from the page above to the newest is in the window.
+      const merged = mergeThreadPages(pages);
+      expect(merged.replies.length).toBe(newest - 602 + 1);
+    }
   });
 });
 
@@ -178,6 +246,9 @@ describe("which pages stay live", () => {
   ];
   it("keeps every page live until the screen is known", () => {
     expect(livePages(pages, null)).toEqual([true, true, true, true, true]);
+  });
+  it("counts the nearest page as shown when only the opening post is on screen", () => {
+    expect(livePages(pages, [1, 1])).toEqual([true, true, false, false, true]);
   });
   it("keeps the pages on screen, one each side, and the newest page live", () => {
     expect(livePages(pages, [210, 230])).toEqual([true, true, true, false, true]);

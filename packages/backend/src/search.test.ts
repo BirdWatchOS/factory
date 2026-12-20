@@ -91,6 +91,20 @@ test("every word must match, in the title or the text", async () => {
   expect(await q("-deploy")).toEqual([]);
 });
 
+test("a word Postgres cannot index finds nothing, rather than being dropped", async () => {
+  const { toan, ana } = await setup();
+  await thread(toan, "orbit one");
+  await thread(toan, "orbit two");
+  await thread(toan, "something else");
+  const q = (text: string) => ana.query(api.board.search, { board, q: text });
+  expect((await q("orbit")).length).toBe(2);
+  // Superscripts, fractions and circled numbers make no word in to_tsquery('simple'). Without the
+  // check, "⁰ -zzz" would be a pure exclusion that reads every message on the board.
+  for (const text of ["⁰ -zzz", "¹ -orbit", "orbit ¹", "½", "① foo", '"orbit ²"', "²*"]) {
+    expect(await q(text), text).toEqual([]);
+  }
+});
+
 test("a reply matches on its own text, and a deleted message never matches", async () => {
   const { toan, ana } = await setup();
   const root = await thread(toan, "Kubernetes rollout plan");
@@ -179,6 +193,10 @@ test("bad input fails with invalid_request", async () => {
     forged({ r: "0.5", n: -1 }),
     forged({ r: "0.5" }),
     forged(["0.5", 1]),
+    // Ranks a real cannot hold: Postgres would fail the cast.
+    forged({ r: "1e400", n: 1 }),
+    forged({ r: "1e-60", n: 1 }),
+    forged({ r: "9".repeat(60), n: 1 }),
     "x".repeat(201),
   ]) {
     expect(await q({ next }), next).toBe("invalid_request");
@@ -279,4 +297,6 @@ test("GET /search answers { results, next } and honours channel, limit and next"
   expect((await get("q=orbit&next=bad")).body).toEqual({
     error: { code: "invalid_request", message: "next is not a value this search returned." },
   });
+  const huge = Buffer.from(JSON.stringify({ r: "1e400", n: 1 })).toString("base64url");
+  expect((await get(`q=orbit&next=${huge}`)).status).toBe(400);
 });

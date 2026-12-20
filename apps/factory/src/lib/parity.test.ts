@@ -124,6 +124,9 @@ const COVERED: Record<string, Covered> = {
     route: ({ board: _board, ...query }) => ({ path: "search", query }),
     cases: [
       { args: { q: "orbit" }, versus: { q: "check" } },
+      // A blank search finds nothing; the 200 characters count after trimming.
+      { args: { q: "" }, versus: { q: "orbit" } },
+      { args: { q: `${" ".repeat(10)}orbit ${"x".repeat(190)}` }, versus: { q: "orbit" } },
       { args: { q: "orbit", board: "side" }, versus: { q: "orbit" } },
       { args: { q: "orbit", channel: "ops" }, versus: { q: "orbit" } },
       { args: { q: "orbit", limit: 1 }, versus: { q: "orbit" } },

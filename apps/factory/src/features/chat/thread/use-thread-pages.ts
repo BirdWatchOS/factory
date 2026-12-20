@@ -1,6 +1,6 @@
 // The thread panel's replies, 200 at a time. One window of contiguous pages opens at the newest
 // reply, the first unread reply or a linked message, and grows both ways as you scroll; a jump
-// replaces it. The rules are pure in thread-pages-model.ts.
+// replaces it. At the newest reply, no reply leaves the list as new ones arrive. The rules are pure in thread-pages-model.ts.
 import { useStableCallback } from "@birdwatch/factory-ui/src/vendor/t3code/hooks/useStableCallback";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
@@ -16,6 +16,7 @@ import {
   mergeThreadPages,
   openingFor,
   openWindow,
+  pinOf,
   type ThreadCursor,
   type ThreadWindow,
   windowSlots,
@@ -108,15 +109,22 @@ export function useThreadPages({
     setWindow(openWindow(null, current.focus, current));
   }
 
-  // Fill a gap the newest page left as replies arrived.
-  if (current !== null && openingPage !== undefined) {
-    const before = new Map<string, ThreadData | undefined>();
-    slots.forEach((slot, index) => {
-      if (slot.cursor && "before" in slot.cursor) before.set(slot.cursor.before, pages[index]);
-    });
-    const gap = gapCursor(current, openingPage, before);
-    if (gap !== null && !current.older.includes(gap)) {
-      setWindow({ ...current, older: [...current.older, gap] });
+  // At the newest page, keep its first reply in the list, and fill the gap the page leaves above
+  // itself as replies arrive.
+  if (current !== null && current.opening === null && openingPage !== undefined) {
+    if (current.pinned === null) {
+      setWindow({ ...current, pinned: pinOf(openingPage) });
+    } else {
+      const fills = new Map<string, ThreadData | undefined>();
+      slots.forEach((slot, index) => {
+        if (slot.key.startsWith("fill:") && slot.cursor && "after" in slot.cursor) {
+          fills.set(slot.cursor.after, pages[index]);
+        }
+      });
+      const gap = gapCursor(current, openingPage, fills);
+      if (gap !== null && !current.fill.includes(gap)) {
+        setWindow({ ...current, fill: [...current.fill, gap] });
+      }
     }
   }
 
