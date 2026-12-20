@@ -74,6 +74,7 @@ import { SHORTCUTS, shortcutText, useIsMac, useShellHotkeys } from "./shortcuts"
 import { BoardSidebar } from "./sidebar/board-sidebar";
 import { channelOrder } from "./sidebar/channel-tree-model";
 import { SidebarCookieSync } from "./sidebar/sidebar-cookie-sync";
+import { UploadStatus } from "./upload-status";
 import { useTabTitle } from "./use-tab-title";
 
 const subscribeResize = (onChange: () => void) => {
@@ -394,7 +395,12 @@ function ShellMain({ children }: { children: ReactNode }) {
             <PageChromeProvider
               banner={<ConnectionBanner />}
               leading={<HistoryButtons />}
-              controls={<PanelToggles />}
+              controls={
+                <>
+                  <UploadStatus />
+                  <PanelToggles />
+                </>
+              }
             >
               {children}
             </PageChromeProvider>

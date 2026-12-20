@@ -4,7 +4,8 @@
 // along the chip's bottom edge (file chips also say "45% · about 2 min left"; a tile says
 // "Waiting", "Starting…" or "Waiting for connection" over its picture); its X cancels the upload,
 // and focus moves to the next chip's X (or the text when none is left). A failed chip says why
-// and offers Retry. The chips are a list labelled "Attachments".
+// and offers Retry. The chips are a list labelled "Attachments". A waiting send's row shows its
+// chips read-only: no X and no Retry on the chips (the row has Cancel and Retry).
 // After t3code@cba2f06 apps/web/src/components/chat/ComposerAttachmentStrip.tsx
 // (ComposerAttachmentMediaRow and ComposerAttachmentFileList).
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
@@ -127,10 +128,12 @@ function Tile({
   item,
   now,
   onOpen,
+  readOnly,
 }: {
   item: UploadItem;
   now: number;
   onOpen: (opener: HTMLElement) => void;
+  readOnly: boolean;
 }) {
   const [broken, setBroken] = useState(false);
   const video = item.type.startsWith("video/");
@@ -197,18 +200,19 @@ function Tile({
         </span>
       ) : null}
       {inFlight(item) ? <ProgressBar item={item} now={now} /> : null}
-      <RemoveButton item={item} />
+      {readOnly ? null : <RemoveButton item={item} />}
     </div>
   );
 }
 
-function FileChip({ item, now }: { item: UploadItem; now: number }) {
+function FileChip({ item, now, readOnly }: { item: UploadItem; now: number; readOnly: boolean }) {
   const Icon = FILE_ICONS[fileIconName(item)];
   const failed = item.status === "failed";
   return (
     <div
       className={cn(
-        "relative flex h-16 w-60 max-w-60 shrink-0 items-center gap-2.5 rounded-lg border bg-background ps-2.5 pe-8",
+        "relative flex h-16 w-60 max-w-60 shrink-0 items-center gap-2.5 rounded-lg border bg-background ps-2.5",
+        readOnly ? "pe-2.5" : "pe-8",
         failed ? "border-destructive/70" : "border-border/80",
       )}
     >
@@ -234,7 +238,7 @@ function FileChip({ item, now }: { item: UploadItem; now: number }) {
           {chipStatus(item, now)}
         </span>
       </div>
-      {failed && item.retryable ? (
+      {failed && item.retryable && !readOnly ? (
         <Button
           className="shrink-0"
           onClick={() => uploads.retry(item.localId)}
@@ -247,13 +251,21 @@ function FileChip({ item, now }: { item: UploadItem; now: number }) {
         </Button>
       ) : null}
       {inFlight(item) ? <ProgressBar item={item} now={now} /> : null}
-      <RemoveButton item={item} />
+      {readOnly ? null : <RemoveButton item={item} />}
     </div>
   );
 }
 
-/** A composer's chips; nothing when it has none. */
-export function AttachmentTray({ composer, className }: { composer: string; className?: string }) {
+/** A composer's chips; nothing when it has none. `readOnly`: a waiting send's, with no X. */
+export function AttachmentTray({
+  composer,
+  className,
+  readOnly = false,
+}: {
+  composer: string;
+  className?: string;
+  readOnly?: boolean;
+}) {
   const items = useUploads(composer);
   const me = useMe();
   const ticking = items.some((item) => item.status === "uploading");
@@ -283,9 +295,14 @@ export function AttachmentTray({ composer, className }: { composer: string; clas
       {items.map((item) => (
         <li className="shrink-0" key={item.localId}>
           {showsTile(item) ? (
-            <Tile item={item} now={now} onOpen={(opener) => open(item, opener)} />
+            <Tile
+              item={item}
+              now={now}
+              onOpen={(opener) => open(item, opener)}
+              readOnly={readOnly}
+            />
           ) : (
-            <FileChip item={item} now={now} />
+            <FileChip item={item} now={now} readOnly={readOnly} />
           )}
         </li>
       ))}

@@ -9,12 +9,13 @@ import { useSuspenseQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 
 import { NoProfile } from "~/components/no-profile";
-import { Page, type PageCrumb } from "~/components/page";
+import { Page, PageChromeProvider, type PageCrumb } from "~/components/page";
 import { LiveUpdates } from "~/data/live-updates";
 import { q } from "~/data/queries";
 import { SettingsNav } from "~/features/settings/settings-nav";
 import { useShownSettingsSection } from "~/features/settings/use-settings-section";
 import { NavigationProgress } from "~/shell/navigation-progress";
+import { UploadStatus } from "~/shell/upload-status";
 
 export function SettingsLayout({ children }: { children: ReactNode }) {
   const { data: me } = useSuspenseQuery(q.me());
@@ -27,7 +28,10 @@ export function SettingsLayout({ children }: { children: ReactNode }) {
         <SettingsNav owner={me.role === "owner"} />
         <main className="flex min-h-0 min-w-0 flex-1 flex-col outline-none" id="main" tabIndex={-1}>
           <NavigationProgress />
-          <SettingsPage>{children}</SettingsPage>
+          {/* Uploads and waiting sends from the board carry on here, and show in the top bar. */}
+          <PageChromeProvider controls={<UploadStatus />}>
+            <SettingsPage>{children}</SettingsPage>
+          </PageChromeProvider>
         </main>
       </div>
     </>

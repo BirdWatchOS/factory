@@ -142,13 +142,34 @@ server. The plan is [Files and uploads](../plans/board/12-completeness.md#files-
 | `files-list.tsx`, `files-list-store.ts`                    | The Files list in the right panel: one channel's files, one task's, or every file the person can read on the board (the stand-in for `has:file` search). It opens from the channel's top bar, the channel details' Files section, a task's Show all and Mod+K's Files. Its toolbar: This channel or All channels on a channel page, Filter by name, kind chips, Shared by (you first, as Me) and the sort. An image row opens the viewer with the listed images as its gallery, any other row the file page; Open in thread shows the thread, the message flashed; its Back brings the list back, focused on that row. Images shows a grid of 96 px thumbnails. 50 more load near the end (Try again if that fails); arrows move between rows. Screen readers hear each filter's count. A zustand store keeps the filters, scroll and row (`shell/files-panel.ts` decides when the list comes back).    |
 | `queries.ts`, `files-list-model.ts`, `file-row.tsx`        | `files.listFiles` as TanStack Query's infinite query (50 to a page, under the backend queries' key prefix, so live updates refresh it), its arguments, and the rows' pure helpers; the list's words, empty states and arrow-key moves; the compact file row (a 32 px thumbnail or kind icon, name, size, who shared it, where in All, when) and the grid's tile.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `task-files.tsx`                                           | A task's "Shared in the chat" in `TaskDetails`: its chat's files (`chatOnly`), newest first, each once, leaving out the brief's files, which show under the brief. Up to 5 rows, then Show all files on this task (the task's Files list; no number, as it also has the brief's files and a row per message). A failed load shows Try again.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `waiting-sends.ts`, `waiting-row.tsx`                      | Waiting sends (Proposed): Send in a thread's or task's message box while files upload, or behind an earlier waiting send, moves the box's chips to the send's own tray (`send:<key>`) and empties the box. The row after the replies shows its text, its chips read-only with live progress, and "Uploading 2 files…" with Cancel, or "Waiting for the message above to upload" with Send now, or "Not sent: report.pdf failed to upload" with Retry, Edit and Discard. Sends from one box post in order, with their own idempotency key, through the box's post (`chat/composer/waiting-sender.tsx`, on every signed-in page), so the pending row takes the row's React key. A failed one holds up nothing. Kept in the tab's memory: a reload drops them.                                                                                                                                             |
 
 A thread's or channel's message box keeps its finished files in its saved draft
 (`chat/composer/draft-files.ts`, listening to the upload queue), so a file that finishes while
 the box is closed comes back after a reload; each tab writes only the files it added or removed.
 A refused edit of a message reopens the editor with the files it added. Closing the New task
 dialog any way while files upload asks first. A failed file in the message box says so above
-Send.
+Send. Edit on a send the server refused puts its files back in the tray with its text, and
+Discard discards them. A waiting send gets a fresh idempotency key, so it never reuses the key
+of a refused send whose text came back into the box; that refused send's row goes. Each waiting
+send's record has the shape the later offline send queue will store: its target (board,
+channel, thread or task), text, files with their IDs as they become known, and status (waiting,
+failed or sending).
+
+The top bar of board pages and Settings shows the tab's uploads and waiting sends
+(`shell/upload-status.tsx`): "Uploading 2 files…" with a ring of the bytes sent, or "1 message
+not sent" in red when a waiting send's file failed. Its popover lists each upload with where it
+goes, its progress, Cancel (or Retry for a failed file of a waiting send) and Open. Open goes to
+the thread on its own board. `UploadsHost`, mounted once for every signed-in page
+(`app/(signed-in)/signed-in.tsx`), keeps waiting sends posting from any page, and shows the
+failure toasts. When an upload or a waiting send's file fails while its thread is not open, a
+toast says "report.pdf failed to upload in <thread title>" with Open. When a waiting send's post
+is refused while its thread is not open, a toast says "Message not sent in <thread title>" with
+Open; if the thread was deleted or the person can no longer post there, it offers Copy text
+instead. A waiting row's status is not a live region: the uploads' one live region says when a
+waiting send fails or posts. Leaving the page with uploads or waiting sends asks the browser's
+"Leave site?" question, and as the page goes it discards its unfinished uploads with one
+`keepalive` request per 10 files (`callOnLeave` in `data/call.ts`).
 
 A task's brief shows its files under the brief in `TaskDetails`, also when the brief has no
 text. Its chat's files show below in "Shared in the chat" (`task-files.tsx`), so no file shows

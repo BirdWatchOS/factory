@@ -9,10 +9,12 @@ import { useRememberSettingsReturn } from "~/features/settings/return-path";
 import { stringifySearch } from "~/lib/router";
 import { useSession } from "~/lib/session";
 import { TimeZoneProvider } from "~/lib/time";
+import { UploadsHost } from "~/shell/upload-status";
 
 // Every page under here needs a signed-in person, keeps its data live (data/live-updates.tsx) and
 // shows people's profile photos (features/files/photos.tsx). Someone signed out goes to /sign-in,
-// which brings them back here afterwards.
+// which brings them back here afterwards. The tab's uploads and waiting sends carry on across these
+// pages (shell/upload-status.tsx, UploadsHost).
 export function SignedIn({ children }: { children: ReactNode }) {
   use(browser("The signed-in pages read the session and the remembered layout in the browser."));
   const session = useSession();
@@ -22,6 +24,7 @@ export function SignedIn({ children }: { children: ReactNode }) {
       <LiveUpdatesProvider>
         <PhotosProvider>
           <RememberSettingsReturn />
+          <UploadsHost />
           {children}
         </PhotosProvider>
       </LiveUpdatesProvider>

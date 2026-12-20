@@ -1630,8 +1630,10 @@ Two words: a **file** is an upload stored in S3 with a row in the `files` table;
   message. With the attach button, by pasting, or by dropping anywhere on the panel (a
   full-panel drop target appears). A message may be only files, such as a screenshot with no
   text: today both the composer and `postMessage` refuse empty text.
-- See each file upload with a progress bar and Cancel. Text stays editable; Send waits until the
-  uploads finish.
+- See each file upload with a progress bar and Cancel. Text stays editable. Send works at once
+  in a thread's or task's message box: the message shows in the thread as a
+  [waiting send](../../design/02-glossary.md#board-proposed-plan-d64) and posts when its files finish (Proposed); the New thread and New task dialogs and the message
+  editor wait for the uploads before they post.
 - See images inline at their real shape with a blurred placeholder, so the timeline never jumps;
   several images show in justified rows, every one of them and none cropped. Open them in a
   full-screen viewer with arrows, swipe, zoom, download and keyboard keys. Video (`.mov` from Macs

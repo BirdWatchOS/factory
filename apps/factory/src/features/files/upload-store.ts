@@ -180,7 +180,8 @@ export function traySummary(items: readonly UploadItem[]) {
 
 /**
  * When Send works: the message has text or a file, the text is not too long, and no file
- * failed (retry or remove it first). While files upload, Send waits for them.
+ * failed (retry or remove it first). `waits`: files still upload. The dialogs and the message
+ * editor then wait for them; a thread's message box sends a waiting send (waiting-sends.ts).
  */
 export function sendRule(input: {
   hasText: boolean;
@@ -736,6 +737,34 @@ export function createUploadQueue(deps: UploadDeps) {
       drop(new Set(taken.map((item) => item.localId)));
       setNotice(composer, []);
       return taken;
+    },
+
+    /**
+     * Moves every chip of one tray to the end of another, uploads and all: a waiting send takes
+     * its message box's chips, and Cancel or Edit puts them back. Nothing restarts or is
+     * discarded.
+     */
+    move(from: string, to: string): void {
+      if (from === to) return;
+      useUploadStore.setState((state) => {
+        const moving = state.lists[from];
+        if (!moving || moving.length === 0) return state;
+        const lists = { ...state.lists };
+        delete lists[from];
+        lists[to] = [...(lists[to] ?? []), ...moving.map((item) => ({ ...item, composer: to }))];
+        const notices = { ...state.notices };
+        delete notices[from];
+        return { lists, notices };
+      });
+    },
+
+    /** The IDs of files this tab started uploading that are not ready yet, for leaving the page. */
+    unfinishedFileIds(): string[] {
+      const ids: string[] = [];
+      for (const list of Object.values(useUploadStore.getState().lists)) {
+        for (const item of list) if (item.fileId && inFlight(item)) ids.push(item.fileId);
+      }
+      return ids;
     },
 
     /**
