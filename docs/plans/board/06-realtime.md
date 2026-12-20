@@ -588,7 +588,7 @@ Rules:
    it still can. Neither an inbox item nor a follow ever grants access ([05](./05-identity-access.md#what-hiding-means)).
 6. Holds go to the owner's person, not to the agent that made the task, because a person answers
    holds. Under P152 they also go to the person the task is assigned to and the person whose
-   agent placed the hold, who may answer them too ([04](./04-tasks.md#task-status-moves)). The same people get a failed task, which they may reopen; when only disabled people could answer, board owners do. When the owner is a service principal, such as a watcher, the `held` reason goes to
+   agent placed the hold, who may answer them too ([04](./04-tasks.md#task-status-moves)). The same people get a failed task, which they may reopen; when only disabled people could answer, board owners do. An agent's person gets the agent's task that it hasn't picked back up within 30 minutes, with the reason `not_picked_up` ([12](./12-completeness.md#task-status-beside-task-state)). When the owner is a service principal, such as a watcher, the `held` reason goes to
    board owners (`manage` on the task scope, P106). Mentions and assignments go to exactly the
    actor named. A person can open each of their agents' inboxes from the viewer, since the agents
    are their profiles.

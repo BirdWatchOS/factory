@@ -267,12 +267,22 @@ no way to load older ones.
   attached again.
 - **Group mentions.** `@channel` and `@here` become mention tokens that `content.ts` expands into
   mention rows for the channel's members. More than 10 people asks the sender to confirm. User
-  groups: tables `user_groups (handle, name)` and `user_group_members`, managed by owners and
-  admins in Settings → People. A group handle can't clash with a person's or agent's handle.
-  Group mentions ship with direct messages, so a pilot team can page a rota. Until channel
-  posting rules arrive, only people may use `@channel` and `@here`; from an agent or a service
-  they stay plain text, so a runaway agent can't page a whole channel. User groups work for
-  agents too.
+  groups: tables `user_groups (handle, name)` and `user_group_members`. Owners and admins create,
+  rename and delete groups in Settings → People. Any member of a group adds and removes its
+  members, as in Slack, so a team lead keeps `@oncall` current each week. `/user-groups` also
+  takes member changes from a service key with `manage`, so a rota script can keep `@oncall` in
+  step with the on-call schedule. Each change is in the audit log. A group handle can't clash with
+  a person's or agent's handle. Group mentions ship with direct messages, so a pilot team can page
+  a rota. Until channel posting rules arrive, only people may use `@channel` and `@here`; from an
+  agent or a service they stay plain text, so a runaway agent can't page a whole channel. User
+  groups work for agents too.
+- **Group mentions at scale.** 03's limit of 50 mentioned actors in a message
+  ([03](./03-model.md#mentions)) counts only actors named one by one. A group mention expands in
+  one set-based insert with no cap, so `@channel` reaches all 300 members of a channel. An edit
+  compares the message's group tokens, not their expanded rows. A group mention the message
+  already had keeps the people it reached, so an edit after the rota changes pages nobody new;
+  only a group mention the edit adds is expanded then, as 03's rule that an edit pings only the
+  actors it adds says.
 - **Channel archive and posting rules.** Columns `channels.archived_at` and
   `channels.post_policy` (`everyone` or `managers`) and `channels.broadcast_policy` (who may use
   `@channel` and `@here`; by default people, not agents). Posting in an archived channel answers
@@ -345,9 +355,13 @@ On the dev site, with two test people and one agent token:
 10. A draft typed on one browser appears in another signed in as the same person.
 11. A shared message shows "a message you can't see" to a reader without access to the original.
 12. **(edited)** lists every earlier version; deleting the message removes them.
-13. `@channel` in a channel of more than 10 members asks to confirm, and `@oncall` reaches each
-    member of that group. An agent's `@channel` stays plain text and notifies nobody. In an
-    announcement channel, a member can't start a thread but can reply.
+13. `@channel` in a channel of more than 10 members asks to confirm, and in a 300-member channel
+    on the load-test board it reaches all 300. `@oncall` reaches each member of that group. A
+    member of `@oncall` swaps this week's person for next week's, and a service key with `manage`
+    does the same through `/user-groups`; both changes are in the audit log. Editing a message
+    that mentioned `@oncall` before that swap pages nobody new. An agent's `@channel` stays plain
+    text and notifies nobody. In an announcement channel, a member can't start a thread but can
+    reply.
 14. An archived channel refuses new posts from a person (the button is gone) and from an agent
     (`409 channel_archived`).
 15. A link to `MAIN-142` shows its live task status and assignee.
@@ -429,25 +443,25 @@ typing and speed all need them.
 **Proposed ([P148](../../design/decisions.md#p148), [P149](../../design/decisions.md#p149),
 [P150](../../design/decisions.md#p150)).**
 
-| Feature                               | What a person or agent can do                                                                                                                                                                                                                                                                                                                                                                                                                                                           | Why                                                                                      | Size                                                   | Wave                      |
-| ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- | ------------------------------------------------------ | ------------------------- |
-| Targeted live updates                 | (above)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | Speed and cost at enterprise size.                                                       | M                                                      | Fast and correct          |
-| Personal live channel                 | (above)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | Notifications, cross-board awareness, private read marks.                                | S                                                      | Fast and correct          |
-| Follows                               | You follow a thread or task when you post in it, are mentioned, are assigned it or create it. Follow and Unfollow in the header. Topic cards show "3 new replies" on threads you follow.                                                                                                                                                                                                                                                                                                | Replies stop going unseen. Linear subscriptions and Slack threads both work this way.    | M                                                      | Never miss what needs you |
-| The inbox, rebuilt                    | One inbox item per thread or task, written at write time. A **Priority** tab, the default, holds what needs action: holds (Needs you), direct messages, mentions, tasks someone else assigned to you, reminders, tasks due today and failed tasks you may reopen. Then **Following**, **Assigned** and **Mentions** tabs, and Open, Done and Snoozed filters. Keys: `j`/`k` move, `o` opens, `e` done (today `e` marks read), `u` read or unread, `h` snooze. Pages back without a cap. | Linear's inbox is worked down to zero; Slack's Activity is the morning routine.          | L                                                      | Never miss what needs you |
-| Notification preferences              | Settings → Notifications: a default level; per channel "all messages" (for incident channels), "new threads", "mentions only" or "nothing"; mute a channel; email timing; "my agents' tasks: important changes only, or all".                                                                                                                                                                                                                                                           | Dozens of busy channels and chatty agents; without control, people mute the whole board. | M                                                      | Never miss what needs you |
-| Browser notifications                 | When the tab is hidden, a notification for each Priority item; clicking opens the exact message. A count on the favicon. One notification across many tabs.                                                                                                                                                                                                                                                                                                                             | People work in other apps.                                                               | S                                                      | Never miss what needs you |
-| Email for missed items                | Priority items still unread 15 minutes later, with no open tab, arrive in one email with links. Choices: off, after 15 minutes, hourly, daily. One-click unsubscribe.                                                                                                                                                                                                                                                                                                                   | Agent questions reach people who are away.                                               | M                                                      | Never miss what needs you |
-| Pause notifications and working hours | Pause for 30 minutes, 1 hour, until tomorrow or a custom time; quiet outside working hours in your time zone.                                                                                                                                                                                                                                                                                                                                                                           | Agents run all night; people don't.                                                      | S                                                      | Never miss what needs you |
-| Other boards                          | The board switcher shows a dot or count for boards with unread mentions.                                                                                                                                                                                                                                                                                                                                                                                                                | Mentions on another board are invisible today.                                           | S                                                      | Never miss what needs you |
-| Saved items and reminders             | Save any message, thread or task (`A` on a focused message); add "remind me" (in 20 minutes, 1 hour, tomorrow, custom). A **Saved** list with Done. A reminder arrives as an inbox item and a notification.                                                                                                                                                                                                                                                                             | Parking an agent's question until you can answer it.                                     | M                                                      | Find and organise         |
-| Search page                           | A full page at `/board/<board>/search` with tabs for messages, threads, tasks, files, people and channels; filters as chips; sort by relevance or newest; paging; recent searches.                                                                                                                                                                                                                                                                                                      | Search is how decisions are found.                                                       | L                                                      | Find and organise         |
-| Search language                       | All words must match (today any word does). `"exact phrase"`, `-exclude`, `prefix*`, `from:@maya`, `in:#eng` (with sub-channels), `has:file`, `has:link`, `has:pin`, `is:thread`, `is:task`, `is:direct`, `is:saved`, `label:area=db`, `status:"In Progress"`, `assignee:@maya`, `before:`, `after:`, `on:`, `during:`. A task key matches first. The HTTP API and an MCP `search` tool take the same language.                                                                         | Slack's and Linear's filters; agents can't search at all today.                          | M (AND matching and agent search: S, Fast and correct) | Find and organise         |
-| Sidebar sections                      | A Starred section, your own sections, drag to reorder, hide an everyone channel, folded state kept.                                                                                                                                                                                                                                                                                                                                                                                     | The sidebar grows with the company.                                                      | M                                                      | Find and organise         |
-| All unreads                           | A page with every unread new thread and every followed thread with new replies, grouped by channel. Esc marks a group read; Shift+Esc marks everything read, with Undo.                                                                                                                                                                                                                                                                                                                 | Catching up after a meeting.                                                             | M                                                      | Find and organise         |
-| Keyboard map                          | See [the table below](#keyboard).                                                                                                                                                                                                                                                                                                                                                                                                                                                       | Power users judge Slack-grade quality by the keyboard.                                   | M                                                      | Find and organise         |
-| Push with no tab open                 | An installable web app (manifest and service worker) with Web Push.                                                                                                                                                                                                                                                                                                                                                                                                                     | Approvals reach a phone or a closed laptop.                                              | M                                                      | Never miss what needs you |
-| Reactions to you                      | Activity gains a **Reactions** filter: reactions to your messages, newest first. They never enter the Priority tab.                                                                                                                                                                                                                                                                                                                                                                     | An emoji answer to your question is easy to miss on an old message.                      | S                                                      | Find and organise         |
+| Feature                               | What a person or agent can do                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | Why                                                                                      | Size                                                   | Wave                      |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- | ------------------------------------------------------ | ------------------------- |
+| Targeted live updates                 | (above)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | Speed and cost at enterprise size.                                                       | M                                                      | Fast and correct          |
+| Personal live channel                 | (above)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | Notifications, cross-board awareness, private read marks.                                | S                                                      | Fast and correct          |
+| Follows                               | You follow a thread or task when you post in it, are mentioned, are assigned it or create it. Follow and Unfollow in the header. Topic cards show "3 new replies" on threads you follow.                                                                                                                                                                                                                                                                                                                                  | Replies stop going unseen. Linear subscriptions and Slack threads both work this way.    | M                                                      | Never miss what needs you |
+| The inbox, rebuilt                    | One inbox item per thread or task, written at write time. A **Priority** tab, the default, holds what needs action: holds (Needs you), direct messages, mentions, tasks someone else assigned to you, reminders, tasks due today, failed tasks you may reopen and your agents' tasks not picked up. Then **Following**, **Assigned** and **Mentions** tabs, and Open, Done and Snoozed filters. Keys: `j`/`k` move, `o` opens, `e` done (today `e` marks read), `u` read or unread, `h` snooze. Pages back without a cap. | Linear's inbox is worked down to zero; Slack's Activity is the morning routine.          | L                                                      | Never miss what needs you |
+| Notification preferences              | Settings → Notifications: a default level; per channel "all messages" (for incident channels), "new threads", "mentions only" or "nothing"; mute a channel; email timing; "my agents' tasks: important changes only, or all".                                                                                                                                                                                                                                                                                             | Dozens of busy channels and chatty agents; without control, people mute the whole board. | M                                                      | Never miss what needs you |
+| Browser notifications                 | When the tab is hidden, a notification for each Priority item; clicking opens the exact message. A count on the favicon. One notification across many tabs.                                                                                                                                                                                                                                                                                                                                                               | People work in other apps.                                                               | S                                                      | Never miss what needs you |
+| Email for missed items                | Priority items still unread 15 minutes later, with no open tab, arrive in one email with links. Choices: off, after 15 minutes, hourly, daily. One-click unsubscribe.                                                                                                                                                                                                                                                                                                                                                     | Agent questions reach people who are away.                                               | M                                                      | Never miss what needs you |
+| Pause notifications and working hours | Pause for 30 minutes, 1 hour, until tomorrow or a custom time; quiet outside working hours in your time zone.                                                                                                                                                                                                                                                                                                                                                                                                             | Agents run all night; people don't.                                                      | S                                                      | Never miss what needs you |
+| Other boards                          | The board switcher shows a dot or count for boards with unread mentions.                                                                                                                                                                                                                                                                                                                                                                                                                                                  | Mentions on another board are invisible today.                                           | S                                                      | Never miss what needs you |
+| Saved items and reminders             | Save any message, thread or task (`A` on a focused message); add "remind me" (in 20 minutes, 1 hour, tomorrow, custom). A **Saved** list with Done. A reminder arrives as an inbox item and a notification.                                                                                                                                                                                                                                                                                                               | Parking an agent's question until you can answer it.                                     | M                                                      | Find and organise         |
+| Search page                           | A full page at `/board/<board>/search` with tabs for messages, threads, tasks, files, people and channels; filters as chips; sort by relevance or newest; paging; recent searches.                                                                                                                                                                                                                                                                                                                                        | Search is how decisions are found.                                                       | L                                                      | Find and organise         |
+| Search language                       | All words must match (today any word does). `"exact phrase"`, `-exclude`, `prefix*`, `from:@maya`, `in:#eng` (with sub-channels), `has:file`, `has:link`, `has:pin`, `is:thread`, `is:task`, `is:direct`, `is:saved`, `label:area=db`, `status:"In Progress"`, `assignee:@maya`, `before:`, `after:`, `on:`, `during:`. A task key matches first. The HTTP API and an MCP `search` tool take the same language.                                                                                                           | Slack's and Linear's filters; agents can't search at all today.                          | M (AND matching and agent search: S, Fast and correct) | Find and organise         |
+| Sidebar sections                      | A Starred section, your own sections, drag to reorder, hide an everyone channel, folded state kept.                                                                                                                                                                                                                                                                                                                                                                                                                       | The sidebar grows with the company.                                                      | M                                                      | Find and organise         |
+| All unreads                           | A page with every unread new thread and every followed thread with new replies, grouped by channel. Esc marks a group read; Shift+Esc marks everything read, with Undo.                                                                                                                                                                                                                                                                                                                                                   | Catching up after a meeting.                                                             | M                                                      | Find and organise         |
+| Keyboard map                          | See [the table below](#keyboard).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | Power users judge Slack-grade quality by the keyboard.                                   | M                                                      | Find and organise         |
+| Push with no tab open                 | An installable web app (manifest and service worker) with Web Push.                                                                                                                                                                                                                                                                                                                                                                                                                                                       | Approvals reach a phone or a closed laptop.                                              | M                                                      | Never miss what needs you |
+| Reactions to you                      | Activity gains a **Reactions** filter: reactions to your messages, newest first. They never enter the Priority tab.                                                                                                                                                                                                                                                                                                                                                                                                       | An emoji answer to your question is easy to miss on an old message.                      | S                                                      | Find and organise         |
 
 ### How it fits the code
 
@@ -468,9 +482,10 @@ typing and speed all need them.
 - **Inbox and follows.** Builds the inbox already designed (Proposed,
   [P77](../../design/decisions.md#p77); [06](./06-realtime.md#inbox)): tables `inbox_items` and
   `follows`, written in the same transaction as the change, with read, done and snooze. This plan
-  adds reasons `direct`, `reminder`, `due`, `failed` and `edited` (a teammate's
-  [unconfirmed edit](#task-status-beside-task-state) of a task assigned to you), and the Priority
-  tab. The HTTP routes in
+  adds reasons `direct`, `reminder`, `due`, `failed`, `edited` (a teammate's
+  [unconfirmed edit](#task-status-beside-task-state) of a task assigned to you) and
+  `not_picked_up` (your agent's task that it hasn't
+  [picked back up](#task-status-beside-task-state)), and the Priority tab. The HTTP routes in
   06 (`GET /inbox`, `POST /inbox/<thread>/done`, `.../snooze`, `POST /follows`) and MCP `inbox`
   actions `done`, `snooze`, `follow` and `unfollow` ship with it, and `wait` for both. Inbox
   changes go out on the personal live channel.
@@ -494,7 +509,8 @@ typing and speed all need them.
   mention. Pushes and emails go by the reason that just arrived, so an ordinary reply never
   notifies as a Priority item.
 - **Priority items stay until handled.** An item sits in the Priority tab while a live reason
-  stands (a hold, a failure, a task due today, an unconfirmed edit of a task assigned to you),
+  stands (a hold, a failure, a task due today, an unconfirmed edit of a task assigned to you, a
+  task your agent hasn't picked back up),
   while a direct message is unseen, and while a mention, an assignment by someone else or a
   reminder is not yet handled. Handled means the person marked the item done or replied in its
   thread; the item keeps the arrival it was last handled at as `handled_seq`. Seen but not
@@ -574,18 +590,24 @@ typing and speed all need them.
   (`emails.ts`, D76). "Active" is the per-person Redis key that presence also uses
   ([People and admin](#people-and-admin)), built in this wave. The delay runs from the Priority
   arrival itself, such as the mention, not from the item's latest arrival, and the
-  `notification_emails` table records each Priority arrival it sent. So agent replies that keep
+  `notification_sends` table records each Priority arrival it emailed or pushed. So agent replies that keep
   arriving in a busy thread never put off or suppress the email for an earlier mention, and never
   send a second one. Owners can turn message text out of emails.
 - **Web Push.** The `web-push` package, a `push_subscriptions` table and a service worker that only
   shows notifications and opens links. A Priority arrival is pushed to every device the person
   subscribed, unless the person is active (the same per-person key as email). So a phone buzzes
   within seconds while a laptop tab sits open and unused at a desk, as Slack does, and stays
-  quiet while the person uses the board. The service worker skips a push on a device where a
-  board window has focus; elsewhere it shows it, and an open tab on that device doesn't show its
-  own. It needs VAPID keys, a new credential that goes in `.envs/.env.production` (D71). On an
-  iPhone or iPad, Web Push works only for an app added to the Home Screen (WebKit, read
-  2026-12-20), so there the app shows how to add it before it asks.
+  quiet while the person uses the board. A person who walks away just before an arrival still
+  counts as active for up to 10 minutes, so the minute job also pushes a Priority arrival that is
+  still unseen 2 minutes after it arrived, when the person hasn't used any tab since it arrived.
+  For that, the active key holds the time of last use. `notification_sends` records each push, so
+  none goes twice. The service worker always shows a push it receives, and an open tab on that
+  device doesn't show its own: browsers expect every push to show a notification. Chrome shows its
+  own "updated in the background" notice after a silent one, and Safari may cancel the
+  subscription; both rules are **unverified** and checked in the wave. It needs VAPID keys, a new
+  credential that goes in `.envs/.env.production` (D71). On an iPhone or iPad, Web Push works
+  only for an app added to the Home Screen (WebKit, read 2026-12-20), so there the app shows how
+  to add it before it asks.
 - **Saved items and reminders.** Table `saved_items (principal, board_id, n, remind_at, done_at)`,
   private to the person. The minute job turns due reminders into inbox items.
 - **Search.** `search.ts` parses the search language itself into one `to_tsquery`: all words,
@@ -676,7 +698,9 @@ needs a mouse.
     closed, an approval request arrives as a push within 5 s and opens the right task. On an
     iPhone without the app added, the app shows how to add it. With a board tab left open and
     untouched on a laptop for more than 10 minutes, an approval request still reaches the phone
-    within 5 s; while the person types in the laptop tab, the phone stays quiet.
+    within 5 s; while the person types in the laptop tab, the phone stays quiet. An approval
+    request that arrives 3 minutes after the last key press on the laptop reaches the phone
+    within 3 minutes of arriving, once.
 16. Maya is mentioned in a thread, gets a push and opens the mention from it, and does nothing
     else: the item is still in her Priority tab, not bold, and no second push or email is sent.
     She marks it done. An agent's ordinary reply brings the item back under Following, with no
@@ -796,7 +820,11 @@ A held task shows **Needs input** or **Needs approval**.
   `claim_lost`, which already means stop. The task panel and a kanban drop show the same confirm;
   moving a claimed task back to Todo also offers **and unassign**, so the same agent doesn't take
   it straight back. Bulk edits never end a claim and skip claimed tasks. These rules hold on every
-  path: the task panel, bulk edits, today's owner actions, the HTTP API and MCP.
+  path: the task panel, bulk edits, today's owner actions, the HTTP API and MCP. A person's cancel
+  of a claimed task carries `endClaim` too, as deleting its root does. Under the leaning for
+  reopening a Done task (O71, below), the reopen carries the epoch of each dependent's claim its
+  confirm listed. So today's owner action routes, and the MCP `manage_task` tool that calls them,
+  gain `endClaim` on cancel and `endClaims` on reopen, and the parity test checks both.
 - **Claims assign.** An agent's claim on an unassigned task makes the agent its assignee. An agent
   may also claim a task assigned to its own person, by the task's ID and never through claim-next,
   and becomes its assignee, so "work on ENG-142" typed to an agent in a terminal needs no step in
@@ -809,12 +837,17 @@ A held task shows **Needs input** or **Needs approval**.
   that person, and a task returns to the status the claim moved it from, such as Todo. An In Review
   task keeps the agent and the status, so approved work stays with the agent that did it.
 - **Not picked up.** A hold ends the claim, so an agent whose session is gone leaves no lease to
-  run out. When a task assigned to an agent can be claimed again, after an answer to its hold or a
-  reopen, and that agent hasn't claimed it 30 minutes later, the minute job marks it **Not picked
-  up**. The badge shows on the task and counts in the Delegated tab of My Tasks for the agent's
-  person. A service's agent gives the assignment back instead, as a lease end does, so another
-  worker takes the task; an In Review task keeps its assignee and the badge, for a person to
-  reassign. The agent's next claim clears the badge.
+  run out. A task assigned to an agent can become claimable again without the agent's doing: an
+  answer to its hold, a reopen, a person's change that ended its claim, such as an edit of the
+  brief, or its lease running out. If that agent hasn't claimed it 30 minutes later, and holds no
+  other live claim on the board, the minute job marks it **Not picked up**. An agent busy with
+  another task isn't flagged, because claim-next gives it its own tasks first. The badge shows on
+  the task and counts in the Delegated tab of My Tasks. The agent's person also gets a Priority
+  item with the reason `not_picked_up`, such as "claude hasn't picked ENG-142 back up since Maya
+  answered", which is pushed and emailed like any Priority item. It is a live reason. The agent's
+  next claim, or an assignment to someone else, clears the badge and the item. A service's agent
+  gives the assignment back instead, as a lease end does, so another worker takes the task; an In
+  Review task keeps its assignee, the badge and the item, for a person to reassign.
 - **Handing over for review.** An agent blocks with `awaiting_approval` and its pull request link.
   From a started status, that one write also moves the task to In Review, and it ends the claim.
   A person who may approve answers in one of three ways:
@@ -870,6 +903,17 @@ A held task shows **Needs input** or **Needs approval**.
   claimant, its creator included, ends the claim after the confirm step above, so the agent takes
   the task again and reads the new brief. So no agent works from a title or brief that changed under
   it, and a person's own edit never puts their own agent's task on hold.
+- **Edits never overwrite each other.** Once any member may edit a brief, two people can refine
+  it at once. An edit carries the revision the editor started from, taken when editing began,
+  not the newest one on screen. Today the title edits in the task panel and the thread header
+  send no revision (`task-details.tsx`, `thread-header.tsx`), and the message editor sends the
+  revision current at save time, which live updates move while the draft stays old
+  (`message-editor.tsx`). The web app always sends it, for titles and text. An edit of a task's
+  title or brief by anyone but its author must carry it through the HTTP API and MCP, else
+  `400 invalid_request`; the author's own edits may leave it out, as today, so no call that
+  works today breaks. A stale edit gets `409 revision_conflict`. The editor stays open with the
+  draft, beside the current brief and who changed it, and saving again, after reading it, sends
+  the new revision.
 - **Failed tasks.** The owner, the person the task is assigned to (directly or through one of their
   agents) and the person whose agent failed it may reopen it. Reopening keeps the assignee, so the
   agent that failed takes it again first.
@@ -941,7 +985,7 @@ in its category, for people and agents alike. Size S, in the Views and planning 
 | Change priority, due date, labels, project, parent, team    | The task's owner or a board owner         | Any member who can post in the task scope.                                                                                                                                                                                                                                                                                                              | The same.                                                                                                              |
 | Move the status                                             | The task's owner or a board owner         | Any member, by the rules in [04](./04-tasks.md#task-status-moves). Out of Triage: a member of the task's team.                                                                                                                                                                                                                                          | Among Todo, In Progress and In Review, on tasks they claim or are assigned. Never into or out of Triage or Backlog.    |
 | Assign                                                      | Only to the caller's own person or agents | To any person, or to one of your own agents. A person may hand a task assigned to them to one of their own agents. Assigning to another person's agent stays refused. This proposes an answer to [O31](../../design/decisions.md#o31) for people; shared team agents stay Open, with a leaning tied to teams ([04](./04-tasks.md#left-out-on-purpose)). | As today: their own principal's actors.                                                                                |
-| Edit the title or brief                                     | The author                                | Any member, under the edits-by-others rule above.                                                                                                                                                                                                                                                                                                       | The same, but never on a task another actor claims.                                                                    |
+| Edit the title or brief                                     | The author                                | Any member, under the edits-by-others rule above, with the revision they started from.                                                                                                                                                                                                                                                                  | The same, but never on a task another actor claims.                                                                    |
 | Start                                                       | Claim, with a 15-minute lease             | Status In Progress and assign to me. No lease.                                                                                                                                                                                                                                                                                                          | Claim, as today; by its ID, also a task assigned to their own person.                                                  |
 | Mark done                                                   | Only the claimant                         | Any member, by the rules above.                                                                                                                                                                                                                                                                                                                         | Complete through their claim, as today.                                                                                |
 | Cancel                                                      | The owner                                 | Any member, after a confirm that lists the tasks that need it, recorded in the history. No Undo; whether a canceled task can be reopened is Open (O71). Deleting the task's root is a cancel under the same rules.                                                                                                                                      | As today: the owner's rule, but not while another actor holds a live claim, whether by cancel or by deleting the root. |
@@ -1000,7 +1044,8 @@ even if it receives every wave at once.
   has today). Every action this plan adds for people is refused to it with `403 forbidden`, whose
   message says to send the profile header or make a full token: confirming an edit, answering an
   approval or `edited` hold, Request changes, Mark done without a claim, `endClaim`, moves into or
-  out of Triage and Backlog, and the new routes for owners and admins. Today's owner rule would let
+  out of Triage and Backlog, and the new routes for owners and admins. `@channel` and `@here`
+  stay plain text from it, as from an agent. Today's owner rule would let
   it answer an approval hold on its person's task; this rule closes that path. So an agent that
   drops the header can't approve its own work or stop another agent's claim during the period.
   Whether even a full token may approve stays Open ([O34](../../design/decisions.md#o34)). Its
@@ -1035,7 +1080,7 @@ token control come later ([People and admin](#people-and-admin)).
 | Server-side lists          | Lists, counts and filters run in SQL with cursor paging, so every task is reachable and counts are exact.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | Today's caps break within weeks on a real team.              | L                         | Tasks people can run                                                                               |
 | My Tasks                   | A page with Assigned, Delegated (your agents' tasks with their live claims, and those not picked up), Created and Following tabs, and counts of late and blocked tasks.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | Most people's home page in Linear.                           | S                         | Tasks people can run                                                                               |
 | Mod+K actions              | With a task focused or selected, Mod+K lists its actions first: status, assign, priority, labels, due date, copy key, mark duplicate.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | Linear users do everything from Mod+K.                       | M                         | Tasks people can run                                                                               |
-| Create from a message      | "Create task from message" in a message's More menu, with the text as the brief and a link back. From a private channel or a direct message, the dialog says everyone on the board will see the task, and starts with only the link: copying the text takes a click. From any channel, copying the message's files takes a click too, after the same note.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | Where Slack and Linear meet, without leaking private chat.   | S                         | Tasks people can run                                                                               |
+| Create from a message      | "Create task from message" in a message's More menu, with the text as the brief and a link back that opens that exact message, even deep in a long thread or a direct message ([below](#how-it-fits-the-code-2)). From a private channel or a direct message, the dialog says everyone on the board will see the task, and starts with only the link: copying the text takes a click. From any channel, copying the message's files takes a click too, after the same note.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | Where Slack and Linear meet, without leaking private chat.   | S                         | Tasks people can run                                                                               |
 | Filters                    | `F` opens a type-ahead filter menu: team, status, state, assignee, creator, "created by an agent", priority, labels, project, due date, blocked, has pull request, created and updated ranges. Filters show as chips and live in the URL. The HTTP API and MCP take the same filter language.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | Narrowing hundreds of tasks to your own.                     | M                         | Team, status, assignee, priority and label in Tasks people can run; the rest in Views and planning |
 | Display options            | Shift+V: group by team, status, assignee, priority, project, label or none; sub-group; order by manual, priority, updated, created or due date; show completed (none, past week, past month, all); sub-tasks nested, flat or hidden; choose visible properties. Kept per person; owners can set the board default.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | The density and control that make Linear feel fast.          | M                         | Group by in Tasks people can run; the rest in Views and planning                                   |
 | Kanban layout              | Shift+B switches between the list layout and the kanban layout. Columns follow the grouping. Dragging a card changes that field at once; a drop the rules refuse snaps back with the reason ("Claimed by claude via maya · stop it first"). Manual order inside a column is shared.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | Many teams run standups from it.                             | L                         | Views and planning                                                                                 |
@@ -1080,6 +1125,13 @@ token control come later ([People and admin](#people-and-admin)).
   this plain query, without the board's row lock, and takes the lock only when a task matches, so
   100 waiting agents don't queue behind each other's writes. Readying dependents walks every
   dependent, not the first 1,000.
+- **Create from a message.** The task keeps the source message's number in `tasks.source`. Its
+  link back opens that message in its thread or direct message, paging around it, for a reader
+  who can read it, checked with the access rule; others see "a message you can't see". It is
+  not a link between roots, so it works for a reply deep in a 5,000-reply thread or in a direct
+  message, whose hidden root is never linked, and a root's limit of 50 links
+  ([03](./03-model.md#limits)) never refuses it. From a channel thread, the task is also linked
+  to that thread while the thread has fewer than 50 links; at the limit it keeps only the source.
 - **Manual order.** `tasks.sort_key`, a fractional index from the `fractional-indexing` package, so
   a drop writes one row.
 - **One update call.** `ops.updateTask { id, status?, priority?, dueOn?, labels?, project?, parent?,
@@ -1137,36 +1189,53 @@ imports one Linear team's open work before that team moves to the board:
 - **What comes.** Every issue not completed or canceled, with its key, title, description,
   status, assignee, creator, priority, due date, labels, parent, blocking relations and dates. Each
   Linear status goes to the board status of the same category, by name when one matches. Finished
-  issues stay in Linear.
+  issues stay in Linear. Every imported brief starts with the issue's Linear link. Each issue's
+  comments become replies in the task's chat, in order, each by its matched author with its
+  original time and an "Imported from Linear" mark, so the decisions made so far reach people
+  and agents. Linear hosts the images pasted into descriptions and comments on its own site, and
+  the board's Markdown image rule allows only the app's own origin, so they would show broken;
+  the import copies each into the files bucket as an attachment of its message. The Linear project's name becomes the label
+  `project=<name>`, so a filter and a bulk edit put those tasks in a project once projects arrive.
 - **Keys.** The import goes into a team with no tasks yet, whose prefix is the Linear team's.
   Each task keeps its Linear number, gaps included, and the team's counter starts above the
   highest number the Linear team ever gave, finished issues included, so no key is given twice. A
   key with the team's prefix and no task on the board, such as a finished `ENG-900`, shows as a
   chip that links to the issue in Linear.
-- **People and needs.** Creators and assignees are matched to board people by email; anyone not
-  found becomes the importing owner, named in the brief. A blocking relation between imported
-  issues becomes a need. A blocker completed in Linear is met: it is left out, and the brief
+- **People and needs.** Creators, assignees and comment authors are matched to board people by
+  email; anyone not found becomes the importing owner, named in the brief or the reply. A
+  blocking relation between imported issues becomes a need. A blocker completed in Linear is met: it is left out, and the brief
   notes it. A blocker canceled in Linear, or an open one the import doesn't bring, such as
   another team's issue, is not met, since a canceled need never satisfies (04). The task gets a
   `needs_input` hold that names each such blocker with its Linear link, so no agent takes it
   until a person answers. A table `task_import_waits (board_id, n, source_id)` keeps what each
-  hold names. When a later import brings in a named blocker, it turns it into a need, and clears
-  the hold once no named blocker is left, unless a person answered it first.
+  hold names. When a later import brings in a named blocker, it turns it into a need and, in the
+  same write, clears the hold once no named blocker is left, unless a person answered it first.
+- **A quiet arrival.** The import is not news. It writes follows, and inbox items already seen,
+  with no push and no email, except for the holds it places, which reach their people as any
+  hold does. So nobody gets a push and an email for each of their open issues on the day the team
+  moves. It publishes one live update per batch of tasks. It sets each status directly, so the
+  team's triage rule never sends an imported task to Triage. Under the leaning for trusted owners
+  ([O30](../../design/decisions.md#o30)), each imported open task counts as accepted by the
+  importing owner at the imported brief's revision, so the team's agents may take an unassigned
+  one even when someone outside the team created it in Linear.
 - **Parents.** Sub-tasks arrive in the Views and planning wave. Until then, the import keeps each
   issue's Linear parent in `task_imports.parent`, and the brief shows "Sub-task of ENG-100" as a
   chip. The migration that adds `tasks.parent` sets it from there, and an import after that sets
   it directly.
 - **Running it.** An owner-only page in Settings → Teams, and an HTTP route for owners with a full
   token. It reads Linear through its API with a key the owner pastes for that one run and that is
-  never stored. Which fields the API returns is **unverified** and checked in the wave. A Vercel
-  Workflow run does the work, like export, and the audit log records it. A table `task_imports
-  (board_id, source, source_id, n, parent)` makes a second run skip every issue already imported
-  and change nothing it made, so a failed run is safe to retry. While a run is unfinished, the
-  team's column `teams.importing` is set, and no agent may claim the team's tasks, by claim-next
-  or by ID (`409 task_blocked`, naming the import). The run clears it only after it has written
-  every task, need and hold. So a run that stops halfway leaves nothing an agent can take, and
-  its retry finishes the job. Size M, in the second half of the Tasks people can run wave, so a
-  pilot team with an established backlog can move.
+  never stored. Which fields the API returns, and whether that key can read Linear's hosted
+  images, are **unverified** and checked in the wave. A Vercel Workflow run does the work, like
+  export, and the audit log records it. A table `task_imports (board_id, source, source_id, n,
+  parent)` makes a second run skip creating every issue and comment already imported, and
+  change nothing it made, while it still writes any need, hold or parent the first run didn't
+  reach. So a failed run is safe to retry. While a run is unfinished, the team's column
+  `teams.importing` is set. No agent may claim the team's tasks, by claim-next or by ID, and no
+  one may move one of them to another team (`409 task_blocked`, naming the import), so a lead
+  correcting a task's team can't make it claimable before its needs exist. The run clears the
+  flag only after it has written every task, need and hold. So a run that stops halfway leaves
+  nothing an agent can take, and its retry finishes the job. Size M, in the second half of the
+  Tasks people can run wave, so a pilot team with an established backlog can move.
 
 ### Acceptance checks
 
@@ -1183,8 +1252,11 @@ imports one Linear team's open work before that team moves to the board:
    question, gets the answer and receives the same task from its next claim-next; when that
    second claim's lease then ends, the task is back in Todo with no assignee, and another trusted
    agent's claim-next gets it. An agent asks a question and its session ends: 30 minutes after
-   the answer, the task shows **Not picked up** in the Delegated tab of its person's My Tasks. A
-   service worker's task in the same case goes back to the pool, and another worker takes it.
+   the answer, the task shows **Not picked up** in the Delegated tab of its person's My Tasks, and
+   the item is in that person's Priority tab and pushed. The same happens 30 minutes after the
+   task's creator ends the agent's claim to change the brief, and the agent's next claim clears
+   both. An agent working on another task gets no such item. A service worker's task in the same
+   case goes back to the pool, and another worker takes it.
 4. A task in Backlog or Triage is never returned by claim-next, even after a question hold on it
    is answered or its reviewer requests changes.
 5. A member assigns a task to a teammate. Assigning to another person's agent is refused with a
@@ -1213,6 +1285,10 @@ imports one Linear team's open work before that team moves to the board:
     is refused with `task_blocked`, naming Lee and linking the task panel; after Toan presses
     **Confirm** there, the Priority item clears and the claim works. An inbox row for an `edited` hold offers
     **Review brief**, which opens the task panel, and an agent's unblock of that hold is refused.
+    In two browsers, Maya and Lee open the same brief and Lee saves first: Maya's save is refused,
+    her draft stays open beside Lee's brief, and her second save, after reading it, goes through.
+    Lee's later save of a title he opened before Maya's change is refused the same way. An
+    agent's edit through MCP of a task it didn't write, without a revision, is refused.
 14. Every action in the task panel is reachable from Mod+K with the task focused.
 15. Maya creates a task and assigns it to Toan; Toan hands it to his agent; the agent asks a
     question; the question shows in Toan's Priority tab; Toan answers, and the agent continues.
@@ -1229,8 +1305,8 @@ imports one Linear team's open work before that team moves to the board:
     cancel or by deleting the root it wrote, and can't approve or request changes. With a profile
     its token wasn't made for, it is refused. During the learning period, a migrated token sent
     with no header is refused the same actions, and can't confirm an edit or answer an approval
-    hold, while it still unblocks a `needs_input` hold, cancels and reopens a task its person
-    owns, as today. A board owner's agent token can't cancel a task another person owns.
+    hold, and its `@channel` notifies nobody, while it still unblocks a `needs_input` hold,
+    cancels and reopens a task its person owns, as today. A board owner's agent token can't cancel a task another person owns.
 18. Through MCP, an agent hands a task over for review in one call: the task shows In Review in
     its owner's Priority tab, and claim-next doesn't return it while held. The owner requests
     changes with a reply: the task is not canceled, shows In Progress, and the agent's next
@@ -1269,7 +1345,17 @@ imports one Linear team's open work before that team moves to the board:
     them. When the second team imports, the first hold becomes a need and clears; the canceled
     one waits for a person. The child's brief links its parent, and once sub-tasks arrive the
     parent lists it. A run stopped halfway leaves no imported task claimable, and its retry gives
-    the same result as one clean run.
+    the same result as one clean run, needs and holds included. During that stopped run, moving
+    an imported Todo task to another team is refused, naming the import. An imported issue with
+    two comments and a screenshot shows its Linear link, both comments by their authors with their
+    original times, and the screenshot from the files bucket. The import pushes and emails
+    nobody for imported assignments, only for the holds it places, and an imported Todo issue
+    that someone outside the team created stays in Todo, not Triage. If O30 is settled as
+    recommended, a team member's agent then gets it from claim-next.
+25. A task created from the 4,000th reply of the 5,000-reply thread, and one created from a
+    message in a direct message, each open that exact message from the task panel; a reader
+    outside the direct message sees "a message you can't see". A task created from a thread that
+    already has 50 links keeps its source.
 
 ## Files and uploads
 
@@ -1360,7 +1446,10 @@ file's real type from its first bytes); `image-size` (an image's width and heigh
    and the person's open uploads, and inserts a `pending` row. It signs an S3 upload form with
    `createPresignedPost`: the exact `incoming/` key, `content-length-range` fixed to the declared
    size, `Content-Type` equal to the declared type, and a 10-minute expiry. It returns
-   `{ id, url, fields, expiresAt }`.
+   `{ id, url, fields, expiresAt }`. A retry with the same idempotency key, while the file is
+   still `pending`, gets a fresh form for the same file ID, not the stored one, whose 10 minutes
+   may be over; once the file is ready, the retry gets the file. So an upload interrupted by a
+   reload, or queued offline, can always finish.
 2. **Upload.** The browser posts the file straight to S3, so the bytes never pass through a Vercel
    function and its 4.5 MB request limit never applies. It uses `XMLHttpRequest` for upload
    progress. Cancel aborts it.
@@ -1549,6 +1638,9 @@ T3 Code's copied components and owned code, never by editing the copied files.
     private channel, it leaves the open page at once and its link stops working within 5 minutes.
 15. With two agent profiles of Maya's on separate agent tokens, neither reads the other's direct
     messages, and neither can download or attach a file Maya sent in a direct message with Toan.
+16. A message with a screenshot is sent while the connection drops mid-upload. After a reload 15
+    minutes later, when its form has expired, the queued message uploads the screenshot and posts
+    with one file. A retried start after the file finished gets the same file.
 
 ## People and admin
 
@@ -1589,7 +1681,9 @@ revoke another person's personal token. Lists of people stop at 500. Every perso
   the people channel (`peopleTopic`). The minute job clears expired statuses.
 - **Presence.** Kept out of Postgres: a Redis key per person, refreshed at most once a minute when
   the person uses a visible tab (a key press, click, scroll or touch, or the tab gaining focus),
-  and expiring 10 minutes after the last use. A tab left open on an unattended laptop therefore
+  and expiring 10 minutes after the last use. Its value is the time of that use, which the late
+  push reads ([Web Push](#how-it-fits-the-code-1)); a tab also refreshes it at once on its first
+  use after a notification reaches it. A tab left open on an unattended laptop therefore
   stops counting, so it never keeps someone active, holds back their missed-item email or puts
   them in `@here`. The web app reads presence in one batch for the avatars on
   screen every 60 s. Upstash Realtime 1.2.3 has no presence feature, so this is our own small
@@ -1694,8 +1788,9 @@ confidential work ([O73](../../design/decisions.md#o73)).
   `http.ts` and a tool in `apps/factory/src/lib/mcp.ts`. A test drives each operation through its
   HTTP route and its MCP tool, with the official MCP client the tests already use, and fails when
   a route or tool is missing, ignores an argument, or differs from a short written list of
-  people-only exceptions: manual drag order, drafts, adding custom emoji, joining and leaving channels and teams,
-  channel settings and archive (agent profiles can't change them today, `refuseProfile` in
+  people-only exceptions: manual drag order, drafts, adding custom emoji, joining and leaving
+  channels and teams, making and changing user groups (a service key with `manage` may change
+  members), channel settings and archive (agent profiles can't change them today, `refuseProfile` in
   `members.ts`), approving and requesting changes, sign-in, sessions, two-factor sign-in, single
   sign-on, workspace settings, token management, offboarding and erasing. The test runs with an
   agent token, the plugin's default credential, and with a full token. The audit log and
@@ -1891,7 +1986,7 @@ New Open rows for the user. The leaning is our recommendation.
 | [O75](../../design/decisions.md#o75) | Create a GitHub App so pull requests link to tasks by their key, chips show live state, and status follows the pull request? It is a new credential (D71).                                                                                                                 | Chips with the link and number only · a GitHub App                                                                                                          | A GitHub App in the Views and planning wave: private repositories need it, and seeing review and merge state is a daily engineering habit. Each repository is connected to one board. A pull request links when its branch name, title or description names the task key; "Fixes" or the branch name makes it closing, "Part of" or "Ref" only a reference, and an explicit word wins over the branch name, as in Linear. A team turns on each move: opened to In Progress, review requested to In Review, changes requested back to In Progress on a task with no hold, and merged to Done once every closing pull request has merged (one closed without merging stops counting), and only when Mark done is allowed. No pull request event answers a hold: a review requesting changes, or a merge, shows on an approval hold, and a person who may approve answers it. |
 | [O76](../../design/decisions.md#o76) | Turn on GuardDuty Malware Protection for S3? It costs money and delays others seeing a file by the scan time.                                                                                                                                                              | Off · production only · both environments                                                                                                                   | Both environments, so dev tests the same path; re-read the price first.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | [O77](../../design/decisions.md#o77) | What do guests see of tasks? D82 says everyone on the board sees every task.                                                                                                                                                                                               | Every task · tasks they made or are assigned, and tasks linked to threads they can read                                                                     | The narrow rule; guests are not "everyone on the board". A task a guest can't read shows to them like a hidden link end, in needs, links, projects and history. Linking a task to a thread guests can read warns that they will see it. A follow never grants access. It is one change to the access rule, in both its forms.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| [O78](../../design/decisions.md#o78) | How does a team bring its work from Linear, and its chat from Slack? The batch API can't set a task's key, creator, dates or finished state, so `ENG-1234` in old pull requests and docs would point nowhere. Old Slack channels must either be imported or stay in Slack. | Linear: history stays in Linear · an owner-only import of open work · an import of everything. Slack: channels stay in Slack, read-only · an import         | Linear: an owner-only import of a team's open work that keeps keys, assignees, needs, priority and due dates, in the Tasks people can run wave, before a team with an established backlog switches ([Importing from Linear](#importing-from-linear)). A blocker canceled in Linear, or not imported, holds the task for a person, and no agent claims the team's tasks until the run finishes. Finished history stays in Linear, and its keys link there. Slack: old channels stay in Slack as a read-only archive. The user decides both together, before the pilot.                                                                                                                                                                                                                                                                                                      |
+| [O78](../../design/decisions.md#o78) | How does a team bring its work from Linear, and its chat from Slack? The batch API can't set a task's key, creator, dates or finished state, so `ENG-1234` in old pull requests and docs would point nowhere. Old Slack channels must either be imported or stay in Slack. | Linear: history stays in Linear · an owner-only import of open work · an import of everything. Slack: channels stay in Slack, read-only · an import         | Linear: an owner-only import of a team's open work that keeps keys, assignees, needs, priority and due dates, in the Tasks people can run wave, before a team with an established backlog switches ([Importing from Linear](#importing-from-linear)). It brings each open issue's comments and images and links its brief to Linear. A blocker canceled in Linear, or not imported, holds the task for a person, and until the run finishes no agent claims the team's tasks and none moves to another team. It arrives quietly: no push or email except for the holds it places, no Triage, and, under the O30 leaning, each task counts as accepted by the importing owner. Finished history stays in Linear, and its keys link there. Slack: old channels stay in Slack as a read-only archive. The user decides both together, before the pilot.                       |
 | [O79](../../design/decisions.md#o79) | How does the company answer a legal or HR request for messages? The owner's export leaves out direct messages and private channels the owner is not in, and nothing stops retention deleting what a case needs.                                                            | Not in this plan · a compliance export and legal hold for owners, recorded in the audit log                                                                 | Not in this plan; ask the user's legal team before the company-wide rollout.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 
 [O45](../../design/decisions.md#o45) stays Open: this plan proposes yes to direct messages,
