@@ -280,6 +280,8 @@ packages/ui/                 src/vendor/t3code/ holds 74 copied T3 Code files in
                              src/lib/ holds stand-ins. UI libraries installed (D58). Used by
                              apps/factory.
 scripts/upstream/sync.ts     The sync script: copies and syncs upstream code (D51).
+scripts/aws/                 factory-files.yaml: the CloudFormation template for one environment's
+                             files bucket and the web app's role (P145, docs/aws-access.md).
 scripts/load/measure.ts      Measures search, long-thread and flood checks on the load-test
                              board on the dev site, from Server-Timing (P142). Refuses any
                              address but DEV_FACTORY_URL.

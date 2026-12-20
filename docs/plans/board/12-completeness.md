@@ -1661,9 +1661,9 @@ Two words: a **file** is an upload stored in S3 with a row in the `files` table;
 credentials through Vercel's OIDC federation instead, as Vercel documents for S3 (read
 2026-12-20).
 
-- **An identity provider in AWS** for Vercel's team issuer, `https://oidc.vercel.com/<team slug>`,
-  with the audience `https://vercel.com/<team slug>`. If the Birdwatch account already has one for
-  this team, it is reused.
+- **The identity provider in AWS** for Vercel's team issuer, `https://oidc.vercel.com/birdwatch-team`,
+  with the audience `https://vercel.com/birdwatch-team`, already exists in the Birdwatch account
+  and is shared with other Birdwatch work. The template reuses it by its ARN and never creates it.
 - **One role per environment**, `factory-web-dev` and `factory-web-prod`. Each role's trust policy
   requires `aud` to be the team's audience and `sub` to be exactly
   `owner:<team slug>:project:<factory-dev or factory>:environment:production`. Both Vercel
@@ -1683,8 +1683,9 @@ credentials through Vercel's OIDC federation instead, as Vercel documents for S3
 - **Setup is a checked-in CloudFormation template**, `scripts/aws/factory-files.yaml`, deployed
   per environment from a terminal with the `factory-admin` key (`aws cloudformation deploy
   --region us-east-2`, stacks `factory-files-dev` and `factory-files-prod`). It creates the
-  bucket with every setting above, the role and, once, the identity provider. Anyone can review
-  it, run it again or delete it. [Access to AWS](../../aws-access.md) gets the commands.
+  bucket with every setting above and the role. Anyone can review it, run it again or delete it.
+  [Access to AWS](../../aws-access.md#files-buckets-and-the-web-apps-role) has the commands. Both
+  stacks exist, and both Vercel projects have the three settings.
 - **Fallback, only if OIDC can't be used:** an IAM user per environment with the same narrow
   policy, its key stored as a sensitive Vercel variable. It is a long-lived key that must be
   rotated, so it is not the plan.
