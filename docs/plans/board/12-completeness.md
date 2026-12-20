@@ -1649,7 +1649,7 @@ Two words: a **file** is an upload stored in S3 with a row in the `files` table;
   frame gets a new link when the PDF didn't show.
 - Find every file shared in a channel, on a task or anywhere they can read in a **Files** list,
   sorted and filtered by kind, by who shared it and by name, and later with `has:file` in search.
-- Upload a profile photo.
+- Upload a profile photo with a crop step, and replace or remove it.
 - Agents upload logs, screenshots and diffs, and download files, through the HTTP API and MCP.
 
 ### Where files live
@@ -1821,7 +1821,7 @@ are off, every file function answers `503 files_not_set_up`, `files.settings` an
 | Purpose                     | Who may read it                                                                                                                                                                                                                                                                                                                                                               |
 | --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Attachment                  | Anyone who can read a live message that carries it: its channel (private channels and direct messages answer "not found" to others), or the task scope for tasks (everyone on the board). The uploader's principal, always, as 03 says; for an agent token, only the uploader's own actor; for a service, only the key that uploaded it, not a later key of the same service. |
-| Profile photo, custom emoji | Anyone signed in, and any token holder.                                                                                                                                                                                                                                                                                                                                       |
+| Profile photo, custom emoji | Anyone signed in. Token holders read custom emoji, but not profile photos yet: the token file route belongs to one board, and a photo has none.                                                                                                                                                                                                                               |
 | Export                      | Only the person who asked for it, signed in or with a full token.                                                                                                                                                                                                                                                                                                             |
 
 - **Downloads go through the app.** `GET /api/files/<id>` (session) and
@@ -1877,6 +1877,28 @@ image shows as a file card. `sharp` loads with the first preview, not when the s
 a server whose `sharp` can't load still serves the board and only previews fail. People and agents get the same previews. Video shows its
 first frame through the browser (no server video work). Text previews read the first 64 KB from
 S3 in the browser, through CORS, and highlight it with Shiki, which the chat already uses.
+
+### Profile photos
+
+**Proposed (P144).** A person changes only their own photo, in Settings → Account → Profile,
+where a Photo row shows their avatar at 64 px with Upload photo (Replace photo once they have
+one) and Remove photo. Owners removing someone else's photo waits for the admin roles. The
+browser refuses anything but a PNG, JPEG, WebP or GIF up to 10 MB before it uploads ("Use a PNG,
+JPEG, WebP or GIF photo up to 10 MB."). A crop step follows: the photo in a round mask, opening
+at a centre crop, with drag (or the arrow keys) to move it and a slider, the wheel or a pinch to
+zoom; it says "A GIF becomes a still photo." for a GIF. Save uploads the original with a progress
+ring around the avatar.
+
+The upload uses the same three steps as an attachment, with no board: `people.startPhoto` is
+the upload start, and `people.setPhoto` with the file and the crop square (in the pixels of the
+image after its EXIF rotation, at least 64) runs the upload finish, makes the 256 × 256 WebP
+preview from that square before it answers, makes the file the person's photo and deletes the
+old one. `people.setPhoto` with no file removes the photo. A load-test person has no photo.
+
+Every person's avatar shows their photo over their initials, which stay while it loads and if
+it fails; agents and services keep their bot tile. The signed-in pages read who has a photo from
+`people.photos`, and a change reaches every open tab within a second through the people channel.
+A photo's preview is cached for a year, because a new photo is a new file.
 
 ### Limits
 

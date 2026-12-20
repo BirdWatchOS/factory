@@ -1,5 +1,6 @@
 "use client";
-// Account: who you are on the board, how Factory looks, your password, and signing out.
+// Account: who you are on the board (your photo, name, handle, email and role), how Factory looks,
+// your password, and signing out.
 import { Button } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/button";
 import { Spinner } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/spinner";
 import { LogOutIcon } from "lucide-react";
@@ -11,6 +12,7 @@ import { useMe } from "~/data/queries";
 import { AppearanceTiles } from "~/features/settings/appearance-row";
 import { ROLE_TEXT } from "~/features/settings/invite-dialog";
 import { NameEditor } from "~/features/settings/name-editor";
+import { PhotoEditor } from "~/features/settings/photo-editor";
 import { PasswordForm } from "~/features/settings/password-form";
 import { SettingsRow } from "~/features/settings/settings-row";
 import { SettingsSection } from "~/features/settings/settings-section";
@@ -40,6 +42,11 @@ export function AccountPage() {
   return (
     <>
       <SettingsSection description="How people see you on the board." title="Profile">
+        <SettingsRow
+          control={<PhotoEditor actor={me.actor} />}
+          description="Shown wherever your avatar is. A PNG, JPEG, WebP or GIF up to 10 MB."
+          title="Photo"
+        />
         <SettingsRow
           control={
             <NameEditor

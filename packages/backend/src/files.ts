@@ -237,8 +237,14 @@ export const finishUploadRow = internalMutation({
     }
     // null: a failed finish of the same bytes gave the claim up; this finish's copy still holds.
     if (file.etag !== null && file.etag !== a.claimed) return { outcome: "lost", file };
+    // A profile photo's preview is made with its crop by people.setPhoto, before it answers, never
+    // in the background or by the retry job.
     const preview =
-      PREVIEW_TYPES.has(a.type) && file.size <= FILE_LIMITS.previewBytes ? "pending" : "none";
+      file.purpose === "attachment" &&
+      PREVIEW_TYPES.has(a.type) &&
+      file.size <= FILE_LIMITS.previewBytes
+        ? "pending"
+        : "none";
     const ready = await ctx.db.one<FileRow>(
       sql`update files set state = 'ready', type = ${a.type}, etag = ${a.etag},
             width = ${a.width}::int, height = ${a.height}::int, text_lines = ${a.textLines}::smallint,

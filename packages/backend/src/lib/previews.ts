@@ -31,6 +31,14 @@ export interface Preview {
   height: number;
 }
 
+/** A photo's crop that does not lie inside the image. */
+export class CropOutsideImage extends Error {
+  constructor() {
+    super("The crop lies outside the image.");
+    this.name = "CropOutsideImage";
+  }
+}
+
 /** A failure that trying again cannot fix: too many pixels, or a format sharp cannot read. */
 export function isFinalPreviewError(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error);
@@ -63,7 +71,7 @@ export async function renderPreview(
         crop.x + crop.size > width ||
         crop.y + crop.size > height
       ) {
-        throw new Error("The crop lies outside the image.");
+        throw new CropOutsideImage();
       }
       image = image
         .extract({ left: crop.x, top: crop.y, width: crop.size, height: crop.size })

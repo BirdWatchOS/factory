@@ -4,13 +4,15 @@ import { type ReactNode, use, useEffect } from "react";
 import { browser } from "react-dom";
 
 import { LiveUpdatesProvider } from "~/data/live-updates";
+import { PhotosProvider } from "~/features/files/photos";
 import { useRememberSettingsReturn } from "~/features/settings/return-path";
 import { stringifySearch } from "~/lib/router";
 import { useSession } from "~/lib/session";
 import { TimeZoneProvider } from "~/lib/time";
 
-// Every page under here needs a signed-in person, and keeps its data live (data/live-updates.tsx).
-// Someone signed out goes to /sign-in, which brings them back here afterwards.
+// Every page under here needs a signed-in person, keeps its data live (data/live-updates.tsx) and
+// shows people's profile photos (features/files/photos.tsx). Someone signed out goes to /sign-in,
+// which brings them back here afterwards.
 export function SignedIn({ children }: { children: ReactNode }) {
   use(browser("The signed-in pages read the session and the remembered layout in the browser."));
   const session = useSession();
@@ -18,8 +20,10 @@ export function SignedIn({ children }: { children: ReactNode }) {
   return (
     <TimeZoneProvider>
       <LiveUpdatesProvider>
-        <RememberSettingsReturn />
-        {children}
+        <PhotosProvider>
+          <RememberSettingsReturn />
+          {children}
+        </PhotosProvider>
       </LiveUpdatesProvider>
     </TimeZoneProvider>
   );
