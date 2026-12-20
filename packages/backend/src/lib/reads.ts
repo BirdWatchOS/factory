@@ -13,6 +13,7 @@ import type {
   Board,
   BoardEvent,
   Channel,
+  FileRow,
   Mention,
   Message,
   Person,
@@ -44,6 +45,7 @@ import { kindOf, visibilityOf } from "./members";
 import type { sidebarChannelV, threadSummaryV, activityRowV } from "./validators";
 import { channelReadsFor, isUnread, keepsReads, threadRead, unreadSince } from "./readState";
 import { fail } from "./errors";
+import { filesExcerpt, loadMessageFiles, messageFiles } from "./files";
 import { actorListedOn, listedOn } from "./people";
 import * as check from "./validate";
 
@@ -94,6 +96,8 @@ export class BoardRows {
   private readonly tasks = new Map<number, Task | null>();
   /** Whether a root has any stored link. */
   private readonly linked = new Map<number, boolean>();
+  /** The files each message carries, in order. */
+  private readonly files = new Map<number, FileRow[]>();
 
   constructor(db: Reader, board: Board, caller: Caller) {
     this.db = db;
@@ -140,6 +144,22 @@ export class BoardRows {
     await this.see(rows.map((t) => t.channel));
   }
 
+  /** Reads the files of the messages with these numbers whose files were not read yet. */
+  async loadFiles(ns: Iterable<number>): Promise<void> {
+    const missing = unknownOf(ns, this.files);
+    if (missing.length === 0) return;
+    for (const [n, files] of await loadMessageFiles(this.db, this.board.id, missing)) {
+      this.files.set(n, files);
+    }
+  }
+
+  /** The files a message carries, in order; read now when they were not loaded. */
+  async filesOf(n: number): Promise<FileRow[]> {
+    if (!storable(n)) return [];
+    if (!this.files.has(n)) await this.loadFiles([n]);
+    return this.files.get(n) ?? [];
+  }
+
   async message(n: number): Promise<Message | null> {
     if (!storable(n)) return null;
     if (!this.messages.has(n)) await this.load([n]);
@@ -167,7 +187,7 @@ export class BoardRows {
 
   /**
    * Reads what these roots' summaries need: their last replies, the task rows of the ones
-   * that are tasks, and which have links.
+   * that are tasks, which have links, and the files of the roots and the last replies.
    */
   async prepare(roots: readonly Message[]): Promise<void> {
     if (roots.length === 0) return;
@@ -183,6 +203,9 @@ export class BoardRows {
     const needs = taskNs.flatMap((n) => this.tasks.get(n)?.needs.map(String) ?? []);
     await readableNeeds(this.db, this.board, this.caller, needs, this.needs);
     await this.loadLinks(roots.map((r) => r.n));
+    await this.loadFiles(
+      [...roots, ...lasts].flatMap((m) => (m === null || m.deleted ? [] : [m.n])),
+    );
   }
 
   /** linkedSummary, with no query for a root known to have no links. */
@@ -232,7 +255,10 @@ function markCache(db: Reader, boardId: string, principal: string) {
   return { load, mark };
 }
 
-/** A message as this caller sees it: task needs they cannot read are left out. */
+/**
+ * A message as this caller sees it: task needs they cannot read are left out. Its files come
+ * from `rows` when given (loaded a page at a time), else from one point read.
+ */
 export async function viewOf(
   db: Reader,
   board: Board,
@@ -243,7 +269,12 @@ export async function viewOf(
   rows?: BoardRows,
 ): Promise<MessageView> {
   const task = m.isTask ? await (rows ? rows.task(m.n) : findTask(db, board, m.n)) : null;
-  const view = messageView(board, m, task, now);
+  const files = m.deleted
+    ? []
+    : rows
+      ? await rows.filesOf(m.n)
+      : await messageFiles(db, board.id, m.n);
+  const view = messageView(board, m, task, now, files);
   return await redactNeeds(db, board, caller, view, cache ?? rows?.needs);
 }
 
@@ -544,6 +575,8 @@ export async function getThread(
   const dependents = (await Promise.all(dependentEdges.map((e) => ref(e.task)))).filter(
     (x) => x !== null,
   );
+  // The files of the root and the page, in one query.
+  await rows.loadFiles([root, ...list].flatMap((m) => (m.deleted ? [] : [m.n])));
   return {
     root: await viewOf(db, board, root, now, caller, cache, rows),
     replies: await Promise.all(list.map((r) => viewOf(db, board, r, now, caller, cache, rows))),
@@ -935,6 +968,8 @@ async function prepareEvents(rows: BoardRows, events: readonly BoardEvent[]): Pr
   }
   await rows.load(messages.flatMap((m) => (m.re === null ? [] : [m.re])));
   await rows.loadTasks(messages.flatMap((m) => (m.isTask ? [m.n] : [])));
+  // A message with no text shows its files as its excerpt.
+  await rows.loadFiles(messages.flatMap((m) => (!m.deleted && m.text.trim() === "" ? [m.n] : [])));
 }
 
 export async function activity(
@@ -994,7 +1029,7 @@ export async function activity(
                   : (m.title ?? (titleOf(m.text) || `#${m.n}`))
                 : titleOf(m.text),
             kind: await activityKind(rows, m),
-            excerpt: m.text.slice(0, 280),
+            excerpt: await excerptOf(rows, m, m.text),
             deleted: m.deleted,
             ...(task ? { task: taskView(task, now) } : {}),
           },
@@ -1210,7 +1245,7 @@ export async function inbox(db: Reader, board: Board, caller: Caller, now: numbe
       by: row.by,
       at: row.at,
       unread,
-      excerpt: source ? plainText(source.text).slice(0, 280) : "",
+      excerpt: source ? await excerptOf(rows, source, plainText(source.text)) : "",
       messageId: String(row.n),
     });
   }
@@ -1442,6 +1477,15 @@ async function activityOther(
     channel: viewChannel(m.channel),
     ...(task ? { state: taskView(task, now).state } : {}),
   };
+}
+
+/**
+ * An activity or inbox excerpt: the message's text, or for a live message with no text, its files
+ * ("Shared report.pdf", "Shared 3 files"). At most 280 characters.
+ */
+async function excerptOf(rows: BoardRows, m: Message, text: string): Promise<string> {
+  if (m.deleted || text.trim() !== "") return text.slice(0, 280);
+  return filesExcerpt(await rows.filesOf(m.n)).slice(0, 280);
 }
 
 async function activityKind(rows: BoardRows, m: Message): Promise<"task" | "thread"> {

@@ -2,6 +2,7 @@
 // and the lazy code highlighter matches the real one. No DOM package is installed, so markup is
 // compared with react-dom/server.
 import {
+  fileImageHref,
   InlineMarkdown,
   numericColumns,
   isPlainText,
@@ -351,5 +352,30 @@ describe("numeric table columns", () => {
     expect(html.match(/text-align:right/g)).toHaveLength(3);
     expect(html).not.toContain("font-size:13px");
     expect(html).not.toContain("padding-block:6px");
+  });
+});
+
+describe("images of the app's own files", () => {
+  it("show as plain links, never inline, with their alt text", () => {
+    const html = rich("Look: ![screenshot](/api/files/att_aaaaaaaaaaaaaaaa?preview=1) done");
+    expect(html).not.toContain("<img");
+    expect(html).toContain('href="/api/files/att_aaaaaaaaaaaaaaaa?preview=1"');
+    expect(html).toContain(">screenshot</a>");
+  });
+
+  it("use the address when there is no alt text, and stay text inside a link", () => {
+    expect(rich("![](https://factory.test/api/files/att_aaaaaaaaaaaaaaaa)")).toContain(
+      ">/api/files/att_aaaaaaaaaaaaaaaa</a>",
+    );
+    const linked = rich("[![logo](/api/files/att_aaaaaaaaaaaaaaaa)](https://example.com)");
+    expect(linked).not.toContain("<img");
+    expect(linked.match(/<a /g)).toHaveLength(1);
+    expect(linked).toContain(">logo</a>");
+  });
+
+  it("leaves other same-origin images alone", () => {
+    expect(rich("![x](/emoji/smile.png)")).toContain("<img");
+    expect(fileImageHref("https://other.test/api/files/att_x", "https://factory.test")).toBe(null);
+    expect(fileImageHref("/api/files/att_x?download=1", "")).toBe("/api/files/att_x?download=1");
   });
 });

@@ -1,7 +1,7 @@
 // Files for the signed-in person (docs/plans/board/12-completeness.md#files-and-uploads): the upload
 // start (a signed upload form for S3), the upload finish (check the bytes, copy them to a key no form
-// names), discarding uploads, whether uploads are set up here, and the session file route's access
-// check. Agents get the same steps in boardApi.ts. Actions do every S3 call; mutations never do,
+// names), discarding uploads, whether uploads are set up here, the session file route's access
+// check, the file page's data (describe) and the Files list (listFiles). Agents get the same steps in boardApi.ts. Actions do every S3 call; mutations never do,
 // because a mutation may run again. The rules shared with the web app are in lib/fileRules.ts.
 import * as z from "zod";
 
@@ -17,12 +17,13 @@ import {
   runMutation,
 } from "./functions";
 import { findBoard } from "./lib/board";
-import { withAccess } from "./lib/caller";
+import { type Caller, withAccess } from "./lib/caller";
 import { fail } from "./lib/errors";
 import { checkFile, CHECK_BYTES } from "./lib/fileCheck";
 import { FileChanged } from "./lib/fileStore";
 import { FILE_LIMITS, fileLimits, formSeconds, PREVIEW_TYPES } from "./lib/fileRules";
 import {
+  carrierOf,
   checkSize,
   fileNotFound,
   fileReadableSql,
@@ -30,6 +31,7 @@ import {
   fileStore,
   fileView,
   incomingKeyOf,
+  listFiles as listBoardFiles,
   mayPostOnBoard,
   previewKeyOf,
   publishFileChange,
@@ -40,9 +42,15 @@ import {
   internalViewerQuery,
   viewerMutation,
   viewerQuery,
+  type ViewerQueryCtx,
 } from "./lib/functions";
 import { type Crop, isFinalPreviewError, renderPreview } from "./lib/previews";
-import { finishUploadResultV, startUploadResultV } from "./lib/validators";
+import {
+  fileDescriptionV,
+  fileListV,
+  finishUploadResultV,
+  startUploadResultV,
+} from "./lib/validators";
 import { getRuntime } from "./runtime";
 
 const media = z
@@ -328,6 +336,37 @@ export interface FileAccess {
 }
 
 /**
+ * A file the caller may read, with the caller built for the file's own board (never a board taken
+ * from the request), or file_not_found: missing, deleted and hidden all look the same. A
+ * load-test person on another board gets "not found" too.
+ */
+export async function readableFile(
+  db: ViewerQueryCtx["db"],
+  caller: Caller,
+  id: string,
+): Promise<{ file: FileRow; board: Board | null; caller: Caller }> {
+  const file = await fileRow(db, id);
+  if (!file) fileNotFound(id);
+  let board: Board | null = null;
+  let onBoard = caller;
+  if (file.boardId !== null) {
+    board = await db.maybe<Board>(sql`select * from boards where id = ${file.boardId}::uuid`);
+    if (!board) fileNotFound(id);
+    try {
+      onBoard = await withAccess(db, board, caller);
+    } catch {
+      fileNotFound(id);
+    }
+  }
+  const readable = await db.maybe<{ id: string }>(
+    sql`select f.id from files f where f.id = ${file.id}
+          and ${fileReadableSql(onBoard, board?.id ?? null)}`,
+  );
+  if (!readable) fileNotFound(id);
+  return { file, board, caller: onBoard };
+}
+
+/**
  * The session file route's check: the file when the signed-in person may read it, else
  * file_not_found (missing, deleted and hidden all look the same). The rule runs on the file's own
  * board, with the caller built for that board.
@@ -335,33 +374,70 @@ export interface FileAccess {
 export const access = internalViewerQuery({
   args: { id: z.string() },
   handler: async (ctx, a): Promise<FileAccess> => {
-    const file = await fileRow(ctx.db, a.id);
-    if (!file) fileNotFound(a.id);
-    let boardId: string | null = null;
-    let caller = ctx.caller;
-    if (file.boardId !== null) {
-      const board = await ctx.db.maybe<Board>(
-        sql`select * from boards where id = ${file.boardId}::uuid`,
-      );
-      if (!board) fileNotFound(a.id);
-      // A load-test person on another board gets "not found", as for any hidden file.
-      try {
-        caller = await withAccess(ctx.db, board, ctx.caller);
-      } catch {
-        fileNotFound(a.id);
-      }
-      boardId = board.id;
-    }
-    const readable = await ctx.db.maybe<{ id: string }>(
-      sql`select f.id from files f where f.id = ${file.id} and ${fileReadableSql(caller, boardId)}`,
-    );
-    if (!readable) fileNotFound(a.id);
+    const { file } = await readableFile(ctx.db, ctx.caller, a.id);
     return {
       view: fileView(file),
       purpose: file.purpose,
       key: file.key,
       previewKey: file.previewKey ?? previewKeyOf(file.id),
     };
+  },
+});
+
+/**
+ * The file page's data: the file, its board, and the newest live message that carries it and
+ * that the signed-in person can read (null for their own file no message carries). The same
+ * check as the session file route.
+ */
+export const describe = viewerQuery({
+  args: { id: z.string() },
+  returns: fileDescriptionV,
+  handler: async (ctx, a) => {
+    const { file, board, caller } = await readableFile(ctx.db, ctx.caller, a.id);
+    return {
+      file: fileView(file),
+      board: board?.name ?? null,
+      message: board ? await carrierOf(ctx.db, board.id, caller, file.id) : null,
+    };
+  },
+});
+
+/** The Files list's arguments, shared with the token version (boardApi.ts). */
+export const listFilesArgs = {
+  board: z.string(),
+  /** A channel path: that channel's files. */
+  channel: z.string().optional(),
+  /** A task's ID: its brief's and its chat's files. */
+  root: z.union([z.string(), z.number()]).optional(),
+  /** With root: only the chat's files, not the brief's. */
+  chatOnly: z.boolean().optional(),
+  /** image, media (video and audio), pdf, text or other. */
+  kind: z.string().optional(),
+  /** Only files shared by this actor. */
+  by: z.string().optional(),
+  /** Words that start words of the file's name. */
+  q: z.string().optional(),
+  /** newest (the default), oldest or name. */
+  sort: z.string().optional(),
+  /** The previous page's next. */
+  before: z.string().optional(),
+  /** 1 to 100; 50 by default. */
+  limit: z.number().optional(),
+};
+
+/**
+ * The Files list: files of live messages the signed-in person can read on a board, in a channel,
+ * on a task (root), or everywhere they can read, newest first by default. One row per file per
+ * message that carries it.
+ */
+export const listFiles = viewerQuery({
+  args: listFilesArgs,
+  returns: fileListV,
+  handler: async (ctx, a) => {
+    const board = await findBoard(ctx.db, a.board);
+    const caller = await withAccess(ctx.db, board, ctx.caller);
+    const { board: _board, ...filters } = a;
+    return await listBoardFiles(ctx.db, board, caller, filters);
   },
 });
 

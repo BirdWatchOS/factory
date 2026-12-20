@@ -20,6 +20,16 @@ import {
 import { can, hidden, need, principalOf } from "./caller";
 import { emojiName } from "./emoji";
 import { fail } from "./errors";
+import {
+  attachedIds,
+  checkAttachmentList,
+  checkAttachments,
+  fileTitle,
+  markFilesDeleted,
+  messageFiles,
+  replaceMessageFiles,
+  writeMessageFiles,
+} from "./files";
 import { insertMember, type Visibility } from "./members";
 import { actorListedOn } from "./people";
 import { advanceOwnReads } from "./readState";
@@ -276,6 +286,8 @@ export interface PostInput {
   asTask?: boolean;
   /** The request's idempotency key, kept so a client can match its pending row. */
   clientKey?: string | null;
+  /** IDs of ready files to carry, in order (lib/files.ts checkAttachments). */
+  attachments?: string[];
 }
 
 export interface PostResult {
@@ -289,7 +301,12 @@ export async function postMessage(w: BoardWrite, input: PostInput): Promise<Post
   if ((input.channel === undefined) === (input.re === undefined)) {
     fail("invalid_request", "A post names exactly one of channel (a new thread) or re (a reply).");
   }
-  check.text(input.text, { allowEmpty: Boolean(input.asTask && input.re === undefined) });
+  const attachments = input.attachments ?? [];
+  checkAttachmentList(attachments);
+  // A message needs text or a file; a task's brief may be empty.
+  check.text(input.text, {
+    allowEmpty: attachments.length > 0 || Boolean(input.asTask && input.re === undefined),
+  });
   if (input.re !== undefined && input.title !== undefined)
     fail("invalid_request", "Replies cannot have a title.");
   const labels = input.labels ?? {};
@@ -329,6 +346,7 @@ export async function postMessage(w: BoardWrite, input: PostInput): Promise<Post
     }
   }
   if (Object.keys(labels).length > 0) need(w.caller, channel, "label");
+  const files = await checkAttachments(w, { channel, root: re ?? n }, attachments);
 
   const seq = w.peekSeq();
   const message = await w.db.insert("messages", {
@@ -340,7 +358,7 @@ export async function postMessage(w: BoardWrite, input: PostInput): Promise<Post
     title:
       re === null
         ? input.title === undefined
-          ? titleOf(resolved.text) || `#${n}`
+          ? titleOf(resolved.text) || (files[0] ? fileTitle(files[0].name) : `#${n}`)
           : check.title(input.title)
         : null,
     text: resolved.text,
@@ -362,12 +380,15 @@ export async function postMessage(w: BoardWrite, input: PostInput): Promise<Post
     replyActors: null,
     clientKey: input.clientKey || null,
   });
+  await writeMessageFiles(w, message, attachments);
   await w.event("message.posted", {
     subject: n,
     channel,
     payload: {
       re: re === null ? null : String(re),
       replyTo: replyTo === null ? null : String(replyTo),
+      // File IDs only, never names: a deleted file's name never stays in the events table.
+      ...(attachments.length > 0 ? { files: attachments } : {}),
     },
   });
 
@@ -424,14 +445,24 @@ async function readableMessage(w: BoardWrite, n: number): Promise<Message> {
 /** A message as the caller sees it after a change. */
 async function viewAfter(w: BoardWrite, m: Message, n: number): Promise<MessageView> {
   const fresh = (await w.db.get("messages", m.id))!;
-  const view = messageView(w.board, fresh, await findTask(w.db, w.board, n), w.now);
+  const files = fresh.deleted ? [] : await messageFiles(w.db, w.board.id, n);
+  const view = messageView(w.board, fresh, await findTask(w.db, w.board, n), w.now, files);
   return await redactNeeds(w.db, w.board, w.caller, view);
 }
 
+function sameList(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((x, i) => x === b[i]);
+}
+
+/**
+ * Edits a message's text, title or files. `attachments` is the full new list of file IDs, in
+ * order: files it adds pass the attach rules (lib/files.ts checkAttachments), and files it drops
+ * are deleted once no message carries them. A message keeps text or a file.
+ */
 export async function editMessage(
   w: BoardWrite,
   n: number,
-  input: { text?: string; title?: string; revision?: number },
+  input: { text?: string; title?: string; revision?: number; attachments?: string[] },
 ): Promise<MessageView> {
   const m = await readableMessage(w, n);
   if (m.deleted) fail("message_deleted", `#${n} was deleted.`);
@@ -439,12 +470,28 @@ export async function editMessage(
   if (input.revision !== undefined && input.revision !== m.revision) {
     fail("revision_conflict", `#${n} is at revision ${m.revision}, not ${input.revision}.`);
   }
-  if (input.text === undefined && input.title === undefined)
-    fail("invalid_request", "Send text or title to edit.");
+  if (input.text === undefined && input.title === undefined && input.attachments === undefined)
+    fail("invalid_request", "Send text, title or attachments to edit.");
   if (input.title !== undefined && m.re !== null)
     fail("invalid_request", "Replies cannot have a title.");
   const title = input.title === undefined ? undefined : check.title(input.title);
-  if (input.text !== undefined) check.text(input.text, { allowEmpty: m.isTask && m.re === null });
+  const before = await attachedIds(w, n);
+  const after = input.attachments ?? before;
+  checkAttachmentList(after);
+  const taskRoot = m.isTask && m.re === null;
+  if (input.text !== undefined)
+    check.text(input.text, { allowEmpty: taskRoot || after.length > 0 });
+  if (!taskRoot && after.length === 0 && (input.text ?? m.text).trim().length === 0) {
+    fail("invalid_request", "A message needs text or a file.");
+  }
+  const filesChanged = !sameList(before, after);
+  if (filesChanged) {
+    await checkAttachments(
+      w,
+      { channel: m.channel, root: m.re ?? n },
+      after.filter((id) => !before.includes(id)),
+    );
+  }
   const resolved = input.text === undefined ? null : await resolveMentions(w, input.text);
   const seq = w.peekSeq();
   await w.db.patch("messages", m.id, {
@@ -457,8 +504,13 @@ export async function editMessage(
   await w.event("message.edited", {
     subject: n,
     channel: m.channel,
-    payload: { revision: m.revision + 1, ...(title !== undefined ? { title: true } : {}) },
+    payload: {
+      revision: m.revision + 1,
+      ...(title !== undefined ? { title: true } : {}),
+      ...(filesChanged ? { files: after } : {}),
+    },
   });
+  if (filesChanged) await markFilesDeleted(w.ctx, await replaceMessageFiles(w, m, after));
   if (resolved)
     await syncMentions(w, { n, root: m.re ?? n, channel: m.channel }, resolved.mentions);
   if (m.re === null && m.isTask) await onRootEdited(w, n);
@@ -493,6 +545,8 @@ export async function deleteMessage(
   });
   await w.event("message.deleted", { subject: n, channel: m.channel, payload: {} });
   await clearMentions(w, n);
+  // Its files lose this carrier; those no other message carries are deleted.
+  await markFilesDeleted(w.ctx, await replaceMessageFiles(w, m, []));
   if (m.re !== null) {
     const root = await findMessage(w.db, w.board, m.re);
     let lastReplyN = root.lastReplyN;

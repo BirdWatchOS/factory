@@ -1637,8 +1637,8 @@ Two words: a **file** is an upload stored in S3 with a row in the `files` table;
   inline. PDFs open in the browser's own viewer. Code, logs, JSON, CSV and Markdown show their
   first 200 lines, highlighted, with Expand. Other files show as a card with an icon, name, size
   and type.
-- Find every file shared in a channel on a **Files** tab in channel details, sorted and filtered
-  by type and by who shared it, and with `has:file` in search.
+- Find every file shared in a channel, on a task or anywhere they can read in a **Files** list,
+  sorted and filtered by kind, by who shared it and by name, and later with `has:file` in search.
 - Upload a profile photo.
 - Agents upload logs, screenshots and diffs, and download files, through the HTTP API and MCP.
 
@@ -1739,20 +1739,41 @@ file's real type from its first bytes); `image-size` (an image's width and heigh
    their own pending files, and their own ready attachments that no message carries, become
    `deleted`, and the minute job removes their objects. A discarded upload stops counting toward
    the caps at once.
-4. **Attach.** A post or edit carries `attachments: [id]`, at most 10, with or without text.
-   Inside the board write, the server checks that each file is an `attachment` file, ready, on the
-   same board, and was uploaded by the caller's principal (its own actor, for an agent token), or
-   is already carried by a message in the same channel or direct message, or on the same task.
+4. **Attach.** A post, a reply, a task create or an edit carries `attachments: [id]`, at most
+   10, each once, in order, with or without text. A message needs text or a file; a root with no
+   title and no text takes its first file's name as its title. Inside the board write, the server
+   checks that each file is an `attachment` file, ready (`409 file_not_ready` while it uploads),
+   on the same board and not blocked by a scan, and was uploaded by the caller's principal (its
+   own actor, for an agent token), or is already carried by a live message in the same channel
+   (the exact path, never a parent or a child) or direct message, or on the same task. Any other
+   file answers `404 file_not_found`, so an ID never reveals a file. The checked rows stay locked
+   (`for share`) until the write ends, and the cleanup jobs skip locked rows, so a file is never
+   attached and cleaned up at once.
    The uploader may post their own file anywhere they can post. Reusing a file someone else
    uploaded never crosses from one channel, direct message or task to another, so it never widens
    that file's audience, even if guests see only some tasks
    ([O77](../../design/decisions.md#o77)). One exception: "Create task from message" may carry
    the source message's files, when the creator can read it, on an explicit click after its note
    that everyone on the board will see them. Otherwise, to pass on someone else's file, a person
-   shares its message, whose card shows the file only to readers of the original. It writes rows in `message_files` and adds the file IDs and names, never content, to
-   the `message.posted` event.
+   shares its message, whose card shows the file only to readers of the original. The write
+   stores rows in `message_files` and adds the file IDs, never names or content, to the
+   `message.posted` event, so a deleted file's name never stays in the log. An edit's
+   `attachments` is the message's full new list: files it adds pass the same checks, and files it
+   drops lose this message as a carrier ([below](#deleting-and-cleanup)). `message.edited` carries
+   the new list of IDs when it changed. A brief edit that only changes files holds the task like
+   any other brief edit.
 5. **Read.** Message views carry `attachments: [{ id, name, type, size, width, height,
-   placeholder, preview, scan }]`, read in one batch per page.
+   durationMs, animated, hasAlpha, lines, placeholder, preview, scan }]`, read in one query per
+   page, only when the message carries a file, and never on a deleted message. An activity or
+   inbox row for a message with no text reads "Shared report.pdf" or "Shared 3 files".
+   `files.listFiles` is the Files list: one row per file per live message that carries it, with
+   the message's ID, root, channel, author and time, in a channel, on a task (`root`; `chatOnly`
+   leaves out the brief's own files) or, with neither, everywhere the caller can read; filtered
+   by kind (`image`, `media`, `pdf`, `text`, `other`), by who shared it (`by`) and by name (`q`,
+   each word the start of a word in the name), sorted newest first, oldest first or by name, 50
+   to a page (at most 100). Every mode checks each row against the read rule too, so a wrong
+   scope never widens the list. `files.describe { id }` gives the file page the file, its board
+   and the newest live message carrying it that the caller can read.
 
 ### The tables
 
@@ -1807,8 +1828,10 @@ are off, every file function answers `503 files_not_set_up`, `files.settings` an
   disposition and from serving files on S3's host, never the app's, so a file can never run
   script on the app's origin.
 - **Images in messages** are drawn by the attachment component from `/api/files/<id>?preview=1`, a
-  link on the app's own origin. The Markdown image rule, which allows only the app's origin,
-  stays as it is (P95).
+  link on the app's own origin. The Markdown image rule allows only the app's origin (P95), and
+  the message Markdown shows an image of `/api/files/...` as a plain link: a file belongs in
+  `attachments`, so a file linked only in text never shows inline for anyone, and is cleaned up
+  after 7 days like any file no message carries.
 - A link or form signed with the role's temporary credentials stops working when they expire.
   For each signature the code needs credentials that last for its lifetime plus 2 minutes (5
   minutes for a link, the form lifetime for a form) and fetches new ones when the cached ones end
@@ -1895,7 +1918,7 @@ to object prefixes. If we turn it on:
 The composer's tray of upload chips (T3 Code already has the composer attachment styles), paste
 and drop handlers on the editor (today paste only shows a toast and a dropped file may make the
 browser leave the page), an image grid with the full-screen viewer, file cards, an attachment
-badge on topic cards, the channel Files tab, and an Attachments section on tasks. All built from
+badge on topic cards, the Files list, and an Attachments section on tasks. All built from
 T3 Code's copied components and owned code, never by editing the copied files.
 
 ### Acceptance checks

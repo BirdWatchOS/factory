@@ -1,18 +1,23 @@
 // Files (docs/plans/board/12-completeness.md#files-and-uploads): what readers see of a file, its S3
-// keys, the read rule in SQL, the live hint after a preview, and the upload start's row. The
+// keys, the read rule in SQL, the live hint after a preview, the upload start's row, attaching
+// files to messages (checkAttachments, inside the board write), deleting files no message carries
+// any more and removing their objects (markFilesDeleted, purgeFiles), and the Files list. The
 // functions are in src/files.ts; previews in lib/previews.ts; the cleanup jobs in src/fileJobs.ts.
 //
 // Keys: incoming/<board id>/<file id> (photos: incoming/people/<file id>) while uploading, then the
 // final key (attachment/<board id>/<file id>, avatar/<person id>/<file id>), which no upload form
 // ever names, and preview/<file id>.webp.
-import type * as z from "zod";
+import * as z from "zod";
 
-import type { Board, FileRow, FilePurpose } from "../db/rows";
-import { sql, type SqlQuery } from "../db/sql";
-import type { MutationCtx } from "../functions";
+import type { Board, FileRow, FilePurpose, Message } from "../db/rows";
+import { type Db, sql, type SqlQuery } from "../db/sql";
+import { internalMutation, type MutationCtx, runMutation } from "../functions";
 import { boardTopic, peopleTopic } from "../realtime";
 import { getRuntime } from "../runtime";
-import { type Caller, implies } from "./caller";
+import { isTaskScope, TASK_SCOPE, viewChannel } from "./scope";
+import { loadPaths, readableChannelsSql, readableSql } from "./access";
+import type { BoardWrite } from "./board";
+import { can, type Caller, implies } from "./caller";
 import { BoardError, fail } from "./errors";
 import type { FileStore } from "./fileStore";
 import {
@@ -20,12 +25,14 @@ import {
   cleanFileName,
   FILE_LIMITS,
   formSeconds,
+  isTextType,
   newFileId,
   normalizeType,
+  TEXT_TYPES,
 } from "./fileRules";
 import { requestHash } from "./hash";
 import * as check from "./validate";
-import type { fileViewV } from "./validators";
+import type { fileListV, fileMessageV, fileViewV } from "./validators";
 
 export type FileView = z.output<typeof fileViewV>;
 
@@ -89,12 +96,12 @@ export function fileNotFound(id: string): never {
 
 /**
  * The read rule as one SQL condition on a files row `f`: the file is ready, not blocked by a scan,
- * and the caller's principal uploaded it. An attachment is checked on its own board only:
- * `boardId` is that board's ID, never one taken from the request, and the caller was built for it
- * (withAccess, which keeps a load-test person on their own board). Messages that carry files add
- * their clause here (anyone who can read a live message that carries it), and agent tokens narrow
- * the uploader to its own actor. A profile photo is readable by anyone signed in, except that a
- * load-test person sees only photos of their own board's people.
+ * and either the caller's principal uploaded it or the caller can read a live message on its board
+ * that carries it. An attachment is checked on its own board only: `boardId` is that board's ID,
+ * never one taken from the request, and the caller was built for it (withAccess, which keeps a
+ * load-test person on their own board). Direct messages add their clause next to the message one,
+ * and agent tokens narrow the uploader to its own actor. A profile photo is readable by anyone
+ * signed in, except that a load-test person sees only photos of their own board's people.
  */
 export function fileReadableSql(caller: Caller, boardId: string | null): SqlQuery {
   const usable = sql`f.state = 'ready' and f.scan in ('off', 'clean')`;
@@ -104,7 +111,11 @@ export function fileReadableSql(caller: Caller, boardId: string | null): SqlQuer
     : sql`true`;
   if (boardId === null) return sql`(${usable} and f.purpose = 'avatar' and ${photo})`;
   return sql`(${usable} and f.purpose = 'attachment' and f.board_id = ${boardId}::uuid
-    and f.principal = ${caller.principal})`;
+    and (f.principal = ${caller.principal} or exists (
+      select 1 from message_files mf
+      join messages m on m.board_id = mf.board_id and m.n = mf.n
+      where mf.file_id = f.id and mf.board_id = ${boardId}::uuid and not m.deleted
+        and ${readableSql(caller, boardId, sql.raw("m.channel"))})))`;
 }
 
 // ---------- live hints ----------
@@ -323,4 +334,488 @@ export async function startRow(
     purgedAt: null,
   });
   return { file, replayed: false };
+}
+
+// ---------- files on messages ----------
+
+/** A message's files in order, by message number: one query for any number of messages. */
+export async function loadMessageFiles(
+  db: Pick<Db, "many">,
+  boardId: string,
+  ns: readonly number[],
+): Promise<Map<number, FileRow[]>> {
+  const out = new Map<number, FileRow[]>();
+  if (ns.length === 0) return out;
+  for (const n of ns) out.set(n, []);
+  const rows = await db.many<FileRow & { carrierN: number }>(
+    sql`select mf.n as carrier_n, f.* from message_files mf
+        join files f on f.id = mf.file_id
+        where mf.board_id = ${boardId}::uuid and mf.n = any(${[...ns]}::bigint[])
+          and f.state = 'ready'
+        order by mf.n, mf.position`,
+  );
+  for (const { carrierN, ...file } of rows) out.get(carrierN)?.push(file);
+  return out;
+}
+
+/** One message's files, in order. */
+export async function messageFiles(
+  db: Pick<Db, "many">,
+  boardId: string,
+  n: number,
+): Promise<FileRow[]> {
+  return (await loadMessageFiles(db, boardId, [n])).get(n) ?? [];
+}
+
+/** The IDs of the files a message carries, in order; for an edit to compare against. */
+export async function attachedIds(w: BoardWrite, n: number): Promise<string[]> {
+  const rows = await w.db.many<{ fileId: string }>(
+    sql`select file_id from message_files where board_id = ${w.board.id}::uuid and n = ${n}
+        order by position`,
+  );
+  return rows.map((r) => r.fileId);
+}
+
+/**
+ * The shape of a message's list of file IDs: at most 10, each once. Its files are checked with
+ * checkAttachments.
+ */
+export function checkAttachmentList(ids: readonly string[]): void {
+  if (ids.length > FILE_LIMITS.perMessage) {
+    fail("too_large", `A message can carry up to ${FILE_LIMITS.perMessage} files.`);
+  }
+  if (new Set(ids).size !== ids.length) fail("invalid_request", "A file is attached twice.");
+}
+
+/**
+ * Checks the files a message is about to carry, inside the board write, after the channel and
+ * access checks: each is a ready attachment on this board, not blocked by a scan, and either the
+ * caller's principal uploaded it or a live message in the same channel (exact path, not a parent
+ * or a child) already carries it; in the task scope, on the same task (`root`). Anything else is
+ * file_not_found, so an ID never reveals a file. The rows are locked `for share` until the write
+ * ends; the cleanup jobs take them `for update skip locked`, so the two never cross. Returns the
+ * files in the order given.
+ */
+export async function checkAttachments(
+  w: BoardWrite,
+  where: { channel: string; root: number },
+  ids: readonly string[],
+): Promise<FileRow[]> {
+  checkAttachmentList(ids);
+  if (ids.length === 0) return [];
+  for (const id of ids) if (!ATTACHMENT_ID.test(id)) fileNotFound(id);
+  const rows = await w.db.many<FileRow>(
+    sql`select * from files where id = any(${[...ids]}::text[]) for share`,
+  );
+  const byId = new Map(rows.map((f) => [f.id, f]));
+  const others: string[] = [];
+  for (const id of ids) {
+    const f = byId.get(id);
+    if (!f || f.purpose !== "attachment" || f.boardId !== w.board.id || f.scan === "threat") {
+      fileNotFound(id);
+    }
+    if (f.state === "pending") fail("file_not_ready", `${f.name} is still uploading.`);
+    if (f.state !== "ready") fileNotFound(id);
+    if (f.principal !== w.caller.principal) others.push(id);
+  }
+  if (others.length > 0) {
+    const place = isTaskScope(where.channel)
+      ? sql`mf.channel = ${TASK_SCOPE}::text and mf.root = ${where.root}::bigint`
+      : sql`mf.channel = ${where.channel}::text`;
+    const carried = await w.db.many<{ fileId: string }>(
+      sql`select distinct mf.file_id from message_files mf
+          join messages m on m.board_id = mf.board_id and m.n = mf.n
+          where mf.board_id = ${w.board.id}::uuid and mf.file_id = any(${others}::text[])
+            and not m.deleted and ${place}`,
+    );
+    const shared = new Set(carried.map((r) => r.fileId));
+    for (const id of others) if (!shared.has(id)) fileNotFound(id);
+  }
+  return ids.map((id) => byId.get(id)!);
+}
+
+/**
+ * Writes the rows that say which files a message carries, in one statement. channel, root and
+ * shared_by copy the message's; a file kept from before an edit keeps its created_at.
+ */
+export async function writeMessageFiles(
+  w: BoardWrite,
+  m: Pick<Message, "n" | "channel" | "re" | "author">,
+  ids: readonly string[],
+  since: ReadonlyMap<string, number> = new Map(),
+): Promise<void> {
+  if (ids.length === 0) return;
+  const rows = ids.map((id, position) => ({ id, position, at: since.get(id) ?? w.now }));
+  await w.db.exec(
+    sql`insert into message_files (board_id, n, file_id, position, channel, root, shared_by,
+          created_at)
+        select ${w.board.id}::uuid, ${m.n}::bigint, x.id, x.position, ${m.channel}::text,
+          ${m.re ?? m.n}::bigint, ${m.author.actor}::text, x.at
+        from jsonb_to_recordset(${sql.json(rows)}::jsonb) as x(id text, position smallint, at bigint)`,
+  );
+}
+
+/**
+ * Sets the files a message carries to `ids` (the full new list, in order) and returns the IDs it
+ * no longer carries. The old rows go first, so positions never collide.
+ */
+export async function replaceMessageFiles(
+  w: BoardWrite,
+  m: Pick<Message, "n" | "channel" | "re" | "author">,
+  ids: readonly string[],
+): Promise<string[]> {
+  const old = await w.db.many<{ fileId: string; createdAt: number }>(
+    sql`delete from message_files where board_id = ${w.board.id}::uuid and n = ${m.n}
+        returning file_id, created_at`,
+  );
+  await writeMessageFiles(w, m, ids, new Map(old.map((r) => [r.fileId, r.createdAt])));
+  const kept = new Set(ids);
+  return old.map((r) => r.fileId).filter((id) => !kept.has(id));
+}
+
+/**
+ * The condition that a files row `f` is carried by nothing any more. A message that is deleted
+ * loses its message_files rows, so every row is a live carrier. Scheduled messages add their
+ * clause here.
+ */
+export const orphanedFilesSql = sql`not exists (select 1 from message_files mf where mf.file_id = f.id)`;
+
+/**
+ * Marks deleted the attachments among `ids` that no message carries any more, and after the write
+ * commits removes their objects from S3 (purgeFiles). When that fails, or this server has no
+ * file store, the minute job removes them later. Returns the IDs it deleted.
+ */
+export async function markFilesDeleted(
+  ctx: Pick<MutationCtx, "db" | "after">,
+  ids: readonly string[],
+): Promise<string[]> {
+  if (ids.length === 0) return [];
+  const rows = await ctx.db.many<{ id: string }>(
+    sql`update files f set state = 'deleted', deleted_at = ${Date.now()}::bigint
+        where f.id = any(${[...ids]}::text[]) and f.purpose = 'attachment' and f.state = 'ready'
+          and ${orphanedFilesSql}
+        returning f.id`,
+  );
+  const deleted = rows.map((r) => r.id);
+  if (deleted.length > 0) ctx.after(() => purgeFiles(deleted));
+  return deleted;
+}
+
+/** A title for a root with no title and no text: its first file's name, cut to one short line. */
+export function fileTitle(name: string): string {
+  const line = name.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, " ").trim();
+  return [...line].slice(0, 120).join("").trim() || "file";
+}
+
+/** The excerpt of a message with no text: "Shared report.pdf", "Shared 3 files", or "". */
+export function filesExcerpt(files: readonly Pick<FileRow, "name">[]): string {
+  if (files.length === 0) return "";
+  return files.length === 1 ? `Shared ${files[0]!.name}` : `Shared ${files.length} files`;
+}
+
+// ---------- purging ----------
+
+const PURGE_AFTER_MS = 30_000;
+const PURGE_BATCH = 500;
+
+type Purgeable = Pick<FileRow, "id" | "boardId" | "key" | "deletedAt">;
+
+/**
+ * Deleted files whose objects may still be there: by ID, or every one deleted more than 30 seconds
+ * ago (so an after-commit purge goes first), up to 500.
+ */
+export const purgeBatch = internalMutation({
+  args: { ids: z.array(z.string()).optional() },
+  handler: async (ctx, a): Promise<Purgeable[]> => {
+    const which =
+      a.ids === undefined
+        ? sql`deleted_at < ${Date.now() - PURGE_AFTER_MS}::bigint`
+        : sql`id = any(${a.ids}::text[])`;
+    return await ctx.db.many<Purgeable>(
+      sql`select id, board_id, key, deleted_at from files
+          where state = 'deleted' and purged_at is null and ${which}
+          order by deleted_at, id limit ${PURGE_BATCH}
+          for update skip locked`,
+    );
+  },
+});
+
+/**
+ * Marks files purged, each only while its deleted_at is the one read before the objects were
+ * removed: a preview or final copy written after that moves deleted_at, so the next run removes it.
+ */
+export const markPurged = internalMutation({
+  args: { files: z.array(z.object({ id: z.string(), deletedAt: z.number().nullable() })) },
+  handler: async (ctx, a): Promise<number> =>
+    await ctx.db.exec(
+      sql`update files f set purged_at = ${Date.now()}::bigint
+          from jsonb_to_recordset(${sql.json(a.files)}::jsonb) as x(id text, "deletedAt" bigint)
+          where f.id = x.id and f.state = 'deleted' and f.purged_at is null
+            and f.deleted_at is not distinct from x."deletedAt"`,
+    ),
+});
+
+/**
+ * Removes the objects of deleted files from S3 (final copy, preview, upload) and marks them purged.
+ * With ids, only those files and at once (right after the write that deleted them); without, every
+ * file deleted more than 30 seconds ago (the minute job). Returns how many it purged.
+ */
+export async function purgeFiles(ids?: string[]): Promise<number> {
+  const store = getRuntime().files;
+  if (!store) return 0;
+  let purged = 0;
+  for (;;) {
+    const batch = await runMutation(purgeBatch, ids === undefined ? {} : { ids });
+    if (batch.length === 0) return purged;
+    await store.remove(batch.flatMap(objectKeysOf));
+    purged += await runMutation(markPurged, {
+      files: batch.map((f) => ({ id: f.id, deletedAt: f.deletedAt })),
+    });
+    if (batch.length < PURGE_BATCH || ids !== undefined) return purged;
+  }
+}
+
+// ---------- the Files list ----------
+
+export type FileMessage = z.output<typeof fileMessageV>;
+
+export type FileKindFilter = "image" | "media" | "pdf" | "text" | "other";
+
+const TEXT_TYPE_LIST = [...TEXT_TYPES].filter(isTextType);
+
+/** fileKind (lib/fileRules.ts) on a ready files row `f`, as SQL; media is video and audio. */
+function kindSql(kind: FileKindFilter): SqlQuery {
+  const image = sql`(f.type like 'image/%' and f.type <> 'image/svg+xml')`;
+  const media = sql`(f.type like 'video/%' or f.type like 'audio/%')`;
+  const pdf = sql`f.type = 'application/pdf'`;
+  const text = sql`f.type = any(${TEXT_TYPE_LIST}::text[])`;
+  switch (kind) {
+    case "image":
+      return image;
+    case "media":
+      return media;
+    case "pdf":
+      return pdf;
+    case "text":
+      return text;
+    case "other":
+      return sql`not (${image} or ${media} or ${pdf} or ${text})`;
+  }
+}
+
+/** Splits a name filter into words, as the files_search_name index splits names. */
+const NAME_SPLIT = /[\s\p{Cc}!-/:-@[-`{-~]+/u;
+
+/** A word quoted for to_tsquery, so tsquery syntax in it is plain text. */
+function quoteWord(word: string): string {
+  return `'${word.replace(/\\/g, "\\\\").replace(/'/g, "''")}'`;
+}
+
+/**
+ * The name filter as a to_tsquery: every word must start a word of the name. A one-character word
+ * matches a whole word only, so `a` never reads every file. null when it has no words.
+ */
+export function nameQuery(q: string): string | null {
+  const words = q.split(NAME_SPLIT).filter((w) => w.length > 0);
+  if (words.length === 0) return null;
+  return words.map((w) => ([...w].length >= 2 ? `${quoteWord(w)}:*` : quoteWord(w))).join(" & ");
+}
+
+export interface FileListFilters {
+  channel?: string | undefined;
+  root?: string | number | undefined;
+  chatOnly?: boolean | undefined;
+  kind?: string | undefined;
+  by?: string | undefined;
+  q?: string | undefined;
+  sort?: string | undefined;
+  before?: string | undefined;
+  limit?: number | undefined;
+}
+
+const SORTS = ["newest", "oldest", "name"] as const;
+type Sort = (typeof SORTS)[number];
+const KINDS: readonly FileKindFilter[] = ["image", "media", "pdf", "text", "other"];
+
+/** The Files list's cursor: the last row's sort key, as base64url JSON. */
+function encodeCursor(sort: Sort, key: Array<string | number>): string {
+  return Buffer.from(JSON.stringify([sort, ...key])).toString("base64url");
+}
+
+function decodeCursor(sort: Sort, cursor: string): Array<string | number> {
+  const bad = (): never => fail("invalid_cursor", "The cursor is not one we issued.");
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(Buffer.from(cursor, "base64url").toString("utf8"));
+  } catch {
+    return bad();
+  }
+  if (!Array.isArray(parsed) || parsed[0] !== sort) return bad();
+  const key = parsed.slice(1) as unknown[];
+  const shape =
+    sort === "name" ? ["string", "string", "number", "number"] : ["number", "number", "number"];
+  if (key.length !== shape.length) return bad();
+  for (const [i, type] of shape.entries()) {
+    const v = key[i];
+    if (typeof v !== type || (typeof v === "number" && !Number.isSafeInteger(v))) return bad();
+  }
+  return key as Array<string | number>;
+}
+
+/**
+ * The Files list: the files of live messages the caller can read on this board, one row per file
+ * per message that carries it. In a channel (exact path), on a task (`root`, a live task root;
+ * `chatOnly` leaves out the brief's own files), or with neither, everywhere the caller can read.
+ * Every mode filters each row by the read rule too, so a wrong scope can never widen the list.
+ */
+export async function listFiles(
+  db: Db,
+  board: Board,
+  caller: Caller,
+  f: FileListFilters,
+): Promise<z.output<typeof fileListV>> {
+  if (f.channel !== undefined && f.root !== undefined) {
+    fail("invalid_request", "Pass at most one of channel and root.");
+  }
+  if (f.chatOnly && f.root === undefined) fail("invalid_request", "chatOnly needs root.");
+  const sort = (f.sort ?? "newest") as Sort;
+  if (!SORTS.includes(sort)) fail("invalid_request", "sort is newest, oldest or name.");
+  const kind = f.kind as FileKindFilter | undefined;
+  if (kind !== undefined && !KINDS.includes(kind)) {
+    fail("invalid_request", "kind is image, media, pdf, text or other.");
+  }
+  if (f.q !== undefined && f.q.length > 100) {
+    fail("invalid_request", "A name filter is at most 100 characters.");
+  }
+  const limit = f.limit ?? 50;
+  if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
+    fail("invalid_request", "limit is a whole number from 1 to 100.");
+  }
+  const where: SqlQuery[] = [sql`mf.board_id = ${board.id}::uuid`];
+  if (f.channel !== undefined) {
+    const path = check.channelPath(f.channel);
+    await loadPaths(db, caller.access!, [path]);
+    if (!can(caller, path, "read")) fail("channel_not_found", `No channel #${path}.`);
+    where.push(sql`mf.channel = ${path}::text`);
+  } else if (f.root !== undefined) {
+    const n = check.messageNumber(f.root);
+    const missing = (): never => fail("message_not_found", `No task #${n}.`);
+    const root = await db.maybe<Message>(
+      sql`select * from messages where board_id = ${board.id}::uuid and n = ${n}::bigint`,
+    );
+    if (!root || !root.isTask || root.re !== null || root.deleted) return missing();
+    await loadPaths(db, caller.access!, [root.channel]);
+    if (!can(caller, root.channel, "read")) return missing();
+    where.push(sql`mf.root = ${n}::bigint`);
+    if (f.chatOnly) where.push(sql`mf.n <> ${n}::bigint`);
+  } else {
+    where.push(sql`mf.channel in (${readableChannelsSql(caller, board.id)})`);
+  }
+  where.push(readableSql(caller, board.id, sql.raw("mf.channel")));
+  if (kind !== undefined) where.push(kindSql(kind));
+  if (f.by !== undefined) where.push(sql`mf.shared_by = ${f.by}::text`);
+  const words = f.q === undefined ? null : nameQuery(f.q);
+  if (words !== null) {
+    where.push(
+      sql`to_tsvector('simple', regexp_replace(f.name, '[[:punct:]]+', ' ', 'g'))
+          @@ to_tsquery('simple', ${words})`,
+    );
+  }
+  const nameKey = sql.raw(`lower(f.name) collate "C"`);
+  if (f.before !== undefined) {
+    const c = decodeCursor(sort, f.before);
+    if (sort === "newest") {
+      where.push(
+        sql`(mf.created_at, mf.n, -mf.position) < (${c[0]}::bigint, ${c[1]}::bigint, ${-(c[2] as number)}::int)`,
+      );
+    } else if (sort === "oldest") {
+      where.push(
+        sql`(mf.created_at, mf.n, mf.position) > (${c[0]}::bigint, ${c[1]}::bigint, ${c[2]}::int)`,
+      );
+    } else {
+      where.push(
+        sql`(${nameKey}, f.id collate "C", mf.n, mf.position)
+            > (${c[0]}::text collate "C", ${c[1]}::text collate "C", ${c[2]}::bigint, ${c[3]}::int)`,
+      );
+    }
+  }
+  const order =
+    sort === "newest"
+      ? sql`mf.created_at desc, mf.n desc, mf.position`
+      : sort === "oldest"
+        ? sql`mf.created_at, mf.n, mf.position`
+        : sql`${nameKey}, f.id collate "C", mf.n, mf.position`;
+  const rows = await db.many<
+    FileRow & {
+      carrierN: number;
+      carrierPosition: number;
+      carrierChannel: string;
+      carrierRoot: number;
+      sharedAt: number;
+      sortName: string;
+      messageAuthor: Message["author"];
+      messageCreatedAt: number;
+    }
+  >(
+    sql`select f.*, mf.n as carrier_n, mf.position as carrier_position,
+          mf.channel as carrier_channel, mf.root as carrier_root, mf.created_at as shared_at,
+          lower(f.name) as sort_name, m.author as message_author, m.created_at as message_created_at
+        from message_files mf
+        join messages m on m.board_id = mf.board_id and m.n = mf.n and not m.deleted
+        join files f on f.id = mf.file_id and f.state = 'ready' and f.scan in ('off', 'clean')
+        where ${sql.join(where, " and ")}
+        order by ${order}
+        limit ${limit + 1}`,
+  );
+  const page = rows.slice(0, limit);
+  const last = page.at(-1);
+  let next: string | null = null;
+  if (rows.length > limit && last) {
+    next = encodeCursor(
+      sort,
+      sort === "name"
+        ? [last.sortName, last.id, last.carrierN, last.carrierPosition]
+        : [last.sharedAt, last.carrierN, last.carrierPosition],
+    );
+  }
+  return {
+    files: page.map((r) => ({
+      file: fileView(r),
+      message: {
+        id: String(r.carrierN),
+        root: String(r.carrierRoot),
+        channel: viewChannel(r.carrierChannel),
+        author: r.messageAuthor,
+        createdAt: r.messageCreatedAt,
+      },
+    })),
+    next,
+  };
+}
+
+/**
+ * The newest live message on the file's board that carries it and that the caller can read, for
+ * the file page; null when none does (the uploader's own file no message carries).
+ */
+export async function carrierOf(
+  db: Db,
+  boardId: string,
+  caller: Caller,
+  fileId: string,
+): Promise<FileMessage | null> {
+  const m = await db.maybe<Message>(
+    sql`select m.* from message_files mf
+        join messages m on m.board_id = mf.board_id and m.n = mf.n
+        where mf.board_id = ${boardId}::uuid and mf.file_id = ${fileId} and not m.deleted
+          and ${readableSql(caller, boardId, sql.raw("m.channel"))}
+        order by m.created_at desc, m.n desc limit 1`,
+  );
+  if (!m) return null;
+  return {
+    id: String(m.n),
+    root: String(m.re ?? m.n),
+    channel: viewChannel(m.channel),
+    author: m.author,
+    createdAt: m.createdAt,
+  };
 }

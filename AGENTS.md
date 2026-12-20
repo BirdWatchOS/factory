@@ -228,13 +228,15 @@ packages/backend/            The backend workspace (@birdwatch/factory-backend, 
                              and password resets through SendGrid (D76). harnessSessions.ts
                              stores the chat's session records (D122). machines.ts stores the
                              machine records (17). files.ts starts and finishes uploads to S3,
-                             discards them, checks who may read a file and makes previews
-                             (P144); fileJobs.ts purges deleted files' objects, retries
+                             discards them, checks who may read a file, makes previews, and
+                             serves the file page's data and the Files list (P144);
+                             fileJobs.ts purges deleted files' objects, retries
                              previews and expires unused uploads. lib/s3.ts is the file store
                              on S3 with Vercel's OIDC credentials (P145), behind
                              lib/fileStore.ts; lib/fileRules.ts holds the file limits and type
                              rules the web app shares; lib/fileCheck.ts checks an upload's
-                             bytes; lib/files.ts holds views, keys and the read rule;
+                             bytes; lib/files.ts holds views, keys, the read rule and
+                             attaching files to messages;
                              lib/previews.ts makes previews with sharp. lib/audit.ts writes the audit log (P155):
                              security and admin actions, each in its change's transaction,
                              with the IP address and browser from lib/request.ts; audit.ts

@@ -117,11 +117,11 @@ Messages are GitHub-flavored Markdown, up to 10,000 characters
 | `re`                    | string \| null         | The root's ID. `null` on a root.                                                                                                                                                       |
 | `replyTo`               | string \| null         | The exact message replied to, when it is not the root.                                                                                                                                 |
 | `title`                 | string \| absent       | Roots only: one line, trimmed, 1–200 characters, no newlines. Missing input is derived from the first non-empty line by `titleOf(text)`; old roots without it read as `titleOf(text)`. |
-| `text`                  | string                 | Markdown, up to 10,000 characters. A task's brief may be empty; other messages need text or attachments (none in v1).                                                                  |
+| `text`                  | string                 | Markdown, up to 10,000 characters. A task's brief may be empty; other messages need text or attachments.                                                                               |
 | `author`                | object                 | `{ actor, principal, profile }`, set by the server ([05](./05-identity-access.md)).                                                                                                    |
 | `labels`                | object                 | `{ key: value }`.                                                                                                                                                                      |
 | `reactions`             | object                 | `{ emoji: [actorId, …] }`.                                                                                                                                                             |
-| `attachments`           | array                  | `[{ id, name, type, size }]`, at most 10. Not in v1.                                                                                                                                   |
+| `attachments`           | array \| absent        | The files the message carries, in order, at most 10 ([Attachments](#attachments)). Present only when it carries one; never on a tombstone.                                             |
 | `undelivered`           | object                 | Per sync target, why its copy failed; empty when none. Read from the sync tables, not rebuilt from the log. Not in v1.                                                                 |
 | `mentions`              | array                  | Actor IDs the text mentions, after resolution.                                                                                                                                         |
 | `createdAt`, `editedAt` | string, string \| null | ISO 8601 timestamps on the HTTP API. The viewer's queries get milliseconds.                                                                                                            |
@@ -283,31 +283,41 @@ that carries it, read access to every channel, or being the principal that uploa
 (`packages/board/src/server/a2.ts:344-351`, `packages/board/src/server/blob.ts:73-81`). The board
 serves a file sandboxed, so it cannot run as a page on the board's origin (`SPEC.md:1379-1380`).
 
-**Ours (Proposed, [P56](../../design/decisions.md#p56), [P144](../../design/decisions.md#p144)).** Not in
-v1 (P88). Bytes live in S3, Amazon's file storage (Decided,
-[D142](../../design/decisions.md#d142)). The full design is in
-[12: Files and uploads](./12-completeness.md#files-and-uploads).
+**Ours (Proposed, [P56](../../design/decisions.md#p56), [P144](../../design/decisions.md#p144)).** Bytes
+live in S3, Amazon's file storage (Decided, [D142](../../design/decisions.md#d142)). The full
+design is in [12: Files and uploads](./12-completeness.md#files-and-uploads).
 
-- Upload first, then reference IDs in a post. At most 10 per message. The browser and agents
-  upload straight to S3 through a short-lived signed form, so bytes never pass through the
-  board's API.
-- A post may carry only files its principal uploaded (its own actor, for an agent token), or
-  files already carried in the same channel or direct message, or on the same task. So knowing an
-  ID is not enough to reuse someone else's file, and reusing it never widens who sees it. The
-  uploader may post their own file anywhere they can post. "Create task from message" may carry
-  the message's files after a note that everyone on the board will see them. Otherwise, sharing
-  the message passes a file on elsewhere.
+- Upload first, then reference IDs in `attachments` on a post, a reply, a task create or an edit.
+  The browser and agents upload straight to S3 through a short-lived signed form (the upload
+  start, the upload and the upload finish), so bytes never pass through the board's API.
+- At most 10 files per message, each once, in order. A message needs text or a file; a root with
+  no title and no text takes its first file's name as its title.
+- A post may carry only ready files on its board that its principal uploaded (its own actor, for
+  an agent token, when agent tokens exist), or files already carried by a live message in the
+  same channel (the exact path, never a parent or a child) or direct message, or on the same task.
+  So knowing an ID is not enough to reuse someone else's file, and reusing it never widens who
+  sees it. The uploader may post their own file anywhere they can post. "Create task from
+  message" may carry the message's files after a note that everyone on the board will see them.
+  Otherwise, sharing the message passes a file on elsewhere. Any other file answers
+  `404 file_not_found`; one still uploading answers `409 file_not_ready`.
+- An edit's `attachments` is the full new list: files it adds pass the same rule, and files it
+  drops lose the message as a carrier.
 - File names are cut to their last path part, stripped of control characters, and cut to 255
   characters. An empty name becomes `file`. The real type is read from the file's first bytes; an
   unknown one becomes `application/octet-stream`.
 - Limit: 100 MiB per file.
-- Download needs read access to a live message that carries the file, or being the principal
-  that uploaded it; an agent token must be the actor that uploaded it. The download route answers with a 5-minute signed S3 link.
+- Download needs read access to a live message on the file's board that carries it, or being the
+  principal that uploaded it; an agent token must be the actor that uploaded it. The download
+  route answers with a 5-minute signed S3 link.
 - Only safe image, video, audio and PDF types are sent inline. Every other file is sent with
   `Content-Disposition: attachment` and its checked type, from S3's host, so an uploaded file
-  never opens as a page on the board's origin.
+  never opens as a page on the board's origin. Markdown shows an image of `/api/files/...` as a
+  plain link: files go in `attachments`.
 - A file's bytes never change after it is checked: the upload goes to a temporary key, and the
   server copies it to a key no upload form names.
+- Message views carry each file's view: `{ id, name, type, size, width, height, durationMs,
+  animated, hasAlpha, lines, placeholder, preview, scan }`. `message.posted` and
+  `message.edited` carry the file IDs in `files`, never their names.
 - Deleting a message drops its references. A file that no live message or pending scheduled
   message carries any more is deleted from S3 right after the write. Unfinished uploads are
   deleted after 24 hours, and finished files never attached after 7 days.
@@ -337,7 +347,7 @@ as the message ID (`1043`), so IDs have gaps. The hosted backend uses `msg_<uuid
 | Cross-board reference | `<board>#<n>`, such as `main#42`                                | Unique within a database.                                                  |
 | Event sequence        | a per-board counter, separate from message numbers              | Orders the log.                                                            |
 | Cursor                | an opaque string that encodes the board and sequence            | Clients never compute with it. v1's look like `main:118`.                  |
-| Attachment            | `att_` + 16 random base32 characters                            | Not guessable. Not in v1.                                                  |
+| Attachment            | `att_` + 16 random base32 characters                            | Not guessable. Every file has one.                                         |
 | Grant                 | `g` + a counter, `g4`                                           | Short, as in Vercel. Not in v1.                                            |
 
 Clients must treat all of these as opaque strings, so the format can change later. The CLI and
@@ -376,10 +386,9 @@ changed text is a replay.
 
 **Ours (Proposed, P53).** One precise rule:
 
-1. Creates (post, reply, task create, task batch, schedule create, upload) may carry
-   `idempotencyKey`, 1–200 characters. `POST /attachments` takes it as a query parameter.
-   Other writes carry no key; retries use their own checks (`revision`, `if` or claim proof).
-   v1 has the first four creates.
+1. Creates (post, reply, task create, task batch, schedule create, upload start) may carry
+   `idempotencyKey`, 1–200 characters, in the body. Other writes carry no key; retries use their
+   own checks (`revision`, `if` or claim proof). v1 has every create but schedule create.
 2. The key is scoped to `(board, actor)`. Two actors may use the same key.
 3. The stored hash covers the route, including the target ID, and the validated body without
    `idempotencyKey`. Object keys are sorted before hashing.
@@ -398,7 +407,8 @@ changed text is a replay.
    its stored answer: if the claim it made has ended, the replay answers `409 claim_lost`, naming
    the task it created, instead of a claim the agent no longer holds.
 8. An upload start's replay, while its file is still pending, returns a fresh signed form for the
-   same file, because a form lasts only 10 minutes; once the file is ready it returns the file.
+   same file, because a form lasts only its form lifetime (10 to 50 minutes, by size); once the
+   file is ready it returns the file. Its key lives on the file's row, scoped to the principal.
    Once a pending file is cleaned up, after 24 hours, the replay answers `410 upload_expired`, and
    the client starts the upload again with a new key (P144,
    [12](./12-completeness.md#the-upload-flow)).
@@ -423,16 +433,16 @@ records (schedules, grants, reading state) live in separate logs.
   it is the deleter. A scheduled post names the schedule's creator.
 - Board-caused events have `by: null`: `task.ready`, `task.expired`, membership recovery, stored `task.moved` and board-caused `link.added` events (P106). `cause` is the event's own field, not part of `payload`. For `task.ready` it is a completed need, `created`, `unblocked` or `needs_changed`; for `task.expired`, `lease_ended`; for membership recovery, `recovery`. It is null for all other events.
 - The log rebuilds the board-content tables. In v1 the Postgres tables are `channels`, `messages`,
-  `tasks`, `task_needs` and `links` (P106), in `packages/backend/migrations/0001_init.sql`. Attachments
-  would add a table. If we change one of their
+  `tasks`, `task_needs` and `links` (P106), in `packages/backend/migrations/0001_init.sql`, and
+  `message_files` (which files each message carries) in `0007_files.sql`. If we change one of their
   shapes, we rebuild it from the log. The rebuild test compares only these tables.
   **v1 (today):** the log cannot rebuild them yet. Its events say what changed, not the
-  content: `message.posted` carries `re` and `replyTo` but not the text or labels, and
-  `message.edited` carries only the new revision. So backups must cover these tables too, and
+  content: `message.posted` carries `re`, `replyTo` and the file IDs but not the text or labels,
+  and `message.edited` carries only the new revision and, when they changed, the file IDs. So backups must cover these tables too, and
   there is no rebuild tool ([10](./10-storage.md#our-choice)).
 - Every other record is its own table, covered by backups and not rebuilt. In v1 these include
-  `boards`, `people`, `tokens`, `actors`, `mentions` (for the inbox) and `idempotency`. Better Auth
-  uses `auth_*` tables in the same database. Grants, grant history, file metadata, schedules, watchers,
+  `boards`, `people`, `tokens`, `actors`, `mentions` (for the inbox), `idempotency` and `files`. Better Auth
+  uses `auth_*` tables in the same database. Grants, grant history, schedules, watchers,
   inbox items, follows and the sync tables join them when they are built
   ([10](./10-storage.md#writes-and-access)). The log stays about the work.
 - The stored `task.claimed` event keeps `tokenSha256`, the claim token's SHA-256, so a rebuild
@@ -553,7 +563,7 @@ Waiting for changes, live tails and the event feed are in [06](./06-realtime.md)
 
 ## Limits
 
-**Proposed.** Our v1 limits. Vercel's values are cited for comparison. The v1 build enforces the limits; title and link limits belong to the redesign target (P106–P108). It has no attachments.
+**Proposed.** Our v1 limits. Vercel's values are cited for comparison. The v1 build enforces the limits; title and link limits belong to the redesign target (P106–P108).
 
 | Item                          | Ours                                                                                                                          | Vercel                                                                                                                   |
 | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
@@ -583,21 +593,23 @@ Waiting for changes, live tails and the event feed are in [06](./06-realtime.md)
 Every error is `{ error: { code, message } }` with an HTTP status. The codes this doc introduces,
 including the redesign target (P107, P108; the full list is in [docs/board/api.md](../../board/api.md#errors)):
 
-| Status | Code                | When                                                                                                  |
-| ------ | ------------------- | ----------------------------------------------------------------------------------------------------- |
-| 400    | `invalid_request`   | Malformed input, a title on a reply, or linking a reply, deleted root or root to itself (P107, P108). |
-| 400    | `invalid_cursor`    | The cursor is not one we issued.                                                                      |
-| 400    | `reserved_label`    | A client wrote a `board.*` label.                                                                     |
-| 400    | `message_deleted`   | Editing, labeling or reacting to a tombstone.                                                         |
-| 403    | `forbidden`         | Linking or unlinking without post on both ends (P107).                                                |
-| 404    | `board_not_found`   | No such board, or the caller cannot see it.                                                           |
-| 404    | `channel_not_found` | No such channel, or a private channel hides it from the caller.                                       |
-| 404    | `message_not_found` | No such message, or the caller cannot read it.                                                        |
-| 409    | `newer_message`     | `after` is no longer the newest message in the thread.                                                |
-| 409    | `revision_conflict` | `revision` does not match, or is missing from an edit of a task's title or brief (P152).              |
-| 409    | `label_conflict`    | An `if` condition failed.                                                                             |
-| 409    | `duplicate_id`      | The idempotency key was used for a different request.                                                 |
-| 409    | `conflict`          | A channel name is taken, or a create with options names a path that exists.                           |
-| 409    | `last_member`       | The last active member of a private channel tried to leave.                                           |
-| 410    | `upload_expired`    | An upload start's replay after its pending file was cleaned up, 24 hours after it started (P144).     |
-| 413    | `too_large`         | A file or text is over its limit; more than 50 links on a root or 10 on task create (P107, P108).     |
+| Status | Code                | When                                                                                                                     |
+| ------ | ------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| 400    | `invalid_request`   | Malformed input, a title on a reply, or linking a reply, deleted root or root to itself (P107, P108).                    |
+| 400    | `invalid_cursor`    | The cursor is not one we issued.                                                                                         |
+| 400    | `reserved_label`    | A client wrote a `board.*` label.                                                                                        |
+| 400    | `message_deleted`   | Editing, labeling or reacting to a tombstone.                                                                            |
+| 403    | `forbidden`         | Linking or unlinking without post on both ends (P107).                                                                   |
+| 404    | `board_not_found`   | No such board, or the caller cannot see it.                                                                              |
+| 404    | `channel_not_found` | No such channel, or a private channel hides it from the caller.                                                          |
+| 404    | `message_not_found` | No such message, or the caller cannot read it.                                                                           |
+| 404    | `file_not_found`    | No such file, or the caller cannot read or attach it ([Attachments](#attachments)).                                      |
+| 409    | `newer_message`     | `after` is no longer the newest message in the thread.                                                                   |
+| 409    | `revision_conflict` | `revision` does not match, or is missing from an edit of a task's title or brief (P152).                                 |
+| 409    | `label_conflict`    | An `if` condition failed.                                                                                                |
+| 409    | `duplicate_id`      | The idempotency key was used for a different request.                                                                    |
+| 409    | `conflict`          | A channel name is taken, or a create with options names a path that exists.                                              |
+| 409    | `file_not_ready`    | A post or edit names a file that is still uploading.                                                                     |
+| 409    | `last_member`       | The last active member of a private channel tried to leave.                                                              |
+| 410    | `upload_expired`    | An upload start's replay after its pending file was cleaned up, 24 hours after it started (P144).                        |
+| 413    | `too_large`         | A file or text is over its limit; more than 10 files on a message, 50 links on a root or 10 on task create (P107, P108). |

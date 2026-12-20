@@ -179,7 +179,7 @@ export function useSendMutations(target: ComposerTarget) {
           board: a.board,
           channel: a.channel ?? (a.re ? replyChannel(store, a.board, a.re) : ""),
           re: a.re ?? null,
-          text: a.text,
+          text: a.text ?? "",
           ...(a.labels ? { labels: a.labels } : {}),
           idempotencyKey: a.idempotencyKey ?? "",
         },
@@ -202,7 +202,7 @@ export function useSendMutations(target: ComposerTarget) {
             result.notInChannel ?? [],
           );
       },
-      onError: (_error, a) => restore(a.text, a.idempotencyKey),
+      onError: (_error, a) => restore(a.text ?? "", a.idempotencyKey),
     },
   );
   return { post };

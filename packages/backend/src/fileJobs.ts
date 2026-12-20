@@ -1,83 +1,23 @@
 // The file jobs (docs/plans/board/12-completeness.md#deleting-and-cleanup), run by src/jobs.ts.
 // Every minute: remove the objects of deleted files (purge), and retry previews. Every day: delete
-// uploads still pending after 24 hours, profile photo uploads no person took after a day, and
-// forget deleted rows a week after their objects went. Each job returns at once when this server
-// has no file store; rows marked deleted meanwhile are purged once one exists.
+// uploads still pending after 24 hours, attachments no message took after 7 days, profile photo
+// uploads no person took after a day, and forget deleted rows a week after their objects went. A
+// deleted message's files are deleted in its write (lib/files.ts markFilesDeleted). Each job
+// returns at once when this server has no file store; rows marked deleted meanwhile are purged
+// once one exists.
 //
 // S3 calls run between the job's transactions, never inside them. Rows are taken with
 // `for update skip locked`, so two overlapping runs never take the same row.
-import * as z from "zod";
-
 import type { FileRow } from "./db/rows";
 import { sql } from "./db/sql";
 import { internalMutation, runMutation } from "./functions";
-import { objectKeysOf } from "./lib/files";
+import { orphanedFilesSql, purgeFiles } from "./lib/files";
 import { getRuntime } from "./runtime";
 import { runPreview } from "./files";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-/** How long a deleted file waits before the purge, so an after-commit delete goes first. */
-const PURGE_AFTER_MS = 30_000;
-const PURGE_BATCH = 500;
 const EXPIRE_BATCH = 500;
 const PREVIEW_BATCH = 5;
-
-type Purgeable = Pick<FileRow, "id" | "boardId" | "key" | "deletedAt">;
-
-/**
- * Deleted files whose objects may still be there: by ID, or every one deleted more than 30 seconds
- * ago, up to 500.
- */
-export const purgeBatch = internalMutation({
-  args: { ids: z.array(z.string()).optional() },
-  handler: async (ctx, a): Promise<Purgeable[]> => {
-    const which =
-      a.ids === undefined
-        ? sql`deleted_at < ${Date.now() - PURGE_AFTER_MS}::bigint`
-        : sql`id = any(${a.ids}::text[])`;
-    return await ctx.db.many<Purgeable>(
-      sql`select id, board_id, key, deleted_at from files
-          where state = 'deleted' and purged_at is null and ${which}
-          order by deleted_at, id limit ${PURGE_BATCH}
-          for update skip locked`,
-    );
-  },
-});
-
-/**
- * Marks files purged, each only while its deleted_at is the one read before the objects were
- * removed: a preview or final copy written after that moves deleted_at, so the next run removes it.
- */
-export const markPurged = internalMutation({
-  args: { files: z.array(z.object({ id: z.string(), deletedAt: z.number().nullable() })) },
-  handler: async (ctx, a): Promise<number> =>
-    await ctx.db.exec(
-      sql`update files f set purged_at = ${Date.now()}::bigint
-          from jsonb_to_recordset(${sql.json(a.files)}::jsonb) as x(id text, "deletedAt" bigint)
-          where f.id = x.id and f.state = 'deleted' and f.purged_at is null
-            and f.deleted_at is not distinct from x."deletedAt"`,
-    ),
-});
-
-/**
- * Removes the objects of deleted files from S3 (final copy, preview, upload) and marks them purged.
- * With ids, only those files and at once (right after the write that deleted them); without, every
- * file deleted more than 30 seconds ago (the minute job). Returns how many it purged.
- */
-export async function purgeFiles(ids?: string[]): Promise<number> {
-  const store = getRuntime().files;
-  if (!store) return 0;
-  let purged = 0;
-  for (;;) {
-    const batch = await runMutation(purgeBatch, ids === undefined ? {} : { ids });
-    if (batch.length === 0) return purged;
-    await store.remove(batch.flatMap(objectKeysOf));
-    purged += await runMutation(markPurged, {
-      files: batch.map((f) => ({ id: f.id, deletedAt: f.deletedAt })),
-    });
-    if (batch.length < PURGE_BATCH || ids !== undefined) return purged;
-  }
-}
 
 /** The minute job: removes the objects of files deleted more than 30 seconds ago. */
 export async function purgeDeletedFiles(): Promise<number> {
@@ -152,9 +92,12 @@ export async function expireUploads(): Promise<number> {
 }
 
 /**
- * Profile photo uploads that no person took a day after their finish (a photo change that stopped
- * after the upload finish) become deleted, up to 500. Attachments that no message carries join
- * them when messages carry files.
+ * Finished files nothing uses become deleted, up to 500: attachments that no message carries 7
+ * days after their finish, and profile photo uploads that no person took a day after their finish
+ * (a photo change that stopped after the upload finish). Rows are taken `for update skip locked`,
+ * and a message write that attaches a file holds it `for share` (lib/files.ts checkAttachments),
+ * so the two never cross: a file being attached is skipped, and an attach that waited for this
+ * job sees the file deleted.
  */
 export const expireUnattachedBatch = internalMutation({
   args: {},
@@ -163,9 +106,11 @@ export const expireUnattachedBatch = internalMutation({
     return await ctx.db.exec(
       sql`update files set state = 'deleted', deleted_at = ${now}::bigint
           where id in (select f.id from files f
-            where f.state = 'ready' and f.purpose = 'avatar'
-              and f.ready_at < ${now - DAY_MS}::bigint
-              and not exists (select 1 from people p where p.avatar_file = f.id)
+            where f.state = 'ready' and (
+              (f.purpose = 'attachment' and f.ready_at < ${now - 7 * DAY_MS}::bigint
+                and ${orphanedFilesSql})
+              or (f.purpose = 'avatar' and f.ready_at < ${now - DAY_MS}::bigint
+                and not exists (select 1 from people p where p.avatar_file = f.id)))
             order by f.ready_at, f.id limit ${EXPIRE_BATCH}
             for update skip locked)`,
     );
