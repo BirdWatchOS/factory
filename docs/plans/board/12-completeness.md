@@ -38,7 +38,10 @@ Their daily jobs on the board:
   the plan, it waits for the user's OK before building starts
   ([D145](../../design/decisions.md#d145)).
 - The board is built from this plan, as Fable approved it, wave by wave in the
-  [build order](#build-order) ([D146](../../design/decisions.md#d146)).
+  [build order](#build-order) ([D146](../../design/decisions.md#d146)). Features and people's
+  experience come first: after the first half of Fast and correct, Files and images is next, then
+  Tasks people can run ([D147](../../design/decisions.md#d147)). Each wave goes to production after
+  the user looks at it on dev ([D148](../../design/decisions.md#d148)).
 - The stack every proposal here respects: static Next.js pages that load data in the browser
   ([D141](../../design/decisions.md#d141)); Postgres on Neon with plain `pg` and hand-written SQL
   ([D126](../../design/decisions.md#d126), [D128](../../design/decisions.md#d128)) in numbered
@@ -2254,6 +2257,22 @@ of the features it delivers and the quality bar checks it touches, and gets the 
 the next starts. A check that needs a later wave runs in that wave. Each wave includes its HTTP
 routes and MCP tools (the parity rule) and its tests on PGlite (P131).
 
+**Decided ([D147](../../design/decisions.md#d147), [D148](../../design/decisions.md#d148)).**
+Features and people's experience come before speed and scale. The order of work is:
+
+1. The first half of Fast and correct, which is on the dev site, plus one fix: the thread panel
+   loads more replies only when the reader scrolls near an edge, and keeps a bounded number of
+   replies on screen.
+2. Files and images.
+3. Tasks people can run.
+4. The other waves, in the order of the table below.
+
+The rest of Fast and correct waits until the user picks when: targeted live updates, the
+first-load target, the remaining caps, messages sent offline, the small fixes, and search speed for
+very common words. Search meets the quality bar for specific words today, but a one-word search
+for a word in most messages takes seconds on the load-test board. Each wave, or each half of a
+long one, goes to production after the user looks at it on the dev site.
+
 | #   | Wave                             | Delivers                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | Size                                                     |
 | --- | -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
 | 1   | **Fast and correct**             | The load-test board; targeted live updates, private live channels and the personal live channel; at most 2 request rounds on first load; long-thread paging; no silent caps in threads, inbox, search, people, private channels or the sidebar; the access rule in SQL; rate limits; search that matches all words, for people and agents; the audit log table; the offline send queue; the optional topic; the paper cuts.                                                                                                   | about 8 weeks, in two halves                             |
@@ -2287,7 +2306,7 @@ Waves that touch different code can run side by side (files alongside tasks, for
 shortens the calendar. A pilot with a few teams can start after wave 5, about 36 engineer-weeks in,
 38 with the Linear import. Incoming webhooks come in wave 3, so a pilot team's alert and deploy
 channels can move with it. A company-wide rollout waits for wave 10, with roles, guests, token control and retention. The
-council reviewed this plan, and the user approved building it, starting with wave 1 (D146).
+council reviewed this plan, and the user approved building it (D146), features first (D147).
 
 ## Open questions
 
