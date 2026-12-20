@@ -5,7 +5,8 @@ import type * as z from "zod";
 
 import type { Board, Link, Message, Task } from "../db/rows";
 import { type Db, sql } from "../db/sql";
-import { type BoardWrite, findMessage, taskView } from "./board";
+import { loadPaths, readRoot } from "./access";
+import { type BoardWrite, taskView } from "./board";
 import { can, type Caller } from "./caller";
 import { fail } from "./errors";
 import { viewChannel, isTaskScope } from "./scope";
@@ -31,10 +32,14 @@ export async function storedLinks(db: Reader, board: Board, n: number): Promise<
   return [...a, ...b];
 }
 
-/** The messages at the other end of these links, by number. */
+/**
+ * The messages at the other end of these links, by number, with their channels loaded into the
+ * caller's access cache in one query (at most 50 per root).
+ */
 async function otherEnds(
   db: Reader,
   board: Board,
+  caller: Caller,
   links: Link[],
   n: number,
 ): Promise<Map<number, Message>> {
@@ -43,13 +48,19 @@ async function otherEnds(
   const rows = await db.many<Message>(
     sql`select * from messages where board_id = ${board.id} and n = any(${others}::bigint[])`,
   );
+  await loadPaths(
+    db,
+    caller.access!,
+    rows.map((m) => m.channel),
+  );
   return new Map(rows.map((m) => [m.n, m]));
 }
 
 export async function checkEnd(w: BoardWrite, n: number) {
-  const m = await findMessage(w.db, w.board, n);
-  if (!can(w.caller, m.channel, "read")) fail("message_not_found", `No message #${n}.`);
-  if (m.re !== null || m.deleted) fail("invalid_request", "Links need live thread or task roots.");
+  // A reply reads as its root: readable when the root is, but never a link end.
+  const m = await readRoot(w.db, w.board, w.caller, n);
+  if (!m) fail("message_not_found", `No message #${n}.`);
+  if (m.n !== n || m.deleted) fail("invalid_request", "Links need live thread or task roots.");
   if (!can(w.caller, m.channel, "post"))
     fail("forbidden", "Linking needs post access on both ends.");
   return m;
@@ -107,7 +118,7 @@ export async function linkViews(
   );
   if (!source || source.deleted) return [];
   const links = await storedLinks(db, board, n);
-  const messages = await otherEnds(db, board, links, n);
+  const messages = await otherEnds(db, board, caller, links, n);
   const taskNs = [...messages.values()]
     .filter((m) => m.isTask && !m.deleted && can(caller, m.channel, "read"))
     .map((m) => m.n);
@@ -189,7 +200,7 @@ export async function taskInScope(
 ) {
   if (!scope) return true;
   const links = await storedLinks(db, board, n);
-  const messages = await otherEnds(db, board, links, n);
+  const messages = await otherEnds(db, board, caller, links, n);
   for (const link of links) {
     const other = link.a === n ? link.b : link.a;
     const m = messages.get(other);

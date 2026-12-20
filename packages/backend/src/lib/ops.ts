@@ -16,7 +16,7 @@ import {
   storeIdempotency,
   SystemWrite,
 } from "./board";
-import { loadAccess } from "./access";
+import { emptyAccess, loadPaths } from "./access";
 import { can, type Caller, hidden, onlyOwnBoard, withAccess } from "./caller";
 import * as channelOps from "./channels";
 import * as content from "./content";
@@ -34,7 +34,10 @@ type WCtx = MutationCtx & { caller: Caller };
 type RCtx = QueryCtx & { caller: Caller };
 type A<K extends keyof typeof args> = ArgsOut<(typeof args)[K]>;
 
-/** The board, and the caller with the board's channel access loaded (lib/access.ts). */
+/**
+ * The board, and the caller with an empty channel access cache for it (lib/access.ts). Reads
+ * load the paths they check; lists check access in SQL.
+ */
 async function boardFor(ctx: RCtx | WCtx, name: string) {
   const board = await findBoard(ctx.db, name);
   return { board, caller: await withAccess(ctx.db, board, ctx.caller) };
@@ -67,6 +70,7 @@ async function once<T extends Record<string, unknown>>(
       (Array.isArray(replay.tasks) ? replay.tasks[0] : undefined)) as
       | { id?: unknown; channel?: unknown }
       | undefined;
+    if (view && typeof view.channel === "string") await w.see(view.channel);
     if (view && typeof view.channel === "string" && hidden(w.caller, view.channel)) {
       fail("message_not_found", `No message #${String(view.id)}.`);
     }
@@ -440,11 +444,11 @@ export async function mentionables(ctx: RCtx, a: A<"mentionables">) {
 // does not conflict with writes elsewhere on the board. A mark that moved tells the board's open
 // tabs, so the person's other tabs update.
 
-/** The board's ID, its live update channel, and the caller with its channel access. */
+/** The board's ID, its live update channel, and the caller with an empty channel access cache. */
 async function markScope(ctx: WCtx, name: string) {
   const boardId = await boardIdFor(ctx.db, name);
   onlyOwnBoard(ctx.caller, { id: boardId, name });
-  const caller = { ...ctx.caller, access: await loadAccess(ctx.db, boardId, ctx.caller.principal) };
+  const caller = { ...ctx.caller, access: emptyAccess(boardId, ctx.caller.principal) };
   // A board's key is its name in lower case (findBoard).
   return { boardId, caller, topic: boardTopic(name.toLowerCase()) };
 }
@@ -454,7 +458,9 @@ export async function markChannelRead(ctx: WCtx, a: A<"markChannelRead">) {
   const channel = check.channelPath(a.channel);
   const through = num(a.through);
   const { boardId, caller, topic } = await markScope(ctx, a.board);
-  if (!keepsReads(caller) || !can(caller, channel, "read")) return null;
+  if (!keepsReads(caller)) return null;
+  await loadPaths(ctx.db, caller.access, [channel]);
+  if (!can(caller, channel, "read")) return null;
   // The newest root at or below `through`: a mark never points past the channel's roots.
   const newest = await ctx.db.maybe<{ n: number }>(
     sql`select n from messages
@@ -507,6 +513,7 @@ export async function markThreadRead(ctx: WCtx, a: A<"markThreadRead">) {
       newest = await newestInThread(ctx, boardId, root, through);
     }
   }
+  await loadPaths(ctx.db, caller.access, [channel]);
   if (!can(caller, channel, "read")) missing();
   if (!keepsReads(caller)) return null;
   const bound = Math.min(through, newest?.n ?? root);

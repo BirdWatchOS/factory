@@ -131,10 +131,9 @@ what the current tables hold:
   strong hits in 40 private channels that no test account and no token holder is in, and 30 weak
   readable ones.
 
-Teams, direct messages and files join the seed in their waves. Today's code fails every call on a
-board with more than 1,000 private channels, so the first seed uses `--private-channels 900` to
-record the "before" numbers, and the full 3,000 follow once the access rule in SQL is on the dev
-site. The seed gives the dev admin account, and the QA account once it exists, state on `load`
+Teams, direct messages and files join the seed in their waves. A board has no limit on private
+channels (the access rule in SQL, below), so the seed makes the full 3,000 by default
+(`--private-channels`). The seed gives the dev admin account, and the QA account once it exists, state on `load`
 only: membership in one private channel in ten (300 of 3,000, spread over the private channels
 that hold no `quasar` hit), the long thread read up to 300 replies before its
 end, read marks on most everyone channels and 100 threads that mention them.
@@ -166,7 +165,7 @@ the `app` entry of the `Server-Timing` header on every `/api/rpc` and `/api/v1` 
 | Live updates  | One person reading a channel causes no refetch in anyone else's tab. A post refetches only the timeline, thread and sidebar queries it affects. A post in a private channel or a direct message causes no request in a non-member's tab. With 2,000 task rows loaded, another person's change to one task causes one small request: the hint's root number fetches that row and patches it into the loaded pages. Lease renewals send no hint. Read state syncs across tabs and devices within 1 s.                                                                                                                                                                                                                                                                                                                                            | Network panel in three tabs signed in as three people.                                |
 | Live updates  | After a lost connection or a laptop wake, a "Reconnecting…" banner shows, then everything missed appears once, with no gaps and no duplicates.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | Turn the network off for 2 minutes while another person posts.                        |
 | Reliability   | Typed text is never lost: drafts survive reloads and devices, a refused send keeps its text with Retry, and messages sent offline are kept in the browser and sent in order when the connection returns, with their idempotency keys. Other writes made offline, such as claims, approvals and task moves, are refused with "You're offline", never queued.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | Reload mid-draft; go offline, send two messages, reload, come back.                   |
-| Reliability   | No silent caps. Every list pages. Today the task list stops at 200 rows (1,000 per state), the inbox at 30 mention threads, threads at 1,000 replies, search at 200 hits, people at 500, the sidebar at 1,000 channels, a board at 1,000 private channels, sidebar read marks at 1,000 channels, thread lists after scanning 2,000 roots, the task panel at 100 dependents, claim-next at the oldest 1,000 ready tasks and readying dependents at 1,000. Each one pages or runs in SQL after this plan.                                                                                                                                                                                                                                                                                                                                        | Scroll each list to its end on the load-test board.                                   |
+| Reliability   | No silent caps. Every list pages. Today the task list stops at 200 rows (1,000 per state), the inbox at 30 mention threads, threads at 1,000 replies, search at 200 hits, people at 500, the sidebar at 1,000 channels, sidebar read marks at 1,000 channels, thread lists after scanning 2,000 roots, the task panel at 100 dependents, claim-next at the oldest 1,000 ready tasks and readying dependents at 1,000. Each one pages or runs in SQL after this plan.                                                                                                                                                                                                                                                                                                                                                                           | Scroll each list to its end on the load-test board.                                   |
 | Reliability   | Every error says what failed and offers Retry. A link to something deleted or hidden shows "This doesn't exist, or you can't see it", never a blank panel.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | Open broken and forbidden links.                                                      |
 | Accessibility | WCAG 2.2 AA: no serious or critical issues from an axe-core scan on any page; messages are read as author, time, text and replies; new messages in the open conversation are announced politely; 200% zoom works without sideways scrolling at 1280 px; reduced motion stops animation and GIF autoplay; contrast meets AA in light and true-black dark mode (D88); click targets are at least 24 by 24 px.                                                                                                                                                                                                                                                                                                                                                                                                                                    | `agent-browser a11y` (an axe-core scan) on each page; VoiceOver and NVDA spot checks. |
 | Small screens | At 375 px wide, every daily job works: read, reply, send a direct message, upload a photo, change a task's status, answer a hold. No sideways scrolling. Keyboard hints hide on touch screens.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | Browser QA at 375 px.                                                                 |
@@ -242,9 +241,9 @@ no way to load older ones.
   instruction asks it to. A person who wants an agent to read all their direct messages gives it a
   full token. Everyone else gets "not found", board owners included, as with private channels
   (P98).
-- **Checked on its own.** Direct messages are not in the board's private channel set: today
-  `loadAccess` reads every private channel on every call and stops at 1,000 of them, which a
-  company's direct messages would pass in days. Reading a direct message is one indexed lookup in
+- **Checked on its own.** Direct messages are not in the board's private channel set: every
+  list's access condition reads the private channels the caller is not in, a set a company's
+  direct messages would swell in days. Reading a direct message is one indexed lookup in
   `direct_members` for that conversation. Every query that lists channels (the sidebar, Browse
   channels) leaves direct messages out; the sidebar's **Direct messages** list is its own paged
   query, newest activity first.
@@ -522,20 +521,24 @@ typing and speed all need them.
 
 ### How it fits the code
 
-- **One access rule in SQL.** One backend definition gives the rule in two forms: a SQL
-  condition for lists, and a check of one root for point reads (`getThread`, `loadTask`, link
-  views, needs, files and history). It covers the private channels and direct messages a caller
-  may read, a service key's channel grants, an agent token's direct messages, and later the guest
-  rule ([O77](../../design/decisions.md#o77)) and private boards. Every list that pages or counts
-  uses the SQL form before its `limit`: search, the inbox, tasks, projects, files, links, events
-  and exports. People lookup, notifications and emails check the same rule. Today `can()` in
-  `lib/caller.ts` checks one channel at a time, so search reads 200 hits and then drops the ones
-  the caller can't read, private hits and a service key's channels outside its grants alike, and
-  readable hits further back never show. `loadAccess` in `lib/access.ts` reads every private
-  channel on every call, which is why a board stops at 1,000 of them (`channels.ts`); the point
-  check looks up only the private channels on the path in question, so that cap goes. Built in
-  the Fast and correct wave with search; guests then become a change to this one definition.
-  Neither an inbox item nor a follow ever grants access.
+- **One access rule in SQL (Proposed).** One backend definition in `lib/access.ts` gives the
+  rule in two forms. `readableSql` is a SQL condition on a channel column, and
+  `readableChannelsSql` is the same rule as a set of channel paths. `can()` in `lib/caller.ts` is
+  the point form, over a per-call cache that `loadPaths` and `readRoot` fill with one query each:
+  only the private channels on the paths in question. A path that was not loaded makes `can()`
+  fail with an internal error, never count as public. A test checks that both forms give the same
+  answer for every kind of caller. It covers the private channels a caller may read and a service
+  key's channel grants, including `*` and `~tasks`. Direct messages and agent tokens (Never miss
+  what needs you), and the guest rule ([O77](../../design/decisions.md#o77)) and private boards
+  (Enterprise admin and trust), add their clauses to both forms. Every list that pages or counts
+  uses the SQL form before its `limit`: channels, Browse channels, the sidebar, threads, tasks and
+  their counts, the inbox and its mention rows, activity, events, needs and dependents. So hidden
+  rows never use up a page, and a board has no limit on private channels. Point reads load their
+  path first: `getThread`, `loadTask`, link views and every write. Search still reads 200 hits
+  from each index and drops the ones the caller can't read, until search that matches all words
+  puts `readableChannelsSql` in its query. Files, projects, exports, people lookup,
+  notifications and emails use the same rule when they arrive. Neither an inbox item nor a follow
+  ever grants access.
 - **Inbox and follows.** Builds the inbox already designed (Proposed,
   [P77](../../design/decisions.md#p77); [06](./06-realtime.md#inbox)): tables `inbox_items` and
   `follows`, written in the same transaction as the change, with read, done and snooze. This plan

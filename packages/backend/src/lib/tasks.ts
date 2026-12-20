@@ -16,7 +16,7 @@ import {
   SystemWrite,
   type TaskState,
 } from "./board";
-import { privateOnPath } from "./access";
+import { privateOnPath, readRoot } from "./access";
 import { can, need } from "./caller";
 import { postMessage } from "./content";
 import { fail } from "./errors";
@@ -89,12 +89,12 @@ export async function expireIfLapsed(w: SystemWrite, n: number, epoch: number): 
   await taskEvent(w, fresh, "task.expired", { epoch }, { cause: "lease_ended", system: true });
 }
 
-/** A readable task, with any lapsed claim settled first. */
+/** A readable task, with any lapsed claim settled first. Its channel is loaded (BoardWrite.see). */
 async function loadTask(w: BoardWrite, n: number): Promise<Task> {
-  const root = await findMessage(w.db, w.board, n);
-  if (!can(w.caller, root.channel, "read")) fail("message_not_found", `No message #${n}.`);
+  if (!(await readRoot(w.db, w.board, w.caller, n))) fail("message_not_found", `No message #${n}.`);
   const task = await findTask(w.db, w.board, n);
   if (!task) fail("not_a_task", `#${n} is not a task.`);
+  await w.see(task.channel);
   return await settleExpiry(w, task);
 }
 
@@ -118,6 +118,7 @@ async function validateNeeds(w: BoardWrite, raw: unknown, self: number | null): 
     const root = await w.db.maybe<{ channel: string; deleted: boolean }>(
       sql`select channel, deleted from messages where board_id = ${w.board.id} and n = ${n}`,
     );
+    if (root) await w.see(root.channel);
     if (
       !t ||
       !root ||
@@ -144,6 +145,7 @@ async function checkCycles(w: BoardWrite, task: number, added: number[]): Promis
       fail("invalid_needs", "The needs graph is too large to check.");
     const t = await findTask(w.db, w.board, n);
     if (!t) continue;
+    if (t.state === "completed") await w.see(t.channel);
     if (t.state === "completed" && can(w.caller, t.channel, "read")) continue;
     queue.push(...t.needs);
   }
@@ -164,6 +166,7 @@ async function readyDependents(w: BoardWrite, completed: Task): Promise<void> {
     sql`select task from task_needs where board_id = ${w.board.id} and need = ${completed.n}
         order by task, id limit 1000`,
   );
+  await w.see(completed.channel);
   const completedIsPrivate = privateOnPath(w.caller.access!, completed.channel).length > 0;
   for (const edge of edges) {
     const dep = await findTask(w.db, w.board, edge.task);
@@ -265,6 +268,12 @@ export async function claimNext(
     sql`select * from tasks where board_id = ${w.board.id} and state = 'claimed'
         order by n limit 1000`,
   );
+  const ready = await w.db.many<Task>(
+    sql`select * from tasks where board_id = ${w.board.id} and state = 'ready'
+        order by n limit 1000`,
+  );
+  // Every candidate's channel, loaded in one query (wave 5 moves claim-next into SQL).
+  await w.see(...claimed.map((t) => t.channel), ...ready.map((t) => t.channel));
   for (const t of claimed) {
     if (
       liveClaim(t, w.now) &&
@@ -281,10 +290,6 @@ export async function claimNext(
     }
   }
 
-  const ready = await w.db.many<Task>(
-    sql`select * from tasks where board_id = ${w.board.id} and state = 'ready'
-        order by n limit 1000`,
-  );
   const candidates = [...ready, ...claimed.filter((t) => !liveClaim(t, w.now))]
     .filter((t) => can(w.caller, t.channel, "label"))
     .sort((a, b) => a.n - b.n);

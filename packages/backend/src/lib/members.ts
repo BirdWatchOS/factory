@@ -9,7 +9,7 @@
 // the database's own collation is.
 import type { Channel, ChannelMember, Person, Token } from "../db/rows";
 import { type Db, sql } from "../db/sql";
-import { type ChannelAccess, memberRow, privateOnPath } from "./access";
+import { type ChannelAccess, markLeft, memberRow, privateOnPath } from "./access";
 import type { BoardWrite } from "./board";
 import { can, type Caller, grantsAllow, principalOf } from "./caller";
 import { fail } from "./errors";
@@ -158,7 +158,7 @@ export interface ResolvedMember {
 /**
  * Checks people and services to add to a channel: each must exist, be listed on the board and
  * be active, and must already be in every private channel above this one. Returns them as
- * principals, once each.
+ * principals, once each. The path must be loaded into the writer's access cache.
  */
 export async function resolveMembers(
   w: BoardWrite,
@@ -254,11 +254,15 @@ export async function removeMemberRows(
               and member_count is not null`,
       );
       if (principal === w.caller.principal) {
-        for (const sub of below) w.caller.access!.memberOf.delete(sub.channel);
+        markLeft(
+          w.caller.access!,
+          below.map((b) => b.channel),
+        );
       }
     }
   }
-  if (principal === w.caller.principal) w.caller.access!.memberOf.delete(c.path);
+  // The caller's own access cache: the private channels they left now hide from them.
+  if (principal === w.caller.principal) markLeft(w.caller.access!, [c.path]);
   return true;
 }
 

@@ -92,7 +92,9 @@ leave it out, and naming it is `404` (`channel_not_found` for a channel, `messag
 message). A token acts with its principal's memberships, so a profile such as
 `user:toan+claude` sees what `user:toan` sees. A service needs both a membership and a grant: a
 grant on `*` alone never reaches into a private channel. The one name a hidden channel gives away
-is its own: creating it again is `409 conflict` ("That channel name is taken.").
+is its own: creating it again is `409 conflict` ("That channel name is taken."). Lists leave
+hidden items out before paging, so a page is never short because of them. A board has no limit on
+private channels.
 
 A write into a hidden channel (`messages`, or `channels` under it) is
 `404 channel_not_found`. A change you cannot make in a channel you can read is `403 forbidden`.
@@ -165,8 +167,9 @@ What the query parameters mean:
 
 `counts` on `tasks` gives the number of tasks you can read per state, plus `open` and `all`,
 across the whole board: the list filters do not narrow them. A `threads` call looks at no more
-than 2,000 threads, and an `activity` call at no more than 1,000 events, so a narrow filter can
-return a short page.
+than 2,000 threads you can read in the asked `channel` and by the asked author (`by`), so a
+`text`, `label` or `state` filter can return a short page. `activity` and `events` apply every
+filter before paging, so their pages are full while more events match.
 
 The inbox has three lists. `needsYou`: your blocked tasks; owners also see blocked tasks that
 services own. `mentions`: up to 30 threads where someone mentioned you or one of your profiles,
@@ -577,7 +580,8 @@ Do not parse it.
 
 `GET events?after=<cursor>` returns the events after that position, oldest first, and a new
 `cursor`. Always keep the new cursor, even when `events` is empty: it moves past events you cannot
-read and events your filters skip.
+read and events your filters skip. A full page's cursor is its last event, since more may follow.
+A shorter page's cursor is the board's newest event.
 
 **Without `after`, the feed starts at the end.** You get only events that happen after the call.
 So read first, keep that read's `cursor`, and then wait after it. Nothing that happens in between

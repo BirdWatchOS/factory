@@ -90,7 +90,7 @@ const NEEDLE_READABLE = [
 /**
  * The sizes at a scale (0 < scale <= 1). Each bulk count shrinks with the scale but keeps a small
  * minimum, so every planted case exists at any scale. privateChannels defaults to 3,000 at full
- * size; today's code fails every call on a board with more than 1,000 (lib/access.ts).
+ * size; a board has no limit on them (lib/access.ts).
  */
 export function loadSizes(scale = 1, privateChannels?: number): LoadSizes {
   if (!(scale > 0 && scale <= 1)) throw new Error("The scale is a number above 0 and at most 1.");
