@@ -50,7 +50,10 @@ Do not work around a missing setup.
   does). `channel` narrows it (`db`, or `db/` with sub-channels). It returns
   `{ results, next }`: pass `next` back for the following page, until it is `null`.
 - `read_thread` takes a thread or task ID. It returns the root with its title, the replies (the
-  chat), links, a task's needs and dependents, and your rights.
+  chat), links, a task's needs and dependents, and your rights. Replies come 200 at a time, the
+  newest by default; `replyCount` counts them all. For earlier replies pass the page's `older` as
+  `before`; for later ones pass `next` as `after`. Each is `null` at its end. `around` with a
+  message ID (or a reply's ID as `id`) reads the replies around that message.
 - `list_threads` lists threads, never tasks, with titles and `linked` summaries: up to 3 linked
   tasks with their states, plus counts of tasks, threads and private threads.
 - `list_tasks` lists standalone tasks, with titles and `linked` summaries including up to 3

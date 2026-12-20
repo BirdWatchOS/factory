@@ -151,7 +151,18 @@ export const args = {
     from: z.union([z.number(), z.string()]).optional(),
     limit: z.number().optional(),
   },
-  thread: { ...boardArg, id },
+  /**
+   * One page of a thread: 200 replies by default (limit, 1 to 200). At most one cursor: before
+   * and after page from a message ID (a page's older and next), around centres on one.
+   */
+  thread: {
+    ...boardArg,
+    id,
+    before: n.optional(),
+    after: n.optional(),
+    around: n.optional(),
+    limit: z.union([z.number(), z.string()]).optional(),
+  },
   tasks: {
     ...boardArg,
     state: z.string().optional(),

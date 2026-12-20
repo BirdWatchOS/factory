@@ -54,7 +54,10 @@ Rules for data:
   The channel timeline uses `useChannelPages` in
   `features/chat/timeline/use-channel-pages.ts`. It calls `q.timeline` for 50 roots per page,
   newest first (`board.threads` with `order: "posted"`), and passes `older` as `before` to load
-  another page. It shows the roots oldest first. The link picker uses `linkQueries.recentThreads`
+  another page. It shows the roots oldest first. The thread panel uses `useThreadPages` in
+  `features/chat/thread/use-thread-pages.ts`, with its rules in `thread-pages-model.ts`. It reads
+  `q.thread` (the newest 200 replies) and `q.threadPage` (`before`, `after` or `around` a
+  message), and keeps one window of pages that grows both ways as you scroll. The link picker uses `linkQueries.recentThreads`
   in `features/links/queries.ts` to suggest up to 20 roots in activity order.
 - **Writes** use `useBoardMutation` with an optimistic update when the screen can show the
   change at once (Decided, D72). Use `useBoardAction` for actions and `isPending` to show that

@@ -77,7 +77,19 @@ export const returns = {
       cursor: z.string(),
       /** Your thread mark: the newest message in the thread you have read; null with no mark. */
       readThrough: z.union([z.number(), z.null()]).optional(),
-      /** Present when the thread has more than 1,000 replies: only the newest 1,000 came back. */
+      /** Pass as before for the older page; null when the page starts at the first reply. */
+      older: z.union([z.string(), z.null()]),
+      /** Pass as after for the newer page; null when the page ends at the newest reply. */
+      next: z.union([z.string(), z.null()]),
+      /** Replies in the whole thread. */
+      replyCount: z.number(),
+      /** Your first unread reply; null with no mark, none unread, or for agents and services. */
+      firstUnread: z.union([z.string(), z.null()]),
+      /** Your unread replies before this page. */
+      unreadOlder: z.number(),
+      /** Your unread replies after this page. */
+      unreadNewer: z.number(),
+      /** Deprecated: true whenever older is set. Kept for clients from before paging. */
       truncated: z.literal(true).optional(),
     }),
   ]),

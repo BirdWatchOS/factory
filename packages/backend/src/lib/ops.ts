@@ -363,8 +363,16 @@ export async function threads(ctx: RCtx, a: A<"threads">) {
 }
 
 export async function thread(ctx: RCtx, a: A<"thread">) {
+  const cursors = [a.before, a.after, a.around].filter((c) => c !== undefined);
+  if (cursors.length > 1) fail("invalid_request", "Pass at most one of before, after and around.");
+  const page: reads.ThreadPage = {
+    limit: a.limit === undefined ? reads.THREAD_PAGE : check.pageSize(a.limit),
+    ...(a.before !== undefined ? { before: num(a.before) } : {}),
+    ...(a.after !== undefined ? { after: num(a.after) } : {}),
+    ...(a.around !== undefined ? { around: num(a.around) } : {}),
+  };
   const { board, caller } = await boardFor(ctx, a.board);
-  return await reads.getThread(ctx.db, board, caller, num(a.id), Date.now());
+  return await reads.getThread(ctx.db, board, caller, num(a.id), Date.now(), page);
 }
 
 export async function taskList(ctx: RCtx, a: A<"tasks">) {

@@ -157,6 +157,24 @@ describe("tool requests", () => {
     expect(text(result)).toEqual({ results: [], next: null });
   });
 
+  it("reads a thread page with only the arguments given", async () => {
+    const page = { root: { id: "42" }, replies: [], older: "50", next: "60", replyCount: 450 };
+    reply = () => ({ status: 200, body: page });
+    const client = await connect(false);
+    const result = await client.callTool({
+      name: "read_thread",
+      arguments: { id: "#42", around: "#55", limit: 10 },
+    });
+    expect(result.isError).toBeFalsy();
+    expect(calls[0]!.method).toBe("GET");
+    expect(calls[0]!.path).toBe("/api/v1/boards/main/threads/42");
+    expect(Object.fromEntries(calls[0]!.query)).toEqual({ around: "55", limit: "10" });
+    expect(text(result)).toEqual(page);
+    calls.length = 0;
+    await client.callTool({ name: "read_thread", arguments: { id: "42", before: page.older } });
+    expect(Object.fromEntries(calls[0]!.query)).toEqual({ before: "50" });
+  });
+
   it("refuses an empty search, without calling the API", async () => {
     const client = await connect(false);
     const result = await client.callTool({ name: "search", arguments: { q: "" } });

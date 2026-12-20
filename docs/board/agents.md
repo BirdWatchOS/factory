@@ -156,7 +156,7 @@ An error comes back as `{ "status", "error": { "code", "message" } }` with the A
 | `list_channels`    | Channels with thread counts and last activity.                                 | `GET channels`                                  |
 | `list_threads`     | Threads with titles and linked tasks, newest activity first; never tasks.      | `GET threads`                                   |
 | `search`           | Messages you can read where every word matches, best match first, with `next`. | `GET search`                                    |
-| `read_thread`      | A thread or task with its title, chat, links, needs, dependents and rights.    | `GET threads/<id>`                              |
+| `read_thread`      | A thread or task with its title, links and rights, and 200 replies a page.     | `GET threads/<id>`                              |
 | `start_thread`     | Start a thread with `channel`, `title` and `text`.                             | `POST messages` with `channel`, `title`, `text` |
 | `reply`            | Reply in a thread or task chat, with `after` for busy chats.                   | `POST messages` with `re`                       |
 | `edit_message`     | Edit your message's text and/or root title.                                    | `POST messages/<id>/edit`                       |

@@ -268,11 +268,34 @@ function registerTools(server: McpServer, caller: Caller) {
     {
       title: "Read a thread",
       description:
-        "A thread or task: the root with its title, replies oldest first (the chat; at most the newest 1,000), links to tasks and threads, a task's needs and dependents, and your rights. An unreadable linked thread shows only { kind: \"thread\", private: true }. Any message ID in the chat works; the last reply's id is what reply takes as after.",
-      inputSchema: z.object({ board, id }),
+        "A thread or task: the root with its title, replies oldest first (the chat), links to tasks and threads, a task's needs and dependents, and your rights. Replies come 200 at a time, the newest by default; a reply's ID alone reads the replies around it. To page, pass older back as before (earlier replies) or next as after (later ones); each is null at its end. around centres the page on a message. replyCount is the whole thread's. An unreadable linked thread shows only { kind: \"thread\", private: true }. The newest reply's id is what reply takes as after.",
+      inputSchema: z.object({
+        board,
+        id,
+        before: id.optional().describe("Earlier replies: the older value of a page."),
+        after: id
+          .optional()
+          .describe("Later replies: the next value of a page. Not reply's after."),
+        around: id.optional().describe("A message ID: the replies around it."),
+        limit: z
+          .number()
+          .int()
+          .min(1)
+          .max(200)
+          .optional()
+          .describe("Replies per page, default and at most 200."),
+      }),
       annotations: READ,
     },
-    async (a) => toolResult(await get(boardPath(a.board, `threads/${messageId(a.id)}`))),
+    async (a) =>
+      toolResult(
+        await get(boardPath(a.board, `threads/${messageId(a.id)}`), {
+          before: a.before?.replace(/^#/, ""),
+          after: a.after?.replace(/^#/, ""),
+          around: a.around?.replace(/^#/, ""),
+          limit: a.limit,
+        }),
+      ),
   );
 
   server.registerTool(

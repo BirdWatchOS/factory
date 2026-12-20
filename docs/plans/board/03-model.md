@@ -463,12 +463,12 @@ Text filtering is a case-insensitive substring match, not search.
 
 **Ours (Proposed).**
 
-| Read                 | Returns                                                                                                                                                    | Filters                                                                                                   | v1                                                                            |
-| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| `threads`            | Thread summaries with `title` and `linked`, never task-scope roots, oldest at the top and newest at the bottom; replies never move a thread (Decided, D86) | channel or subtree, `label`, `by`, `mentions`, `text`, `state` (linked tasks), `before`, `after`, `limit` | Target P108: `state` filters linked tasks; without `mentions` and `after`     |
-| `thread <id>`        | Root with `title`, replies oldest first, and `links`; for a task, its own chat                                                                             | `before`, `after`, `around`, `limit` (P146)                                                               | Newest 1,000 replies (`truncated: true` past that), `readThrough`; no filters |
-| `messages <channel>` | The channel timeline uses `threads` (Proposed, P108; Decided, D86)                                                                                         | —                                                                                                         | No separate channel-message read in the target                                |
-| `activity`           | Recent events across every readable channel                                                                                                                | subtree, `type`, `by`                                                                                     | yes, filtered by channel or subtree and by kind (messages or tasks)           |
+| Read                 | Returns                                                                                                                                                    | Filters                                                                                                   | v1                                                                                                                                          |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `threads`            | Thread summaries with `title` and `linked`, never task-scope roots, oldest at the top and newest at the bottom; replies never move a thread (Decided, D86) | channel or subtree, `label`, `by`, `mentions`, `text`, `state` (linked tasks), `before`, `after`, `limit` | Target P108: `state` filters linked tasks; without `mentions` and `after`                                                                   |
+| `thread <id>`        | Root with `title`, replies oldest first, and `links`; for a task, its own chat                                                                             | `before`, `after`, `around`, `limit` (P146)                                                               | 200 replies a page with `older` and `next`, the newest by default; `readThrough`, `firstUnread`, `unreadOlder`, `unreadNewer`, `replyCount` |
+| `messages <channel>` | The channel timeline uses `threads` (Proposed, P108; Decided, D86)                                                                                         | —                                                                                                         | No separate channel-message read in the target                                                                                              |
+| `activity`           | Recent events across every readable channel                                                                                                                | subtree, `type`, `by`                                                                                     | yes, filtered by channel or subtree and by kind (messages or tasks)                                                                         |
 
 A thread is listed when any live message in it matches every filter. A reply also matches its
 root's labels.
@@ -476,13 +476,15 @@ root's labels.
 - Every list returns `cursor`, the log position the read reflects, for `wait` and `/events`
   ([06](./06-realtime.md#taking-the-cursor-first)). It is not a paging position.
 - Every other list also returns `next`: pass it as `after=<next>` for the next page. It is `null` on the
-  last page. On `thread` and `messages`, `next` is the last message ID on the page. v1 returns no
-  `next` yet.
-- Thread lists also return `older`, and page back with `before=<older>`. v1's activity list does
-  the same.
+  last page. On `thread` and `messages`, `next` is the last message ID on the page. v1's `thread`
+  returns it; its other lists do not yet.
+- Thread lists also return `older`, and page back with `before=<older>`. v1's activity list and
+  `thread` do the same. On `thread`, `older` is the first reply's ID on the page, and `around=<id>`
+  reads the page around a message.
 - The newest-first inbox list is the exception: it returns `older` and no `next`
   ([06](./06-realtime.md#reading-and-waiting)).
-- Default page size 50, maximum 200.
+- Default page size 50, maximum 200. A `thread` read returns 200 replies by default (Proposed,
+  P146).
 - `text` is a case-insensitive substring match in v1, on the HTTP API and in the viewer's
   thread lists.
 - Unreadable channels never appear in results ([05](./05-identity-access.md#what-hiding-means)).

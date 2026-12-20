@@ -134,7 +134,18 @@ async function get(auth: Auth, board: string, parts: string[], q: URLSearchParam
     );
   }
   if (head === "threads" && id && parts.length === 2) {
-    const thread = await runQuery(b.thread, { auth, board, id });
+    const thread = await runQuery(
+      b.thread,
+      defined({
+        auth,
+        board,
+        id,
+        before: str(q, "before"),
+        after: str(q, "after"),
+        around: str(q, "around"),
+        limit: num(q, "limit"),
+      }),
+    );
     if (!thread) throw new HttpError(404, "message_not_found", `No message #${id}.`);
     return thread;
   }

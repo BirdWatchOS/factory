@@ -1,6 +1,8 @@
 // One thread in the right panel: task details with root actions, or the root message,
 // then "N replies", the replies grouped like the channel, and the reply composer.
 // Opens with the parent and unread reply together when they fit, a linked message, or the end.
+// A long thread loads 200 replies at a time (use-thread-pages.ts): the opening post, Linked and
+// "N replies" show once the first page is loaded, and pages load both ways as you scroll.
 // It follows new replies and marks the thread read up to the replies you have actually seen.
 // After t3code@cba2f06 apps/web/src/components/ChatView.tsx (scroller column with the composer
 // under it) and apps/web/src/components/chat/MessagesTimeline.tsx.
@@ -25,15 +27,22 @@ import {
 import { useStableCallback } from "@birdwatch/factory-ui/src/vendor/t3code/hooks/useStableCallback";
 import { announce } from "@birdwatch/factory-ui/src/vendor/t3code/lib/announce";
 import { useDebouncer } from "@tanstack/react-pacer";
-import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "~/lib/router";
 import { MessageSquareOffIcon } from "lucide-react";
-import { type KeyboardEvent, useEffect, useId, useMemo, useRef, useState } from "react";
+import {
+  type KeyboardEvent,
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
 import { ErrorState } from "~/components/error-state";
 import { RowSkeleton } from "~/components/row-skeleton";
 import { isPendingId, type ThreadData } from "~/data/optimistic";
-import { type Me, q, useMe } from "~/data/queries";
+import { type Me, useMe } from "~/data/queries";
 import { useMarkThreadRead } from "~/data/read-state";
 import { Composer, useFailedSends } from "~/features/chat/composer";
 import { TimelineDivider } from "~/features/chat/timeline/day-divider";
@@ -49,9 +58,7 @@ import {
   highestNumberIn,
   isNewFor,
   messageNumber,
-  newAfterMark,
   newestNumber,
-  orderMessages,
   type TimelineMessage,
 } from "~/features/chat/timeline/timeline-model";
 import { UnreadDivider } from "~/features/chat/timeline/unread-divider";
@@ -64,7 +71,7 @@ import { taskSearch, threadSearch } from "~/lib/navigation";
 import { useTimeZone } from "~/lib/time";
 import { PANEL_INSET_CLASS } from "~/shell/panel-width";
 
-import { openingScrollTop } from "./opening-scroll";
+import { openingScrollTop, openingScrollTopWithoutParent } from "./opening-scroll";
 import { ContextStrip } from "./context-strip";
 import {
   CONTEXT_STRIP_PX,
@@ -74,12 +81,14 @@ import {
 } from "./label-nudge";
 import { ThreadHeader } from "./thread-header";
 import { PanelScrollPill } from "./panel-scroll-pill";
+import { UnreadAboveBar } from "./unread-above-bar";
+import { type ThreadPages, useThreadPages } from "./use-thread-pages";
 
 /** How long a linked message (?message=) stays highlighted. */
 const FLASH_MS = 2600;
 
-/** The most replies board.thread sends; older ones are left out (`truncated`). */
-const THREAD_REPLY_LIMIT = 1000;
+/** How far past the loaded replies the next page starts loading. */
+const LOAD_MARGIN_PX = 800;
 
 const ROW_ITEM = cn(
   "min-w-0 [contain-intrinsic-size:auto_3.5rem] has-[[data-engaged]]:[content-visibility:visible]",
@@ -134,7 +143,8 @@ export function ThreadView({
   const headingId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const panel = useRef<HTMLElement>(null);
-  const thread = useQuery(q.thread(board, id));
+  const pages = useThreadPages({ board, id, highlight, me: me.actor });
+  const thread = pages.head;
   const data = thread.data;
   const [scrolled, setScrolled] = useState(false);
   // The context strip sits right under the header and draws the line itself.
@@ -237,13 +247,22 @@ export function ThreadView({
             </EmptyHeader>
           </Empty>
         </div>
+      ) : !pages.ready || pages.window === null ? (
+        <RowSkeleton
+          className={cn(PANEL_INSET_CLASS, "pt-2")}
+          count={3}
+          label="Loading thread"
+          variant="message"
+        />
       ) : (
+        // A jump to other replies starts a fresh list (a new generation). Appended pages follow
+        // the end only once the newest reply is loaded.
         <MessageScrollerProvider
-          autoScroll
+          autoScroll={pages.next === null}
           defaultScrollPosition="start"
           scrollEdgeThreshold={PANEL_END_PADDING_PX}
           scrollPreviousItemPeek={0}
-          key={data.root.id}
+          key={`${data.root.id}:${pages.window.generation}`}
         >
           <ThreadBody
             board={board}
@@ -253,6 +272,7 @@ export function ThreadView({
             onClose={onClose}
             onScrolledChange={setScrolled}
             onStripChange={setStripShown}
+            pages={pages}
             thread={data}
           />
         </MessageScrollerProvider>
@@ -264,6 +284,7 @@ export function ThreadView({
 function ThreadBody({
   board,
   thread,
+  pages,
   me,
   highlight,
   focusHeading,
@@ -272,7 +293,10 @@ function ThreadBody({
   onStripChange,
 }: {
   board: string;
+  /** The newest page: the root, rights, links and reply count. */
   thread: ThreadData;
+  /** The replies loaded around where the panel opened. */
+  pages: ThreadPages;
   me: Me;
   highlight: string | undefined;
   focusHeading: () => void;
@@ -290,7 +314,8 @@ function ThreadBody({
   const visibility = useMessageScrollerVisibility();
   // True while the newest reply is below the fold, which is exactly when the pill shows.
   const { end: belowFold } = useMessageScrollerScrollable();
-  const scrollMask = panelScrollMask(belowFold ? PANEL_PILL_FADE_PX : PANEL_BOTTOM_FADE_PX);
+  const pillShown = belowFold || pages.next !== null;
+  const scrollMask = panelScrollMask(pillShown ? PANEL_PILL_FADE_PX : PANEL_BOTTOM_FADE_PX);
   const markThreadRead = useMarkThreadRead();
   const root = thread.root;
   const openingKey = root.task && !root.deleted ? "task" : "root";
@@ -299,13 +324,15 @@ function ThreadBody({
   const rootN = messageNumber(root);
   const rights = thread.rights;
 
-  const replies = useMemo(() => orderMessages(thread.replies), [thread.replies]);
+  const replies = pages.replies;
   const newest = Math.max(rootN ?? 0, newestNumber(replies) ?? 0) || null;
-  // The "New" line: your mark when the panel opened. It stays put while you read, as in the
-  // channel; "Mark unread from here" moves it.
-  const [newAfter, setNewAfter] = useState<number | null>(() =>
-    newAfterMark(thread.readThrough, newest),
-  );
+  // The window reaches back to the opening post, and down to the newest reply.
+  const showOpening = pages.older === null;
+  const atLiveEnd = pages.next === null;
+  // The "New" line: your mark when the panel opened (use-thread-pages.ts). It is drawn only
+  // while the loaded replies reach back to it, so it never lands on the first loaded row.
+  const caughtUp = pages.unreadOlder === 0;
+  const newAfter = caughtUp ? pages.newAfter : null;
   const rows = useMemo(
     () => buildTimeline(replies, { timeZone: zone, newAfter, me: me.actor }),
     [replies, zone, newAfter, me.actor],
@@ -360,18 +387,41 @@ function ThreadBody({
     },
     { wait: 500, onUnmount: (debouncer) => debouncer.flush() },
   );
+  // While unread replies sit above the loaded ones, the mark waits: moving it would mark them read.
   useEffect(() => {
-    if (!anchorArmed && active && !holdRead && highestSeen !== null) markSoon(highestSeen);
-  }, [anchorArmed, active, holdRead, highestSeen, markSoon]);
+    if (!anchorArmed && active && !holdRead && caughtUp && highestSeen !== null)
+      markSoon(highestSeen);
+  }, [anchorArmed, active, holdRead, caughtUp, highestSeen, markSoon]);
+
+  // Which replies are on screen, so pages far from it stop refetching.
+  const visibleNumbers = visibility.visibleMessageIds
+    .map((key) => {
+      const message = byKey.get(key);
+      return key === "root" || key === "task" || !message ? null : messageNumber(message);
+    })
+    .filter((n) => n !== null);
+  const lowestShown = visibleNumbers.length > 0 ? Math.min(...visibleNumbers) : null;
+  const highestShown = visibleNumbers.length > 0 ? Math.max(...visibleNumbers) : null;
+  const { showRange } = pages;
+  useEffect(() => {
+    showRange(lowestShown === null || highestShown === null ? null : [lowestShown, highestShown]);
+  }, [lowestShown, highestShown, showRange]);
 
   // A linked message: scroll to it, flash it, then drop ?message so a reload does not repeat it.
   const target =
     highlight === undefined
       ? undefined
       : highlight === root.id
-        ? { key: "root", id: root.id }
+        ? showOpening
+          ? { key: "root", id: root.id }
+          : undefined
         : rows.find((row) => row.message.id === highlight);
   const targetKey = target?.key ?? null;
+  // A new ?message that is not loaded reopens the window around it.
+  const { openAt } = pages;
+  useEffect(() => {
+    if (!anchorArmed && highlight !== undefined && targetKey === null) openAt(highlight);
+  }, [anchorArmed, highlight, targetKey, openAt]);
   const [flashKey, setFlashKey] = useState<string | null>(null);
   if (targetKey !== null && flashKey !== targetKey && highlight !== undefined)
     setFlashKey(targetKey);
@@ -418,12 +468,27 @@ function ThreadBody({
     const key = anchorKey === "root" ? parentKey : anchorKey;
     const anchor = items.find((node) => node.dataset.messageId === key);
     const latest = items.find((node) => node.dataset.messageId === lastKey) ?? parent;
-    if (!parent) {
-      scrollToEnd();
-      return;
-    }
     const offset = (node: HTMLElement) =>
       node.getBoundingClientRect().top - port.getBoundingClientRect().top + port.scrollTop;
+    // The opening post is not loaded: place the anchor alone, under the context strip.
+    if (!parent) {
+      const maxScroll = Math.max(0, port.scrollHeight - port.clientHeight);
+      const top = openingScrollTopWithoutParent({
+        anchorTop: anchor ? offset(anchor) : null,
+        height: port.clientHeight,
+        maxScroll,
+        linked,
+      });
+      if (!anchor || top === maxScroll) scrollToEnd();
+      else {
+        const padding = Number.parseFloat(getComputedStyle(list).paddingTop) || 0;
+        scrollToMessage(anchor.dataset.messageId!, {
+          align: "start",
+          scrollMargin: offset(anchor) - top - padding,
+        });
+      }
+      return;
+    }
     const author = parent.querySelector<HTMLElement>(
       "[data-timeline-row] > div:nth-child(2) > div:first-child",
     );
@@ -484,12 +549,16 @@ function ThreadBody({
     return () => window.clearTimeout(timer);
   }, [flashKey]);
   const anchorKey = targetKey ?? rows.find((row) => row.unread)?.key ?? null;
+  // Jump to latest lands at the end and the opening post's link at the top, whatever is unread.
+  const focus = pages.window?.focus ?? "auto";
   useEffect(() => {
     if (!anchorArmed) return;
     let second = 0;
     const first = requestAnimationFrame(() => {
       second = requestAnimationFrame(() => {
-        positionThread(anchorKey, targetKey !== null);
+        if (focus === "latest" && targetKey === null) scrollToEnd();
+        else if (focus === "start" && targetKey === null) scrollToStart();
+        else positionThread(anchorKey, targetKey !== null);
         if (targetKey !== null) scrolledFor.current = targetKey;
         setAnchorArmed(false);
       });
@@ -498,14 +567,60 @@ function ThreadBody({
       cancelAnimationFrame(first);
       cancelAnimationFrame(second);
     };
-  }, [anchorArmed, anchorKey, targetKey, positionThread]);
+  }, [anchorArmed, anchorKey, targetKey, positionThread, focus, scrollToEnd, scrollToStart]);
 
-  // Screen readers hear replies from others as they arrive.
+  // Pages load as either end of the loaded replies comes near, once the panel has its position.
+  const [nearTop, setNearTop] = useState(false);
+  const [nearBottom, setNearBottom] = useState(false);
+  const observeEdge = useCallback((node: HTMLDivElement | null, edge: "top" | "bottom") => {
+    if (!node || typeof IntersectionObserver === "undefined") return;
+    const set = edge === "top" ? setNearTop : setNearBottom;
+    const observer = new IntersectionObserver(
+      (entries) => set(entries.some((entry) => entry.isIntersecting)),
+      {
+        root: node.closest<HTMLElement>("[data-slot=message-scroller-viewport]"),
+        rootMargin:
+          edge === "top" ? `${LOAD_MARGIN_PX}px 0px 0px 0px` : `0px 0px ${LOAD_MARGIN_PX}px 0px`,
+      },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+  const observeTop = useCallback(
+    (node: HTMLDivElement | null) => observeEdge(node, "top"),
+    [observeEdge],
+  );
+  const observeBottom = useCallback(
+    (node: HTMLDivElement | null) => observeEdge(node, "bottom"),
+    [observeEdge],
+  );
+  const { loadOlder, loadNewer, loading } = pages;
+  const canOlder = !showOpening && !loading;
+  const canNewer = !atLiveEnd && !loading;
+  useEffect(() => {
+    if (!anchorArmed && nearTop && canOlder) loadOlder();
+  }, [anchorArmed, nearTop, canOlder, loadOlder]);
+  useEffect(() => {
+    if (!anchorArmed && nearBottom && canNewer) loadNewer();
+  }, [anchorArmed, nearBottom, canNewer, loadNewer]);
+
+  // "N unread replies above" is spoken once when it appears.
+  const unreadAbove = pages.unreadOlder > 0;
+  useEffect(() => {
+    if (unreadAbove)
+      announce("Unread replies above. Jump to the first one from the bar.", "unread-above");
+  }, [unreadAbove]);
+
+  // Screen readers hear replies from others as they arrive; a page of older or newer replies
+  // loading is not news.
   const announcedThrough = useRef<number | null>(newest);
+  const wasAtLiveEnd = useRef(atLiveEnd);
   useEffect(() => {
     const seen = announcedThrough.current;
+    const live = wasAtLiveEnd.current && atLiveEnd;
     announcedThrough.current = newest;
-    if (seen === null || newest === null || newest <= seen) return;
+    wasAtLiveEnd.current = atLiveEnd;
+    if (!live || seen === null || newest === null || newest <= seen) return;
     const fresh = replies.filter((reply) => {
       const n = messageNumber(reply);
       return n !== null && n > seen && reply.author.actor !== me.actor;
@@ -517,25 +632,29 @@ function ThreadBody({
     } else if (fresh.length > 1) {
       announce(`${fresh.length} new replies`, "thread-view");
     }
-  }, [newest, replies, me.actor, names]);
+  }, [newest, replies, me.actor, names, atLiveEnd]);
 
   const markUnread = (message: { id: string }) => {
     const n = Number(message.id);
     if (!Number.isInteger(n) || rootN === null) return;
     cancelMark();
     markThreadRead({ board, root: rootN, through: n, unread: true });
-    setNewAfter(n - 1);
+    pages.setNewAfter(n - 1);
     setHoldRead(true);
   };
 
   // The header's scroll border belongs to this thread's list; the next thread starts without it.
   useEffect(() => () => onScrolledChange(false), [onScrolledChange]);
-  useEffect(() => onStripChange(openingHidden), [openingHidden, onStripChange]);
+  // The strip stands in for the opening post while it is scrolled away or not loaded yet.
+  const stripShown = !showOpening || openingHidden;
+  useEffect(() => onStripChange(stripShown), [stripShown, onStripChange]);
   useEffect(() => () => onStripChange(false), [onStripChange]);
 
   // Observe the whole opening item, rather than the author line: a long post is still context.
   // The strip overlays the viewport, so appearing never changes the scroller's geometry.
+  // The opening post renders once the first page is loaded.
   useEffect(() => {
+    if (!showOpening) return;
     const port = viewport.current;
     const opening = content.current?.querySelector<HTMLElement>(
       `[data-message-id="${openingKey}"]`,
@@ -556,10 +675,10 @@ function ThreadBody({
     observer.observe(opening);
     update();
     return () => observer.disconnect();
-  }, [openingKey]);
+  }, [openingKey, showOpening]);
 
   useEffect(() => {
-    if (thread.links.length === 0) return;
+    if (!showOpening || thread.links.length === 0) return;
     const port = viewport.current;
     const label = content.current?.querySelector<HTMLElement>(
       '[data-panel-section-label="linked"]',
@@ -582,7 +701,7 @@ function ThreadBody({
       observer.disconnect();
       port.removeEventListener("scroll", update);
     };
-  }, [thread.links.length]);
+  }, [thread.links.length, showOpening]);
 
   const jumpToLinked = () => {
     const port = viewport.current;
@@ -602,8 +721,8 @@ function ThreadBody({
   };
 
   const failed = useFailedSends({ board, root: root.id });
-  const count = replies.length;
-  const countLabel = `${count.toLocaleString("en-US")}${thread.truncated ? "+" : ""} ${count === 1 ? "reply" : "replies"}`;
+  const count = Math.max(thread.replyCount, replies.length);
+  const countLabel = `${count.toLocaleString("en-US")} ${count === 1 ? "reply" : "replies"}`;
 
   return (
     <TimelineActionsProvider
@@ -626,10 +745,13 @@ function ThreadBody({
               WebkitMaskImage: scrollMask,
             }}
             onScroll={(event) => onScrolledChange(event.currentTarget.scrollTop > 0)}
-            preserveScrollOnPrepend={false}
             ref={viewport}
           >
+            {/* Outside the content, so the scroller sees a page above as a prepend and keeps the
+                first visible reply in place. */}
+            <div aria-hidden="true" className="h-px" ref={observeTop} />
             <MessageScrollerContent
+              aria-busy={loading || undefined}
               aria-label="Thread messages"
               className={cn(
                 "justify-start gap-0 pt-3 after:hidden",
@@ -641,7 +763,7 @@ function ThreadBody({
               // Keep the final line clear of both the pill and the bottom mask.
               style={{ paddingBottom: PANEL_END_PADDING_PX }}
             >
-              {root.task && !root.deleted ? (
+              {!showOpening ? null : root.task && !root.deleted ? (
                 <MessageScrollerItem
                   className={cn(
                     "min-w-0",
@@ -670,28 +792,30 @@ function ThreadBody({
                   />
                 </MessageScrollerItem>
               )}
-              <MessageScrollerItem
-                className={cn(
-                  "min-w-0",
-                  PANEL_INSET_CLASS,
-                  root.task && !root.deleted ? "pt-2" : "pt-3",
-                )}
-                messageId="linked"
-              >
-                <LinkedSection
-                  board={board}
-                  root={root.id}
-                  links={thread.links}
-                  canLink={rights.post && !root.deleted}
-                  createTask={
-                    root.task
-                      ? undefined
-                      : { title: root.title ?? (titleOf(root.text) || "Untitled thread") }
-                  }
-                  channel={root.channel}
-                />
-              </MessageScrollerItem>
-              {count > 0 ? (
+              {showOpening ? (
+                <MessageScrollerItem
+                  className={cn(
+                    "min-w-0",
+                    PANEL_INSET_CLASS,
+                    root.task && !root.deleted ? "pt-2" : "pt-3",
+                  )}
+                  messageId="linked"
+                >
+                  <LinkedSection
+                    board={board}
+                    root={root.id}
+                    links={thread.links}
+                    canLink={rights.post && !root.deleted}
+                    createTask={
+                      root.task
+                        ? undefined
+                        : { title: root.title ?? (titleOf(root.text) || "Untitled thread") }
+                    }
+                    channel={root.channel}
+                  />
+                </MessageScrollerItem>
+              ) : null}
+              {showOpening && count > 0 ? (
                 <MessageScrollerItem
                   className={cn("min-w-0", PANEL_INSET_CLASS)}
                   messageId="replies-divider"
@@ -699,11 +823,6 @@ function ThreadBody({
                   <div className="scroll-mt-11" data-panel-section-label="replies">
                     <TimelineDivider label={countLabel} />
                   </div>
-                  {thread.truncated ? (
-                    <p className="pb-1 text-center text-2xs text-muted-foreground">
-                      Showing the latest {THREAD_REPLY_LIMIT.toLocaleString("en-US")} replies.
-                    </p>
-                  ) : null}
                 </MessageScrollerItem>
               ) : null}
               {rows.map((row, index) => (
@@ -742,10 +861,20 @@ function ThreadBody({
                 </MessageScrollerItem>
               ))}
             </MessageScrollerContent>
+            <div aria-hidden="true" className="h-px" ref={observeBottom} />
           </MessageScrollerViewport>
-          <PanelScrollPill newCount={unseenCount} />
+          <PanelScrollPill
+            atLiveEnd={atLiveEnd}
+            newCount={unseenCount + pages.unreadNewer}
+            onJump={pages.jumpToLatest}
+          />
         </MessageScroller>
-        {openingHidden ? (
+        <UnreadAboveBar
+          count={pages.unreadOlder}
+          onJump={pages.jumpToUnread}
+          top={stripShown ? CONTEXT_STRIP_PX : 0}
+        />
+        {stripShown ? (
           <ContextStrip
             opening={
               root.task
@@ -764,10 +893,11 @@ function ThreadBody({
             linkCount={thread.links.length}
             showLinked={thread.links.length > 0 && !linkedLabelVisible}
             onOpening={() => {
-              scrollToStart();
+              if (showOpening) scrollToStart();
+              else pages.jumpToStart();
               focusHeading();
             }}
-            onLinked={jumpToLinked}
+            onLinked={showOpening ? jumpToLinked : pages.jumpToStart}
           />
         ) : null}
       </div>

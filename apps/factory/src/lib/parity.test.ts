@@ -100,8 +100,25 @@ interface Covered {
   cases: Case[];
 }
 
-// read_thread paging (before, after, around and limit) joins here with long-thread paging.
+/** The fixture's long thread in #general on main: root 6, replies 7 to 11. */
+const THREAD = "6";
+
 const COVERED: Record<string, Covered> = {
+  thread: {
+    tool: "read_thread",
+    route: ({ board: _board, id, ...query }) => ({ path: `threads/${id}`, query }),
+    cases: [
+      { args: { id: THREAD }, versus: { id: "1" } },
+      { args: { board: "side", id: "1" }, versus: { id: "1" } },
+      { args: { id: THREAD, limit: 2 }, versus: { id: THREAD } },
+      {
+        args: { id: THREAD, limit: 2, before: (previous) => previous.older as string },
+        versus: { id: THREAD, limit: 2 },
+      },
+      { args: { id: THREAD, limit: 2, after: THREAD }, versus: { id: THREAD, limit: 2 } },
+      { args: { id: THREAD, limit: 2, around: "9" }, versus: { id: THREAD, limit: 2 } },
+    ],
+  },
   search: {
     tool: "search",
     route: ({ board: _board, ...query }) => ({ path: "search", query }),
@@ -139,6 +156,10 @@ async function fixture(t: Test) {
   await post("main", "general", "check the logs");
   await post("side", "general", "orbit on the side board");
   await ana.mutation(api.board.post, { board: "main", channel: "vault", text: "orbit secret" });
+  const { message: root } = await post("main", "general", "standup notes");
+  expect(root.id).toBe(THREAD);
+  for (let i = 1; i <= 5; i++)
+    await toan.mutation(api.board.post, { board: "main", re: root.id, text: `note ${i}` });
   await t.run(async (db) => {
     const token = (kind: "person" | "service", principal: string, secret: string) =>
       db.insert("tokens", {

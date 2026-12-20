@@ -1,9 +1,12 @@
-// Reads the viewer subscribes to: a thread (newest replies, your mark), the sidebar's
+// Reads the viewer subscribes to: a thread (pages of replies, your mark and unread counts), the sidebar's
 // channel rows, the @ picker's list, and plain-text titles.
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { api } from "./api";
 import { sql } from "./db/sql";
+import { handleBoardApi } from "./http";
+import { BoardError } from "./lib/errors";
+import { sha256Hex } from "./lib/hash";
 import { READS_EPOCH_MS } from "./lib/readState";
 import { plainText, titleOf } from "./lib/text";
 import { addBoard, addPerson, newTest, type Test } from "./test/setup";
@@ -19,12 +22,22 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-/** Writes replies straight to the table, as many as a long agent thread would have. */
-async function addReplies(t: Test, root: number, count: number) {
+/**
+ * Writes replies straight to the table, as many as a long agent thread would have. Reply i (from
+ * 1) is message root + i, written by authorOf(i).
+ */
+async function addReplies(
+  t: Test,
+  root: number,
+  count: number,
+  authorOf: (i: number) => string = () => "user:toan",
+) {
   await t.run(async (db) => {
     const b = await db.one<{ id: string }>(sql`select id from boards where key = ${board}`);
     const now = Date.now();
     for (let i = 1; i <= count; i++) {
+      const actor = authorOf(i);
+      const [principal, profile] = actor.split("+");
       await db.insert("messages", {
         boardId: b.id,
         n: root + i,
@@ -33,7 +46,7 @@ async function addReplies(t: Test, root: number, count: number) {
         replyTo: null,
         title: null,
         text: `reply ${i}`,
-        author: { actor: "user:toan", principal: "user:toan", profile: null },
+        author: { actor, principal: principal!, profile: profile ?? null },
         labels: [],
         reactions: [],
         mentions: [],
@@ -64,35 +77,237 @@ async function addReplies(t: Test, root: number, count: number) {
   });
 }
 
-test("a thread past 1,000 replies returns the newest ones, oldest first, and says so", async () => {
+async function codeOf(promise: Promise<unknown>): Promise<string | null> {
+  try {
+    await promise;
+    return null;
+  } catch (error) {
+    if (error instanceof BoardError) return (error.data as { code: string }).code;
+    throw error;
+  }
+}
+
+/** A thread in #general with `count` replies; reply i is message root + i. */
+async function longThread(count: number, authorOf?: (i: number) => string) {
   const t = await newTest();
   await addBoard(t);
   const toan = await addPerson(t, "toan", "owner");
-  const { message: root } = await toan.mutation(api.board.post, {
+  const ana = await addPerson(t, "ana");
+  const { message } = await toan.mutation(api.board.post, {
     board,
     channel: "general",
     text: "A busy thread",
   });
-  const rootN = Number(root.id);
-  await addReplies(t, rootN, 1001);
+  const root = Number(message.id);
+  await addReplies(t, root, count, authorOf);
+  /** The ids of replies from..to (by their place in the thread, from 1). */
+  const replies = (from: number, to: number) =>
+    Array.from({ length: to - from + 1 }, (_, i) => String(root + from + i));
+  return { t, toan, ana, root, id: String(root), replies };
+}
 
-  let thread = await toan.query(api.board.thread, { board, id: root.id });
-  expect(thread?.replies).toHaveLength(1000);
-  expect(thread?.replies[0]?.id).toBe(String(rootN + 2));
-  expect(thread?.replies.at(-1)?.id).toBe(String(rootN + 1001));
-  expect(thread?.truncated).toBe(true);
+const ids = (thread: { replies: Array<{ id: string }> } | null) =>
+  thread?.replies.map((r) => r.id) ?? [];
 
-  // The reply you just posted is always in the thread.
-  const { message: mine } = await toan.mutation(api.board.post, {
+test("a long thread reads 200 replies a page, newest first, and pages both ways", async () => {
+  const { toan, root, id, replies } = await longThread(450);
+  const read = (extra: Record<string, string | number> = {}) =>
+    toan.query(api.board.thread, { board, id, ...extra });
+
+  // No arguments: the newest 200, oldest first. truncated stays while older replies exist.
+  const head = await read();
+  expect(ids(head)).toEqual(replies(251, 450));
+  expect(head?.older).toBe(String(root + 251));
+  expect(head?.next).toBeNull();
+  expect(head?.truncated).toBe(true);
+  expect(head?.replyCount).toBe(450);
+
+  // before: the page above, with no gap and no overlap, down to the first reply.
+  const middle = await read({ before: head!.older! });
+  expect(ids(middle)).toEqual(replies(51, 250));
+  expect(middle?.older).toBe(String(root + 51));
+  expect(middle?.next).toBe(String(root + 250));
+  const first = await read({ before: middle!.older! });
+  expect(ids(first)).toEqual(replies(1, 50));
+  expect(first?.older).toBeNull();
+  expect(first && "truncated" in first).toBe(false);
+  expect(first?.next).toBe(String(root + 50));
+
+  // after: from the root forward, to the newest reply.
+  const start = await read({ after: id });
+  expect(ids(start)).toEqual(replies(1, 200));
+  expect(start?.older).toBeNull();
+  expect(start?.next).toBe(String(root + 200));
+  const on = await read({ after: start!.next! });
+  expect(ids(on)).toEqual(replies(201, 400));
+  const end = await read({ after: on!.next! });
+  expect(ids(end)).toEqual(replies(401, 450));
+  expect(end?.next).toBeNull();
+  expect(end?.older).toBe(String(root + 401));
+
+  // Past either end: an empty page that still points back.
+  const past = await read({ after: String(root + 450) });
+  expect(ids(past)).toEqual([]);
+  expect(past?.next).toBeNull();
+  expect(past?.older).toBe(String(root + 451));
+  const below = await read({ before: String(root + 1) });
+  expect(ids(below)).toEqual([]);
+  expect(below?.older).toBeNull();
+  expect(below?.next).toBe(id);
+});
+
+test("around centres a page on a message, and a reply's id alone reads around it", async () => {
+  const { toan, root, id, replies } = await longThread(450);
+  const read = (extra: Record<string, string | number>) =>
+    toan.query(api.board.thread, { board, id, ...extra });
+
+  // Near the start, the short side leaves its room to the other.
+  const early = await read({ around: String(root + 10) });
+  expect(ids(early)).toEqual(replies(1, 200));
+  expect(early?.older).toBeNull();
+  expect(early?.next).toBe(String(root + 200));
+
+  const middle = await read({ around: String(root + 300) });
+  expect(ids(middle)).toEqual(replies(200, 399));
+  expect(middle?.older).toBe(String(root + 200));
+  expect(middle?.next).toBe(String(root + 399));
+
+  const late = await read({ around: String(root + 440) });
+  expect(ids(late)).toEqual(replies(251, 450));
+  expect(late?.next).toBeNull();
+
+  // The root: the first page, as after=<root>.
+  expect(await read({ around: id })).toEqual(await read({ after: id }));
+
+  // A reply's id with no cursor: the page around that reply, in its root's thread.
+  const byReply = await toan.query(api.board.thread, { board, id: String(root + 300) });
+  expect(byReply?.root.id).toBe(id);
+  expect(byReply).toEqual(middle);
+  // With a cursor, the cursor wins.
+  const paged = await toan.query(api.board.thread, {
     board,
-    re: root.id,
-    text: "Mine",
+    id: String(root + 300),
+    before: String(root + 100),
   });
-  thread = await toan.query(api.board.thread, { board, id: root.id });
-  expect(thread?.replies.at(-1)?.id).toBe(mine.id);
-  expect(thread?.replies[0]?.id).toBe(String(rootN + 3));
-  // Posting moved your own mark.
-  expect(thread?.readThrough).toBe(Number(mine.id));
+  expect(ids(paged)).toEqual(replies(1, 99));
+});
+
+test("thread paging: limit, and the arguments it refuses", async () => {
+  const { toan, ana, id, root, replies } = await longThread(450);
+  const read = (extra: Record<string, string | number>) =>
+    toan.query(api.board.thread, { board, id, ...extra });
+  expect(ids(await read({ limit: 20 }))).toEqual(replies(431, 450));
+  expect(ids(await read({ limit: "20" }))).toEqual(replies(431, 450));
+  expect(ids(await read({ limit: 500 }))).toHaveLength(200);
+  expect(ids(await read({ around: String(root + 300), limit: 3 }))).toEqual(replies(299, 301));
+  expect(await codeOf(read({ limit: 0 }))).toBe("invalid_request");
+  expect(await codeOf(read({ before: String(root + 9), after: id }))).toBe("invalid_request");
+
+  // around a message outside the thread.
+  const { message: other } = await toan.mutation(api.board.post, {
+    board,
+    channel: "general",
+    text: "Another thread",
+  });
+  expect(await codeOf(read({ around: other.id }))).toBe("message_not_found");
+
+  // A thread in a private channel reads as missing to a non-member, cursor or not.
+  await toan.mutation(api.board.createChannel, { board, path: "vault", visibility: "private" });
+  const { message: secret } = await toan.mutation(api.board.post, {
+    board,
+    channel: "vault",
+    text: "Private",
+  });
+  const { message: inside } = await toan.mutation(api.board.post, {
+    board,
+    re: secret.id,
+    text: "Inside",
+  });
+  expect(await ana.query(api.board.thread, { board, id: secret.id, after: secret.id })).toBeNull();
+  expect(await ana.query(api.board.thread, { board, id: inside.id, around: inside.id })).toBeNull();
+
+  // A reply posted between two page reads shows in the next page, never in an older one.
+  const head = await read({ limit: 10 });
+  const before = await read({ before: head!.older!, limit: 10 });
+  const { message: fresh } = await toan.mutation(api.board.post, { board, re: id, text: "New" });
+  expect(ids(await read({ before: head!.older!, limit: 10 }))).toEqual(ids(before));
+  const after = await read({ after: head!.replies.at(-1)!.id });
+  expect(ids(after)).toEqual([fresh.id]);
+  expect(after?.next).toBeNull();
+  expect(after?.replyCount).toBe(451);
+});
+
+test("thread pages carry your first unread reply and the unread counts around the page", async () => {
+  // Reply 101 is yours, 102 your agent profile's, the rest Ana's.
+  const { toan, ana, id, root, replies } = await longThread(450, (i) =>
+    i === 101 ? "user:toan" : i === 102 ? "user:toan+claude" : "user:ana",
+  );
+  await toan.mutation(api.board.markThreadRead, { board, root: id, through: root + 100 });
+
+  const head = await toan.query(api.board.thread, { board, id });
+  expect(head?.readThrough).toBe(root + 100);
+  // Your own reply is not unread; your agent's is.
+  expect(head?.firstUnread).toBe(String(root + 102));
+  expect(head?.unreadOlder).toBe(149);
+  expect(head?.unreadNewer).toBe(0);
+
+  const opened = await toan.query(api.board.thread, { board, id, around: head!.firstUnread! });
+  expect(ids(opened)).toEqual(replies(2, 201));
+  expect(opened?.unreadOlder).toBe(0);
+  expect(opened?.unreadNewer).toBe(249);
+
+  // Ana has no mark: nothing counts. So do agents acting for a person.
+  const anas = await ana.query(api.board.thread, { board, id });
+  expect(anas?.firstUnread).toBeNull();
+  expect([anas?.unreadOlder, anas?.unreadNewer]).toEqual([0, 0]);
+});
+
+test("GET threads/<id> passes the paging arguments through, and agents get no unread facts", async () => {
+  const { t, toan, id, root, replies } = await longThread(450, () => "user:ana");
+  await toan.mutation(api.board.markThreadRead, { board, root: id, through: root + 100 });
+  const token = "fpt_thread-test";
+  await t.run(async (db) => {
+    await db.insert("tokens", {
+      kind: "person",
+      name: "test",
+      principal: "user:toan",
+      hash: sha256Hex(token),
+      hint: "test",
+      can: null,
+      createdBy: "user:toan",
+      createdAt: Date.now(),
+      lastUsedAt: null,
+      revokedAt: null,
+    });
+  });
+  const get = async (query: string, profile?: string) => {
+    const response = await handleBoardApi(
+      new Request(`https://factory.test/api/v1/boards/main/threads/${id}?${query}`, {
+        headers: {
+          Authorization: `Bearer ${token}`,
+          ...(profile ? { "x-board-profile": profile } : {}),
+        },
+      }),
+    );
+    return { status: response.status, body: (await response.json()) as Record<string, unknown> };
+  };
+  const plain = await get("");
+  expect(plain.status).toBe(200);
+  expect(ids(plain.body as never)).toEqual(replies(251, 450));
+  expect(plain.body.truncated).toBe(true);
+  expect(plain.body.firstUnread).toBe(String(root + 101));
+  const page = await get(`before=${root + 251}&limit=50`);
+  expect(ids(page.body as never)).toEqual(replies(201, 250));
+  expect(ids((await get(`around=${root + 10}&limit=4`)).body as never)).toEqual(replies(8, 11));
+  expect(ids((await get(`after=${root + 448}`)).body as never)).toEqual(replies(449, 450));
+  expect((await get("limit=500")).body.replies).toHaveLength(200);
+  const both = await get(`before=${root + 9}&around=${root + 9}`);
+  expect(both.status).toBe(400);
+  expect((both.body.error as { code: string }).code).toBe("invalid_request");
+  expect((await get(`around=${root + 999}`)).status).toBe(404);
+  const agent = await get("", "claude");
+  expect(agent.body.firstUnread).toBeNull();
+  expect([agent.body.unreadOlder, agent.body.unreadNewer]).toEqual([0, 0]);
 });
 
 test("a thread returns your read mark, and no truncated flag when it is whole", async () => {
