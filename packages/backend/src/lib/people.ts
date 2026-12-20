@@ -128,6 +128,7 @@ export async function insertPersonRow(
     createdAt: now,
     disabledAt: null,
     loadBoardId: null,
+    avatarFile: null,
   });
   // The first 100 invitations for the email; the open ones among them are withdrawn.
   await db.exec(

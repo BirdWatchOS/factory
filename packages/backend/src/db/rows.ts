@@ -39,6 +39,8 @@ export interface Person {
    * null for everyone else.
    */
   loadBoardId: string | null;
+  /** The profile photo: a file (files.id) with purpose avatar. null when none. */
+  avatarFile: string | null;
 }
 
 /** An API token. A person token acts as that person; a service key as service:<name>. */
@@ -341,6 +343,73 @@ export interface AuditEntry {
   details: Record<string, unknown>;
 }
 
+export type FilePurpose = "attachment" | "avatar" | "emoji" | "export";
+export type FileState = "pending" | "ready" | "deleted";
+export type PreviewState = "none" | "pending" | "ready" | "failed";
+export type ScanState = "off" | "pending" | "clean" | "threat" | "failed";
+
+/**
+ * An upload stored in S3 (lib/files.ts). key is the final key; the bytes wait under
+ * incoming/<board id or "people">/<id> until the upload finish copies them there. Its id is
+ * att_ and 16 base32 characters, never a UUID, so db.get does not read it.
+ */
+export interface FileRow {
+  id: string;
+  /** null for profile photos (and later, emoji and exports). */
+  boardId: string | null;
+  purpose: FilePurpose;
+  key: string;
+  name: string;
+  declaredType: string;
+  /** The checked type, set at the upload finish. */
+  type: string | null;
+  size: number;
+  etag: string | null;
+  width: number | null;
+  height: number | null;
+  durationMs: number | null;
+  animated: boolean;
+  hasAlpha: boolean;
+  /** Lines in the first 64 KB of a text file, at most 12. */
+  textLines: number | null;
+  /** ThumbHash, base64. */
+  placeholder: string | null;
+  previewKey: string | null;
+  previewState: PreviewState;
+  previewAttempts: number;
+  previewTriedAt: number | null;
+  state: FileState;
+  scan: ScanState;
+  /** The actor that started the upload. */
+  uploadedBy: string;
+  /** That actor's principal. */
+  principal: string;
+  /** The upload start's idempotency key and request hash. */
+  clientKey: string | null;
+  requestHash: string | null;
+  /** When the latest upload form ends. */
+  formExpiresAt: number | null;
+  createdAt: number;
+  readyAt: number | null;
+  deletedAt: number | null;
+  /** When the purge job removed its objects; null on a deleted row means "remove them again". */
+  purgedAt: number | null;
+}
+
+/** A file carried by a message (no id column: the key is board_id, n, position). */
+export interface MessageFileRow {
+  boardId: string;
+  n: number;
+  fileId: string;
+  position: number;
+  channel: string;
+  /** The thread's or task's root: re ?? n. */
+  root: number;
+  /** The message's author actor. */
+  sharedBy: string;
+  createdAt: number;
+}
+
 /** Every app table by its SQL name. Better Auth's auth_* tables are Better Auth's own. */
 export interface Tables {
   people: Person;
@@ -363,6 +432,8 @@ export interface Tables {
   harness_sessions: HarnessSession;
   machines: Machine;
   audit_log: AuditEntry;
+  files: FileRow;
+  message_files: MessageFileRow;
 }
 
 export type TableName = keyof Tables;

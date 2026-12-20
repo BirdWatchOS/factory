@@ -1697,14 +1697,19 @@ file's real type from its first bytes); `image-size` (an image's width and heigh
 
 ### The upload flow
 
-1. **Start.** The browser calls `files.start { board, purpose, name, type, size, idempotencyKey }`
-   (agents: `POST /api/v1/boards/<b>/files`). The server checks rights, the size and type limits
-   and the person's open uploads, and inserts a `pending` row. It signs an S3 upload form with
-   `createPresignedPost`: the exact `incoming/` key, `content-length-range` fixed to the declared
-   size, `Content-Type` equal to the declared type, and a 10-minute expiry. It returns
-   `{ id, url, fields, expiresAt }`. A retry with the same idempotency key, while the file is
-   still `pending`, gets a fresh form for the same file ID, not the stored one, whose 10 minutes
-   may be over; once the file is ready, the retry gets the file. So an upload interrupted by a
+1. **Start.** The browser calls `files.startUpload { board, name, type, size, idempotencyKey?,
+   media? }` (agents: `POST /api/v1/boards/<b>/files`). `media` holds the width, height and
+   length a browser read from a video or audio file, kept only as display hints. The server
+   checks that the caller may post on the board, the size and the caps
+   ([Limits](#limits)), cleans the name, normalizes the type and inserts a `pending` row. It signs
+   an S3 upload form with `createPresignedPost`: the exact `incoming/` key,
+   `content-length-range` fixed to the declared size, `Content-Type` equal to the declared type,
+   and an expiry of the file's form lifetime: 10 minutes up to about 23 MiB, then long enough
+   for an upload at about 0.33 Mbit/s, at most 50 minutes (about 43 minutes for 100 MiB). It
+   returns `{ id, state: "pending", url, fields, expiresAt }`. A retry with the same
+   idempotency key, while the file is still `pending`, gets a fresh form for the same file ID,
+   not the stored one, whose time may be over; once the file is ready, the retry gets
+   `{ id, state: "ready", file }`. So an upload interrupted by a
    reload, or queued offline, can always finish. Once a pending file is cleaned up, 24 hours after
    its start ([below](#deleting-and-cleanup)), a retry answers `410 upload_expired`. The offline
    queue then starts the upload again, with a new key, from the bytes it kept, and the message
@@ -1712,19 +1717,28 @@ file's real type from its first bytes); `image-size` (an image's width and heigh
 2. **Upload.** The browser posts the file straight to S3, so the bytes never pass through a Vercel
    function and its 4.5 MB request limit never applies. It uses `XMLHttpRequest` for upload
    progress. Cancel aborts it.
-3. **Finish.** The browser calls `files.finish { id }` (agents: `POST /files/<id>/finish`). A
-   server action reads the object's size (it must match) and its first 64 KB: `file-type` checks
-   the real type, and `image-size` reads an image's width and height (its fit is **unverified**),
-   so the message reserves the right box before the preview exists. A file that claims to be an
-   image and isn't becomes `application/octet-stream` and never shows inline. The server then
+3. **Finish.** The browser calls `files.finishUpload { id }` (agents: `POST /files/<id>/finish`).
+   A server action reads the object's size (it must match) and its first 64 KB: `file-type` checks
+   the real type, and `image-size` reads an image's width and height, turned for EXIF
+   orientations 5 to 8, so the message reserves the right box before the preview exists. A file
+   that claims to be an image, a video, audio or a PDF and isn't becomes
+   `application/octet-stream` and never shows inline. A text type (from the declared type or the
+   name, such as `Dockerfile`) is kept only when the bytes are UTF-8 with no NUL; a text file
+   also records how many of its first lines it has, up to 12, for the card. The server then
    copies the object to its final key, which no signed form names, with `CopySourceIfMatch` set to
    the ETag it read at the check, so the copy fails if the object changed in between, and finish
-   asks for the upload again. The signed form stays valid for 10 minutes, and a new post to the
-   same key replaces the object (whether a form is single-use is **unverified**), so without the
+   asks for the upload again. The signed form stays valid for its form lifetime, and a new post to
+   the same key replaces the object (whether a form is single-use is **unverified**), so without the
    copy the uploader could change the bytes after the check. Finish takes the file's row lock, so
    two calls at once have one winner, and the other gets the same answer. The row becomes `ready`
    with the size and ETag; only then is the `incoming/` object deleted, so a finish that fails
-   after the copy simply runs again. Previews are made after the response (below).
+   after the copy simply runs again. A finish that loses a race with cleanup answers
+   `410 upload_expired`, and the purge job removes the copy it made. Previews are made after the
+   response (below).
+   A person can also **discard** uploads they no longer want (`files.discardUploads { ids }`):
+   their own pending files, and their own ready attachments that no message carries, become
+   `deleted`, and the minute job removes their objects. A discarded upload stops counting toward
+   the caps at once.
 4. **Attach.** A post or edit carries `attachments: [id]`, at most 10, with or without text.
    Inside the board write, the server checks that each file is an `attachment` file, ready, on the
    same board, and was uploaded by the caller's principal (its own actor, for an agent token), or
@@ -1744,14 +1758,18 @@ file's real type from its first bytes); `image-size` (an image's width and heigh
 
 **Proposed (P144).** A new numbered migration adds:
 
-| Table                | Columns                                                                                                                                                                                                                                                                                                                                                                                                                                | Notes                                                                                                                    |
-| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `files`              | `id` (`att_` and 16 random base32 characters, as in 03), `board_id` (null for profile photos), `purpose` (`attachment`, `avatar`, `emoji`, `export`), `key` (unique), `name`, `declared_type`, `type`, `size`, `etag`, `width`, `height`, `placeholder`, `preview_key`, `state` (`pending`, `ready`, `deleted`), `scan` (`off`, `pending`, `clean`, `threat`, `failed`), `uploaded_by` (actor), `created_at`, `ready_at`, `deleted_at` | Times are milliseconds, as in every table. Indexes on `(state, created_at)` for cleanup and a full-text index on `name`. |
-| `message_files`      | `board_id`, `n`, `file_id`, `position`                                                                                                                                                                                                                                                                                                                                                                                                 | One row per attachment. A file may be carried by more than one message (03's rule).                                      |
-| `people.avatar_file` | a file ID                                                                                                                                                                                                                                                                                                                                                                                                                              | The profile photo. `auth_user.image` stays unused.                                                                       |
+| Table                | Columns                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | Notes                                                                                                                                                      |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `files`              | `id` (`att_` and 16 random base32 characters, as in 03), `board_id` (null for profile photos), `purpose` (`attachment`, `avatar`, `emoji`, `export`), `key` (unique), `name`, `declared_type`, `type`, `size`, `etag`, `width`, `height`, `duration_ms`, `animated`, `has_alpha`, `text_lines`, `placeholder`, `preview_key`, `preview_state` (`pending`, `ready`, `failed`, `none`), `preview_attempts`, `preview_tried_at`, `state` (`pending`, `ready`, `deleted`), `scan` (`off`, `pending`, `clean`, `threat`, `failed`), `uploaded_by` (actor), `principal`, `client_key` and `request_hash` (for retried starts), `form_expires_at`, `created_at`, `ready_at`, `deleted_at`, `purged_at` | Times are milliseconds, as in every table. Indexes for the caps, cleanup and preview retries, and a full-text index on `name`. Migration `0007_files.sql`. |
+| `message_files`      | `board_id`, `n`, `file_id`, `position`, `channel`, `root`, `shared_by`, `created_at`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | One row per attachment. A file may be carried by more than one message (03's rule).                                                                        |
+| `people.avatar_file` | a file ID                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | The profile photo. `auth_user.image` stays unused.                                                                                                         |
 
 Each new table gets a row type in `packages/backend/src/db/rows.ts`. Backend tests use a fake S3
-client, as they use a fake SendGrid.
+store (`src/test/memoryFiles.ts`), as they use a fake SendGrid.
+
+Without `AWS_ROLE_ARN`, `FILES_BUCKET` and `FILES_REGION`, the server has no file store: uploads
+are off, every file function answers `503 files_not_set_up`, `files.settings` answers
+`{ enabled: false }`, and the file jobs do nothing.
 
 ### Access and download links
 
@@ -1770,10 +1788,13 @@ client, as they use a fake SendGrid.
   missing, deleted or hidden answers `404`, never `403`, as messages do. The video player asks
   for a new link when the old one fails, so seeking still works after 5 minutes.
 - **Previews are cached briefly and checked again.** `?preview=1` streams the small WebP preview
-  from the app, after the same check, with `Cache-Control: private, max-age=300` and an `ETag`.
-  After 5 minutes the browser asks again; the app checks access and answers `304` with no body,
-  so a revisited channel never downloads its images twice, and someone who lost access stops
-  seeing them within 5 minutes, as with download links. Signing out and signing in both send
+  from the app, after the same check, with an `ETag`. A message image has
+  `Cache-Control: private, max-age=300, stale-while-revalidate=86400`: for 5 minutes the browser
+  uses its copy; after that, for up to a day, it shows its copy at once and asks again in the
+  background (Proposed). The app checks access and answers `304` with no body, so a revisited
+  channel never downloads its images twice; when access is gone, the app answers `404` and the
+  browser drops its copy, so someone who lost access sees an image at most once more. A profile
+  photo has `private, max-age=31536000, immutable`, because a new photo is a new file. Signing out and signing in both send
   `Clear-Site-Data: "cache"`, so the next person on a shared browser sees nothing from the last,
   even when the last session expired or was ended from another device. A membership change on
   the personal live channel refetches that person's views, so previews they can no longer read
@@ -1788,16 +1809,21 @@ client, as they use a fake SendGrid.
 - **Images in messages** are drawn by the attachment component from `/api/files/<id>?preview=1`, a
   link on the app's own origin. The Markdown image rule, which allows only the app's origin,
   stays as it is (P95).
-- A link signed with the role's temporary credentials stops working when they expire, so no
-  link lasts longer than 5 minutes. The code refreshes the credentials when less than 10 minutes
-  remain, so a link never dies before its 5 minutes are up.
+- A link or form signed with the role's temporary credentials stops working when they expire.
+  For each signature the code needs credentials that last for its lifetime plus 2 minutes (5
+  minutes for a link, the form lifetime for a form) and fetches new ones when the cached ones end
+  sooner, so a link or form never dies early.
 
 ### Previews
 
 After a file is ready, a server action makes a 1,600-pixel WebP preview and a ThumbHash
-placeholder with `sharp`, for images up to 50 megapixels and 30 MB. Until then the message shows
-the placeholder box at the right size. The minute job retries a failed preview up to 3 times;
-after that the image shows as a file card. People and agents get the same previews. Video shows its
+placeholder with `sharp`, for PNG, JPEG, GIF, WebP and AVIF images up to 50 megapixels and 30 MB
+(an animated image gets its first frame; HEIC and other images show as a file card). It also
+records whether the image is animated and has transparency. Until then the message shows the
+placeholder box at the right size. A file whose preview is made sends one live hint to its board,
+once every image of its message is done. The minute job makes previews the first run missed and
+retries a failed one, up to 3 tries in all; after that, or at once for an image over 50
+megapixels, the image shows as a file card. People and agents get the same previews. Video shows its
 first frame through the browser (no server video work). Text previews read the first 64 KB from
 S3 in the browser, through CORS, and highlight it with Shiki, which the chat already uses.
 
@@ -1806,25 +1832,33 @@ S3 in the browser, through CORS, and highlight it with Shiki, which the chat alr
 **Proposed (P144).** At most 100 MiB per file and 10 files per message. 03 says 10 MiB through the
 board's API; going straight to S3 removes that reason. One signed form handles 100 MiB without
 multipart uploads. Owners can lower the limit and block file extensions in Settings → Workspace.
-A person may have at most 20 pending uploads and start at most 300 an hour. A file over the limit
-is refused before it uploads, with the limit in the message.
+A principal (a person with all their agent profiles) may have at most 20 upload forms that are
+still valid and start at most 300 uploads an hour; over either, the start answers `429` with the
+wait in `retryAfter`. Each upload start also counts toward an upload rate limit: 30 a minute per
+token, 60 per principal, and 120 per person (counted but not enforced for people, as their other
+limits are today). A file over the size limit is refused before it uploads, with the limit in the
+message.
 
 ### Deleting and cleanup
 
 - **Deleting a message** removes its `message_files` rows in the same write. A file that no live
   message or pending scheduled message carries any more becomes `deleted`, and its object and
-  preview are deleted from S3 right after the write commits. The daily job (P129) retries any
-  left behind.
+  preview are deleted from S3 right after the write commits. Every minute, a job (P129) removes
+  the objects of files deleted more than 30 seconds ago that are still in S3, so nothing is left
+  behind for more than about a minute, even a preview or copy made after the delete.
 - **Removing an attachment in an edit** does the same.
 - **Abandoned uploads:** the daily job deletes `pending` files 24 hours after their upload
-  started, and ready attachments that nothing has carried after 7 days, so a draft or an offline
-  message keeps its finished files over a weekend; one still uploading starts again
-  ([above](#the-upload-flow)). Both go with their objects.
+  started, ready attachments that nothing has carried after 7 days, so a draft or an offline
+  message keeps its finished files over a weekend, and profile photo uploads that nobody took
+  after a day; one still uploading starts again ([above](#the-upload-flow)). All go with their
+  objects. A week after a deleted file's objects are gone, the daily job forgets its row.
 - **Replacing a profile photo** deletes the old one. **Erasing a person** deletes their photo.
 - **Exports** are deleted 7 days after they are made.
 - **Retention**, when an owner sets it (below), deletes old files with their messages.
 
 ### Malware scanning
+
+**Proposed.** Scanning stays off: every file's `scan` is `off`, and nothing waits for a scan.
 
 **Open ([O76](../../design/decisions.md#o76)), as an option.** Amazon GuardDuty Malware Protection
 for S3 scans each new object and, with tagging on, tags it `GuardDutyMalwareScanStatus` with

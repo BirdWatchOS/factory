@@ -494,3 +494,34 @@ test("the seed refuses a viewer who is not a person here, and taken handles", as
   ).rejects.toThrow(/lt-0007 already exists/);
   expect(await count(t, sql`select count(*)::int as count from boards where key = 'load'`)).toBe(0);
 });
+
+test("remove takes the board's files out of S3 first, and stops when it cannot", async () => {
+  const t = await deployment();
+  await t.run(async (db) => {
+    const board = await db.insert("boards", {
+      name: "load",
+      key: "load",
+      nextMessage: 1,
+      nextSeq: 1,
+      createdAt: Date.now(),
+      createdBy: LOAD_CREATED_BY,
+    });
+    for (const id of ["att_aaaaaaaaaaaaaaaa", "att_bbbbbbbbbbbbbbbb"]) {
+      await db.exec(sql`insert into files (id, board_id, purpose, key, name, declared_type, type,
+          size, state, uploaded_by, principal, created_at, ready_at)
+        values (${id}, ${board.id}::uuid, 'attachment', ${`attachment/${board.id}/${id}`}, 'a.txt',
+          'text/plain', 'text/plain', 3, 'ready', 'user:lt-0001', 'user:lt-0001', 0, 0)`);
+      t.files.objects.set(`attachment/${board.id}/${id}`, {
+        bytes: new Uint8Array([1, 2, 3]),
+        type: "text/plain",
+        etag: '"x"',
+      });
+    }
+  });
+  await expect(removeLoadBoard(phaseOf(t), () => null)).rejects.toThrow("no file store");
+  expect(await count(t, sql`select count(*)::int as count from boards where key = 'load'`)).toBe(1);
+  expect(await removeLoadBoard(phaseOf(t))).toEqual({ removed: true });
+  expect(t.files.objects.size).toBe(0);
+  expect(t.files.removed).toHaveLength(6);
+  expect(await count(t, sql`select count(*)::int as count from files`)).toBe(0);
+});

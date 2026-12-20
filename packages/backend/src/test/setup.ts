@@ -1,7 +1,8 @@
 // Shared setup for the tests (*.test.ts): each test gets its own Postgres in memory (PGlite) with
 // the migrations applied, and the server functions run against it. Live updates are recorded,
 // not published, and work queued with ctx.after waits for finishAfterWork(). Rate limits count
-// exactly, in memory, on a clock the test moves (memoryLimiter).
+// exactly, in memory, on a clock the test moves (memoryLimiter). Files go to an S3 fake in memory
+// (memoryFiles), on Date.now, so vi.setSystemTime moves its clock too.
 import { PGlite } from "@electric-sql/pglite";
 import type pg from "pg";
 import { afterEach } from "vitest";
@@ -21,6 +22,7 @@ import {
 } from "../functions";
 import { type Bucket, LIMITS, type Limiter, type Limits } from "../lib/limiter";
 import { setRuntime } from "../runtime";
+import { type MemoryFiles, memoryFiles } from "./memoryFiles";
 
 /** bigint columns are milliseconds and counts: plain numbers, as in production (db/database.ts). */
 const parsers = { 20: (value: string) => Number(value) };
@@ -95,6 +97,8 @@ export interface Test extends TestClient {
   pglite: PGlite;
   /** The rate limit counts. */
   limiter: MemoryLimiter;
+  /** The file store (an S3 fake). With newTest({ files: null }) the runtime has none. */
+  files: MemoryFiles;
 }
 
 export interface MemoryLimiter extends Limiter {
@@ -158,14 +162,18 @@ function clientFor(identity: Identity): TestClient {
 
 /**
  * A fresh database for one test, with the runtime pointed at it. limits replaces some rate
- * limits, so a test can reach them with a few requests.
+ * limits, so a test can reach them with a few requests. files replaces the S3 fake; null leaves
+ * the runtime without a file store, as a local run without the AWS settings.
  */
-export async function newTest(options: { limits?: Partial<Limits> } = {}): Promise<Test> {
+export async function newTest(
+  options: { limits?: Partial<Limits>; files?: MemoryFiles | null } = {},
+): Promise<Test> {
   const pglite = (await (await migratedTemplate()).clone()) as PGlite;
   const database = pgliteDatabase(pglite);
   const published: Test["published"] = [];
   const pending = new Set<Promise<unknown>>();
   const limiter = memoryLimiter(options.limits);
+  const files = options.files ?? memoryFiles();
   finishers.push(async () => {
     while (pending.size > 0) await Promise.allSettled(pending);
     await pglite.close();
@@ -181,6 +189,7 @@ export async function newTest(options: { limits?: Partial<Limits> } = {}): Promi
       pending.add(tracked);
     },
     limiter,
+    files: options.files === null ? null : files,
   });
   return {
     ...clientFor(null),
@@ -192,6 +201,7 @@ export async function newTest(options: { limits?: Partial<Limits> } = {}): Promi
     },
     pglite,
     limiter,
+    files,
   };
 }
 
@@ -231,6 +241,7 @@ export async function addPerson(
       createdAt: now - 60_000,
       disabledAt: null,
       loadBoardId: null,
+      avatarFile: null,
     });
     await db.insert("actors", {
       actor: `user:${handle}`,

@@ -15,6 +15,7 @@ const STATUS: Record<string, number> = {
   channel_not_found: 404,
   message_not_found: 404,
   not_a_task: 404,
+  file_not_found: 404,
   newer_message: 409,
   revision_conflict: 409,
   label_conflict: 409,
@@ -29,14 +30,19 @@ const STATUS: Record<string, number> = {
   claim_lost: 409,
   conflict: 409,
   last_member: 409,
+  upload_incomplete: 409,
+  file_not_ready: 409,
   too_large: 413,
+  unsupported_type: 415,
   rate_limited: 429,
   invite_not_found: 404,
   invite_used: 409,
   invite_expired: 410,
   invite_revoked: 410,
+  upload_expired: 410,
   email_failed: 502,
   email_not_configured: 503,
+  files_not_set_up: 503,
 };
 
 export interface BoardErrorData {

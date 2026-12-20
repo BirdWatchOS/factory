@@ -1,0 +1,478 @@
+// Files for the signed-in person (docs/plans/board/12-completeness.md#files-and-uploads): the upload
+// start (a signed upload form for S3), the upload finish (check the bytes, copy them to a key no form
+// names), discarding uploads, whether uploads are set up here, and the session file route's access
+// check. Agents get the same steps in boardApi.ts. Actions do every S3 call; mutations never do,
+// because a mutation may run again. The rules shared with the web app are in lib/fileRules.ts.
+import * as z from "zod";
+
+import type { Board, FileRow } from "./db/rows";
+import { sql } from "./db/sql";
+import {
+  action,
+  type ActionCtx,
+  internalAction,
+  internalMutation,
+  internalQuery,
+  runAction,
+  runMutation,
+} from "./functions";
+import { findBoard } from "./lib/board";
+import { withAccess } from "./lib/caller";
+import { fail } from "./lib/errors";
+import { checkFile, CHECK_BYTES } from "./lib/fileCheck";
+import { FileChanged } from "./lib/fileStore";
+import { FILE_LIMITS, fileLimits, formSeconds, PREVIEW_TYPES } from "./lib/fileRules";
+import {
+  checkSize,
+  fileNotFound,
+  fileReadableSql,
+  fileRow,
+  fileStore,
+  fileView,
+  incomingKeyOf,
+  mayPostOnBoard,
+  previewKeyOf,
+  publishFileChange,
+  startRow,
+} from "./lib/files";
+import {
+  internalViewerMutation,
+  internalViewerQuery,
+  viewerMutation,
+  viewerQuery,
+} from "./lib/functions";
+import { type Crop, isFinalPreviewError, renderPreview } from "./lib/previews";
+import { finishUploadResultV, startUploadResultV } from "./lib/validators";
+import { getRuntime } from "./runtime";
+
+const media = z
+  .object({
+    width: z.number().optional(),
+    height: z.number().optional(),
+    durationMs: z.number().optional(),
+  })
+  .optional();
+
+/** The upload start's arguments, shared with the token version (boardApi.ts). */
+export const startArgs = {
+  board: z.string(),
+  name: z.string().max(4_096),
+  type: z.string().max(1_024),
+  size: z.number(),
+  idempotencyKey: z.string().optional(),
+  media,
+};
+
+// ---------- the upload start ----------
+
+/**
+ * The upload start's write for an attachment: the board must exist and the caller may post on it
+ * (a load-test person only on their own board), then the size, the caps and the row. Read
+ * committed with no board row lock, so starts never queue behind board writes.
+ */
+export const startUploadRow = internalViewerMutation({
+  args: startArgs,
+  isolation: "read committed",
+  handler: async (ctx, a) => {
+    const board = await findBoard(ctx.db, a.board);
+    const caller = await withAccess(ctx.db, board, ctx.caller);
+    if (!mayPostOnBoard(caller)) fail("forbidden", `You can't post on ${board.name}.`);
+    const limits = fileLimits(board);
+    const size = checkSize(a.size, limits.fileBytes, "Files can be up to 100 MB.");
+    return await startRow(
+      { db: ctx.db, caller },
+      {
+        purpose: "attachment",
+        board,
+        keyPrefix: `attachment/${board.id}`,
+        route: "files.start",
+        name: a.name,
+        type: a.type,
+        size,
+        idempotencyKey: a.idempotencyKey,
+        media: a.media,
+      },
+    );
+  },
+});
+
+/** The upload start's answer: a fresh upload form while pending, or the file once ready. */
+export async function startAnswer(
+  file: FileRow,
+  replayed: boolean,
+): Promise<z.output<typeof startUploadResultV>> {
+  const again = replayed ? { replayed: true as const } : {};
+  if (file.state === "ready") {
+    return { id: file.id, state: "ready", file: fileView(file), ...again };
+  }
+  const form = await fileStore().presignPost({
+    key: incomingKeyOf(file),
+    type: file.declaredType,
+    size: file.size,
+    seconds: formSeconds(file.size),
+  });
+  return {
+    id: file.id,
+    state: "pending",
+    url: form.url,
+    fields: form.fields,
+    expiresAt: form.expiresAt,
+    ...again,
+  };
+}
+
+/**
+ * Starts an upload: answers an upload form (a signed S3 POST for one incoming key, the exact size
+ * and the type) that lasts its form lifetime (lib/fileRules.ts formSeconds). The browser posts the
+ * file to S3 with it, then calls finishUpload. A retry with the same idempotency key gets a fresh
+ * form while the file is pending, the file once it is ready, and 410 upload_expired after
+ * cleanup.
+ */
+export const startUpload = action({
+  args: startArgs,
+  returns: startUploadResultV,
+  handler: async (ctx, a) => {
+    fileStore();
+    const { file, replayed } = await ctx.runMutation(startUploadRow, a);
+    return await startAnswer(file, replayed);
+  },
+});
+
+// ---------- the upload finish ----------
+
+/** The caller's own attachment file, to finish. */
+export const fileForFinish = internalViewerQuery({
+  args: { id: z.string() },
+  handler: async (ctx, a): Promise<FileRow> => {
+    const file = await fileRow(ctx.db, a.id);
+    if (!file || file.principal !== ctx.caller.principal || file.purpose !== "attachment") {
+      fileNotFound(a.id);
+    }
+    return file;
+  },
+});
+
+/** A file's row by ID, for a finish that lost a race to read again. */
+export const rereadFile = internalQuery({
+  args: { id: z.string() },
+  handler: async (ctx, a): Promise<FileRow | null> => await fileRow(ctx.db, a.id),
+});
+
+/**
+ * The upload finish's write. Locks the row: a finish that another finish beat answers its file; a
+ * file that the 24-hour cleanup or a discard deleted meanwhile gets purged_at cleared (and
+ * deleted_at moved), so the purge job also removes the final copy just made, and answers expired.
+ */
+export const finishUploadRow = internalMutation({
+  args: {
+    id: z.string(),
+    type: z.string(),
+    etag: z.string(),
+    width: z.number().nullable(),
+    height: z.number().nullable(),
+    textLines: z.number().nullable(),
+  },
+  handler: async (ctx, a): Promise<{ outcome: "ready" | "already" | "expired"; file: FileRow }> => {
+    const file = await fileRow(ctx.db, a.id, "for update");
+    if (!file) fileNotFound(a.id);
+    if (file.state === "ready") return { outcome: "already", file };
+    if (file.state === "deleted") {
+      await ctx.db.exec(
+        sql`update files set purged_at = null,
+              deleted_at = greatest(coalesce(deleted_at, 0) + 1, ${Date.now()}::bigint)
+            where id = ${file.id}`,
+      );
+      return { outcome: "expired", file };
+    }
+    const preview =
+      PREVIEW_TYPES.has(a.type) && file.size <= FILE_LIMITS.previewBytes ? "pending" : "none";
+    const ready = await ctx.db.one<FileRow>(
+      sql`update files set state = 'ready', type = ${a.type}, etag = ${a.etag},
+            width = ${a.width}::int, height = ${a.height}::int, text_lines = ${a.textLines}::smallint,
+            ready_at = ${Date.now()}::bigint, preview_state = ${preview}
+          where id = ${file.id} returning *`,
+    );
+    return { outcome: "ready", file: ready };
+  },
+});
+
+function expired(): never {
+  fail("upload_expired", "This upload expired. Start it again.");
+}
+
+function incomplete(message: string): never {
+  fail("upload_incomplete", message);
+}
+
+/**
+ * The upload finish after `file` was loaded with the caller's rights: checks the uploaded object's
+ * size and first 64 KB (its real type, an image's size, a text file's lines), copies it to the
+ * final key only while its ETag is the one checked, marks the row ready, removes the upload and
+ * makes the preview after the response. Two finishes at once give one file. Shared by the token
+ * version (boardApi.ts).
+ */
+export async function finishFile(ctx: ActionCtx, loaded: FileRow): Promise<FileRow> {
+  const store = fileStore();
+  let file = loaded;
+  if (file.state === "ready") return file;
+  if (file.state === "deleted") expired();
+  const incoming = incomingKeyOf(file);
+  const head = await store.head(incoming);
+  if (!head) {
+    // A finish that ran beside this one may have copied it already.
+    const again = await ctx.runQuery(rereadFile, { id: file.id });
+    if (again?.state === "ready") return again;
+    if (!again || again.state === "deleted") expired();
+    incomplete("The file isn't uploaded yet. Upload it, then finish.");
+  }
+  if (head.size !== file.size) incomplete("The uploaded file's size doesn't match.");
+  let checked: Awaited<ReturnType<typeof checkFile>>;
+  let etag: string;
+  try {
+    const bytes = await store.getRange(incoming, { end: CHECK_BYTES - 1, ifMatch: head.etag });
+    checked = await checkFile({
+      bytes,
+      size: file.size,
+      declared: file.declaredType,
+      name: file.name,
+    });
+    ({ etag } = await store.copy({
+      from: incoming,
+      to: file.key,
+      ifMatch: head.etag,
+      type: checked.type,
+    }));
+  } catch (error) {
+    if (error instanceof FileChanged) {
+      incomplete("The file changed while it was checked. Upload it again.");
+    }
+    throw error;
+  }
+  const saved = await ctx.runMutation(finishUploadRow, {
+    id: file.id,
+    type: checked.type,
+    etag,
+    width: checked.width,
+    height: checked.height,
+    textLines: checked.textLines,
+  });
+  if (saved.outcome === "expired") expired();
+  file = saved.file;
+  if (saved.outcome === "ready") {
+    // The bucket's 1-day rule for incoming/ is the backstop when this fails.
+    await store.remove([incoming]).catch((error: unknown) => {
+      console.error("Removing a finished upload's incoming object failed:", error);
+    });
+    if (file.previewState === "pending") {
+      getRuntime().waitUntil(runAction(makePreview, { id: file.id }));
+    }
+  }
+  return file;
+}
+
+/**
+ * Finishes an upload: the file becomes ready, with its checked type and, for images, its size.
+ * 409 upload_incomplete when the bytes are not all there or changed; 410 upload_expired when it
+ * was cleaned up. A second finish answers the same file.
+ */
+export const finishUpload = action({
+  args: { id: z.string() },
+  returns: finishUploadResultV,
+  handler: async (ctx, a) => {
+    fileStore();
+    const file = await ctx.runQuery(fileForFinish, { id: a.id });
+    return { file: fileView(await finishFile(ctx, file)) };
+  },
+});
+
+// ---------- discarding ----------
+
+/**
+ * Discards uploads the person no longer wants: a pending one, or a ready attachment that no live
+ * message carries, of their own principal. Others are left alone, and an unknown ID is no error.
+ * The purge job removes the objects within a minute. Agents don't need it: their unfinished forms
+ * stop counting when they end.
+ */
+export const discardUploads = viewerMutation({
+  args: { ids: z.array(z.string()).min(1).max(FILE_LIMITS.perMessage) },
+  returns: z.strictObject({ discarded: z.number() }),
+  handler: async (ctx, a) => {
+    const discarded = await ctx.db.exec(
+      sql`update files f set state = 'deleted', deleted_at = ${Date.now()}::bigint
+          where f.id = any(${a.ids}::text[]) and f.principal = ${ctx.caller.principal}
+            and (f.state = 'pending'
+              or (f.state = 'ready' and f.purpose = 'attachment' and not exists (
+                select 1 from message_files mf
+                join messages m on m.board_id = mf.board_id and m.n = mf.n
+                where mf.file_id = f.id and not m.deleted)))`,
+    );
+    return { discarded };
+  },
+});
+
+/** Whether uploads are set up on this server (AWS_ROLE_ARN, FILES_BUCKET and FILES_REGION). */
+export const settings = viewerQuery({
+  args: {},
+  returns: z.strictObject({ enabled: z.boolean() }),
+  handler: async () => ({ enabled: getRuntime().files !== null }),
+});
+
+// ---------- reading ----------
+
+export interface FileAccess {
+  /** What readers see of it. */
+  view: ReturnType<typeof fileView>;
+  purpose: FileRow["purpose"];
+  key: string;
+  previewKey: string;
+}
+
+/**
+ * The session file route's check: the file when the signed-in person may read it, else
+ * file_not_found (missing, deleted and hidden all look the same). The rule runs on the file's own
+ * board, with the caller built for that board.
+ */
+export const access = internalViewerQuery({
+  args: { id: z.string() },
+  handler: async (ctx, a): Promise<FileAccess> => {
+    const file = await fileRow(ctx.db, a.id);
+    if (!file) fileNotFound(a.id);
+    let boardId: string | null = null;
+    let caller = ctx.caller;
+    if (file.boardId !== null) {
+      const board = await ctx.db.maybe<Board>(
+        sql`select * from boards where id = ${file.boardId}::uuid`,
+      );
+      if (!board) fileNotFound(a.id);
+      // A load-test person on another board gets "not found", as for any hidden file.
+      try {
+        caller = await withAccess(ctx.db, board, ctx.caller);
+      } catch {
+        fileNotFound(a.id);
+      }
+      boardId = board.id;
+    }
+    const readable = await ctx.db.maybe<{ id: string }>(
+      sql`select f.id from files f where f.id = ${file.id} and ${fileReadableSql(caller, boardId)}`,
+    );
+    if (!readable) fileNotFound(a.id);
+    return {
+      view: fileView(file),
+      purpose: file.purpose,
+      key: file.key,
+      previewKey: file.previewKey ?? previewKeyOf(file.id),
+    };
+  },
+});
+
+// ---------- previews ----------
+
+/**
+ * Claims a just-finished file's first preview: only a ready file whose preview is pending and was
+ * never tried. No row means another run has it, or it is done.
+ */
+export const claimPreview = internalMutation({
+  args: { id: z.string() },
+  handler: async (ctx, a): Promise<FileRow | null> =>
+    await ctx.db.maybe<FileRow>(
+      sql`update files set preview_tried_at = ${Date.now()}::bigint
+          where id = ${a.id} and state = 'ready' and preview_state = 'pending'
+            and preview_tried_at is null
+          returning *`,
+    ),
+});
+
+/**
+ * Stores a made preview. A file deleted while the preview was made (its message was deleted, so
+ * the purge may have run already) gets purged_at cleared and deleted_at moved, so the purge job
+ * removes the new preview too.
+ */
+export const savePreview = internalMutation({
+  args: {
+    id: z.string(),
+    previewKey: z.string(),
+    placeholder: z.string(),
+    animated: z.boolean(),
+    hasAlpha: z.boolean(),
+    width: z.number(),
+    height: z.number(),
+  },
+  handler: async (ctx, a): Promise<boolean> => {
+    const file = await fileRow(ctx.db, a.id, "for update");
+    if (!file) return false;
+    if (file.state === "deleted") {
+      await ctx.db.exec(
+        sql`update files set purged_at = null,
+              deleted_at = greatest(coalesce(deleted_at, 0) + 1, ${Date.now()}::bigint)
+            where id = ${file.id}`,
+      );
+      return false;
+    }
+    const saved = await ctx.db.one<FileRow>(
+      sql`update files set preview_state = 'ready', preview_key = ${a.previewKey},
+            placeholder = ${a.placeholder}, animated = ${a.animated}, has_alpha = ${a.hasAlpha},
+            width = coalesce(width, ${a.width}::int), height = coalesce(height, ${a.height}::int)
+          where id = ${file.id} returning *`,
+    );
+    await publishFileChange(ctx, saved);
+    return true;
+  },
+});
+
+/** The most tries at one preview. */
+export const PREVIEW_TRIES = 3;
+
+/**
+ * Records a failed preview: failed, for the minute job to retry, or none (a file card) after the
+ * third try or at once for a failure trying again cannot fix.
+ */
+export const previewFailed = internalMutation({
+  args: { id: z.string(), final: z.boolean() },
+  handler: async (ctx, a): Promise<void> => {
+    const file = await ctx.db.maybe<FileRow>(
+      sql`update files set preview_attempts = preview_attempts + 1,
+            preview_state = case when ${a.final} or preview_attempts + 1 >= ${PREVIEW_TRIES}
+                                 then 'none' else 'failed' end
+          where id = ${a.id} and state = 'ready' and preview_state in ('pending', 'failed')
+          returning *`,
+    );
+    // The view goes from "pending" to "none": open tabs show a file card instead.
+    if (file?.previewState === "none") await publishFileChange(ctx, file);
+  },
+});
+
+/** Makes and stores the preview of a claimed file. Never throws: a failure is recorded. */
+export async function runPreview(file: FileRow, crop?: Crop): Promise<boolean> {
+  const store = getRuntime().files;
+  if (!store) return false;
+  try {
+    const out = await renderPreview(await store.get(file.key), { purpose: file.purpose, crop });
+    const previewKey = previewKeyOf(file.id);
+    await store.put(previewKey, out.bytes, "image/webp");
+    return await runMutation(savePreview, {
+      id: file.id,
+      previewKey,
+      placeholder: out.placeholder,
+      animated: out.animated,
+      hasAlpha: out.hasAlpha,
+      width: out.width,
+      height: out.height,
+    });
+  } catch (error) {
+    const final = isFinalPreviewError(error);
+    if (!final) console.error(`Making the preview of ${file.id} failed:`, error);
+    await runMutation(previewFailed, { id: file.id, final }).catch((failure: unknown) => {
+      console.error(`Recording the failed preview of ${file.id} failed:`, failure);
+    });
+    return false;
+  }
+}
+
+/** Makes a just-finished file's preview, after the upload finish answered. */
+export const makePreview = internalAction({
+  args: { id: z.string() },
+  handler: async (_ctx, a): Promise<boolean> => {
+    const file = await runMutation(claimPreview, { id: a.id });
+    return file ? await runPreview(file) : false;
+  },
+});

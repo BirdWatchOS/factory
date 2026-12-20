@@ -404,3 +404,51 @@ export const actorV = z.strictObject({
   firstSeenAt: z.number(),
   lastSeenAt: z.number(),
 });
+
+// ---------- files ----------
+
+/** A file as message views, the upload finish and the file routes show it (lib/files.ts fileView). */
+export const fileViewV = z.strictObject({
+  id: z.string(),
+  name: z.string(),
+  type: z.string(),
+  size: z.number(),
+  width: z.union([z.number(), z.null()]),
+  height: z.union([z.number(), z.null()]),
+  durationMs: z.union([z.number(), z.null()]),
+  animated: z.boolean(),
+  hasAlpha: z.boolean(),
+  lines: z.union([z.number(), z.null()]),
+  placeholder: z.union([z.string(), z.null()]),
+  preview: z.union([z.literal("pending"), z.literal("ready"), z.literal("none")]),
+  scan: z.union([
+    z.literal("off"),
+    z.literal("pending"),
+    z.literal("clean"),
+    z.literal("threat"),
+    z.literal("failed"),
+  ]),
+});
+
+/**
+ * The upload start's answer: an upload form while the file is pending, or the file once a
+ * replay finds it ready. replayed is true on a replay of the same idempotency key.
+ */
+export const startUploadResultV = z.union([
+  z.strictObject({
+    id: z.string(),
+    state: z.literal("pending"),
+    url: z.string(),
+    fields: z.record(z.string(), z.string()),
+    expiresAt: z.number(),
+    replayed: z.literal(true).optional(),
+  }),
+  z.strictObject({
+    id: z.string(),
+    state: z.literal("ready"),
+    file: fileViewV,
+    replayed: z.literal(true).optional(),
+  }),
+]);
+
+export const finishUploadResultV = z.strictObject({ file: fileViewV });

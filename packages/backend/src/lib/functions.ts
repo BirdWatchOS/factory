@@ -3,7 +3,9 @@
 import * as z from "zod";
 
 import {
+  type ActionCtx,
   type ArgsOut,
+  internalAction,
   internalMutation,
   internalQuery,
   mutation,
@@ -31,6 +33,20 @@ interface Def<C, S extends Shape, R> {
 /** A query for the signed-in person in the viewer. */
 export function viewerQuery<S extends Shape = {}, R = unknown>(def: Def<ViewerQueryCtx, S, R>) {
   return query<S, R>({
+    ...(def.args ? { args: def.args } : {}),
+    ...(def.returns ? { returns: def.returns } : {}),
+    handler: async (ctx, args) => def.handler({ ...ctx, caller: await viewerCaller(ctx) }, args),
+  });
+}
+
+/**
+ * A query for the signed-in person that only server code runs, such as the session file route
+ * (apps/factory/src/server/files-api.ts). The web app's RPC cannot call it (api.ts publicFunction).
+ */
+export function internalViewerQuery<S extends Shape = {}, R = unknown>(
+  def: Def<ViewerQueryCtx, S, R>,
+) {
+  return internalQuery<S, R>({
     ...(def.args ? { args: def.args } : {}),
     ...(def.returns ? { returns: def.returns } : {}),
     handler: async (ctx, args) => def.handler({ ...ctx, caller: await viewerCaller(ctx) }, args),
@@ -111,6 +127,23 @@ export function apiMutation<S extends Shape = {}, R = unknown>(def: Def<ViewerMu
         { ...ctx, caller, tokenId: token.id },
         rest as unknown as ArgsOut<S>,
       );
+    },
+  });
+}
+
+export type ApiActionCtx = ActionCtx & { auth: z.output<typeof authArg> };
+
+/**
+ * An internal action for an API token holder. It does the outside work (S3) and passes `auth` on
+ * to the apiQuery and apiMutation functions it runs, which check the token.
+ */
+export function apiAction<S extends Shape = {}, R = unknown>(def: Def<ApiActionCtx, S, R>) {
+  return internalAction<WithAuth<S>, R>({
+    args: { ...(def.args ?? ({} as S)), auth: authArg },
+    ...(def.returns ? { returns: def.returns } : {}),
+    handler: async (ctx, args) => {
+      const { auth, ...rest } = args as unknown as AuthArgs;
+      return await def.handler({ ...ctx, auth }, rest as unknown as ArgsOut<S>);
     },
   });
 }

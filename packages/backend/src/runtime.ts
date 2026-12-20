@@ -6,7 +6,9 @@ import { attachDatabasePool, waitUntil } from "@vercel/functions";
 import pg from "pg";
 
 import { type Database, pgDatabase } from "./db/database";
+import type { FileStore } from "./lib/fileStore";
 import { type Limiter, openLimiter, upstashLimiter } from "./lib/limiter";
+import { productionFileStore } from "./lib/s3";
 import { publishChanges, realtimeNamespace } from "./realtime";
 
 export interface Runtime {
@@ -22,6 +24,11 @@ export interface Runtime {
   waitUntil(work: Promise<unknown>): void;
   /** The rate limit counts (src/rateLimits.ts), shared by every server instance. */
   limiter: Limiter;
+  /**
+   * Where file bytes live (S3, lib/s3.ts), or null when AWS_ROLE_ARN, FILES_BUCKET or
+   * FILES_REGION is not set: uploads are then off and file functions answer files_not_set_up.
+   */
+  files: FileStore | null;
 }
 
 let current: Runtime | undefined;
@@ -59,5 +66,6 @@ function productionRuntime(): Runtime {
             (work) => waitUntil(work),
           )
         : openLimiter(),
+    files: productionFileStore(),
   };
 }
