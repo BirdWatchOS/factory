@@ -479,9 +479,13 @@ hidden is `404`.
 `adminAddMember` (`{ board, path, principal }`) in `packages/backend/src/board.ts` with `runMutation`
 from a one-off script connected to the database. There is no route or bundled script for it.
 
-**Limits and costs.** A board has at most 1,000 private channels; each request reads all of them
-and the caller's memberships in them once, and refuses rather than work from a list cut short.
-"Limit to members" writes up to 5,000 rows in one step.
+**Limits and costs (Proposed).** A board has no limit on private channels. A point read looks up
+only the private channels on its own path and whether the caller is in each. Every list applies
+the access rule in SQL before its limit, so hidden items never take a page's places
+([12](./12-completeness.md#how-it-fits-the-code-1)). Threads, activity and events check a bounded
+number of rows in one call, hidden ones included; a call that stops there returns a short page
+whose cursor moves past them ([10](./10-storage.md#reading)). "Limit to members" writes up to 5,000 rows in
+one step.
 
 **Left out for now (Proposed, [P99](../../design/decisions.md#p99)):** joining new people to
 channels automatically, renaming, and an owner's view of every private channel. Archiving,

@@ -263,8 +263,14 @@ A query that returns a cursor reads it in the same snapshot as its results. The 
 head uses the board's `next_seq - 1`. **Today (code):** a cursor looks like `main:42`, the
 board's key and a sequence number. Clients must treat it as opaque.
 
-Thread lists look at up to 2,000 roots, activity at up to 1,000 events, and task lists at up to
-1,000 tasks in each state. Search uses Postgres full-text search with the `simple` configuration
+**Today (code):** lists apply their filters and the access rule in SQL before paging, so hidden
+rows never take a page's places. The access rule costs a few microseconds a row, so one call
+checks at most 5,000 roots for a thread list and 10,000 events for activity and the events feed,
+among the rows that match its other filters, hidden ones included. A call that stops there
+returns a short page whose cursor moves past every row it checked. Thread lists apply their
+text, label and state filters to up to 2,000 readable roots, and task lists read up to 1,000
+tasks in each state. Search reads its newest 200 hits from each index and then drops the hidden
+ones. Search uses Postgres full-text search with the `simple` configuration
 and GIN indexes on titles and text. ASCII punctuation becomes a space before the text is split
 into words, so a path, link, email or version number is found by each of its parts.
 

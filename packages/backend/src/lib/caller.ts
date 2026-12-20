@@ -5,11 +5,16 @@
 // owners may do everything, every person may read, post, react and label everywhere,
 // and a service key may do only what its key lists. On top of that, a private channel hides
 // itself and everything under it from everyone who is not its member (lib/access.ts).
+//
+// can(), need() and hidden() are the point form of the access rule: synchronous checks over the
+// caller's per-call cache (Caller.access). Load a path first (lib/access.ts loadPaths, readRoot,
+// BoardWrite.see); for a path that was not loaded they throw, unless the caller is the system
+// caller. Lists use the SQL form instead (lib/access.ts readableSql), which gives the same answer.
 import type { Board, Person, Token } from "../db/rows";
 import { type Db, sql } from "../db/sql";
 import type { Identity } from "../functions";
 import { isTaskScope } from "./scope";
-import { type ChannelAccess, hiddenBy, loadAccess } from "./access";
+import { type ChannelAccess, emptyAccess, hiddenBy, loadPaths } from "./access";
 import { fail } from "./errors";
 import { sha256Hex } from "./hash";
 import { profileName } from "./validate";
@@ -37,8 +42,9 @@ export interface Caller {
    */
   loadBoardId?: string | null;
   /**
-   * The board's private channels and the caller's memberships in them. Loaded once per call
-   * after the board is found (withAccess); can() refuses to answer for a channel without it.
+   * The per-call cache of the private channels on the paths this call checks, and the caller's
+   * memberships in them (lib/access.ts). Made empty once the board is found (withAccess); can()
+   * refuses to answer without it, or for a path not loaded into it.
    */
   access?: ChannelAccess;
 }
@@ -53,17 +59,27 @@ export function onlyOwnBoard(caller: Caller, board: Pick<Board, "id" | "name">):
   }
 }
 
-/** The caller with the board's channel access loaded. Load-test people only on their board. */
+/**
+ * The caller with an empty channel access cache for this board, and these paths loaded into it.
+ * It reads nothing else: no list of the board's private channels. Load-test people only on their
+ * board.
+ */
 export async function withAccess(
   db: Reader,
   board: Board,
   caller: Caller,
+  paths: readonly string[] = [],
 ): Promise<Caller & { access: ChannelAccess }> {
   onlyOwnBoard(caller, board);
-  return { ...caller, access: await loadAccess(db, board.id, caller.principal) };
+  const access = emptyAccess(board.id, caller.principal);
+  await loadPaths(db, access, paths);
+  return { ...caller, access };
 }
 
-/** Is this channel hidden from the caller by a private channel they are not in? */
+/**
+ * Is this channel hidden from the caller by a private channel they are not in? Throws when the
+ * path was not loaded into the caller's access cache.
+ */
 export function hidden(caller: Caller, channel: string): boolean {
   if (!caller.access) throw new Error("Channel access was not loaded for this caller.");
   return hiddenBy(caller.access, channel) !== null;
@@ -164,7 +180,8 @@ function entryMatches(entry: string, channel: string): boolean {
   return entry === channel;
 }
 
-function implies(granted: Perm, wanted: Perm): boolean {
+/** Does a granted permission give the wanted one? read is implied by react, label and manage. */
+export function implies(granted: Perm, wanted: Perm): boolean {
   if (granted === wanted || granted === "manage") return true;
   return wanted === "read" && (granted === "react" || granted === "label");
 }
@@ -180,9 +197,12 @@ export function grantsAllow(grants: GrantEntry[], channel: string | null, perm: 
 
 /**
  * May the caller do this on this channel? A null channel means "on every channel". A channel
- * hidden by a private channel the caller is not in allows nothing, even for owners.
+ * hidden by a private channel the caller is not in allows nothing, even for owners. The point
+ * form of lib/access.ts readableSql: the channel's path must be loaded.
  */
 export function can(caller: Caller, channel: string | null, perm: Perm): boolean {
+  // The system caller (the board's own writes) may do everything, as readableSql says.
+  if (caller.access?.system) return true;
   if (channel !== null && hidden(caller, channel)) return false;
   if (caller.kind === "person") {
     if (caller.role === "owner") return true;

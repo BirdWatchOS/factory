@@ -7,7 +7,7 @@ import type { Channel, Message } from "../db/rows";
 import { sql } from "../db/sql";
 import { isTaskScope } from "./scope";
 import { titleOf } from "./text";
-import { principalPasses, privateOnPath } from "./access";
+import { markPrivate, principalPasses, privateOnPath } from "./access";
 import {
   type BoardWrite,
   findMessage,
@@ -47,6 +47,7 @@ export async function ensureChannel(
     sql`select * from channels where board_id = ${w.board.id} and path = ${path}`,
   );
   if (existing) return existing;
+  await w.see(path);
   need(w.caller, path, "post");
   need(w.caller, path, "read");
   const members = fresh.members;
@@ -58,9 +59,6 @@ export async function ensureChannel(
     );
     if (below) {
       fail("conflict", `Channels already exist under #${path}, so it cannot start private.`);
-    }
-    if (w.caller.access!.privatePaths.size >= check.LIMITS.privateChannels) {
-      fail("too_large", `A board has at most ${check.LIMITS.privateChannels} private channels.`);
     }
   }
   const { id } = await w.db.insert("channels", {
@@ -84,8 +82,7 @@ export async function ensureChannel(
     }
     await w.db.patch("channels", id, { memberCount: added.length });
     if (members.visibility === "private") {
-      w.caller.access!.privatePaths.add(path);
-      if (added.includes(w.caller.principal)) w.caller.access!.memberOf.add(path);
+      markPrivate(w.caller.access!, path, added.includes(w.caller.principal));
     }
   }
   await w.event("channel.created", {
@@ -188,7 +185,8 @@ export async function resolveMentions(
 /**
  * Writes a mention row (an inbox item) for each mentioned actor who can see the channel.
  * In a private channel, actors whose principal is not a member get none; they are returned,
- * so the writer can be told. Checks are point reads, one per private channel on the path.
+ * so the writer can be told. Checks are point reads, one per private channel on the path. The
+ * writer has already loaded the path (BoardWrite.see).
  */
 async function recordMentions(
   w: BoardWrite,
@@ -309,10 +307,12 @@ export async function postMessage(w: BoardWrite, input: PostInput): Promise<Post
   if (input.channel !== undefined) {
     channel =
       input.asTask && isTaskScope(input.channel) ? input.channel : check.channelPath(input.channel);
+    await w.see(channel);
     need(w.caller, channel, "post");
     if (!isTaskScope(channel)) await ensureChannel(w, channel);
   } else {
     const target = await findMessage(w.db, w.board, input.re!);
+    await w.see(target.channel);
     if (!can(w.caller, target.channel, "read"))
       fail("message_not_found", `No message #${input.re}.`);
     need(w.caller, target.channel, "post");
@@ -407,6 +407,7 @@ function ownsMessage(w: BoardWrite, m: Message): boolean {
  */
 async function readableMessage(w: BoardWrite, n: number): Promise<Message> {
   const m = await findMessage(w.db, w.board, n);
+  await w.see(m.channel);
   if (
     !can(w.caller, m.channel, "read") &&
     (m.author.actor !== w.caller.actor || hidden(w.caller, m.channel))

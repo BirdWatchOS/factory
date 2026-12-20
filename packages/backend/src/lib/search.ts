@@ -6,7 +6,7 @@ import type { Board, Message, Task } from "../db/rows";
 import { type Db, sql, type SqlQuery } from "../db/sql";
 import { taskView } from "./board";
 import { viewChannel, isTaskScope } from "./scope";
-import { hidesAnything } from "./access";
+import { loadPaths } from "./access";
 import { can, type Caller } from "./caller";
 import { fail } from "./errors";
 import { plainText, titleOf } from "./text";
@@ -86,12 +86,16 @@ export async function searchMessages(
   }
   const channel =
     input.channel === undefined || input.channel === "" ? null : check.channelPath(input.channel);
-  if (channel !== null && !can(caller, channel, "read")) return [];
+  if (channel !== null) {
+    await loadPaths(db, caller.access!, [channel]);
+    if (!can(caller, channel, "read")) return [];
+  }
   const words = terms(q);
   const query = anyTermQuery(words);
   if (query === null) return [];
-  const take =
-    caller.kind === "service" || hidesAnything(caller.access!) ? 200 : Math.min(limit * 4, 200);
+  // 200 rows from each index, then the readable ones. The search that matches every word moves
+  // the access rule into this query (lib/access.ts readableChannelsSql).
+  const take = 200;
   const hits = async (vector: SqlQuery) =>
     await db.many<Message>(
       sql`select * from messages
@@ -106,6 +110,11 @@ export async function searchMessages(
   const rows = [...new Map([...titleHits, ...textHits].map((m) => [m.n, m])).values()];
 
   // The first `limit` readable hits, then their roots and the roots' tasks, one read each.
+  await loadPaths(
+    db,
+    caller.access!,
+    rows.map((m) => m.channel),
+  );
   const shown = rows.filter((m) => can(caller, m.channel, "read")).slice(0, limit);
   const roots = new Map<number, Message>();
   for (const m of shown) if (m.re === null) roots.set(m.n, m);

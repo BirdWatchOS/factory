@@ -6,8 +6,8 @@ import type { MutationCtx } from "../functions";
 import { boardTopic } from "../realtime";
 import { viewChannel } from "./scope";
 import { titleOf } from "./text";
-import { hidesAnything, systemAccess } from "./access";
-import { can, type Caller } from "./caller";
+import { loadPaths, readableSql, systemAccess } from "./access";
+import type { Caller } from "./caller";
 import { reactionGlyphs } from "./emoji";
 import { fail } from "./errors";
 
@@ -98,6 +98,14 @@ export class BoardWrite {
 
   get db() {
     return this.ctx.db;
+  }
+
+  /**
+   * Loads these paths into the caller's access cache (lib/access.ts loadPaths), so can(), need()
+   * and hidden() may answer for them. Paths already loaded cost nothing.
+   */
+  async see(...paths: string[]): Promise<void> {
+    await loadPaths(this.ctx.db, this.caller.access!, paths);
   }
 
   takeMessageNumber(): number {
@@ -295,18 +303,13 @@ export function messageView(board: Board, m: Message, task: Task | null, now: nu
   return view;
 }
 
-/** Can some task be hidden from this caller? Only then are needs checked one by one. */
-function mayHideTasks(caller: Caller): boolean {
-  if (caller.kind === "service") return caller.principal !== "board";
-  return caller.access !== undefined && hidesAnything(caller.access);
-}
-
 /** Readable task numbers per call, so each need is looked up once. */
 export type NeedCache = Map<string, boolean>;
 
 /**
  * The needs (task IDs) the caller may see: a task in a channel they cannot read is left out,
- * so a private channel's task numbers never show outside it.
+ * so a private channel's task numbers never show outside it. The needs not in the cache are
+ * checked in one query, with the access rule in SQL (lib/access.ts readableSql).
  */
 export async function readableNeeds(
   db: Reader,
@@ -315,19 +318,25 @@ export async function readableNeeds(
   needs: string[],
   cache: NeedCache = new Map(),
 ): Promise<string[]> {
-  if (needs.length === 0 || !mayHideTasks(caller)) return needs;
-  const kept: string[] = [];
-  for (const id of needs) {
-    let readable = cache.get(id);
-    if (readable === undefined) {
-      const n = Number(id);
-      const task = Number.isInteger(n) ? await findTask(db, board, n) : null;
-      readable = task !== null && can(caller, task.channel, "read");
-      cache.set(id, readable);
+  if (needs.length === 0 || caller.access?.system) return needs;
+  const unknown = [...new Set(needs.filter((id) => !cache.has(id)))];
+  if (unknown.length > 0) {
+    const ns = unknown.map(Number).filter((n) => Number.isSafeInteger(n) && n >= 1);
+    const readable = new Set<number>();
+    if (ns.length > 0) {
+      const rows = await db.many<{ n: number }>(
+        sql`select t.n from tasks t
+            where t.board_id = ${board.id} and t.n = any(${ns}::bigint[])
+              and ${readableSql(caller, board.id, sql.raw("t.channel"))}`,
+      );
+      for (const r of rows) readable.add(r.n);
     }
-    if (readable) kept.push(id);
+    for (const id of unknown) {
+      const n = Number(id);
+      cache.set(id, Number.isInteger(n) && readable.has(n));
+    }
   }
-  return kept;
+  return needs.filter((id) => cache.get(id) === true);
 }
 
 /** The view with its task's needs limited to what the caller may see. */

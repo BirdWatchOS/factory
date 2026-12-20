@@ -2,7 +2,7 @@
 // lists and the channel browser (docs/plans/board/05-identity-access.md#channels-and-members).
 import type { Board, Channel, ChannelMember, Person, RowPatch } from "../db/rows";
 import { type Db, sql } from "../db/sql";
-import { openTo, privateOnPath } from "./access";
+import { loadPaths, markPrivate, markPublic, openTo, privateOnPath, readableSql } from "./access";
 import type { BoardWrite } from "./board";
 import { can, type Caller, grantsAllow, need, principalOf } from "./caller";
 import { ensureChannel } from "./content";
@@ -42,6 +42,7 @@ function pathOk(path: string): boolean {
 async function visibleChannel(w: BoardWrite, raw: string): Promise<Channel> {
   const path = check.channelPath(raw);
   const c = await channelDoc(w.db, w.board.id, path);
+  if (c) await w.see(path);
   if (!c || !can(w.caller, path, "read")) fail("channel_not_found", `No channel #${path}.`);
   return c;
 }
@@ -84,6 +85,7 @@ export async function createChannel(w: BoardWrite, input: CreateChannelInput) {
     input.topic !== undefined ||
     input.description !== undefined;
   const existing = await channelDoc(w.db, w.board.id, path);
+  await w.see(path);
   if (existing) {
     if (!can(w.caller, path, "read")) fail("conflict", "That channel name is taken.");
     if (withOptions) fail("conflict", `#${path} already exists.`);
@@ -180,14 +182,9 @@ export async function updateChannel(w: BoardWrite, input: UpdateChannelInput) {
       if ((await underPath(w.db, w.board.id, c.path).first()) && w.caller.role !== "owner") {
         fail("forbidden", "Only a board owner can make a channel with sub-channels private.");
       }
-      if (w.caller.access!.privatePaths.size >= check.LIMITS.privateChannels) {
-        fail("too_large", `A board has at most ${check.LIMITS.privateChannels} private channels.`);
-      }
-      w.caller.access!.privatePaths.add(c.path);
-      w.caller.access!.memberOf.add(c.path);
+      markPrivate(w.caller.access!, c.path, true);
     } else {
-      w.caller.access!.privatePaths.delete(c.path);
-      w.caller.access!.memberOf.delete(c.path);
+      markPublic(w.caller.access!, c.path);
     }
     patch.visibility = input.visibility;
     changed.visibility = input.visibility;
@@ -311,7 +308,9 @@ export async function adminAddMember(w: BoardWrite, input: { path: string; princ
 
 /** A channel's header facts, membership and the caller's rights; null when missing or hidden. */
 export async function channelInfo(db: Reader, board: Board, caller: Caller, path: string) {
-  if (!pathOk(path) || !can(caller, path, "read")) return null;
+  if (!pathOk(path)) return null;
+  await loadPaths(db, caller.access!, [path]);
+  if (!can(caller, path, "read")) return null;
   const c = await channelDoc(db, board.id, path);
   if (!c) return null;
   const kind = kindOf(c);
@@ -323,12 +322,16 @@ export async function channelInfo(db: Reader, board: Board, caller: Caller, path
     kind === "everyone"
       ? (await everyonePeople(db, board.id, caller.access!, path)).length
       : (c.memberCount ?? 0);
-  let subChannels = 0;
-  let anyBelow = false;
-  for (const sub of await underPath(db, board.id, path).take(1000)) {
-    anyBelow = true;
-    if (can(caller, sub.path, "read")) subChannels++;
-  }
+  // Every channel under the path, and the ones the caller can read, counted in SQL.
+  const below = await db.one<{ total: number; readable: number }>(
+    sql`select count(*)::int as total,
+          (count(*) filter (where ${readableSql(caller, board.id, sql.raw("path"))}))::int as readable
+        from channels
+        where board_id = ${board.id}
+          and path collate "C" > ${`${path}/`} and path collate "C" < ${`${path}0`}`,
+  );
+  const subChannels = below.readable;
+  const anyBelow = below.total > 0;
   const lastMember =
     visibility === "private" && member && !(await hasOtherActiveMember(db, c, caller.principal));
   const post = can(caller, path, "post");
@@ -375,7 +378,9 @@ export async function channelInfo(db: Reader, board: Board, caller: Caller, path
  * hidden. Lists at most 1,000; `more` says when there are more.
  */
 export async function channelMembers(db: Reader, board: Board, caller: Caller, path: string) {
-  if (!pathOk(path) || !can(caller, path, "read")) return null;
+  if (!pathOk(path)) return null;
+  await loadPaths(db, caller.access!, [path]);
+  if (!can(caller, path, "read")) return null;
   const c = await channelDoc(db, board.id, path);
   if (!c) return null;
   const owner = caller.role === "owner";
@@ -465,11 +470,20 @@ export async function channelMembers(db: Reader, board: Board, caller: Caller, p
 
 /**
  * Every channel the caller can see, with its members count and whether the caller is in it,
- * for the channel browser. Sorted by path; at most 1,000.
+ * for the channel browser. Sorted by path; at most 1,000. Channels the caller cannot see are
+ * left out in SQL, before the limit. Every listed path's private channels load in one query.
  */
 export async function browseChannels(db: Reader, board: Board, caller: Caller) {
   const rows = await db.many<Channel>(
-    sql`select * from channels where board_id = ${board.id} order by path collate "C" limit 1001`,
+    sql`select * from channels
+        where board_id = ${board.id} and ${readableSql(caller, board.id, sql.raw("path"))}
+        order by path collate "C" limit 1001`,
+  );
+  const listed = rows.slice(0, 1000);
+  await loadPaths(
+    db,
+    caller.access!,
+    listed.map((c) => c.path),
   );
   const mine = await db.many<{ channel: string }>(
     sql`select channel from channel_members
@@ -489,8 +503,7 @@ export async function browseChannels(db: Reader, board: Board, caller: Caller) {
     return count;
   };
   const channels = [];
-  for (const c of rows.slice(0, 1000)) {
-    if (!can(caller, c.path, "read")) continue;
+  for (const c of listed) {
     const kind = kindOf(c);
     channels.push({
       ...channelRow(c),

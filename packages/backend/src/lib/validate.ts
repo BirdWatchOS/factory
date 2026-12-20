@@ -41,8 +41,6 @@ export const LIMITS = {
   membersPerCall: 100,
   /** Rows a members list returns. */
   memberList: 1_000,
-  /** Private channels on one board. Access checks read them all, so they are capped. */
-  privateChannels: 1_000,
   /** People one "Limit to members" may turn into member rows in one write. */
   limitToMembers: 5_000,
 } as const;
