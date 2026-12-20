@@ -41,6 +41,7 @@ export function ThreadHeader({
   headingRef,
   scrolled = false,
   onClose,
+  onBack,
 }: {
   board: string;
   channel: string | null;
@@ -53,6 +54,8 @@ export function ThreadHeader({
   headingRef?: Ref<HTMLHeadingElement>;
   scrolled?: boolean;
   onClose: () => void;
+  /** Back to the Files list that opened this thread: shown at every width. */
+  onBack?: (() => void) | undefined;
 }) {
   const me = useMe();
   const edit = useEditMutation();
@@ -110,21 +113,39 @@ export function ThreadHeader({
         scrolled ? "border-border" : "border-transparent",
       )}
     >
-      <SharedTooltipTrigger
-        label={channel ? `Back to #${channel}` : "Back"}
-        render={
-          <Button
-            aria-label={channel ? `Back to #${channel}` : "Back"}
-            className="-ms-2 shrink-0 sm:hidden"
-            onClick={onClose}
-            size="icon-sm"
-            type="button"
-            variant="ghost"
-          />
-        }
-      >
-        <ArrowLeftIcon aria-hidden />
-      </SharedTooltipTrigger>
+      {onBack ? (
+        <SharedTooltipTrigger
+          label="Back to files"
+          render={
+            <Button
+              aria-label="Back to files"
+              className="-ms-2 shrink-0"
+              onClick={onBack}
+              size="icon-sm"
+              type="button"
+              variant="ghost"
+            />
+          }
+        >
+          <ArrowLeftIcon aria-hidden />
+        </SharedTooltipTrigger>
+      ) : (
+        <SharedTooltipTrigger
+          label={channel ? `Back to #${channel}` : "Back"}
+          render={
+            <Button
+              aria-label={channel ? `Back to #${channel}` : "Back"}
+              className="-ms-2 shrink-0 sm:hidden"
+              onClick={onClose}
+              size="icon-sm"
+              type="button"
+              variant="ghost"
+            />
+          }
+        >
+          <ArrowLeftIcon aria-hidden />
+        </SharedTooltipTrigger>
+      )}
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         {editing ? (
           <input
