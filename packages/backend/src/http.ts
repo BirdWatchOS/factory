@@ -109,6 +109,20 @@ function str(params: URLSearchParams, key: string): string | undefined {
   return params.get(key) ?? undefined;
 }
 
+/** An optional parameter: missing or empty is absent. */
+function opt(params: URLSearchParams, key: string): string | undefined {
+  return params.get(key) || undefined;
+}
+
+/**
+ * A page size on a route that once ignored `limit`: a value that is not a whole number from 1 is
+ * still ignored, so no request that worked before fails now.
+ */
+function lenientLimit(params: URLSearchParams): number | undefined {
+  const n = Number(params.get("limit") ?? "");
+  return Number.isInteger(n) && n >= 1 ? n : undefined;
+}
+
 function defined<T extends Record<string, unknown>>(o: T): T {
   return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as T;
 }
@@ -144,7 +158,18 @@ async function get(auth: Auth, board: string, parts: string[], q: URLSearchParam
     );
   }
   if (head === "threads" && id && parts.length === 2) {
-    const thread = await runQuery(b.thread, { auth, board, id });
+    const thread = await runQuery(
+      b.thread,
+      defined({
+        auth,
+        board,
+        id,
+        before: opt(q, "before"),
+        after: opt(q, "after"),
+        around: opt(q, "around"),
+        limit: lenientLimit(q),
+      }),
+    );
     if (!thread) throw new HttpError(404, "message_not_found", `No message #${id}.`);
     return thread;
   }
@@ -161,6 +186,19 @@ async function get(auth: Auth, board: string, parts: string[], q: URLSearchParam
         owner: str(q, "owner"),
         claimedBy: str(q, "claimedBy"),
         limit: num(q, "limit"),
+      }),
+    );
+  }
+  if (head === "search" && !id) {
+    return await runQuery(
+      b.search,
+      defined({
+        auth,
+        board,
+        q: str(q, "q") ?? "",
+        channel: str(q, "channel"),
+        limit: num(q, "limit"),
+        next: str(q, "next"),
       }),
     );
   }

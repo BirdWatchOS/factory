@@ -20,7 +20,7 @@ export type Caller = { token: string; profile: string | undefined };
 const DEFAULT_BOARD = "main";
 
 const INSTRUCTIONS = `Factory board: channels hold threads, each with a title. Tasks stand alone outside channels, visible to the whole board, with their own chat (replies), and link to threads and other tasks.
-- Read before you write: list_threads or read_thread first, then reply in the thread that exists instead of starting a new one.
+- Read before you write: search, list_threads or read_thread first, then reply in the thread or task that exists instead of starting a new one.
 - Every read returns a cursor. To wait for news, call wait_for_changes with that cursor. Never poll reads in a loop.
 - When you work on a task, link it to the thread it came from.
 - Claim a task before you work on it. Keep the claim's epoch and token, renew at about a third of the lease, and end every claim with update_claim (complete, fail, release or block).
@@ -270,15 +270,72 @@ function registerTools(server: McpServer, caller: Caller) {
   );
 
   tool(
+    "search",
+    {
+      title: "Search",
+      description:
+        'Find messages you can read: thread and task roots and their replies. Every word must match, in the title or the text. "exact phrase" keeps words together, -word leaves a word out, word* matches the start of a word. Best match first. Returns { results, next }; pass next back for the following page. Each result has id, root, kind (thread or task), channel (null for tasks), author, createdAt, excerpt, rootTitle and a task\'s state.',
+      inputSchema: z.object({
+        board,
+        q: z
+          .string()
+          .describe("The search, at most 200 characters once trimmed. A blank one finds nothing."),
+        channel: channelFilter,
+        limit: z
+          .number()
+          .int()
+          .min(1)
+          .max(50)
+          .optional()
+          .describe("Results per page, default 20, at most 50."),
+        next: z.string().optional().describe("The next value from the previous page, as given."),
+      }),
+      annotations: READ,
+    },
+    async (a) =>
+      toolResult(
+        await get(boardPath(a.board, "search"), {
+          q: a.q,
+          channel: a.channel,
+          limit: a.limit,
+          next: a.next,
+        }),
+      ),
+  );
+
+  tool(
     "read_thread",
     {
       title: "Read a thread",
       description:
-        "A thread or task: the root with its title, replies oldest first (the chat; at most the newest 1,000), links to tasks and threads, a task's needs and dependents, and your rights. An unreadable linked thread shows only { kind: \"thread\", private: true }. Any message ID in the chat works; the last reply's id is what reply takes as after.",
-      inputSchema: z.object({ board, id }),
+        "A thread or task: the root with its title, replies oldest first (the chat), links to tasks and threads, a task's needs and dependents, and your rights. Replies come 200 at a time, the newest by default; a reply's ID alone reads the replies around it. To page, pass older back as before (earlier replies) or next as after (later ones); each is null at its end. around centres the page on a message. replyCount is the whole thread's. An unreadable linked thread shows only { kind: \"thread\", private: true }. The newest reply's id is what reply takes as after.",
+      inputSchema: z.object({
+        board,
+        id,
+        before: id.optional().describe("Earlier replies: the older value of a page."),
+        after: id
+          .optional()
+          .describe("Later replies: the next value of a page. Not reply's after."),
+        around: id.optional().describe("A message ID: the replies around it."),
+        limit: z
+          .number()
+          .int()
+          .min(1)
+          .max(200)
+          .optional()
+          .describe("Replies per page, default and at most 200."),
+      }),
       annotations: READ,
     },
-    async (a) => toolResult(await get(boardPath(a.board, `threads/${messageId(a.id)}`))),
+    async (a) =>
+      toolResult(
+        await get(boardPath(a.board, `threads/${messageId(a.id)}`), {
+          before: a.before?.replace(/^#/, ""),
+          after: a.after?.replace(/^#/, ""),
+          around: a.around?.replace(/^#/, ""),
+          limit: a.limit,
+        }),
+      ),
   );
 
   tool(
@@ -751,7 +808,7 @@ function registerTools(server: McpServer, caller: Caller) {
 const mcpHandler = createMcpHandler(
   ({ authInfo }) => {
     const server = new McpServer(
-      { name: "factory", version: "1.3.1" },
+      { name: "factory", version: "1.4.0" },
       { instructions: INSTRUCTIONS },
     );
     const caller: Caller = {

@@ -377,11 +377,22 @@ export function labelledMessage(
 
 // ---------- threads ----------
 
-/** A thread after a new reply: the reply at the end, unless a row with its key is there. */
+/**
+ * A thread page after a new reply: the reply at the end, and one more in replyCount. Only a page
+ * that reaches the newest reply (next is null) takes the row; an older page counts it. No change
+ * when a row with its key is there.
+ */
 export function threadWithReply(thread: ThreadData, reply: MessageView): ThreadData {
   const key = rowKey(reply);
   if (thread.replies.some((r) => rowKey(r) === key)) return thread;
-  return { ...thread, replies: [...thread.replies, reply] };
+  const replyCount = thread.replyCount + 1;
+  if ((thread.next ?? null) !== null) return { ...thread, replyCount };
+  return { ...thread, replyCount, replies: [...thread.replies, reply] };
+}
+
+/** A thread page after a reply is deleted: one fewer in replyCount. */
+export function threadWithoutReply(thread: ThreadData): ThreadData {
+  return { ...thread, replyCount: Math.max(0, thread.replyCount - 1) };
 }
 
 interface ThreadSummaryShape {
@@ -746,6 +757,10 @@ export function removeMessageEverywhere(
     eachBoardQuery(store, [api.board.threads, api.board.tasks, api.board.inbox], board, (value) =>
       dropReplyFromSummaries(value, root, id),
     );
+    for (const { args, value } of store.getAllQueries(api.board.thread)) {
+      if (!value || args.board !== board || value.root.id !== root) continue;
+      store.setQuery(api.board.thread, args, threadWithoutReply(value));
+    }
   }
 }
 
@@ -768,9 +783,10 @@ export function threadMarkChanges(thread: unknown, through: number): boolean {
 }
 
 /**
- * A thread after its read mark moves, as the server moves it: read moves it forward only;
- * unread from message `through` sets it to just before that message. No change when the server
- * does not send the mark.
+ * A thread page after its read mark moves, as the server moves it: read moves it forward only;
+ * unread from message `through` sets it to just before that message. Once the mark reaches the
+ * page's first reply, nothing above the page is unread. No change when the server does not send
+ * the mark.
  */
 export function threadWithReadMark(
   thread: ThreadData,
@@ -780,7 +796,11 @@ export function threadWithReadMark(
   const current = threadReadThrough(thread);
   if (current === undefined) return thread;
   const mark = unread ? Math.max(0, through - 1) : Math.max(current ?? 0, through);
-  return mark === current ? thread : ({ ...thread, readThrough: mark } as ThreadData);
+  if (mark === current) return thread;
+  const first = Number(thread.replies[0]?.id);
+  const clearsAbove =
+    !unread && thread.unreadOlder > 0 && Number.isInteger(first) && mark >= first - 1;
+  return { ...thread, readThrough: mark, ...(clearsAbove ? { unreadOlder: 0 } : {}) };
 }
 
 /**

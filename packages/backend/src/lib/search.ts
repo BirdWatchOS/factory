@@ -1,57 +1,121 @@
-// Full-text search over message titles and text, with the messages_search_title and
-// messages_search_text indexes (migrations/0001_init.sql). A message matches when any of the
-// search terms does, the last one as a prefix. Title matches come first, then text matches, each
-// in relevance order; unreadable channels and deleted messages never appear.
+// Full-text search over message titles and text, with the messages_search index
+// (migrations/0005_search.sql). Every word must match, in the title or the text. The language:
+// "exact phrase" keeps words together, -word (or -"phrase") leaves a word out, and word* matches
+// the start of a word. Every other ASCII punctuation mark splits words, as in the indexed text.
+// Results come best match first (a title match outranks a text match), with only the channels
+// the caller may read, checked in SQL before the limit, and page with an opaque `next`.
+import { base64urlnopad } from "@scure/base";
+
 import type { Board, Message, Task } from "../db/rows";
-import { type Db, sql, type SqlQuery } from "../db/sql";
+import { type Db, sql } from "../db/sql";
+import { readableChannelsSql } from "./access";
 import { taskView } from "./board";
-import { viewChannel, isTaskScope } from "./scope";
-import { loadPaths } from "./access";
-import { can, type Caller } from "./caller";
+import type { Caller } from "./caller";
 import { fail } from "./errors";
+import { isTaskScope, viewChannel } from "./scope";
 import { plainText, titleOf } from "./text";
 import * as check from "./validate";
 
 type Reader = Db;
 
-/** A search uses at most 16 terms. */
+/** A search uses at most 16 terms: words, phrases and exclusions. */
 const MAX_TERMS = 16;
 const EXCERPT = 200;
 
 /**
- * The index expressions: a query must use these exactly for Postgres to use the indexes. ASCII
- * punctuation becomes a space first, so a path, link, email or version number is searchable by
- * each of its parts (src/lib/reads.ts matches "reads").
+ * The index expression: a query must use it exactly, with `deleted = false`, for Postgres to use
+ * messages_search. ASCII punctuation becomes a space first, so a path, link, email or version
+ * number is searchable by each of its parts (src/lib/reads.ts matches "reads"). The title is
+ * weighted A and the text D, so one ts_rank puts title matches above text matches.
  */
-const TITLE_VECTOR = sql.raw(
-  "to_tsvector('simple', regexp_replace(coalesce(title, ''), '[[:punct:]]+', ' ', 'g'))",
-);
-const TEXT_VECTOR = sql.raw(
-  "to_tsvector('simple', regexp_replace(text, '[[:punct:]]+', ' ', 'g'))",
+const SEARCH_VECTOR = sql.raw(
+  "(setweight(to_tsvector('simple', regexp_replace(coalesce(m.title, ''), '[[:punct:]]+', ' ', 'g')), 'A')" +
+    " || setweight(to_tsvector('simple', regexp_replace(m.text, '[[:punct:]]+', ' ', 'g')), 'D'))",
 );
 
-/** The search's words, split like the indexed text: at spaces and at ASCII punctuation. */
-function terms(q: string): string[] {
-  return q
-    .split(/[\s!-/:-@[-`{-~]+/)
-    .filter((t) => t.length > 0)
-    .slice(0, MAX_TERMS);
+/**
+ * Splits a term into words, like the indexed text: at spaces and at ASCII punctuation. Control
+ * characters split too: Postgres refuses a NUL in a query.
+ */
+const SPLIT = /[\s\p{Cc}!-/:-@[-`{-~]+/u;
+
+interface Term {
+  /** The term's words, in order: one word, or a phrase whose words must be next to each other. */
+  parts: string[];
+  prefix: boolean;
+  negate: boolean;
+}
+
+/** A word quoted for to_tsquery, so tsquery syntax in it (& | ! ( ) < > : * ') is plain text. */
+function quote(part: string): string {
+  return `'${part.replace(/\\/g, "\\\\").replace(/'/g, "''")}'`;
+}
+
+function termQuery(term: Term): string {
+  const last = term.parts.length - 1;
+  const parts = term.parts.map((part, i) =>
+    // A 1-character prefix is matched as a whole word, so `a*` never reads every word on a.
+    i === last && term.prefix && [...part].length >= 2 ? `${quote(part)}:*` : quote(part),
+  );
+  const body = parts.length === 1 ? parts[0]! : `(${parts.join(" <-> ")})`;
+  return term.negate ? `!${body}` : body;
 }
 
 /**
- * The terms as a tsquery that matches any of them, the last one as a prefix. Each term is
- * quoted, so tsquery syntax in it (& | ! ( ) < > : * ' and backslash) is plain text. A term with
- * no letter or digit makes no lexeme, so it is dropped. null when no term is left.
+ * The search language as one to_tsquery: every term must match, excluded terms must not.
+ * `tsquery` is null when no term would match anything: an empty query, only punctuation, or only
+ * exclusions (a search for what is missing would read the whole board). `words` are the words to
+ * match, for excerpts. `required` holds each of them quoted for to_tsquery: Postgres makes no
+ * word of some characters the parser keeps (superscripts such as ¹, fractions such as ½, circled
+ * numbers such as ①), so the search checks in SQL that each one is a word, and finds nothing when
+ * one is not. Otherwise Postgres would drop it, and "¹ -x" would read the whole board.
  */
-function anyTermQuery(words: string[]): string | null {
-  const kept = words.filter((word) => /[\p{L}\p{N}]/u.test(word));
-  if (kept.length === 0) return null;
-  return kept
-    .map((word, i) => {
-      const quoted = `'${word.replace(/\\/g, "\\\\").replace(/'/g, "''")}'`;
-      return i === kept.length - 1 ? `${quoted}:*` : quoted;
-    })
-    .join(" | ");
+export function parseSearch(q: string): {
+  tsquery: string | null;
+  words: string[];
+  required: string[];
+} {
+  const terms: Term[] = [];
+  let i = 0;
+  while (i < q.length && terms.length < MAX_TERMS) {
+    const c = q[i]!;
+    if (/\s/.test(c)) {
+      i++;
+      continue;
+    }
+    let negate = false;
+    if (c === "-") {
+      i++;
+      // A lone "-" is ignored.
+      if (i >= q.length || /\s/.test(q[i]!)) continue;
+      negate = true;
+    }
+    let raw: string;
+    let prefix = false;
+    if (q[i] === '"') {
+      // A phrase runs to the next quote, or to the end. A * inside it is punctuation.
+      const end = q.indexOf('"', i + 1);
+      raw = q.slice(i + 1, end < 0 ? q.length : end);
+      i = end < 0 ? q.length : end + 1;
+    } else {
+      let end = i;
+      while (end < q.length && !/\s/.test(q[end]!) && q[end] !== '"') end++;
+      raw = q.slice(i, end);
+      i = end;
+      prefix = raw.endsWith("*");
+    }
+    const parts = raw.split(SPLIT).filter((part) => /[\p{L}\p{N}]/u.test(part));
+    if (parts.length > 0) terms.push({ parts, prefix, negate });
+  }
+  const positive = terms.filter((term) => !term.negate);
+  if (positive.length === 0) return { tsquery: null, words: [], required: [] };
+  const negative = terms.filter((term) => term.negate);
+  const words = positive.flatMap((term) => term.parts);
+  return {
+    tsquery: [...positive, ...negative].map(termQuery).join(" & "),
+    words,
+    required: words.map(quote),
+  };
 }
 
 /** Plain text around the first matching term, about 200 characters, with … where it cuts. */
@@ -69,14 +133,59 @@ export function excerptOf(text: string, words: string[]): string {
   return `${start > 0 ? "…" : ""}${slice}${start + EXCERPT < plain.length ? "…" : ""}`;
 }
 
-export async function searchMessages(
-  db: Reader,
-  board: Board,
-  caller: Caller,
-  input: { q: string; channel?: string; limit?: number },
-) {
+/**
+ * The paging cursor: the last result's rank and its message number. Opaque to callers. The rank
+ * is a real (ts_rank); it travels as Postgres prints it as a double, which names the real
+ * exactly, and comes back cast to real, so a page boundary between equal ranks neither repeats
+ * nor skips a hit.
+ */
+interface Cursor {
+  r: string;
+  n: number;
+}
+
+const RANK = /^\d+(\.\d+)?(e[+-]?\d+)?$/;
+/** The range of Postgres's real: a rank outside it fails the cast. */
+const REAL_MAX = 3.4e38;
+const REAL_MIN = 1.2e-38;
+
+/** A rank Postgres can cast to real: 0, or a finite number within the real's range. */
+function fitsReal(rank: string): boolean {
+  const value = Number(rank);
+  return value === 0 || (Number.isFinite(value) && value >= REAL_MIN && value <= REAL_MAX);
+}
+
+function encodeCursor(cursor: Cursor): string {
+  return base64urlnopad.encode(new TextEncoder().encode(JSON.stringify(cursor)));
+}
+
+function decodeCursor(value: string): Cursor {
+  const bad = () => fail("invalid_request", "next is not a value this search returned.");
+  if (value.length > check.LIMITS.searchCursor) bad();
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(
+      new TextDecoder("utf-8", { fatal: true }).decode(base64urlnopad.decode(value)),
+    );
+  } catch {
+    bad();
+  }
+  const { r, n } = (parsed ?? {}) as Partial<Cursor>;
+  if (typeof r !== "string" || !RANK.test(r) || !fitsReal(r) || !Number.isSafeInteger(n) || n! < 1)
+    bad();
+  return { r: r!, n: n! };
+}
+
+export interface SearchInput {
+  q: string;
+  channel?: string;
+  limit?: number;
+  next?: string;
+}
+
+/** A page of hits, best match first, and the cursor for the next page (null at the end). */
+export async function searchMessages(db: Reader, board: Board, caller: Caller, input: SearchInput) {
   const q = input.q.trim();
-  if (q.length === 0) return [];
   if (q.length > check.LIMITS.searchQuery) {
     fail("invalid_request", `A search is at most ${check.LIMITS.searchQuery} characters.`);
   }
@@ -84,38 +193,39 @@ export async function searchMessages(
   if (!Number.isInteger(limit) || limit < 1 || limit > check.LIMITS.searchLimitMax) {
     fail("invalid_request", `limit is a whole number from 1 to ${check.LIMITS.searchLimitMax}.`);
   }
-  const channel =
-    input.channel === undefined || input.channel === "" ? null : check.channelPath(input.channel);
-  if (channel !== null) {
-    await loadPaths(db, caller.access!, [channel]);
-    if (!can(caller, channel, "read")) return [];
-  }
-  const words = terms(q);
-  const query = anyTermQuery(words);
-  if (query === null) return [];
-  // 200 rows from each index, then the readable ones. The search that matches every word moves
-  // the access rule into this query (lib/access.ts readableChannelsSql).
-  const take = 200;
-  const hits = async (vector: SqlQuery) =>
-    await db.many<Message>(
-      sql`select * from messages
-          where board_id = ${board.id} and deleted = false
-            ${channel === null ? sql.empty : sql`and channel = ${channel}`}
-            and ${vector} @@ to_tsquery('simple', ${query})
-          order by ts_rank(${vector}, to_tsquery('simple', ${query})) desc, n desc
-          limit ${take}`,
-    );
-  const titleHits = await hits(TITLE_VECTOR);
-  const textHits = await hits(TEXT_VECTOR);
-  const rows = [...new Map([...titleHits, ...textHits].map((m) => [m.n, m])).values()];
+  const scope = check.channelScope(input.channel);
+  const after = input.next === undefined || input.next === "" ? null : decodeCursor(input.next);
+  const { tsquery, words, required } = parseSearch(q);
+  if (tsquery === null) return { results: [], next: null };
 
-  // The first `limit` readable hits, then their roots and the roots' tasks, one read each.
-  await loadPaths(
-    db,
-    caller.access!,
-    rows.map((m) => m.channel),
+  // One query: the matches in channels the caller may read, ranked, then one page. The readable
+  // set (lib/access.ts) is checked before the limit, so hidden hits never take a page's places.
+  const hits = await db.many<Message & { rankKey: string }>(
+    sql`select hit.*, hit.rank::float8::text as rank_key from (
+          select m.*, ts_rank(${SEARCH_VECTOR}, to_tsquery('simple', ${tsquery}), 1) as rank
+          from messages m
+          where m.board_id = ${board.id} and m.deleted = false
+            and ${SEARCH_VECTOR} @@ to_tsquery('simple', ${tsquery})
+            and (select bool_and(numnode(to_tsquery('simple', w)) > 0)
+                 from unnest(${required}::text[]) as w)
+            and m.channel in (${readableChannelsSql(caller, board.id)})
+            ${
+              scope === null
+                ? sql.empty
+                : scope.subtree
+                  ? sql`and (m.channel = ${scope.path}::text or starts_with(m.channel, ${`${scope.path}/`}::text))`
+                  : sql`and m.channel = ${scope.path}::text`
+            }
+        ) hit
+        ${after === null ? sql.empty : sql`where (hit.rank, hit.n) < (${after.r}::real, ${after.n}::bigint)`}
+        order by hit.rank desc, hit.n desc
+        limit ${limit + 1}`,
   );
-  const shown = rows.filter((m) => can(caller, m.channel, "read")).slice(0, limit);
+  const shown = hits.slice(0, limit);
+  const last = shown.at(-1);
+  const next = hits.length > limit && last ? encodeCursor({ r: last.rankKey, n: last.n }) : null;
+
+  // The hits' roots and the roots' tasks, one read each.
   const roots = new Map<number, Message>();
   for (const m of shown) if (m.re === null) roots.set(m.n, m);
   const missing = [
@@ -137,7 +247,7 @@ export async function searchMessages(
   }
 
   const now = Date.now();
-  return shown.map((m) => {
+  const results = shown.map((m) => {
     const rootN = m.re ?? m.n;
     const root = roots.get(rootN) ?? null;
     const task = root?.isTask ? (tasks.get(rootN) ?? null) : null;
@@ -156,4 +266,5 @@ export async function searchMessages(
       rootTitle: (root && !root.deleted ? (root.title ?? titleOf(root.text)) : "") || `#${rootN}`,
     };
   });
+  return { results, next };
 }

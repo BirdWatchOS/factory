@@ -44,6 +44,7 @@ import { ChannelIcon } from "~/features/channels/channel-icon";
 import { openBrowseChannels } from "~/features/channels/channel-dialogs-store";
 import { SearchResultRow } from "~/features/search/search-results";
 import { useMessageSearch } from "~/features/search/queries";
+import { SearchLanguageHint } from "~/features/search/search-hint";
 import { TaskStateGlyph } from "~/components/task-state";
 import { rootTitle, useOpenRoot } from "~/features/search/root-link";
 import { threadSearch } from "~/lib/navigation";
@@ -278,9 +279,10 @@ function SearchStatus({
   }
   if (empty && query) {
     return (
-      <p className="py-10 text-center text-muted-foreground text-sm" role="status">
-        Nothing matches “{query}”.
-      </p>
+      <div className="flex flex-col gap-1 py-10 text-center text-sm" role="status">
+        <p className="text-muted-foreground">Nothing matches “{query}”.</p>
+        <SearchLanguageHint />
+      </div>
     );
   }
   return null;

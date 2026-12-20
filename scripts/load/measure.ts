@@ -20,7 +20,21 @@ import { parseArgs, parseEnv } from "node:util";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const BOARD = "load";
-const DEFAULT_QUERIES = ["quasar", "deploy failed", "deploy", "failed", "release review", "merge"];
+// The worst cases too: the most common seeded words, and the two-letter prefixes Mod+K sends
+// while you type (asYouType), which match a large share of the board.
+const DEFAULT_QUERIES = [
+  "quasar",
+  "deploy failed",
+  "deploy",
+  "failed",
+  "release review",
+  "merge",
+  "the",
+  "to of",
+  "de*",
+  "th*",
+  "re*",
+];
 
 const USAGE = `Usage: node scripts/load/measure.ts <search|thread|flood> --out <file> [options]
   search: --via rpc|api (rpc) --runs <n> (100) --q <query>...

@@ -245,7 +245,7 @@ The discussion follows: replies as chat, with reactions, editing, pending and fa
 | Linked    | The same component as the thread panel, with **Link…** and allowed removals, without **Create task**.                                                                                                                                                                                 |
 | Task chat | The task's own replies and a reply composer pinned at the bottom.                                                                                                                                                                                                                     |
 
-Both panels open like a chat, at the latest reply (Decided, [D85](../../design/decisions.md#d85)); the opening post and Linked are a scroll up. The replies keep v1's read behavior: a **New** line marks the first reply after the opening read mark, and when there is one the panel opens there instead. Read marks advance only through replies seen on screen; the jump button counts unseen replies. Reads return the latest 1,000 replies, with "Showing the latest 1,000 replies." when truncated. A reply number opens its root and highlights that reply; `?thread=42&message=45` names it explicitly. `?message=` set to the root's own number (`?thread=42&message=42`, or `?task=36&message=36`) opens the thread or task panel at the opening post and highlights it; without `message`, the panel still opens at the latest reply (D85). A load error offers **Try again** and **Close**.
+Both panels open like a chat, at the latest reply (Decided, [D85](../../design/decisions.md#d85)); the opening post and Linked are a scroll up. The replies keep v1's read behavior: a **New** line marks the first reply after the opening read mark, and when there is one the panel opens there instead. Read marks advance only through replies seen on screen; the jump button counts unseen replies. Replies load 200 at a time (Proposed, [P146](../../design/decisions.md#p146)). A long thread opens at its latest page; around the first unread reply when that is older; or around a linked reply. It loads pages both ways as you scroll, keeping the reply on screen in place. The opening post, Linked and "N replies" show once the first page is loaded, and the context strip stands in for them until then. While unread replies sit above the loaded ones, a bar says "N unread replies above", its button opens the **New** line, and the read mark waits. While the latest replies are not loaded, **Scroll to end** stays shown; it loads them and marks the skipped replies read, as Slack does. Sending a reply from there does the same. A reply number opens its root and highlights that reply; `?thread=42&message=45` names it explicitly. `?message=` set to the root's own number (`?thread=42&message=42`, or `?task=36&message=36`) opens the thread or task panel at the opening post and highlights it; without `message`, the panel still opens at the latest reply (D85). A load error offers **Try again** and **Close**.
 
 ![A failed task with its reason and a reopen button](./images/demo-task-failed.png)
 
@@ -365,11 +365,18 @@ Vercel's inspector has neither; v1 has both (search is Decided, D74).
 
 - **Mod+K** opens a quick switcher. Typing `#12` jumps to thread 12. It also finds channels,
   people and agents (opening the tasks assigned to them), pages, and messages. Messages are found
-  by full-text search, best match first, with the matching words highlighted; replies are found
-  too, deleted messages never. With an empty box it lists unread channels first. It also offers
+  by full-text search, best match first: every word must match, and the last word you type
+  matches as the start of a word, so `deploy fai` finds "deploy failed". A last word of one
+  letter waits for its second, so `deploy f` keeps what `deploy` found. The search language
+  (`"phrase"`, `-word`, `word*`) works here too. The matching words are highlighted, but not
+  excluded ones; replies are found too, deleted messages never. With an empty box it lists unread channels first. It also offers
   actions: new channel, browse channels, new thread, new task, change the theme, and the shortcuts list.
   Private channels show a lock. Thread hits show the title and open their channel with `?thread=<n>`; reply hits highlight the reply there. Task hits (`channel: null`) show a task icon and open `/board/$board/tasks?task=<n>` (Proposed, P108, P109). Search covers titles and body text. Item rows and search hits end with a right-aligned label, "Task #36" or "Thread · #eng" (`lib/item-label.ts`), and the footer says "Find an item by number: #17".
-- A channel's own search, in its top bar, looks only in that channel.
+- A channel's own search, in its top bar, looks only in that channel, with the same language. It
+  shows the 20 best matches; when more match, it says "Showing the 20 best matches. Add words to
+  narrow the search." Before you type and when nothing matches, it shows "Every word must
+  match. “exact phrase”, -leave out, prefix*"; Mod+K shows the same line when nothing matches.
+  (Proposed, P108)
 - **Mod+B** shows or hides the sidebar, **Mod+Alt+B** the right panel. **Esc** closes the panel,
   or with no panel open marks the channel read, as in Slack; the shortcuts list says so. **Alt+Up** and **Alt+Down** move between
   channels. **?** lists every shortcut.

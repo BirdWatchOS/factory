@@ -35,4 +35,13 @@ describe("panel scroll pill", () => {
     element.props.onScrollToEnd();
     expect(scroller.scrollToEnd).toHaveBeenCalledWith({ behavior: "smooth" });
   });
+  it("shows at the bottom of the loaded replies while newer ones are not loaded, and jumps", () => {
+    const onJump = vi.fn();
+    const element = PanelScrollPill({ newCount: 4, atLiveEnd: false, onJump })!;
+    expect(element).not.toBeNull();
+    expect(renderToStaticMarkup(element)).toContain("4 new replies");
+    element.props.onScrollToEnd();
+    expect(onJump).toHaveBeenCalledTimes(1);
+    expect(scroller.scrollToEnd).not.toHaveBeenCalled();
+  });
 });

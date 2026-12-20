@@ -223,6 +223,12 @@ export const tasks = apiQuery({
   handler: async (ctx, a) => await ops.taskList(ctx, a),
 });
 
+export const search = apiQuery({
+  args: args.search,
+  returns: returns.search,
+  handler: async (ctx, a) => await ops.search(ctx, a),
+});
+
 export const activity = apiQuery({
   args: args.activity,
   returns: returns.activity,

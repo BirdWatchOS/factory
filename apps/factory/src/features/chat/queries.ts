@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 
 import { boardQuery } from "~/data/board-query";
 import { q } from "~/data/queries";
+import { asYouType } from "~/features/search/queries";
 import { useParams } from "~/lib/router";
 import { api, type FunctionReturnType } from "~/lib/api";
 
@@ -12,14 +13,18 @@ export const CHANNEL_SEARCH_LIMIT = 20;
 
 export const chatQueries = {
   /**
-   * Full-text search inside one channel (roots and replies), best match first. `text` null
+   * Full-text search inside one channel (roots and replies), best match first: every word must
+   * match, the last one as a prefix while typing (asYouType). It asks for one result more than it
+   * shows, so the search knows when more match. `text` null
    * skips it: every closed search shares the one skipped cache entry, which fetches nothing.
    * Closed searches leave the cache after a few seconds instead of staying in it.
    */
   channelSearch: (board: string, channel: string, text: string | null) => ({
     ...boardQuery(
       api.board.search,
-      text === null ? "skip" : { board, q: text, channel, limit: CHANNEL_SEARCH_LIMIT },
+      text === null
+        ? "skip"
+        : { board, q: asYouType(text), channel, limit: CHANNEL_SEARCH_LIMIT + 1 },
     ),
     gcTime: 5_000,
   }),

@@ -6,6 +6,17 @@ describe("queryWords", () => {
   it("drops short words, # and @, and repeats", () => {
     expect(queryWords("#eng a Deploy deploy @toan")).toEqual(["deploy", "toan", "eng"]);
   });
+
+  it("follows the search language: phrases count, exclusions don't, stars go", () => {
+    expect(queryWords('"deploy failed" -staging -"dry run" kube* foo-bar - "open')).toEqual([
+      "deploy",
+      "failed",
+      "kube",
+      "open",
+      "foo",
+      "bar",
+    ]);
+  });
 });
 
 describe("highlightParts", () => {
@@ -18,11 +29,15 @@ describe("highlightParts", () => {
     ]);
   });
 
-  it("treats regular expression characters as text", () => {
-    expect(highlightParts("a (b) c", "(b)")).toEqual([
-      { start: 0, text: "a ", match: false },
-      { start: 2, text: "(b)", match: true },
-      { start: 5, text: " c", match: false },
+  it("splits the query at punctuation, as the server does", () => {
+    expect(highlightParts("see reads.ts (bc)", "reads.ts (bc)")).toEqual([
+      { start: 0, text: "see ", match: false },
+      { start: 4, text: "reads", match: true },
+      { start: 9, text: ".", match: false },
+      { start: 10, text: "ts", match: true },
+      { start: 12, text: " (", match: false },
+      { start: 14, text: "bc", match: true },
+      { start: 16, text: ")", match: false },
     ]);
   });
 

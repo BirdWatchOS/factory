@@ -111,6 +111,12 @@ function thread(root: MessageView, replies: MessageView[] = []): ThreadData {
     rights: { post: true, react: true, label: true, manage: false, owner: false },
     cursor: "main:1",
     readThrough: null,
+    older: null,
+    next: null,
+    replyCount: replies.length,
+    firstUnread: null,
+    unreadOlder: 0,
+    unreadNewer: 0,
   };
 }
 
@@ -606,6 +612,54 @@ describe("addReplyEverywhere", () => {
     expect(get<ThreadData>(api.board.thread, { board: "main", id: "5" }).replies).toEqual([]);
     expect(get<ThreadData>(api.board.thread, { board: "other", id: "4" }).replies).toHaveLength(1);
   });
+
+  it("appends only to pages that reach the newest reply, and counts it in every page", () => {
+    const { store, set, get } = fakeStore();
+    const root = message("3");
+    const head = { board: "main", id: "3" };
+    const older = { board: "main", id: "3", before: "40" };
+    const last = { board: "main", id: "3", after: "60" };
+    set(api.board.thread, head, { ...thread(root, [message("40", { re: "3" })]), replyCount: 300 });
+    set(api.board.thread, older, {
+      ...thread(root, [message("39", { re: "3" })]),
+      next: "39",
+      replyCount: 300,
+    });
+    set(api.board.thread, last, { ...thread(root), replyCount: 300 });
+    const reply = pendingMessage(
+      { board: "main", channel: "general", re: "3", text: "yes", idempotencyKey: "r3" },
+      me,
+      NOW,
+    );
+    addReplyEverywhere(store, "main", "3", reply);
+    expect(get<ThreadData>(api.board.thread, head).replies.map((r) => r.id)).toEqual([
+      "40",
+      "pending:r3",
+    ]);
+    expect(get<ThreadData>(api.board.thread, last).replies.map((r) => r.id)).toEqual([
+      "pending:r3",
+    ]);
+    expect(get<ThreadData>(api.board.thread, older).replies.map((r) => r.id)).toEqual(["39"]);
+    for (const args of [head, older, last])
+      expect(get<ThreadData>(api.board.thread, args).replyCount).toBe(301);
+  });
+
+  it("counts a deleted reply out of every page of its thread", () => {
+    const { store, set, get } = fakeStore();
+    const root = message("3");
+    const reply = message("4", { re: "3" });
+    set(api.board.thread, { board: "main", id: "3" }, { ...thread(root, [reply]), replyCount: 9 });
+    set(
+      api.board.thread,
+      { board: "main", id: "3", before: "4" },
+      { ...thread(root), next: "2", replyCount: 9 },
+    );
+    removeMessageEverywhere(store, "main", "4", me, NOW);
+    expect(get<ThreadData>(api.board.thread, { board: "main", id: "3" }).replyCount).toBe(8);
+    expect(
+      get<ThreadData>(api.board.thread, { board: "main", id: "3", before: "4" }).replyCount,
+    ).toBe(8);
+  });
 });
 
 describe("thread read marks", () => {
@@ -637,6 +691,15 @@ describe("thread read marks", () => {
     const { readThrough: _mark, ...rest } = thread(message("3"));
     const old = rest as ThreadData;
     expect(threadWithReadMark(old, 9, false)).toBe(old);
+  });
+
+  it("clears the unread count above a page once the mark reaches its first reply", () => {
+    const t = { ...thread(message("3"), [message("20", { re: "3" })]), readThrough: 7 };
+    const page = { ...t, unreadOlder: 5 } as ThreadData;
+    expect(threadWithReadMark(page, 12, false).unreadOlder).toBe(5);
+    expect(threadWithReadMark(page, 19, false).unreadOlder).toBe(0);
+    expect(threadWithReadMark(page, 30, false).unreadOlder).toBe(0);
+    expect(threadWithReadMark({ ...page, readThrough: 25 }, 21, true).unreadOlder).toBe(5);
   });
 });
 

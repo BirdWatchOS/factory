@@ -41,7 +41,13 @@ import { openChannelSettings } from "~/features/channels/channel-dialogs-store";
 import { ChannelIcon } from "~/features/channels/channel-icon";
 import { countText } from "~/features/channels/channel-model";
 import { channelQueries } from "~/features/channels/queries";
-import { chatQueries, type SearchResult, useActorNames } from "~/features/chat/queries";
+import {
+  CHANNEL_SEARCH_LIMIT,
+  chatQueries,
+  type SearchResult,
+  useActorNames,
+} from "~/features/chat/queries";
+import { SearchLanguageHint } from "~/features/search/search-hint";
 import { actorParts, errorText } from "~/lib/board";
 import { threadSearch } from "~/lib/navigation";
 import { formatAgo, useTimeZone } from "~/lib/time";
@@ -257,23 +263,37 @@ function ChannelSearch({ board, channel }: { board: string; channel: string }) {
           </div>
           <div className="max-h-96 overflow-y-auto p-1" role="list">
             {!enabled ? (
-              <p className="px-3 py-6 text-center text-muted-foreground text-sm">
-                Type at least {MIN_SEARCH} letters to search this channel.
-              </p>
+              <div className="flex flex-col gap-1 px-3 py-6 text-center text-sm">
+                <p className="text-muted-foreground">
+                  Type at least {MIN_SEARCH} letters to search this channel.
+                </p>
+                <SearchLanguageHint />
+              </div>
             ) : results.isError ? (
               <p className="px-3 py-6 text-center text-destructive-foreground text-sm">
                 {errorText(results.error)}
               </p>
             ) : results.data === undefined ? null : results.data.length === 0 ? (
-              <p className="px-3 py-6 text-center text-muted-foreground text-sm">
-                Nothing in #{channel} matches “{query}”.
-              </p>
+              <div className="flex flex-col gap-1 px-3 py-6 text-center text-sm">
+                <p className="text-muted-foreground">
+                  Nothing in #{channel} matches “{query}”.
+                </p>
+                <SearchLanguageHint />
+              </div>
             ) : (
-              results.data.map((result) => (
-                <SearchResultRow key={result.id} onPick={() => setOpen(false)} result={result} />
-              ))
+              results.data
+                .slice(0, CHANNEL_SEARCH_LIMIT)
+                .map((result) => (
+                  <SearchResultRow key={result.id} onPick={() => setOpen(false)} result={result} />
+                ))
             )}
           </div>
+          {enabled && !results.isError && (results.data?.length ?? 0) > CHANNEL_SEARCH_LIMIT ? (
+            // More may match: the search shows only the best ones, and says so.
+            <p className="border-t px-3 py-2 text-center text-muted-foreground text-xs">
+              Showing the {CHANNEL_SEARCH_LIMIT} best matches. Add words to narrow the search.
+            </p>
+          ) : null}
         </div>
       </PopoverPopup>
     </Popover>

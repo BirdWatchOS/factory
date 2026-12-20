@@ -463,12 +463,12 @@ Text filtering is a case-insensitive substring match, not search.
 
 **Ours (Proposed).**
 
-| Read                 | Returns                                                                                                                                                    | Filters                                                                                                   | v1                                                                            |
-| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| `threads`            | Thread summaries with `title` and `linked`, never task-scope roots, oldest at the top and newest at the bottom; replies never move a thread (Decided, D86) | channel or subtree, `label`, `by`, `mentions`, `text`, `state` (linked tasks), `before`, `after`, `limit` | Target P108: `state` filters linked tasks; without `mentions` and `after`     |
-| `thread <id>`        | Root with `title`, replies oldest first, and `links`; for a task, its own chat                                                                             | `before`, `after`, `around`, `limit` (P146)                                                               | Newest 1,000 replies (`truncated: true` past that), `readThrough`; no filters |
-| `messages <channel>` | The channel timeline uses `threads` (Proposed, P108; Decided, D86)                                                                                         | —                                                                                                         | No separate channel-message read in the target                                |
-| `activity`           | Recent events across every readable channel                                                                                                                | subtree, `type`, `by`                                                                                     | yes, filtered by channel or subtree and by kind (messages or tasks)           |
+| Read                 | Returns                                                                                                                                                    | Filters                                                                                                   | v1                                                                                                                                          |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `threads`            | Thread summaries with `title` and `linked`, never task-scope roots, oldest at the top and newest at the bottom; replies never move a thread (Decided, D86) | channel or subtree, `label`, `by`, `mentions`, `text`, `state` (linked tasks), `before`, `after`, `limit` | Target P108: `state` filters linked tasks; without `mentions` and `after`                                                                   |
+| `thread <id>`        | Root with `title`, replies oldest first, and `links`; for a task, its own chat                                                                             | `before`, `after`, `around`, `limit` (P146)                                                               | 200 replies a page with `older` and `next`, the newest by default; `readThrough`, `firstUnread`, `unreadOlder`, `unreadNewer`, `replyCount` |
+| `messages <channel>` | The channel timeline uses `threads` (Proposed, P108; Decided, D86)                                                                                         | —                                                                                                         | No separate channel-message read in the target                                                                                              |
+| `activity`           | Recent events across every readable channel                                                                                                                | subtree, `type`, `by`                                                                                     | yes, filtered by channel or subtree and by kind (messages or tasks)                                                                         |
 
 A thread is listed when any live message in it matches every filter. A reply also matches its
 root's labels.
@@ -476,32 +476,39 @@ root's labels.
 - Every list returns `cursor`, the log position the read reflects, for `wait` and `/events`
   ([06](./06-realtime.md#taking-the-cursor-first)). It is not a paging position.
 - Every other list also returns `next`: pass it as `after=<next>` for the next page. It is `null` on the
-  last page. On `thread` and `messages`, `next` is the last message ID on the page. v1 returns no
-  `next` yet.
-- Thread lists also return `older`, and page back with `before=<older>`. v1's activity list does
-  the same.
+  last page. On `thread` and `messages`, `next` is the last message ID on the page. v1's `thread`
+  returns it; its other lists do not yet.
+- Thread lists also return `older`, and page back with `before=<older>`. v1's activity list and
+  `thread` do the same. On `thread`, `older` is the first reply's ID on the page, and `around=<id>`
+  reads the page around a message.
 - The newest-first inbox list is the exception: it returns `older` and no `next`
   ([06](./06-realtime.md#reading-and-waiting)).
-- Default page size 50, maximum 200.
+- Default page size 50, maximum 200. A `thread` read returns 200 replies by default (Proposed,
+  P146).
 - `text` is a case-insensitive substring match in v1, on the HTTP API and in the viewer's
   thread lists.
 - Unreadable channels never appear in results ([05](./05-identity-access.md#what-hiding-means)).
 
-**The viewer's reads.** The channel timeline target uses `threads`, shared with the API (Proposed, P108). The other viewer queries below have no HTTP routes:
+**The viewer's reads.** The channel timeline target uses `threads`, shared with the API (Proposed, P108). `search` is shared too: the API's `GET search` and the MCP `search` tool answer `{ results, next }`, and the viewer's `search` answers only the results list. The other viewer queries below, all but `search`, have no HTTP routes:
 
 | Query          | Returns                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `channelInfo`  | A channel's path, thread count, creator, creation and last activity times, and the caller's `post`, `react`, `label` and `manage` rights. `null` when missing or unreadable.                                                                                                                                                                                                                                                                                                      |
 | `sidebar`      | Every readable channel, excluding the task scope (P106), with its read state (below) and unread mention count, the open task counts by state, the needs-you count and the unread mention count. Channel rows carry no thread count or activity time, so a post elsewhere does not change them.                                                                                                                                                                                    |
-| `search`       | Full-text search over live messages' text and roots' titles (Proposed, P108), best match first, at most 50. Each result has the message, its thread's root and title, and a plain-text excerpt.                                                                                                                                                                                                                                                                                   |
+| `search`       | Full-text search over live messages' text and roots' titles (Proposed, P108), best match first, 20 by default and at most 50 a page. Each result has the message, its thread's root and title, and a plain-text excerpt.                                                                                                                                                                                                                                                          |
 | `mentionables` | People, then agents, then services to mention or pick, each group sorted by name, with names and no emails. People come from the people table, so someone who never posted is listed. Disabled people and their agents are left out. Load-test people and their agents are listed only when the optional `board` argument names their own board ([12](12-completeness.md#the-quality-bar)). No activity times, so the list changes only when someone joins, leaves or is renamed. |
 
 Search uses Postgres full-text search with the `simple` configuration on titles and text (Proposed, P108).
-Punctuation separates words, so `src/lib/reads.ts` is found by `reads`.
-It filters by board and channel and excludes deleted messages. Title matches come first. Within each
-group, results are ranked by relevance, and duplicate message numbers are shown once. Task hits have
-`kind: "task"` and `channel: null`.
-A query is at most 200 characters, and only its first 16 words count.
+Every word must match, in the title or the text. `"exact phrase"` keeps words together, `-word`
+leaves a word out, and `word*` matches the start of a word; words match exactly, without stemming.
+Punctuation separates words, so `src/lib/reads.ts` is found by `reads`, and `reads.ts` is the phrase
+`reads ts`. The title and text are one vector, the title weighted above the text, with one GIN
+index on it that covers live messages only. One query ranks the matches in channels the caller may
+read, checked before the limit, so hidden matches never take a page's places. It filters by board
+and channel (one channel, a subtree or `*`) and excludes deleted messages. Results come best match
+first, then newest first, and page with an opaque `next` cursor until it is `null`. Task hits have
+`kind: "task"` and `channel: null`. The language is in the [HTTP API](../../board/api.md#search).
+A query is at most 200 characters, and only its first 16 terms count.
 
 Titles and excerpts are plain text (Proposed). The board parses the Markdown with
 `mdast-util-from-markdown` and keeps only the words: no emphasis marks, link targets, list or
@@ -564,7 +571,7 @@ Waiting for changes, live tails and the event feed are in [06](./06-realtime.md)
 | Labels                        | 32 per message                                                                                                                | not checked                                                                                                              |
 | Mentions                      | 50 actors named one by one per message; group mentions expand without a cap ([12](./12-completeness.md#how-it-fits-the-code)) | not checked                                                                                                              |
 | Reactions                     | 50 different emoji per message                                                                                                | not checked                                                                                                              |
-| Search query                  | 200 characters, 50 results                                                                                                    | not checked                                                                                                              |
+| Search query                  | 200 characters, 16 terms, 50 results a page                                                                                   | not checked                                                                                                              |
 | Channel topic / description   | 250 / 1,000 characters                                                                                                        | not applicable                                                                                                           |
 | Members added per call        | 100                                                                                                                           | not applicable                                                                                                           |
 | Private channels              | No limit: a point read checks only the private channels on its path ([12](./12-completeness.md#how-it-fits-the-code-1))       | not applicable                                                                                                           |

@@ -42,7 +42,7 @@ import { can, type Caller, type Perm } from "./caller";
 import { channelRow } from "./channels";
 import { kindOf, visibilityOf } from "./members";
 import type { sidebarChannelV, threadSummaryV, activityRowV } from "./validators";
-import { channelReadsFor, isUnread, threadRead, unreadSince } from "./readState";
+import { channelReadsFor, isUnread, keepsReads, threadRead, unreadSince } from "./readState";
 import { fail } from "./errors";
 import { actorListedOn, listedOn } from "./people";
 import * as check from "./validate";
@@ -470,22 +470,48 @@ export async function listThreads(
   return { threads, older: next, cursor: cursorFor(board) };
 }
 
-/** Most replies a thread read returns: the newest ones. */
-export const THREAD_REPLIES = 1000;
+/** Replies one thread read returns: the default and the most (`limit`). */
+export const THREAD_PAGE = 200;
 
-export async function getThread(db: Reader, board: Board, caller: Caller, n: number, now: number) {
+/**
+ * Which replies a thread read returns. No cursor: the newest. before: the newest older than that
+ * message. after: the oldest newer than it. around: about half on each side, from that message.
+ */
+export interface ThreadPage {
+  before?: number;
+  after?: number;
+  around?: number;
+  limit: number;
+}
+
+/**
+ * A thread page: the root and up to `limit` replies, oldest first. `older` and `next` are the
+ * page's edges, to pass back as before and after; each is null when nothing lies past it. A
+ * reply's number with no cursor reads the page around that reply. Range scans on
+ * messages_board_re_n (board_id, re, n) supply every order.
+ */
+export async function getThread(
+  db: Reader,
+  board: Board,
+  caller: Caller,
+  n: number,
+  now: number,
+  page: ThreadPage = { limit: THREAD_PAGE },
+) {
   if (!storable(n)) return null;
   const root = await readRoot(db, board, caller, n);
   if (!root) return null;
   const rows = new BoardRows(db, board, caller);
   rows.add([root]);
-  // The newest replies, so a reply just posted always shows; then oldest first.
-  const newest = await db.many<Message>(
-    sql`select * from messages where board_id = ${board.id} and re = ${root.n}
-        order by n desc limit ${THREAD_REPLIES + 1}`,
-  );
-  const truncated = newest.length > THREAD_REPLIES;
-  const replies = newest.slice(0, THREAD_REPLIES).reverse();
+  const limit = Math.max(1, Math.min(page.limit, THREAD_PAGE));
+  const around =
+    page.around ??
+    (page.before === undefined && page.after === undefined && n !== root.n ? n : undefined);
+  const { list, older, next, lo, hi } = await threadReplies(db, board, root, {
+    ...page,
+    ...(around !== undefined ? { around } : {}),
+    limit,
+  });
   const mark = await threadRead(db, board.id, caller.principal, root.n);
   const cache: NeedCache = new Map();
   const task = root.isTask ? await rows.task(root.n) : null;
@@ -520,7 +546,7 @@ export async function getThread(db: Reader, board: Board, caller: Caller, n: num
   );
   return {
     root: await viewOf(db, board, root, now, caller, cache, rows),
-    replies: await Promise.all(replies.map((r) => viewOf(db, board, r, now, caller, cache, rows))),
+    replies: await Promise.all(list.map((r) => viewOf(db, board, r, now, caller, cache, rows))),
     needs,
     dependents,
     links: await linkViews(db, board, caller, root.n, now),
@@ -534,8 +560,142 @@ export async function getThread(db: Reader, board: Board, caller: Caller, n: num
     cursor: cursorFor(board),
     /** Your thread mark: the newest message here you have read, or null when you have none. */
     readThrough: mark?.readThroughN ?? null,
-    /** Older replies exist beyond the ones returned. */
-    ...(truncated ? { truncated: true as const } : {}),
+    older,
+    next,
+    replyCount: root.replyCount,
+    ...(await unreadAround(db, board, caller, root.n, mark?.readThroughN ?? null, lo, hi)),
+    /** Deprecated: the same as older !== null. Kept for clients from before paging. */
+    ...(older !== null ? { truncated: true as const } : {}),
+  };
+}
+
+type Edges = { list: Message[]; older: string | null; next: string | null; lo: number; hi: number };
+
+/**
+ * One page of a thread's replies, oldest first, with its edges. lo and hi bound the numbers the
+ * page covers (for an empty page, the cursor), so the unread counts split around it. An `around`
+ * outside this thread is message_not_found.
+ */
+async function threadReplies(
+  db: Reader,
+  board: Board,
+  root: Message,
+  page: ThreadPage,
+): Promise<Edges> {
+  const { limit } = page;
+  const where = sql`board_id = ${board.id} and re = ${root.n}`;
+  const below = (x: number, take: number) =>
+    db.many<Message>(
+      sql`select * from messages where ${where} and n < ${x}::bigint order by n desc limit ${take}`,
+    );
+  const from = (x: number, take: number) =>
+    db.many<Message>(
+      sql`select * from messages where ${where} and n >= ${x}::bigint order by n asc limit ${take}`,
+    );
+  const exists = async (cond: SqlQuery) =>
+    (
+      await db.one<{ found: boolean }>(
+        sql`select exists(select 1 from messages where ${where} and ${cond}) as found`,
+      )
+    ).found;
+  const after = page.around === root.n ? root.n : page.after;
+  if (page.around !== undefined && page.around !== root.n) {
+    const x = page.around;
+    const found = await db.maybe<{ re: number | null }>(
+      sql`select re from messages where board_id = ${board.id} and n = ${x}::bigint`,
+    );
+    if (found?.re !== root.n) fail("message_not_found", `No message #${x} in thread #${root.n}.`);
+    // Up to a full page each way, then about half from each side; a short side leaves its room
+    // to the other.
+    const [lower, upper] = await Promise.all([below(x, limit + 1), from(x, limit + 1)]);
+    const half = Math.floor(limit / 2);
+    const keepLower = Math.min(lower.length, Math.max(half, limit - upper.length));
+    const keepUpper = Math.min(upper.length, limit - keepLower);
+    const list = [...lower.slice(0, keepLower).reverse(), ...upper.slice(0, keepUpper)];
+    return {
+      list,
+      older: lower.length > keepLower ? String(list[0]!.n) : null,
+      next: upper.length > keepUpper ? String(list.at(-1)!.n) : null,
+      lo: list[0]!.n,
+      hi: list.at(-1)!.n,
+    };
+  }
+  if (after !== undefined) {
+    const upper = await from(after + 1, limit + 1);
+    const list = upper.slice(0, limit);
+    const first = list[0];
+    if (!first) {
+      const any = await exists(sql`n <= ${after}::bigint`);
+      return { list, older: any ? String(after + 1) : null, next: null, lo: after + 1, hi: after };
+    }
+    return {
+      list,
+      older: (await exists(sql`n < ${first.n}::bigint`)) ? String(first.n) : null,
+      next: upper.length > limit ? String(list.at(-1)!.n) : null,
+      lo: first.n,
+      hi: list.at(-1)!.n,
+    };
+  }
+  // The newest replies, or the newest before a message; then oldest first.
+  const bound = page.before ?? Number.MAX_SAFE_INTEGER;
+  const lower = await below(bound, limit + 1);
+  const list = lower.slice(0, limit).reverse();
+  const first = list[0];
+  if (!first) {
+    const newer =
+      page.before !== undefined && (await exists(sql`n >= ${page.before}::bigint`))
+        ? String(Math.max(page.before - 1, root.n))
+        : null;
+    return { list, older: null, next: newer, lo: bound, hi: bound - 1 };
+  }
+  const last = list.at(-1)!;
+  return {
+    list,
+    older: lower.length > limit ? String(first.n) : null,
+    next:
+      page.before !== undefined && (await exists(sql`n > ${last.n}::bigint`))
+        ? String(last.n)
+        : null,
+    lo: first.n,
+    hi: last.n,
+  };
+}
+
+/**
+ * For a person with a thread mark: the first unread reply, and how many unread replies lie
+ * before and after the page (lo..hi). Your own replies are never unread; your agent profile's
+ * are. Zero and null for everyone else, agent profiles included: they keep no marks of their own.
+ */
+async function unreadAround(
+  db: Reader,
+  board: Board,
+  caller: Caller,
+  root: number,
+  mark: number | null,
+  lo: number,
+  hi: number,
+): Promise<{ firstUnread: string | null; unreadOlder: number; unreadNewer: number }> {
+  if (!keepsReads(caller) || caller.profile !== null || mark === null) {
+    return { firstUnread: null, unreadOlder: 0, unreadNewer: 0 };
+  }
+  const unread = sql`board_id = ${board.id} and re = ${root} and n > ${mark}::bigint
+    and author->>'actor' <> ${caller.actor}`;
+  const counts = await db.one<{
+    firstUnread: number | string | null;
+    unreadOlder: number;
+    unreadNewer: number;
+  }>(
+    sql`select
+          (select min(n) from messages where ${unread}) as first_unread,
+          (select count(*)::int from messages where ${unread} and n < ${lo}::bigint)
+            as unread_older,
+          (select count(*)::int from messages where ${unread} and n > ${hi}::bigint)
+            as unread_newer`,
+  );
+  return {
+    firstUnread: counts.firstUnread === null ? null : String(counts.firstUnread),
+    unreadOlder: counts.unreadOlder,
+    unreadNewer: counts.unreadNewer,
   };
 }
 

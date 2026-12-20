@@ -116,6 +116,7 @@ describe.each([
         "react",
         "read_thread",
         "reply",
+        "search",
         "start_thread",
         "unlink",
         "update_claim",
@@ -157,6 +158,56 @@ describe("tool requests", () => {
       expect(calls[0]!.query.get("before")).toBe(String(before));
     },
   );
+
+  it("searches with only the arguments given, and passes next back unchanged", async () => {
+    reply = () => ({ status: 200, body: { results: [], next: null } });
+    const client = await connect(false);
+    const result = await client.callTool({
+      name: "search",
+      arguments: { q: '"deploy failed" -staging depl*', channel: "db/", limit: 5, next: "eyJy" },
+    });
+    expect(result.isError).toBeFalsy();
+    expect(calls[0]!.method).toBe("GET");
+    expect(calls[0]!.path).toBe("/api/v1/boards/main/search");
+    expect(Object.fromEntries(calls[0]!.query)).toEqual({
+      q: '"deploy failed" -staging depl*',
+      channel: "db/",
+      limit: "5",
+      next: "eyJy",
+    });
+    expect(text(result)).toEqual({ results: [], next: null });
+  });
+
+  it("reads a thread page with only the arguments given", async () => {
+    const page = { root: { id: "42" }, replies: [], older: "50", next: "60", replyCount: 450 };
+    reply = () => ({ status: 200, body: page });
+    const client = await connect(false);
+    const result = await client.callTool({
+      name: "read_thread",
+      arguments: { id: "#42", around: "#55", limit: 10 },
+    });
+    expect(result.isError).toBeFalsy();
+    expect(calls[0]!.method).toBe("GET");
+    expect(calls[0]!.path).toBe("/api/v1/boards/main/threads/42");
+    expect(Object.fromEntries(calls[0]!.query)).toEqual({ around: "55", limit: "10" });
+    expect(text(result)).toEqual(page);
+    calls.length = 0;
+    await client.callTool({ name: "read_thread", arguments: { id: "42", before: page.older } });
+    expect(Object.fromEntries(calls[0]!.query)).toEqual({ before: "50" });
+  });
+
+  it("passes a blank or padded search to the API, as GET /search takes it", async () => {
+    reply = () => ({ status: 200, body: { results: [], next: null } });
+    const client = await connect(false);
+    const blank = await client.callTool({ name: "search", arguments: { q: "" } });
+    expect(blank.isError).toBeFalsy();
+    expect(calls[0]!.query.get("q")).toBe("");
+    // The server trims before it counts the 200 characters.
+    const padded = `     ${"x".repeat(200)}`;
+    const long = await client.callTool({ name: "search", arguments: { q: padded } });
+    expect(long.isError).toBeFalsy();
+    expect(calls[1]!.query.get("q")).toBe(padded);
+  });
 
   it("sends label filters as key=value query parameters", async () => {
     reply = () => ({ status: 200, body: { threads: [], older: null, cursor: "c1" } });
@@ -379,6 +430,7 @@ const MINIMAL_ARGS: Record<string, Record<string, unknown>> = {
   list_channels: {},
   list_threads: {},
   read_thread: { id: "1" },
+  search: { q: "deploy" },
   start_thread: { channel: "db", title: "T", text: "x" },
   reply: { re: "1", text: "x" },
   edit_message: { id: "1", text: "x" },
@@ -402,6 +454,7 @@ const READ_TOOLS = [
   "list_channels",
   "list_threads",
   "read_thread",
+  "search",
   "wait_for_changes",
   "list_tasks",
 ];

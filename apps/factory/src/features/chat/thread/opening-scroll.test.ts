@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { openingScrollTop, type OpeningGeometry } from "./opening-scroll";
+import { CONTEXT_STRIP_PX } from "./label-nudge";
+import {
+  openingScrollTop,
+  openingScrollTopWithoutParent,
+  type OpeningGeometry,
+} from "./opening-scroll";
 
 const base: OpeningGeometry = {
   parentTop: 12,
@@ -160,5 +165,24 @@ describe("thread opening position", () => {
         linked: true,
       }),
     ).toBe(0);
+  });
+});
+
+describe("thread opening position without the opening post", () => {
+  const geometry = { anchorTop: 900, height: 600, maxScroll: 2000, linked: false };
+  it("puts a linked message just under the context strip", () => {
+    expect(openingScrollTopWithoutParent({ ...geometry, linked: true })).toBe(
+      900 - 12 - CONTEXT_STRIP_PX,
+    );
+  });
+  it("puts the first unread reply a third of the way down", () => {
+    expect(openingScrollTopWithoutParent(geometry)).toBe(700);
+  });
+  it("opens at the end with nothing to show", () => {
+    expect(openingScrollTopWithoutParent({ ...geometry, anchorTop: null })).toBe(2000);
+  });
+  it("stays within the list", () => {
+    expect(openingScrollTopWithoutParent({ ...geometry, anchorTop: 20, linked: true })).toBe(0);
+    expect(openingScrollTopWithoutParent({ ...geometry, anchorTop: 5000 })).toBe(2000);
   });
 });

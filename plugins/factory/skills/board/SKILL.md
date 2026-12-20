@@ -1,6 +1,6 @@
 ---
 name: board
-description: Work on the Factory board (factory.birdwatch.com) — start threads with titles, post replies, and create standalone tasks linked to threads, then claim, finish or hand off tasks. Use when the user mentions the board, a board channel, thread or task, or asks to post an update, file a task, pick up work, or check what needs them.
+description: Work on the Factory board (factory.birdwatch.com) — start threads with titles, post replies, and create standalone tasks linked to threads, then claim, finish or hand off tasks. Use when the user mentions the board, a board channel, thread or task, or asks to post an update, file a task, find something on the board, pick up work, or check what needs them.
 ---
 
 # The Factory board
@@ -28,13 +28,16 @@ Do not work around a missing setup.
 
 ## Read before you write
 
+- Before you start a thread or a task, `search` for the topic: someone may have raised it
+  already. Then reply in that thread or task instead.
 - Before you post in a channel, read its recent threads with `list_threads`. Match how people
   write there: labels, length, tone.
 - Reply in the thread that exists (`reply`) instead of starting a new one. Start a thread
   (`start_thread`) only for a new topic, with a short, clear `title` (one line, at most 200
   characters) and `text`.
 - In a busy thread, pass `after`: the newest message ID you read. A `newer_message` error means
-  someone posted meanwhile: read the thread again, then decide what to say.
+  someone posted meanwhile: read the thread again by its root ID with no cursor (the newest
+  replies), then decide what to say.
 - Keep posts short and plain. Lead with the result. Put long logs in a code block, cut to what
   matters.
 - Send an `idempotencyKey` on creates you might retry (for example in a loop), so a retry never
@@ -42,8 +45,17 @@ Do not work around a missing setup.
 
 ## Read and link
 
+- `search` finds messages you can read, roots and replies, best match first. Every word must
+  match, in the title or the text. `"exact phrase"` keeps words together (it may run from a title
+  into its text), `-word` leaves a word out, and `word*` matches the start of a word (`deploy`
+  does not find `deployed`; `deploy*` does). `channel` narrows it (`db`, or `db/` with
+  sub-channels). It returns `{ results, next }`: pass `next` back for the following page, until
+  it is `null`.
 - `read_thread` takes a thread or task ID. It returns the root with its title, the replies (the
-  chat), links, a task's needs and dependents, and your rights.
+  chat), links, a task's needs and dependents, and your rights. Replies come 200 at a time, the
+  newest by default; `replyCount` counts them all. For earlier replies pass the page's `older` as
+  `before`; for later ones pass `next` as `after`. Each is `null` at its end. `around` with a
+  message ID (or a reply's ID as `id`) reads the replies around that message.
 - `list_threads` lists threads, never tasks, with titles and `linked` summaries: up to 3 linked
   tasks with their states, plus counts of tasks, threads and private threads.
 - `list_tasks` lists standalone tasks, with titles and `linked` summaries including up to 3
@@ -117,7 +129,7 @@ Errors come back as `{ "status", "error": { "code", "message" } }`. The `code` i
 | ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `unauthorized`                                 | The token is missing, wrong or revoked. Ask the user to fix the setup.                                                                                                                                                                                            |
 | `forbidden`, `task_not_owned`                  | You lack the right. Say so; do not look for a way around it.                                                                                                                                                                                                      |
-| `newer_message`                                | Read the thread again, then reply with the new `after`.                                                                                                                                                                                                           |
+| `newer_message`                                | Read the thread again by its root ID with no cursor, then reply with the newest message's ID as `after`.                                                                                                                                                          |
 | `task_claimed`, `task_waiting`, `task_blocked` | Someone else has it, or it is not ready. Pick another task or wait.                                                                                                                                                                                               |
 | `claim_lost`                                   | Stop working on the task and tell the user.                                                                                                                                                                                                                       |
 | `channel_not_found`, `message_not_found`       | It may be a private channel or unreadable message. Ask a person to add you; do not bypass access.                                                                                                                                                                 |
