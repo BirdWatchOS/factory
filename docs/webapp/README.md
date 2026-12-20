@@ -74,7 +74,8 @@ Rules for data:
 - **Live updates** refresh active backend queries when another tab's write changes a board or
   the people channel (Decided, D127, Proposed, P127). The data layer marks the other backend
   queries for a fetch when next shown.
-- The browser asks `GET /api/session` for sign-in status and the live update namespace.
+- The browser asks `GET /api/session` for sign-in status, the live update namespace and the
+  session's file tag, which every file address carries (`lib/file-tag.ts`).
   The server reads the Better Auth session from the cookies on each board API request.
   The browser reads the UI cookies itself.
 

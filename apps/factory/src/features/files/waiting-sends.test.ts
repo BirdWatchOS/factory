@@ -306,8 +306,9 @@ describe("waiting sends", () => {
     expect(t.posted.map((post) => post.idempotencyKey)).toEqual(["m1"]);
   });
 
-  it("Cancel puts the files back in the box, still uploading", async () => {
+  it("Cancel puts the files back in the box, still uploading, and posts nothing", async () => {
     const t = setup();
+    t.sends.register(BOX, t.sender);
     t.attach("report.pdf");
     await flush();
     const localId = t.queue.list(BOX)[0]!.localId;
@@ -321,6 +322,26 @@ describe("waiting sends", () => {
     t.finish(0, "att_1", "report.pdf");
     await flush();
     expect(t.queue.list(BOX)[0]).toMatchObject({ status: "ready", fileId: "att_1" });
+    expect(t.posted).toEqual([]);
+  });
+
+  it("Edit on a failed send puts its files back in the box and posts nothing", async () => {
+    const t = setup();
+    t.sends.register(BOX, t.sender);
+    t.attach("dot.png");
+    await flush();
+    t.send("m1", "Fail then edit");
+    t.starts[0]!.answer.reject(
+      new BoardError({ code: "forbidden", message: "You can't post on Main.", status: 403 }),
+    );
+    await flush();
+    expect(t.sends.phase("m1")).toBe("failed");
+    const back = t.sends.takeBack("m1");
+    await flush();
+    expect(back?.text).toBe("Fail then edit");
+    expect(t.sends.list(BOX)).toEqual([]);
+    expect(t.queue.list(BOX)).toMatchObject([{ name: "dot.png", status: "failed" }]);
+    expect(t.posted).toEqual([]);
   });
 
   it("a failed upload makes a failed send with Retry, Edit and Discard", async () => {
@@ -354,21 +375,24 @@ describe("waiting sends", () => {
     });
   });
 
-  it("Discard on a failed send discards its uploads", async () => {
+  it("Discard on a failed send discards its uploads and posts nothing", async () => {
     const t = setup();
+    t.sends.register(BOX, t.sender);
     t.attach("report.pdf");
     t.attach("notes.txt");
     await flush();
-    t.send("m1", "");
+    t.send("m1", "Fail then discard");
     t.finish(1, "att_2", "notes.txt");
     t.starts[0]!.answer.reject(
       new BoardError({ code: "forbidden", message: "You can't post on Main.", status: 403 }),
     );
     await flush();
     t.sends.discard("m1");
+    await flush();
     expect(t.sends.list(BOX)).toEqual([]);
     expect(t.queue.list(sendTray("m1"))).toEqual([]);
     expect(t.discarded).toEqual(["att_2"]);
+    expect(t.posted).toEqual([]);
   });
 
   it("posts nothing when every file was canceled and there is no text", async () => {

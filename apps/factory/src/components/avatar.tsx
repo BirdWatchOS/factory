@@ -5,6 +5,7 @@ import { cn } from "@birdwatch/factory-ui/src/lib/utils";
 import { BotIcon } from "lucide-react";
 import { createContext, type SyntheticEvent, use } from "react";
 
+import { previewUrl } from "~/features/files/file-urls";
 import { actorParts } from "~/lib/board";
 
 export type ActorKind = "person" | "agent" | "service";
@@ -89,11 +90,11 @@ export function photoOf(
 }
 
 /**
- * A photo's 256 × 256 preview on the session file route, the same address as
- * features/files/file-urls.ts previewUrl. Cached for a year: a new photo is a new file.
+ * A photo's 256 × 256 preview on the session file route: features/files/file-urls.ts previewUrl,
+ * with the session's file tag. Cached for a year: a new photo is a new file.
  */
 export function photoUrl(id: string): string {
-  return `/api/files/${encodeURIComponent(id)}?preview=1`;
+  return previewUrl(id);
 }
 
 /** A photo that loaded gets the page's backing, so a transparent photo hides the initials. */

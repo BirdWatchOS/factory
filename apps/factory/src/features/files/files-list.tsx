@@ -7,7 +7,8 @@
 // flashed, and the thread's Back brings the list back with its filters, scroll and focus on that
 // row (files-list-store.ts, shell/files-panel.ts). The Images filter shows a grid of thumbnails. It
 // loads 50 more as the end comes near, with Try again when that fails; arrow keys move between
-// rows. A hidden status tells screen readers what each filter change found.
+// rows. A hidden status tells screen readers what each filter change found. Opened from inside
+// the panel (See all files), focus moves to the name filter.
 import { PanelHeader } from "~/shell/panel-header";
 import { Button } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/button";
 import {
@@ -96,6 +97,15 @@ import {
 const LOAD_AHEAD_PX = 400;
 
 /**
+ * Whether focus was lost when the list opened: the button that opened it (See all files in the
+ * channel details) went with the panel's old content, leaving focus on the page's body.
+ */
+export function focusLost(doc: Pick<Document, "activeElement" | "body">): boolean {
+  const active = doc.activeElement;
+  return active === null || active === doc.body || !active.isConnected;
+}
+
+/**
  * What Back focuses: the row with this key, at its Open in thread button (else its main part);
  * null when the row is gone.
  */
@@ -135,6 +145,15 @@ export function FilesList({
       : resultText(first.files.length, first.next !== null, hasFilters({ ...filters, q }), scope);
 
   const scroller = useRef<HTMLDivElement>(null);
+  const frame = useRef<HTMLDivElement>(null);
+  // Opened from inside the panel (See all files), focus went with the old content: it moves to
+  // the name filter, so the keyboard carries on in the list.
+  useEffect(() => {
+    if (!focusLost(document)) return;
+    frame.current?.querySelector<HTMLInputElement>("input[type=search]")?.focus({
+      preventScroll: true,
+    });
+  }, []);
   // Back from a thread the list opened: the pages are still cached, so the old place exists.
   // Once the rows are there, the list scrolls back and the row whose Open in thread was pressed
   // gets focus again (or the list itself, when that row is gone).
@@ -157,7 +176,7 @@ export function FilesList({
   }, [argsKey]);
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div className="flex h-full min-h-0 flex-col" ref={frame}>
       <FilesHeader onClose={onClose} scope={scope} />
       <FilesToolbar board={board} scope={scope} />
       <p className="sr-only" role="status">
@@ -309,23 +328,26 @@ function FilesToolbar({ board, scope }: { board: string; scope: FilesScope }) {
           value={filters.q}
         />
       </InputGroup>
-      <ToggleGroup
-        aria-label="Kind"
-        className="max-w-full shrink-0 overflow-x-auto"
-        onValueChange={(value) => {
-          const next = value[0];
-          if (next === undefined) return;
-          setFilesFilters({ kind: next === "all" ? null : (next as FilesKind) });
-        }}
-        value={[filters.kind ?? "all"]}
-        variant="segmented"
-      >
-        {KIND_CHIPS.map(({ kind, label }) => (
-          <Toggle className="shrink-0" key={kind ?? "all"} value={kind ?? "all"}>
-            {label}
-          </Toggle>
-        ))}
-      </ToggleGroup>
+      {/* The chips scroll sideways when the panel is narrow, with a fade at the cut edge. */}
+      <div className="row-scroll-fade max-w-full shrink-0 overflow-x-auto">
+        <ToggleGroup
+          aria-label="Kind"
+          className="w-max"
+          onValueChange={(value) => {
+            const next = value[0];
+            if (next === undefined) return;
+            setFilesFilters({ kind: next === "all" ? null : (next as FilesKind) });
+          }}
+          value={[filters.kind ?? "all"]}
+          variant="segmented"
+        >
+          {KIND_CHIPS.map(({ kind, label }) => (
+            <Toggle className="shrink-0" key={kind ?? "all"} value={kind ?? "all"}>
+              {label}
+            </Toggle>
+          ))}
+        </ToggleGroup>
+      </div>
       <div className="flex min-w-0 items-center justify-between gap-2">
         <ActorCombobox
           actors={actors}

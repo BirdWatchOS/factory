@@ -38,15 +38,90 @@ export interface View {
   positionY: number;
 }
 
+const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
+
 /** Types that may be animated: the server keeps only their first frame. */
 const MAY_ANIMATE = new Set(["image/gif", "image/png", "image/webp"]);
 
-/** Whether the crop step says "An animated image becomes a still photo." for this type. */
+/** Whether a photo of this type may be animated, so its bytes are worth reading (isAnimated). */
 export function mayAnimate(type: string): boolean {
   return MAY_ANIMATE.has(normalizeType(type));
 }
 
-const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
+const ascii = (bytes: Uint8Array, at: number, length: number) =>
+  String.fromCharCode(...bytes.subarray(at, at + length));
+
+/**
+ * Whether the photo's bytes hold more than one frame: an animated GIF, an APNG (an acTL chunk
+ * before the image data, with more than one frame) or an animated WebP (the VP8X animation flag).
+ * The crop step says "An animated image becomes a still photo." only then.
+ */
+export function isAnimated(type: string, bytes: Uint8Array): boolean {
+  const kind = normalizeType(type);
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (kind === "image/png") {
+    let at = 8;
+    while (at + 8 <= bytes.length) {
+      const length = view.getUint32(at);
+      const name = ascii(bytes, at + 4, 4);
+      if (name === "IDAT" || name === "IEND") return false;
+      if (name === "acTL") return at + 12 <= bytes.length && view.getUint32(at + 8) > 1;
+      at += 12 + length;
+    }
+    return false;
+  }
+  if (kind === "image/webp") {
+    // RIFF, size, WEBP, then the first chunk: VP8X carries the flags in its first byte.
+    return bytes.length > 20 && ascii(bytes, 12, 4) === "VP8X" && (bytes[20]! & 0x02) !== 0;
+  }
+  if (kind === "image/gif") return gifFrames(bytes) > 1;
+  return false;
+}
+
+/** How many frames a GIF has, counted up to 2. */
+function gifFrames(bytes: Uint8Array): number {
+  if (bytes.length < 13 || ascii(bytes, 0, 3) !== "GIF") return 0;
+  const colours = (flags: number) => ((flags & 0x80) !== 0 ? 3 * 2 ** ((flags & 0x07) + 1) : 0);
+  /** Skips data sub-blocks from `at`; returns where the next block starts. */
+  const skipBlocks = (from: number) => {
+    let at = from;
+    while (at < bytes.length && bytes[at] !== 0) at += bytes[at]! + 1;
+    return at + 1;
+  };
+  let at = 13 + colours(bytes[10]!);
+  let frames = 0;
+  while (at < bytes.length && frames < 2) {
+    const block = bytes[at];
+    if (block === 0x21) {
+      at = skipBlocks(at + 2);
+    } else if (block === 0x2c) {
+      frames += 1;
+      if (at + 10 > bytes.length) break;
+      at = skipBlocks(at + 10 + colours(bytes[at + 9]!) + 1);
+    } else {
+      break;
+    }
+  }
+  return frames;
+}
+
+/** How far one arrow key press on the Zoom slider zooms, as the arrow keys on the photo do. */
+export const ZOOM_KEY_STEP = 0.25;
+
+/**
+ * The zoom after a key on the Zoom slider, or null for a key the slider handles itself. The
+ * arrow keys move by ZOOM_KEY_STEP, kept between 1 and `most`.
+ */
+export function keyZoom(key: string, scale: number, most: number): number | null {
+  const step =
+    key === "ArrowRight" || key === "ArrowUp"
+      ? ZOOM_KEY_STEP
+      : key === "ArrowLeft" || key === "ArrowDown"
+        ? -ZOOM_KEY_STEP
+        : null;
+  if (step === null) return null;
+  return clamp(scale + step, 1, most);
+}
 
 /** The photo's size in the view at zoom 1: its short side fills the view. */
 export function coverSize(

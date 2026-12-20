@@ -8,6 +8,8 @@
 // The audit log (lib/audit.ts) records sign-ins, failed sign-ins of known people, password
 // changes and resets, and reset requests, with the request's IP address and browser. Better Auth
 // writes through its own pool, so these rows are written right after its own write, not in it.
+import { createHash } from "node:crypto";
+
 import { betterAuth } from "better-auth";
 import { APIError, createAuthMiddleware, isAPIError } from "better-auth/api";
 
@@ -238,10 +240,13 @@ export async function identityFromHeaders(headers: Headers): Promise<Identity> {
  * Who the request's session cookie belongs to, extending the session when it is due (once a
  * day), with the Set-Cookie headers that carry its new expiry. The caller sends them with its
  * response; otherwise the browser's cookie would run out while the session lived on.
+ * `sessionTag` names this session alone (a hash of its ID, so it gives nothing away): the web
+ * app puts it in its file addresses, so a browser never shows a file it kept for another session
+ * without asking the server.
  */
 export async function sessionFromHeaders(
   headers: Headers,
-): Promise<{ identity: Identity; setCookies: string[] }> {
+): Promise<{ identity: Identity; setCookies: string[]; sessionTag: string | null }> {
   const { headers: sent, response } = await getAuth().api.getSession({
     headers,
     returnHeaders: true,
@@ -249,7 +254,13 @@ export async function sessionFromHeaders(
   return {
     identity: response ? { subject: response.user.id } : null,
     setCookies: sent.getSetCookie(),
+    sessionTag: response ? sessionTagOf(response.session.id) : null,
   };
+}
+
+/** 16 hex characters from the session's ID. */
+function sessionTagOf(sessionId: string): string {
+  return createHash("sha256").update(`factory-session-tag:${sessionId}`).digest("hex").slice(0, 16);
 }
 
 /** Answers Better Auth's own routes (/api/auth/*): sign-in, sign-out, password reset. */

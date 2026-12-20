@@ -340,8 +340,10 @@ export function createWaitingSends(queue: Queue, deps: WaitingDeps = {}) {
     takeBack(key: string): WaitingSend | null {
       const send = find(key);
       if (!send || send.status === "sending") return null;
-      queue.move(sendTray(key), send.composer);
+      // Forget it before its tray empties: an empty tray makes a remembered send due, and the
+      // pump that the move sets off would post its text without its files.
       forget(key);
+      queue.move(sendTray(key), send.composer);
       return send;
     },
 
@@ -349,8 +351,9 @@ export function createWaitingSends(queue: Queue, deps: WaitingDeps = {}) {
     discard(key: string): void {
       const send = find(key);
       if (!send || send.status === "sending") return;
-      queue.clear(sendTray(key));
+      // Forgotten first, for the same reason as takeBack.
       forget(key);
+      queue.clear(sendTray(key));
     },
 
     /** Calls `listener` when a waiting send's post is refused. Returns a function that stops it. */

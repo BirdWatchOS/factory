@@ -95,12 +95,28 @@ const KIND_LABEL: Record<FileKind, string> = {
   other: "File",
 };
 
-/** The short type of a file: its extension in capitals ("ZIP"), or its kind ("Text", "File"). */
+/** Extensions that name an image, video, audio or PDF file. */
+const MEDIA_EXTENSIONS = new Set(
+  [
+    "png jpg jpeg gif webp avif bmp tif tiff heic heif",
+    "mp4 m4v mov webm mkv avi mp3 m4a aac wav ogg oga flac opus pdf",
+  ]
+    .join(" ")
+    .split(" "),
+);
+
+/**
+ * The short type of a file: its extension in capitals ("ZIP"), or its kind ("Text", "File").
+ * A name that claims an image, video, audio or PDF file whose bytes are not one (the server found
+ * application/octet-stream in "photo.png") says what it is: "File".
+ */
 export function typeLabel(file: Pick<FileView, "type" | "name">): string {
   const ext = extensionOf(file.name);
+  const kind = fileKind(file.type, file.name);
+  if (MEDIA_EXTENSIONS.has(ext) && file.type !== "" && kind === "other") return KIND_LABEL.other;
   if (ext && ext.length <= 5 && /^[a-z0-9]+$/.test(ext)) return ext.toUpperCase();
   if (TEXT_NAMES.has(file.name)) return file.name;
-  return KIND_LABEL[fileKind(file.type, file.name)];
+  return KIND_LABEL[kind];
 }
 
 const UNITS = ["KB", "MB", "GB"] as const;

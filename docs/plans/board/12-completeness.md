@@ -1851,7 +1851,12 @@ are off, every file function answers `503 files_not_set_up`, `files.settings` an
   passes `Cache-Control` to the browser unchanged (with `Cache-Control` alone, it strips
   `stale-while-revalidate`). Signing out and signing in both send
   `Clear-Site-Data: "cache"`, so the next person on a shared browser sees nothing from the last,
-  even when the last session expired or was ended from another device. A membership change on
+  even when the last session expired or was ended from another device. Signing in, signing out
+  and being sent to the sign-in page all load a new page. Chromium can still keep images in the
+  open tab's memory past `Clear-Site-Data`, so every file address in the web app also carries the
+  session's file tag (`?s=`, a hash of the session's ID from `GET /api/session`; the server
+  ignores it): an address of one session never matches one of another, and the browser asks the
+  server again (Proposed). A membership change on
   the personal live channel refetches that person's views, so previews they can no longer read
   leave the screen at once.
 - **Nothing runs as a page.** Only PNG, JPEG, GIF, WebP and AVIF images, MP4 and WebM video,
@@ -1896,7 +1901,9 @@ meanwhile, disabling a person hides their photo everywhere until they are restor
 browser refuses anything but a PNG, JPEG, WebP or GIF up to 10 MB before it uploads ("Use a PNG,
 JPEG, WebP or GIF photo up to 10 MB."). A crop step follows: the photo in a round mask, opening
 at a centre crop, with drag (or the arrow keys) to move it and a slider, the wheel or a pinch to
-zoom; it says "An animated image becomes a still photo." for a GIF, PNG or WebP. A photo under
+zoom (the arrow keys on the slider zoom by 0.25, as on the photo); it says "An animated image
+becomes a still photo." when the GIF, PNG or WebP really has more than one frame (the browser
+reads its bytes). A photo under
 64 pixels on its short side is cropped to that whole side, where the person moves it. Save
 uploads the original with a progress ring around the avatar.
 

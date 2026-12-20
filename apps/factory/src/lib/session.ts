@@ -2,7 +2,8 @@
 //
 // The session says whether this browser is signed in and names this deployment's live update
 // namespace. It comes from GET /api/session (src/server/session.ts) once per page load: sign-in
-// and sign-out both load the page again, so it cannot go stale.
+// and sign-out both load the page again, so it cannot go stale. It also carries the session's
+// file tag, which the file addresses carry.
 //
 // The UI values (sidebar, thread panel, channels section, theme) live in cookies, which
 // the browser reads itself. The pages that use them render only in the browser
@@ -10,6 +11,7 @@
 import { queryOptions, useSuspenseQuery } from "@tanstack/react-query";
 import { useSyncExternalStore } from "react";
 
+import { setFileTag } from "~/lib/file-tag";
 import { UI_COOKIES } from "~/lib/ui-cookies";
 
 export type Theme = "system" | "light" | "dark";
@@ -28,6 +30,12 @@ export interface Session {
   signedIn: boolean;
   /** The namespace of this deployment's live update channels (data/live-updates.tsx). */
   realtimeNamespace: string;
+  /**
+   * A tag of this session alone, when signed in (lib/file-tag.ts). The file addresses carry it,
+   * so the browser never shows a file it kept in memory for an earlier session without asking
+   * the server.
+   */
+  fileTag?: string;
 }
 
 export { UI_COOKIES };
@@ -86,7 +94,9 @@ export const sessionQuery = queryOptions({
   queryFn: async ({ signal }): Promise<Session> => {
     const response = await fetch("/api/session", { cache: "no-store", signal });
     if (!response.ok) throw new Error(`The session could not be read (${response.status}).`);
-    return (await response.json()) as Session;
+    const session = (await response.json()) as Session;
+    setFileTag(session.fileTag);
+    return session;
   },
   staleTime: Number.POSITIVE_INFINITY,
   gcTime: Number.POSITIVE_INFINITY,

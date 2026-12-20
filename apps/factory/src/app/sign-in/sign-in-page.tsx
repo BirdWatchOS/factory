@@ -5,7 +5,6 @@ import {
   AlertDescription,
 } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/alert";
 import { useQuery } from "@tanstack/react-query";
-import { useRouter } from "next/navigation";
 import { CircleCheckIcon } from "lucide-react";
 import { useEffect } from "react";
 
@@ -42,12 +41,12 @@ function safeRedirect(target: string | undefined): string {
 export function SignInPage() {
   const search = useSearch(validateSignInSearch);
   const target = safeRedirect(search.redirect);
-  // Someone already signed in goes straight on to where they were headed.
+  // Someone already signed in goes straight on to where they were headed, with a full page load
+  // like every sign-in, so the session starts on a page of its own.
   const signedIn = useQuery(sessionQuery).data?.signedIn === true;
-  const router = useRouter();
   useEffect(() => {
-    if (signedIn) router.replace(target);
-  }, [signedIn, router, target]);
+    if (signedIn) window.location.replace(target);
+  }, [signedIn, target]);
   return (
     <StandalonePage>
       <StandalonePageHeader

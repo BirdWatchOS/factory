@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { FileView } from "./file-urls";
 import { FILE_ITEM, FILE_ITEM_MAIN, FILE_ITEM_THREAD } from "./file-row";
-import { FilesList, openerTarget } from "./files-list";
+import { FilesList, focusLost, openerTarget } from "./files-list";
 import { rememberFilesOpener, resetFilesView, setFilesFilters } from "./files-list-store";
 import type { FileRow } from "./queries";
 
@@ -239,5 +239,18 @@ describe("the Files list", () => {
   it("offers Back to the task in a task's list", () => {
     show([]);
     expect(render({ task: 12 })).toContain('aria-label="Back to task #12"');
+  });
+});
+
+describe("focusLost", () => {
+  const body = { isConnected: true } as Element as HTMLElement;
+  it("is true when focus sits on the body or on a button that is gone", () => {
+    expect(focusLost({ activeElement: body, body })).toBe(true);
+    expect(focusLost({ activeElement: null, body })).toBe(true);
+    expect(focusLost({ activeElement: { isConnected: false } as Element, body })).toBe(true);
+  });
+
+  it("is false when something on the page still has focus", () => {
+    expect(focusLost({ activeElement: { isConnected: true } as Element, body })).toBe(false);
   });
 });

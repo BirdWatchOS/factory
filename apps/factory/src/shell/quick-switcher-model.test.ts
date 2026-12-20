@@ -168,6 +168,35 @@ describe("buildSwitcherGroups", () => {
       label: "Files",
     });
   });
+
+  it("puts a page or action named exactly what was typed first", () => {
+    const agent: Mentionable = {
+      ...people[1]!,
+      actor: "user:toan+e2e-files",
+      profile: "e2e-files",
+      name: "e2e-files via Toan Nguyen",
+    };
+    const thread = { ...result, rootTitle: "Files in threads" };
+    const groups = buildSwitcherGroups({
+      query: "Files",
+      channels: [channel("files-team")],
+      people: [agent],
+      messages: [thread],
+    });
+    expect(groups.map((group) => group.value)).toEqual([
+      "actions",
+      "channels",
+      "people",
+      "threads",
+    ]);
+    expect(groups[0]?.items[0]?.value).toBe("action:files");
+    // A partial name keeps the usual order.
+    expect(
+      buildSwitcherGroups({ query: "fil", channels: [], people: [agent], messages: [] }).map(
+        (group) => group.value,
+      ),
+    ).toEqual(["people", "actions"]);
+  });
 });
 
 describe("switcherListHeight", () => {
