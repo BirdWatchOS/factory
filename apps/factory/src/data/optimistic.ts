@@ -178,6 +178,8 @@ export interface PendingPost {
   idempotencyKey: string;
   /** createTask: the new root is a task. */
   task?: { needs?: string[]; for?: string | null };
+  /** The files it carries, as this tab uploaded them (features/files/local-previews.ts). */
+  attachments?: NonNullable<MessageView["attachments"]>;
 }
 
 const MENTION = /@\[([^\]\s]{1,120})\]/g;
@@ -234,6 +236,7 @@ export function pendingMessage(post: PendingPost, me: Actor, now: number): Messa
     clientKey: post.idempotencyKey,
   };
   if (post.title !== undefined && !post.re) message.title = post.title.trim();
+  if (post.attachments && post.attachments.length > 0) message.attachments = post.attachments;
   if (post.task) {
     const task = newTaskView(me, now, post.task);
     message.task = task;

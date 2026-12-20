@@ -11,6 +11,7 @@ import { useBoardMutation } from "~/data/mutations";
 import { addPendingPost, findMessage } from "~/data/optimistic";
 import { type ChannelInfo, type Mentionable, q, useMe } from "~/data/queries";
 import { useAddChannelMembers } from "~/features/channels/mutations";
+import { localFileViews } from "~/features/files/local-previews";
 import { api, type FunctionArgs } from "~/lib/api";
 import { actorParts } from "~/lib/board";
 
@@ -182,6 +183,7 @@ export function useSendMutations(target: ComposerTarget) {
           text: a.text ?? "",
           ...(a.labels ? { labels: a.labels } : {}),
           idempotencyKey: a.idempotencyKey ?? "",
+          attachments: localFileViews(a.attachments),
         },
         me,
         Date.now(),
@@ -211,18 +213,21 @@ export function useSendMutations(target: ComposerTarget) {
 export interface SendInput {
   text: string;
   idempotencyKey: string;
+  /** The IDs of the finished files it carries, in order. */
+  attachments?: string[];
 }
 
 /** Sends a message. Replies leave out `after`. */
 export function useSend(target: ComposerTarget): (input: SendInput) => void {
   const queryClient = useQueryClient();
   const { post } = useSendMutations(target);
-  return ({ text, idempotencyKey }) => {
+  return ({ text, idempotencyKey, attachments }) => {
     pruneSends(queryClient, target, idempotencyKey);
+    const files = attachments && attachments.length > 0 ? { attachments } : {};
     if ("root" in target) {
-      post.mutate({ board: target.board, re: String(target.root), text, idempotencyKey });
+      post.mutate({ board: target.board, re: String(target.root), text, idempotencyKey, ...files });
     } else {
-      post.mutate({ board: target.board, channel: target.channel, text, idempotencyKey });
+      post.mutate({ board: target.board, channel: target.channel, text, idempotencyKey, ...files });
     }
   };
 }

@@ -49,6 +49,10 @@ import { isPendingId, type ThreadData } from "~/data/optimistic";
 import { type Me, useMe } from "~/data/queries";
 import { useMarkThreadRead } from "~/data/read-state";
 import { Composer, useFailedSends } from "~/features/chat/composer";
+import { draftKeyFor } from "~/features/chat/composer/drafts-store";
+import { useFileDrop } from "~/features/files/drop-target";
+import { useFilesEnabled } from "~/features/files/files-settings";
+import { uploads } from "~/features/files/upload-store";
 import { TimelineDivider } from "~/features/chat/timeline/day-divider";
 import { FailedRow } from "~/features/chat/message/failed-row";
 import { MessageRow } from "~/features/chat/message/message-row";
@@ -219,6 +223,17 @@ export function ThreadView({
     });
   }, [misaddressed, rootId, highlight, id, navigate, data?.root.channel]);
 
+  // Files dropped anywhere on the panel go to its composer's tray, when you may reply here.
+  const filesEnabled = useFilesEnabled();
+  const replyTarget = data && !misaddressed ? { board, root: data.root.id } : null;
+  const drop = useFileDrop({
+    label: "Drop files to attach",
+    enabled: filesEnabled && replyTarget !== null && data?.rights.post === true,
+    onFiles: (picked) => {
+      if (replyTarget) uploads.attach(draftKeyFor(replyTarget), board, picked);
+    },
+  });
+
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     // Keys from menus and pickers (rendered outside the panel) are theirs to handle.
     const inside = event.target instanceof Node && event.currentTarget.contains(event.target);
@@ -232,10 +247,12 @@ export function ThreadView({
   return (
     <section
       aria-labelledby={headingId}
-      className="flex h-full min-h-0 w-full min-w-0 flex-col bg-background"
+      className="relative flex h-full min-h-0 w-full min-w-0 flex-col bg-background"
       onKeyDown={onKeyDown}
       ref={panel}
+      {...drop.dropProps}
     >
+      {drop.overlay}
       <ThreadHeader
         board={board}
         channel={data?.root.channel ?? null}

@@ -4,6 +4,8 @@
 //
 // Writes (mutations and actions) go out one at a time, in the order they were made, so a later
 // write never overtakes an earlier one. Their optimistic changes do not wait (data/writes.ts).
+// callNow is the exception: the upload start, upload finish and discarding go out at once, so a
+// long upload never waits in the line of writes or holds it up (features/files/upload-store.ts).
 import type { Kind } from "@birdwatch/factory-backend/functions";
 import { BoardError } from "@birdwatch/factory-backend/lib/errors";
 
@@ -52,4 +54,17 @@ export function call<K extends Kind, Ref extends FunctionReference<K>>(
   const result = lastWrite.then(() => send(kind, ref.name, args));
   lastWrite = result.catch(() => undefined);
   return result as Promise<FunctionReturnType<Ref>>;
+}
+
+/**
+ * Runs a public function at once, outside the line of writes: for the upload start, finish and
+ * discards, whose order does not matter to other writes. Never wrapped in runWrite either, so
+ * live updates keep coming while files upload.
+ */
+export function callNow<K extends Kind, Ref extends FunctionReference<K>>(
+  kind: K,
+  ref: Ref,
+  args: FunctionArgs<Ref>,
+): Promise<FunctionReturnType<Ref>> {
+  return send(kind, ref.name, args) as Promise<FunctionReturnType<Ref>>;
 }

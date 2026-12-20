@@ -16,9 +16,23 @@ export type ComposerTarget =
   | { board: string; channel: string }
   | { board: string; root: string | number };
 
+/** A finished file in a saved draft: enough to show its chip after a reload. */
+export interface DraftFile {
+  id: string;
+  name: string;
+  type: string;
+  size: number;
+  width: number | null;
+  height: number | null;
+  /** When it finished uploading: the server deletes a file no message carries after 7 days. */
+  readyAt: number;
+}
+
 export interface Draft {
   /** The editor's text as stored Markdown (mentions as @[actor]). */
   markdown: string;
+  /** Finished files waiting to be sent. Uploads still running are not kept. */
+  attachments: DraftFile[];
   /** The key a failed send used, so sending the same text again cannot post it twice. */
   idempotencyKey: string | null;
   toolbarOpen: boolean;
@@ -49,6 +63,7 @@ const MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 
 export const EMPTY_DRAFT: Draft = {
   markdown: "",
+  attachments: [],
   idempotencyKey: null,
   toolbarOpen: false,
   updatedAt: 0,
@@ -77,6 +92,43 @@ export function isDeletion(entry: DraftEntry): entry is DraftDeletion {
   return "deleted" in entry && entry.deleted === true;
 }
 
+const isSize = (value: unknown): value is number =>
+  typeof value === "number" && Number.isFinite(value) && value > 0;
+
+/** The well-formed files of a stored draft; anything else is dropped. */
+function parseDraftFiles(raw: unknown): DraftFile[] {
+  if (!Array.isArray(raw)) return [];
+  const files: DraftFile[] = [];
+  for (const value of raw.slice(0, 10)) {
+    if (value === null || typeof value !== "object") continue;
+    const f = value as Record<string, unknown>;
+    if (
+      typeof f.id !== "string" ||
+      typeof f.name !== "string" ||
+      typeof f.type !== "string" ||
+      !isSize(f.size) ||
+      typeof f.readyAt !== "number"
+    ) {
+      continue;
+    }
+    files.push({
+      id: f.id,
+      name: f.name,
+      type: f.type,
+      size: f.size,
+      width: isSize(f.width) ? f.width : null,
+      height: isSize(f.height) ? f.height : null,
+      readyAt: f.readyAt,
+    });
+  }
+  return files;
+}
+
+/** Whether two drafts hold the same files, in the same order. */
+export function sameDraftFiles(a: readonly DraftFile[], b: readonly DraftFile[]): boolean {
+  return a.length === b.length && a.every((file, index) => file.id === b[index]?.id);
+}
+
 /** One stored entry (JSON text or a parsed value), or null when malformed or older than 30 days. */
 export function parseDraftEntry(raw: unknown, now: number): DraftEntry | null {
   let value = raw;
@@ -96,6 +148,7 @@ export function parseDraftEntry(raw: unknown, now: number): DraftEntry | null {
   if (typeof d.markdown !== "string") return null;
   return {
     markdown: d.markdown,
+    attachments: parseDraftFiles(d.attachments),
     idempotencyKey: typeof d.idempotencyKey === "string" ? d.idempotencyKey : null,
     toolbarOpen: d.toolbarOpen === true,
     updatedAt,
@@ -207,7 +260,12 @@ function onStorage(event: StorageEvent): void {
 // ---------- writes ----------
 
 function isBlank(draft: Draft): boolean {
-  return draft.markdown.trim() === "" && draft.idempotencyKey === null && !draft.toolbarOpen;
+  return (
+    draft.markdown.trim() === "" &&
+    draft.attachments.length === 0 &&
+    draft.idempotencyKey === null &&
+    !draft.toolbarOpen
+  );
 }
 
 function patchDraft(key: string, patch: Partial<Omit<Draft, "updatedAt">>, restored = false) {
@@ -250,9 +308,17 @@ export const drafts = {
   setToolbarOpen(key: string, toolbarOpen: boolean): void {
     patchDraft(key, { toolbarOpen });
   },
-  /** After a send: the box is empty again. The toolbar stays as it was. */
+  /**
+   * The finished files in the box, so they come back after a reload. New files forget the key
+   * of an earlier failed send, as new text does.
+   */
+  setAttachments(key: string, attachments: DraftFile[]): void {
+    if (sameDraftFiles(drafts.get(key).attachments, attachments)) return;
+    patchDraft(key, { attachments, idempotencyKey: null });
+  },
+  /** After a send: the box is empty again, files too. The toolbar stays as it was. */
   clearText(key: string): void {
-    patchDraft(key, { markdown: "", idempotencyKey: null });
+    patchDraft(key, { markdown: "", attachments: [], idempotencyKey: null });
   },
   /**
    * Puts text back into a draft and tells an open composer to load it. With `replace`, the
@@ -321,11 +387,12 @@ export function useDraftsHydrated(): boolean {
 
 const NO_DRAFT_TEXT = "";
 
-/** Whether a channel or thread has unsent text, for the sidebar's pencil. */
+/** Whether a channel or thread has unsent text or files, for the sidebar's pencil. */
 export function useHasDraft(draftKey: string): boolean {
   useEffect(() => {
     ensureDraftsHydrated();
   }, []);
   const markdown = useDraftsStore((state) => state.drafts[draftKey]?.markdown ?? NO_DRAFT_TEXT);
-  return markdown.trim() !== "";
+  const files = useDraftsStore((state) => state.drafts[draftKey]?.attachments.length ?? 0);
+  return markdown.trim() !== "" || files > 0;
 }

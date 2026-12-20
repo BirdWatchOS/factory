@@ -26,6 +26,7 @@ import {
 import { Input } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/input";
 import { Kbd, KbdGroup } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/kbd";
 import { Label } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/label";
+import { Spinner } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/spinner";
 import {
   Select,
   SelectTrigger,
@@ -45,6 +46,7 @@ import { ALargeSmall, AtSignIcon, CircleAlertIcon, SmileIcon } from "lucide-reac
 import { type KeyboardEvent, type RefObject, useEffect, useId, useRef, useState } from "react";
 
 import { authorDisplay } from "~/components/actor-name";
+import { ConfirmDialog } from "~/components/confirm-dialog";
 import { EmojiPicker } from "~/components/emoji-picker";
 import { q } from "~/data/queries";
 import { ChannelIcon } from "~/features/channels/channel-icon";
@@ -63,6 +65,18 @@ import { type LinkDraft, linkDraftAt, LinkPopover } from "~/features/chat/compos
 import { SuggestionMenu } from "~/features/chat/composer/suggestion-menu";
 import { createTriggerStore } from "~/features/chat/composer/use-trigger-state";
 import { useActorNames } from "~/features/chat/queries";
+import { AttachButton } from "~/features/files/attach-button";
+import { AttachmentTray } from "~/features/files/attachment-tray";
+import { useComposerFiles } from "~/features/files/composer-files";
+import { useFileDrop } from "~/features/files/drop-target";
+import { type Picked, takePastedFiles } from "~/features/files/intake";
+import {
+  failedUploadText,
+  inFlight,
+  readyFileOf,
+  uploadingLabel,
+  uploads,
+} from "~/features/files/upload-store";
 import { newKey } from "~/lib/board";
 import { threadSearch } from "~/lib/navigation";
 import { oneLineTitle } from "~/lib/title";
@@ -80,6 +94,15 @@ const EMPTY: Draft = { title: "", body: "" };
 // Per board/channel, in this browser tab only. Closing by any means keeps the draft.
 const keptDrafts = new Map<string, Draft>();
 const draftKey = (board: string, channel: string) => JSON.stringify([board, channel]);
+
+/**
+ * The upload tray of the New thread dialog opened from a channel. Its files live in the tab's
+ * upload queue, so they stay with the dialog's draft while the tab lives; a drop on the channel's
+ * timeline puts files here and opens the dialog.
+ */
+export function newThreadUploads(board: string, channel: string): string {
+  return `new-thread:${draftKey(board, channel)}`;
+}
 const PLACEHOLDER = "Write the first post";
 const EDITOR_HEIGHT = "min-h-30 max-h-[50vh] text-sm leading-5";
 const NO_BANNERS: ComposerBannerStackItem[] = [];
@@ -132,14 +155,18 @@ function ChannelNewThreadDialog({
       keptDrafts.set(key, next);
       return next;
     });
+  const tray = newThreadUploads(board, channel);
   const post = (sent: Draft) => {
     const idempotencyKey = sent.idempotencyKey ?? newKey();
+    const files = uploads.take(tray);
+    const attachments = files.map((item) => item.fileId!);
     const request = create.mutateAsync({
       board,
       channel: destination,
       title: sent.title.trim(),
       text: sent.body.trim(),
       idempotencyKey,
+      ...(attachments.length > 0 ? { attachments } : {}),
     });
     setDraft(EMPTY);
     keptDrafts.delete(key);
@@ -164,7 +191,9 @@ function ChannelNewThreadDialog({
       .catch(() => {
         // A newer, unsent draft wins. The mutation's toast still reports that this send failed.
         const newer = keptDrafts.get(key);
-        if (newer && (newer.title.trim() || newer.body.trim())) return;
+        if (newer && (newer.title.trim() || newer.body.trim() || uploads.list(tray).length > 0))
+          return;
+        uploads.restore(tray, board, files.map(readyFileOf));
         // Restore this exact send, including its key, so retrying an uncertain request cannot
         // create the thread twice.
         const failed = { ...sent, idempotencyKey };
@@ -193,6 +222,7 @@ function ChannelNewThreadDialog({
           update={update}
           post={post}
           close={() => onOpenChange(false)}
+          tray={tray}
         />
       ) : null}
     </Dialog>
@@ -208,6 +238,7 @@ function NewThreadForm({
   update,
   post,
   close,
+  tray,
 }: {
   board: string;
   channel: string;
@@ -217,6 +248,8 @@ function NewThreadForm({
   update: (patch: Partial<Draft>) => void;
   post: (draft: Draft) => void;
   close: () => void;
+  /** The upload tray's key (newThreadUploads). */
+  tray: string;
 }) {
   const id = useId();
   const titleRef = useRef<HTMLInputElement>(null);
@@ -241,6 +274,25 @@ function NewThreadForm({
           : null;
   const displayedError = accessError ?? error;
   const mac = useIsMac();
+  const files = useComposerFiles(tray, board);
+  /** Post was pressed while files upload: it posts when they finish. */
+  const [waiting, setWaiting] = useState(false);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const takeFiles = useStableCallback((picked: Picked): boolean => {
+    if (!files.enabled) return false;
+    files.attach(picked, { pasted: true });
+    return true;
+  });
+  const openPicker = useStableCallback((): boolean => {
+    if (!files.enabled) return false;
+    files.openPicker();
+    return true;
+  });
+  const drop = useFileDrop({
+    label: "Drop files to attach",
+    enabled: files.enabled,
+    onFiles: (picked) => files.attach(picked),
+  });
   const onChange = useStableCallback((editor: Editor) => {
     update({ body: getComposerMarkdown(editor) });
     setError(null);
@@ -264,24 +316,29 @@ function NewThreadForm({
     onChange,
     onLink,
     onCreate,
+    onFiles: takeFiles,
+    onAttach: openPicker,
   });
   const pickerTip = useSharedTooltip(ADD_EMOJI_TIP, !!editor);
+  const hasFiles = files.items.length > 0;
   const ready =
     canPost &&
     !destinationInfo.isError &&
-    Boolean(draft.title.trim() && draft.body.trim()) &&
+    Boolean(draft.title.trim() && (draft.body.trim() || hasFiles)) &&
+    files.summary.failed.length === 0 &&
     !isTooLong(draft.body.length);
-  const submit = () => {
+  const submit = useStableCallback(() => {
     if (submitted.current) return;
     if (!canPost || destinationInfo.isError) return;
     const body = editor ? getComposerMarkdown(editor) : draft.body;
+    const items = uploads.list(tray);
     if (!draft.title.trim()) {
       setError("Give the thread a topic.");
       titleRef.current?.focus();
       return;
     }
-    if (!body.trim()) {
-      setError("Write a message.");
+    if (!body.trim() && items.length === 0) {
+      setError("Write a message or attach a file.");
       editor?.commands.focus();
       return;
     }
@@ -290,8 +347,41 @@ function NewThreadForm({
       editor?.commands.focus();
       return;
     }
+    const failed = items.filter((item) => item.status === "failed");
+    if (failed.length > 0) {
+      setWaiting(false);
+      setError(failedUploadText(failed));
+      return;
+    }
+    if (items.some(inFlight)) {
+      // Post waits in the dialog, which stays open and editable, and posts when they finish.
+      setError(null);
+      setWaiting(true);
+      return;
+    }
     submitted.current = true;
+    setWaiting(false);
     post({ ...draft, body });
+  });
+  // A post that waits for its files goes when the last one finishes, or stops when one fails.
+  useEffect(() => {
+    if (!waiting) return;
+    const check = () => {
+      const items = uploads.list(tray);
+      if (items.some(inFlight) && !items.some((item) => item.status === "failed")) return;
+      submit();
+    };
+    const timer = window.setTimeout(check, 0);
+    const stop = uploads.useUploadStore.subscribe(check);
+    return () => {
+      window.clearTimeout(timer);
+      stop();
+    };
+  }, [waiting, tray, submit]);
+  const uploading = files.summary.uploading;
+  const cancel = () => {
+    if (uploading > 0) setConfirmDiscard(true);
+    else close();
   };
   // Caught on the way down, before the editor sees it: the editor's own Mod+Enter would add a
   // line break instead. Only guard Esc pressed in the editor while its @ or : menu is open.
@@ -339,7 +429,22 @@ function NewThreadForm({
   };
   return (
     <DialogPopup className="max-w-2xl" initialFocus={titleRef} finalFocus={finalFocus}>
-      <div className="contents" onKeyDown={keyUsed} onKeyDownCapture={keyDown}>
+      <div
+        className="contents"
+        onKeyDown={keyUsed}
+        onKeyDownCapture={keyDown}
+        // Files pasted anywhere in the dialog (the topic field too) go to its tray; text still
+        // pastes into the field.
+        onPaste={(event) => {
+          if (event.defaultPrevented || !files.enabled) return;
+          const picked = takePastedFiles(event.clipboardData);
+          if (!picked) return;
+          event.preventDefault();
+          files.attach(picked, { pasted: true });
+        }}
+        {...drop.dropProps}
+      >
+        {drop.overlay}
         <DialogHeader>
           <DialogTitle>New thread</DialogTitle>
           <DialogDescription className="sr-only">Post in #{channel}</DialogDescription>
@@ -434,7 +539,8 @@ function NewThreadForm({
               </Label>
               {/* The @ and : menus open as a drawer over this field's top edge, as in the composer. */}
               <ComposerCard
-                banners={NO_BANNERS}
+                attachments={hasFiles ? <AttachmentTray composer={tray} /> : null}
+                banners={files.notice ? [files.notice] : NO_BANNERS}
                 body={
                   <>
                     <SuggestionMenu
@@ -459,6 +565,9 @@ function NewThreadForm({
                 footerEnd={<LengthCounter length={draft.body.length} />}
                 footerStart={
                   <>
+                    {files.enabled ? (
+                      <AttachButton disabled={!editor} onOpen={files.openPicker} />
+                    ) : null}
                     <SharedTooltipTrigger
                       label="Formatting"
                       render={
@@ -515,7 +624,9 @@ function NewThreadForm({
                   ) : null
                 }
                 validation={lengthError(draft.body.length)}
-              />
+              >
+                {files.pickerInput}
+              </ComposerCard>
             </div>
             {displayedError ? (
               <Alert id={`${id}-error`} variant="error">
@@ -534,11 +645,12 @@ function NewThreadForm({
             </KbdGroup>
             to post
           </span>
-          <Button type="button" variant="ghost" onClick={close}>
+          <Button type="button" variant="ghost" onClick={cancel}>
             Cancel
           </Button>
           <Button
-            aria-disabled={!ready || undefined}
+            aria-busy={waiting || undefined}
+            aria-disabled={!ready || waiting || undefined}
             aria-describedby={displayedError ? `${id}-error` : undefined}
             type="button"
             onClick={() => submit()}
@@ -546,7 +658,14 @@ function NewThreadForm({
             // pressing it can say what is missing.
             variant="default"
           >
-            Post thread
+            {waiting && uploading > 0 ? (
+              <>
+                <Spinner className="size-4" />
+                {uploadingLabel(uploading)}
+              </>
+            ) : (
+              "Post thread"
+            )}
           </Button>
         </DialogFooter>
       </div>
@@ -558,6 +677,17 @@ function NewThreadForm({
           setLink(null);
           editor?.commands.focus();
         }}
+      />
+      <ConfirmDialog
+        confirmLabel="Discard"
+        description="The files still uploading are canceled. What you wrote stays as a draft."
+        onConfirm={() => {
+          for (const item of uploads.list(tray)) if (inFlight(item)) uploads.remove(item.localId);
+          close();
+        }}
+        onOpenChange={setConfirmDiscard}
+        open={confirmDiscard}
+        title={`Discard ${uploading === 1 ? "1 upload" : `${uploading} uploads`}?`}
       />
     </DialogPopup>
   );
