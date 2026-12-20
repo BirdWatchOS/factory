@@ -25,7 +25,14 @@ import type { FileView } from "~/features/files/file-urls";
 import { localFileView } from "~/features/files/local-previews";
 import { filesChange, removeFilesQuestion } from "~/features/files/edit-files";
 import type { Picked } from "~/features/files/intake";
-import { failedUploadText, inFlight, uploadingLabel, uploads } from "~/features/files/upload-store";
+import {
+  failedUploadText,
+  inFlight,
+  type ReadyFile,
+  readyFileOf,
+  uploadingLabel,
+  uploads,
+} from "~/features/files/upload-store";
 import { errorText, type MessageView } from "~/lib/board";
 
 import { ComposerCard } from "./composer";
@@ -56,6 +63,9 @@ export interface MessageEditorProps {
 const EDITOR_HEIGHT = "max-h-80 min-h-[1lh]";
 const NO_FILES: FileView[] = [];
 
+/** The files a save added, by its request, so a refused save can put them back. */
+const addedBySave = new WeakMap<object, ReadyFile[]>();
+
 /** The editor's upload tray. */
 export function editTray(board: string, id: string): string {
   return `edit:${board}/${id}`;
@@ -78,6 +88,12 @@ export function MessageEditor({ message, onDone }: MessageEditorProps) {
     onFiles: (picked) => files.attach(picked),
   });
 
+  const reopen = useEditingStore((state) =>
+    state.reopen?.id === message.id ? state.reopen : null,
+  );
+  // Reopened after a refused save: the files that save added come back as chips too.
+  const [addedFiles] = useState(() => reopen?.files ?? []);
+
   // The message's files start as ready chips; what is left when the editor closes (new uploads
   // of a canceled edit) is discarded. Files the message carries are never discarded here.
   useEffect(() => {
@@ -90,11 +106,9 @@ export function MessageEditor({ message, onDone }: MessageEditorProps) {
         { carried: true },
       );
     }
+    if (addedFiles.length > 0) uploads.restore(tray, message.board, addedFiles);
     return () => uploads.clear(tray);
-  }, [tray, message.board, initialFiles]);
-  const reopen = useEditingStore((state) =>
-    state.reopen?.id === message.id ? state.reopen : null,
-  );
+  }, [tray, message.board, initialFiles, addedFiles]);
   const stopEditing = useEditingStore((state) => state.stopEditing);
   const [initial] = useState(() => reopen?.markdown ?? message.text);
   const [trigger] = useState(createTriggerStore);
@@ -130,9 +144,22 @@ export function MessageEditor({ message, onDone }: MessageEditorProps) {
       }),
     {
       errorToast: false,
+      onSuccess: (_result, a) => {
+        addedBySave.delete(a);
+      },
       onError: (error, a) => {
-        // Runs after this editor has closed, so it opens a fresh one with the text.
-        if (a.text !== undefined && reopenEditor(a.id, a.text, errorText(error))) return;
+        const added = addedBySave.get(a) ?? [];
+        addedBySave.delete(a);
+        // Runs after this editor has closed, so it opens a fresh one with the text and the
+        // files the save added.
+        if (
+          (a.text !== undefined || added.length > 0) &&
+          reopenEditor(a.id, a.text ?? message.text, errorText(error), added)
+        ) {
+          return;
+        }
+        // No editor to put them back in: they would be left on the server unattached.
+        uploads.discardFiles(added.map((file) => file.id));
         toastManager.add({
           type: "error",
           title: "Your edit wasn't saved.",
@@ -159,13 +186,17 @@ export function MessageEditor({ message, onDone }: MessageEditorProps) {
     const text = getComposerMarkdown(editor);
     const items = uploads.list(tray);
     const empty = text.trim() === "" && items.length === 0;
-    if ((empty && !briefOfTask) || isTooLong(text.length)) return true;
-    if (items.some((item) => item.status === "failed")) return true;
-    if (items.some(inFlight)) {
+    const refused =
+      (empty && !briefOfTask) ||
+      isTooLong(text.length) ||
+      items.some((item) => item.status === "failed");
+    if (!refused && items.some(inFlight)) {
       setWaiting(true);
       return true;
     }
+    // Every other way out ends a save that waited.
     setWaiting(false);
+    if (refused) return true;
     const ids = items.flatMap((item) => (item.fileId ? [item.fileId] : []));
     const { dropped, changed } = filesChange(before, ids);
     if (dropped.length > 0 && !confirmed) {
@@ -179,14 +210,17 @@ export function MessageEditor({ message, onDone }: MessageEditorProps) {
       return true;
     }
     // The chips are handed to the save, so closing discards nothing.
-    uploads.take(tray);
-    edit.mutate({
+    const taken = uploads.take(tray);
+    const request = {
       board: message.board,
       id: message.id,
       revision: message.revision,
       ...(sameText ? {} : { text }),
       ...(changed ? { attachments: ids } : {}),
-    });
+    };
+    const added = taken.filter((item) => !item.carried).map(readyFileOf);
+    if (added.length > 0) addedBySave.set(request, added);
+    edit.mutate(request);
     close();
     return true;
   });
@@ -236,17 +270,10 @@ export function MessageEditor({ message, onDone }: MessageEditorProps) {
   // A save that waits for its files goes when the last one finishes, or stops when one fails.
   useEffect(() => {
     if (!waiting) return;
-    const check = () => {
-      const items = uploads.list(tray);
-      if (items.some((item) => item.status === "failed")) setWaiting(false);
-      else if (!items.some(inFlight) && editor) save(editor);
-    };
-    const timer = window.setTimeout(check, 0);
-    const stop = uploads.useUploadStore.subscribe(check);
-    return () => {
-      window.clearTimeout(timer);
-      stop();
-    };
+    return uploads.whenSettled(tray, (result) => {
+      setWaiting(false);
+      if (result === "ready" && editor) save(editor);
+    });
   }, [waiting, tray, save, editor]);
   const isEmpty = useEditorState({ editor, selector: ({ editor: e }) => e?.isEmpty ?? true });
   const tooLong = isTooLong(length);

@@ -3,8 +3,10 @@
 // the message editor, the New thread or New task dialog), whose tray shows it as a chip. At most 3
 // run at once; the rest wait as chips at 0%. The upload start is called only when an upload's
 // turn comes, so a waiting chip holds no upload form. A network error waits for the connection
-// (the browser's online event, or a back-off) and starts again from byte 0; the live-forms cap
-// (429 "uploads in progress") waits too and never fails the chip.
+// (the browser's online event, or a back-off) and starts again from byte 0; a post that sends
+// nothing for 45 s counts as a lost connection too. Tries that fail before a byte is sent while
+// the browser says it is online (a CORS refusal, a server that keeps failing) end as failed after
+// 4 in a row. The live-forms cap (429 "uploads in progress") waits and never fails the chip.
 // Starts, finishes and discards use callNow (data/call.ts): they never wait in, or block, the
 // line of board writes, and never run inside runWrite, which would pause live updates.
 // After t3code@cba2f06 apps/web/src/lib/attachmentUploadQueue.ts (a queue outside the view).
@@ -31,6 +33,7 @@ import {
   backoffMs,
   FORM_MARGIN_MS,
   GIVE_UP_MS,
+  ONLINE_TRIES,
   postToForm,
   type PostOptions,
   type Sample,
@@ -38,6 +41,8 @@ import {
   type UploadForm,
   UploadNetworkError,
   UploadRefusedError,
+  STALL_MS,
+  WAKE_STALL_MS,
 } from "./upload";
 
 /** Uploads that run at once in a tab. */
@@ -123,6 +128,8 @@ export interface UploadDeps {
   remember: (id: string, file: LocalFile) => void;
   announce: (message: string) => void;
   newKey: () => string;
+  /** Whether the browser says it is online. */
+  online: () => boolean;
 }
 
 /** An upload's moving parts, outside React state. */
@@ -138,8 +145,19 @@ interface Job {
   running: boolean;
   notBefore: number;
   attempt: number;
+  /** The last progress since its turn came: the 10-minute give-up counts from here. */
   lastProgressAt: number;
+  /** Whether bytes are being posted now, and when the last of them went. */
+  posting: boolean;
+  lastByteAt: number;
+  /** Why a running post was stopped: it hung, or the connection came back while it hung. */
+  stalled: "hung" | "online" | null;
+  /** Tries in a row that failed before a byte was sent while the browser was online. */
+  blankTries: number;
 }
+
+/** How a tray's uploads ended for a send that waits: all finished, or one failed. */
+export type Settled = "ready" | "failed";
 
 /** "Uploading 2 files…". */
 export function uploadingLabel(count: number): string {
@@ -379,15 +397,26 @@ export function createUploadQueue(deps: UploadDeps) {
     announcer.finished();
   };
 
-  const handleError = (job: Job, error: unknown) => {
+  /** `sent`: this try got bytes to S3. */
+  const handleError = (job: Job, error: unknown, sent: boolean) => {
     if (error instanceof UploadAbortedError) return;
     if (isNetwork(error)) {
       if (Date.now() - job.lastProgressAt > GIVE_UP_MS) {
         fail(job, "The connection was lost for 10 minutes. Retry.");
         return;
       }
+      // Online, yet nothing got through: likely a refusal (CORS, a failing server), not a
+      // lost connection. A few such tries in a row end it.
+      if (sent) job.blankTries = 0;
+      else if (deps.online()) {
+        job.blankTries += 1;
+        if (job.blankTries >= ONLINE_TRIES) {
+          fail(job, FAILED);
+          return;
+        }
+      }
       job.attempt += 1;
-      job.notBefore = Date.now() + backoffMs(job.attempt);
+      job.notBefore = job.stalled === "online" ? Date.now() : Date.now() + backoffMs(job.attempt);
       patch(job.localId, { status: "offline", loaded: 0, startedAt: null });
       return;
     }
@@ -415,9 +444,14 @@ export function createUploadQueue(deps: UploadDeps) {
   };
 
   const run = async (job: Job) => {
+    // Only time spent trying counts toward the 10-minute give-up, not time spent in the line
+    // (behind other uploads, or the live-forms cap).
+    if (find(job.localId)?.status === "waiting") job.lastProgressAt = Date.now();
     job.running = true;
+    job.stalled = null;
     job.controller = new AbortController();
     const { signal } = job.controller;
+    let sent = false;
     patch(job.localId, { status: "uploading", error: null });
     try {
       if (!job.prepared && job.file) {
@@ -463,19 +497,35 @@ export function createUploadQueue(deps: UploadDeps) {
       if (!job.uploaded && job.form) {
         const startedAt = Date.now();
         patch(job.localId, { loaded: 0, startedAt, samples: [{ at: startedAt, loaded: 0 }] });
-        await deps.post(job.form, job.file, {
-          signal,
-          onProgress: (loaded) => {
-            const at = Date.now();
-            job.lastProgressAt = at;
-            const current = find(job.localId);
-            if (!current) return;
-            patch(job.localId, {
-              loaded: Math.min(loaded, current.size),
-              samples: addSample(current.samples, { at, loaded }),
-            });
-          },
-        });
+        job.posting = true;
+        job.lastByteAt = startedAt;
+        // A post can hang without an error: one that sends nothing for a while is stopped and
+        // handled as a lost connection.
+        const watchdog = setInterval(() => {
+          if (Date.now() - job.lastByteAt < STALL_MS) return;
+          job.stalled = "hung";
+          job.controller?.abort();
+        }, STALL_MS / 9);
+        try {
+          await deps.post(job.form, job.file, {
+            signal,
+            onProgress: (loaded) => {
+              const at = Date.now();
+              job.lastProgressAt = at;
+              job.lastByteAt = at;
+              if (loaded > 0) sent = true;
+              const current = find(job.localId);
+              if (!current) return;
+              patch(job.localId, {
+                loaded: Math.min(loaded, current.size),
+                samples: addSample(current.samples, { at, loaded }),
+              });
+            },
+          });
+        } finally {
+          clearInterval(watchdog);
+          job.posting = false;
+        }
         if (gone(job)) return;
         job.uploaded = true;
         job.lastProgressAt = Date.now();
@@ -487,7 +537,7 @@ export function createUploadQueue(deps: UploadDeps) {
       }
       ready(job, file, media);
     } catch (error) {
-      if (!gone(job)) handleError(job, error);
+      if (!gone(job)) handleError(job, job.stalled ? new UploadNetworkError() : error, sent);
     } finally {
       job.running = false;
       job.controller = null;
@@ -512,6 +562,10 @@ export function createUploadQueue(deps: UploadDeps) {
       notBefore: 0,
       attempt: 0,
       lastProgressAt: Date.now(),
+      posting: false,
+      lastByteAt: 0,
+      stalled: null,
+      blankTries: 0,
     };
     jobs.set(localId, job);
     const item: UploadItem = {
@@ -664,6 +718,7 @@ export function createUploadQueue(deps: UploadDeps) {
       const item = find(localId);
       if (!job || !item || item.status !== "failed" || !job.file) return;
       job.attempt = 0;
+      job.blankTries = 0;
       job.notBefore = 0;
       job.lastProgressAt = Date.now();
       announcer.added(1);
@@ -683,12 +738,54 @@ export function createUploadQueue(deps: UploadDeps) {
       return taken;
     },
 
-    /** The connection came back: uploads waiting for it try again now. */
+    /**
+     * The connection came back: uploads waiting for it try again now, and a post that has sent
+     * nothing for a few seconds (it may hang on the old connection) starts again.
+     */
     wake(): void {
+      const now = Date.now();
       for (const job of jobs.values()) {
         if (find(job.localId)?.status === "offline") job.notBefore = 0;
+        else if (job.posting && now - job.lastByteAt >= WAKE_STALL_MS) {
+          job.stalled = "online";
+          job.controller?.abort();
+        }
       }
       pump();
+    },
+
+    /**
+     * Calls `done` once, when nothing in a composer's tray is on its way any more ("ready") or a
+     * file failed ("failed"), then stops listening. For a send that waits for its files.
+     * Returns a function that stops listening early.
+     */
+    whenSettled(composer: string, done: (result: Settled) => void): () => void {
+      let over = false;
+      let stop = () => {};
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const end = () => {
+        over = true;
+        stop();
+        clearTimeout(timer);
+      };
+      const check = () => {
+        if (over) return;
+        const items = useUploadStore.getState().lists[composer] ?? NO_ITEMS;
+        const failed = items.some((item) => item.status === "failed");
+        if (!failed && items.some(inFlight)) return;
+        // Stop first: `done` may change the tray (a send takes its files), which must not
+        // call it again.
+        end();
+        done(failed ? "failed" : "ready");
+      };
+      stop = useUploadStore.subscribe(check);
+      timer = setTimeout(check, 0);
+      return end;
+    },
+
+    /** Discards finished files no tray holds (a refused edit whose editor could not reopen). */
+    discardFiles(ids: readonly string[]): void {
+      discardQuietly([...ids]);
     },
 
     dismissNotice(composer: string): void {
@@ -724,6 +821,7 @@ const browserDeps: UploadDeps = {
   remember: rememberLocalFile,
   announce: (message) => announceToReaders(message, "uploads"),
   newKey,
+  online: () => typeof navigator === "undefined" || navigator.onLine !== false,
 };
 
 /** The tab's upload queue. */

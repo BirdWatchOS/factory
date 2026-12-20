@@ -66,8 +66,8 @@ export function postToForm(form: UploadForm, file: Blob, options: PostOptions): 
       if (request.status >= 200 && request.status < 300) resolve();
       else reject(new UploadRefusedError(request.status));
     };
-    // A CORS refusal looks like a network error to the page; a retry after the back-off
-    // sorts it out from a dropped connection, and a form that keeps failing ends as failed.
+    // A CORS refusal looks like a network error to the page. The queue tells them apart: tries
+    // that fail before a byte is sent while the browser is online end as failed.
     request.onerror = () => {
       settle();
       reject(new UploadNetworkError());
@@ -148,5 +148,18 @@ export function backoffMs(attempt: number): number {
 
 /** An upload with no progress for this long fails instead of waiting on. */
 export const GIVE_UP_MS = 10 * 60 * 1000;
+/**
+ * A post that sends no bytes for this long counts as a lost connection: it is stopped and tried
+ * again, since a connection can hang for many minutes without an error (a laptop waking up, a
+ * change of Wi-Fi).
+ */
+export const STALL_MS = 45 * 1000;
+/** When the browser comes back online, a post with no bytes sent for this long starts again. */
+export const WAKE_STALL_MS = 5 * 1000;
+/**
+ * Tries in a row that fail before a byte is sent while the browser says it is online (a CORS
+ * refusal, a server that keeps failing): after this many the upload fails instead of waiting.
+ */
+export const ONLINE_TRIES = 4;
 /** A form this close to its end is replaced (the upload start again, same key) before a try. */
 export const FORM_MARGIN_MS = 60 * 1000;

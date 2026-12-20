@@ -43,20 +43,14 @@ import { AttachButton } from "~/features/files/attach-button";
 import { AttachmentTray } from "~/features/files/attachment-tray";
 import { useComposerFiles } from "~/features/files/composer-files";
 import type { Picked } from "~/features/files/intake";
-import {
-  inFlight,
-  sendRule,
-  type UploadItem,
-  uploadingLabel,
-  uploads,
-} from "~/features/files/upload-store";
+import { failedUploadText, sendRule, uploadingLabel, uploads } from "~/features/files/upload-store";
 import { newKey } from "~/lib/board";
 import { taskSearch, threadSearch } from "~/lib/navigation";
 
 import { useComposerBanners } from "./banners";
+import { keepDraftFiles } from "./draft-files";
 import {
   type ComposerTarget,
-  type DraftFile,
   draftKeyFor,
   drafts,
   useDraftsHydrated,
@@ -104,18 +98,9 @@ const MENTION_TIP = (
     <Kbd>@</Kbd>
   </span>
 );
-/** A ready chip's file as a saved draft keeps it. */
-function draftFileOf(item: UploadItem): DraftFile {
-  return {
-    id: item.fileId!,
-    name: item.name,
-    type: item.type,
-    size: item.size,
-    width: item.width,
-    height: item.height,
-    readyAt: item.readyAt ?? Date.now(),
-  };
-}
+
+// Finished files go into the saved drafts from the tab's upload queue, open box or not.
+if (typeof window !== "undefined") keepDraftFiles(uploads);
 
 /**
  * The composer card: banners, optional formatting row, the upload tray, the editor and the
@@ -287,7 +272,10 @@ function LiveComposer({
       tooLong: isTooLong(text.length),
       items: uploads.list(draftKey),
     });
-    if (!rule.enabled) return true;
+    if (!rule.enabled) {
+      setSendWaiting(false);
+      return true;
+    }
     if (rule.waits) {
       // Send waits in the composer: the text stays editable, and it goes when the files finish.
       setSendWaiting(true);
@@ -397,35 +385,14 @@ function LiveComposer({
     if (saved.length > 0) uploads.restore(draftKey, target.board, saved);
   }, [draftKey, target.board]);
 
-  // The finished files go into the saved draft, so they survive a reload. The first run sees
-  // the tray as it was before the draft's files came back, and is skipped.
-  const readyFiles = files.summary.ready;
-  const seenFiles = useRef(false);
-  useEffect(() => {
-    if (!seenFiles.current) {
-      seenFiles.current = true;
-      return;
-    }
-    drafts.setAttachments(draftKey, readyFiles.filter((item) => item.fileId).map(draftFileOf));
-  }, [draftKey, readyFiles]);
-
-  // A send that waits for its files goes when the last one finishes, or stops when one fails.
+  // A send that waits for its files goes when the last one finishes, if it still can (the
+  // person may have canceled every file of an empty message), or stops when one fails.
   useEffect(() => {
     if (!sendWaiting) return;
-    const check = () => {
-      const items = uploads.list(draftKey);
-      if (items.some((item) => item.status === "failed")) setSendWaiting(false);
-      else if (!items.some(inFlight)) {
-        if (editor) submit(editor);
-        else setSendWaiting(false);
-      }
-    };
-    const timer = window.setTimeout(check, 0);
-    const stop = uploads.useUploadStore.subscribe(check);
-    return () => {
-      window.clearTimeout(timer);
-      stop();
-    };
+    return uploads.whenSettled(draftKey, (result) => {
+      setSendWaiting(false);
+      if (result === "ready" && editor) submit(editor);
+    });
   }, [sendWaiting, draftKey, editor, submit]);
 
   // Text put back from outside (a refused send into an empty box, Edit on a failed send)
@@ -565,7 +532,10 @@ function LiveComposer({
           />
         ) : null
       }
-      validation={lengthError(draftLength)}
+      validation={
+        lengthError(draftLength) ??
+        (files.summary.failed.length > 0 ? failedUploadText(files.summary.failed) : null)
+      }
     >
       <LinkPopover
         anchor={anchor}

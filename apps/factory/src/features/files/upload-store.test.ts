@@ -1,7 +1,7 @@
 import { BoardError } from "@birdwatch/factory-backend/lib/errors";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { chipStatus, removeLabel } from "./attachment-tray";
+import { chipStatus, removeLabel, tileStatus } from "./attachment-tray";
 import { filesChange, removeFilesQuestion } from "./edit-files";
 import type { FileView } from "./file-urls";
 import {
@@ -56,8 +56,11 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
-/** A fake server and S3: every start, post and finish waits until the test answers it. */
-function setup() {
+/**
+ * A fake server and S3: every start, post and finish waits until the test answers it. The
+ * browser says it is offline unless `online` is set, so a network error is a lost connection.
+ */
+function setup({ online = false }: { online?: boolean } = {}) {
   let ids = 0;
   const starts: {
     args: { name: string; idempotencyKey?: string };
@@ -98,6 +101,7 @@ function setup() {
     remember: () => {},
     announce: (message) => said.push(message),
     newKey: () => `k${++ids}`,
+    online: () => online,
   };
   const queue = createUploadQueue(deps);
   const pending = (id: string, expiresAt = Date.now() + 600_000) => ({
@@ -279,6 +283,129 @@ describe("the upload queue", () => {
     });
   });
 
+  it("stops a post that sends nothing for 45 s and waits for the connection", async () => {
+    const t = setup();
+    t.queue.attach(ME, "main", { files: files(1), folders: [] });
+    await flush();
+    t.starts[0]!.answer.resolve(t.pending("att_0", Date.now() + 3_000_000));
+    await flush();
+    // Some bytes go, then the connection hangs without an error.
+    t.posts[0]!.options.onProgress(3);
+    await vi.advanceTimersByTimeAsync(40_000);
+    expect(t.queue.list(ME)[0]!.status).toBe("uploading");
+    await vi.advanceTimersByTimeAsync(6_000);
+    expect(t.posts[0]!.options.signal.aborted).toBe(true);
+    expect(t.queue.list(ME)[0]!.status).toBe("offline");
+    expect(chipStatus(t.queue.list(ME)[0]!, Date.now())).toBe("Waiting for connection");
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(t.posts).toHaveLength(2);
+  });
+
+  it("starts a hung post again at once when the browser comes back online", async () => {
+    const t = setup();
+    t.queue.attach(ME, "main", { files: files(1), folders: [] });
+    await flush();
+    t.starts[0]!.answer.resolve(t.pending("att_0", Date.now() + 3_000_000));
+    await flush();
+    await vi.advanceTimersByTimeAsync(2_000);
+    // A post that sent bytes a moment ago is left alone.
+    t.posts[0]!.options.onProgress(3);
+    t.queue.wake();
+    await flush();
+    expect(t.posts).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(6_000);
+    t.queue.wake();
+    await flush();
+    expect(t.posts[0]!.options.signal.aborted).toBe(true);
+    expect(t.posts).toHaveLength(2);
+    expect(t.queue.list(ME)[0]!.status).toBe("uploading");
+  });
+
+  it("fails, not waits, when tries fail before a byte is sent while the browser is online", async () => {
+    const t = setup({ online: true });
+    // Waits out the back-off until the next try posts.
+    const nextTry = async () => {
+      const count = t.posts.length;
+      for (let i = 0; i < 200 && t.posts.length === count; i++) {
+        await vi.advanceTimersByTimeAsync(1_000);
+      }
+    };
+    t.queue.attach(ME, "main", { files: files(1), folders: [] });
+    await flush();
+    t.starts[0]!.answer.resolve(t.pending("att_0", Date.now() + 3_000_000));
+    await flush();
+    for (let i = 0; i < 3; i++) {
+      t.posts.at(-1)!.answer.reject(new UploadNetworkError());
+      await flush();
+      expect(t.queue.list(ME)[0]!.status).toBe("offline");
+      await nextTry();
+    }
+    // A try that got bytes through is a lost connection, and starts the count again.
+    t.posts.at(-1)!.options.onProgress(3);
+    t.posts.at(-1)!.answer.reject(new UploadNetworkError());
+    await flush();
+    for (let i = 0; i < 3; i++) {
+      await nextTry();
+      t.posts.at(-1)!.answer.reject(new UploadNetworkError());
+      await flush();
+      expect(t.queue.list(ME)[0]!.status).toBe("offline");
+    }
+    await nextTry();
+    t.posts.at(-1)!.answer.reject(new UploadNetworkError());
+    await flush();
+    expect(t.queue.list(ME)[0]).toMatchObject({ status: "failed", error: "Upload failed. Retry." });
+  });
+
+  it("counts the 10 minutes from an upload's turn, not from when it was added", async () => {
+    const t = setup();
+    t.queue.attach(ME, "main", { files: files(4), folders: [] });
+    await flush();
+    // The first three take 11 minutes; the fourth waits in the line meanwhile.
+    await vi.advanceTimersByTimeAsync(11 * 60_000);
+    for (let i = 0; i < 3; i++)
+      t.starts[i]!.answer.resolve({
+        id: `att_${i}`,
+        state: "ready",
+        file: view(`att_${i}`, `f${i}.txt`, 6),
+      });
+    await flush();
+    expect(t.starts).toHaveLength(4);
+    t.starts[3]!.answer.reject(new UploadNetworkError());
+    await flush();
+    expect(t.queue.list(ME)[3]!.status).toBe("offline");
+  });
+
+  it("tells a waiting send once when its tray settles, even after canceling its only file", async () => {
+    const t = setup();
+    t.queue.attach(ME, "main", { files: files(1), folders: [] });
+    await flush();
+    const results: string[] = [];
+    t.queue.whenSettled(ME, (result) => results.push(result));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(results).toEqual([]);
+    t.queue.remove(t.queue.list(ME)[0]!.localId);
+    expect(results).toEqual(["ready"]);
+    // A later upload in the same tray changes nothing: the wait is over.
+    t.queue.attach(ME, "main", { files: files(1), folders: [] });
+    await flush();
+    t.queue.remove(t.queue.list(ME)[0]!.localId);
+    expect(results).toEqual(["ready"]);
+    // A failure ends it too, and a send that takes the files inside `done` is told only once.
+    t.queue.attach(ME, "main", { files: files(1), folders: [] });
+    await flush();
+    t.queue.whenSettled(ME, (result) => {
+      results.push(result);
+      t.queue.clear(ME);
+    });
+    t.starts
+      .at(-1)!
+      .answer.reject(
+        new BoardError({ code: "forbidden", message: "You can't post on Main.", status: 403 }),
+      );
+    await flush();
+    expect(results).toEqual(["ready", "failed"]);
+  });
+
   it("retries a failed upload", async () => {
     const t = setup();
     t.queue.attach(ME, "main", { files: files(1), folders: [] });
@@ -432,6 +559,11 @@ describe("what the tray and Send show", () => {
         now,
       ),
     ).toBe("45%");
+    expect(tileStatus(item("waiting"), now)).toBe("Waiting");
+    expect(tileStatus(item("offline"), now)).toBe("Waiting for connection");
+    expect(tileStatus(item("uploading"), now)).toBe("Starting…");
+    expect(tileStatus(item("uploading", { startedAt: now - 1_000 }), now)).toBeNull();
+    expect(tileStatus(item("ready"), now)).toBeNull();
     expect(removeLabel(item("uploading"))).toBe("Cancel upload of report.pdf");
     expect(removeLabel(item("ready"))).toBe("Remove report.pdf");
     expect(uploadingLabel(2)).toBe("Uploading 2 files…");
@@ -488,6 +620,15 @@ describe("editing a message's files", () => {
       title: "Remove report.pdf from this message?",
       description: "It will be deleted for everyone.",
     });
-    expect(removeFilesQuestion([a, b]).title).toBe("Remove 2 files from this message?");
+    expect(removeFilesQuestion([a, b])).toEqual({
+      title: "Remove 2 files from this message?",
+      description: "report.pdf and chart.png will be deleted for everyone.",
+    });
+    expect(
+      removeFilesQuestion([a, b, { name: "a-very-long-screenshot-name-from-a-phone-camera.png" }])
+        .description,
+    ).toBe(
+      "report.pdf, chart.png and a-very-long-screenshot-na…one-camera.png will be deleted for everyone.",
+    );
   });
 });

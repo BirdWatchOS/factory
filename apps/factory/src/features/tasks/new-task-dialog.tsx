@@ -42,6 +42,7 @@ import {
   Suspense,
   type FormEvent,
   type KeyboardEvent,
+  type RefObject,
   useEffect,
   useId,
   useRef,
@@ -116,6 +117,9 @@ export interface NewTaskDialogProps {
   onCreated?: ((taskId: string) => void) | undefined;
 }
 
+/** The open form's way of closing, which asks first while files upload. */
+type CloseGuard = RefObject<(() => void) | null>;
+
 export function NewTaskDialog({
   board,
   open,
@@ -124,8 +128,15 @@ export function NewTaskDialog({
   links = NO_LINKS,
   onCreated,
 }: NewTaskDialogProps) {
+  const closeGuardRef: CloseGuard = useRef(null);
   return (
-    <Dialog onOpenChange={onOpenChange} open={open}>
+    <Dialog
+      onOpenChange={(next) => {
+        if (!next && closeGuardRef.current) closeGuardRef.current();
+        else onOpenChange(next);
+      }}
+      open={open}
+    >
       {open ? (
         <NewTaskForm
           board={board}
@@ -133,6 +144,7 @@ export function NewTaskDialog({
           links={links}
           onCreated={onCreated}
           onOpenChange={onOpenChange}
+          closeGuardRef={closeGuardRef}
         />
       ) : null}
     </Dialog>
@@ -148,8 +160,10 @@ function NewTaskForm({
   links: locked,
   onCreated,
   onOpenChange,
+  closeGuardRef,
 }: Pick<NewTaskDialogProps, "board" | "title" | "onCreated" | "onOpenChange"> & {
   links: readonly PickedRoot[];
+  closeGuardRef: CloseGuard;
 }) {
   const draftKey = JSON.stringify([board, ...locked.map((link) => link.id).sort()]);
   const baseId = useId();
@@ -217,8 +231,9 @@ function NewTaskForm({
     event?.preventDefault();
     const items = uploads.list(tray);
     const failed = items.filter((item) => item.status === "failed");
+    // Every way out but waiting below ends a create that waited.
+    setWaiting(false);
     if (!ready || failed.length > 0) {
-      setWaiting(false);
       if (!title) {
         setError("Give the task a title.");
         titleRef.current?.focus();
@@ -233,7 +248,6 @@ function NewTaskForm({
       setWaiting(true);
       return;
     }
-    setWaiting(false);
     const taken = uploads.take(tray);
     const attachments = taken.map((item) => item.fileId!);
     const sent = draft;
@@ -287,26 +301,25 @@ function NewTaskForm({
   // refused puts its draft and files back after this.
   useEffect(() => () => uploads.clear(tray), [tray]);
 
-  // A create that waits for its files goes when the last one finishes, or stops when one fails.
+  // A create that waits for its files goes when the last one finishes, or says which file
+  // failed. Once is enough: it stops listening then.
   useEffect(() => {
     if (!waiting) return;
-    const check = () => {
-      const items = uploads.list(tray);
-      if (items.some(inFlight) && !items.some((item) => item.status === "failed")) return;
-      submit();
-    };
-    const timer = window.setTimeout(check, 0);
-    const stop = uploads.useUploadStore.subscribe(check);
-    return () => {
-      window.clearTimeout(timer);
-      stop();
-    };
+    return uploads.whenSettled(tray, () => submit());
   }, [waiting, tray, submit]);
   const uploading = files.summary.uploading;
-  const cancel = () => {
-    if (uploading > 0) setConfirmDiscard(true);
+  // Every way of closing (Cancel, Escape, a click outside, the close button) asks first while
+  // files upload.
+  const cancel = useStableCallback(() => {
+    if (uploads.list(tray).some(inFlight)) setConfirmDiscard(true);
     else onOpenChange(false);
-  };
+  });
+  useEffect(() => {
+    closeGuardRef.current = cancel;
+    return () => {
+      closeGuardRef.current = null;
+    };
+  }, [closeGuardRef, cancel]);
 
   const onKeyDown = (event: KeyboardEvent<HTMLFormElement>) => {
     if (

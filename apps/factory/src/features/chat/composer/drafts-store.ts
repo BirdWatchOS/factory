@@ -309,12 +309,22 @@ export const drafts = {
     patchDraft(key, { toolbarOpen });
   },
   /**
-   * The finished files in the box, so they come back after a reload. New files forget the key
-   * of an earlier failed send, as new text does.
+   * Adds and removes files of a saved draft, keeping the others: what one tab changed, so it
+   * never drops files another tab put in the same draft. A change forgets the key of an
+   * earlier failed send, as new text does.
    */
-  setAttachments(key: string, attachments: DraftFile[]): void {
-    if (sameDraftFiles(drafts.get(key).attachments, attachments)) return;
-    patchDraft(key, { attachments, idempotencyKey: null });
+  changeAttachments(
+    key: string,
+    change: { add: readonly DraftFile[]; remove: readonly string[] },
+  ): void {
+    const current = drafts.get(key).attachments;
+    const removed = new Set(change.remove);
+    const kept = current.filter((file) => !removed.has(file.id));
+    const known = new Set(kept.map((file) => file.id));
+    const added = change.add.filter((file) => !known.has(file.id) && !removed.has(file.id));
+    const next = [...kept, ...added].slice(0, 10);
+    if (sameDraftFiles(current, next)) return;
+    patchDraft(key, { attachments: next, idempotencyKey: null });
   },
   /** After a send: the box is empty again, files too. The toolbar stays as it was. */
   clearText(key: string): void {

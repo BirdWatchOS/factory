@@ -1,8 +1,10 @@
 // The upload tray: one row of chips at the top of a composer's body, above the text, scrolling
 // sideways inside the composer when full. Images and videos show as 64 px tiles of the local copy;
 // other files as a chip with their kind icon, name and size. While a file uploads, a 3 px bar runs
-// along the chip's bottom edge (file chips also say "45% · about 2 min left"); its X cancels the
-// upload. A failed chip says why and offers Retry. The chips are a list labelled "Attachments".
+// along the chip's bottom edge (file chips also say "45% · about 2 min left"; a tile says
+// "Waiting", "Starting…" or "Waiting for connection" over its picture); its X cancels the upload,
+// and focus moves to the next chip's X (or the text when none is left). A failed chip says why
+// and offers Retry. The chips are a list labelled "Attachments".
 // After t3code@cba2f06 apps/web/src/components/chat/ComposerAttachmentStrip.tsx
 // (ComposerAttachmentMediaRow and ComposerAttachmentFileList).
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
@@ -45,6 +47,13 @@ export function chipStatus(item: UploadItem, now: number): string {
   }
 }
 
+/** What a tile says over its picture: only while it waits or starts, not while bytes go. */
+export function tileStatus(item: UploadItem, now: number): string | null {
+  if (item.status === "waiting" || item.status === "offline") return chipStatus(item, now);
+  if (item.status === "uploading" && item.startedAt === null) return chipStatus(item, now);
+  return null;
+}
+
 /** The X's label: cancel while it uploads, remove once done. */
 export function removeLabel(item: Pick<UploadItem, "status" | "name">): string {
   return inFlight(item) ? `Cancel upload of ${item.name}` : `Remove ${item.name}`;
@@ -59,23 +68,43 @@ function showsTile(item: UploadItem): boolean {
   return item.localUrl !== null || item.fileId !== null;
 }
 
-function ProgressBar({ item }: { item: UploadItem }) {
+/** The bar along a chip's bottom edge, clipped to its rounded corners. */
+function ProgressBar({ item, now }: { item: UploadItem; now: number }) {
   const percent = item.size > 0 ? Math.round((item.loaded / item.size) * 100) : 0;
   return (
-    <div
-      aria-label={`Uploading ${item.name}`}
-      aria-valuemax={100}
-      aria-valuemin={0}
-      aria-valuenow={percent}
-      className="absolute inset-x-0 bottom-0 h-[3px] bg-foreground/10"
-      role="progressbar"
-    >
+    <div className="pointer-events-none absolute inset-0 overflow-hidden rounded-[inherit]">
       <div
-        className="h-full bg-primary transition-[width] duration-200 motion-reduce:transition-none"
-        style={{ width: `${percent}%` }}
-      />
+        aria-label={`Uploading ${item.name}`}
+        aria-valuemax={100}
+        aria-valuemin={0}
+        aria-valuenow={percent}
+        aria-valuetext={chipStatus(item, now)}
+        className="absolute inset-x-0 bottom-0 h-[3px] bg-foreground/10"
+        role="progressbar"
+      >
+        <div
+          className="h-full bg-primary transition-[width] duration-200 motion-reduce:transition-none"
+          style={{ width: `${percent}%` }}
+        />
+      </div>
     </div>
   );
+}
+
+/**
+ * Removes a chip, then moves focus to the next chip's X, the one before, or the text when the
+ * tray is empty, so a keyboard user never lands on the page's start.
+ */
+function removeAndRefocus(item: UploadItem, button: HTMLElement) {
+  const row = button.closest("li");
+  const neighbour = (
+    row?.nextElementSibling ?? row?.previousElementSibling
+  )?.querySelector<HTMLElement>("[data-remove-chip]");
+  const editor = button
+    .closest("form, [role='dialog']")
+    ?.querySelector<HTMLElement>("[contenteditable='true']");
+  uploads.remove(item.localId);
+  (neighbour ?? editor)?.focus();
 }
 
 function RemoveButton({ item }: { item: UploadItem }) {
@@ -84,7 +113,8 @@ function RemoveButton({ item }: { item: UploadItem }) {
     <button
       aria-label={label}
       className="absolute end-1 top-1 z-10 flex size-6 items-center justify-center rounded-full bg-background/90 text-muted-foreground shadow-xs ring-1 ring-border/60 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:after:absolute pointer-coarse:after:size-11"
-      onClick={() => uploads.remove(item.localId)}
+      data-remove-chip=""
+      onClick={(event) => removeAndRefocus(item, event.currentTarget)}
       title={label}
       type="button"
     >
@@ -93,7 +123,15 @@ function RemoveButton({ item }: { item: UploadItem }) {
   );
 }
 
-function Tile({ item, onOpen }: { item: UploadItem; onOpen: (opener: HTMLElement) => void }) {
+function Tile({
+  item,
+  now,
+  onOpen,
+}: {
+  item: UploadItem;
+  now: number;
+  onOpen: (opener: HTMLElement) => void;
+}) {
   const [broken, setBroken] = useState(false);
   const video = item.type.startsWith("video/");
   const src = item.localUrl ?? (item.fileId ? previewUrl(item.fileId) : null);
@@ -122,32 +160,43 @@ function Tile({ item, onOpen }: { item: UploadItem; onOpen: (opener: HTMLElement
         src={src}
       />
     );
+  const status = tileStatus(item, now);
+  // Only the picture is clipped, so the X's touch area can reach past the tile's corner.
   return (
-    <div className="relative size-16 shrink-0 overflow-hidden rounded-lg border border-border/80 bg-muted">
-      {canOpen ? (
-        <button
-          aria-label={`Open image ${item.name}`}
-          className="flex size-full cursor-zoom-in items-center justify-center outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-          onClick={(event) => onOpen(event.currentTarget)}
-          type="button"
+    <div className="relative size-16 shrink-0 rounded-lg border border-border/80 bg-muted">
+      <div className="size-full overflow-hidden rounded-[inherit]">
+        {canOpen ? (
+          <button
+            aria-label={`Open image ${item.name}`}
+            className="flex size-full cursor-zoom-in items-center justify-center outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+            onClick={(event) => onOpen(event.currentTarget)}
+            type="button"
+          >
+            {picture}
+          </button>
+        ) : (
+          <div
+            aria-label={item.name}
+            className="flex size-full items-center justify-center"
+            role="img"
+          >
+            {picture}
+          </div>
+        )}
+      </div>
+      {status ? (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 bottom-0 rounded-b-[inherit] bg-black/65 px-1 pt-0.5 pb-1.5 text-center text-[10px] leading-3 text-white"
         >
-          {picture}
-        </button>
-      ) : (
-        <div
-          aria-label={item.name}
-          className="flex size-full items-center justify-center"
-          role="img"
-        >
-          {picture}
-        </div>
-      )}
-      {video && item.durationMs !== null ? (
+          {status}
+        </span>
+      ) : video && item.durationMs !== null ? (
         <span className="pointer-events-none absolute start-1 bottom-1.5 rounded bg-black/65 px-1 text-[10px] leading-4 text-white tabular-nums">
           {formatDuration(item.durationMs)}
         </span>
       ) : null}
-      {inFlight(item) ? <ProgressBar item={item} /> : null}
+      {inFlight(item) ? <ProgressBar item={item} now={now} /> : null}
       <RemoveButton item={item} />
     </div>
   );
@@ -159,7 +208,7 @@ function FileChip({ item, now }: { item: UploadItem; now: number }) {
   return (
     <div
       className={cn(
-        "relative flex h-16 w-60 max-w-60 shrink-0 items-center gap-2.5 overflow-hidden rounded-lg border bg-background ps-2.5 pe-8",
+        "relative flex h-16 w-60 max-w-60 shrink-0 items-center gap-2.5 rounded-lg border bg-background ps-2.5 pe-8",
         failed ? "border-destructive/70" : "border-border/80",
       )}
     >
@@ -197,7 +246,7 @@ function FileChip({ item, now }: { item: UploadItem; now: number }) {
           Retry
         </Button>
       ) : null}
-      {inFlight(item) ? <ProgressBar item={item} /> : null}
+      {inFlight(item) ? <ProgressBar item={item} now={now} /> : null}
       <RemoveButton item={item} />
     </div>
   );
@@ -227,14 +276,14 @@ export function AttachmentTray({ composer, className }: { composer: string; clas
     <ul
       aria-label="Attachments"
       className={cn(
-        "-mx-1 flex min-w-0 gap-2 overflow-x-auto overscroll-x-contain px-1 pt-1 pb-2 scrollbar-thin",
+        "-mx-1.5 flex min-w-0 gap-2 overflow-x-auto overscroll-x-contain px-1.5 pt-1.5 pb-2 scrollbar-thin",
         className,
       )}
     >
       {items.map((item) => (
         <li className="shrink-0" key={item.localId}>
           {showsTile(item) ? (
-            <Tile item={item} onOpen={(opener) => open(item, opener)} />
+            <Tile item={item} now={now} onOpen={(opener) => open(item, opener)} />
           ) : (
             <FileChip item={item} now={now} />
           )}

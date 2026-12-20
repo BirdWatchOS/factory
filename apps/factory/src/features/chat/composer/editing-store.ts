@@ -2,10 +2,14 @@
 // closes the first. Not persisted.
 import { create } from "zustand";
 
+import type { ReadyFile } from "~/features/files/upload-store";
+
 interface Reopen {
   id: string;
   markdown: string;
   error: string;
+  /** Files the refused save added, put back as chips. */
+  files: ReadyFile[];
 }
 
 interface EditingState {
@@ -46,9 +50,14 @@ export function isEditorShown(id: string): boolean {
  * Opens the editor again after a save failed, unless another message is being edited by now.
  * Returns false when it could not, so the caller can show the error another way.
  */
-export function reopenEditor(id: string, markdown: string, error: string): boolean {
+export function reopenEditor(
+  id: string,
+  markdown: string,
+  error: string,
+  files: ReadyFile[] = [],
+): boolean {
   const { editingId } = useEditingStore.getState();
   if (editingId !== null && editingId !== id) return false;
-  useEditingStore.setState({ editingId: id, reopen: { id, markdown, error } });
+  useEditingStore.setState({ editingId: id, reopen: { id, markdown, error, files } });
   return true;
 }

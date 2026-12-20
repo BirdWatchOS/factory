@@ -74,6 +74,7 @@ import {
   failedUploadText,
   inFlight,
   readyFileOf,
+  type Settled,
   uploadingLabel,
   uploads,
 } from "~/features/files/upload-store";
@@ -329,9 +330,11 @@ function NewThreadForm({
     !isTooLong(draft.body.length);
   const submit = useStableCallback(() => {
     if (submitted.current) return;
-    if (!canPost || destinationInfo.isError) return;
     const body = editor ? getComposerMarkdown(editor) : draft.body;
     const items = uploads.list(tray);
+    // Every way out but waiting below ends a post that waited.
+    setWaiting(false);
+    if (!canPost || destinationInfo.isError) return;
     if (!draft.title.trim()) {
       setError("Give the thread a topic.");
       titleRef.current?.focus();
@@ -349,7 +352,6 @@ function NewThreadForm({
     }
     const failed = items.filter((item) => item.status === "failed");
     if (failed.length > 0) {
-      setWaiting(false);
       setError(failedUploadText(failed));
       return;
     }
@@ -360,24 +362,24 @@ function NewThreadForm({
       return;
     }
     submitted.current = true;
-    setWaiting(false);
     post({ ...draft, body });
   });
-  // A post that waits for its files goes when the last one finishes, or stops when one fails.
+  // A post that waits for its files goes when the last one finishes, if it still can (the
+  // person may have canceled the only file of an empty post), or says which file failed.
+  const settle = useStableCallback((result: Settled) => {
+    setWaiting(false);
+    const items = uploads.list(tray);
+    if (result === "failed") {
+      setError(failedUploadText(items.filter((item) => item.status === "failed")));
+      return;
+    }
+    const body = editor ? getComposerMarkdown(editor) : draft.body;
+    if (draft.title.trim() && (body.trim() || items.length > 0)) submit();
+  });
   useEffect(() => {
     if (!waiting) return;
-    const check = () => {
-      const items = uploads.list(tray);
-      if (items.some(inFlight) && !items.some((item) => item.status === "failed")) return;
-      submit();
-    };
-    const timer = window.setTimeout(check, 0);
-    const stop = uploads.useUploadStore.subscribe(check);
-    return () => {
-      window.clearTimeout(timer);
-      stop();
-    };
-  }, [waiting, tray, submit]);
+    return uploads.whenSettled(tray, settle);
+  }, [waiting, tray, settle]);
   const uploading = files.summary.uploading;
   const cancel = () => {
     if (uploading > 0) setConfirmDiscard(true);

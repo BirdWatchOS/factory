@@ -145,7 +145,7 @@ describe("drafts in two tabs", () => {
       height: 48,
       readyAt: now,
     };
-    a.drafts.drafts.setAttachments(ENG, [file]);
+    a.drafts.drafts.changeAttachments(ENG, { add: [file], remove: [] });
     // Files alone make a draft: it is stored and comes back in a new tab.
     const b = await openTab();
     expect(b.drafts.drafts.get(ENG).attachments).toEqual([file]);
@@ -156,13 +156,41 @@ describe("drafts in two tabs", () => {
       idempotencyKey: "key-1",
       attachments: [file],
     });
-    b.drafts.drafts.setAttachments(ENG, []);
+    b.drafts.drafts.changeAttachments(ENG, { add: [], remove: [file.id] });
     expect(b.drafts.drafts.get(ENG).idempotencyKey).toBeNull();
-    b.drafts.drafts.setAttachments(ENG, [file]);
+    b.drafts.drafts.changeAttachments(ENG, { add: [file], remove: [] });
     b.drafts.drafts.clearText(ENG);
     expect(JSON.parse(stored(ENG)!)).toMatchObject({ deleted: true });
     const c = await openTab();
     expect(c.drafts.drafts.get(ENG).attachments).toEqual([]);
+  });
+
+  it("adds and removes one tab's files without dropping another tab's", async () => {
+    const shot = (id: string) => ({
+      id,
+      name: `${id}.png`,
+      type: "image/png",
+      size: 2048,
+      width: 64,
+      height: 48,
+      readyAt: now,
+    });
+    const a = await openTab();
+    const b = await openTab();
+    let mark = storage.log.length;
+    a.drafts.drafts.changeAttachments(ENG, { add: [shot("att_a")], remove: [] });
+    b.hear(mark);
+    // Tab B pastes an image and removes it again: tab A's file stays in the draft.
+    mark = storage.log.length;
+    b.drafts.drafts.changeAttachments(ENG, { add: [shot("att_b")], remove: [] });
+    b.drafts.drafts.changeAttachments(ENG, { add: [], remove: ["att_b"] });
+    a.hear(mark);
+    expect(a.drafts.drafts.get(ENG).attachments.map((file) => file.id)).toEqual(["att_a"]);
+    expect(b.drafts.drafts.get(ENG).attachments.map((file) => file.id)).toEqual(["att_a"]);
+    // Writing what is already there writes nothing, so two tabs never echo each other.
+    mark = storage.log.length;
+    a.drafts.drafts.changeAttachments(ENG, { add: [shot("att_a")], remove: [] });
+    expect(storage.log.length).toBe(mark);
   });
 
   it("moves drafts from the old single map", async () => {
