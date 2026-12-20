@@ -58,7 +58,7 @@ own or on the person's own [machine](../design/02-glossary.md#harnesses). Machin
 | New chat       | `app/(signed-in)/chat/page.tsx` and `new-chat-page.tsx`                                                                                                    |
 | One chat       | `app/(signed-in)/chat/[sessionId]/page.tsx` and `session-page.tsx`                                                                                         |
 | Shared pieces  | `features/harness-chat/*`: the rows, the composer, the hook that reads new events, and the reducer that maps events to rows                                |
-| Sidebar link   | `shell/sidebar/nav-items.tsx`: **Chat** in the board's sidebar menu opens `/chat`                                                                          |
+| Sidebar link   | None: `/chat` is for testing, and `shell/sidebar/nav-items.tsx` has no **Chat** item (D151)                                                                |
 | Continue limit | `features/harness-chat/continue-limit-menu.tsx`: the menu in the composer's footer that sets the session's continue limit                                  |
 
 ## Session screens
