@@ -20,6 +20,7 @@ import {
 } from "./lib/caller";
 import { leaveChannel, updateChannel } from "./lib/channels";
 import { postMessage } from "./lib/content";
+import { EVENT_SCAN, THREAD_WINDOW } from "./lib/reads";
 import { searchMessages } from "./lib/search";
 import { BoardError } from "./lib/errors";
 import { sha256Hex } from "./lib/hash";
@@ -238,8 +239,9 @@ async function vaultBoard() {
 
 describe("the two forms agree", () => {
   // eng: private (ana, bo, service:ci). eng/db: public members-only (ana). eng/sec and
-  // eng/sec/x: private (bo). ops and eng_x: everyone channels. Paths with no row: ops/sub,
-  // eng/norow, eng/db/x, eng/sec/x/deep, engine, engyx/a and an eight-segment path.
+  // eng/sec/x: private (bo, plus cy and service:deep, who are not in eng). ops and eng_x:
+  // everyone channels. Paths with no row: ops/sub, eng/norow, eng/db/x, eng/sec/x/deep, engine,
+  // engyx/a and an eight-segment path.
   async function ruleBoard() {
     const x = await setup();
     await addChannel(x.t, "ops");
@@ -249,8 +251,9 @@ describe("the two forms agree", () => {
       members: ["user:ana", "user:bo", "service:ci"],
     });
     await addChannel(x.t, "eng/db", { members: ["user:ana"] });
-    await addChannel(x.t, "eng/sec", { visibility: "private", members: ["user:bo"] });
-    await addChannel(x.t, "eng/sec/x", { visibility: "private", members: ["user:bo"] });
+    const inner = ["user:bo", "user:cy", "service:deep"];
+    await addChannel(x.t, "eng/sec", { visibility: "private", members: inner });
+    await addChannel(x.t, "eng/sec/x", { visibility: "private", members: inner });
     await legacyTask(x.t, "user:bo", "eng/sec", "a task in a private channel");
     return x;
   }
@@ -277,8 +280,12 @@ describe("the two forms agree", () => {
     "a member of eng only": person("ana"),
     "a member of eng and eng/sec": person("bo"),
     "an owner in neither": person("toan", "owner"),
+    "a member of eng/sec and eng/sec/x but not eng": person("cy"),
     "an agent profile of the first": person("ana", "member", "claude"),
     "a service with eng/ read, in eng": service("ci", [{ channel: "eng/", can: ["read"] }]),
+    "a service with eng/ read, in eng/sec but not eng": service("deep", [
+      { channel: "eng/", can: ["read"] },
+    ]),
     "a service with * post": service("poster", [{ channel: "*", can: ["post"] }]),
     "a service with ~tasks label": service("tasker", [{ channel: "~tasks", can: ["label"] }]),
     "a service with exact and underscore grants": service("exact", [
@@ -293,6 +300,7 @@ describe("the two forms agree", () => {
   test("readableSql gives can()'s answer for every caller, path and permission", async () => {
     const { t } = await ruleBoard();
     const mismatches: string[] = [];
+    const nullDenied: string[] = [];
     await t.run(async (db) => {
       const b = await boardOf(db);
       for (const [name, raw] of Object.entries(CALLERS)) {
@@ -303,12 +311,13 @@ describe("the two forms agree", () => {
                 from unnest(${PATHS}::text[]) as p(path)`,
           );
           for (const row of rows) {
-            // A NULL channel (an event with no channel) is board-wide: everyone may see it.
-            let expected = true;
-            if (row.path !== null) {
-              await loadPaths(db, caller.access!, [row.path]);
-              expected = can(caller, row.path, perm);
+            // The NULL row is the one deliberate difference, checked on its own below.
+            if (row.path === null) {
+              if (!row.ok) nullDenied.push(`${name} ${perm}`);
+              continue;
             }
+            await loadPaths(db, caller.access!, [row.path]);
+            const expected = can(caller, row.path, perm);
             if (row.ok !== expected) {
               mismatches.push(`${name} ${perm} ${row.path}: SQL ${row.ok}, can() ${expected}`);
             }
@@ -317,6 +326,26 @@ describe("the two forms agree", () => {
       }
     });
     expect(mismatches).toEqual([]);
+    // A NULL column (an event with no channel) is board-wide: it passes for every caller.
+    expect(nullDenied).toEqual([]);
+  });
+
+  test("a NULL column passes readableSql, where can(null) needs a grant on every channel", async () => {
+    const { t } = await ruleBoard();
+    await t.run(async (db) => {
+      const b = await boardOf(db);
+      const narrow = await withAccess(
+        db,
+        b,
+        service("narrow", [{ channel: "ops/", can: ["read"] }]),
+      );
+      const row = await db.one<{ ok: boolean }>(
+        sql`select ${readableSql(narrow, b.id, sql.raw("p.path"))} as ok
+            from (select null::text as path) as p`,
+      );
+      expect(row.ok).toBe(true);
+      expect(can(narrow, null, "read")).toBe(false);
+    });
   });
 
   test("readableChannelsSql is the channels (and the task scope) can() allows", async () => {
@@ -585,6 +614,113 @@ describe("hidden rows never use up a page", () => {
     // bo sees the links.
     const boActivity = await bo.query(api.board.activity, { board, limit: 50 });
     expect(boActivity.rows.filter((r) => r.event.type === "link.added")).toHaveLength(3);
+  });
+
+  test("paging activity and threads to the end skips and repeats nothing", async () => {
+    const { ana, bo } = await vaultBoard();
+    // Readable and hidden roots, interleaved, with replies that move them in activity order.
+    const roots: string[] = [];
+    for (let i = 0; i < 12; i++) {
+      const open = await ana.mutation(api.board.post, { board, channel: "general", text: `o${i}` });
+      roots.push(open.message.id);
+      for (let j = 0; j < 2; j++) {
+        await bo.mutation(api.board.post, { board, channel: "vault", text: `h${i}.${j}` });
+      }
+      if (i % 3 === 0) {
+        await bo.mutation(api.board.post, { board, re: roots[0], text: "x" });
+      }
+    }
+
+    const allEvents = (await ana.query(api.board.activity, { board, limit: 200 })).rows;
+    expect(allEvents.some((r) => r.event.channel === "vault")).toBe(false);
+    const seqs: number[] = [];
+    let before: number | undefined;
+    for (;;) {
+      const page = await ana.query(api.board.activity, {
+        board,
+        limit: 3,
+        ...(before === undefined ? {} : { before }),
+      });
+      seqs.push(...page.rows.map((r) => r.event.seq));
+      if (page.older === null) break;
+      before = page.older;
+    }
+    expect(seqs).toEqual(allEvents.map((r) => r.event.seq));
+
+    for (const order of ["activity", "posted"] as const) {
+      const all = (await ana.query(api.board.threads, { board, order, limit: 100 })).threads;
+      expect(all.map((x) => x.root.id).sort()).toEqual([...roots].sort());
+      const ids: string[] = [];
+      let older: string | undefined;
+      for (;;) {
+        const page = await ana.query(api.board.threads, {
+          board,
+          order,
+          limit: 5,
+          ...(older === undefined ? {} : { before: older }),
+        });
+        ids.push(...page.threads.map((x) => x.root.id));
+        if (page.older === null) break;
+        older = page.older;
+      }
+      expect({ order, ids }).toEqual({ order, ids: all.map((x) => x.root.id) });
+    }
+  });
+
+  test("a window full of hidden roots gives a short page that pages on", async () => {
+    const { t, ana } = await vaultBoard();
+    const posted = await ana.mutation(api.board.post, { board, channel: "general", text: "seen" });
+    await insertRoots(t, "vault", THREAD_WINDOW + 10);
+    for (const order of ["activity", "posted"] as const) {
+      const first = await ana.query(api.board.threads, { board, order, limit: 20 });
+      expect(first.threads).toEqual([]);
+      expect(first.older).not.toBeNull();
+      const next = await ana.query(api.board.threads, {
+        board,
+        order,
+        limit: 20,
+        before: first.older!,
+      });
+      expect(next.threads.map((x) => x.root.id)).toEqual([posted.message.id]);
+      expect(next.older).toBeNull();
+    }
+  });
+
+  test("a scan full of hidden events gives a short page that pages on", async () => {
+    const { t, ana } = await vaultBoard();
+    const token = await addToken(t, "user:ana");
+    const auth = { token, profile: null };
+    const start = (await t.query(boardApi.events, { auth, board, limit: 200 })).cursor;
+    const posted = await ana.mutation(api.board.post, { board, channel: "general", text: "seen" });
+    const seenSeq = (await ana.query(api.board.activity, { board, limit: 1 })).rows[0]!.event.seq;
+    // More hidden events than one call checks, all newer than the readable one.
+    await t.run(async (db) => {
+      const b = await boardOf(db);
+      await db.exec(
+        sql`insert into events (board_id, seq, type, at, by, subject, channel, payload)
+            select ${b.id}::uuid, ${b.nextSeq}::bigint + g - 1, 'message.posted', ${Date.now()}::bigint,
+              null, null, 'vault', '{}'::jsonb
+            from generate_series(1, ${EVENT_SCAN + 10}::int) g`,
+      );
+      await db.patch("boards", b.id, { nextSeq: b.nextSeq + EVENT_SCAN + 10 });
+    });
+
+    const first = await ana.query(api.board.activity, { board, limit: 5 });
+    expect(first.rows).toEqual([]);
+    expect(first.older).not.toBeNull();
+    const next = await ana.query(api.board.activity, { board, limit: 5, before: first.older! });
+    expect(next.rows.map((r) => r.event.seq)).toContain(seenSeq);
+    expect(next.rows.find((r) => r.event.seq === seenSeq)?.event.subject).toBe(posted.message.id);
+
+    // The feed from before the post: the post, on a short page that stops where its scan
+    // stopped; then an empty page whose cursor is the board's newest event.
+    const now = await ana.query(api.board.threads, { board, limit: 1 });
+    const feed1 = await t.query(boardApi.events, { auth, board, after: start, limit: 50 });
+    expect(feed1.events.map((e) => e.channel)).toContain("general");
+    expect(feed1.cursor).not.toBe(now.cursor);
+    const feed2 = await t.query(boardApi.events, { auth, board, after: feed1.cursor, limit: 50 });
+    expect(feed2.events).toEqual([]);
+    expect(feed2.cursor).toBe(now.cursor);
   });
 
   test("the inbox skips 250 newer mentions in a private channel", async () => {

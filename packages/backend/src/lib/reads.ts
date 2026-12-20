@@ -1,7 +1,8 @@
 // Reads for the viewer and the HTTP API (docs/plans/board/03-model.md#reading).
 // Unreadable channels never appear in results. Every list checks access in SQL before its limit
-// (lib/access.ts readableSql), so hidden rows never use up a page; a point read loads the paths
-// it checks (readRoot, BoardRows).
+// (lib/access.ts readableSql), so hidden rows never take a page's places; a point read loads the
+// paths it checks (readRoot, BoardRows). Threads, activity and events bound how many rows one
+// call checks (THREAD_WINDOW, EVENT_SCAN), and a page that stops there carries a cursor past them.
 //
 // A read that shows many threads or events reads the rows they need a page at a time, with
 // "= any(...)" (BoardRows), not one round trip per row.
@@ -324,7 +325,14 @@ function threadBefore(
   return fail("invalid_request", "before must be the older value from the previous page.");
 }
 
-/** Most roots one thread list looks at. */
+/**
+ * Most roots one thread list checks against the access rule, hidden ones included. The check
+ * costs a few microseconds a root, so this bounds a call's cost when the caller can read almost
+ * nothing.
+ */
+export const THREAD_WINDOW = 5000;
+
+/** Most readable roots one thread list looks at for its text, label and state filters. */
 const THREAD_SCAN = 2000;
 
 export async function listThreads(
@@ -359,11 +367,11 @@ export async function listThreads(
         ? { at: bound(older.at), n: 0 }
         : { at: bound(older.at), n: bound(older.key) };
   let belowN = beforeN;
-  // The access rule, the channel filter and the author filter run in SQL, so roots the caller
-  // cannot read, or did not ask for, never use up the scan.
-  const where = [
+  // The channel and author filters pick the roots the list looks at: the window, at most
+  // THREAD_WINDOW of them from where the page starts. The access rule runs in SQL on the
+  // window's roots before each batch's limit, so roots the caller cannot read never use up a page.
+  const filters = [
     sql`m.board_id = ${board.id} and m.re is null and m.channel <> ${TASK_SCOPE}::text`,
-    readable(caller, board.id, "m.channel"),
     ...(scope
       ? [
           scope.subtree
@@ -374,24 +382,40 @@ export async function listThreads(
     ...(f.by ? [sql`m.author ->> 'actor' = ${f.by}::text`] : []),
     ...(fromN === undefined ? [] : [sql`m.n >= ${fromN}::bigint`]),
   ];
+  const belowSql = (at: typeof below, n: number | undefined): SqlQuery =>
+    posted
+      ? n === undefined
+        ? sql.empty
+        : sql`and m.n < ${n}::bigint`
+      : at === undefined
+        ? sql.empty
+        : sql`and (m.last_activity_at, m.n) < (${at.at}::bigint, ${at.n}::bigint)`;
+  const order = posted ? sql`m.n desc` : sql`m.last_activity_at desc, m.n desc`;
+  const windowSql = sql`select m.* from messages m
+    where ${sql.join(filters, " and ")} ${belowSql(below, belowN)}
+    order by ${order}`;
   const page = (size: number): Promise<Message[]> =>
     db.many<Message>(
-      posted
-        ? sql`select m.* from messages m
-              where ${sql.join(where, " and ")}
-                ${belowN === undefined ? sql.empty : sql`and m.n < ${belowN}::bigint`}
-              order by m.n desc limit ${size}`
-        : sql`select m.* from messages m
-              where ${sql.join(where, " and ")}
-                ${below === undefined ? sql.empty : sql`and (m.last_activity_at, m.n) < (${below.at}::bigint, ${below.n}::bigint)`}
-              order by m.last_activity_at desc, m.n desc limit ${size}`,
+      sql`select m.* from (${windowSql} limit ${THREAD_WINDOW}) m
+          where ${readable(caller, board.id, "m.channel")} ${belowSql(below, belowN)}
+          order by ${order} limit ${size}`,
     );
+  const cursorOf = (root: { lastActivityAt: number; n: number }) =>
+    posted ? String(root.n) : `${root.lastActivityAt}:${root.n}`;
   const rows = new BoardRows(db, board, caller);
   const threads = [];
   let lastRoot: Message | undefined;
+  let lastScanned: Message | undefined;
   let scanned = 0;
+  // How the scan ended: the page filled, THREAD_SCAN readable roots were looked at, or the
+  // roots in the window ran out.
+  let ended: "full" | "scan" | "window" = "window";
   const full = () => fromN === undefined && threads.length >= limit;
-  scan: while (scanned < THREAD_SCAN && !full()) {
+  scan: while (!full()) {
+    if (scanned >= THREAD_SCAN) {
+      ended = "scan";
+      break;
+    }
     const size = Math.min(THREAD_SCAN - scanned, fromN === undefined ? Math.max(limit, 20) : 500);
     const batch = await page(size);
     const candidates = batch.filter(
@@ -405,7 +429,13 @@ export async function listThreads(
     await rows.prepare(candidates);
     const passed = new Set(candidates);
     for (const root of batch) {
-      if (++scanned > THREAD_SCAN || full()) break scan;
+      if (full()) break scan;
+      if (scanned >= THREAD_SCAN) {
+        ended = "scan";
+        break scan;
+      }
+      scanned++;
+      lastScanned = root;
       if (!passed.has(root)) continue;
       const summary = await summaryOf(db, board, root, now, caller, rows);
       if (!labelsMatch(summary.root, labels)) continue;
@@ -424,16 +454,20 @@ export async function listThreads(
     below = { at: last.lastActivityAt, n: last.n };
     belowN = last.n;
   }
-  return {
-    threads,
-    older:
-      fromN === undefined && threads.length >= limit && lastRoot
-        ? posted
-          ? String(lastRoot.n)
-          : `${lastRoot.lastActivityAt}:${lastRoot.n}`
-        : null,
-    cursor: cursorFor(board),
-  };
+  if (full()) ended = "full";
+  // A full page ends at its last thread. A page that stopped at THREAD_SCAN ends at the last
+  // root it looked at. One that checked its whole window ends at the window's oldest root when
+  // older roots may follow. With from, the list has no next page.
+  let next: string | null = null;
+  if (fromN === undefined) {
+    if (ended === "full" && lastRoot) next = cursorOf(lastRoot);
+    else if (ended === "scan" && lastScanned) next = cursorOf(lastScanned);
+    else if (ended === "window") {
+      const edge = await db.maybe<Message>(sql`${windowSql} offset ${THREAD_WINDOW - 1} limit 1`);
+      if (edge) next = cursorOf(edge);
+    }
+  }
+  return { threads, older: next, cursor: cursorFor(board) };
 }
 
 /** Most replies a thread read returns: the newest ones. */
@@ -666,9 +700,11 @@ function eventEndSql(key: "from" | "to"): SqlQuery {
 }
 
 /**
- * The conditions an event row must meet to be shown, in SQL, so events the caller may not see
- * never use up a page. An event with no channel is board-wide: shown unless a channel filter is
- * set. A link or move event also needs both its ends readable. task.renewed shows only with all.
+ * The conditions an event row must meet to be shown, in SQL, in two parts. `filters` are the
+ * caller's filters: cheap, so they pick the events a page looks at. `access` is the access rule,
+ * checked on those events before the page's limit, so hidden events never use up a page. An
+ * event with no channel is board-wide: shown unless a channel filter is set. A link or move
+ * event also needs both its ends readable. task.renewed shows only with all.
  */
 function eventWhere(
   caller: Caller,
@@ -680,11 +716,8 @@ function eventWhere(
     types?: string[];
     subject?: number;
   },
-): SqlQuery {
-  const where: SqlQuery[] = [
-    sql`e.board_id = ${board.id}`,
-    readable(caller, board.id, "e.channel"),
-  ];
+): { filters: SqlQuery; access: SqlQuery } {
+  const where: SqlQuery[] = [sql`e.board_id = ${board.id}`];
   if (!f.all) where.push(sql`e.type <> 'task.renewed'`);
   if (f.scope) {
     where.push(
@@ -713,12 +746,19 @@ function eventWhere(
       where le.board_id = e.board_id and le.n = ${eventEndSql(key)}
         and ${readable(caller, board.id, "le.channel")}
     )`;
-  where.push(
-    sql`(e.type not in (${sql.join(LINK_EVENTS.map((t) => sql`${t}::text`))})
-         or (${end("from")} and ${end("to")}))`,
-  );
-  return sql.join(where, " and ");
+  const access = sql`${readable(caller, board.id, "e.channel")}
+    and (e.type not in (${sql.join(LINK_EVENTS.map((t) => sql`${t}::text`))})
+         or (${end("from")} and ${end("to")}))`;
+  return { filters: sql.join(where, " and "), access };
 }
+
+/**
+ * Most events one activity or events call checks against the access rule, hidden ones
+ * included. The check costs a few microseconds an event, so this bounds a call's cost when the
+ * caller can read almost nothing. A page that stops here comes back short, with a cursor past
+ * every event it checked.
+ */
+export const EVENT_SCAN = 10_000;
 
 /**
  * Reads, for a page of events, the messages they name (subjects and link ends), the roots of
@@ -750,13 +790,29 @@ export async function activity(
   const rows = new BoardRows(db, board, caller);
   const needCache: NeedCache = new Map();
   const below = f.before === undefined ? undefined : bound(f.before);
-  // One page of the events the caller may see, newest first: every filter runs in SQL.
+  // One page of the events the caller may see, newest first: every filter and the access rule
+  // run in SQL, over at most the newest EVENT_SCAN events that match the filters.
+  const where = eventWhere(caller, board, { all: f.all, scope, kind: f.kind });
+  const matching = sql`${where.filters}
+    ${below === undefined ? sql.empty : sql`and e.seq < ${below}::bigint`}`;
   const page = await db.many<BoardEvent>(
-    sql`select e.* from events e
-        where ${eventWhere(caller, board, { all: f.all, scope, kind: f.kind })}
-          ${below === undefined ? sql.empty : sql`and e.seq < ${below}::bigint`}
+    sql`select e.* from (
+          select e.* from events e where ${matching} order by e.seq desc limit ${EVENT_SCAN}
+        ) e
+        where ${where.access}
         order by e.seq desc limit ${limit}`,
   );
+  // A full page ends at its last event. A short one ends at the oldest event it checked, when
+  // the scan stopped before the oldest matching event; otherwise there is nothing older.
+  const older =
+    page.length >= limit
+      ? page.at(-1)!.seq
+      : ((
+          await db.maybe<{ seq: number }>(
+            sql`select e.seq from events e where ${matching}
+                order by e.seq desc offset ${EVENT_SCAN - 1} limit 1`,
+          )
+        )?.seq ?? null);
   await prepareEvents(rows, page);
   for (const e of page) {
     let message: z.infer<typeof activityRowV>["message"] = null;
@@ -793,11 +849,7 @@ export async function activity(
       ...(other ? { other } : {}),
     });
   }
-  return {
-    rows: out,
-    older: page.length >= limit ? page.at(-1)!.seq : null,
-    cursor: cursorFor(board),
-  };
+  return { rows: out, older, cursor: cursorFor(board) };
 }
 
 /** Events after a cursor, oldest first, for wait and the event feed. */
@@ -818,19 +870,38 @@ export async function eventsAfter(
   const limit = check.pageSize(f.limit);
   const scope = check.channelScope(f.channel);
   const needCache: NeedCache = new Map();
-  // Every filter runs in SQL, so the page holds only events the caller may see.
+  // Every filter and the access rule run in SQL, over at most the next EVENT_SCAN events that
+  // match the filters, so the page holds only events the caller may see.
+  const where = eventWhere(caller, board, {
+    all: f.all,
+    scope,
+    types: f.types,
+    subject: f.subject,
+  });
+  const matching = sql`${where.filters} and e.seq > ${bound(after)}::bigint`;
   const rows = await db.many<BoardEvent>(
-    sql`select e.* from events e
-        where ${eventWhere(caller, board, { all: f.all, scope, types: f.types, subject: f.subject })}
-          and e.seq > ${bound(after)}::bigint
+    sql`select e.* from (
+          select e.* from events e where ${matching} order by e.seq limit ${EVENT_SCAN}
+        ) e
+        where ${where.access}
         order by e.seq limit ${limit}`,
   );
   const events = [];
   for (const e of rows) events.push(await publicEvent(db, board, caller, e, needCache));
   // The cursor moves past skipped events. A full page ends at its last event, since more may
-  // follow. A short page saw every event up to the board's newest, read in this read's one
+  // follow. A short page whose scan stopped early ends at the newest event it checked. Any
+  // other short page saw every event up to the board's newest, read in this read's one
   // snapshot with the board row (boardFor), so the cursor is the board's newest event.
-  const seq = rows.length >= limit ? rows.at(-1)!.seq : Math.max(after, board.nextSeq - 1);
+  let seq: number;
+  if (rows.length >= limit) {
+    seq = rows.at(-1)!.seq;
+  } else {
+    const edge = await db.maybe<{ seq: number }>(
+      sql`select e.seq from events e where ${matching}
+          order by e.seq offset ${EVENT_SCAN - 1} limit 1`,
+    );
+    seq = edge ? edge.seq : Math.max(after, board.nextSeq - 1);
+  }
   return { events, cursor: `${board.key}:${seq}` };
 }
 

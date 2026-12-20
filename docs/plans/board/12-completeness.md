@@ -533,7 +533,10 @@ typing and speed all need them.
   (Enterprise admin and trust), add their clauses to both forms. Every list that pages or counts
   uses the SQL form before its `limit`: channels, Browse channels, the sidebar, threads, tasks and
   their counts, the inbox and its mention rows, activity, events, needs and dependents. So hidden
-  rows never use up a page, and a board has no limit on private channels. Point reads load their
+  rows never take a page's places, and a board has no limit on private channels. The SQL check
+  costs a few microseconds a row, so threads (5,000 roots), activity and events (10,000 events)
+  bound how many rows one call checks, hidden ones included. A call that stops there returns a
+  short page whose cursor moves past them. Point reads load their
   path first: `getThread`, `loadTask`, link views and every write. Search still reads 200 hits
   from each index and drops the ones the caller can't read, until search that matches all words
   puts `readableChannelsSql` in its query. Files, projects, exports, people lookup,

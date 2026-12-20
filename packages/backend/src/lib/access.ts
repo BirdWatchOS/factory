@@ -164,8 +164,10 @@ function hiddenRootsSql(boardId: string, principal: string): SqlQuery {
 
 /**
  * No prefix of the column is a private channel the principal is not in. Written inline, because
- * a SQL function holding a sub-select is not inlined and would run once per row. The hidden
- * channels' subquery is uncorrelated, so Postgres hashes it once.
+ * a SQL function holding a sub-select is not inlined and would run once per row. The check runs
+ * once per row: Postgres (17, on PGlite) plans it as a semi join that, for each prefix of the
+ * path, probes channels (board_id, path) and then, memoized, channel_members for the principal.
+ * That is a few microseconds a row, so a list bounds how many rows it checks (lib/reads.ts).
  */
 function notHiddenSql(boardId: string, principal: string, column: SqlQuery): SqlQuery {
   return sql`not exists (
@@ -194,8 +196,10 @@ function grantsSql(grants: readonly GrantEntry[], column: SqlQuery, perm: Perm):
 
 /**
  * The access rule as a row condition on a channel column: true where the caller may do `perm`
- * there, the same answer as can() (access.test.ts checks this). A NULL column (an event with no
- * channel) is board-wide, so it passes.
+ * there, the same answer as can() (access.test.ts checks this), except for a NULL column. A NULL
+ * column (an event with no channel) is board-wide, so it always passes. can(caller, null) means
+ * "on every channel" instead, which a service passes only with a "*" grant. So use this only on
+ * columns where NULL means board-wide.
  *
  * The system caller passes everything. A person passes where no private channel hides the path;
  * `manage` needs an owner. A service also needs a grant on the path. Direct messages and agent

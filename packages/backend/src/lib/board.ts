@@ -306,9 +306,6 @@ export function messageView(board: Board, m: Message, task: Task | null, now: nu
 /** Readable task numbers per call, so each need is looked up once. */
 export type NeedCache = Map<string, boolean>;
 
-/** Task numbers are Postgres integers: any other ID names no task. */
-const MAX_N = 2_147_483_647;
-
 /**
  * The needs (task IDs) the caller may see: a task in a channel they cannot read is left out,
  * so a private channel's task numbers never show outside it. The needs not in the cache are
@@ -324,7 +321,7 @@ export async function readableNeeds(
   if (needs.length === 0 || caller.access?.system) return needs;
   const unknown = [...new Set(needs.filter((id) => !cache.has(id)))];
   if (unknown.length > 0) {
-    const ns = unknown.map(Number).filter((n) => Number.isInteger(n) && n >= 1 && n <= MAX_N);
+    const ns = unknown.map(Number).filter((n) => Number.isSafeInteger(n) && n >= 1);
     const readable = new Set<number>();
     if (ns.length > 0) {
       const rows = await db.many<{ n: number }>(

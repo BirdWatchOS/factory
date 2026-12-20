@@ -268,12 +268,8 @@ export async function claimNext(
     sql`select * from tasks where board_id = ${w.board.id} and state = 'claimed'
         order by n limit 1000`,
   );
-  const ready = await w.db.many<Task>(
-    sql`select * from tasks where board_id = ${w.board.id} and state = 'ready'
-        order by n limit 1000`,
-  );
-  // Every candidate's channel, loaded in one query (wave 5 moves claim-next into SQL).
-  await w.see(...claimed.map((t) => t.channel), ...ready.map((t) => t.channel));
+  // Each candidate's channel loads in one query per list (wave 5 moves claim-next into SQL).
+  await w.see(...claimed.map((t) => t.channel));
   for (const t of claimed) {
     if (
       liveClaim(t, w.now) &&
@@ -290,6 +286,11 @@ export async function claimNext(
     }
   }
 
+  const ready = await w.db.many<Task>(
+    sql`select * from tasks where board_id = ${w.board.id} and state = 'ready'
+        order by n limit 1000`,
+  );
+  await w.see(...ready.map((t) => t.channel));
   const candidates = [...ready, ...claimed.filter((t) => !liveClaim(t, w.now))]
     .filter((t) => can(w.caller, t.channel, "label"))
     .sort((a, b) => a.n - b.n);
