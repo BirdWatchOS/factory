@@ -2,6 +2,13 @@
 // and logs its own errors, so one that fails never stops the others.
 import { forgetAuditLog } from "./audit";
 import { forgetAuthLimits } from "./authGuard";
+import {
+  expireUnattached,
+  expireUploads,
+  forgetFileRows,
+  purgeDeletedFiles,
+  retryPreviews,
+} from "./fileJobs";
 import { expireLapsedClaims, forgetIdempotencyKeys } from "./timers";
 
 async function run(name: string, job: () => Promise<number>): Promise<void> {
@@ -12,17 +19,27 @@ async function run(name: string, job: () => Promise<number>): Promise<void> {
   }
 }
 
-/** Claims whose lease has run out go back to ready (timers.ts). */
+/**
+ * Claims whose lease has run out go back to ready (timers.ts). Deleted files lose their S3
+ * objects, and previews that failed or never ran are tried again (fileJobs.ts).
+ */
 export async function runMinuteJobs(): Promise<void> {
   await run("expire lapsed claims", expireLapsedClaims);
+  await run("purge deleted files", purgeDeletedFiles);
+  await run("retry file previews", retryPreviews);
 }
 
 /**
  * Idempotency keys are kept 7 days (timers.ts), per-email sign-in and reset limits a day
- * (authGuard.ts), and audit log rows 365 days (audit.ts).
+ * (authGuard.ts), and audit log rows 365 days (audit.ts). Uploads still pending after 24 hours and
+ * photo uploads nobody took after a day are deleted, and deleted file rows are forgotten a week
+ * after their objects went (fileJobs.ts).
  */
 export async function runDailyJobs(): Promise<void> {
   await run("forget old idempotency keys", forgetIdempotencyKeys);
   await run("forget old sign-in limits", forgetAuthLimits);
   await run("forget audit log rows older than a year", forgetAuditLog);
+  await run("delete uploads pending for a day", expireUploads);
+  await run("delete finished files nothing uses", expireUnattached);
+  await run("forget deleted file rows", forgetFileRows);
 }

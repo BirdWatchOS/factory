@@ -20,15 +20,19 @@ export const LIMITS = {
    * renews about every third of its lease (at least 10 seconds), so 120 covers 20 claims.
    */
   tokenRenew: 120,
+  /** Upload starts per token, counted even inside an MCP tool such as upload_file. */
+  tokenUpload: 30,
   /** Per principal (user:<handle> or service:<name>), across all its tokens. */
   principalRead: 1200,
   principalWrite: 240,
   principalSearch: 120,
   principalRenew: 240,
+  principalUpload: 60,
   /** Per signed-in person in the web app (/api/rpc), keyed by their sign-in account. */
   personRead: 3000,
   personWrite: 600,
   personSearch: 240,
+  personUpload: 120,
   /** Per client IP, for /api/rpc calls without a session. */
   anonymous: 300,
 } as const;

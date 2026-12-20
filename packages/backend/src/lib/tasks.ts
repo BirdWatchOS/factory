@@ -20,6 +20,7 @@ import { privateOnPath, readRoot } from "./access";
 import { can, need } from "./caller";
 import { postMessage } from "./content";
 import { fail } from "./errors";
+import { messageFiles } from "./files";
 import { sha256Hex } from "./hash";
 import * as check from "./validate";
 
@@ -35,7 +36,8 @@ export interface ClaimResult {
 
 async function rootView(w: BoardWrite, task: Task): Promise<MessageView> {
   const root = await findMessage(w.db, w.board, task.n);
-  const view = messageView(w.board, root, (await w.db.get("tasks", task.id))!, w.now);
+  const files = root.deleted ? [] : await messageFiles(w.db, w.board.id, task.n);
+  const view = messageView(w.board, root, (await w.db.get("tasks", task.id))!, w.now, files);
   return await redactNeeds(w.db, w.board, w.caller, view);
 }
 
@@ -516,6 +518,8 @@ export interface CreateTaskInput {
   token?: string;
   /** The request's idempotency key, kept on the new root as its clientKey. */
   clientKey?: string | null;
+  /** IDs of ready files the brief carries, in order (lib/files.ts checkAttachments). */
+  attachments?: string[];
 }
 
 export async function createTask(
@@ -532,17 +536,24 @@ export async function createTask(
   const labels = check.labelMap(input.labels);
   const channel = TASK_SCOPE;
   const brief = check.text(input.text ?? "", { allowEmpty: true });
-  const title = check.title(input.title ?? titleOf(brief));
+  const attachments = input.attachments ?? [];
+  // With no title and no brief text, the first file's name is the title (postMessage).
+  const derived = input.title ?? titleOf(brief);
+  const title =
+    input.title === undefined && derived === "" && attachments.length > 0
+      ? undefined
+      : check.title(derived);
   need(w.caller, channel, "post");
   if (input.claim || Object.keys(labels).length > 0) need(w.caller, channel, "label");
   const links = createLinks(input.links);
   const posted = await postMessage(w, {
     channel,
-    title,
+    ...(title !== undefined ? { title } : {}),
     text: brief,
     labels,
     asTask: true,
     clientKey: input.clientKey ?? null,
+    ...(attachments.length > 0 ? { attachments } : {}),
   });
   const n = posted.message.n;
   const warnings = posted.warnings;

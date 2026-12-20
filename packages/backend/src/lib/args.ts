@@ -5,6 +5,11 @@ import * as z from "zod";
 
 const labels = z.record(z.string(), z.string());
 const id = z.string();
+/**
+ * File IDs a message carries, in order. The cap of 10 is checked in the write
+ * (lib/files.ts checkAttachmentList), so more answers 413 too_large like other size limits.
+ */
+const attachments = z.array(z.string()).optional();
 /** A message number for read marks: 42, "42" or "#42". */
 const n = z.union([z.string(), z.number()]);
 
@@ -44,17 +49,21 @@ export const args = {
     channel: z.string().optional(),
     re: id.optional(),
     title: z.string().optional(),
-    text: z.string(),
+    /** Optional when the message carries files: it needs text or a file. */
+    text: z.string().optional(),
     labels: labels.optional(),
     after: id.optional(),
     idempotencyKey: z.string().optional(),
+    attachments,
   },
+  /** attachments is the full new list of files: added ones are checked, dropped ones deleted. */
   edit: {
     ...boardArg,
     id,
     text: z.string().optional(),
     title: z.string().optional(),
     revision: z.number().optional(),
+    attachments,
   },
   remove: { ...boardArg, id, revision: z.number().optional() },
   react: { ...boardArg, id, emoji: z.string(), remove: z.boolean().optional() },
@@ -81,6 +90,7 @@ export const args = {
     lease: z.number().optional(),
     token: z.string().optional(),
     idempotencyKey: z.string().optional(),
+    attachments,
   },
   createBatch: {
     ...boardArg,

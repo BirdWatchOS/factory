@@ -108,7 +108,7 @@ export function useNewThread() {
           board: args.board,
           channel: args.channel,
           title: args.title,
-          text: args.text,
+          text: args.text ?? "",
           idempotencyKey: args.idempotencyKey,
           ...(args.labels ? { labels: args.labels } : {}),
         },

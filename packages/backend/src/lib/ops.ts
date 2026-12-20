@@ -175,10 +175,11 @@ export async function post(ctx: WCtx, a: A<"post">): Promise<z.infer<typeof post
         ...(a.channel !== undefined ? { channel: a.channel } : {}),
         ...(a.re !== undefined ? { re: num(a.re) } : {}),
         ...(a.after !== undefined ? { after: num(a.after) } : {}),
-        text: a.text,
+        text: a.text ?? "",
         ...(a.title !== undefined ? { title: a.title } : {}),
         labels: check.labelMap(a.labels),
         clientKey: check.idempotencyKey(a.idempotencyKey),
+        ...(a.attachments !== undefined ? { attachments: a.attachments } : {}),
       });
       return {
         message: await reads.viewOf(w.db, w.board, posted.message, w.now, w.caller),
@@ -195,6 +196,7 @@ export async function edit(ctx: WCtx, a: A<"edit">) {
       ...(a.text !== undefined ? { text: a.text } : {}),
       ...(a.title !== undefined ? { title: a.title } : {}),
       ...(a.revision !== undefined ? { revision: a.revision } : {}),
+      ...(a.attachments !== undefined ? { attachments: a.attachments } : {}),
     }),
   );
 }
@@ -255,6 +257,7 @@ export async function createTask(
         ...(a.lease !== undefined ? { lease: a.lease } : {}),
         ...(a.token !== undefined ? { token: a.token } : {}),
         clientKey: check.idempotencyKey(a.idempotencyKey),
+        ...(a.attachments !== undefined ? { attachments: a.attachments } : {}),
       });
       return {
         task: created.task,

@@ -33,6 +33,11 @@ export interface Caller {
   role: "owner" | "member" | null;
   /** For services only: what the key may do. */
   grants: GrantEntry[];
+  /**
+   * For service keys only: when the key was made (tokens.created_at). The key counts as the
+   * uploader only of files started since then (lib/files.ts isUploader).
+   */
+  keySince?: number;
   handle: string;
   /** For people: when they joined (people.createdAt). With no read mark, older is read. */
   since?: number;
@@ -165,6 +170,7 @@ export async function tokenCaller(
       kind: "service",
       role: null,
       grants: token.can ?? [],
+      keySince: token.createdAt,
       handle,
     },
     token,

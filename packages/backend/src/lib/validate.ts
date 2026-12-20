@@ -51,7 +51,8 @@ const SEGMENT = /^[a-z0-9][a-z0-9_-]*$/;
 const LABEL_KEY = /^[a-z0-9][a-z0-9_.-]*$/;
 const PROFILE = /^[A-Za-z][A-Za-z0-9-]{0,31}$/;
 const HOLD_KIND = /^[a-z0-9][a-z0-9_.-]*$/;
-const CONTROL = /[\u0000-\u001f\u007f]/;
+/** Control characters, which no name, label or topic may hold. */
+export const CONTROL = /[\u0000-\u001f\u007f]/;
 
 export function channelPath(value: unknown): string {
   if (typeof value !== "string" || value.length === 0 || value.length > LIMITS.channelLength) {

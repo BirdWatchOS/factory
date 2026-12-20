@@ -46,6 +46,7 @@ async function addLoadPerson(t: Test, handle: string, board: string, agent: stri
       createdAt: now - 120_000,
       disabledAt: null,
       loadBoardId: id,
+      avatarFile: null,
     });
     for (const [actor, profile, actorHandle, kind] of [
       [`user:${handle}`, null, handle, "person"],

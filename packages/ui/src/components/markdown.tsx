@@ -1,6 +1,7 @@
 // Markdown for board messages: Streamdown with the hardened config from
 // docs/webapp/libraries.md#streamdown-markdown (D58). Images from other origins and data: images
-// are blocked. Links open without a confirm step; links to other sites open in a new tab.
+// are blocked. Images of the app's own files (/api/files/...) show as plain links: files belong
+// in a message's attachments, so a file only in text never shows inline for anyone. Links open without a confirm step; links to other sites open in a new tab.
 // Mentions written as @[actor-id] render as chips, and #12 becomes a link to thread 12, except
 // inside code and links. The app passes the renderers, so this file needs no router.
 // Most chat messages are a plain line, so text with no Markdown or HTML syntax skips the parser
@@ -129,6 +130,51 @@ function rehypeBoardReferences() {
   };
 }
 
+/** The path of the app's own files (the session file route). */
+const FILE_PATH = "/api/files/";
+
+/** The link for an image of one of the app's own files, or null for any other image. */
+export function fileImageHref(src: unknown, origin: string): string | null {
+  if (typeof src !== "string") return null;
+  try {
+    const url = new URL(src, origin || "http://relative.invalid");
+    const sameOrigin = origin ? url.origin === origin : src.startsWith("/");
+    return sameOrigin && url.pathname.startsWith(FILE_PATH) ? `${url.pathname}${url.search}` : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Turns images of the app's own files into links (their alt text inside a link). */
+function linkFileImages(parent: HastParent, origin: string, inLink: boolean): void {
+  parent.children = parent.children.map((child) => {
+    if (!isElement(child)) {
+      if (!isText(child) && Array.isArray(child.children)) {
+        linkFileImages(child as HastParent, origin, inLink);
+      }
+      return child;
+    }
+    if (child.tagName === "img") {
+      const href = fileImageHref(child.properties.src, origin);
+      if (href === null) return child;
+      const label =
+        typeof child.properties.alt === "string" && child.properties.alt
+          ? child.properties.alt
+          : href;
+      return inLink ? { type: "text", value: label } : element("a", { href }, label);
+    }
+    linkFileImages(child, origin, inLink || child.tagName === "a");
+    return child;
+  });
+}
+
+/** Runs after the sanitizer and harden: images of the app's own files become links. */
+function rehypeFileImages(origin: string) {
+  return () => (tree: unknown) => {
+    linkFileImages(tree as HastParent, origin, false);
+  };
+}
+
 // One list per origin and per raw-HTML need, so Streamdown sees the same plugins on every render.
 const rehypeByOrigin = new Map<string, PluggableList>();
 
@@ -154,6 +200,7 @@ function rehypeFor(origin: string, withRaw: boolean): PluggableList {
         defaultOrigin: origin,
       },
     ],
+    rehypeFileImages(origin),
     rehypeBoardReferences,
   ];
   rehypeByOrigin.set(key, list);

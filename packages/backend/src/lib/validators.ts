@@ -61,6 +61,29 @@ export const taskViewV = z.strictObject({
   updatedAt: z.number(),
 });
 
+/** A file as message views, the upload finish and the file routes show it (lib/files.ts fileView). */
+export const fileViewV = z.strictObject({
+  id: z.string(),
+  name: z.string(),
+  type: z.string(),
+  size: z.number(),
+  width: z.union([z.number(), z.null()]),
+  height: z.union([z.number(), z.null()]),
+  durationMs: z.union([z.number(), z.null()]),
+  animated: z.boolean(),
+  hasAlpha: z.boolean(),
+  lines: z.union([z.number(), z.null()]),
+  placeholder: z.union([z.string(), z.null()]),
+  preview: z.union([z.literal("pending"), z.literal("ready"), z.literal("none")]),
+  scan: z.union([
+    z.literal("off"),
+    z.literal("pending"),
+    z.literal("clean"),
+    z.literal("threat"),
+    z.literal("failed"),
+  ]),
+});
+
 export const messageViewV = z.strictObject({
   id: z.string(),
   board: z.string(),
@@ -83,6 +106,8 @@ export const messageViewV = z.strictObject({
   clientKey: z.string().optional(),
   /** Reaction name -> emoji, present when the message has reactions. */
   reactionGlyphs: z.record(z.string(), z.string()).optional(),
+  /** The files the message carries, in order; present when it carries at least one. */
+  attachments: z.array(fileViewV).optional(),
 });
 
 export const linkViewV = z.union([
@@ -403,4 +428,54 @@ export const actorV = z.strictObject({
   kind: z.union([z.literal("person"), z.literal("agent"), z.literal("service")]),
   firstSeenAt: z.number(),
   lastSeenAt: z.number(),
+});
+
+// ---------- files ----------
+
+/**
+ * The upload start's answer: an upload form while the file is pending, or the file once a
+ * replay finds it ready. replayed is true on a replay of the same idempotency key.
+ */
+export const startUploadResultV = z.union([
+  z.strictObject({
+    id: z.string(),
+    state: z.literal("pending"),
+    url: z.string(),
+    fields: z.record(z.string(), z.string()),
+    expiresAt: z.number(),
+    replayed: z.literal(true).optional(),
+  }),
+  z.strictObject({
+    id: z.string(),
+    state: z.literal("ready"),
+    file: fileViewV,
+    replayed: z.literal(true).optional(),
+  }),
+]);
+
+export const finishUploadResultV = z.strictObject({ file: fileViewV });
+
+/** The live message that carries a file, as the Files list and the file page show it. */
+export const fileMessageV = z.strictObject({
+  id: z.string(),
+  /** The thread's or task's root: the message itself for an opening post. */
+  root: z.string(),
+  /** null in the task scope. */
+  channel: nullableString,
+  author,
+  createdAt: z.number(),
+});
+
+/** One page of the Files list (files.listFiles): a row per file per message that carries it. */
+export const fileListV = z.strictObject({
+  files: z.array(z.strictObject({ file: fileViewV, message: fileMessageV })),
+  /** Pass as before for the next page; null at the end. */
+  next: nullableString,
+});
+
+/** The file page's data (files.describe). board is null for a profile photo. */
+export const fileDescriptionV = z.strictObject({
+  file: fileViewV,
+  board: nullableString,
+  message: z.union([fileMessageV, z.null()]),
 });

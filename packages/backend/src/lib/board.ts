@@ -1,6 +1,6 @@
 // Shared board helpers: loading a board, appending to its log, and building the views
 // that the viewer and the HTTP API return.
-import type { Board, IdempotencyKey, Message, Task } from "../db/rows";
+import type { Board, FileRow, IdempotencyKey, Message, Task } from "../db/rows";
 import { type Db, sql } from "../db/sql";
 import type { MutationCtx } from "../functions";
 import { boardTopic } from "../realtime";
@@ -10,6 +10,7 @@ import { loadPaths, readableSql, systemAccess } from "./access";
 import type { Caller } from "./caller";
 import { reactionGlyphs } from "./emoji";
 import { fail } from "./errors";
+import { fileView, type FileView } from "./files";
 
 type Reader = Db;
 
@@ -273,9 +274,21 @@ export interface MessageView {
   clientKey?: string;
   /** Reaction name -> emoji, for every reaction on the message. */
   reactionGlyphs?: Record<string, string>;
+  /** The files the message carries, in order; only when it carries one. */
+  attachments?: FileView[];
 }
 
-export function messageView(board: Board, m: Message, task: Task | null, now: number): MessageView {
+/**
+ * A message as readers see it. `files` are the files it carries, in order (lib/files.ts
+ * loadMessageFiles); a deleted message shows none.
+ */
+export function messageView(
+  board: Board,
+  m: Message,
+  task: Task | null,
+  now: number,
+  files: readonly FileRow[] = [],
+): MessageView {
   const view: MessageView = {
     id: String(m.n),
     board: board.name,
@@ -296,6 +309,7 @@ export function messageView(board: Board, m: Message, task: Task | null, now: nu
   if (m.re === null) view.title = m.deleted ? "" : (m.title ?? (titleOf(m.text) || `#${m.n}`));
   if (m.clientKey !== null) view.clientKey = m.clientKey;
   if (m.reactions.length > 0) view.reactionGlyphs = reactionGlyphs(m.reactions.map((r) => r.emoji));
+  if (files.length > 0 && !m.deleted) view.attachments = files.map(fileView);
   if (task) {
     const t = taskView(task, now);
     view.task = t;

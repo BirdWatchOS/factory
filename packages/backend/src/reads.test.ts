@@ -443,6 +443,7 @@ test("mentionables: people by name, then agents, then services; no activity time
       createdAt: now,
       disabledAt: null,
       loadBoardId: null,
+      avatarFile: null,
     });
     for (const [actor, principal, profile, handle, kind] of [
       ["user:toan+claude", "user:toan", "claude", "claude", "agent"],

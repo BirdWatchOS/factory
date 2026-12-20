@@ -16,10 +16,13 @@
 import { base64urlnopad } from "@scure/base";
 import { randomBytes } from "@noble/hashes/utils.js";
 
-import type { Board, Person } from "./db/rows";
+import type { Board, FileRow, Person } from "./db/rows";
 import { type Db, sql, type SqlQuery } from "./db/sql";
+import { objectKeysOf } from "./lib/files";
+import type { FileStore } from "./lib/fileStore";
 import { sha256Hex } from "./lib/hash";
 import { LOAD_TEST_DOMAIN } from "./lib/people";
+import { getRuntime } from "./runtime";
 
 /** The board's name and key. */
 export const LOAD_BOARD = "load";
@@ -1115,12 +1118,21 @@ export async function loadFacts(db: Db): Promise<LoadFacts | null> {
 
 // ---------- remove ----------
 
+/** Files whose objects one "remove: files" step removes. */
+const FILES_CHUNK = 1000;
+
 /**
  * Removes the load-test board, its people (with their auth users, tokens, actors, memberships,
- * read marks and mentions on any board) and every row of the board. Refuses a board named `load`
- * that the seed did not make. Returns false when there is no board to remove.
+ * read marks and mentions on any board) and every row of the board. Its files' S3 objects go
+ * first, through `files` (the runtime's file store by default); when the board has files and
+ * there is no store, or S3 refuses, it stops with an error rather than drop rows whose objects
+ * stay. Refuses a board named `load` that the seed did not make. Returns false when there is no
+ * board to remove.
  */
-export async function removeLoadBoard(phase: Phase): Promise<{ removed: boolean }> {
+export async function removeLoadBoard(
+  phase: Phase,
+  files?: () => FileStore | null,
+): Promise<{ removed: boolean }> {
   const board = await step(phase, "remove: check", async (db) => {
     const found = await loadBoardRow(db);
     if (found && found.createdBy !== LOAD_CREATED_BY) {
@@ -1175,6 +1187,28 @@ export async function removeLoadBoard(phase: Phase): Promise<{ removed: boolean 
       with gone as (delete from people where load_board_id = ${b}::uuid returning auth_user_id)
       delete from auth_user where id in (select auth_user_id from gone)`);
   });
+  for (let done = false; !done;) {
+    done = await step(phase, "remove: files", async (db) => {
+      const rows = await db.many<Pick<FileRow, "id" | "boardId" | "key">>(sql`
+        select id, board_id, key from files
+        where board_id = ${b}::uuid and purged_at is null
+        order by id limit ${FILES_CHUNK}`);
+      if (rows.length === 0) return true;
+      const store = (files ?? (() => getRuntime().files))();
+      if (!store) {
+        throw new Error(
+          "The board has files, but this server has no file store (AWS_ROLE_ARN, FILES_BUCKET, FILES_REGION). Remove stops so their objects are not left behind.",
+        );
+      }
+      await store.remove(rows.flatMap(objectKeysOf));
+      const now = Date.now();
+      await db.exec(sql`
+        update files set state = 'deleted', deleted_at = coalesce(deleted_at, ${now}::bigint),
+          purged_at = ${now}::bigint
+        where id = any(${rows.map((r) => r.id)}::text[])`);
+      return rows.length < FILES_CHUNK;
+    });
+  }
   await step(phase, "remove: board", async (db) => {
     await db.exec(sql`delete from boards where id = ${b}::uuid`);
   });

@@ -9,7 +9,8 @@
 // - The MCP server (apps/factory/src/lib/mcp.ts) charges each tool call once, when the tool
 //   starts, and marks its calls to the HTTP API as preCharged.
 // - The web app's /api/rpc (apps/factory/src/server/rpc.ts) charges the signed-in person, or the
-//   client IP without a session. Limits on signed-in people run in shadow mode for now: what they
+//   client IP without a session. A search and an upload start (UPLOAD_FUNCTIONS) count toward
+//   their own limits too. Limits on signed-in people run in shadow mode for now: what they
 //   would refuse is logged in the background, never refused or waited for (Proposed).
 //
 // A refused request counts toward no limit: the token's limits are checked first, its
@@ -27,38 +28,47 @@ import type { Token } from "./db/rows";
 import { sql } from "./db/sql";
 import { getRuntime } from "./runtime";
 
-/** What a request counts as. A search also counts as a read; a renewal counts only as itself. */
-export type Charge = "read" | "write" | "search" | "renew";
+/**
+ * What a request counts as. A search also counts as a read, an upload start also as a write; a
+ * renewal counts only as itself.
+ */
+export type Charge = "read" | "write" | "search" | "renew" | "upload";
 
 /** Signed-in people are counted and logged but never refused, until targeted live updates land. */
 export const PEOPLE_IN_SHADOW_MODE = true;
 
 /** Web app functions that also count toward the search limit. */
 const SEARCH_FUNCTIONS = new Set(["board.search"]);
+/** Web app functions that also count toward the upload limit: the upload starts. */
+const UPLOAD_FUNCTIONS = new Set(["files.startUpload", "people.startPhoto"]);
 
 const TOKEN_BUCKET = {
   read: "tokenRead",
   write: "tokenWrite",
   search: "tokenSearch",
   renew: "tokenRenew",
+  upload: "tokenUpload",
 } as const satisfies Record<Charge, Bucket>;
 const PRINCIPAL_BUCKET = {
   read: "principalRead",
   write: "principalWrite",
   search: "principalSearch",
   renew: "principalRenew",
+  upload: "principalUpload",
 } as const satisfies Record<Charge, Bucket>;
 const PERSON_BUCKET = {
   read: "personRead",
   write: "personWrite",
   search: "personSearch",
   renew: "personWrite",
+  upload: "personUpload",
 } as const satisfies Record<Charge, Bucket>;
 const NOUN: Record<Charge, string> = {
   read: "reads",
   write: "writes",
   search: "searches",
   renew: "claim renewals",
+  upload: "uploads",
 };
 
 const MINUTE_MS = 60_000;
@@ -270,9 +280,9 @@ export async function chargeViewer(input: {
     return "refused" in taken ? taken.refused : null;
   }
   const key = input.identity.subject;
-  const charges: Charge[] = SEARCH_FUNCTIONS.has(input.name)
-    ? [input.kind, "search"]
-    : [input.kind];
+  const charges: Charge[] = [input.kind];
+  if (SEARCH_FUNCTIONS.has(input.name)) charges.push("search");
+  if (UPLOAD_FUNCTIONS.has(input.name)) charges.push("upload");
   const checks = charges.map((charge) => ({
     bucket: PERSON_BUCKET[charge],
     key,
