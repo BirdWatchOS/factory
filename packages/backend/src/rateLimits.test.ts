@@ -57,6 +57,7 @@ async function statuses(count: number, send: () => Promise<Response>): Promise<n
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.useRealTimers();
 });
 
 describe("the HTTP API's rate limits", () => {
@@ -102,6 +103,61 @@ describe("the HTTP API's rate limits", () => {
       "user:ada across its tokens",
     );
     expect((await api("/me", service)).status).toBe(200);
+  });
+
+  test("a token over its own limit never uses up its principal's", async () => {
+    const { t, ada } = await setup({ tokenRead: 5, principalRead: 8 });
+    const second = await addToken(t, "user:ada", "second");
+    const sent = await statuses(20, () => api("/me", ada));
+    expect(sent.filter((status) => status === 200)).toHaveLength(5);
+    expect(t.limiter.used("principalRead", "user:ada")).toBe(5);
+    expect((await api("/me", second)).status).toBe(200);
+  });
+
+  test("a refused request counts toward no limit", async () => {
+    const { t, ada, bob } = await setup({ tokenSearch: 1, principalRead: 2 });
+    const hash = sha256Hex(ada);
+    expect(await chargeToken(ada, ["read", "search"])).toBe(null);
+    // The search limit refuses, so the read it also counted is given back.
+    expect((await chargeToken(ada, ["read", "search"]))?.data.code).toBe("rate_limited");
+    await t.finishAfterWork();
+    expect(t.limiter.used("tokenRead", hash)).toBe(1);
+    expect(t.limiter.used("principalRead", "user:ada")).toBe(1);
+    // The principal's limit refuses, so the token's count is given back too.
+    const third = await addToken(t, "user:ada", "third");
+    expect(await chargeToken(third, ["read"])).toBe(null);
+    expect((await chargeToken(third, ["read"]))?.data.message).toContain(
+      "user:ada across its tokens",
+    );
+    await t.finishAfterWork();
+    expect(t.limiter.used("tokenRead", sha256Hex(third))).toBe(1);
+    expect(await chargeToken(bob, ["read"])).toBe(null);
+  });
+
+  test("a refused token, and an unknown one seen before, cost no database read", async () => {
+    const { t } = await setup({ tokenRead: 2 });
+    const made = "fpt_made-up-token";
+    const reads = vi.spyOn(getRuntime().database, "read");
+    expect(await chargeToken(made, ["read"])).toBe(null);
+    expect(await chargeToken(made, ["read"])).toBe(null);
+    expect(reads).toHaveBeenCalledTimes(1);
+    expect((await chargeToken(made, ["read"]))?.data.code).toBe("rate_limited");
+    expect(reads).toHaveBeenCalledTimes(1);
+    expect(t.limiter.keys("principalRead")).toEqual([]);
+  });
+
+  test("a task batch weighs one write per 10 tasks", async () => {
+    const { t, ada } = await setup({ tokenWrite: 4 });
+    const batch = (count: number) =>
+      post("/boards/main/tasks/batch", ada, {
+        tasks: Array.from({ length: count }, (_, i) => ({ title: `Task ${i}` })),
+      });
+    expect((await batch(25)).status).toBe(201);
+    expect(t.limiter.used("tokenWrite", sha256Hex(ada))).toBe(3);
+    expect(t.limiter.used("principalWrite", "user:ada")).toBe(3);
+    expect((await batch(11)).status).toBe(429);
+    t.limiter.advance(60_000);
+    expect((await batch(11)).status).toBe(201);
   });
 
   test("preCharged skips the read and write limits but not the search limit", async () => {
@@ -183,34 +239,55 @@ describe("the HTTP API's rate limits", () => {
     const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
     setRuntime({
       ...getRuntime(),
-      limiter: { limits: LIMITS, take: () => Promise.reject(new Error("Redis is down")) },
+      limiter: {
+        limits: LIMITS,
+        take: () => Promise.reject(new Error("Redis is down")),
+        refund: () => Promise.reject(new Error("Redis is down")),
+      },
     });
     expect(await statuses(3, () => api("/me", ada))).toEqual([200, 200, 200]);
     expect(logged).toHaveBeenCalledTimes(1);
   });
 
-  test("a claim survives a 429: renewals pass, and the same call retried later keeps it", async () => {
+  test("a claim outlives a 429 when it is renewed while the call waits, and only then", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-01T00:00:00Z"));
     const { t, ada } = await setup({ tokenWrite: 2 });
-    const created = await post("/boards/main/tasks", ada, { title: "Fix it", claim: true });
-    expect(created.status).toBe(201);
-    const { task, claim } = (await created.json()) as {
-      task: { id: string };
-      claim: { epoch: number; token: string };
+    const claimed = async (title: string) => {
+      const created = await post("/boards/main/tasks", ada, { title, claim: true, lease: 30 });
+      expect(created.status).toBe(201);
+      const { task, claim } = (await created.json()) as {
+        task: { id: string };
+        claim: { epoch: number; token: string };
+      };
+      return { id: task.id, proof: { epoch: claim.epoch, token: claim.token } };
     };
-    const proof = { epoch: claim.epoch, token: claim.token };
-    expect(
-      (await post(`/boards/main/messages`, ada, { re: task.id, text: "Working" })).status,
-    ).toBe(201);
-    const complete = () =>
-      post(`/boards/main/tasks/${task.id}/complete`, ada, { ...proof, result: "Done" });
-    const refused = await complete();
+    const renewed = await claimed("Renewed while waiting");
+    const idle = await claimed("Not renewed");
+    const complete = (task: typeof renewed) =>
+      post(`/boards/main/tasks/${task.id}/complete`, ada, { ...task.proof, result: "Done" });
+    const refused = await complete(renewed);
     expect(refused.status).toBe(429);
-    // Renewals have their own limit, so the claim stays alive while writes wait.
-    expect((await post(`/boards/main/tasks/${task.id}/renew`, ada, proof)).status).toBe(200);
-    t.limiter.advance(Number(refused.headers.get("Retry-After")) * 1000);
-    const retried = await complete();
+    const retryAfter = Number(refused.headers.get("Retry-After"));
+    // The wait is longer than the shortest lease.
+    expect(retryAfter).toBeGreaterThan(30);
+    for (let waited = 0; waited < retryAfter; waited += 10) {
+      const step = Math.min(10, retryAfter - waited) * 1000;
+      vi.setSystemTime(Date.now() + step);
+      t.limiter.advance(step);
+      // Renewals have their own limit, so they pass while writes wait.
+      const renewal = await post(`/boards/main/tasks/${renewed.id}/renew`, ada, {
+        ...renewed.proof,
+        lease: 30,
+      });
+      expect(renewal.status).toBe(200);
+    }
+    const retried = await complete(renewed);
     expect(retried.status).toBe(200);
     expect(await retried.json()).toMatchObject({ task: { state: "completed" } });
+    const lost = await complete(idle);
+    expect(lost.status).toBe(409);
+    expect(((await lost.json()) as { error: { code: string } }).error.code).toBe("claim_lost");
   });
 });
 
@@ -222,12 +299,35 @@ describe("the web app's rate limits", () => {
     for (let i = 0; i < 4; i++) {
       expect(await chargeViewer({ identity, ip: null, kind: "read", name: "board.me" })).toBe(null);
     }
+    // The charge runs in the background, so the call never waits for Redis.
+    await t.finishAfterWork();
     expect(t.limiter.taken("personRead", "auth_ada")).toBe(4);
     expect(warned).toHaveBeenCalledTimes(1);
     await chargeViewer({ identity, ip: null, kind: "read", name: "board.search" });
-    expect(t.limiter.taken("personSearch", "auth_ada")).toBe(1);
     await chargeViewer({ identity, ip: null, kind: "write", name: "board.post" });
+    await t.finishAfterWork();
+    expect(t.limiter.taken("personSearch", "auth_ada")).toBe(1);
     expect(t.limiter.taken("personWrite", "auth_ada")).toBe(1);
+  });
+
+  test("in shadow mode, a signed-in call does not wait for the counts", async () => {
+    const t = await newTest();
+    let release: () => void = () => undefined;
+    setRuntime({
+      ...getRuntime(),
+      limiter: {
+        limits: LIMITS,
+        take: () =>
+          new Promise((resolve) => {
+            release = () => resolve({ ok: true });
+          }),
+        refund: async () => undefined,
+      },
+    });
+    const identity = { subject: "auth_ada" };
+    expect(await chargeViewer({ identity, ip: null, kind: "read", name: "board.me" })).toBe(null);
+    release();
+    await t.finishAfterWork();
   });
 
   test("calls without a session are limited per client IP", async () => {
@@ -253,12 +353,13 @@ describe("the limits", () => {
       principalSearch: 120,
     });
     expect(LIMITS).toMatchObject({ personRead: 3000, personWrite: 600, personSearch: 240 });
+    expect(LIMITS).toMatchObject({ tokenRenew: 120, principalRenew: 240 });
     expect(LIMITS.anonymous).toBe(300);
   });
 
   test("a search counts toward the search limits of the token and its principal", async () => {
     const { t, ada } = await setup({});
-    expect(await chargeToken(ada, "search")).toBe(null);
+    expect(await chargeToken(ada, ["search"])).toBe(null);
     expect(t.limiter.taken("tokenSearch", sha256Hex(ada))).toBe(1);
     expect(t.limiter.taken("principalSearch", "user:ada")).toBe(1);
   });
@@ -280,7 +381,7 @@ describe("the Upstash limiter", () => {
       (work) => waited.push(work),
     );
     expect(await limiter.take("tokenRead", "k")).toEqual({ ok: false, retryAfter: 12 });
-    expect(ratelimit.limit).toHaveBeenCalledWith("k");
+    expect(ratelimit.limit).toHaveBeenCalledWith("k", { rate: 1 });
     expect(waited).toHaveLength(1);
     expect(await waited[0]).toBe("bg");
   });
@@ -299,6 +400,21 @@ describe("the Upstash limiter", () => {
         () => undefined,
       ).take("tokenRead", "k"),
     ).toEqual({ ok: true });
+  });
+
+  test("weighs a request by its cost, and refunds with a negative rate", async () => {
+    const ratelimit = answer({});
+    const limiter = ratelimitLimiter(
+      LIMITS,
+      () => ratelimit,
+      () => undefined,
+    );
+    await limiter.take("tokenWrite", "k", 3);
+    await limiter.refund("tokenWrite", "k", 3);
+    expect(ratelimit.limit.mock.calls).toEqual([
+      ["k", { rate: 3 }],
+      ["k", { rate: -3 }],
+    ]);
   });
 
   test("keys each bucket under the deployment's host", () => {

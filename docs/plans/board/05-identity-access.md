@@ -281,8 +281,9 @@ Better Auth writes sign-ins and passwords through its own connection, so those r
 in their own transaction right after Better Auth's write.
 
 **Where the IP address and browser come from.** `requestInfo` in
-`packages/backend/src/lib/request.ts` reads the IP address the way Better Auth and the rate limits
-do: Vercel's `x-real-ip`, then `x-forwarded-for` when it holds one address. The browser string is
+`packages/backend/src/lib/request.ts` reads the IP address from the same headers as Better Auth
+and the rate limits: Vercel's `x-real-ip`, then `x-forwarded-for` when it holds one address. It
+keeps the address whole as sent; the rate limits cut an IPv6 address to its /64 network. The browser string is
 the `User-Agent` header, cut to 512 characters. The web app's `/api/rpc`, the HTTP API, the
 machines routes and Better Auth's hooks pass them on. A row from the HTTP API also has the
 calling token's ID in `details.tokenId`. A row with no request behind it, such as a recovery run

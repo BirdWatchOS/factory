@@ -137,16 +137,24 @@ agents shares one budget. The numbers past the plan's per-token ones are Propose
 | --------- | ------------------------------------------------ | --------- | ------------- |
 | A read    | Every `GET`                                      | 600       | 1,200         |
 | A write   | Every `POST` and `DELETE`, except claim renewals | 120       | 240           |
-| A renewal | `POST tasks/<id>/renew` only                     | 600       | —             |
+| A renewal | `POST tasks/<id>/renew` only                     | 120       | 240           |
 
 - A long poll (`GET events?wait=`, `POST tasks/claim` with `wait`) counts once, however long it
   waits.
-- A claim renewal never counts as a write, so waiting out the write limit never costs a claim.
+- `POST tasks/batch` counts as one write per 10 tasks: a batch of 100 counts as 10.
+- A claim renewal never counts as a write, so the write limit never stops a renewal. A claim
+  renews about every third of its lease, so 120 renewals a minute cover 20 claims.
+- `GET search` will also count toward a search limit of 60 a minute per token and 120 per
+  principal. The limit is in the code; it applies once the search route exists.
 - An MCP tool call counts once, when the tool starts, even when it makes several API calls
-  (`whoami` makes two). Read-only tools count as reads, the rest as writes, and `update_claim`
-  with `renew` as a renewal.
+  (`whoami` makes two). Read-only tools count as reads, the rest as writes, `update_claim`
+  with `renew` as a renewal, and `create_tasks` as one write per 10 tasks.
 - `GET /api/v1` and a request without `Authorization` are not counted. A request with an unknown
-  token counts toward that token alone.
+  or revoked token counts toward that token alone.
+- A refused request counts toward no limit. The token's limits are checked first, and its
+  principal's only when those pass, so one token over its own limit never uses up the budget its
+  principal shares with its other tokens. A batch that does not fit is the exception: it still
+  counts.
 
 Over a limit the answer is `429 rate_limited` with a `Retry-After: <seconds>` header and the same
 number in the body:
@@ -162,9 +170,10 @@ number in the body:
 ```
 
 Wait `retryAfter` seconds, then send the same request again. A refused request changed nothing,
-so a claimant action sent again with the same `epoch` and `token` works while the lease lasts. A
-sliding window can refuse once more right at the edge; then wait again. Never retry in a tight
-loop.
+so a claimant action sent again with the same `epoch` and `token` works while the lease lasts.
+`retryAfter` can be up to 60 seconds and a lease can be as short as 30, so keep renewing a claim
+while you wait. A sliding window can refuse once more right at the edge; then wait again. Never
+retry in a tight loop.
 
 When the board cannot read its counts (Redis down or slow), requests go through.
 

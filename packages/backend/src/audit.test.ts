@@ -72,7 +72,7 @@ async function setup() {
   return t;
 }
 
-test("requestInfo reads the IP address the way Better Auth does, and cuts the browser string", () => {
+test("requestInfo reads the IP address from the same headers as Better Auth, and keeps it whole", () => {
   const info = (headers: Record<string, string>) => requestInfo(new Headers(headers));
   expect(info({ "x-real-ip": "203.0.113.9", "x-forwarded-for": "198.51.100.1" }).ip).toBe(
     "203.0.113.9",
@@ -83,7 +83,11 @@ test("requestInfo reads the IP address the way Better Auth does, and cuts the br
     "198.51.100.1",
   );
   // A list of addresses is not trusted: any hop could have written the first one.
-  expect(info({ "x-forwarded-for": "203.0.113.9, 10.0.0.1" }).ip).not.toBe("203.0.113.9");
+  expect(info({ "x-forwarded-for": "203.0.113.9, 10.0.0.1" }).ip).toBeNull();
+  // An IPv6 address is kept whole, not cut to its /64 network as the rate limits count it.
+  expect(info({ "x-real-ip": "2001:db8:85a3:1:2:3:4:5" }).ip).toBe("2001:db8:85a3:1:2:3:4:5");
+  // No address: null, even in tests, where Better Auth's helper would answer 127.0.0.1.
+  expect(info({}).ip).toBeNull();
   expect(info({ "x-real-ip": "203.0.113.9" }).userAgent).toBeNull();
   expect(info({ "user-agent": "x".repeat(2000) }).userAgent).toBe("x".repeat(512));
 });

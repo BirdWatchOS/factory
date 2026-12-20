@@ -15,12 +15,16 @@ export const LIMITS = {
   tokenRead: 600,
   tokenWrite: 120,
   tokenSearch: 60,
-  /** Claim renewals per token: their own limit, so a busy writer never loses a claim. */
-  tokenRenew: 600,
+  /**
+   * Claim renewals per token: their own limit, so a busy writer never loses a claim. A claim
+   * renews about every third of its lease (at least 10 seconds), so 120 covers 20 claims.
+   */
+  tokenRenew: 120,
   /** Per principal (user:<handle> or service:<name>), across all its tokens. */
   principalRead: 1200,
   principalWrite: 240,
   principalSearch: 120,
+  principalRenew: 240,
   /** Per signed-in person in the web app (/api/rpc), keyed by their sign-in account. */
   personRead: 3000,
   personWrite: 600,
@@ -38,8 +42,14 @@ export type Taken = { ok: true } | { ok: false; retryAfter: number };
 export interface Limiter {
   /** Requests a minute per bucket. */
   readonly limits: Limits;
-  /** Counts one request for key in bucket. Throws when the counts cannot be read in time. */
-  take(bucket: Bucket, key: string): Promise<Taken>;
+  /**
+   * Counts one request that weighs cost (1 by default) for key in bucket. A key already at its
+   * limit is refused and nothing is counted; a cost that does not fit is counted and refused.
+   * Throws when the counts cannot be read in time.
+   */
+  take(bucket: Bucket, key: string, cost?: number): Promise<Taken>;
+  /** Gives back cost that take counted, for a request another limit refused. */
+  refund(bucket: Bucket, key: string, cost: number): Promise<void>;
 }
 
 /** How long the Redis check may take before the request goes through unchecked. */
@@ -57,7 +67,11 @@ export function secondsUntil(reset: number, now: number): number {
 
 /** What the limiter needs from @upstash/ratelimit, so tests can stand in for it. */
 export interface RatelimitLike {
-  limit(key: string): Promise<{
+  /** A negative rate gives counts back. */
+  limit(
+    key: string,
+    options: { rate: number },
+  ): Promise<{
     success: boolean;
     reset: number;
     pending: Promise<unknown>;
@@ -76,8 +90,8 @@ export function ratelimitLimiter(
 ): Limiter {
   return {
     limits,
-    take: async (bucket, key) => {
-      const result = await forBucket(bucket).limit(key);
+    take: async (bucket, key, cost = 1) => {
+      const result = await forBucket(bucket).limit(key, { rate: cost });
       waitUntil(result.pending);
       if (result.reason === "timeout") {
         throw new Error(`The rate limit check for ${bucket} took over ${TIMEOUT_MS} ms.`);
@@ -85,6 +99,10 @@ export function ratelimitLimiter(
       return result.success
         ? { ok: true }
         : { ok: false, retryAfter: secondsUntil(result.reset, Date.now()) };
+    },
+    refund: async (bucket, key, cost) => {
+      const result = await forBucket(bucket).limit(key, { rate: -cost });
+      waitUntil(result.pending);
     },
   };
 }
@@ -117,5 +135,5 @@ export function upstashLimiter(
 
 /** Lets every request through: for a server without Redis (a local run). */
 export function openLimiter(): Limiter {
-  return { limits: LIMITS, take: async () => ({ ok: true }) };
+  return { limits: LIMITS, take: async () => ({ ok: true }), refund: async () => undefined };
 }

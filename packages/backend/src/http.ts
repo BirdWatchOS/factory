@@ -2,7 +2,8 @@
 // route hands each request to handleBoardApi, so agents call
 // https://factory.birdwatch.com/api/v1/... with Authorization: Bearer <token>.
 // apps/factory/src/app/api/auth/[[...all]]/route.ts serves Better Auth's /api/auth routes.
-// Each request is charged once to its token's rate limits (src/rateLimits.ts) before it routes.
+// Each request is charged once to its token's rate limits (src/rateLimits.ts) before it routes;
+// a task batch weighs one write per 10 tasks.
 // The MCP server (apps/factory/src/lib/mcp.ts) charges each tool call itself and calls this API
 // in process with { preCharged: true }, so a tool that makes several calls counts once; a search
 // still counts toward the search limit. Only that function argument skips the charge.
@@ -15,7 +16,7 @@ import { type CallOptions, type FunctionDef, runMutation, runQuery } from "./fun
 import { isBoardError } from "./lib/errors";
 import { requestInfo } from "./lib/request";
 import { serverTiming } from "./lib/timing";
-import { type Charge, chargeToken } from "./rateLimits";
+import { type Charge, batchWrites, chargeToken } from "./rateLimits";
 
 const TIME_KEYS = new Set([
   "createdAt",
@@ -379,6 +380,27 @@ function chargesFor(method: string, parts: string[], preCharged: boolean): Charg
   return charges;
 }
 
+/** POST boards/<b>/tasks/batch, which weighs one write per TASKS_PER_WRITE tasks. */
+function isTaskBatch(method: string, parts: string[]): boolean {
+  return (
+    method === "POST" &&
+    parts[0] === "boards" &&
+    parts[2] === "tasks" &&
+    parts[3] === "batch" &&
+    parts.length === 4
+  );
+}
+
+/** How many tasks a batch body lists; 1 when it is not valid, which the route then refuses. */
+function taskCount(text: string): number {
+  try {
+    const body = JSON.parse(text) as { tasks?: unknown } | null;
+    return Array.isArray(body?.tasks) ? body.tasks.length : 1;
+  } catch {
+    return 1;
+  }
+}
+
 async function answerBoardApi(request: Request, preCharged: boolean): Promise<Response> {
   try {
     const url = new URL(request.url);
@@ -402,9 +424,12 @@ async function answerBoardApi(request: Request, preCharged: boolean): Promise<Re
       token: match[1]!,
       profile: request.headers.get("X-Board-Profile") || null,
     };
+    // A task batch weighs by its size, so its body is read before the charge.
+    const text = request.method === "GET" ? "" : await request.text();
     const charges = chargesFor(request.method, parts, preCharged);
     if (charges.length > 0) {
-      const refused = await chargeToken(auth.token, ...charges);
+      const cost = isTaskBatch(request.method, parts) ? batchWrites(taskCount(text)) : 1;
+      const refused = await chargeToken(auth.token, charges, cost);
       if (refused) throw refused;
     }
 
@@ -421,7 +446,6 @@ async function answerBoardApi(request: Request, preCharged: boolean): Promise<Re
 
     const opts: CallOptions = { request: requestInfo(request.headers) };
     let body: Record<string, unknown> = {};
-    const text = await request.text();
     if (text.trim()) {
       try {
         body = JSON.parse(text) as Record<string, unknown>;

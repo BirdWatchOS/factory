@@ -100,10 +100,12 @@ export interface Test extends TestClient {
 export interface MemoryLimiter extends Limiter {
   /** Moves the limiter's clock forward. */
   advance(ms: number): void;
-  /** How many requests were counted for key in bucket so far, refused ones included. */
+  /** How many times take was called for key in bucket so far, refused calls included. */
   taken(bucket: Bucket, key: string): number;
   /** Every key counted in a bucket. */
   keys(bucket: Bucket): string[];
+  /** How much of key's limit in bucket the current window holds, after refunds. */
+  used(bucket: Bucket, key: string): number;
 }
 
 /** Exact sliding windows of 60 seconds, in memory, on a clock of its own. */
@@ -115,16 +117,23 @@ export function memoryLimiter(overrides: Partial<Limits> = {}): MemoryLimiter {
   const id = (bucket: Bucket, key: string) => `${bucket}\n${key}`;
   return {
     limits,
-    take: async (bucket, key) => {
+    take: async (bucket, key, cost = 1) => {
       const k = id(bucket, key);
       counted.set(k, (counted.get(k) ?? 0) + 1);
       const times = (passed.get(k) ?? []).filter((t) => t > now - 60_000);
       passed.set(k, times);
-      if (times.length >= limits[bucket]) {
-        return { ok: false, retryAfter: Math.max(1, Math.ceil((times[0]! + 60_000 - now) / 1000)) };
-      }
-      times.push(now);
-      return { ok: true };
+      const refusal = () => ({
+        ok: false as const,
+        retryAfter: Math.max(1, Math.ceil((times[0]! + 60_000 - now) / 1000)),
+      });
+      // As in @upstash/ratelimit: a key at its limit counts nothing more; a cost that does not
+      // fit is counted, then refused.
+      if (times.length >= limits[bucket]) return refusal();
+      for (let i = 0; i < cost; i++) times.push(now);
+      return times.length > limits[bucket] ? refusal() : { ok: true };
+    },
+    refund: async (bucket, key, cost) => {
+      passed.get(id(bucket, key))?.splice(-cost, cost);
     },
     advance: (ms) => {
       now += ms;
@@ -134,6 +143,8 @@ export function memoryLimiter(overrides: Partial<Limits> = {}): MemoryLimiter {
       [...counted.keys()]
         .filter((k) => k.startsWith(`${bucket}\n`))
         .map((k) => k.slice(bucket.length + 1)),
+    used: (bucket, key) =>
+      (passed.get(id(bucket, key)) ?? []).filter((t) => t > now - 60_000).length,
   };
 }
 

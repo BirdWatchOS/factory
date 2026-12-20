@@ -2123,11 +2123,17 @@ confidential work ([O73](../../design/decisions.md#o73)).
   - A signed-in person in the web app gets 3,000 reads, 600 writes and 240 searches a minute.
     `/api/rpc` calls without a session get 300 a minute per client IP.
   - Limits on signed-in people run in shadow mode until targeted live updates land: what they
-    would refuse is counted and logged, never refused. Tokens, service keys, MCP and calls
-    without a session are refused from the start.
+    would refuse is counted and logged in the background, never refused, and no call waits for
+    the count. Tokens, service keys, MCP and calls without a session are refused from the start.
   - Claim renewals (`POST tasks/<id>/renew`, `update_claim` with `renew`) skip the write limit and
-    have their own, 600 a minute per token, so waiting out a write limit never costs an agent its
-    claim.
+    have their own, 120 a minute per token and 240 per principal, so the write limit never stops
+    a renewal. An agent waiting out a write limit keeps renewing its claims.
+  - A task batch (`POST tasks/batch`, `create_tasks`) counts as one write per 10 tasks.
+  - A refused request counts toward no limit. The token's limits are checked before its
+    principal's, so one token over its limit never uses up what its principal's other tokens
+    share.
+  - The search limit is in the code with the numbers above; it applies once the search route
+    (`GET search`) and the MCP `search` tool exist.
   - When Redis is down or slow (500 ms), requests go through and the failure is logged.
   - The numbers are constants in code, the same on every deployment.
 

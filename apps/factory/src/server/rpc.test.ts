@@ -125,6 +125,15 @@ describe("rate limits on /api/rpc", () => {
     ]);
   });
 
+  it("charges an IPv6 client by its /64 network, and passes the whole address on", async () => {
+    await call(
+      { kind: "query", name: "board.me", args: {}, origin: null },
+      { "x-real-ip": "2001:db8:85a3:1:2:3:4:5" },
+    );
+    expect(backend.charges).toMatchObject([{ ip: "2001:0db8:85a3:0001:0000:0000:0000:0000" }]);
+    expect(backend.options).toMatchObject([{ request: { ip: "2001:db8:85a3:1:2:3:4:5" } }]);
+  });
+
   it("charges a call without a session to the client IP", async () => {
     await call(
       { kind: "query", name: "board.me", args: {}, origin: null },

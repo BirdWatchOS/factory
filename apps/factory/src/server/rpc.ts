@@ -2,7 +2,7 @@ import { publicFunction } from "@birdwatch/factory-backend/api";
 import { sessionFromHeaders } from "@birdwatch/factory-backend/auth";
 import { runFunction } from "@birdwatch/factory-backend/functions";
 import { type BoardErrorData, isBoardError } from "@birdwatch/factory-backend/lib/errors";
-import { requestInfo } from "@birdwatch/factory-backend/lib/request";
+import { clientIp, requestInfo } from "@birdwatch/factory-backend/lib/request";
 import { serverTiming } from "@birdwatch/factory-backend/lib/timing";
 import { chargeViewer } from "@birdwatch/factory-backend/rateLimits";
 import * as z from "zod";
@@ -16,7 +16,8 @@ import { isCrossSite } from "~/harness/chat-request";
 // Server-Timing: app;dur=<ms>;desc="<function name>", timed from the request's start, or
 // desc="rpc" when the request names no known function. Each call is charged to the signed-in
 // person's rate limits, or the client IP's without a session (backend src/rateLimits.ts); over a
-// limit it answers 429 rate_limited with retryAfter and a Retry-After header. The function gets the
+// limit it answers 429 rate_limited with retryAfter and a Retry-After header. While signed-in
+// people are in shadow mode, their charge runs in the background and never delays the call. The function gets the
 // client's IP address and browser, which audit log rows keep (backend src/lib/audit.ts).
 
 export type RpcResult = { ok: true; value: unknown } | { ok: false; error: BoardErrorData };
@@ -88,11 +89,11 @@ export async function handleRpc(request: Request): Promise<Response> {
   try {
     const session = await sessionFromHeaders(request.headers);
     setCookies = session.setCookies;
-    // The client's IP address and browser: for its rate limits and the audit log.
+    // Rate limits count an IPv6 client by its /64 network; the audit log keeps the whole address.
     const sender = requestInfo(request.headers);
     const refused = await chargeViewer({
       identity: session.identity,
-      ip: sender.ip,
+      ip: clientIp(request.headers),
       kind: kind === "query" ? "read" : "write",
       name,
     });

@@ -19,13 +19,14 @@ vi.mock("@birdwatch/factory-backend/http", () => ({
 }));
 
 const limits = vi.hoisted(() => ({
-  charges: [] as Array<{ token: string; charges: string[] }>,
+  charges: [] as Array<{ token: string; charges: string[]; cost?: number }>,
   refuse: null as BoardError | null,
 }));
 
-vi.mock("@birdwatch/factory-backend/rateLimits", () => ({
-  chargeToken: (token: string, ...charges: string[]) => {
-    limits.charges.push({ token, charges });
+vi.mock("@birdwatch/factory-backend/rateLimits", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@birdwatch/factory-backend/rateLimits")>()),
+  chargeToken: (token: string, charges: string[], cost?: number) => {
+    limits.charges.push({ token, charges, cost });
     return Promise.resolve(limits.refuse);
   },
 }));
@@ -427,6 +428,17 @@ describe("rate limits", () => {
     await client.callTool({ name: "update_claim", arguments: { ...proof, action: "renew" } });
     await client.callTool({ name: "update_claim", arguments: { ...proof, action: "release" } });
     expect(limits.charges.map((c) => c.charges)).toEqual([["renew"], ["write"]]);
+  });
+
+  it("weighs create_tasks at one write per 10 tasks", async () => {
+    const client = await connect(false);
+    const tasks = (count: number) => Array.from({ length: count }, (_, i) => ({ title: `T${i}` }));
+    await client.callTool({ name: "create_tasks", arguments: { tasks: tasks(3) } });
+    await client.callTool({ name: "create_tasks", arguments: { tasks: tasks(100) } });
+    expect(limits.charges).toEqual([
+      { token: "fpt_test", charges: ["write"], cost: 1 },
+      { token: "fpt_test", charges: ["write"], cost: 10 },
+    ]);
   });
 
   it("answers a refused call with 429 and retryAfter, without calling the API", async () => {
