@@ -9,6 +9,7 @@ import { args } from "./lib/args";
 import { actorId, viewerPerson } from "./lib/caller";
 import { boardMutation, viewerQuery } from "./lib/functions";
 import * as ops from "./lib/ops";
+import { actorListedOn } from "./lib/people";
 import { returns } from "./lib/returns";
 import { actorV, meV } from "./lib/validators";
 
@@ -37,12 +38,14 @@ export const boards = viewerQuery({
   handler: async (ctx) => await ops.listBoards(ctx),
 });
 
+/** Actors that have acted, oldest first. Load-test people and their agents are left out. */
 export const actors = viewerQuery({
   args: {},
   returns: z.array(actorV),
   handler: async (ctx) => {
     const rows = await ctx.db.many<Actor>(
-      sql`select * from actors order by first_seen_at, id limit 500`,
+      sql`select * from actors a where ${actorListedOn(null)}
+          order by first_seen_at, id limit 500`,
     );
     return rows.map(({ id: _id, ...rest }) => rest);
   },
@@ -290,7 +293,7 @@ export const search = viewerQuery({
 export const mentionables = viewerQuery({
   args: args.mentionables,
   returns: returns.mentionables,
-  handler: async (ctx) => await ops.mentionables(ctx),
+  handler: async (ctx, a) => await ops.mentionables(ctx, a),
 });
 
 // ---------- read marks ----------

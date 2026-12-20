@@ -166,7 +166,14 @@ export function TaskDetails({
             <TaskStateMenu actions={actions} state={task.state} />
           </MetaRow>
         ) : null}
-        <AssigneeRow actions={actions} me={me} names={names} note={note} task={task} />
+        <AssigneeRow
+          actions={actions}
+          board={board}
+          me={me}
+          names={names}
+          note={note}
+          task={task}
+        />
         {needsShown ? needsRow : null}
       </dl>
 
@@ -418,12 +425,14 @@ function MetaRow({
 
 function AssigneeRow({
   actions,
+  board,
   task,
   me,
   names,
   note,
 }: {
   actions: TaskActions;
+  board: string;
   task: TaskView;
   me: { principal: string };
   names: ReadonlyMap<string, string>;
@@ -431,7 +440,7 @@ function AssigneeRow({
 }) {
   // A skipped query when you cannot assign: one shared cache entry that fetches nothing.
   const mentionables = useQuery(
-    actions.canAssign ? q.mentionables() : boardQuery(api.board.mentionables, "skip"),
+    actions.canAssign ? q.mentionables(board) : boardQuery(api.board.mentionables, "skip"),
   ).data;
   // The server lets you assign only your own actors: you, or one of your agents.
   const options: ActorOption[] = (mentionables ?? []).filter((option) =>

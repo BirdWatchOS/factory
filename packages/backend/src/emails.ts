@@ -8,10 +8,15 @@ import { cancelPasswordReset, startPasswordReset } from "./authGuard";
 import { internalAction } from "./functions";
 import { type Email, emailConfig, inviteEmail, resetEmail } from "./lib/email";
 import { fail } from "./lib/errors";
+import { isUndeliverable } from "./lib/people";
 
 const role = z.union([z.literal("owner"), z.literal("member")]);
 
+/** Sends one email. Never to an address under .invalid, such as a load-test person's. */
 async function send(to: string, email: Email): Promise<void> {
+  if (isUndeliverable(to)) {
+    fail("invalid_request", "Addresses under .invalid never receive email.");
+  }
   const config = emailConfig();
   sgMail.setApiKey(config.apiKey);
   try {
@@ -64,12 +69,15 @@ export const sendInvite = internalAction({
 /**
  * Sends a password reset link, only to a person who may sign in, and at most once per 15
  * minutes per person (authGuard.startPasswordReset), however often the reset is asked for.
- * Started by auth.ts after the response. The greeting uses the person's Factory name.
+ * Started by auth.ts after the response. The greeting uses the person's Factory name. Nothing
+ * goes to an address under .invalid.
  */
 export const sendPasswordReset = internalAction({
   args: { email: z.string(), name: z.string(), token: z.string() },
   returns: z.null(),
   handler: async (ctx, a) => {
+    // Load-test people (lib/people.ts) never get email; nothing is recorded for them either.
+    if (isUndeliverable(a.email)) return null;
     const person: { name: string } | null = await ctx.runMutation(startPasswordReset, {
       email: a.email,
     });

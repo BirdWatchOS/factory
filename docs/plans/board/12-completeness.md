@@ -89,13 +89,21 @@ may; one task that 1,200 others need; and search hits in private channels that o
 readable ones. Speed and scale checks run there. The seed grows in each wave as that wave's
 tables arrive. Today no board is large enough to show the caps.
 
-The dev site is shared, and people are not tied to one board, so the seed's people and agents are
-marked as load-test people. Their email addresses use the reserved `.invalid` domain, and nothing
-is ever sent to them: no email, no push. Pickers, mention suggestions and Settings → People leave
-them out everywhere except on the `load` board. The seed script can remove the board with its
-load-test people. Checks of notifications, email and offboarding use the named test accounts of
-the `e2e` skill, never load-test people. Wave 1 adds the `load` board to that skill's rules for
-test data on the shared dev site.
+The dev site is shared, and people are not tied to one board, so the seed's people are marked as
+load-test people: `people.load_board_id` names the one board where each is listed. The seed's
+agents are profiles of load-test people. Their email addresses use the reserved `.invalid` domain,
+and nothing is ever sent to them: no email, no push. An invitation to an `.invalid` address is
+refused, and a password reset for one sends nothing. On every other board, load-test people and
+their agents are left out of mention suggestions and pickers, do not count as members of
+everyone channels, get no rows from "Limit to members", cannot be added to a channel
+(`No person @lt-0001.`), and their `@` mentions stay plain text. On the `load` board they are
+listed like everyone else. Settings → People and `board.actors` always leave them out, because
+Settings is one page for every board; no switch shows them there, and the 500-row cap of the
+people list is checked through the API on `load` (Proposed). Owners cannot change a load-test
+person's role, access or name: the seed script manages them. The seed script can remove the board
+with its load-test people. Checks of notifications, email and offboarding use the named test
+accounts of the `e2e` skill, never load-test people. Wave 1 adds the `load` board to that skill's
+rules for test data on the shared dev site.
 
 **How speed is measured.** From a laptop on Chrome's "Fast 4G" setting, against the dev site, after
 one warm-up request, over 100 tries; the standard is met when 95 of the 100 meet it. Server time is

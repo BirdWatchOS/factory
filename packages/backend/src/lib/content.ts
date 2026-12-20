@@ -21,6 +21,7 @@ import { can, hidden, need, principalOf } from "./caller";
 import { emojiName } from "./emoji";
 import { fail } from "./errors";
 import { insertMember, type Visibility } from "./members";
+import { actorListedOn } from "./people";
 import { advanceOwnReads } from "./readState";
 import { onRootDeleted, onRootEdited } from "./tasks";
 import * as check from "./validate";
@@ -117,6 +118,10 @@ function textRanges(source: string): Array<[number, number]> {
   return ranges;
 }
 
+/**
+ * Finds the mentions in a post's text: `@[actor]` and `@handle`. Load-test people of other boards
+ * and their agents are not listed on this board (lib/people.ts), so their mentions stay plain text.
+ */
 export async function resolveMentions(
   w: BoardWrite,
   text: string,
@@ -138,7 +143,7 @@ export async function resolveMentions(
       if (token.startsWith("[")) {
         const actor = token.slice(1, -1);
         const found = await w.db.maybe<{ id: string }>(
-          sql`select id from actors where actor = ${actor}`,
+          sql`select id from actors a where actor = ${actor} and ${actorListedOn(w.board.id)}`,
         );
         if (found) mentions.add(actor);
         continue;
@@ -147,7 +152,8 @@ export async function resolveMentions(
       let candidates = seen.get(handle);
       if (!candidates) {
         const rows = await w.db.many<{ actor: string }>(
-          sql`select actor from actors where handle = ${handle}
+          sql`select actor from actors a
+              where handle = ${handle} and ${actorListedOn(w.board.id)}
               order by first_seen_at, id limit 10`,
         );
         candidates = rows.map((r) => r.actor);

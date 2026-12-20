@@ -110,7 +110,7 @@ function SwitcherContent({ initialQuery, onClose }: { initialQuery: string; onCl
   const openRoot = useOpenRoot();
   const { theme, setTheme } = useAppearance();
   const [query, setQuery] = useState(initialQuery);
-  const { data: people = [] } = useQuery(q.mentionables());
+  const { data: people = [] } = useQuery(q.mentionables(board));
   const search = useMessageSearch(board, query);
   const { data: activity } = useQuery(activityQuery(board, undefined));
   const listMaxHeight = useListMaxHeight();

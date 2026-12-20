@@ -34,6 +34,11 @@ export interface Person {
   role: Role;
   createdAt: number;
   disabledAt: number | null;
+  /**
+   * A load-test person's board: the one board where they are listed (lib/people.ts listedOn).
+   * null for everyone else.
+   */
+  loadBoardId: string | null;
 }
 
 /** An API token. A person token acts as that person; a service key as service:<name>. */

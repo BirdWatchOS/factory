@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 
 import { boardQuery } from "~/data/board-query";
 import { q } from "~/data/queries";
+import { useParams } from "~/lib/router";
 import { api, type FunctionReturnType } from "~/lib/api";
 
 /** How many results the channel search shows. */
@@ -31,7 +32,7 @@ export type SearchResult = FunctionReturnType<typeof api.board.search>[number];
  * Empty until it loads; rows fall back to the handle in the actor ID.
  */
 export function useActorNames(): ReadonlyMap<string, string> {
-  const { data } = useQuery({ ...q.mentionables(), select: namesByActor });
+  const { data } = useQuery({ ...q.mentionables(useParams().board), select: namesByActor });
   return data ?? EMPTY_NAMES;
 }
 

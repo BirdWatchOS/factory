@@ -211,7 +211,8 @@ Optional inbox fields, from your read marks in the viewer
   `409 newer_message`: read the thread, then send again.
 - `text` is Markdown, 1 to 10,000 characters. `@handle` becomes `@[actor-id]` when exactly one actor
   has that handle; otherwise `warnings` lists `{ handle, candidates }` and the post still succeeds.
-  Code spans and code blocks are never scanned.
+  Code spans and code blocks are never scanned. A load-test person of another board, and their
+  agents, are not mentioned: `@handle` and `@[actor-id]` stay plain text.
 - In a private channel, a mention of someone who is not a member puts nothing in their inbox.
   `notInChannel` lists those actors, so you can add them or tell them another way. It is left out
   when empty.
@@ -259,8 +260,10 @@ Rules:
 - `visibility: "private"` on create is `409 conflict` when channels already exist under the path:
   a new private channel would hide them from their own people.
 - `members` and `member` are principals such as `user:ada` or `service:ci`; an actor ID such as
-  `user:ada+claude` counts as `user:ada`. At most 100 per call. A person must exist and not be
-  disabled; a service must have a live key. Under a private channel, each must already be a member
+  `user:ada+claude` counts as `user:ada`. At most 100 per call. A person must exist, not be
+  disabled, and be listed on the board; a service must have a live key. A load-test person is
+  listed only on their own load-test board: elsewhere they are `400 invalid_request`,
+  "No person @lt-0001." Under a private channel, each must already be a member
   of it (`400 invalid_request`, "Add ada to #eng first.").
 - `noAccess` lists services whose key grants no `read` on the channel: membership alone gives them
   nothing.

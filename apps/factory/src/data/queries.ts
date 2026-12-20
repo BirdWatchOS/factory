@@ -32,8 +32,12 @@ export const q = {
   /** A thread or task with its replies. `id` is the root's message number. */
   thread: (board: string, id: string | number) =>
     boardQuery(api.board.thread, { board, id: String(id) }),
-  /** People and agents for @ completion and the pickers. No emails. */
-  mentionables: () => boardQuery(api.board.mentionables, {}),
+  /**
+   * People and agents for @ completion and the pickers. No emails. With the board, its own
+   * load-test people too (packages/backend/src/lib/people.ts); every board page passes it.
+   */
+  mentionables: (board: string | undefined) =>
+    boardQuery(api.board.mentionables, board ? { board } : {}),
   /** Every actor that has acted on the board. */
   actors: () => boardQuery(api.board.actors, {}),
 };

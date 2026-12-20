@@ -20,6 +20,7 @@ import { Avatar } from "~/components/avatar";
 import { ActorName, AgentTag } from "~/components/actor-name";
 import { type Mentionable, q } from "~/data/queries";
 import { channelQueries } from "~/features/channels/queries";
+import { useParams } from "~/lib/router";
 import { actorParts } from "~/lib/board";
 
 import { searchEmoji, useEmojiIndex } from "./emoji-names";
@@ -256,7 +257,7 @@ function MentionMenu({
   members = null,
   channel = null,
 }: MentionMenuProps & { members?: ReadonlySet<string> | null; channel?: string | null }) {
-  const { data, isPending } = useQuery(q.mentionables());
+  const { data, isPending } = useQuery(q.mentionables(useParams().board));
   const items = rankMentionables(data ?? [], state.query, members);
   const ids = items.map((m) => m.actor);
   const { activeId, setActive } = useHighlight(state.query, ids);

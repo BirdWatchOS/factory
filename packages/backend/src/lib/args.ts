@@ -191,7 +191,8 @@ export const args = {
     channel: z.string().optional(),
     limit: z.number().optional(),
   },
-  mentionables: {},
+  /** board lists that board's load-test people too; without it, nobody's (lib/people.ts). */
+  mentionables: { board: z.string().optional() },
   markChannelRead: {
     ...boardArg,
     channel: z.string(),

@@ -92,7 +92,7 @@ function warnNotInChannel(
   actors: readonly string[],
 ): void {
   if (actors.length === 0 || where.channel === "") return;
-  const known = queryClient.getQueryData<Mentionable[]>(q.mentionables().queryKey) ?? [];
+  const known = queryClient.getQueryData<Mentionable[]>(q.mentionables(where.board).queryKey) ?? [];
   const names = [
     ...new Set(
       actors.map((actor) => known.find((m) => m.actor === actor)?.name ?? actorParts(actor).name),

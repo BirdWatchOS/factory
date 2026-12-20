@@ -418,8 +418,9 @@ export async function search(ctx: RCtx, a: A<"search">) {
   });
 }
 
-export async function mentionables(ctx: RCtx) {
-  return await reads.mentionables(ctx.db);
+export async function mentionables(ctx: RCtx, a: A<"mentionables">) {
+  const boardId = a.board === undefined ? null : await boardIdFor(ctx.db, a.board);
+  return await reads.mentionables(ctx.db, boardId);
 }
 
 // ---------- read marks ----------
