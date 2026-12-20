@@ -293,6 +293,11 @@ Optional inbox fields, from your read marks in the viewer
 | `channels/members`       | `{ path, members }`                                            | `{ added, already, noAccess }`                                          |
 | `channels/remove-member` | `{ path, member }`                                             | `{ path, member, removed: true }`                                       |
 
+Making a private channel, changing a channel's visibility, limiting it to members, and adding,
+removing or leaving members of a private channel are recorded in the audit log with the token's
+ID and the caller's IP address and browser string (Proposed,
+[05](../plans/board/05-identity-access.md#audit-log)). Answers don't change.
+
 A channel is one of two kinds (Proposed):
 
 - **Everyone channel.** Every person is in it, including people who join the board later. Posting

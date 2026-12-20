@@ -72,13 +72,14 @@ export async function findTask(db: Reader, board: Board, n: number): Promise<Tas
  */
 export class BoardWrite {
   readonly now: number;
-  readonly ctx: MutationCtx;
+  /** tokenId: the API token that called, when one did (lib/functions.ts apiMutation). */
+  readonly ctx: MutationCtx & { tokenId?: string };
   readonly board: Board;
   readonly caller: Caller;
   private seq: number;
   private nextMessage: number;
 
-  constructor(ctx: MutationCtx, board: Board, caller: Caller) {
+  constructor(ctx: MutationCtx & { tokenId?: string }, board: Board, caller: Caller) {
     if (!caller.access) throw new Error("A board write needs the caller's channel access.");
     this.ctx = ctx;
     this.board = board;

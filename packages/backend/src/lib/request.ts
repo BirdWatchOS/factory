@@ -17,7 +17,13 @@ export function clientIp(headers: Headers): string | null {
   return getIP(headers, { advanced: { ipAddress: { ipAddressHeaders: IP_HEADERS } } });
 }
 
+/** What a request says about its sender. Audit log rows keep it (lib/audit.ts). */
+export interface RequestInfo {
+  ip: string | null;
+  userAgent: string | null;
+}
+
 /** The client's IP address and browser (User-Agent, at most 512 characters), when sent. */
-export function requestInfo(headers: Headers): { ip: string | null; userAgent: string | null } {
+export function requestInfo(headers: Headers): RequestInfo {
   return { ip: clientIp(headers), userAgent: headers.get("user-agent")?.slice(0, 512) ?? null };
 }

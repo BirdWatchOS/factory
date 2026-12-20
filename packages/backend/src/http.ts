@@ -6,12 +6,14 @@
 // The MCP server (apps/factory/src/lib/mcp.ts) charges each tool call itself and calls this API
 // in process with { preCharged: true }, so a tool that makes several calls counts once; a search
 // still counts toward the search limit. Only that function argument skips the charge.
+// Every write gets the request's IP address and browser, and the token's ID, for the audit log.
 import { randomBytes } from "@noble/hashes/utils.js";
 import { base64urlnopad } from "@scure/base";
 
 import * as b from "./boardApi";
-import { type FunctionDef, runMutation, runQuery } from "./functions";
+import { type CallOptions, type FunctionDef, runMutation, runQuery } from "./functions";
 import { isBoardError } from "./lib/errors";
+import { requestInfo } from "./lib/request";
 import { serverTiming } from "./lib/timing";
 import { type Charge, chargeToken } from "./rateLimits";
 
@@ -218,6 +220,7 @@ async function post(
   board: string,
   parts: string[],
   body: Record<string, unknown>,
+  opts: CallOptions,
 ): Promise<{ status: number; body: unknown } | undefined> {
   const [head, id, verb] = parts;
   const created = (result: unknown) => ({
@@ -235,6 +238,7 @@ async function post(
     await runMutation(
       fn,
       defined({ ...rest, ...(labels ? { labels } : {}), ...extra, auth, board }) as never,
+      opts,
     );
 
   if (head === "links" && !id) return ok(await call(b.link));
@@ -272,6 +276,7 @@ async function post(
       const result = await runMutation(
         b.claimNext,
         defined({ ...claimArgs, ...(labels ? { labels } : {}), token, auth, board }) as never,
+        opts,
       );
       if (result || Date.now() >= deadline)
         return ok(result ?? { task: null, reason: "nothing_ready" });
@@ -294,6 +299,7 @@ async function post(
           auth,
           board,
         }) as never,
+        opts,
       ),
     );
   }
@@ -413,6 +419,7 @@ async function answerBoardApi(request: Request, preCharged: boolean): Promise<Re
       throw new HttpError(404, "not_found", `No route GET /api/v1/${path}.`);
     }
 
+    const opts: CallOptions = { request: requestInfo(request.headers) };
     let body: Record<string, unknown> = {};
     const text = await request.text();
     if (text.trim()) {
@@ -429,21 +436,28 @@ async function answerBoardApi(request: Request, preCharged: boolean): Promise<Re
       if (parts[0] === "boards" && parts[1] && parts[2] === "links" && parts.length === 3) {
         return json(
           200,
-          await runMutation(b.unlink, {
-            auth,
-            board: parts[1],
-            from: body.from ?? str(url.searchParams, "from"),
-            to: body.to ?? str(url.searchParams, "to"),
-          } as never),
+          await runMutation(
+            b.unlink,
+            {
+              auth,
+              board: parts[1],
+              from: body.from ?? str(url.searchParams, "from"),
+              to: body.to ?? str(url.searchParams, "to"),
+            } as never,
+            opts,
+          ),
         );
       }
       throw new HttpError(404, "not_found", `No route DELETE /api/v1/${path}.`);
     }
     if (parts[0] === "boards" && parts.length === 1) {
-      return json(201, await runMutation(b.createBoard, { auth, name: String(body.name ?? "") }));
+      return json(
+        201,
+        await runMutation(b.createBoard, { auth, name: String(body.name ?? "") }, opts),
+      );
     }
     if (parts[0] === "boards" && parts[1]) {
-      const result = await post(auth, parts[1], parts.slice(2), body);
+      const result = await post(auth, parts[1], parts.slice(2), body, opts);
       if (result) return json(result.status, result.body);
     }
     throw new HttpError(404, "not_found", `No route POST /api/v1/${path}.`);

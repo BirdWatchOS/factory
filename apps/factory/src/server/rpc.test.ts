@@ -7,6 +7,7 @@ import { handleRpc } from "~/server/rpc";
 
 const backend = vi.hoisted(() => ({
   run: (_name: string): Promise<unknown> => Promise.resolve({ ok: 1 }),
+  options: [] as unknown[],
   identity: null as { subject: string } | null,
   charges: [] as unknown[],
   refuse: null as unknown,
@@ -32,7 +33,10 @@ vi.mock("@birdwatch/factory-backend/rateLimits", () => ({
 }));
 
 vi.mock("@birdwatch/factory-backend/functions", () => ({
-  runFunction: (fn: { name: string }) => backend.run(fn.name),
+  runFunction: (fn: { name: string }, _args: unknown, options: unknown) => {
+    backend.options.push(options);
+    return backend.run(fn.name);
+  },
 }));
 
 const TIMING = /^app;dur=\d+(\.\d+)?;desc="([^"]*)"$/;
@@ -53,7 +57,25 @@ beforeEach(() => {
   backend.run = () => Promise.resolve({ ok: 1 });
   backend.identity = null;
   backend.charges = [];
+  backend.options = [];
   backend.refuse = null;
+});
+
+describe("the audit log on /api/rpc", () => {
+  it("gives the function the client's IP address and browser", async () => {
+    backend.identity = { subject: "auth_ada" };
+    await call(
+      { kind: "mutation", name: "board.post", args: {}, origin: "tab-1" },
+      { "x-real-ip": "203.0.113.9", "user-agent": "test-browser" },
+    );
+    expect(backend.options).toEqual([
+      {
+        identity: { subject: "auth_ada" },
+        origin: "tab-1",
+        request: { ip: "203.0.113.9", userAgent: "test-browser" },
+      },
+    ]);
+  });
 });
 
 describe("Server-Timing on /api/rpc", () => {

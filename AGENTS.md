@@ -222,7 +222,10 @@ packages/backend/            The backend workspace (@birdwatch/factory-backend, 
                              and counts them in Upstash Redis. emails.ts sends invitations
                              and password resets through SendGrid (D76). harnessSessions.ts
                              stores the chat's session records (D122). machines.ts stores the
-                             machine records (17). jobs.ts runs the
+                             machine records (17). lib/audit.ts writes the audit log (P155):
+                             security and admin actions, each in its change's transaction,
+                             with the IP address and browser from lib/request.ts; audit.ts
+                             deletes rows older than 365 days. jobs.ts runs the
                              scheduled jobs (P129). timers.ts handles lease expiry and old
                              idempotency keys. seed.ts sets up the first owner and board.
                              loadBoard.ts seeds and removes the load-test board `load`
