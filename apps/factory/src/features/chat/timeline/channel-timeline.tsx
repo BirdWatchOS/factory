@@ -251,7 +251,8 @@ function ChannelTimelineBody({
     if (!node || typeof IntersectionObserver === "undefined") return;
     const root = node.closest<HTMLElement>("[data-slot=message-scroller-viewport]");
     const observer = new IntersectionObserver(
-      (entries) => setNearTop(entries.some((entry) => entry.isIntersecting)),
+      // One callback can carry an old entry and a newer one for the sentinel: the newest wins.
+      (entries) => setNearTop(entries.at(-1)?.isIntersecting ?? false),
       { root, rootMargin: LOAD_OLDER_MARGIN },
     );
     observer.observe(node);

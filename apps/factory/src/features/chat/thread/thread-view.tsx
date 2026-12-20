@@ -2,7 +2,10 @@
 // then "N replies", the replies grouped like the channel, and the reply composer.
 // Opens with the parent and unread reply together when they fit, a linked message, or the end.
 // A long thread loads 200 replies at a time (use-thread-pages.ts): the opening post, Linked and
-// "N replies" show once the first page is loaded, and pages load both ways as you scroll.
+// "N replies" show once the first page is loaded, and pages load both ways as you scroll toward an
+// edge, one per approach; an approach made while another page loads gets its page once that one
+// lands, and a page that fails shows a Try again row. Once you settle, three pages stay rendered,
+// or four while the screen sits across two of them.
 // It follows new replies and marks the thread read up to the replies you have actually seen.
 // After t3code@cba2f06 apps/web/src/components/ChatView.tsx (scroller column with the composer
 // under it) and apps/web/src/components/chat/MessagesTimeline.tsx.
@@ -24,6 +27,7 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/empty";
+import { Button } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/button";
 import { useStableCallback } from "@birdwatch/factory-ui/src/vendor/t3code/hooks/useStableCallback";
 import { announce } from "@birdwatch/factory-ui/src/vendor/t3code/lib/announce";
 import { useDebouncer } from "@tanstack/react-pacer";
@@ -31,9 +35,9 @@ import { useNavigate } from "~/lib/router";
 import { MessageSquareOffIcon } from "lucide-react";
 import {
   type KeyboardEvent,
-  useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -80,15 +84,19 @@ import {
   sectionVisibleBelowStrip,
 } from "./label-nudge";
 import { ThreadHeader } from "./thread-header";
+import {
+  type EdgeWatch,
+  rebaseEdges,
+  reopenEdge,
+  type ScrollSample,
+  watchEdges,
+} from "./thread-pages-model";
 import { PanelScrollPill } from "./panel-scroll-pill";
 import { UnreadAboveBar } from "./unread-above-bar";
 import { type ThreadPages, useThreadPages } from "./use-thread-pages";
 
 /** How long a linked message (?message=) stays highlighted. */
 const FLASH_MS = 2600;
-
-/** How far past the loaded replies the next page starts loading. */
-const LOAD_MARGIN_PX = 800;
 
 const ROW_ITEM = cn(
   "min-w-0 [contain-intrinsic-size:auto_3.5rem] has-[[data-engaged]]:[content-visibility:visible]",
@@ -117,11 +125,44 @@ const PANEL_PILL_FADE_PX = 40;
 const panelScrollMask = (fade: number) =>
   `linear-gradient(to bottom, var(--color-black) calc(100% - ${fade}px), transparent), linear-gradient(var(--color-black), var(--color-black))`;
 
+/** How much of the list sits above and below the screen. */
+function scrollSample(port: HTMLElement): ScrollSample {
+  return {
+    top: port.scrollTop,
+    bottom: Math.max(0, port.scrollHeight - port.scrollTop - port.clientHeight),
+  };
+}
+
+const NO_ROOM = { older: false, newer: false };
+
+/** In place of a page at an edge that failed to load: says so and asks for it again. */
+function PageRetryRow({ side, onRetry }: { side: "older" | "newer"; onRetry: () => void }) {
+  return (
+    <div
+      className="flex flex-wrap items-center justify-center gap-2 py-3 text-muted-foreground text-sm"
+      role="alert"
+    >
+      <span>Couldn't load {side === "older" ? "earlier" : "later"} replies.</span>
+      <Button onClick={onRetry} size="sm" variant="outline">
+        Try again
+      </Button>
+    </div>
+  );
+}
+
 function isEditable(target: EventTarget): boolean {
   return (
     target instanceof HTMLElement &&
     (target.isContentEditable ||
       target.closest("input, textarea, select, [contenteditable]") !== null)
+  );
+}
+
+/** The list item for a scroller key, among the list's own children. */
+function itemFor(list: HTMLElement | null, key: string): HTMLElement | undefined {
+  if (!list) return undefined;
+  return Array.from(list.children).find(
+    (node): node is HTMLElement => node instanceof HTMLElement && node.dataset.messageId === key,
   );
 }
 
@@ -402,7 +443,9 @@ function ThreadBody({
       return key === "root" || key === "task" || !message ? null : messageNumber(message);
     })
     .filter((n) => n !== null);
-  const onlyAbove = visibleNumbers.length === 0 && visibility.visibleMessageIds.length > 0;
+  const onlyAbove =
+    visibleNumbers.length === 0 &&
+    visibility.visibleMessageIds.some((key) => !key.startsWith("retry-"));
   if (onlyAbove && rootN !== null) visibleNumbers.push(rootN);
   const lowestShown = visibleNumbers.length > 0 ? Math.min(...visibleNumbers) : null;
   const highestShown = visibleNumbers.length > 0 ? Math.max(...visibleNumbers) : null;
@@ -573,40 +616,78 @@ function ThreadBody({
     };
   }, [anchorArmed, anchorKey, targetKey, positionThread, focus, scrollToEnd, scrollToStart]);
 
-  // Pages load as either end of the loaded replies comes near, once the panel has its position.
-  const [nearTop, setNearTop] = useState(false);
-  const [nearBottom, setNearBottom] = useState(false);
-  const observeEdge = useCallback((node: HTMLDivElement | null, edge: "top" | "bottom") => {
-    if (!node || typeof IntersectionObserver === "undefined") return;
-    const set = edge === "top" ? setNearTop : setNearBottom;
-    const observer = new IntersectionObserver(
-      (entries) => set(entries.some((entry) => entry.isIntersecting)),
-      {
-        root: node.closest<HTMLElement>("[data-slot=message-scroller-viewport]"),
-        rootMargin:
-          edge === "top" ? `${LOAD_MARGIN_PX}px 0px 0px 0px` : `0px 0px ${LOAD_MARGIN_PX}px 0px`,
-      },
-    );
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, []);
-  const observeTop = useCallback(
-    (node: HTMLDivElement | null) => observeEdge(node, "top"),
-    [observeEdge],
-  );
-  const observeBottom = useCallback(
-    (node: HTMLDivElement | null) => observeEdge(node, "bottom"),
-    [observeEdge],
-  );
-  const { loadOlder, loadNewer, loading } = pages;
-  const canOlder = !showOpening && !loading;
-  const canNewer = !atLiveEnd && !loading;
+  // A page loads only when you scroll toward an edge of the shown replies and come within
+  // LOAD_MARGIN_PX of it, once per approach (watchEdges in thread-pages-model.ts). An approach
+  // made while a shown page is still loading waits, and gets its page once there is room, even
+  // when you are already at the very top or bottom and cannot scroll on. A page landing never
+  // loads one by itself, so a panel left alone loads nothing.
+  const { loadOlder, loadNewer, loading, canTrim, trim, failedOlder, failedNewer, retryEdge } =
+    pages;
+  const roomOlder = !showOpening && !loading;
+  const roomNewer = !atLiveEnd && !loading;
+  const edges = useRef<EdgeWatch | null>(null);
   useEffect(() => {
-    if (!anchorArmed && nearTop && canOlder) loadOlder();
-  }, [anchorArmed, nearTop, canOlder, loadOlder]);
+    const port = viewport.current;
+    if (!anchorArmed && port) edges.current = watchEdges(null, scrollSample(port), NO_ROOM).watch;
+  }, [anchorArmed]);
+  const checkEdges = (port: HTMLElement, settled: boolean) => {
+    const room = { older: roomOlder, newer: roomNewer };
+    const { watch, load } = watchEdges(edges.current, scrollSample(port), room, { settled });
+    edges.current = watch;
+    if (load === "older") loadOlder();
+    else if (load === "newer") loadNewer();
+  };
+  const onListScroll = (port: HTMLElement) => {
+    onScrolledChange(port.scrollTop > 0);
+    if (!anchorArmed) checkEdges(port, false);
+  };
+  // Room came back (the loading page landed): an approach still waiting loads its page now.
+  const settleEdges = useStableCallback(() => {
+    const port = viewport.current;
+    if (!anchorArmed && port && edges.current !== null) checkEdges(port, true);
+  });
   useEffect(() => {
-    if (!anchorArmed && nearBottom && canNewer) loadNewer();
-  }, [anchorArmed, nearBottom, canNewer, loadNewer]);
+    if (roomOlder || roomNewer) settleEdges();
+  }, [roomOlder, roomNewer, settleEdges]);
+  // A failed edge page no longer spends its approach: the next scroll toward it, or its Try again
+  // row, asks for it again.
+  useEffect(() => {
+    if (failedOlder) edges.current = reopenEdge(edges.current, "older");
+  }, [failedOlder]);
+  useEffect(() => {
+    if (failedNewer) edges.current = reopenEdge(edges.current, "newer");
+  }, [failedNewer]);
+
+  // Pages far off screen stop showing once you settle. The reply at the top of the screen keeps
+  // its place while the pages above it go: the layout effect runs after every commit and acts only
+  // on the one that let them go.
+  const keepAt = useRef<{ key: string; top: number } | null>(null);
+  const firstOnScreen = visibility.visibleMessageIds[0];
+  useEffect(() => {
+    if (anchorArmed || !canTrim) return;
+    const port = viewport.current;
+    const node = firstOnScreen === undefined ? undefined : itemFor(content.current, firstOnScreen);
+    keepAt.current =
+      port && node && firstOnScreen !== undefined
+        ? {
+            key: firstOnScreen,
+            top: node.getBoundingClientRect().top - port.getBoundingClientRect().top,
+          }
+        : null;
+    trim();
+  }, [anchorArmed, canTrim, trim, firstOnScreen]);
+  useLayoutEffect(() => {
+    const keep = keepAt.current;
+    const port = viewport.current;
+    if (keep === null || !port) return;
+    keepAt.current = null;
+    const node = itemFor(content.current, keep.key);
+    if (node) {
+      const shift = node.getBoundingClientRect().top - port.getBoundingClientRect().top - keep.top;
+      if (Math.abs(shift) >= 1) port.scrollTop += shift;
+    }
+    edges.current = rebaseEdges(edges.current, scrollSample(port));
+  });
 
   // "N unread replies above" is spoken once when it appears.
   const unreadAbove = pages.unreadOlder > 0;
@@ -751,12 +832,9 @@ function ThreadBody({
               maskImage: scrollMask,
               WebkitMaskImage: scrollMask,
             }}
-            onScroll={(event) => onScrolledChange(event.currentTarget.scrollTop > 0)}
+            onScroll={(event) => onListScroll(event.currentTarget)}
             ref={viewport}
           >
-            {/* Outside the content, so the scroller sees a page above as a prepend and keeps the
-                first visible reply in place. */}
-            <div aria-hidden="true" className="h-px" ref={observeTop} />
             <MessageScrollerContent
               aria-busy={loading || undefined}
               aria-label="Thread messages"
@@ -770,6 +848,14 @@ function ThreadBody({
               // Keep the final line clear of both the pill and the bottom mask.
               style={{ paddingBottom: PANEL_END_PADDING_PX }}
             >
+              {failedOlder ? (
+                <MessageScrollerItem
+                  className={cn("min-w-0", PANEL_INSET_CLASS)}
+                  messageId="retry-older"
+                >
+                  <PageRetryRow onRetry={() => retryEdge("older")} side="older" />
+                </MessageScrollerItem>
+              ) : null}
               {!showOpening ? null : root.task && !root.deleted ? (
                 <MessageScrollerItem
                   className={cn(
@@ -858,6 +944,14 @@ function ThreadBody({
                   />
                 </MessageScrollerItem>
               ))}
+              {failedNewer ? (
+                <MessageScrollerItem
+                  className={cn("min-w-0", PANEL_INSET_CLASS)}
+                  messageId="retry-newer"
+                >
+                  <PageRetryRow onRetry={() => retryEdge("newer")} side="newer" />
+                </MessageScrollerItem>
+              ) : null}
               {failed.map((send) => (
                 <MessageScrollerItem
                   className={cn("min-w-0 pt-2", PANEL_INSET_CLASS)}
@@ -868,7 +962,6 @@ function ThreadBody({
                 </MessageScrollerItem>
               ))}
             </MessageScrollerContent>
-            <div aria-hidden="true" className="h-px" ref={observeBottom} />
           </MessageScrollerViewport>
           <PanelScrollPill
             atLiveEnd={atLiveEnd}

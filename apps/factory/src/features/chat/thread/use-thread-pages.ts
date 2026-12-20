@@ -1,6 +1,9 @@
 // The thread panel's replies, 200 at a time. One window of contiguous pages opens at the newest
 // reply, the first unread reply or a linked message, and grows both ways as you scroll; a jump
-// replaces it. At the newest reply, no reply leaves the list as new ones arrive. The rules are pure in thread-pages-model.ts.
+// replaces it. Once you settle, the list shows at most three of its pages while the screen sits
+// inside one page, and four while it sits across two: a page far off the other side stops
+// showing, keeps its cursor and data, and shows again when you scroll back. At the newest reply,
+// no reply leaves the window as new ones arrive. The rules are pure in thread-pages-model.ts.
 import { useStableCallback } from "@birdwatch/factory-ui/src/vendor/t3code/hooks/useStableCallback";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
@@ -12,13 +15,16 @@ import { messageNumber, newAfterMark, newestNumber } from "~/features/chat/timel
 
 import {
   gapCursor,
+  growWindow,
   livePages,
   mergeThreadPages,
   openingFor,
   openWindow,
   pinOf,
+  shownSpan,
   type ThreadCursor,
   type ThreadWindow,
+  trimWindow,
   windowSlots,
 } from "./thread-pages-model";
 
@@ -38,7 +44,7 @@ function pageStates(
     /** null: the server found no such thread or message. */
     missing: results.map((result) => result.data === null),
     failed: results.map((result) => result.isError && result.data === undefined),
-    loading: results.some((result) => result.isPending),
+    pending: results.map((result) => result.isPending),
     refetch: results.map((result) => result.refetch),
   };
 }
@@ -87,7 +93,7 @@ export function useThreadPages({
   // Pages far from the screen, by slot key: live updates do not refetch them until they come
   // near again. A new page is always fetched.
   const [idle, setIdle] = useState<ReadonlySet<string>>(NONE);
-  const { pages, missing, failed, loading, refetch } = useQueries({
+  const { pages, missing, failed, pending, refetch } = useQueries({
     queries: slots.map((slot) => ({
       ...(slot.cursor === null ? q.thread(board, id) : q.threadPage(board, id, slot.cursor)),
       enabled: !idle.has(slot.key),
@@ -97,7 +103,19 @@ export function useThreadPages({
   const opening =
     current === null ? -1 : slots.findIndex((slot) => slot.cursor === current.opening);
   const openingPage = opening === -1 ? undefined : pages[opening];
-  const merged = useMemo(() => mergeThreadPages(pages), [pages]);
+  // The list renders only the shown pages; the rest of the window waits off screen. The merge is
+  // kept while the window and its pages stay the same, so scrolling does not rebuild the rows.
+  // `stored` is the window: a window made in this render re-renders at once with it stored.
+  const merged = useMemo(() => {
+    if (stored === null) return mergeThreadPages([]);
+    const [first, last] = shownSpan(stored, windowSlots(stored));
+    return mergeThreadPages(pages.slice(first, last + 1));
+  }, [stored, pages]);
+  const [from, to] = current === null ? [0, -1] : shownSpan(current, slots);
+  const loading = pending.slice(from, to + 1).some(Boolean);
+  // A shown page at an edge that failed to load: the panel offers to ask for it again.
+  const failedOlder = current !== null && failed[from] === true;
+  const failedNewer = current !== null && failed[to] === true;
 
   // A page that could not open (a linked message that is not in this thread) opens the newest.
   if (
@@ -136,6 +154,12 @@ export function useThreadPages({
   const showRange = useStableCallback((range: readonly [number, number] | null) => {
     if (range?.[0] !== visible?.[0] || range?.[1] !== visible?.[1]) setVisible(range);
   });
+  // Pages far off screen stop showing once the reader settles (thread-view.tsx keeps the screen
+  // still while they go).
+  const trimmed = current === null ? null : trimWindow(current, pages, visible);
+  const trim = useStableCallback(() => {
+    if (trimmed !== null) setWindow(trimmed);
+  });
 
   const replace = (cursor: ThreadCursor | null, focus: ThreadWindow["focus"] = "auto") => {
     if (current === null) return;
@@ -148,17 +172,22 @@ export function useThreadPages({
     const index = slots.findIndex((slot) => slot.key === key);
     if (index !== -1 && failed[index] === true) void refetch[index]?.();
   };
-  const loadOlder = useStableCallback(() => {
-    const cursor = merged.older;
-    if (current === null || cursor === null || loading) return;
-    if (current.older.includes(cursor)) retry(`before:${cursor}`);
-    else setWindow({ ...current, older: [...current.older, cursor] });
-  });
-  const loadNewer = useStableCallback(() => {
-    const cursor = merged.next;
-    if (current === null || cursor === null || loading) return;
-    if (current.newer.includes(cursor)) retry(`after:${cursor}`);
-    else setWindow({ ...current, newer: [...current.newer, cursor] });
+  // One more page at an edge: shown again from the window, or loaded.
+  const grow = (side: "older" | "newer") => {
+    if (current === null || loading) return;
+    const action = growWindow(current, pages, failed, side);
+    if (action === null) return;
+    if ("retry" in action) retry(action.retry);
+    else setWindow(action.window);
+  };
+  const loadOlder = useStableCallback(() => grow("older"));
+  const loadNewer = useStableCallback(() => grow("newer"));
+  /** Asks again for the failed page at an edge (the panel's Retry row). */
+  const retryEdge = useStableCallback((side: "older" | "newer") => {
+    if (current === null) return;
+    const [first, last] = shownSpan(current, slots);
+    const slot = slots[side === "older" ? first : last];
+    if (slot) retry(slot.key);
   });
   /** The newest replies, marked read through the newest one (skipped replies too, as in Slack). */
   const jumpToLatest = useStableCallback(() => {
@@ -213,6 +242,13 @@ export function useThreadPages({
     unreadOlder: merged.unreadOlder,
     unreadNewer: merged.unreadNewer,
     loading,
+    /** True while the shown page at that edge failed to load; retryEdge asks for it again. */
+    failedOlder,
+    failedNewer,
+    retryEdge,
+    /** True while pages far off screen can stop showing; trim() lets them go. */
+    canTrim: trimmed !== null,
+    trim,
     newAfter,
     setNewAfter,
     showRange,
