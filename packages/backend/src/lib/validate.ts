@@ -33,6 +33,8 @@ export const LIMITS = {
   searchQuery: 200,
   searchLimitDefault: 20,
   searchLimitMax: 50,
+  /** Characters in a search's `next` cursor. */
+  searchCursor: 200,
   /** A channel's topic: one line. */
   topic: 250,
   /** A channel's description. */

@@ -154,6 +154,19 @@ async function get(auth: Auth, board: string, parts: string[], q: URLSearchParam
       }),
     );
   }
+  if (head === "search" && !id) {
+    return await runQuery(
+      b.search,
+      defined({
+        auth,
+        board,
+        q: str(q, "q") ?? "",
+        channel: str(q, "channel"),
+        limit: num(q, "limit"),
+        next: str(q, "next"),
+      }),
+    );
+  }
   if (head === "activity" && !id) {
     return await runQuery(
       b.activity,

@@ -123,15 +123,15 @@ no channel row, channel thread count or channel read marks.
 
 Keys and indexes on `messages`:
 
-| Key or index                         | Columns or expression                       | Serves                                                                                                                         |
-| ------------------------------------ | ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| Unique key                           | `(board_id, n)`                             | A message by its number.                                                                                                       |
-| `messages_board_re_activity`         | `(board_id, re, last_activity_at)`          | Thread lists for the whole board by activity.                                                                                  |
-| `messages_board_channel_re_activity` | `(board_id, channel, re, last_activity_at)` | Thread lists for one channel by activity.                                                                                      |
-| `messages_board_re_n`                | `(board_id, re, n)`                         | A thread's replies in order, or roots in posting order.                                                                        |
-| `messages_board_channel_re_n`        | `(board_id, channel, re, n)`                | Roots by number in a channel, including for read marks.                                                                        |
-| `messages_search_text` (GIN)         | `to_tsvector('simple', …)` of the text      | Full-text search (D74).                                                                                                        |
-| `messages_search_title` (GIN)        | `to_tsvector('simple', …)` of the title     | Title hits come first, with duplicate text hits combined by message number (Proposed, [P108](../../design/decisions.md#p108)). |
+| Key or index                                          | Columns or expression                                                           | Serves                                                                                                                                                   |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Unique key                                            | `(board_id, n)`                                                                 | A message by its number.                                                                                                                                 |
+| `messages_board_re_activity`                          | `(board_id, re, last_activity_at)`                                              | Thread lists for the whole board by activity.                                                                                                            |
+| `messages_board_channel_re_activity`                  | `(board_id, channel, re, last_activity_at)`                                     | Thread lists for one channel by activity.                                                                                                                |
+| `messages_board_re_n`                                 | `(board_id, re, n)`                                                             | A thread's replies in order, or roots in posting order.                                                                                                  |
+| `messages_board_channel_re_n`                         | `(board_id, channel, re, n)`                                                    | Roots by number in a channel, including for read marks.                                                                                                  |
+| `messages_search` (GIN, live messages only)           | The title weighted A and the text weighted D, as one `to_tsvector('simple', …)` | Full-text search (D74): every word must match in the title or the text, and title matches rank first (Proposed, [P108](../../design/decisions.md#p108)). |
+| `messages_search_text`, `messages_search_title` (GIN) | `to_tsvector('simple', …)` of the text, and of the title                        | Nothing in the current code. They stay until production runs the search above, then a later migration drops them.                                        |
 
 Thread lists apply filters such as a subtree (`db/`), labels, author, text and linked task
 state in code while reading up to 2,000 roots, newest first. The list's text filter is a
@@ -269,10 +269,12 @@ checks at most 5,000 roots for a thread list and 10,000 events for activity and 
 among the rows that match its other filters, hidden ones included. A call that stops there
 returns a short page whose cursor moves past every row it checked. Thread lists apply their
 text, label and state filters to up to 2,000 readable roots, and task lists read up to 1,000
-tasks in each state. Search reads its newest 200 hits from each index and then drops the hidden
-ones. Search uses Postgres full-text search with the `simple` configuration
-and GIN indexes on titles and text. ASCII punctuation becomes a space before the text is split
-into words, so a path, link, email or version number is found by each of its parts.
+tasks in each state. Search checks access in SQL before its limit too, and pages with a cursor.
+Search uses Postgres full-text search with the `simple` configuration and one GIN index over a
+message's title and text together, the title weighted above the text, for live messages only.
+ASCII punctuation becomes a space before the text is split into words, so a path, link, email or
+version number is found by each of its parts. The two older indexes, one on titles and one on
+text, stay until the search that used them is gone from production.
 
 How changes reach readers live (Upstash Realtime for the viewer, long-polls for agents) is in
 [06](./06-realtime.md#how-changes-reach-readers).

@@ -846,8 +846,77 @@ describe("search", () => {
       const b = await boardOf(db);
       const ci = await withAccess(db, b, service("ci", [{ channel: "ci/", can: ["read"] }]));
       const hits = await searchMessages(db, b, ci, { q: "quasar" });
-      expect(hits.map((h) => h.channel)).toEqual(["ci/build"]);
-      expect(await searchMessages(db, b, ci, { q: "quasar", channel: "vault" })).toEqual([]);
+      expect(hits.results.map((h) => h.channel)).toEqual(["ci/build"]);
+      expect(await searchMessages(db, b, ci, { q: "quasar", channel: "vault" })).toEqual({
+        results: [],
+        next: null,
+      });
+    });
+  });
+
+  test("60 strong private hits never hide 250 readable ones, and next pages through them all", async () => {
+    const { t, ana, toan } = await vaultBoard();
+    await insertRoots(t, "vault", 60, "user:bo", "quasar quasar quasar quasar");
+    // A public channel under a private one is hidden with it.
+    await addChannel(t, "vault/open");
+    await insertRoots(t, "vault/open", 5, "user:bo", "quasar quasar quasar quasar");
+    const first = await insertRoots(t, "general", 250, "user:toan", "quasar");
+    const readable = Array.from({ length: 250 }, (_, i) => String(first + i));
+    for (const who of [ana, toan]) {
+      const top = await who.query(api.board.search, { board, q: "quasar", limit: 50 });
+      expect(top).toHaveLength(50);
+      expect(top.every((h) => h.channel === "general")).toBe(true);
+    }
+    const seen: string[] = [];
+    await t.run(async (db) => {
+      const b = await boardOf(db);
+      const caller = await withAccess(db, b, person("ana"));
+      let next: string | undefined;
+      for (let page = 0; page < 10; page++) {
+        const found = await searchMessages(db, b, caller, {
+          q: "quasar",
+          limit: 50,
+          ...(next ? { next } : {}),
+        });
+        seen.push(...found.results.map((h) => h.id));
+        if (found.next === null) break;
+        next = found.next;
+      }
+    });
+    expect(seen).toHaveLength(250);
+    expect(new Set(seen).size).toBe(250);
+    expect(seen.toSorted()).toEqual(readable.toSorted());
+  });
+
+  test("a service key limited to ci/ finds nothing outside ci/, nor tasks without a grant", async () => {
+    const { t, toan } = await vaultBoard();
+    for (const path of ["ci", "ci/build", "cid", "ops"]) {
+      await addChannel(t, path);
+      await insertRoots(t, path, 2, "user:bo", "nebula");
+    }
+    await toan.mutation(api.board.createTask, { board, title: "A nebula task" });
+    await t.run(async (db) => {
+      const b = await boardOf(db);
+      const search = async (grants: GrantEntry[], channel?: string) => {
+        const caller = await withAccess(db, b, service("ci", grants));
+        const found = await searchMessages(db, b, caller, {
+          q: "nebula",
+          limit: 50,
+          ...(channel ? { channel } : {}),
+        });
+        return [...new Set(found.results.map((h) => h.channel ?? "~tasks"))].toSorted();
+      };
+      const ci: GrantEntry = { channel: "ci/", can: ["read"] };
+      expect(await search([ci])).toEqual(["ci", "ci/build"]);
+      expect(await search([ci], "ci/build")).toEqual(["ci/build"]);
+      expect(await search([ci], "ci/")).toEqual(["ci", "ci/build"]);
+      expect(await search([ci], "ops")).toEqual([]);
+      expect(await search([ci, { channel: "~tasks", can: ["read"] }])).toEqual(
+        ["~tasks", "ci", "ci/build"].toSorted(),
+      );
+      expect(await search([{ channel: "*", can: ["read"] }])).toEqual(
+        ["~tasks", "ci", "ci/build", "cid", "ops"].toSorted(),
+      );
     });
   });
 });

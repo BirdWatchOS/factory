@@ -1,5 +1,8 @@
 import { expect, test } from "vitest";
-import { excerptOf } from "./search";
+
+import { sql } from "../db/sql";
+import { newTest } from "../test/setup";
+import { excerptOf, parseSearch } from "./search";
 
 test("excerpts strip task-list markers only from list items", () => {
   expect(excerptOf("- [ ] Todo #5\n- [x] Done\n1. [X] Also done", [])).toBe(
@@ -7,4 +10,78 @@ test("excerpts strip task-list markers only from list items", () => {
   );
   expect(excerptOf("```\n- [x] code\n```", [])).toBe("- [x] code");
   expect(excerptOf("[ ] Keep prose\n\n`[x] code`", [])).toBe("[ ] Keep prose [x] code");
+});
+
+test.each([
+  ["deploy failed", "'deploy' & 'failed'"],
+  ['"exact phrase"', "('exact' <-> 'phrase')"],
+  ["deploy -staging", "'deploy' & !'staging'"],
+  ['-"dry run" ship', "'ship' & !('dry' <-> 'run')"],
+  ["depl*", "'depl':*"],
+  ["src/li*", "('src' <-> 'li':*)"],
+  ["reads.ts", "('reads' <-> 'ts')"],
+  ["a*", "'a'"],
+  ["foo-bar", "('foo' <-> 'bar')"],
+  ["deploy - failed", "'deploy' & 'failed'"],
+  ['"a b', "('a' <-> 'b')"],
+  ['"depl*"', "'depl'"],
+  ["it's", "('it' <-> 's')"],
+  ["Ünïcode 東京", "'Ünïcode' & '東京'"],
+  ['x"y z"', "'x' & ('y' <-> 'z')"],
+  ["-depl*  ok", "'ok' & !'depl':*"],
+])("parseSearch(%j) is %s", (q, tsquery) => {
+  expect(parseSearch(q).tsquery).toBe(tsquery);
+});
+
+test.each(["", "   ", "-deploy", '-"dry run"', "...///", "*", "- -", '""'])(
+  "parseSearch(%j) matches nothing",
+  (q) => {
+    expect(parseSearch(q)).toEqual({ tsquery: null, words: [] });
+  },
+);
+
+test("a search keeps its first 16 terms, and words are the ones to match", () => {
+  const q = Array.from({ length: 20 }, (_, i) => `w${i}`).join(" ");
+  expect(parseSearch(q).tsquery?.split(" & ")).toHaveLength(16);
+  expect(parseSearch('deploy -staging "dry run" src/li*').words).toEqual([
+    "deploy",
+    "dry",
+    "run",
+    "src",
+    "li",
+  ]);
+});
+
+test("every query the parser makes is one Postgres accepts", async () => {
+  const t = await newTest();
+  const hostile = [
+    "'",
+    "\\",
+    "&|!():*<>",
+    "a'b c\\d",
+    "'deploy' | 'x':*",
+    "!!a & (b",
+    "a <-> b <2> c",
+    "😀 deploy 😀",
+    "deploy—failed",
+    "naïve café",
+    "x😀y*",
+    "«quoted» “smart” ‘single’",
+    "a\u0000b",
+    "x".repeat(200),
+    `"${"y ".repeat(90)}"`,
+    "-a* -b* c:*",
+    "1.2.3 v1 0x1F",
+    "ab* cd* ef*",
+  ];
+  await t.run(async (db) => {
+    for (const q of hostile) {
+      const { tsquery } = parseSearch(q);
+      if (tsquery === null) continue;
+      const row = await db.one<{ q: string }>(
+        sql`select to_tsquery('simple', ${tsquery})::text as q`,
+      );
+      expect(typeof row.q, q).toBe("string");
+    }
+  });
 });

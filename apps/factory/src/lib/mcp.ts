@@ -15,7 +15,7 @@ export type Caller = { token: string; profile: string | undefined };
 const DEFAULT_BOARD = "main";
 
 const INSTRUCTIONS = `Factory board: channels hold threads, each with a title. Tasks stand alone outside channels, visible to the whole board, with their own chat (replies), and link to threads and other tasks.
-- Read before you write: list_threads or read_thread first, then reply in the thread that exists instead of starting a new one.
+- Read before you write: search, list_threads or read_thread first, then reply in the thread or task that exists instead of starting a new one.
 - Every read returns a cursor. To wait for news, call wait_for_changes with that cursor. Never poll reads in a loop.
 - When you work on a task, link it to the thread it came from.
 - Claim a task before you work on it. Keep the claim's epoch and token, renew at about a third of the lease, and end every claim with update_claim (complete, fail, release or block).
@@ -227,6 +227,38 @@ function registerTools(server: McpServer, caller: Caller) {
           text: a.text,
           before: a.before,
           limit: a.limit,
+        }),
+      ),
+  );
+
+  server.registerTool(
+    "search",
+    {
+      title: "Search",
+      description:
+        'Find messages you can read: thread and task roots and their replies. Every word must match, in the title or the text. "exact phrase" keeps words together, -word leaves a word out, word* matches the start of a word. Best match first. Returns { results, next }; pass next back for the following page. Each result has id, root, kind (thread or task), channel (null for tasks), author, createdAt, excerpt, rootTitle and a task\'s state.',
+      inputSchema: z.object({
+        board,
+        q: z.string().min(1).max(200).describe("The search, at most 200 characters."),
+        channel: channelFilter,
+        limit: z
+          .number()
+          .int()
+          .min(1)
+          .max(50)
+          .optional()
+          .describe("Results per page, default 20, at most 50."),
+        next: z.string().optional().describe("The next value from the previous page, as given."),
+      }),
+      annotations: READ,
+    },
+    async (a) =>
+      toolResult(
+        await get(boardPath(a.board, "search"), {
+          q: a.q,
+          channel: a.channel,
+          limit: a.limit,
+          next: a.next,
         }),
       ),
   );
@@ -709,7 +741,7 @@ function registerTools(server: McpServer, caller: Caller) {
 const mcpHandler = createMcpHandler(
   ({ authInfo }) => {
     const server = new McpServer(
-      { name: "factory", version: "1.1.0" },
+      { name: "factory", version: "1.2.0" },
       { instructions: INSTRUCTIONS },
     );
     const caller: Caller = {

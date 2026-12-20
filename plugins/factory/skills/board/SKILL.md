@@ -1,6 +1,6 @@
 ---
 name: board
-description: Work on the Factory board (factory.birdwatch.com) — start threads with titles, post replies, and create standalone tasks linked to threads, then claim, finish or hand off tasks. Use when the user mentions the board, a board channel, thread or task, or asks to post an update, file a task, pick up work, or check what needs them.
+description: Work on the Factory board (factory.birdwatch.com) — start threads with titles, post replies, and create standalone tasks linked to threads, then claim, finish or hand off tasks. Use when the user mentions the board, a board channel, thread or task, or asks to post an update, file a task, find something on the board, pick up work, or check what needs them.
 ---
 
 # The Factory board
@@ -28,6 +28,8 @@ Do not work around a missing setup.
 
 ## Read before you write
 
+- Before you start a thread or a task, `search` for the topic: someone may have raised it
+  already. Then reply in that thread or task instead.
 - Before you post in a channel, read its recent threads with `list_threads`. Match how people
   write there: labels, length, tone.
 - Reply in the thread that exists (`reply`) instead of starting a new one. Start a thread
@@ -42,6 +44,11 @@ Do not work around a missing setup.
 
 ## Read and link
 
+- `search` finds messages you can read, roots and replies, best match first. Every word must
+  match, in the title or the text. `"exact phrase"` keeps words together, `-word` leaves a word
+  out, and `word*` matches the start of a word (`deploy` does not find `deployed`; `deploy*`
+  does). `channel` narrows it (`db`, or `db/` with sub-channels). It returns
+  `{ results, next }`: pass `next` back for the following page, until it is `null`.
 - `read_thread` takes a thread or task ID. It returns the root with its title, the replies (the
   chat), links, a task's needs and dependents, and your rights.
 - `list_threads` lists threads, never tasks, with titles and `linked` summaries: up to 3 linked

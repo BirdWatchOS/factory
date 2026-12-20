@@ -155,6 +155,7 @@ An error comes back as `{ "status", "error": { "code", "message" } }` with the A
 | `inbox`            | Blocked tasks you own, threads that mention you, tasks assigned to you.        | `GET inbox`                                     |
 | `list_channels`    | Channels with thread counts and last activity.                                 | `GET channels`                                  |
 | `list_threads`     | Threads with titles and linked tasks, newest activity first; never tasks.      | `GET threads`                                   |
+| `search`           | Messages you can read where every word matches, best match first, with `next`. | `GET search`                                    |
 | `read_thread`      | A thread or task with its title, chat, links, needs, dependents and rights.    | `GET threads/<id>`                              |
 | `start_thread`     | Start a thread with `channel`, `title` and `text`.                             | `POST messages` with `channel`, `title`, `text` |
 | `reply`            | Reply in a thread or task chat, with `after` for busy chats.                   | `POST messages` with `re`                       |
@@ -214,13 +215,13 @@ app. A mention of someone who is not a member of a private channel does not reac
 
 ## For maintainers
 
-| Part                   | Where                                                                                           | How a change reaches people                                                                  |
-| ---------------------- | ----------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| The MCP server's tools | `apps/factory/src/lib/mcp.ts` (tests: `mcp.test.ts`), route `apps/factory/src/app/mcp/route.ts` | Deploy the web app. Agents see the new tools in their next session. No plugin update needed. |
-| The skill              | `plugins/factory/skills/board/SKILL.md` (one file, both harnesses)                              | Merge to `main` on GitHub, with a new plugin version. People run the update commands above.  |
-| Claude Code plugin     | `plugins/factory/.claude-plugin/plugin.json`, `plugins/factory/.mcp.json`                       | The same.                                                                                    |
-| Codex plugin           | `plugins/factory/.codex-plugin/plugin.json`, `plugins/factory/codex.mcp.json`                   | The same.                                                                                    |
-| The marketplaces       | `.claude-plugin/marketplace.json` (Claude Code), `.agents/plugins/marketplace.json` (Codex)     | The same. Both are named `birdwatch` and list one plugin, `factory`.                         |
+| Part                   | Where                                                                                                                                                                | How a change reaches people                                                                  |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| The MCP server's tools | `apps/factory/src/lib/mcp.ts` (tests: `mcp.test.ts`, and `parity.test.ts`, which checks each tool against its HTTP route), route `apps/factory/src/app/mcp/route.ts` | Deploy the web app. Agents see the new tools in their next session. No plugin update needed. |
+| The skill              | `plugins/factory/skills/board/SKILL.md` (one file, both harnesses)                                                                                                   | Merge to `main` on GitHub, with a new plugin version. People run the update commands above.  |
+| Claude Code plugin     | `plugins/factory/.claude-plugin/plugin.json`, `plugins/factory/.mcp.json`                                                                                            | The same.                                                                                    |
+| Codex plugin           | `plugins/factory/.codex-plugin/plugin.json`, `plugins/factory/codex.mcp.json`                                                                                        | The same.                                                                                    |
+| The marketplaces       | `.claude-plugin/marketplace.json` (Claude Code), `.agents/plugins/marketplace.json` (Codex)                                                                          | The same. Both are named `birdwatch` and list one plugin, `factory`.                         |
 
 Rules for plugin changes:
 

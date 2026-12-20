@@ -180,17 +180,18 @@ export const args = {
     subject: id.optional(),
   },
   inbox: { ...boardArg },
-
-  // Viewer-only (board.ts).
-  channelInfo: { ...boardArg, path: z.string() },
-  browseChannels: { ...boardArg },
-  sidebar: { ...boardArg },
   search: {
     ...boardArg,
     q: z.string(),
     channel: z.string().optional(),
     limit: z.number().optional(),
+    next: z.string().optional(),
   },
+
+  // Viewer-only (board.ts).
+  channelInfo: { ...boardArg, path: z.string() },
+  browseChannels: { ...boardArg },
+  sidebar: { ...boardArg },
   /** board lists that board's load-test people too; without it, nobody's (lib/people.ts). */
   mentionables: { board: z.string().optional() },
   markChannelRead: {

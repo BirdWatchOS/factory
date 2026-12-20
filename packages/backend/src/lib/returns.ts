@@ -97,10 +97,16 @@ export const returns = {
     unreadCount: z.number().optional(),
   }),
 
+  search: z.strictObject({
+    results: z.array(searchResultV),
+    next: z.union([z.string(), z.null()]),
+  }),
+
   // Viewer-only reads (board.ts).
   channelInfo: z.union([z.null(), channelInfoV]),
   sidebar: sidebarV,
-  search: z.array(searchResultV),
+  /** The viewer's search: the first page's hits (or the page at `next`), without the cursor. */
+  searchResults: z.array(searchResultV),
   mentionables: z.array(mentionableV),
   mark: z.null(),
 };

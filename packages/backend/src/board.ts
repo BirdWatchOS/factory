@@ -282,11 +282,15 @@ export const sidebar = viewerQuery({
   handler: async (ctx, a) => await ops.sidebar(ctx, a),
 });
 
-/** Full-text search over messages you can read, best match first. */
+/**
+ * Full-text search over messages you can read, best match first: one page of hits. It answers
+ * a plain list, as before paging, so tabs on an older build keep working; the HTTP API and MCP
+ * answer { results, next }.
+ */
 export const search = viewerQuery({
   args: args.search,
-  returns: returns.search,
-  handler: async (ctx, a) => await ops.search(ctx, a),
+  returns: returns.searchResults,
+  handler: async (ctx, a) => (await ops.search(ctx, a)).results,
 });
 
 /** People, then agents, then services to @mention or pick, each sorted by name. */

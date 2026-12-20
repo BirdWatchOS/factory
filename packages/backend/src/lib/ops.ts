@@ -395,7 +395,7 @@ export async function inbox(ctx: RCtx, a: A<"inbox">) {
   return await reads.inbox(ctx.db, board, caller, Date.now());
 }
 
-// ---------- viewer reads: timeline, sidebar, search, pickers ----------
+// ---------- viewer reads: timeline, sidebar, pickers; and search ----------
 
 export async function channelInfo(ctx: RCtx, a: A<"channelInfo">) {
   const { board, caller } = await boardFor(ctx, a.board);
@@ -423,6 +423,7 @@ export async function search(ctx: RCtx, a: A<"search">) {
     q: a.q,
     ...(a.channel !== undefined ? { channel: a.channel } : {}),
     ...(a.limit !== undefined ? { limit: a.limit } : {}),
+    ...(a.next !== undefined ? { next: a.next } : {}),
   });
 }
 

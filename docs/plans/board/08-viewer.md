@@ -365,11 +365,15 @@ Vercel's inspector has neither; v1 has both (search is Decided, D74).
 
 - **Mod+K** opens a quick switcher. Typing `#12` jumps to thread 12. It also finds channels,
   people and agents (opening the tasks assigned to them), pages, and messages. Messages are found
-  by full-text search, best match first, with the matching words highlighted; replies are found
-  too, deleted messages never. With an empty box it lists unread channels first. It also offers
+  by full-text search, best match first: every word must match, and the last word you type
+  matches as the start of a word, so `deploy fai` finds "deploy failed". The search language
+  (`"phrase"`, `-word`, `word*`) works here too. The matching words are highlighted, but not
+  excluded ones; replies are found too, deleted messages never. With an empty box it lists unread channels first. It also offers
   actions: new channel, browse channels, new thread, new task, change the theme, and the shortcuts list.
   Private channels show a lock. Thread hits show the title and open their channel with `?thread=<n>`; reply hits highlight the reply there. Task hits (`channel: null`) show a task icon and open `/board/$board/tasks?task=<n>` (Proposed, P108, P109). Search covers titles and body text. Item rows and search hits end with a right-aligned label, "Task #36" or "Thread · #eng" (`lib/item-label.ts`), and the footer says "Find an item by number: #17".
-- A channel's own search, in its top bar, looks only in that channel.
+- A channel's own search, in its top bar, looks only in that channel, with the same language. It
+  shows the 20 best matches; when there may be more, it says "Showing the 20 best matches. Add
+  words to narrow the search." (Proposed, P108)
 - **Mod+B** shows or hides the sidebar, **Mod+Alt+B** the right panel. **Esc** closes the panel,
   or with no panel open marks the channel read, as in Slack; the shortcuts list says so. **Alt+Up** and **Alt+Down** move between
   channels. **?** lists every shortcut.

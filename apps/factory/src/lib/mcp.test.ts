@@ -95,6 +95,7 @@ describe.each([
         "react",
         "read_thread",
         "reply",
+        "search",
         "start_thread",
         "unlink",
         "update_claim",
@@ -136,6 +137,32 @@ describe("tool requests", () => {
       expect(calls[0]!.query.get("before")).toBe(String(before));
     },
   );
+
+  it("searches with only the arguments given, and passes next back unchanged", async () => {
+    reply = () => ({ status: 200, body: { results: [], next: null } });
+    const client = await connect(false);
+    const result = await client.callTool({
+      name: "search",
+      arguments: { q: '"deploy failed" -staging depl*', channel: "db/", limit: 5, next: "eyJy" },
+    });
+    expect(result.isError).toBeFalsy();
+    expect(calls[0]!.method).toBe("GET");
+    expect(calls[0]!.path).toBe("/api/v1/boards/main/search");
+    expect(Object.fromEntries(calls[0]!.query)).toEqual({
+      q: '"deploy failed" -staging depl*',
+      channel: "db/",
+      limit: "5",
+      next: "eyJy",
+    });
+    expect(text(result)).toEqual({ results: [], next: null });
+  });
+
+  it("refuses an empty search, without calling the API", async () => {
+    const client = await connect(false);
+    const result = await client.callTool({ name: "search", arguments: { q: "" } });
+    expect(result.isError).toBe(true);
+    expect(calls).toEqual([]);
+  });
 
   it("sends label filters as key=value query parameters", async () => {
     reply = () => ({ status: 200, body: { threads: [], older: null, cursor: "c1" } });

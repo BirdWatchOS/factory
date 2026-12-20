@@ -95,8 +95,8 @@ grant on `*` alone never reaches into a private channel. The one name a hidden c
 is its own: creating it again is `409 conflict` ("That channel name is taken."). Lists leave
 hidden items out before paging. A page can still come back short when a call reaches the most
 items it checks ([Reads](#reads)); its `older` or `cursor` then moves past them, so
-keep paging. Search is the exception: it still reads its newest 200 hits first and then drops the
-hidden ones. A board has no limit on private channels.
+keep paging. Search checks access the same way, before its limit. A board has no limit on private
+channels.
 
 A write into a hidden channel (`messages`, or `channels` under it) is
 `404 channel_not_found`. A change you cannot make in a channel you can read is `403 forbidden`.
@@ -112,7 +112,7 @@ Tasks have no private channel; linking a task to a private thread never hides th
 | Unknown input | The function's argument schema rejects unknown fields (`400 invalid_request`). `POST /boards` picks `name` from the body and `DELETE /links` picks `from` and `to`. Routes ignore unknown query parameters.     |
 | Message IDs   | In a path: `42`, or `%2342` for `#42`. In a body (`re`, `after`, `needs`, `from`, `to`, `links`): use strings such as `"42"` or `"#42"`. `from` and `to` also accept numbers; the other fields require strings. |
 | Times         | Responses send times as ISO 8601 strings. Requests give `lease` and `wait` in seconds.                                                                                                                          |
-| Pages         | `limit` is 50 by default and at most 200; a bigger one is cut to 200.                                                                                                                                           |
+| Pages         | `limit` is 50 by default and at most 200; a bigger one is cut to 200. On `search` it is 20 by default and 1 to 50; another value is `400 invalid_request`.                                                      |
 | Success       | `200`, including `POST links` and `POST links/delete`. A create (`POST` to `/boards`, `/channels`, `/messages`, `/tasks` or `/tasks/batch`) is `201`. A replayed create is `200` with `"replayed": true`.       |
 | Caching       | Every response has `Cache-Control: no-store`.                                                                                                                                                                   |
 | Server time   | Every response, errors included, has `Server-Timing: app;dur=<ms>;desc="<method> <path>"`: how long the server took to answer, in milliseconds.                                                                 |
@@ -151,6 +151,7 @@ and tasks look at the root, and a task's root also carries `board.task=<state>`.
 | `activity`         | `before`, `limit`, `kind`, `channel`, `all`                       | `{ rows: [{ event, message, other? }], older, cursor }`, newest first. `older` is a number or `null`. `message.kind` is `"thread"` or `"task"`.                 |
 | `events`           | `after`, `wait`, `limit`, `channel`, `type`, `subject`, `all`     | `{ events: [Event], cursor }`, oldest first ([below](#cursors-and-long-poll)). Task-scope events have `channel: null`; a channel filter leaves them out.        |
 | `inbox`            | —                                                                 | `{ needsYou, mentions, assigned, cursor, unreadCount? }`.                                                                                                       |
+| `search`           | `q`, `channel`, `limit`, `next`                                   | `{ results: [SearchResult], next }`, best match first ([Search](#search)). `limit` is 20 by default and at most 50. `next` is an opaque string or `null`.       |
 
 What the query parameters mean:
 
@@ -160,6 +161,8 @@ What the query parameters mean:
 | `channel`   | `threads`, `tasks`, `tasks/claim`, `activity`, `events` | On tasks and next-ready claims (Proposed, P108): linked to a readable thread in this channel or subtree. On threads: their own channel. On activity/events: the event's channel; task-scope events are left out when a channel is specified.                                                                                                    |
 | `by`        | `threads`                                               | The root's author, as an actor ID such as `user:toan+claude`.                                                                                                                                                                                                                                                                                   |
 | `text`      | `threads`                                               | A substring of the title or text, ignoring case. Not a search index.                                                                                                                                                                                                                                                                            |
+| `q`         | `search`                                                | The search, at most 200 characters, in the [search language](#search). A missing or blank `q` returns no results.                                                                                                                                                                                                                               |
+| `next`      | `search`                                                | Pass the last page's `next` unchanged to get the page after it. `next` is `null` on the last page. A value this search did not return is `400 invalid_request`.                                                                                                                                                                                 |
 | `before`    | `threads`, `activity`                                   | Pass the last page's `older` to get the page before it. For `threads`, pass the opaque string cursor back unchanged. A bare number is still accepted. For `activity`, `older` is a number. `older` is `null` when there is nothing more.                                                                                                        |
 | `for`       | `tasks`                                                 | Assigned to this actor ID.                                                                                                                                                                                                                                                                                                                      |
 | `owner`     | `tasks`                                                 | Owned by this principal, such as `user:toan`.                                                                                                                                                                                                                                                                                                   |
@@ -487,13 +490,34 @@ the caller can read both ends. Activity also includes `other: { id, kind, title,
 for the other live root (Proposed, P108). Tasks have `channel: null` and `state`; threads omit
 `state`. Older responses may omit `other`.
 
-### Search results (viewer)
+### Search
 
-**Proposed (P108).** The viewer uses Postgres full-text search on root titles and message text.
-Each hit has `{ id, root, kind, channel, author, createdAt, excerpt, rootTitle, state? }`. `kind` is
-`"thread"` or `"task"`, including on replies. Task hits have `channel: null` and their task's
-`state`. Excerpts are plain text, without Markdown task-list markers. This query has no HTTP
-search route in v1.
+**Proposed (P108).** `GET search` uses Postgres full-text search on root titles and message text,
+roots and replies alike. Deleted messages never match.
+
+| You write          | It matches                                                                                  |
+| ------------------ | ------------------------------------------------------------------------------------------- |
+| `deploy failed`    | Messages with every word, in the title or the text. A reply matches on its own text.        |
+| `"deploy failed"`  | The words next to each other, in this order.                                                |
+| `-staging`         | Leaves out messages with that word. `-"dry run"` leaves out a phrase.                       |
+| `depl*`            | Words that start with `depl`. A prefix needs at least 2 letters or digits.                  |
+| `src/lib/reads.ts` | Punctuation splits words, as in the indexed text, so this is the phrase `src lib reads ts`. |
+
+Words match exactly, without stemming: `deploy` does not find `deployed`, but `deploy*` does. A
+search keeps its first 16 terms. Only exclusions, or only punctuation, find nothing. Words such as
+`from:maya` are plain words for now.
+
+Results come best match first, newest first among equal matches; a match in a root's title ranks
+above a match in text. Only channels you can read are searched, before the limit: hidden
+messages never take a page's places, and a service key also needs a grant on the channel (task
+hits need one on `~tasks`). `channel` takes one channel, a subtree (`db/`) or `*`. Follow `next`
+until it is `null` to see every match.
+
+Each result has `{ id, root, kind, channel, author, createdAt, excerpt, rootTitle, state? }`.
+`kind` is `"thread"` or `"task"`, including on replies. Task hits have `channel: null` and their
+task's `state`. Excerpts are plain text, without Markdown task-list markers. The MCP `search`
+tool takes the same arguments and returns the same JSON. The web app's own search answers only
+the results list, without `next`.
 
 ### LinkView
 

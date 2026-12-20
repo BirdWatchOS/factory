@@ -737,6 +737,7 @@ describe("a private channel leaks nothing", () => {
       events: (x) =>
         x.t.query(b.events, { auth: auth(x), board, after: x.start, all: true, limit: 200 }),
       inbox: (x) => x.t.query(b.inbox, { auth: auth(x), board }),
+      search: (x) => x.t.query(b.search, { auth: auth(x), board, q: SECRET }),
     };
   }
 

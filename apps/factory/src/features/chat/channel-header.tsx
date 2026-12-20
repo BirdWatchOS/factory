@@ -41,7 +41,12 @@ import { openChannelSettings } from "~/features/channels/channel-dialogs-store";
 import { ChannelIcon } from "~/features/channels/channel-icon";
 import { countText } from "~/features/channels/channel-model";
 import { channelQueries } from "~/features/channels/queries";
-import { chatQueries, type SearchResult, useActorNames } from "~/features/chat/queries";
+import {
+  CHANNEL_SEARCH_LIMIT,
+  chatQueries,
+  type SearchResult,
+  useActorNames,
+} from "~/features/chat/queries";
 import { actorParts, errorText } from "~/lib/board";
 import { threadSearch } from "~/lib/navigation";
 import { formatAgo, useTimeZone } from "~/lib/time";
@@ -274,6 +279,12 @@ function ChannelSearch({ board, channel }: { board: string; channel: string }) {
               ))
             )}
           </div>
+          {enabled && !results.isError && (results.data?.length ?? 0) >= CHANNEL_SEARCH_LIMIT ? (
+            // More may match: the search shows only the best ones, and says so.
+            <p className="border-t px-3 py-2 text-center text-muted-foreground text-xs">
+              Showing the {CHANNEL_SEARCH_LIMIT} best matches. Add words to narrow the search.
+            </p>
+          ) : null}
         </div>
       </PopoverPopup>
     </Popover>
