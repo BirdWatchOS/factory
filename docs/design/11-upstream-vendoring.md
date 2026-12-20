@@ -86,7 +86,7 @@ imports between them keep their shape.
 
 ### Current file sets
 
-The manifest and lock list 8 file sets with 76 files in `packages/ui`.
+The manifest and lock list 8 file sets with 77 files in `packages/ui`.
 Every set is pinned at `cba2f06` (D51, D60, D73).
 
 For an unpinned set, `deps` and `add` use `origin/HEAD` by default. Pass
