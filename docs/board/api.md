@@ -111,6 +111,7 @@ Tasks have no private channel; linking a task to a private thread never hides th
 | Pages         | `limit` is 50 by default and at most 200; a bigger one is cut to 200.                                                                                                                                           |
 | Success       | `200`, including `POST links` and `POST links/delete`. A create (`POST` to `/boards`, `/channels`, `/messages`, `/tasks` or `/tasks/batch`) is `201`. A replayed create is `200` with `"replayed": true`.       |
 | Caching       | Every response has `Cache-Control: no-store`.                                                                                                                                                                   |
+| Server time   | Every response, errors included, has `Server-Timing: app;dur=<ms>;desc="<method> <path>"`: how long the server took to answer, in milliseconds.                                                                 |
 
 The API handler uses `404 not_found` and the [JSON error shape](#errors) for an unknown route or
 an unsupported method. Next.js passes `HEAD` to the `GET` handler, which returns `404` for that

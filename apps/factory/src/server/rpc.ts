@@ -2,6 +2,7 @@ import { publicFunction } from "@birdwatch/factory-backend/api";
 import { sessionFromHeaders } from "@birdwatch/factory-backend/auth";
 import { runFunction } from "@birdwatch/factory-backend/functions";
 import { type BoardErrorData, isBoardError } from "@birdwatch/factory-backend/lib/errors";
+import { serverTiming } from "@birdwatch/factory-backend/lib/timing";
 import * as z from "zod";
 
 import { isCrossSite } from "~/harness/chat-request";
@@ -9,7 +10,9 @@ import { isCrossSite } from "~/harness/chat-request";
 // POST /api/rpc, behind every board read and write in the web app (src/data/call.ts). It runs a
 // public backend function (packages/backend/src/api.ts) by name, as the person whose Better Auth
 // session the request's cookies carry, and answers JSON: { ok: true, value } or
-// { ok: false, error } with the board error's code, message and status.
+// { ok: false, error } with the board error's code, message and status. Every answer carries
+// Server-Timing: app;dur=<ms>;desc="<function name>", timed from the request's start, or
+// desc="rpc" when the request names no known function.
 
 export type RpcResult = { ok: true; value: unknown } | { ok: false; error: BoardErrorData };
 
@@ -27,15 +30,23 @@ const INTERNAL: BoardErrorData = {
   status: 500,
 };
 
-function answer(result: RpcResult, setCookies: string[] = []): Response {
+/** When the request started (`performance.now()`) and what it ran, for Server-Timing. */
+type Timing = { startedAt: number; desc: string };
+
+function answer(result: RpcResult, timing: Timing, setCookies: string[] = []): Response {
   const headers = new Headers({ "cache-control": "no-store" });
   // A session due for extending comes back with a new cookie: pass it on to the browser.
   for (const cookie of setCookies) headers.append("set-cookie", cookie);
-  return Response.json(result, { status: result.ok ? 200 : result.error.status, headers });
+  const response = Response.json(result, {
+    status: result.ok ? 200 : result.error.status,
+    headers,
+  });
+  response.headers.set("server-timing", serverTiming(timing.startedAt, timing.desc));
+  return response;
 }
 
-function refused(code: string, message: string, status: number): Response {
-  return answer({ ok: false, error: { code, message, status } });
+function refused(code: string, message: string, status: number, timing: Timing): Response {
+  return answer({ ok: false, error: { code, message, status } }, timing);
 }
 
 /**
@@ -43,32 +54,37 @@ function refused(code: string, message: string, status: number): Response {
  * else is logged and answered as internal.
  */
 export async function handleRpc(request: Request): Promise<Response> {
+  const startedAt = performance.now();
+  const unnamed: Timing = { startedAt, desc: "rpc" };
   if (isCrossSite(request.headers)) {
-    return refused("unauthorized", "Requests from other sites are not allowed.", 401);
+    return refused("unauthorized", "Requests from other sites are not allowed.", 401, unnamed);
   }
   let body: unknown;
   try {
     body = await request.json();
   } catch {
-    return refused("invalid_request", "The request is not valid.", 400);
+    return refused("invalid_request", "The request is not valid.", 400, unnamed);
   }
   const input = rpcInput.safeParse(body);
-  if (!input.success) return refused("invalid_request", "The request is not valid.", 400);
+  if (!input.success) {
+    return refused("invalid_request", "The request is not valid.", 400, unnamed);
+  }
   const { kind, name, args, origin } = input.data;
   const fn = publicFunction(name);
-  if (!fn) return refused("not_found", `No function named ${name}.`, 404);
+  if (!fn) return refused("not_found", `No function named ${name}.`, 404, unnamed);
+  const named: Timing = { startedAt, desc: name };
   if (fn.kind !== kind) {
-    return refused("invalid_request", `${name} is a ${fn.kind}, not a ${kind}.`, 400);
+    return refused("invalid_request", `${name} is a ${fn.kind}, not a ${kind}.`, 400, named);
   }
   let setCookies: string[] = [];
   try {
     const session = await sessionFromHeaders(request.headers);
     setCookies = session.setCookies;
     const value = await runFunction(fn, args, { identity: session.identity, origin });
-    return answer({ ok: true, value }, setCookies);
+    return answer({ ok: true, value }, named, setCookies);
   } catch (error) {
-    if (isBoardError(error)) return answer({ ok: false, error: error.data }, setCookies);
+    if (isBoardError(error)) return answer({ ok: false, error: error.data }, named, setCookies);
     console.error(`rpc ${kind} ${name} failed`, error);
-    return answer({ ok: false, error: INTERNAL }, setCookies);
+    return answer({ ok: false, error: INTERNAL }, named, setCookies);
   }
 }
