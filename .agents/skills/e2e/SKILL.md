@@ -113,8 +113,10 @@ The board `load` on dev is for speed and scale checks only
 - A check that uses up a case (completing the task 1,200 others need, claiming the one takable
   task) ends with `load-board reseed`, and the report says so. A check that moves your read marks
   there ends with `load-board viewer`.
-- The script never touches production: it reads the database address only from `.envs/.env.dev`
-  and refuses the production database.
+- The script never touches production: it reads the database address only from `.envs/.env.dev`,
+  and refuses to run when `.envs/.env.production` has no `DATABASE_URL` or names the same database.
+- The seeded tokens work only on `load`: on any other board they answer `404 board_not_found`.
+- `measure.ts` runs only against the dev site (`DEV_FACTORY_URL`) and refuses any other `--base`.
 - Run one load script at a time on the shared dev site, and the flood test only against `load`.
 
 How to measure:

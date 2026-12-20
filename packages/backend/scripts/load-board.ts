@@ -7,9 +7,9 @@
 //   ... load-board viewer [--email <email>]   gives a viewer their state on `load` again
 //   ... load-board facts         what the checks need: thread, task and needle numbers
 //
-// The database address comes only from DATABASE_URL in .envs/.env.dev, never from the shell, and
-// the script refuses to run when it names the database in .envs/.env.production. Neither value is
-// printed. The viewers default to DEV_ADMIN_EMAIL and DEV_QA_EMAIL from .envs/.env.production.
+// The database address comes only from DATABASE_URL in .envs/.env.dev, never from the shell. The
+// script refuses to run when .envs/.env.production has no DATABASE_URL to compare it with, or when
+// the two name the same database. Neither value is printed. The viewers default to DEV_ADMIN_EMAIL and DEV_QA_EMAIL from .envs/.env.production.
 // The tokens' secrets go only to .envs/load-test.json (mode 0600, git-ignored), never to the
 // terminal. Run one load script at a time on the shared dev database.
 import { chmodSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -71,9 +71,16 @@ if (!dev) {
   console.error("DATABASE_URL is missing from .envs/.env.dev.");
   process.exit(1);
 }
+// Fails closed: without the production address there is nothing to compare, so no run.
 const production = readEnv(".env.production");
-const productionUrl = production.DATABASE_URL;
-if (productionUrl && (productionUrl === dev || databaseOf(productionUrl) === databaseOf(dev))) {
+const productionUrl = production.DATABASE_URL?.trim();
+if (!productionUrl) {
+  console.error(
+    "DATABASE_URL is missing from .envs/.env.production, so the script cannot check that the dev address is not production. It refuses to run.",
+  );
+  process.exit(1);
+}
+if (productionUrl === dev || databaseOf(productionUrl) === databaseOf(dev)) {
   console.error(
     "The dev DATABASE_URL names the production database. The load board never goes there.",
   );

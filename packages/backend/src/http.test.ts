@@ -2,6 +2,7 @@ import { expect, test } from "vitest";
 
 import { handleBoardApi } from "./http";
 import { sha256Hex } from "./lib/hash";
+import { serverTiming } from "./lib/timing";
 import { addBoard, addPerson, newTest } from "./test/setup";
 
 const TIMING = /^app;dur=\d+(\.\d+)?;desc="([^"]*)"$/;
@@ -65,4 +66,12 @@ test("the description stays a valid header value", async () => {
   const response = await fetchApi('/api/v1/boards/caf\u00e9/"x"', { method: "PUT" });
   expect(response.status).toBe(404);
   expect(response.headers.get("Server-Timing")).toMatch(TIMING);
+});
+
+test("serverTiming replaces quotes, backslashes and non-ASCII in the description", () => {
+  const header = serverTiming(performance.now(), 'board.caf\u00e9 "x" \\ \n\u{1f600}');
+  expect(header).toMatch(TIMING);
+  // The emoji is two UTF-16 units, so two underscores; the newline is the third.
+  expect(TIMING.exec(header)?.[2]).toBe("board.caf_ _x_ _ ___");
+  expect(TIMING.exec(serverTiming(performance.now(), "y".repeat(300)))?.[2]).toHaveLength(200);
 });

@@ -11,7 +11,8 @@
 // limit that is not being tested is hit. rpc calls sign in as DEV_ADMIN_EMAIL (or DEV_QA_EMAIL with
 // --as qa) from .envs/.env.production. Tokens, passwords and cookies are never printed or
 // written: the JSON at --out (a scratchpad path) holds only timings, statuses and counts.
-// Production is refused. Run one load script at a time on the shared dev site.
+// --base must be the dev site, DEV_FACTORY_URL in .envs/.env.production; every other address is
+// refused before any token or password is read. Run one load script at a time on the shared dev site.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -52,9 +53,36 @@ function fail(message: string): never {
 const command = positionals[0];
 if (!command || !["search", "thread", "flood"].includes(command) || !values.out) fail(USAGE);
 const out = values.out;
-const base = new URL(values.base).origin;
-if (new URL(base).hostname === "factory.birdwatch.com") {
-  fail("measure.ts never runs against production.");
+
+/** The dev site's origin from DEV_FACTORY_URL in .envs/.env.production: the only allowed --base. */
+function devOrigin(): string {
+  const path = `${ROOT}.envs/.env.production`;
+  if (!existsSync(path)) fail("No .envs/.env.production: measure.ts cannot tell the dev site.");
+  const env = parseEnv(readFileSync(path, "utf8"));
+  const origin = (url: string | undefined) => {
+    try {
+      return url ? new URL(url).origin : null;
+    } catch {
+      return null;
+    }
+  };
+  const dev = origin(env.DEV_FACTORY_URL);
+  if (!dev) fail("DEV_FACTORY_URL is missing from .envs/.env.production.");
+  if (dev === origin(env.FACTORY_URL) || dev === origin(env.SITE_URL)) {
+    fail("DEV_FACTORY_URL names the production site. measure.ts never runs against production.");
+  }
+  return dev;
+}
+
+// An allow-list, checked before any token or password is read: only the dev site.
+let base: string;
+try {
+  base = new URL(values.base).origin;
+} catch {
+  fail("--base is not a URL.");
+}
+if (base !== devOrigin()) {
+  fail("measure.ts runs only against the dev site (DEV_FACTORY_URL in .envs/.env.production).");
 }
 
 type Seeded = {

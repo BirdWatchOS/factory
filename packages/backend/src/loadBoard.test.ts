@@ -14,8 +14,10 @@ import {
   type Phase,
   removeLoadBoard,
   resetViewer,
+  SEEDING_MARK,
   seedLoadBoard,
   viewerPlan,
+  viewerPrivateCount,
 } from "./loadBoard";
 import { addBoard, addPerson, newTest, type Test } from "./test/setup";
 
@@ -308,21 +310,25 @@ test("the cap cases are planted where the checks expect them", async () => {
       sql`select count(*)::int as count from channel_members m
           join channels c on c.board_id = m.board_id and c.path = m.channel
           where m.board_id = ${b} and c.topic = ${NEEDLE_TOPIC}
-            and m.principal in ('user:lt-0001', 'user:viewer')`,
+            and (m.principal = 'user:viewer'
+              or m.principal = any(${tokens.map((k) => `user:${k.handle}`)}::text[]))`,
     ),
   ).toBe(0);
 
-  // The viewer is in every 10th p-* channel that holds no needle, and has mention threads.
+  // The viewer is in one private channel in ten, all p-* channels that hold no needle, and has
+  // mention threads.
   const joined = await t.run((db) =>
     db.many<{ channel: string }>(
       sql`select channel from channel_members where board_id = ${b} and principal = 'user:viewer'
           order by channel`,
     ),
   );
-  const expected = Array.from({ length: PRIVATE - 2 }, (_, i) => i + 1)
-    .filter((i) => i % 10 === 0 && i > sizes.needleChannels)
-    .map((i) => `p-${String(i).padStart(4, "0")}`);
-  expect(joined.map((j) => j.channel)).toEqual(expected);
+  expect(joined).toHaveLength(viewerPrivateCount(PRIVATE));
+  expect(viewerPrivateCount(3_000)).toBe(300);
+  for (const { channel } of joined) {
+    expect(channel).toMatch(/^p-\d{4}$/);
+    expect(Number(channel.slice(2))).toBeGreaterThan(sizes.needleChannels);
+  }
   expect(
     await count(
       t,
@@ -421,6 +427,46 @@ test("remove deletes the board and its people and leaves main as it was", async 
   ).toBe(0);
   expect(await t.run((db) => loadFacts(db))).toBeNull();
   expect(await removeLoadBoard(phaseOf(t))).toEqual({ removed: false });
+});
+
+test("posts made while the seed runs keep numbers apart from the seeded rows", async () => {
+  const t = await deployment();
+  const ada = t.withIdentity({ subject: "auth_ada" });
+  const posted: number[] = [];
+  // Someone posts in load/general before the channels exist and again between message chunks.
+  const phase: Phase = async (name, work) => {
+    const out = await t.run(work);
+    if (name === "people" || name.startsWith("messages 1-")) {
+      const { message } = await ada.mutation(api.board.post, {
+        board: "load",
+        channel: "general",
+        text: `Posted during ${name}`,
+      });
+      posted.push(Number(message.id));
+    }
+    return out;
+  };
+  const { facts } = await seedLoadBoard(phase, { scale: SCALE, privateChannels: PRIVATE });
+  expect(posted).toEqual([SEEDING_MARK, SEEDING_MARK + 1]);
+  const board = await t.run(
+    async (db) => await db.one<Board>(sql`select * from boards where id = ${facts.boardId}`),
+  );
+  expect(board.nextMessage).toBe(SEEDING_MARK + 2);
+  const seededRows = await count(
+    t,
+    sql`select count(*)::int as count from messages
+        where board_id = ${facts.boardId} and n < ${SEEDING_MARK}`,
+  );
+  expect(seededRows).toBeGreaterThan(0);
+  // A post after the seed takes the next number, and remove still clears everything quickly.
+  const after = await ada.mutation(api.board.post, {
+    board: "load",
+    channel: "general",
+    text: "x",
+  });
+  expect(Number(after.message.id)).toBe(SEEDING_MARK + 2);
+  expect(await removeLoadBoard(phaseOf(t))).toEqual({ removed: true });
+  expect(await count(t, sql`select count(*)::int as count from boards where key = 'load'`)).toBe(0);
 });
 
 test("remove refuses a board named load that the seed did not make", async () => {

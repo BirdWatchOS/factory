@@ -98,8 +98,12 @@ their agents are left out of mention suggestions and pickers, do not count as me
 everyone channels, get no rows from "Limit to members", cannot be added to a channel
 (`No person @lt-0001.`), and their `@` mentions stay plain text. On the `load` board they are
 listed like everyone else. Settings → People and `board.actors` always leave them out, because
-Settings is one page for every board; no switch shows them there, and the 500-row cap of the
-people list is checked through the API on `load` (Proposed). Owners cannot change a load-test
+Settings is one page for every board; no switch shows them there. So no call on `load` reaches the
+500-row cap of the people list: it can be shown only once a people read takes a board (Open). On
+`load`, the lists that do include load-test people are `board.mentionables` with `board: "load"`
+(up to 2,000 people) and the member lists of everyone channels (Proposed). A load-test person's
+token works only on their own board: on any other board every call answers
+`404 board_not_found`, and the list of boards shows only theirs (Proposed). Owners cannot change a load-test
 person's role, access or name: the seed script manages them. Checks of notifications, email and
 offboarding use the named test accounts of the `e2e` skill, never load-test people. The `e2e`
 skill's rules for test data on the shared dev site cover the `load` board.
@@ -108,7 +112,10 @@ skill's rules for test data on the shared dev site cover the `load` board.
 makes the board (`packages/backend/scripts/load-board.ts` and `src/loadBoard.ts`); `remove` deletes
 the board with its load-test people, their tokens and sign-in rows, and `reseed` does both. Every
 row is written by set-based SQL inside Postgres, one phase per transaction. The script reads the
-database address only from `.envs/.env.dev` and refuses the production database. Today it seeds
+database address only from `.envs/.env.dev`. It refuses to run when `.envs/.env.production` has no
+`DATABASE_URL` to compare with, or when both name the same database. While it runs, the board's
+message and event numbers start at 1,000,000,000, so a post made meanwhile cannot take a number the
+seed needs; the last phase moves them to just past the newest row. Today it seeds
 what the current tables hold:
 
 - 600 load-test people `lt-0001`…`lt-0600`, with no password, and 50 agents: the profiles
@@ -121,19 +128,23 @@ what the current tables hold:
   waiting and 4,500 ready.
 - The cases that make caps show: 1,500 older ready tasks that `lt-0001+ltbot-01` may not take and
   the newest one it may; the task 1,200 waiting tasks need; and the search word `quasar`, with 400
-  strong hits in 40 private channels that no test account is in and 30 weak readable ones.
+  strong hits in 40 private channels that no test account and no token holder is in, and 30 weak
+  readable ones.
 
 Teams, direct messages and files join the seed in their waves. Today's code fails every call on a
 board with more than 1,000 private channels, so the first seed uses `--private-channels 900` to
 record the "before" numbers, and the full 3,000 follow once the access rule in SQL is on the dev
 site. The seed gives the dev admin account, and the QA account once it exists, state on `load`
-only: membership in every 10th private channel, the long thread read up to 300 replies before its
+only: membership in one private channel in ten (300 of 3,000, spread over the private channels
+that hold no `quasar` hit), the long thread read up to 300 replies before its
 end, read marks on most everyone channels and 100 threads that mention them.
 
 `scripts/load/measure.ts` takes the measurements there. `search` and `thread` time 100 tries after
 one warm-up and read the server time from `Server-Timing`. `flood` sends 1,000 requests in 10 s with
 one token and records the 429 answers, while a second token and a signed-in person keep working.
-Token calls rotate through the seeded tokens, so no limit that is not being tested is hit. The
+Token calls rotate through the seeded tokens, so no limit that is not being tested is hit. It runs
+only against the dev site, `DEV_FACTORY_URL` in `.envs/.env.production`, and refuses every other
+address before it reads a token or a password. The
 results go to a JSON file in the scratchpad; tokens and passwords never appear in it.
 
 **How speed is measured.** From a laptop on Chrome's "Fast 4G" setting, against the dev site, after

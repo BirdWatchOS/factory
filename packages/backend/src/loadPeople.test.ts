@@ -7,7 +7,9 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api } from "./api";
 import type { Board } from "./db/rows";
 import { sql } from "./db/sql";
+import { handleBoardApi } from "./http";
 import { BoardError } from "./lib/errors";
+import { sha256Hex } from "./lib/hash";
 import { isUndeliverable, LOAD_TEST_DOMAIN } from "./lib/people";
 import { READS_EPOCH_MS } from "./lib/readState";
 import { addBoard, addPerson, newTest, type Test } from "./test/setup";
@@ -189,6 +191,93 @@ test("owners cannot change a load-test person's role, access or name", async () 
   await expect(
     toan.mutation(api.people.setName, { principal: "user:lt-0001", name: "Someone" }),
   ).rejects.toThrow(managed);
+});
+
+/** Gives a load-test person an API token, as the load-board seed does. */
+async function addLoadToken(t: Test, handle: string): Promise<string> {
+  const token = `fpt_load-${handle}`;
+  await t.run(async (db) => {
+    await db.insert("tokens", {
+      kind: "person",
+      name: "load test",
+      principal: `user:${handle}`,
+      hash: sha256Hex(token),
+      hint: "test",
+      can: null,
+      createdBy: "user:seed",
+      createdAt: Date.now(),
+      lastUsedAt: null,
+      revokedAt: null,
+    });
+  });
+  return token;
+}
+
+test("a load-test person's token works only on their own board", async () => {
+  const { t, toan } = await setup();
+  for (const board of ["main", "load"]) {
+    await toan.mutation(api.board.createChannel, { board, path: "open" });
+  }
+  const token = await addLoadToken(t, "lt-0001");
+  const call = (path: string, body?: unknown) =>
+    handleBoardApi(
+      new Request(`https://factory.test/api/v1${path}`, {
+        method: body === undefined ? "GET" : "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          ...(body === undefined ? {} : { "content-type": "application/json" }),
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      }),
+    );
+  const codeOfResponse = async (response: Response) =>
+    ((await response.json()) as { error?: { code: string } }).error?.code ?? null;
+
+  // Off their board, every read and write answers as if the board did not exist.
+  for (const response of [
+    await call("/boards/main/channels"),
+    await call("/boards/main/channels/join", { path: "open" }),
+    await call("/boards/main/messages", { channel: "general", text: "hello" }),
+  ]) {
+    expect(response.status).toBe(404);
+    expect(await codeOfResponse(response)).toBe("board_not_found");
+  }
+  // The board list shows only their own board.
+  const boards = (await (await call("/boards")).json()) as { boards?: Array<{ name: string }> };
+  expect(JSON.stringify(boards)).not.toContain('"main"');
+  // On their own board the same token works.
+  expect((await call("/boards/load/channels")).status).toBe(200);
+  expect((await call("/boards/load/channels/join", { path: "open" })).status).toBe(200);
+  expect((await call("/boards/load/messages", { channel: "general", text: "hello" })).status).toBe(
+    201,
+  );
+  // Nothing they tried landed on `main`.
+  const onMain = await t.run(
+    async (db) =>
+      await db.many<{ who: string }>(
+        sql`select m.author->>'actor' as who from messages m join boards b on b.id = m.board_id
+            where b.key = 'main'
+            union all
+            select c.principal from channel_members c join boards b on b.id = c.board_id
+            where b.key = 'main' and c.principal = 'user:lt-0001'`,
+      ),
+  );
+  expect(onMain).toEqual([]);
+});
+
+test("a signed-in load-test person cannot mark read or list people off their board", async () => {
+  const { t } = await setup();
+  const lt = t.withIdentity({ subject: "load-test-lt-0001" });
+  expect(
+    await codeOf(
+      lt.mutation(api.board.markChannelRead, { board: "main", channel: "general", through: 1 }),
+    ),
+  ).toBe("board_not_found");
+  expect(await codeOf(lt.query(api.board.mentionables, { board: "main" }))).toBe("board_not_found");
+  expect(await codeOf(lt.query(api.board.sidebar, { board: "main" }))).toBe("board_not_found");
+  // With no board, their list is their own board's.
+  expect(actorsOf(await lt.query(api.board.mentionables, {}))).toContain("user:lt-0001");
+  expect(await codeOf(lt.query(api.board.sidebar, { board: "load" }))).toBe(null);
 });
 
 test("the people_load_email check ties a load-test person to an .invalid address", async () => {

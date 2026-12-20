@@ -43,6 +43,13 @@ const DAY = 86_400_000;
 const SPAN = 120 * DAY;
 /** Messages and events are written and deleted in chunks of this many numbers. */
 const CHUNK = 50_000;
+/**
+ * The board's message and event counters while the seed runs. The board is visible from its first
+ * phase, and a post takes its number from these counters (lib/board.ts), so they start far above
+ * every number the seed plans: a post made meanwhile cannot take a number a later chunk needs.
+ * The last phase moves them to just past the newest row.
+ */
+export const SEEDING_MARK = 1_000_000_000;
 
 /** How many rows of each kind. Full size is the plan's board; tests run at a small scale. */
 export interface LoadSizes {
@@ -358,6 +365,9 @@ export async function seedLoadBoard(
   if (s.agents < 2 || s.agents > 50 || s.people <= s.agents || s.people > 9_999) {
     throw new Error("The seed needs 2 to 50 agents and more people than agents.");
   }
+  if (s.tokens < s.agents || s.people - s.tokens < s.privateMembers) {
+    throw new Error("The seed needs a token for every agent and enough people beyond the tokens.");
+  }
   if (opts.replace) await removeLoadBoard(phase);
 
   // 1. Checks, then the board.
@@ -398,8 +408,8 @@ export async function seedLoadBoard(
     const board = await db.insert("boards", {
       name: LOAD_BOARD,
       key: LOAD_BOARD,
-      nextMessage: 1,
-      nextSeq: 1,
+      nextMessage: SEEDING_MARK,
+      nextSeq: SEEDING_MARK,
       createdAt: t0,
       createdBy: LOAD_CREATED_BY,
     });
@@ -504,16 +514,19 @@ export async function seedLoadBoard(
         case kind when 'everyone' then null else kind end,
         case kind when 'everyone' then null else 0 end,
         case when needle then ${NEEDLE_TOPIC} end, null, null
-      from lt_chan where kind <> 'tasks'`);
+      from lt_chan where kind <> 'tasks'
+      on conflict do nothing`);
     // Rows for channel_members (channel, board_id, principal, added_by, added_at).
     const member = (principal: SqlQuery) => sql`
       ${boardId}::uuid, ${principal}, 'user:lt-0001', ${t0}::bigint`;
-    // About 8 members in each p-* channel and club. Needle channels never get lt-0001.
+    // About 8 members in each p-* channel and club. Needle channels take theirs only from the
+    // people above the token holders (lt-0001...lt-00NN), so no token call can read their hits.
     await db.exec(sql`
       insert into channel_members (channel, board_id, principal, added_by, added_at)
       select c.path, ${member(sql`'user:lt-' || lpad(x.pick::text, 4, '0')`)}
       from lt_chan c cross join lateral (
-        select case when c.needle then 2 + floor(random() * ${s.people - 1}::int)::int
+        select case when c.needle
+            then ${s.tokens + 1}::int + floor(random() * ${s.people - s.tokens}::int)::int
           else 1 + floor(random() * ${s.people}::int)::int end as pick
         from generate_series(1, ${s.privateMembers}::int) g where c.i > 0
       ) x
@@ -901,7 +914,8 @@ export async function seedLoadBoard(
     });
   }
 
-  // 8. Counters past every row, fresh planner statistics, and no temporary objects left.
+  // 8. Counters past every row (a post made during the seed keeps its number above
+  // SEEDING_MARK), fresh planner statistics, and no temporary objects left.
   const facts = await step(phase, "finish", async (db) => {
     await db.exec(sql`
       update boards set
@@ -929,19 +943,26 @@ async function recountMembers(db: Db, boardId: string): Promise<void> {
 
 /**
  * Gives a real person (the dev admin, the QA account) the state the browser checks need, on this
- * board only: membership in every 10th p-* channel (never a needle channel), a read mark that
- * leaves the long thread's last replies unread, read marks on many channels and mention threads.
+ * board only: membership in one private channel in ten (viewerPrivateCount: 300 of 3,000), spread
+ * over the p-* channels that hold no needle; a read mark that leaves the long thread's last replies
+ * unread; read marks on many channels; and mention threads.
  */
 async function applyViewer(db: Db, boardId: string, person: Person): Promise<void> {
   const principal = `user:${person.handle}`;
   const now = Date.now();
   const s = await viewerPlan(db, boardId);
+  // viewerPrivate p-* channels that hold no needle, spread evenly over them.
   await db.exec(sql`
+    with c as (
+      select path, row_number() over (order by path) as rn, count(*) over () as total
+      from channels
+      where board_id = ${boardId}::uuid and visibility = 'private' and path ~ '^p-[0-9]+$'
+        and topic is distinct from ${NEEDLE_TOPIC}
+    )
     insert into channel_members (board_id, channel, principal, added_by, added_at)
     select ${boardId}::uuid, path, ${principal}, 'user:lt-0001', ${now}::bigint
-    from channels
-    where board_id = ${boardId}::uuid and visibility = 'private' and path ~ '^p-[0-9]+$'
-      and substr(path, 3)::int % 10 = 0 and topic is distinct from ${NEEDLE_TOPIC}
+    from c where rn % greatest(1, total / ${Math.max(1, s.viewerPrivate)}::int) = 0
+    order by path limit ${s.viewerPrivate}::int
     on conflict do nothing`);
   await recountMembers(db, boardId);
   await db.exec(sql`
@@ -1012,13 +1033,22 @@ export async function resetViewer(phase: Phase, email: string): Promise<{ handle
 }
 
 /** How much viewer state, from the board's rows, so a reset gives the same state again. */
+/** How many private channels a viewer is in: one in ten of the board's, so 300 of 3,000. */
+export function viewerPrivateCount(privateChannels: number): number {
+  return Math.round(privateChannels / 10);
+}
+
 export async function viewerPlan(db: Db, boardId: string) {
-  const row = await db.one<{ replies: number | null; channels: number }>(sql`
+  const row = await db.one<{ replies: number | null; channels: number; privates: number }>(sql`
     select (select reply_count from messages where board_id = ${boardId}::uuid and re is null
               and channel = ${LONG_CHANNEL} and title = ${LONG_TITLE}) as replies,
            (select count(*)::int from channels where board_id = ${boardId}::uuid
-              and member_count is null and not starts_with(path, 'eng/')) as channels`);
+              and member_count is null and not starts_with(path, 'eng/')) as channels,
+           (select count(*)::int from channels where board_id = ${boardId}::uuid
+              and visibility = 'private') as privates`);
   return {
+    /** Private channels the viewer is in: 300 of 3,000 (viewerPrivateCount). */
+    viewerPrivate: viewerPrivateCount(row.privates),
     /** Replies of the long thread after the read mark: 300 of 5,000. */
     longUnread: Math.max(2, Math.round((row.replies ?? 0) * 0.06)),
     /** Three in four everyone channels are read through their newest thread. */
@@ -1099,6 +1129,12 @@ export async function removeLoadBoard(phase: Phase): Promise<{ removed: boolean 
       );
     }
     if (!found) return null;
+    // The few rows numbered from SEEDING_MARK (posts made while a seed ran) go at once, so the
+    // chunks below cover only the seeded numbers.
+    await db.exec(sql`
+      delete from messages where board_id = ${found.id}::uuid and n >= ${SEEDING_MARK}::bigint`);
+    await db.exec(sql`
+      delete from events where board_id = ${found.id}::uuid and seq >= ${SEEDING_MARK}::bigint`);
     // From the rows, not the board's counters: a seed that stopped early never set them.
     const ends = await db.one<{ messages: number; events: number }>(sql`
       select (select coalesce(max(n), 0) + 1 from messages where board_id = ${found.id}::uuid) as messages,

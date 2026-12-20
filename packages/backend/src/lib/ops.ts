@@ -17,7 +17,7 @@ import {
   SystemWrite,
 } from "./board";
 import { loadAccess } from "./access";
-import { can, type Caller, hidden, withAccess } from "./caller";
+import { can, type Caller, hidden, onlyOwnBoard, withAccess } from "./caller";
 import * as channelOps from "./channels";
 import * as content from "./content";
 import { fail } from "./errors";
@@ -105,9 +105,13 @@ export async function createBoard(ctx: WCtx, a: A<"createBoard">) {
   return { name };
 }
 
+/** The boards, oldest first. A load-test person sees only their own board (onlyOwnBoard). */
 export async function listBoards(ctx: RCtx) {
+  const own = ctx.caller.loadBoardId ?? null;
   const boards = await ctx.db.many<Pick<Board, "name" | "createdAt">>(
-    sql`select name, created_at from boards order by created_at, id limit 100`,
+    sql`select name, created_at from boards
+        ${own === null ? sql.empty : sql`where id = ${own}::uuid`}
+        order by created_at, id limit 100`,
   );
   return boards.map((b) => ({ name: b.name, createdAt: b.createdAt }));
 }
@@ -419,7 +423,12 @@ export async function search(ctx: RCtx, a: A<"search">) {
 }
 
 export async function mentionables(ctx: RCtx, a: A<"mentionables">) {
-  const boardId = a.board === undefined ? null : await boardIdFor(ctx.db, a.board);
+  if (a.board === undefined) {
+    // A load-test person is listed only on their own board, so that is their list.
+    return await reads.mentionables(ctx.db, ctx.caller.loadBoardId ?? null);
+  }
+  const boardId = await boardIdFor(ctx.db, a.board);
+  onlyOwnBoard(ctx.caller, { id: boardId, name: a.board });
   return await reads.mentionables(ctx.db, boardId);
 }
 
@@ -434,6 +443,7 @@ export async function mentionables(ctx: RCtx, a: A<"mentionables">) {
 /** The board's ID, its live update channel, and the caller with its channel access. */
 async function markScope(ctx: WCtx, name: string) {
   const boardId = await boardIdFor(ctx.db, name);
+  onlyOwnBoard(ctx.caller, { id: boardId, name });
   const caller = { ...ctx.caller, access: await loadAccess(ctx.db, boardId, ctx.caller.principal) };
   // A board's key is its name in lower case (findBoard).
   return { boardId, caller, topic: boardTopic(name.toLowerCase()) };

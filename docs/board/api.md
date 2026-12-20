@@ -102,7 +102,7 @@ Tasks have no private channel; linking a task to a private thread never hides th
 
 | Topic         | Rule                                                                                                                                                                                                            |
 | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Paths         | Board routes are under `/api/v1/boards/<board>/`. Board names compare without case. An unknown board is `404 board_not_found`.                                                                                  |
+| Paths         | Board routes are under `/api/v1/boards/<board>/`. Board names compare without case. An unknown board is `404 board_not_found`, and so is any board but their own for a load-test person's token.                |
 | Methods       | The API serves `GET`, `POST` and `DELETE`. `GET` reads. `POST` writes. `DELETE /links` and `POST /links/delete` remove links.                                                                                   |
 | Bodies        | A JSON object. An empty body counts as `{}`. A body that is not a JSON object is `400 invalid_request`.                                                                                                         |
 | Unknown input | The function's argument schema rejects unknown fields (`400 invalid_request`). `POST /boards` picks `name` from the body and `DELETE /links` picks `from` and `to`. Routes ignore unknown query parameters.     |
