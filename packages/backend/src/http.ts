@@ -2,6 +2,10 @@
 // route hands each request to handleBoardApi, so agents call
 // https://factory.birdwatch.com/api/v1/... with Authorization: Bearer <token>.
 // apps/factory/src/app/api/auth/[[...all]]/route.ts serves Better Auth's /api/auth routes.
+// Each request is charged once to its token's rate limits (src/rateLimits.ts) before it routes.
+// The MCP server (apps/factory/src/lib/mcp.ts) charges each tool call itself and calls this API
+// in process with { preCharged: true }, so a tool that makes several calls counts once; a search
+// still counts toward the search limit. Only that function argument skips the charge.
 import { randomBytes } from "@noble/hashes/utils.js";
 import { base64urlnopad } from "@scure/base";
 
@@ -9,6 +13,7 @@ import * as b from "./boardApi";
 import { type FunctionDef, runMutation, runQuery } from "./functions";
 import { isBoardError } from "./lib/errors";
 import { serverTiming } from "./lib/timing";
+import { type Charge, chargeToken } from "./rateLimits";
 
 const TIME_KEYS = new Set([
   "createdAt",
@@ -55,9 +60,11 @@ function errorResponse(error: unknown): Response {
   if (error instanceof HttpError)
     return json(error.status, { error: { code: error.code, message: error.message } });
   if (isBoardError(error)) {
-    return json(error.data.status, {
-      error: { code: error.data.code, message: error.data.message },
-    });
+    const { code, message, status, retryAfter } = error.data;
+    if (retryAfter === undefined) return json(status, { error: { code, message } });
+    const response = json(status, { error: { code, message, retryAfter } });
+    response.headers.set("Retry-After", String(retryAfter));
+    return response;
   }
   console.error(error);
   return json(500, { error: { code: "internal", message: "Something went wrong on the board." } });
@@ -317,20 +324,56 @@ async function post(
   return undefined;
 }
 
+/** How the caller in this process already charged the request. */
+export interface BoardApiOptions {
+  /**
+   * True when the MCP server charged the tool call that makes this request: the general read and
+   * write limits are skipped, the search limit is not. Anything but true charges as usual.
+   */
+  preCharged?: boolean;
+}
+
 /**
  * Answers one request to the board's HTTP API: GET, POST or DELETE on /api/v1 and below. Errors
- * come back as { error: { code, message } } with the error's HTTP status. Every answer, errors
- * included, carries Server-Timing: app;dur=<ms>;desc="<method> <path>".
+ * come back as { error: { code, message } } with the error's HTTP status; a 429 adds retryAfter
+ * and a Retry-After header. Every answer, errors included, carries
+ * Server-Timing: app;dur=<ms>;desc="<method> <path>".
  */
-export async function handleBoardApi(request: Request): Promise<Response> {
+export async function handleBoardApi(
+  request: Request,
+  options: BoardApiOptions = {},
+): Promise<Response> {
   const startedAt = performance.now();
-  const response = await answerBoardApi(request);
+  const response = await answerBoardApi(request, options?.preCharged === true);
   const { pathname } = new URL(request.url);
   response.headers.set("Server-Timing", serverTiming(startedAt, `${request.method} ${pathname}`));
   return response;
 }
 
-async function answerBoardApi(request: Request): Promise<Response> {
+/**
+ * What a request counts as: a GET is a read and a search also a search; a POST or DELETE is a
+ * write, except a claim renewal (POST .../tasks/<id>/renew), which counts only toward its own
+ * limit. A preCharged request skips everything but the search count.
+ */
+function chargesFor(method: string, parts: string[], preCharged: boolean): Charge[] {
+  const charges: Charge[] = [];
+  const onBoard = parts[0] === "boards" && parts[1] !== undefined;
+  if (method === "GET") {
+    if (!preCharged) charges.push("read");
+    if (onBoard && parts[2] === "search" && parts.length === 3) charges.push("search");
+  } else if (!preCharged) {
+    const renew =
+      method === "POST" &&
+      onBoard &&
+      parts[2] === "tasks" &&
+      parts[4] === "renew" &&
+      parts.length === 5;
+    charges.push(renew ? "renew" : "write");
+  }
+  return charges;
+}
+
+async function answerBoardApi(request: Request, preCharged: boolean): Promise<Response> {
   try {
     const url = new URL(request.url);
     const path = url.pathname.replace(/^\/api\/v1\/?/, "").replace(/\/+$/, "");
@@ -353,6 +396,11 @@ async function answerBoardApi(request: Request): Promise<Response> {
       token: match[1]!,
       profile: request.headers.get("X-Board-Profile") || null,
     };
+    const charges = chargesFor(request.method, parts, preCharged);
+    if (charges.length > 0) {
+      const refused = await chargeToken(auth.token, ...charges);
+      if (refused) throw refused;
+    }
 
     if (request.method === "GET") {
       if (parts[0] === "me" && parts.length === 1) return json(200, await runQuery(b.me, { auth }));

@@ -43,6 +43,8 @@ export interface BoardErrorData {
   code: string;
   message: string;
   status: number;
+  /** Seconds to wait before trying again, on rate_limited (429) only. */
+  retryAfter?: number;
 }
 
 /** An error with a code and a message written for people. */

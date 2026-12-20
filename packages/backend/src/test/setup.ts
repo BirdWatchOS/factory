@@ -1,6 +1,7 @@
 // Shared setup for the tests (*.test.ts): each test gets its own Postgres in memory (PGlite) with
 // the migrations applied, and the server functions run against it. Live updates are recorded,
-// not published, and work queued with ctx.after waits for finishAfterWork().
+// not published, and work queued with ctx.after waits for finishAfterWork(). Rate limits count
+// exactly, in memory, on a clock the test moves (memoryLimiter).
 import { PGlite } from "@electric-sql/pglite";
 import type pg from "pg";
 import { afterEach } from "vitest";
@@ -18,6 +19,7 @@ import {
   runMutation,
   runQuery,
 } from "../functions";
+import { type Bucket, LIMITS, type Limiter, type Limits } from "../lib/limiter";
 import { setRuntime } from "../runtime";
 
 /** bigint columns are milliseconds and counts: plain numbers, as in production (db/database.ts). */
@@ -91,6 +93,48 @@ export interface Test extends TestClient {
   finishAfterWork(): Promise<void>;
   /** The database itself. */
   pglite: PGlite;
+  /** The rate limit counts. */
+  limiter: MemoryLimiter;
+}
+
+export interface MemoryLimiter extends Limiter {
+  /** Moves the limiter's clock forward. */
+  advance(ms: number): void;
+  /** How many requests were counted for key in bucket so far, refused ones included. */
+  taken(bucket: Bucket, key: string): number;
+  /** Every key counted in a bucket. */
+  keys(bucket: Bucket): string[];
+}
+
+/** Exact sliding windows of 60 seconds, in memory, on a clock of its own. */
+export function memoryLimiter(overrides: Partial<Limits> = {}): MemoryLimiter {
+  const limits: Limits = { ...LIMITS, ...overrides };
+  let now = 0;
+  const passed = new Map<string, number[]>();
+  const counted = new Map<string, number>();
+  const id = (bucket: Bucket, key: string) => `${bucket}\n${key}`;
+  return {
+    limits,
+    take: async (bucket, key) => {
+      const k = id(bucket, key);
+      counted.set(k, (counted.get(k) ?? 0) + 1);
+      const times = (passed.get(k) ?? []).filter((t) => t > now - 60_000);
+      passed.set(k, times);
+      if (times.length >= limits[bucket]) {
+        return { ok: false, retryAfter: Math.max(1, Math.ceil((times[0]! + 60_000 - now) / 1000)) };
+      }
+      times.push(now);
+      return { ok: true };
+    },
+    advance: (ms) => {
+      now += ms;
+    },
+    taken: (bucket, key) => counted.get(id(bucket, key)) ?? 0,
+    keys: (bucket) =>
+      [...counted.keys()]
+        .filter((k) => k.startsWith(`${bucket}\n`))
+        .map((k) => k.slice(bucket.length + 1)),
+  };
 }
 
 function clientFor(identity: Identity): TestClient {
@@ -101,12 +145,16 @@ function clientFor(identity: Identity): TestClient {
   };
 }
 
-/** A fresh database for one test, with the runtime pointed at it. */
-export async function newTest(): Promise<Test> {
+/**
+ * A fresh database for one test, with the runtime pointed at it. limits replaces some rate
+ * limits, so a test can reach them with a few requests.
+ */
+export async function newTest(options: { limits?: Partial<Limits> } = {}): Promise<Test> {
   const pglite = (await (await migratedTemplate()).clone()) as PGlite;
   const database = pgliteDatabase(pglite);
   const published: Test["published"] = [];
   const pending = new Set<Promise<unknown>>();
+  const limiter = memoryLimiter(options.limits);
   finishers.push(async () => {
     while (pending.size > 0) await Promise.allSettled(pending);
     await pglite.close();
@@ -121,6 +169,7 @@ export async function newTest(): Promise<Test> {
       const tracked = work.finally(() => pending.delete(tracked));
       pending.add(tracked);
     },
+    limiter,
   });
   return {
     ...clientFor(null),
@@ -131,6 +180,7 @@ export async function newTest(): Promise<Test> {
       while (pending.size > 0) await Promise.allSettled(pending);
     },
     pglite,
+    limiter,
   };
 }
 

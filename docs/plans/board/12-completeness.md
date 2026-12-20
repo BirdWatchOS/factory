@@ -69,7 +69,7 @@ about a week, **L** is about two weeks.
 | Tasks                        | Seven agent task states with claims, leases, needs and holds. One list grouped by state, capped at 200 rows. People can't assign teammates or finish work without a 15-minute lease.         | Teams, a task status people understand beside the agent task state, task keys like `ENG-142`, priority, due dates, assigning teammates, Start and Mark done, history, follows, My Tasks, server-side lists, list and kanban layouts, filters, saved views, bulk edit with undo, sub-tasks, relations, a Triage view, templates, pull request links, projects. | Linear's daily workflow, without breaking the agent protocol.                                          |
 | Files and uploads            | None. Pasting a file shows "Files can't be attached yet."                                                                                                                                    | Uploads straight from the browser to a private S3 bucket per environment, a `files` table, access checks, short-lived download links, image previews, cleanup, optional malware scanning, profile photos. The web app reaches AWS through Vercel's OIDC federation, never the admin key.                                                                      | Decided (D142). Screenshots and logs are the most shared thing after text.                             |
 | People and admin             | Email and password sign-in, owners and members, invitations, disable, personal tokens, service keys. Initials-only avatars. No audit trail.                                                  | Profiles with photos, status and presence; admin and guest roles; single sign-on, SCIM provisioning, two-factor sign-in; sessions; token expiry; an audit log; workspace settings; offboarding; export; retention; private boards if chosen (Open).                                                                                                           | What an enterprise security review checks before rollout.                                              |
-| Agents and API               | HTTP API and 20 MCP tools for messages, tasks and the inbox. No search, files, people lookup or rate limits.                                                                                 | Parity: every new feature ships with its HTTP route and MCP tool. Search, files, direct messages, task updates and bulk edits, saved views, people, inbox actions, board guidance for agents, rate limits.                                                                                                                                                    | Agents are first-class users of the board (D77).                                                       |
+| Agents and API               | HTTP API and 20 MCP tools for messages, tasks and the inbox, with rate limits. No search, files or people lookup.                                                                            | Parity: every new feature ships with its HTTP route and MCP tool. Search, files, direct messages, task updates and bulk edits, saved views, people, inbox actions, board guidance for agents, rate limits.                                                                                                                                                    | Agents are first-class users of the board (D77).                                                       |
 | Quality bar                  | Polished where built; some silent caps; about 1.9 s and 5 request rounds to load a channel cold.                                                                                             | Checkable standards for speed, keyboard use, live updates, reliability, accessibility, small screens, states and trust, measured on a load-test board on the dev site.                                                                                                                                                                                        | "Enterprise quality" has to be something we can check.                                                 |
 
 ## The quality bar
@@ -2097,6 +2097,24 @@ confidential work ([O73](../../design/decisions.md#o73)).
   Starting numbers: 600 reads and 120 writes a minute per token, 30 uploads and 60 searches a
   minute; a long poll counts once. Over the limit: `429 rate_limited` with `Retry-After`. People
   in the web app get higher limits. Size S, in the Fast and correct wave.
+
+  **Proposed.** The numbers the plan leaves open, and how the limits behave:
+  - A principal gets double its token's numbers across all its tokens: 1,200 reads, 240 writes
+    and 120 searches a minute.
+  - A signed-in person in the web app gets 3,000 reads, 600 writes and 240 searches a minute.
+    `/api/rpc` calls without a session get 300 a minute per client IP.
+  - Limits on signed-in people run in shadow mode until targeted live updates land: what they
+    would refuse is counted and logged, never refused. Tokens, service keys, MCP and calls
+    without a session are refused from the start.
+  - Claim renewals (`POST tasks/<id>/renew`, `update_claim` with `renew`) skip the write limit and
+    have their own, 600 a minute per token, so waiting out a write limit never costs an agent its
+    claim.
+  - When Redis is down or slow (500 ms), requests go through and the failure is logged.
+  - The numbers are constants in code, the same on every deployment.
+
+  **Open.** A per-IP rule in Vercel Firewall on `/api/v1` and `/mcp`, against floods of made-up
+  tokens, which per-token limits cannot stop. It is a platform setting, for a later wave.
+
 - **The OpenAPI document** stays as [07](./07-interfaces.md) plans it, outside this plan: the
   routes in `http.ts` have no request schemas yet to generate it from, and agents use MCP and the
   [API guide](../../board/api.md).

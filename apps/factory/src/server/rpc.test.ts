@@ -7,17 +7,28 @@ import { handleRpc } from "~/server/rpc";
 
 const backend = vi.hoisted(() => ({
   run: (_name: string): Promise<unknown> => Promise.resolve({ ok: 1 }),
+  identity: null as { subject: string } | null,
+  charges: [] as unknown[],
+  refuse: null as unknown,
 }));
 
 vi.mock("@birdwatch/factory-backend/api", () => ({
   publicFunction: (name: string) =>
-    name === "board.me" || name === "board.post"
-      ? { kind: name === "board.me" ? "query" : "mutation", name }
+    ({ "board.me": "query", "board.search": "query", "board.post": "mutation" })[name]
+      ? { kind: name === "board.post" ? "mutation" : "query", name }
       : null,
 }));
 
 vi.mock("@birdwatch/factory-backend/auth", () => ({
-  sessionFromHeaders: () => Promise.resolve({ identity: null, setCookies: [] }),
+  sessionFromHeaders: () =>
+    Promise.resolve({ identity: backend.identity, setCookies: ["s=1; Path=/"] }),
+}));
+
+vi.mock("@birdwatch/factory-backend/rateLimits", () => ({
+  chargeViewer: (input: unknown) => {
+    backend.charges.push(input);
+    return Promise.resolve(backend.refuse);
+  },
 }));
 
 vi.mock("@birdwatch/factory-backend/functions", () => ({
@@ -26,11 +37,11 @@ vi.mock("@birdwatch/factory-backend/functions", () => ({
 
 const TIMING = /^app;dur=\d+(\.\d+)?;desc="([^"]*)"$/;
 
-function call(body: unknown) {
+function call(body: unknown, headers: Record<string, string> = {}) {
   return handleRpc(
     new Request("https://factory.test/api/rpc", {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", ...headers },
       body: JSON.stringify(body),
     }),
   );
@@ -40,6 +51,9 @@ const desc = (response: Response) => TIMING.exec(response.headers.get("server-ti
 
 beforeEach(() => {
   backend.run = () => Promise.resolve({ ok: 1 });
+  backend.identity = null;
+  backend.charges = [];
+  backend.refuse = null;
 });
 
 describe("Server-Timing on /api/rpc", () => {
@@ -65,5 +79,73 @@ describe("Server-Timing on /api/rpc", () => {
     const invalid = await call({ nope: true });
     expect(invalid.status).toBe(400);
     expect(desc(invalid)).toBe("rpc");
+  });
+});
+
+describe("rate limits on /api/rpc", () => {
+  it("charges a query as a read and a mutation as a write, by name", async () => {
+    backend.identity = { subject: "auth_ada" };
+    await call({ kind: "query", name: "board.search", args: {}, origin: null });
+    await call({ kind: "mutation", name: "board.post", args: {}, origin: null });
+    expect(backend.charges).toEqual([
+      {
+        identity: { subject: "auth_ada" },
+        ip: expect.anything(),
+        kind: "read",
+        name: "board.search",
+      },
+      {
+        identity: { subject: "auth_ada" },
+        ip: expect.anything(),
+        kind: "write",
+        name: "board.post",
+      },
+    ]);
+  });
+
+  it("charges a call without a session to the client IP", async () => {
+    await call(
+      { kind: "query", name: "board.me", args: {}, origin: null },
+      { "x-real-ip": "203.0.113.9" },
+    );
+    expect(backend.charges).toEqual([
+      { identity: null, ip: "203.0.113.9", kind: "read", name: "board.me" },
+    ]);
+  });
+
+  it("answers 429 with Retry-After and does not run the function", async () => {
+    let ran = false;
+    backend.run = () => {
+      ran = true;
+      return Promise.resolve({ ok: 1 });
+    };
+    backend.refuse = new BoardError({
+      code: "rate_limited",
+      message: "Too many requests for this address: 300 requests a minute.",
+      status: 429,
+      retryAfter: 7,
+    });
+    const response = await call({ kind: "query", name: "board.me", args: {}, origin: null });
+    expect(response.status).toBe(429);
+    expect(response.headers.get("retry-after")).toBe("7");
+    expect(response.headers.get("set-cookie")).toBe("s=1; Path=/");
+    expect(desc(response)).toBe("board.me");
+    expect(await response.json()).toEqual({
+      ok: false,
+      error: {
+        code: "rate_limited",
+        message: "Too many requests for this address: 300 requests a minute.",
+        status: 429,
+        retryAfter: 7,
+      },
+    });
+    expect(ran).toBe(false);
+  });
+
+  it("sends no Retry-After on other errors", async () => {
+    backend.run = () =>
+      Promise.reject(new BoardError({ code: "forbidden", message: "No.", status: 403 }));
+    const response = await call({ kind: "mutation", name: "board.post", args: {}, origin: null });
+    expect(response.headers.get("retry-after")).toBe(null);
   });
 });

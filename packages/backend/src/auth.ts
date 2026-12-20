@@ -11,16 +11,11 @@ import { APIError, createAuthMiddleware, isAPIError } from "better-auth/api";
 import { recordSignIn, sessionAllowed, signInBlocked } from "./authGuard";
 import { sendPasswordReset } from "./emails";
 import { type Identity, runAction, runMutation, runQuery } from "./functions";
+import { IP_HEADERS } from "./lib/request";
 import { getRuntime, type Runtime } from "./runtime";
 
 /** Seconds a password reset link works. */
 const RESET_TOKEN_SECONDS = 60 * 60;
-
-/**
- * The headers that carry the caller's IP, in order. Vercel serves the web app and sets both to
- * the address that called it, replacing whatever the caller sent.
- */
-const IP_HEADERS = ["x-real-ip", "x-forwarded-for"];
 
 /**
  * Requests per IP and window (seconds) on the routes that send email or check a password.

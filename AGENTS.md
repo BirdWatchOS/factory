@@ -216,7 +216,10 @@ packages/backend/            The backend workspace (@birdwatch/factory-backend, 
                              through http.ts (the board's HTTP API, P87). people.ts manages
                              people, invitations and tokens. invites.ts handles invite links
                              and acceptance. auth.ts configures Better Auth and authGuard.ts
-                             limits sign-in and reset attempts. emails.ts sends invitations
+                             limits sign-in and reset attempts. rateLimits.ts charges each
+                             HTTP API request, MCP tool call and /api/rpc call to its token,
+                             principal, person or IP; lib/limiter.ts holds the numbers (LIMITS)
+                             and counts them in Upstash Redis. emails.ts sends invitations
                              and password resets through SendGrid (D76). harnessSessions.ts
                              stores the chat's session records (D122). machines.ts stores the
                              machine records (17). jobs.ts runs the

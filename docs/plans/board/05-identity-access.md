@@ -238,17 +238,21 @@ emails link to the dev web app.
 **Per client IP.** Better Auth stores the counts in the Postgres table `auth_rate_limit` so every
 server instance sees the same counts. Better Auth answers `429` over a limit.
 
-| Path (under `/api/auth`)  | Limit per IP                                    |
-| ------------------------- | ----------------------------------------------- |
-| `/sign-in/email`          | 10 a minute                                     |
-| `/sign-up/email`          | 5 a minute                                      |
-| `/request-password-reset` | 5 every 15 minutes                              |
-| `/reset-password`         | 10 every 15 minutes                             |
-| `/change-password`        | 5 a minute                                      |
-| Everything else           | No limit (the session check runs on every page) |
+| Path (under `/api/auth`)  | Limit per IP                                         |
+| ------------------------- | ---------------------------------------------------- |
+| `/sign-in/email`          | 10 a minute                                          |
+| `/sign-up/email`          | 5 a minute                                           |
+| `/request-password-reset` | 5 every 15 minutes                                   |
+| `/reset-password`         | 10 every 15 minutes                                  |
+| `/change-password`        | 5 a minute                                           |
+| Everything else           | No limit here (the session check runs on every page) |
 
 Better Auth reads the client IP from Vercel's `x-real-ip` and falls back to `x-forwarded-for`
-(`IP_HEADERS` in `packages/backend/src/auth.ts`).
+(`IP_HEADERS` in `packages/backend/src/lib/request.ts`).
+
+The board's HTTP API, MCP and the web app's `/api/rpc` have their own limits per token, principal,
+person and IP, counted in Upstash Redis (`packages/backend/src/rateLimits.ts`,
+[Rate limits in the API guide](../../board/api.md#rate-limits)).
 
 **Per email.** The `auth_limits` table keeps sign-in and reset counts
 (`packages/backend/src/authGuard.ts`). The daily job deletes rows untouched for a day
