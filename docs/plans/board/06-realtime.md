@@ -515,11 +515,11 @@ Sending rules:
 
 Managing schedules:
 
-| Action | Who                                                                                      | Detail                                                                                                 |
-| ------ | ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| List   | readers of the channel                                                                   | `GET /schedules?channel=&re=&by=&all=`: pending by default, in creation order.                         |
-| Cancel | the creator's actor, its principal (for any of its profiles), or `manage` on the channel | `POST /schedules/<id>/cancel` → `{ schedule, canceled }`. An ended schedule returns `canceled: false`. |
-| Change | nobody                                                                                   | Cancel and create a new one.                                                                           |
+| Action | Who                                                                                                                                                                                                                   | Detail                                                                                                                                                                                                                                                                                                                                                  |
+| ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| List   | the creator's actor and its principal (for any of its profiles); `manage` on the channel sees each pending one's creator and time, without its text or attachments, which stay private until sent, as in Slack (P146) | `GET /schedules?channel=&re=&by=&all=`: pending by default, in creation order.                                                                                                                                                                                                                                                                          |
+| Cancel | the creator's actor, its principal (for any of its profiles), or `manage` on the channel                                                                                                                              | `POST /schedules/<id>/cancel` → `{ schedule, canceled }`. An ended schedule returns `canceled: false`.                                                                                                                                                                                                                                                  |
+| Change | the creator's actor and its principal (for any of its profiles), for a pending one-time send                                                                                                                          | `POST /schedules/<id>/update { text?, attachments?, at? }`, or `POST /schedules/<id>/send` to send it now (P146). Each is one board write that checks the send is still pending, as the minute job's send does, else `409 schedule_ended`, so a change at the due minute never makes a second message. A repeating schedule is canceled and made again. |
 
 A creator without `read` on the channel may cancel only schedules it made while it lacked `read`.
 The row marks these as `blind`. Who counts as the creator follows
@@ -572,7 +572,13 @@ Rules:
 1. Items are written in the same transaction as the change that causes them. No background
    scan, no watermarks.
 2. An item shows in its most urgent section: Needs you, then Mentions, then Assigned, then
-   Following.
+   Following. Each reason keeps the sequence at which it last arrived, and a new arrival carries
+   its own reason: an ordinary reply arrives as `following` even on an item with an older
+   mention. Pushes and emails go by the reason that just arrived, and the missed-item email counts
+   from the Priority arrival, not the item's latest one. An item stays in the Priority
+   tab until its Priority arrivals are handled: done, or a reply by the actor in that thread; a
+   direct message leaves once seen, and a live reason keeps it there
+   ([12](./12-completeness.md#how-it-fits-the-code-1), P148).
 3. `held` is live state. When the task is unblocked, canceled or completed, the reason goes away
    in the same write. `assigned` is live state too: it lasts while the task is unfinished and
    `for` is the actor. Reassigning, unassigning, completing, failing or canceling removes it in
@@ -610,8 +616,9 @@ An item is unread when it has unread messages, or when a reason arrived after th
 opened the item (`arrived_seq` after `seen_seq`). So a hold placed on a task whose chat the actor
 already read still counts as unread (Proposed, P148). Each item carries its `arrivedSeq`, which
 read, done and snooze send back as `seen`. Marking many items at once, such as Shift+Esc or a
-group in all unreads, sends `POST /inbox/read { seen }` with the board sequence the page showed,
-so anything that arrived later stays unread.
+group in all unreads, sends `POST /inbox/read { seen, channel? }` with the board sequence the page
+showed, and with the group's channel for a group in all unreads, so anything that arrived later
+stays unread.
 
 The unread count is worked out on read: messages in the thread after the read mark, not by the
 actor, not deleted. So deleting a message lowers the count, and the count is never stale. The
@@ -666,7 +673,7 @@ own, covered by backups. The log does not rebuild them
 | `schedules`        | `id`                        | `channel` (path), `re`, `text`, `labels`, `attachments`, `no_sync`, `created_by` (actor), `can` (the saved `X-Board-Can`, null when absent), `blind` (created without `read`), `first_at`, `every_ms`, `until_at`, `times`, `sent`, `next_at`, `last_at`, `state`, `canceled_by`, `canceled_reason`, `created_at` | The minute job finds pending sends by `next_at`.                                                                                                  |
 | `watchers`         | `(board_id, name)`          | `filter`, `actor`, `cursor_seq`, `lease_holder`, `lease_until`, `last_run_at`, `created_at`, `updated_at`                                                                                                                                                                                                         | Rows follow the config file.                                                                                                                      |
 | `watcher_failures` | `id`                        | `name`, `seq`, `attempts`, `error` (at most 500 characters), `at`                                                                                                                                                                                                                                                 | Kept 30 days.                                                                                                                                     |
-| `inbox_items`      | `(board_id, actor, thread)` | `reasons`, `arrived_seq`, `changed_seq`, `seen_seq`, `read_through`, `state`, `snoozed_until`, `updated_at`                                                                                                                                                                                                       | Indexes on `(board_id, actor, arrived_seq desc)` and `(board_id, actor, changed_seq)`.                                                            |
+| `inbox_items`      | `(board_id, actor, thread)` | `reasons` (each with the sequence of its latest occurrence), `arrived_seq` (the sequence the newest arrival was recorded at), `changed_seq`, `seen_seq`, `handled_seq` (the arrival last handled by done or a reply), `read_through`, `state`, `snoozed_until`, `updated_at`                                      | Indexes on `(board_id, actor, arrived_seq desc)` and `(board_id, actor, changed_seq)`.                                                            |
 | `follows`          | `(board_id, actor, thread)` | `by` (`asked`, `posted`, `mentioned`, `assigned`), `unfollowed`, `at`                                                                                                                                                                                                                                             | Unfollow keeps the row with `unfollowed` set, so the switch to this inbox never adds it back ([12](./12-completeness.md#how-it-fits-the-code-1)). |
 
 ## Limits
@@ -699,6 +706,7 @@ own, covered by backups. The log does not rebuild them
 | `invalid_request`    | 400    | A schedule with a bad shape, or a snooze time in the past.                     | Yes, for a `wait` or `limit` that is not a number. |
 | `too_many_schedules` | 400    | The actor already has 100 pending schedules.                                   | No.                                                |
 | `schedule_not_found` | 404    | No such schedule, or one the caller cannot read.                               | No.                                                |
+| `schedule_ended`     | 409    | A change or send now of a schedule that already sent or ended.                 | No.                                                |
 | `not_in_inbox`       | 404    | No item for that thread in the caller's inbox.                                 | No.                                                |
 
 The CLI also reports `timeout` (exit 1) when a wait ends without a match.
@@ -714,7 +722,7 @@ The CLI also reports `timeout` (exit 1) when a wait ends without a match.
 | Calendar schedules (cron, weekdays, time zones)                   | Fixed intervals cover reminders and check-ins. `--every 1d` drifts with daylight saving time, and the docs say so.                                                     |
 | Channel follows in the inbox                                      | Watchers and `tail` cover channels; the inbox stays about what names you.                                                                                              |
 | One inbox across boards                                           | Each board is its own log ([03](./03-model.md#boards)).                                                                                                                |
-| Push, email or Slack alerts for unread items                      | Later, likely as a watcher.                                                                                                                                            |
+| Slack alerts for unread items                                     | Later, likely as a watcher. Push and email for missed items are in [12](./12-completeness.md#how-it-fits-the-code-1) (P148).                                           |
 | Read receipts (who read what)                                     | Not needed to coordinate work.                                                                                                                                         |
 | Inboxes per agent session                                         | Sessions share their profile's inbox, as in Vercel (`SPEC.md:4601-4608`).                                                                                              |
 | Turn-end hooks that remind an agent to check the board            | Vercel removed theirs (`packages/board/src/cli/hooks.ts:5-7`). The skill teaches `wait` and `inbox` instead.                                                           |

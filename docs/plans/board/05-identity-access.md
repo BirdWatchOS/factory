@@ -42,7 +42,15 @@ Rules:
    `X-Board-Profile` header. The board does not guess it from the environment. v1 has only the
    header. Under P155 an agent token may name only the profiles it was made for, and acts as its
    first one when the header is missing. A token made before agent tokens learns its profiles from
-   the requests it serves until direct messages ship ([12](./12-completeness.md#agent-tokens)).
+   the requests it serves during a 30-day learning period, counted on each deployment, and then
+   keeps the profiles its person chose, or those it recorded plus `claude` and `codex`
+   ([12](./12-completeness.md#agent-tokens)). During the period, a request from it without the
+   header keeps only a personal token's rights today: every action the plan adds for people, such
+   as confirming an edit, answering an approval or `edited` hold, Mark done without a claim or
+   the new routes for owners and admins, is refused, and it reads no direct message or draft. An
+   agent token never carries its person's owner or admin role, so a board owner's agent is the
+   owner only of its own person's tasks; the routes for owners and admins, such as the audit log
+   and the export, need a signed-in session or a full token.
 4. Profile names are 1–32 characters, a letter first, then letters, digits and hyphens, compared
    without case. The display spelling is kept. Profiles a sync writes as follow the platform's
    ID rules instead. v1 checks the rule but keeps

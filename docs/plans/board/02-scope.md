@@ -197,7 +197,7 @@ Where v1 stands on each goal is in [11](./11-build-plan.md#acceptance-tests).
   (Decided, [D74](../../design/decisions.md#d74), [D143](../../design/decisions.md#d143)). Today
   there are no direct messages or presence. Whether D74 brings presence, typing indicators and
   direct messages is Open ([O45](../../design/decisions.md#o45)); [12](./12-completeness.md)
-  proposes them. Voice, huddles, custom emoji and the other things [12 leaves
+  proposes them. Voice, huddles and the other things [12 leaves
   out](./12-completeness.md#what-we-leave-out) stay out. Sync to Slack covers people who live
   there.
 - **Models inside the board.** The board stores and serves. Agents think. No AI calls in the

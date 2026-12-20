@@ -62,7 +62,7 @@ about a week, **L** is about two weeks.
 
 | Area                         | Today                                                                                                                                                                                        | What we add                                                                                                                                                                                                                                                                                                                                                   | Why                                                                                                    |
 | ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| Chat                         | Titled threads as topic cards, a strong composer, reactions, edit and delete, mentions, drafts in the browser. No files, no direct messages.                                                 | Files and images, direct messages, quote reply, typing indicators, pins, edit history, share, group mentions, scheduled send, drafts on the server, channel archive, internal link previews, incoming webhooks, long-thread paging, and a list of paper cuts fixed.                                                                                           | Slack's daily habits. Without files and direct messages, people go back to Slack.                      |
+| Chat                         | Titled threads as topic cards, a strong composer, reactions, edit and delete, mentions, drafts in the browser. No files, no direct messages.                                                 | Files and images, direct messages, quote reply, typing indicators, pins, edit history, share, group mentions, scheduled send, drafts on the server, channel archive, internal link previews, incoming webhooks, custom emoji, long-thread paging, and a list of paper cuts fixed.                                                                             | Slack's daily habits. Without files and direct messages, people go back to Slack.                      |
 | Navigation and notifications | Sidebar, Mod+K, an inbox worked out on read (capped at 30 mention threads), tab-title counts. Every change refetches everything in every tab. Nothing reaches a person outside the open tab. | Targeted live updates, a personal live channel, follows, an inbox with done, snooze and paging, notification preferences, browser and email notifications, pause and working hours, saved items and reminders, a search page with filters, sidebar sections, all unreads, a full keyboard map.                                                                | Missed mentions and unanswered agent questions are the top cost of a board people don't watch all day. |
 | Tasks                        | Seven agent task states with claims, leases, needs and holds. One list grouped by state, capped at 200 rows. People can't assign teammates or finish work without a 15-minute lease.         | Teams, a task status people understand beside the agent task state, task keys like `ENG-142`, priority, due dates, assigning teammates, Start and Mark done, history, follows, My Tasks, server-side lists, list and kanban layouts, filters, saved views, bulk edit with undo, sub-tasks, relations, a Triage view, templates, pull request links, projects. | Linear's daily workflow, without breaking the agent protocol.                                          |
 | Files and uploads            | None. Pasting a file shows "Files can't be attached yet."                                                                                                                                    | Uploads straight from the browser to a private S3 bucket per environment, a `files` table, access checks, short-lived download links, image previews, cleanup, optional malware scanning, profile photos. The web app reaches AWS through Vercel's OIDC federation, never the admin key.                                                                      | Decided (D142). Screenshots and logs are the most shared thing after text.                             |
@@ -86,6 +86,14 @@ cases that make caps show: 1,500 ready tasks that an agent may not take, older t
 may; one task that 1,200 others need; and search hits in private channels that outrank the
 readable ones. Speed and scale checks run there. The seed grows in each wave as that wave's
 tables arrive. Today no board is large enough to show the caps.
+
+The dev site is shared, and people are not tied to one board, so the seed's people and agents are
+marked as load-test people. Their email addresses use the reserved `.invalid` domain, and nothing
+is ever sent to them: no email, no push. Pickers, mention suggestions and Settings → People leave
+them out everywhere except on the `load` board. The seed script can remove the board with its
+load-test people. Checks of notifications, email and offboarding use the named test accounts of
+the `e2e` skill, never load-test people. Wave 1 adds the `load` board to that skill's rules for
+test data on the shared dev site.
 
 **How speed is measured.** From a laptop on Chrome's "Fast 4G" setting, against the dev site, after
 one warm-up request, over 100 tries; the standard is met when 95 of the 100 meet it.
@@ -141,17 +149,18 @@ no way to load older ones.
 | Paper cuts                        | See [the list below](#paper-cuts).                                                                                                                                                                                                                     | Small bugs are what makes a tool feel unfinished.                                | M    | Fast and correct          |
 | Internal link previews            | A link to a thread, task, message or task key (`MAIN-142`) shows a card with its live title, task status and assignee, checked against the reader's access.                                                                                            | People and agents link to each other's work all day.                             | S    | Tasks people can run      |
 | Direct messages                   | Private conversations of up to 9 people and agents, or with only yourself as notes. Design in [Direct messages](#direct-messages).                                                                                                                     | Most daily coordination in Slack happens there.                                  | L    | Never miss what needs you |
-| Quote reply                       | Reply to one message; the reply shows a quote strip that jumps to it.                                                                                                                                                                                  | Context in long threads and direct messages.                                     | S    | People and presence       |
+| Quote reply                       | Reply to one message; the reply shows a quote strip that jumps to it.                                                                                                                                                                                  | Context in long threads and direct messages.                                     | S    | Never miss what needs you |
 | Typing indicators                 | See "Maya is typing…" in a thread, task chat or direct message.                                                                                                                                                                                        | Stops people answering over each other.                                          | M    | Slack habits              |
 | Pins                              | Pin a message; a Pinned list sits in channel details and the direct message header.                                                                                                                                                                    | Key decisions and links stay findable.                                           | S    | Find and organise         |
 | Scheduled send                    | Pick "Tomorrow 9:00", "Monday 9:00" or a time, in your time zone; edit, send now or cancel from a list.                                                                                                                                                | Teams across time zones.                                                         | M    | Slack habits              |
 | Drafts on the server              | Drafts follow you across devices; a **Drafts and scheduled** page lists them. The browser copy stays for offline use.                                                                                                                                  | A draft started on a laptop is there on a phone.                                 | M    | Slack habits              |
 | Share a message                   | Share to another thread, task or direct message, or as a new thread in a channel, with a note. The shared card shows the original only to readers who can see it.                                                                                      | Decisions spread across teams; a thread's conclusion becomes its own topic card. | M    | Slack habits              |
 | Edit history                      | Click **(edited)** to see earlier versions, with who and when.                                                                                                                                                                                         | Trust and compliance.                                                            | S    | Slack habits              |
-| Group mentions                    | `@channel` (every member), `@here` (members active in the last 10 minutes) and user groups such as `@oncall`.                                                                                                                                          | Paging a team or a rota many times a day.                                        | M    | Slack habits              |
+| Group mentions                    | `@channel` (every member), `@here` (members active in the last 10 minutes) and user groups such as `@oncall`.                                                                                                                                          | Paging a team or a rota many times a day.                                        | M    | Never miss what needs you |
 | Channel archive and posting rules | Archive a channel (read-only, still searchable, out of the sidebar). Announcement channels, where only managers start threads and everyone replies. A rule for who may use `@channel`.                                                                 | Channel hygiene; stops runaway agents flooding important channels.               | M    | Slack habits              |
 | Slash commands                    | Type `/` at the start of a message: `/remind`, `/status` and `/task`. Unknown commands show help instead of posting.                                                                                                                                   | Keyboard-first people expect them.                                               | S    | Slack habits              |
 | Recent emoji                      | Recent and frequent emoji come first in the picker; the three quick reactions follow your own use.                                                                                                                                                     | Speed, and today's fixed three reactions fit nobody.                             | S    | Slack habits              |
+| Custom emoji                      | Any member adds an image with a name in Settings → Emoji; owners and admins remove any. They show in the picker's own section, in reactions, in messages and in `:name:` completion.                                                                   | Teams' own review and deploy signals, such as `:lgtm:` and `:shipit:`, all day.  | M    | Slack habits              |
 | Incoming webhooks                 | An owner makes a webhook address for a channel. Tools that post to a Slack incoming webhook (`{ "text": … }`), such as alerting, CI and deploy tools, post there unchanged, as a named service; each post starts a thread. Rate limited and revocable. | On-call teams live in channels fed by alerts and builds.                         | S    | Slack habits              |
 
 ### Direct messages
@@ -166,7 +175,7 @@ no way to load older ones.
   notes, as in Slack.
 - **One flat chat.** A direct message is one chat with the composer at the bottom, like Slack's.
   It has no titled threads: titled threads belong to channels (D81, D86), and a direct message is
-  not a channel to its members. Quote reply gives context.
+  not a channel to its members. Quote reply gives context, and ships with direct messages.
 - **Stored as a channel of kind `direct`**, with `channels.kind = 'direct'` at a reserved path
   `~dm/<id>`. Its members never change: adding someone starts a new direct message, so earlier
   messages never reach a new member (Slack's rule).
@@ -235,7 +244,16 @@ no way to load older ones.
   as a new thread starts a thread in the chosen channel and links it to the original's thread.
 - **Scheduled send.** Builds the schedules design already planned (Proposed,
   [P76](../../design/decisions.md#p76); [06](./06-realtime.md#schedules)), one-time sends only.
-  The minute job (P129) sends each due message once, as its creator, re-checking access.
+  The minute job (P129) sends each due message once, as its creator, re-checking access. A
+  pending message's text and files are private to its creator's actor and its person until it is
+  sent, as in Slack: only they read it (`GET /schedules`, the Drafts and scheduled page and the MCP
+  `schedule` tool), so others in the channel never see a sensitive announcement early. Someone with
+  `manage` on the channel sees only its creator and time, and may cancel it
+  ([06](./06-realtime.md#schedules)). Editing a pending message and **Send now** are single
+  writes, `POST /schedules/<id>/update` and `POST /schedules/<id>/send`. Each checks that the
+  message is still pending inside one board write, under the board's row lock, as the minute
+  job's send does; otherwise it answers `409 schedule_ended`. So an edit or Send now at the due
+  minute never makes a second message.
 - **Drafts on the server.** Table `drafts (principal, board_id, target, markdown, attachments,
   updated_at)`, saved 1 s after typing stops. The local copy in `drafts-store.ts` stays as the
   offline copy; the newer of the two wins.
@@ -251,11 +269,15 @@ no way to load older ones.
   mention rows for the channel's members. More than 10 people asks the sender to confirm. User
   groups: tables `user_groups (handle, name)` and `user_group_members`, managed by owners and
   admins in Settings → People. A group handle can't clash with a person's or agent's handle.
+  Group mentions ship with direct messages, so a pilot team can page a rota. Until channel
+  posting rules arrive, only people may use `@channel` and `@here`; from an agent or a service
+  they stay plain text, so a runaway agent can't page a whole channel. User groups work for
+  agents too.
 - **Channel archive and posting rules.** Columns `channels.archived_at` and
   `channels.post_policy` (`everyone` or `managers`) and `channels.broadcast_policy` (who may use
-  `@channel`). Posting in an archived channel answers `409 channel_archived` to people and agents
-  alike. This reverses part of [P99](../../design/decisions.md#p99), which leaves archiving and
-  announcement channels out.
+  `@channel` and `@here`; by default people, not agents). Posting in an archived channel answers
+  `409 channel_archived` to people and agents alike. This reverses part of
+  [P99](../../design/decisions.md#p99), which leaves archiving and announcement channels out.
 - **Link previews.** Internal previews are drawn on read from the linked root, with the reader's
   access. Links to other sites stay plain links ([What we leave out](#what-we-leave-out)).
 - **Slash commands.** A Tiptap suggestion on `/` at the start of the composer, like the `@` and `:`
@@ -267,6 +289,13 @@ no way to load older ones.
   Making and revoking one is in the audit log.
 - **Recent emoji.** Kept per person in the browser. The picker's search ranks name matches above
   category order (today "rocket" picks "astronaut"); this wraps frimousse and does not edit it.
+- **Custom emoji.** Table `custom_emoji (name, file_id, created_by, created_at)`, one set for the
+  deployment, as in a Slack workspace. A name can't clash with a standard emoji's name or alias
+  (`lib/emoji.ts`). The image is a file with purpose `emoji`, at most 128 KB, read like a
+  profile photo. Reactions and `:name:` in text store the name, so agents use custom emoji as
+  any other; adding one is people-only, and agents list them with `GET /emoji` and the MCP
+  `emoji` tool. frimousse 0.4.0, the installed picker, has no custom emoji option (its type
+  definitions, read 2026-12-20), so an owned section beside it shows them, as for recent emoji.
 
 ### Paper cuts
 
@@ -310,12 +339,15 @@ On the dev site, with two test people and one agent token:
    when it asks for a private root's typing channel.
 7. A quote reply shows its strip; clicking it scrolls to and flashes the original.
 8. A pin shows in every member's Pinned list within 1 s.
-9. A message scheduled 2 minutes ahead posts within a minute of that time, exactly once.
+9. A message scheduled 2 minutes ahead posts within a minute of that time, exactly once. An edit
+   and a Send now sent at the due minute, from the web app and through MCP, each leave exactly one
+   message: the edited text, or `409 schedule_ended` and the original.
 10. A draft typed on one browser appears in another signed in as the same person.
 11. A shared message shows "a message you can't see" to a reader without access to the original.
 12. **(edited)** lists every earlier version; deleting the message removes them.
-13. `@channel` in a channel of more than 10 members asks to confirm. In an announcement channel,
-    a member can't start a thread but can reply.
+13. `@channel` in a channel of more than 10 members asks to confirm, and `@oncall` reaches each
+    member of that group. An agent's `@channel` stays plain text and notifies nobody. In an
+    announcement channel, a member can't start a thread but can reply.
 14. An archived channel refuses new posts from a person (the button is gone) and from an agent
     (`409 channel_archived`).
 15. A link to `MAIN-142` shows its live task status and assignee.
@@ -323,6 +355,8 @@ On the dev site, with two test people and one agent token:
     thread past 1,000 replies.
 17. A `curl` post of `{"text": "Deploy failed"}` to a channel's webhook address starts a thread
     there; after the owner revokes it, the same post gets `404`.
+18. A member adds `:lgtm:`; it shows in the picker's own section, as a reaction for a second
+    person within 1 s, and in `:lg` completion. An agent reacts with it through MCP.
 
 ## Navigation and notifications
 
@@ -434,7 +468,9 @@ typing and speed all need them.
 - **Inbox and follows.** Builds the inbox already designed (Proposed,
   [P77](../../design/decisions.md#p77); [06](./06-realtime.md#inbox)): tables `inbox_items` and
   `follows`, written in the same transaction as the change, with read, done and snooze. This plan
-  adds reasons `direct`, `reminder`, `due` and `failed`, and the Priority tab. The HTTP routes in
+  adds reasons `direct`, `reminder`, `due`, `failed` and `edited` (a teammate's
+  [unconfirmed edit](#task-status-beside-task-state) of a task assigned to you), and the Priority
+  tab. The HTTP routes in
   06 (`GET /inbox`, `POST /inbox/<thread>/done`, `.../snooze`, `POST /follows`) and MCP `inbox`
   actions `done`, `snooze`, `follow` and `unfollow` ship with it, and `wait` for both. Inbox
   changes go out on the personal live channel.
@@ -451,6 +487,22 @@ typing and speed all need them.
   read only up to it. A person's own items use their thread read marks, so reading a thread anywhere reads its
   item; an agent's items keep their own marks. Sending a reply counts as Jump to latest, as in
   Slack.
+- **Each arrival keeps its own reason.** An item stores, for each of its reasons, the sequence of
+  that reason's latest occurrence. Its `arrivedSeq` is the sequence at which its newest arrival was
+  recorded: for a write, the causing event's own sequence. A new mention arrives as `mention`; an
+  ordinary reply in a followed thread arrives as `following`, even on an item that holds an older
+  mention. Pushes and emails go by the reason that just arrived, so an ordinary reply never
+  notifies as a Priority item.
+- **Priority items stay until handled.** An item sits in the Priority tab while a live reason
+  stands (a hold, a failure, a task due today, an unconfirmed edit of a task assigned to you),
+  while a direct message is unseen, and while a mention, an assignment by someone else or a
+  reminder is not yet handled. Handled means the person marked the item done or replied in its
+  thread; the item keeps the arrival it was last handled at as `handled_seq`. Seen but not
+  handled, it stays in the tab without bold, as Linear's inbox and Slack's Activity keep it. So a
+  mention read from a push on a phone is still in the Priority tab at the desk, and rows never
+  vanish under `j` and `k`. After it is handled, a later ordinary reply brings it back under
+  Following only, and a new mention brings it back to Priority. So a person mentioned once in an
+  incident thread follows it without a push for every agent update.
 - **The switch.** Vercel runs migrations before it builds the new web app, so the old build keeps
   writing for a few minutes. The fill of `inbox_items` and `follows` therefore reads current
   state, not events: holds, open
@@ -461,12 +513,27 @@ typing and speed all need them.
   epoch ([Claims assign](#task-status-beside-task-state)). The migration runs the fill, and the
   minute job runs it again after the new build first serves. Each run, in one transaction per
   board, so a failed run changes nothing and the next retries it:
-  - sets the live reasons, `held` and `assigned`, from each task as it is now. A reason the task
-    no longer has goes. One it newly has arrives with the sequence of the event that placed it,
-    such as the hold's `task.blocked`, so it is unread if it came after the person last opened
-    the item, and a done item comes back, as with any arrival;
-  - adds missing mention and following items and follows, and never adds back an unfollow, which
-    is kept as a row;
+  - finds each reason's latest occurrence in current state: the standing hold's `task.blocked`,
+    the event that set the assignment, the newest mention of the person, and the newest reply
+    past a follower's read mark. A live reason, `held` or `assigned`, that the task no longer has
+    goes. When the latest occurrence is newer than what the item holds for that reason, the item
+    records that occurrence's sequence for the reason. If the person has not seen it, because it
+    came after they last opened the item and, for a mention, after their read mark of its thread,
+    the reason arrives: the item is unread, and a done or snoozed item comes back, as with any
+    arrival. An occurrence the person had already seen counts as handled, so after the switch the
+    Priority tab holds what is unread or live, not every mention read before it. An occurrence
+    the item already holds changes nothing, so a done made against it stays. So a second mention
+    in a thread, or a hold answered and replaced, between two runs
+    still arrives. Each item a run changes takes the board's next sequence, under the board's row
+    lock, as its `changed_seq`, and as its `arrivedSeq` when a reason arrives, never the old
+    occurrence's sequence. So an agent that read its inbox through the new build between the old
+    build's write and the run, and waits from that cursor with `arrivals=true`, still wakes;
+  - adds missing follows, and never adds back an unfollow, which is kept as a row;
+  - gives a standing hold that has no sequence, because the old build placed it, the sequence of
+    its task's latest `task.blocked` event, so an answer to it isn't refused;
+  - applies the claim rule to a live claim the old build made since the last run: a task in an
+    unstarted status moves to In Progress, and an unassigned one gets the claimant as its
+    assignee, marked as set by the claim at that epoch;
   - applies the release rule (04) to a task whose marked claim the old build released or let
     expire, found by one event lookup at that epoch: it clears the assignee the claim set and
     moves the task back to Todo;
@@ -475,19 +542,22 @@ typing and speed all need them.
     cases.
 
   Read, done and snooze are never changed otherwise, so a run never undoes what people did in the
-  new build. The trigger that numbers tasks the old build inserts also sets their team and status.
-  A row in `fill_runs` records the switch as finished only after a run that starts once the old
-  build can no longer write: 15 minutes after the new build's first write, longer than any request
-  runs. Vercel's skew protection keeps an open tab's own Next.js requests, such as Server Actions,
-  on the old build for up to its maximum age (12 hours by default on Pro), but not plain `fetch`
-  calls such as `/api/rpc`, the HTTP API and MCP (Vercel docs, read 2026-12-20). The web app has
-  no Server Actions today, so every board write reaches the new build; one that wrote to the board
-  would make the switch wait for that maximum age. Whether the setting is on for `factory` and
-  `factory-dev` is **unverified**; the wave checks it. A failed deploy leaves the old build
-  serving, and the fill runs at the next one. Nothing waiting is lost. The status and claim rules
-  above apply once task statuses arrive, in the Tasks people can run wave, whose switch runs the
-  same fill. `GET /inbox` keeps today's `needsYou`, `mentions` and `assigned` fields beside the
-  new `items` until the MCP tool and the board skill read the new shape. The HTTP route starts reading its query parameters, which it ignores today.
+  new build. The trigger that numbers tasks the old build inserts also sets their team and status. A
+  row in `fill_runs` records the switch as finished only after a run that starts once the old build
+  can no longer write: 15 minutes after the new build's first write, longer than any request runs.
+  Vercel's skew protection keeps an open tab's own Next.js requests, such as Server Actions, on the
+  old build for up to its maximum age (12 hours by default on Pro), but not plain `fetch` calls such
+  as `/api/rpc`, the HTTP API and MCP (Vercel docs, read 2026-12-20). The web app has no Server
+  Actions today, so every board write reaches the new build; one that wrote to the board would make
+  the switch wait for that maximum age. Whether the setting is on for `factory` and `factory-dev` is
+  **unverified**; the wave checks it. A failed deploy leaves the old build serving, and the fill
+  runs at the next one. Nothing waiting is lost. The status and claim rules above apply once task
+  statuses arrive, in the Tasks people can run wave, whose switch runs the same fill. `GET /inbox`
+  keeps today's `needsYou`, `mentions` and `assigned` fields beside the new `items` until the MCP
+  tool and the board skill read the new shape. Once statuses arrive, `needsYou` leaves parked tasks
+  out, because they wait for no answer; today it lists every blocked task the caller owns
+  (`needsYouTasks` in `lib/reads.ts`). The HTTP route starts reading its query parameters, which it
+  ignores today.
 
 - **Preferences.** Table `notification_prefs (principal, board_id, scope, target, level,
   muted_until)`. People gain `time_zone`, `working_hours` (jsonb), `paused_until` and
@@ -502,12 +572,20 @@ typing and speed all need them.
 - **Email.** The minute job (P129) finds Priority items unread past each person's delay with no
   tab active on any device in that time, and sends one batched email through SendGrid
   (`emails.ts`, D76). "Active" is the per-person Redis key that presence also uses
-  ([People and admin](#people-and-admin)), built in this wave. A `notification_emails` table stops
-  a second send. Owners can turn message text out of emails.
+  ([People and admin](#people-and-admin)), built in this wave. The delay runs from the Priority
+  arrival itself, such as the mention, not from the item's latest arrival, and the
+  `notification_emails` table records each Priority arrival it sent. So agent replies that keep
+  arriving in a busy thread never put off or suppress the email for an earlier mention, and never
+  send a second one. Owners can turn message text out of emails.
 - **Web Push.** The `web-push` package, a `push_subscriptions` table and a service worker that only
-  shows notifications and opens links. It needs VAPID keys, a new credential that goes in
-  `.envs/.env.production` (D71). On an iPhone or iPad, Web Push works only for an app added to
-  the Home Screen (WebKit, read 2026-12-20), so there the app shows how to add it before it asks.
+  shows notifications and opens links. A Priority arrival is pushed to every device the person
+  subscribed, unless the person is active (the same per-person key as email). So a phone buzzes
+  within seconds while a laptop tab sits open and unused at a desk, as Slack does, and stays
+  quiet while the person uses the board. The service worker skips a push on a device where a
+  board window has focus; elsewhere it shows it, and an open tab on that device doesn't show its
+  own. It needs VAPID keys, a new credential that goes in `.envs/.env.production` (D71). On an
+  iPhone or iPad, Web Push works only for an app added to the Home Screen (WebKit, read
+  2026-12-20), so there the app shows how to add it before it asks.
 - **Saved items and reminders.** Table `saved_items (principal, board_id, n, remind_at, done_at)`,
   private to the person. The minute job turns due reminders into inbox items.
 - **Search.** `search.ts` parses the search language itself into one `to_tsquery`: all words,
@@ -559,7 +637,9 @@ needs a mouse.
 2. A mention while the tab is hidden shows a browser notification within 2 s; clicking it opens
    the message, highlighted. A task a teammate assigns to you does the same.
 3. A mention left unread for 15 minutes with no tab open sends one email, never two. Reading it on
-   another device first sends none.
+   another device first sends none. A tab left visible on an unattended laptop stops counting as
+   active 10 minutes after its last use, so the email is still sent; using a second device in
+   that time stops it.
 4. A muted channel never turns bold; a mention in it still shows its count.
 5. A reply to a thread you posted in shows under Following, and its topic card shows "1 new
    reply".
@@ -581,15 +661,28 @@ needs a mouse.
     and the switch, after a failed deploy, and after the fill runs twice. An unfollow, a snooze
     and a move to Backlog made in the new build before the second run stay as they were. Between
     the two runs, the old build places a hold on a task whose item already exists, answers
-    another, and releases a claim the first run turned into an assignment: after the second run
-    the first item is unread with its hold, the second has no hold, and the third task is back in
-    Todo with no assignee. A second run made to fail halfway leaves nothing changed, and its retry
-    gives the same result.
+    another, answers a third and places a new one on it, mentions Maya again in a thread whose
+    item she marked done in the new build, claims a Todo task, and releases a claim the first run
+    turned into an assignment. After the second run the first item is unread with its hold, the
+    second has no hold, the third is unread with its new hold, Maya's item is back and unread,
+    the claimed task is In Progress and assigned to its claimant, and the released task is back
+    in Todo with no assignee. Approving a hold the old build placed works. The old build also
+    mentions an agent; before the second run, the agent reads its inbox through the new build and
+    waits from that cursor with `arrivals=true`, and it wakes when the run records the mention. A
+    second run made to fail halfway leaves nothing changed, and its retry gives the same result.
 14. A service key limited to `ci/` finds nothing outside `ci/` in search, and a private channel's
     hit never displaces a readable one from the first page.
 15. On an iPhone with the app added to the Home Screen, and on an Android phone, with the app
     closed, an approval request arrives as a push within 5 s and opens the right task. On an
-    iPhone without the app added, the app shows how to add it.
+    iPhone without the app added, the app shows how to add it. With a board tab left open and
+    untouched on a laptop for more than 10 minutes, an approval request still reaches the phone
+    within 5 s; while the person types in the laptop tab, the phone stays quiet.
+16. Maya is mentioned in a thread, gets a push and opens the mention from it, and does nothing
+    else: the item is still in her Priority tab, not bold, and no second push or email is sent.
+    She marks it done. An agent's ordinary reply brings the item back under Following, with no
+    push and no Priority item. A fresh mention pushes again and puts it in Priority. Left unread
+    while Maya is away, with an agent replying every minute, that mention is emailed once, 15
+    minutes after it arrived.
 
 ## Tasks
 
@@ -620,7 +713,8 @@ is a named group of people on a board, such as Engineering or Design. Each team 
 - a sidebar entry with its Triage count, its tasks and its starred views;
 - its members: people, whose agents count as members through them.
 
-Every task belongs to one team, and all teams share the board's workflow of task statuses. Tasks
+Every task belongs to one team. Teams share the board's seven built-in task statuses, and a status
+an owner adds may belong to one team ([below](#task-status-beside-task-state)). Tasks
 stay visible to everyone on the board (D82): a team groups work and never hides it. Confidential
 work belongs on a private board ([O73](../../design/decisions.md#o73)). A new board starts with one
 team that has the board's prefix, so a small board never notices teams. Moving a task to another
@@ -672,16 +766,17 @@ position, color)`. It starts with Linear's defaults:
 | Done        | completed | `completed`                                                                                                  |
 | Canceled    | canceled  | `canceled`                                                                                                   |
 
-**Parked, not held.** A task in Triage or Backlog is parked: its state is `blocked`, so no agent
-can claim it, but parking does not use the task's one hold slot. The state is `blocked` while the
-task is parked or held, and opens only when neither stands. So answering a question on a Backlog
-task leaves it in Backlog, and moving a held task to Todo leaves it held, except when a person
-who may approve sends work back from review (below). Unblocking clears only the hold. Parked
-tasks stay out of Needs you and the list's "Needs attention" group. A failed task keeps its
-status and shows a red **Failed** badge; it goes to the Priority tab of each person who may
-reopen it (below). A task waiting on a need shows a **Blocked by ENG-12** badge. A canceled
-need never satisfies (04), so the badge then says **canceled**, and any member may remove the
-need. A held task shows **Needs input** or **Needs approval**.
+**Parked, not held.** A task in Triage or Backlog is parked: its state is `blocked`, so no agent can
+claim it, but parking does not use the task's one hold slot. The state is `blocked` while the task
+is parked or held, and opens only when neither stands. So answering a question on a Backlog task
+leaves it in Backlog, and moving a held task to Todo leaves it held, except when a person who may
+approve sends work back from review (below). Unblocking clears only the hold. Parked tasks stay out
+of Needs you and the list's "Needs attention" group. Agents see a parked task as `blocked` with no
+hold; the board skill tells them this means Triage or Backlog, and to read its `status`. A failed
+task keeps its status and shows a red **Failed** badge; it goes to the Priority tab of each person
+who may reopen it (below). A task waiting on a need shows a **Blocked by ENG-12** badge. A canceled
+need never satisfies (04), so the badge then says **canceled**, and any member may remove the need.
+A held task shows **Needs input** or **Needs approval**.
 
 **The main rules for people** (the full table is in 04):
 
@@ -691,23 +786,35 @@ need. A held task shows **Needs input** or **Needs approval**.
   open sub-tasks may be marked Done; the confirm lists them.
 - **Ending a claim.** A live claim ends through its claimant, its lease, a cancel, or a person's
   change to one task after a confirm: a status move, an assignment to another actor, or an edit of
-  the title or brief. That change carries `endClaim: true`, else `409 task_claimed`. Deleting a
+  the title or brief. That change carries `endClaim` set to the epoch of the claim the confirm
+  showed, which task views already carry; without it, `409 task_claimed`. If a different claim is
+  live when the change arrives, because the agent released and another claimed, the change is
+  refused with `409 task_claimed`, naming the new claimant, and the panel asks again. If the
+  claim ended with none after it, there is nothing to end and the change goes ahead. So a stale
+  confirm, or a retry after a lost answer, never stops a claim the person didn't see. Deleting a
   task's root is a cancel and follows the cancel rules. The agent's next claim action gets
   `claim_lost`, which already means stop. The task panel and a kanban drop show the same confirm;
   moving a claimed task back to Todo also offers **and unassign**, so the same agent doesn't take
   it straight back. Bulk edits never end a claim and skip claimed tasks. These rules hold on every
   path: the task panel, bulk edits, today's owner actions, the HTTP API and MCP.
 - **Claims assign.** An agent's claim on an unassigned task makes the agent its assignee. An agent
-  may also claim a task assigned to its own person, by the task's ID and never through
-  claim-next, and becomes its assignee, so "work on ENG-142" typed to an agent in a terminal needs
-  no step in the web app. A person's move into a started status assigns the mover when it has no
-  assignee. Otherwise only the assignee may claim (04), so after a hold is answered the task goes
-  back to the one working it. The task remembers the assignee and the status a claim replaced; holds,
-  failures and the same agent's later claims keep that memory, and a person's assignment or
-  status move clears it. Releasing, or a lease that ends, gives both back: an unassigned task goes
-  back to the pool, a person's task goes back to that person, and a task returns to the status
-  the claim moved it from, such as Todo. An In Review task keeps the agent and the status, so
-  approved work stays with the agent that did it.
+  may also claim a task assigned to its own person, by the task's ID and never through claim-next,
+  and becomes its assignee, so "work on ENG-142" typed to an agent in a terminal needs no step in
+  the web app. That claim is refused while the task has an unconfirmed edit (below). A person's move
+  into a started status assigns the mover when it has no assignee. Otherwise only the assignee may
+  claim (04), so after a hold is answered the task goes back to the one working it. The task
+  remembers the assignee and the status a claim replaced; holds, failures and the same agent's later
+  claims keep that memory, and a person's assignment or status move clears it. Releasing, or a lease
+  that ends, gives both back: an unassigned task goes back to the pool, a person's task goes back to
+  that person, and a task returns to the status the claim moved it from, such as Todo. An In Review
+  task keeps the agent and the status, so approved work stays with the agent that did it.
+- **Not picked up.** A hold ends the claim, so an agent whose session is gone leaves no lease to
+  run out. When a task assigned to an agent can be claimed again, after an answer to its hold or a
+  reopen, and that agent hasn't claimed it 30 minutes later, the minute job marks it **Not picked
+  up**. The badge shows on the task and counts in the Delegated tab of My Tasks for the agent's
+  person. A service's agent gives the assignment back instead, as a lease end does, so another
+  worker takes the task; an In Review task keeps its assignee and the badge, for a person to
+  reassign. The agent's next claim clears the badge.
 - **Handing over for review.** An agent blocks with `awaiting_approval` and its pull request link.
   From a started status, that one write also moves the task to In Review, and it ends the claim.
   A person who may approve answers in one of three ways:
@@ -733,23 +840,40 @@ need. A held task shows **Needs input** or **Needs approval**.
   `revision`, so the task panel and an inbox row have both. The web app always sends them. An API
   call may leave them out, as agents' `manage_task` unblock does today, except on an approval
   hold, where a call without them is refused with `400 invalid_request`; agents never approve.
-- **Edits by others.** When anyone but the creator edits the title or brief, the task remembers
-  it. While that mark stands, the task carries the `edited` hold whenever an agent could act on
-  it: open, not parked, and not assigned to a person. Only an action in the task panel, where the
-  brief shows, clears the mark: a person who may answer the `edited` hold answers any hold there,
-  or moves the task out of Triage or Backlog there, with the brief's current revision. A move
-  from a list row, the kanban layout or a bulk edit, or an answer from an inbox row, leaves the
-  mark, so the task takes the `edited` hold as soon as an agent could act on it. So an edit
-  during an approval hold keeps that hold, and approving it in the panel clears the mark too. A
-  task assigned to a person never gets the hold, because that person reads the change. Before
-  saving, the editor is told which agent will pause and who must confirm the change. An edit of a
-  claimed task by anyone but its claimant, its creator included, ends the claim after the confirm
-  above, so the agent takes the task again and reads the new brief. So no agent works from a
-  title or brief that changed under it.
+  A hold placed before holds kept their sequence takes the sequence of its task's latest
+  `task.blocked` event, filled in by the migration and by [the switch's](#how-it-fits-the-code-1)
+  fill, so an answer to it is never refused for lack of one.
+- **Edits by others.** When someone other than the task's creator edits its title or brief, the task
+  keeps an [unconfirmed edit](../../design/02-glossary.md#board-proposed-plan-d64), unless the
+  editor is a person who may confirm it: the owner, or the person the task is assigned to, directly
+  or through one of their agents. That person had the brief on screen when saving, and the agent
+  works for them. While an unconfirmed edit stands, the task carries the `edited` hold whenever an
+  agent could act on it: open, not parked, and not assigned to a person. A person who may answer the
+  `edited` hold confirms the edit in the task panel, where the brief shows: by answering any hold
+  there, by moving the task out of Triage or Backlog there, by assigning it to one of their own
+  agents there, or with **Confirm** on the panel's note "Lee changed the brief". A member of the
+  task's team also confirms it by moving the task out of Triage there, since they accept the work
+  for the team, so a lead who tidies a task from another team and accepts it waits for nobody.
+  Each sends `confirmEdit: true` with the brief's revision. Only people confirm an edit, in the web
+  app or with a full token; an agent's unblock of an `edited` hold is refused. A move from a list
+  row, the kanban layout or a bulk edit leaves the edit unconfirmed. An inbox row for an `edited`
+  hold offers **Review brief**, which opens the task panel, instead of Unblock, which would leave
+  the edit unconfirmed and bring the hold straight back. A task assigned to a person never gets
+  the hold. Instead that person gets an `edited` item in their Priority tab at the time of the
+  edit ("Lee changed the brief of ENG-142"), whose **Review brief** opens the task panel, and
+  confirming the edit clears it. So a person working the task themselves learns of the change at
+  once. If their agent claims it by its ID before the edit is confirmed, the claim is refused with
+  `409 task_blocked`, whose message names who edited the brief and links the task panel, so the
+  agent can tell its person where to confirm. An edit during an approval hold keeps
+  that hold, and approving it in the panel confirms the edit too. Before saving, the editor is told
+  which agent will pause and who must confirm the edit. An edit of a claimed task by anyone but its
+  claimant, its creator included, ends the claim after the confirm step above, so the agent takes
+  the task again and reads the new brief. So no agent works from a title or brief that changed under
+  it, and a person's own edit never puts their own agent's task on hold.
 - **Failed tasks.** The owner, the person the task is assigned to (directly or through one of their
   agents) and the person whose agent failed it may reopen it. Reopening keeps the assignee, so the
   agent that failed takes it again first.
-- **Reopening** a completed task is **Open ([O71](../../design/decisions.md#o71))**.
+- **Reopening** a completed or canceled task is **Open ([O71](../../design/decisions.md#o71))**.
 
 **When an agent acts**, the status and the assignee follow its claim, release, hold, completion
 and failure, as the table in [04: Agent events](./04-tasks.md#agent-events) says.
@@ -758,12 +882,16 @@ Task views gain `status: { id, name, category }` and `taskVersion`, the sequence
 task event, which Undo checks. Every status change is a `task.status_changed` event `{ from, to }`.
 A migration fills in each task's status from its state.
 
-**Statuses a board adds.** On a Settings → Workflow page, owners and admins add, rename and
-reorder statuses inside a category, such as In QA in started; each team uses the board's
-workflow. The seven above can be renamed but not removed, and keep their roles in these rules: a
-claim moves a task from an unstarted status, such as Todo, to In Progress, and a release returns
-it there; the review hand-off sets In Review; and claim-next skips In Review. An added status acts like the others in its category, for people and agents alike. Size
-S, in the Views and planning wave.
+**Statuses a board adds.** On a Settings → Workflow page, owners and admins add, rename and reorder
+statuses inside a category, such as In QA in started. An added status belongs to the whole board or
+to one team (`task_statuses.team_id`, empty for the whole board), so a status Engineering adds never
+shows in Design's status picker or as an empty kanban column. A move into a status the task's team
+doesn't have is refused with `400 invalid_request`, and moving a task to such a team puts it in the
+first built-in status of the same category, such as In Progress for In QA. The seven above belong to
+every team, can be renamed but not removed, and keep their roles in these rules: a claim moves a
+task from an unstarted status, such as Todo, to In Progress, and a release returns it there; the
+review hand-off sets In Review; and claim-next skips In Review. An added status acts like the others
+in its category, for people and agents alike. Size S, in the Views and planning wave.
 
 ### Task fields and who may change them
 
@@ -816,15 +944,17 @@ S, in the Views and planning wave.
 | Edit the title or brief                                     | The author                                | Any member, under the edits-by-others rule above.                                                                                                                                                                                                                                                                                                       | The same, but never on a task another actor claims.                                                                    |
 | Start                                                       | Claim, with a 15-minute lease             | Status In Progress and assign to me. No lease.                                                                                                                                                                                                                                                                                                          | Claim, as today; by its ID, also a task assigned to their own person.                                                  |
 | Mark done                                                   | Only the claimant                         | Any member, by the rules above.                                                                                                                                                                                                                                                                                                                         | Complete through their claim, as today.                                                                                |
-| Cancel                                                      | The owner                                 | Any member, after a confirm that lists the tasks that need it, recorded in the history. No Undo: a canceled task is final (04). Deleting the task's root is a cancel under the same rules.                                                                                                                                                              | As today: the owner's rule, but not while another actor holds a live claim, whether by cancel or by deleting the root. |
+| Cancel                                                      | The owner                                 | Any member, after a confirm that lists the tasks that need it, recorded in the history. No Undo; whether a canceled task can be reopened is Open (O71). Deleting the task's root is a cancel under the same rules.                                                                                                                                      | As today: the owner's rule, but not while another actor holds a live claim, whether by cancel or by deleting the root. |
 | Reopen a failed task                                        | The owner                                 | The owner, the person it is assigned to (directly or through one of their agents), and the person whose agent failed it.                                                                                                                                                                                                                                | As today: the owner's rule.                                                                                            |
 | Change needs                                                | The owner                                 | Any member who can post in the task scope, as with Linear's blocking relations. While a claim is live, only with `endClaim`.                                                                                                                                                                                                                            | As today: the owner's rule.                                                                                            |
-| Answer a `needs_input` or `edited` hold                     | The owner                                 | The owner, the person the task is assigned to (directly or through one of their agents), and the person whose agent placed the hold. Each gets the hold in their Priority tab.                                                                                                                                                                          | As today: the owner's rule.                                                                                            |
+| Answer a `needs_input` or `edited` hold                     | The owner                                 | The owner, the person the task is assigned to (directly or through one of their agents), and the person whose agent placed the hold. Each gets the hold in their Priority tab. An `edited` hold is answered in the task panel, which confirms the edit.                                                                                                 | `needs_input`: as today, the owner's rule. `edited`: never; a person confirms the edit.                                |
 | Approve, or request changes on, an `awaiting_approval` hold | The owner                                 | The owner, and the person whose agent asked, since that person answers for their agent. Whether a full token may approve, or only a signed-in session, stays **Open ([O34](../../design/decisions.md#o34))**.                                                                                                                                           | Never: a person approves.                                                                                              |
 
 Services follow their grants: with `manage` on the task scope they act as a board owner;
-otherwise as agents. So when a lead creates a task and an engineer works it with their agent, the
-engineer answers the agent's questions and reopens the task when the agent fails.
+otherwise as agents. An agent never carries its person's owner or admin role
+([Agent tokens](#agent-tokens)), so for an agent the owner's rule covers only its own person's
+tasks, never every task on the board. So when a lead creates a task and an engineer works it with
+their agent, the engineer answers the agent's questions and reopens the task when the agent fails.
 
 The panel's main actions for people become **Start** and **Mark done**. Claims stay in the HTTP
 API and MCP for agents.
@@ -843,48 +973,82 @@ can't drop, so a personal token has a kind, stored as `tokens.scope`:
   follows the agents' column above and never approves. It reads only the direct messages its own
   actor is a member of, and only the files its own actor uploaded or a message it can read
   carries, so it never sees its person's files from a conversation it is not in. It never sees
-  its person's drafts, and can't make tokens.
+  its person's drafts, and can't make tokens. It never carries its person's owner or admin role,
+  and neither does a full token's request that names a profile. Today `can()` in `lib/caller.ts`
+  gives every request of an owner `manage`, whatever profile it names, so `isOwner` in
+  `lib/tasks.ts` lets an owner's agent cancel any task. For an agent token, the owner's rule covers
+  only its own person's tasks. The routes for owners and admins need a signed-in session or a full
+  token: the audit log, the export and its download, the Linear import, listing and revoking
+  others' tokens, people's email addresses and workspace settings.
 - **Full token**, made on purpose after a warning, for a person's own scripts. It acts as the
   person.
 
 Today's tokens become agent tokens, because the setup guide hands every one of them to a coding
 agent. Which profiles each one serves can't be read from the past: a profile is recorded only when
-it writes, so a Codex install that has only read has none, and one token may serve both plugins.
-So a migrated token learns its profiles. From when agent tokens ship until direct messages ship,
-it acts as whatever profile a request names, as today's tokens do, and records each one, reads
-included. When direct messages ship, its profiles become those it recorded; a token that recorded
-none takes the first profile it is used with later. A request without the header acts as the
-token's first profile, or as a new profile named `agent` (with a number added if that is a
-person's handle), never as the person. The token list shows each token's kind and profiles, and
-marks a migrated token used by more than one agent, with the advice to make one token per agent
-so their direct messages stay apart. A person may change the profiles at any time, or make a full
-token instead. Agent tokens ship in the first half of the Never miss what needs you wave, and
-direct messages in the second. Token expiry and owners' token control come later
-([People and admin](#people-and-admin)).
+it writes, so a Codex install that has only read has none. One token often serves both plugins,
+because the setup guide puts one `FACTORY_TOKEN` in both. And a person's own script may use one with
+no header, acting as the person. So a migrated token has a [learning
+period](../../design/02-glossary.md#code-and-services): 30 days from when agent tokens first serve
+on a deployment, counted on dev and on production separately, so production gets the whole period
+even if it receives every wave at once.
+
+- **During the period** a migrated token keeps what today's tokens can do, and no more: it acts as
+  whatever profile a request names, or as its person without the header, so scripts keep working.
+  Nothing this plan adds can be in a script yet, so without the header it keeps only a personal
+  token's rights today (`isOwner` in `lib/tasks.ts`: unblock, cancel, assign, needs and reopen on
+  tasks its person owns; an owner's token keeps, with or without the header, the owner's rights it
+  has today). Every action this plan adds for people is refused to it with `403 forbidden`, whose
+  message says to send the profile header or make a full token: confirming an edit, answering an
+  approval or `edited` hold, Request changes, Mark done without a claim, `endClaim`, moves into or
+  out of Triage and Backlog, and the new routes for owners and admins. Today's owner rule would let
+  it answer an approval hold on its person's task; this rule closes that path. So an agent that
+  drops the header can't approve its own work or stop another agent's claim during the period.
+  Whether even a full token may approve stays Open ([O34](../../design/decisions.md#o34)). Its
+  person's direct messages and drafts are new, so it never reads them, with or without the header;
+  naming a profile, it reads only that profile's direct messages. Without the header it reads or
+  attaches a file only when a message it can read carries it. It records each profile it is used
+  with, reads included, and whether it was used without the header. Reads run in read-only
+  transactions, so the record is a separate small write after the answer, at most once a minute
+  per token and profile.
+- **Ten days before the end**, each person with a migrated token gets an email, and Settings →
+  Personal tokens shows a banner. Both list each token's recorded profiles and any use without the
+  header, with one click to choose its profiles or to make it a full token for a script.
+- **At the end**, a token's profiles are those its person chose, or else those it recorded plus
+  `claude` and `codex`, the two the plugins send, so a plugin that stayed idle through the whole
+  period still works. From then on, a request without the header acts as the token's first
+  profile, as with every agent token.
+- **A refused profile** answers `403 profile_not_allowed` with a message telling the agent to ask
+  its person to allow it; the token list shows the refused profile with **Allow**.
+
+The token list shows each token's kind and profiles, and marks a token used by more than one agent,
+with the advice to make one token per agent so their direct messages stay apart. A person may
+change the profiles at any time, or make a full token instead. Agent tokens ship in the first half
+of the Never miss what needs you wave, and direct messages in the second. Token expiry and owners'
+token control come later ([People and admin](#people-and-admin)).
 
 ### Views and planning
 
 **Proposed ([P153](../../design/decisions.md#p153)).**
 
-| Feature                    | What a person or agent can do                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | Why                                                          | Size                      | Wave                                                                                               |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------ | ------------------------- | -------------------------------------------------------------------------------------------------- |
-| Server-side lists          | Lists, counts and filters run in SQL with cursor paging, so every task is reachable and counts are exact.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | Today's caps break within weeks on a real team.              | L                         | Tasks people can run                                                                               |
-| My Tasks                   | A page with Assigned, Delegated (your agents' tasks with their live claims), Created and Following tabs, and counts of late and blocked tasks.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | Most people's home page in Linear.                           | S                         | Tasks people can run                                                                               |
-| Mod+K actions              | With a task focused or selected, Mod+K lists its actions first: status, assign, priority, labels, due date, copy key, mark duplicate.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | Linear users do everything from Mod+K.                       | M                         | Tasks people can run                                                                               |
-| Create from a message      | "Create task from message" in a message's More menu, with the text as the brief and a link back. From a private channel or a direct message, the dialog says everyone on the board will see the task, and starts with only the link: copying the text takes a click. From any channel, copying the message's files takes a click too, after the same note.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | Where Slack and Linear meet, without leaking private chat.   | S                         | Tasks people can run                                                                               |
-| Filters                    | `F` opens a type-ahead filter menu: team, status, state, assignee, creator, "created by an agent", priority, labels, project, due date, blocked, has pull request, created and updated ranges. Filters show as chips and live in the URL. The HTTP API and MCP take the same filter language.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | Narrowing hundreds of tasks to your own.                     | M                         | Team, status, assignee, priority and label in Tasks people can run; the rest in Views and planning |
-| Display options            | Shift+V: group by team, status, assignee, priority, project, label or none; sub-group; order by manual, priority, updated, created or due date; show completed (none, past week, past month, all); sub-tasks nested, flat or hidden; choose visible properties. Kept per person; owners can set the board default.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | The density and control that make Linear feel fast.          | M                         | Group by in Tasks people can run; the rest in Views and planning                                   |
-| Kanban layout              | Shift+B switches between the list layout and the kanban layout. Columns follow the grouping. Dragging a card changes that field at once; a drop the rules refuse snaps back with the reason ("Claimed by claude via maya · stop it first"). Manual order inside a column is shared.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | Many teams run standups from it.                             | L                         | Views and planning                                                                                 |
-| Saved views                | Save filters and display options as a named view, personal or shared; star it into the sidebar; copy its link. Agents list views and read a view's tasks by name.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | Shared queues like "Release blockers" or "Agent queue".      | M                         | Views and planning                                                                                 |
-| Multi-select and bulk edit | `x` selects, Shift+click and Shift+`j`/`k` extend, Mod+A selects all. A bar sets status, assignee, priority, labels, project, due date, or cancels after a confirm. One request; claimed tasks are skipped, and a toast says "18 updated, 2 skipped: claimed" with links. One Undo reverts the batch's field and status changes.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | Triage and cleanup are done in bulk.                         | M                         | Views and planning                                                                                 |
-| Undo                       | Field changes and moves between open statuses, single or bulk, show Undo for 8 seconds. Undo is a real reverse write, recorded in history. It checks each task's `taskVersion` first and skips any that someone changed, claimed or finished since, saying which. It never gives back a claim. Mod+Z gives the same Undo, as in Linear. Done and Canceled ask to confirm instead, because 04 makes them final.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | Fast keys need a safety net.                                 | S                         | Views and planning                                                                                 |
-| Peek                       | Space opens the focused task over the list; `j`/`k` move inside it.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | Fast review in triage and standups.                          | S                         | Views and planning                                                                                 |
-| Triage view                | Each team's Triage, with a sidebar count. `1` accepts (to Todo, asking for a priority if the team requires one), `2` declines with a reason, `3` marks a duplicate, `h` snoozes. Which tasks land there is the team's [triage rule](#teams).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | The safety valve when agents and other teams create work.    | S                         | Tasks people can run                                                                               |
-| Templates                  | Board templates prefill title, brief, priority, labels, assignee and sub-tasks. A default "Agent task" template has sections for context, acceptance criteria and how to test. Agents create from a template through MCP.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | Good briefs make good agent work.                            | S                         | Views and planning                                                                                 |
-| Pull request links         | Pull request links in a task's result or chat become chips with the repository and number; a pasted link only references the task. With a GitHub App (**Open, [O75](../../design/decisions.md#o75)**), a pull request whose branch name, title or description names the task key links itself, as in Linear: "Fixes ENG-142" or the key in the branch name makes it a closing pull request, and "Part of ENG-142" or "Ref ENG-142" only references it. Chips show live state. Each team turns on the status moves it wants: opened to In Progress, review requested to In Review, changes requested back to In Progress, merged to Done once every closing pull request has merged, and only when Mark done is allowed, so never while a hold stands or a claim is live. A merge while an approval hold stands shows **Merged** on the hold, and the Priority item offers Mark done, which answers it. | Engineers see which work waits for review and which shipped. | S (M with the GitHub App) | Views and planning                                                                                 |
-| Projects                   | A project groups tasks toward a goal: lead, members, status, start and target dates (a day, month or quarter), and progress from its tasks. A projects page and a project page with the same layouts. Agents read projects through MCP.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | Structure above the single task.                             | M                         | Views and planning                                                                                 |
-| Cycles and estimates       | **Open ([O74](../../design/decisions.md#o74)).** Optional per team, off by default: a current and next cycle of 1 to 4 weeks, unfinished tasks carried over, estimates in points, and scope and completion for the cycle. Agents ignore them: claiming never depends on a cycle.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | Teams that plan their week in cycles.                        | M                         | Views and planning                                                                                 |
-| Export                     | Export any view as CSV.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | Reports and audits.                                          | S                         | Views and planning                                                                                 |
+| Feature                    | What a person or agent can do                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | Why                                                          | Size                      | Wave                                                                                               |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ | ------------------------- | -------------------------------------------------------------------------------------------------- |
+| Server-side lists          | Lists, counts and filters run in SQL with cursor paging, so every task is reachable and counts are exact.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | Today's caps break within weeks on a real team.              | L                         | Tasks people can run                                                                               |
+| My Tasks                   | A page with Assigned, Delegated (your agents' tasks with their live claims, and those not picked up), Created and Following tabs, and counts of late and blocked tasks.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | Most people's home page in Linear.                           | S                         | Tasks people can run                                                                               |
+| Mod+K actions              | With a task focused or selected, Mod+K lists its actions first: status, assign, priority, labels, due date, copy key, mark duplicate.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | Linear users do everything from Mod+K.                       | M                         | Tasks people can run                                                                               |
+| Create from a message      | "Create task from message" in a message's More menu, with the text as the brief and a link back. From a private channel or a direct message, the dialog says everyone on the board will see the task, and starts with only the link: copying the text takes a click. From any channel, copying the message's files takes a click too, after the same note.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | Where Slack and Linear meet, without leaking private chat.   | S                         | Tasks people can run                                                                               |
+| Filters                    | `F` opens a type-ahead filter menu: team, status, state, assignee, creator, "created by an agent", priority, labels, project, due date, blocked, has pull request, created and updated ranges. Filters show as chips and live in the URL. The HTTP API and MCP take the same filter language.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | Narrowing hundreds of tasks to your own.                     | M                         | Team, status, assignee, priority and label in Tasks people can run; the rest in Views and planning |
+| Display options            | Shift+V: group by team, status, assignee, priority, project, label or none; sub-group; order by manual, priority, updated, created or due date; show completed (none, past week, past month, all); sub-tasks nested, flat or hidden; choose visible properties. Kept per person; owners can set the board default.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | The density and control that make Linear feel fast.          | M                         | Group by in Tasks people can run; the rest in Views and planning                                   |
+| Kanban layout              | Shift+B switches between the list layout and the kanban layout. Columns follow the grouping. Dragging a card changes that field at once; a drop the rules refuse snaps back with the reason ("Claimed by claude via maya · stop it first"). Manual order inside a column is shared.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | Many teams run standups from it.                             | L                         | Views and planning                                                                                 |
+| Saved views                | Save filters and display options as a named view, personal or shared; star it into the sidebar; copy its link. Agents list views and read a view's tasks by name.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | Shared queues like "Release blockers" or "Agent queue".      | M                         | Views and planning                                                                                 |
+| Multi-select and bulk edit | `x` selects, Shift+click and Shift+`j`/`k` extend, Mod+A selects all. A bar sets status, assignee, priority, labels, project, due date, or cancels after a confirm. One request; claimed tasks are skipped, and so is a held task whose move would answer its hold (Done, or a held In Review task to In Progress or Todo), and a toast says "18 updated, 2 skipped: claimed" with links. One Undo reverts the batch's field and status changes.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | Triage and cleanup are done in bulk.                         | M                         | Views and planning                                                                                 |
+| Undo                       | Field changes and moves between open statuses, single or bulk, show Undo for 8 seconds. Undo is a real reverse write, recorded in history. It checks each task's `taskVersion` first and skips any that someone changed, claimed or finished since, saying which. It never gives back a claim. Mod+Z gives the same Undo, as in Linear. Done and Canceled ask to confirm instead, because they have no Undo.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | Fast keys need a safety net.                                 | S                         | Views and planning                                                                                 |
+| Peek                       | Space opens the focused task over the list; `j`/`k` move inside it.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | Fast review in triage and standups.                          | S                         | Views and planning                                                                                 |
+| Triage view                | Each team's Triage, with a sidebar count and the focused task's panel open beside the list, as in Linear, so a move made there is a move from the task panel. `1` accepts (to Todo, asking for a priority if the team requires one), `2` declines with a reason, `3` marks a duplicate, `h` snoozes. Which tasks land there is the team's [triage rule](#teams).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | The safety valve when agents and other teams create work.    | S                         | Tasks people can run                                                                               |
+| Templates                  | Board templates prefill title, brief, priority, labels, assignee and sub-tasks. A default "Agent task" template has sections for context, acceptance criteria and how to test. Agents create from a template through MCP.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | Good briefs make good agent work.                            | S                         | Views and planning                                                                                 |
+| Pull request links         | Pull request links in a task's result or chat become chips with the repository and number; a pasted link only references the task. With a GitHub App (**Open, [O75](../../design/decisions.md#o75)**), a pull request whose branch name, title or description names the task key links itself, as in Linear: "Fixes ENG-142" or the key in the branch name makes it a closing pull request, and "Part of ENG-142" or "Ref ENG-142" only references it. Chips show live state. Each team turns on the status moves it wants: opened to In Progress, review requested to In Review, changes requested back to In Progress on a task with no hold, merged to Done once every closing pull request has merged, and only when Mark done is allowed, so never while a hold stands or a claim is live. No pull request event answers a hold: a review that requests changes, or a merge, while an approval hold stands shows **Changes requested** or **Merged** on the hold with its link, and the Priority item offers Request changes or Mark done, which a person who may approve sends. | Engineers see which work waits for review and which shipped. | S (M with the GitHub App) | Views and planning                                                                                 |
+| Projects                   | A project groups tasks toward a goal: lead, members, status, start and target dates (a day, month or quarter), and progress from its tasks. A projects page and a project page with the same layouts. Agents read projects through MCP.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | Structure above the single task.                             | M                         | Views and planning                                                                                 |
+| Cycles and estimates       | **Open ([O74](../../design/decisions.md#o74)).** Optional per team, off by default: a current and next cycle of 1 to 4 weeks, unfinished tasks carried over, estimates in points, and scope and completion for the cycle. Agents ignore them: claiming never depends on a cycle.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | Teams that plan their week in cycles.                        | M                         | Views and planning                                                                                 |
+| Export                     | Export any view as CSV.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | Reports and audits.                                          | S                         | Views and planning                                                                                 |
 
 ### How it fits the code
 
@@ -896,26 +1060,39 @@ direct messages in the second. Token expiry and owners' token control come later
   `(board_id, team_id, status_id, n)`, `(board_id, priority, n)` and `(board_id, due_on)`. The web
   app moves to `useInfiniteQuery`, and long lists use `@legendapp/list`, the list package T3 Code
   uses.
-- **Claim-next in SQL.** One query picks the task: open, not parked, not In Review unless
-  assigned to the caller, matching the label, linked-thread and new `team` filters, assigned to
-  the caller first, then unassigned and owned by a trusted principal, then by priority and number.
-  So a pool of workers can serve one team's queue; who counts as trusted stays
-  **Open ([O30](../../design/decisions.md#o30))**. The token replay check runs first, before any
-  filter: it looks up the live claim with that token's hash on the board, through an index, and
-  returns it if the caller may still label the task, even when a teammate has since changed the
-  task's links, team or labels; otherwise it answers `409 claim_lost`. Either way a retry never
-  takes a second task. A waiting claim-next polls with this plain
-  query, without the board's row lock, and takes the lock only when a task matches, so 100
-  waiting agents don't queue behind each other's writes. Readying dependents walks every
+- **Claim-next in SQL.** One query picks the task: open, not parked, not In Review unless assigned
+  to the caller, matching the label, linked-thread and new `team` filters, assigned to the caller
+  first, then unassigned and owned by a trusted principal, then by priority and number. So a pool of
+  workers can serve one team's queue; who counts as trusted stays **Open
+  ([O30](../../design/decisions.md#o30))**. Trusting a task's owner does not mean the owner wrote or
+  confirmed its current brief: the person it is assigned to, or a team member accepting it from
+  Triage, may edit and confirm it and then return it to the pool. Our leaning for O30, a team
+  setting that trusts tasks team members created, also trusts a task a team member accepted out of
+  Triage, recorded with who accepted it and the brief's revision. So a task another team files, once
+  a lead accepts it, reaches the team's agents. An edit after that by someone outside the team, its
+  creator included, counts as an unconfirmed edit. The token replay check runs first, before any
+  filter: it looks up the claim made with that token's hash on the board, live or ended, through an
+  index on the `task.claimed` events, which keep the hash. A live one is returned if the caller may
+  still label the task, even when a teammate has since changed the task's links, team or labels;
+  otherwise, and for a claim that has ended, by its lease, a release or a person, it answers `409
+  claim_lost`. So a token makes at most one claim, and a retry never takes a second task, even after
+  a person stopped the first. The same check runs on a claim by ID. A waiting claim-next polls with
+  this plain query, without the board's row lock, and takes the lock only when a task matches, so
+  100 waiting agents don't queue behind each other's writes. Readying dependents walks every
   dependent, not the first 1,000.
 - **Manual order.** `tasks.sort_key`, a fractional index from the `fractional-indexing` package, so
   a drop writes one row.
-- **One update call.** `ops.updateTask { id, status?, priority?, dueOn?, labels?, project?,
-  parent?, team?, for?, endClaim? }` in `board.ts`, `boardApi.ts`, `POST /tasks/<id>/update` and an
-  MCP `update_task` tool. `ops.bulkUpdateTasks { ids, set }` applies the same rules per task in one
-  board write and returns refusals per task. Editing or deleting a task's root takes `endClaim` too.
-  Each field change is a `task.updated` event
-  `{ field, from, to }`, which feeds history, follows and the inbox.
+- **One update call.** `ops.updateTask { id, status?, priority?, dueOn?, labels?, project?, parent?,
+  team?, for?, endClaim?, hold?, revision?, confirmEdit?, reply? }` in `board.ts`, `boardApi.ts`,
+  `POST /tasks/<id>/update` and an MCP `update_task` tool. A move that answers a hold, such as Mark
+  done or a held In Review task sent back to In Progress, carries the hold's sequence and the
+  brief's revision as shown, and Request changes carries its `reply`; a move out of Triage or
+  Backlog from the task panel carries the revision and `confirmEdit`. `ops.bulkUpdateTasks { ids,
+  set }` applies the same rules per task in one board write and returns refusals per task; it never
+  answers a hold or confirms an edit. `endClaim` is the epoch of the claim the person saw ([Ending a
+  claim](#task-status-beside-task-state)). Editing or deleting a task's root takes `endClaim` too.
+  Each field change is a `task.updated` event `{ field, from, to }`, which feeds history, follows
+  and the inbox.
 - **Saved views.** Table `task_views (board_id, id, name, owner, shared, filters jsonb, display
   jsonb)`; `GET /views`, `view=` on `GET /tasks`, and MCP `list_views`.
 - **Projects.** Table `projects` and column `tasks.project_id`; projects are board-wide like
@@ -930,10 +1107,14 @@ direct messages in the second. Token expiry and owners' token control come later
   to one board, so a key such as `MAIN-142` matches only that board's task. "Part of" or "Ref"
   in the title or description wins over a key in the branch name. A pull request closed without
   merging stops counting toward "every closing pull request has merged", and counts again if
-  reopened. The move "changes requested back to In Progress" acts as Request changes on an
-  approval hold. No pull request move takes a task out of Triage or Backlog. A merge never
-  answers an approval hold, because the board can't tell whether the person who merged may
-  approve the task (O34); the hold shows **Merged** instead, and a person's Mark done answers it.
+  reopened. No pull request move takes a task out of Triage or Backlog. No pull request event
+  answers a hold, because the board can't tell whether the GitHub reviewer or the person who
+  merged may approve the task (O34), and a late review may belong to an earlier hand-off. While an
+  approval hold stands, a review that requests changes shows **Changes requested** on the hold
+  with the review's link, and a merge shows **Merged**. The Priority item then offers Request
+  changes, with the review's link as its reply, or Mark done, and a person who may approve sends
+  it with the hold's sequence and the brief's revision they see, as with any answer. The move
+  "changes requested back to In Progress" applies only to a task with no hold.
 - **Drag.** `@dnd-kit`, the package T3 Code uses (D70, D73). Every change goes through
   `data/optimistic.ts`, so it shows at once and rolls back with a toast if refused.
 
@@ -948,6 +1129,45 @@ layout or kanban layout; Shift+V display options; `f` filter; Alt+V save view; M
 `1`/`2`/`3`/`h` in the Triage view. In the New task dialog, the same letters set properties and
 Mod+Enter creates; pasting several lines offers "Create 5 tasks".
 
+### Importing from Linear
+
+**Open ([O78](../../design/decisions.md#o78)).** If the user takes the recommendation, an owner
+imports one Linear team's open work before that team moves to the board:
+
+- **What comes.** Every issue not completed or canceled, with its key, title, description,
+  status, assignee, creator, priority, due date, labels, parent, blocking relations and dates. Each
+  Linear status goes to the board status of the same category, by name when one matches. Finished
+  issues stay in Linear.
+- **Keys.** The import goes into a team with no tasks yet, whose prefix is the Linear team's.
+  Each task keeps its Linear number, gaps included, and the team's counter starts above the
+  highest number the Linear team ever gave, finished issues included, so no key is given twice. A
+  key with the team's prefix and no task on the board, such as a finished `ENG-900`, shows as a
+  chip that links to the issue in Linear.
+- **People and needs.** Creators and assignees are matched to board people by email; anyone not
+  found becomes the importing owner, named in the brief. A blocking relation between imported
+  issues becomes a need. A blocker completed in Linear is met: it is left out, and the brief
+  notes it. A blocker canceled in Linear, or an open one the import doesn't bring, such as
+  another team's issue, is not met, since a canceled need never satisfies (04). The task gets a
+  `needs_input` hold that names each such blocker with its Linear link, so no agent takes it
+  until a person answers. A table `task_import_waits (board_id, n, source_id)` keeps what each
+  hold names. When a later import brings in a named blocker, it turns it into a need, and clears
+  the hold once no named blocker is left, unless a person answered it first.
+- **Parents.** Sub-tasks arrive in the Views and planning wave. Until then, the import keeps each
+  issue's Linear parent in `task_imports.parent`, and the brief shows "Sub-task of ENG-100" as a
+  chip. The migration that adds `tasks.parent` sets it from there, and an import after that sets
+  it directly.
+- **Running it.** An owner-only page in Settings → Teams, and an HTTP route for owners with a full
+  token. It reads Linear through its API with a key the owner pastes for that one run and that is
+  never stored. Which fields the API returns is **unverified** and checked in the wave. A Vercel
+  Workflow run does the work, like export, and the audit log records it. A table `task_imports
+  (board_id, source, source_id, n, parent)` makes a second run skip every issue already imported
+  and change nothing it made, so a failed run is safe to retry. While a run is unfinished, the
+  team's column `teams.importing` is set, and no agent may claim the team's tasks, by claim-next
+  or by ID (`409 task_blocked`, naming the import). The run clears it only after it has written
+  every task, need and hold. So a run that stops halfway leaves nothing an agent can take, and
+  its retry finishes the job. Size M, in the second half of the Tasks people can run wave, so a
+  pilot team with an established backlog can move.
+
 ### Acceptance checks
 
 1. On the load-test board's 20,000 tasks, Done shows the newest finished tasks first, every count
@@ -955,12 +1175,16 @@ Mod+Enter creates; pasting several lines offers "Create 5 tasks".
 2. A person marks a task Done with no claim, after the confirm. The agent that held its claim gets
    `claim_lost` on its next renew. The task's dependents become ready. Done is refused while a need
    is unfinished, and while an approval hold stands, for anyone but its owner and the person whose
-   agent asked.
+   agent asked. In two browsers, Maya opens the confirm to stop claude's claim; claude releases
+   and codex claims before she confirms. Her change is refused, naming codex, and the panel asks
+   again. A retried change whose first answer was lost never ends a claim made after it.
 3. An agent's claim moves a Todo task to In Progress; completing it moves it to Done; the agent
    sees `status` in `list_tasks`. An agent takes an unassigned task with claim-next, asks a
    question, gets the answer and receives the same task from its next claim-next; when that
    second claim's lease then ends, the task is back in Todo with no assignee, and another trusted
-   agent's claim-next gets it.
+   agent's claim-next gets it. An agent asks a question and its session ends: 30 minutes after
+   the answer, the task shows **Not picked up** in the Delegated tab of its person's My Tasks. A
+   service worker's task in the same case goes back to the pool, and another worker takes it.
 4. A task in Backlog or Triage is never returned by claim-next, even after a question hold on it
    is answered or its reviewer requests changes.
 5. A member assigns a task to a teammate. Assigning to another person's agent is refused with a
@@ -977,48 +1201,75 @@ Mod+Enter creates; pasting several lines offers "Create 5 tasks".
     through MCP.
 11. The task panel shows every status, assignee and priority change with who and when.
 12. With the team's triage rule on, a task created by someone outside the team lands in its
-    Triage, and `1` accepts it; a task an agent creates and claims for itself skips Triage.
+    Triage, and `1` accepts it; a task an agent creates and claims for itself skips Triage. The
+    team's lead edits the brief of a task from outside the team and accepts it with `1` in the
+    Triage view: it goes to Todo with no `edited` hold, and no step from its creator. If O30 is
+    settled as recommended, a team member's agent then gets that task from claim-next.
 13. A title edit by a teammate puts an unassigned ready task on hold, and does not hold a task
     assigned to a person. A brief edit on a Backlog task holds it when someone other than its owner
     moves it to Todo, and when its owner moves it from the list or a bulk edit rather than the task
-    panel.
+    panel. Lee edits the brief of a task assigned to Toan: nothing is held, Toan gets "Lee
+    changed the brief of ENG-142" in his Priority tab at once, and Toan's agent's claim by its key
+    is refused with `task_blocked`, naming Lee and linking the task panel; after Toan presses
+    **Confirm** there, the Priority item clears and the claim works. An inbox row for an `edited` hold offers
+    **Review brief**, which opens the task panel, and an agent's unblock of that hold is refused.
 14. Every action in the task panel is reachable from Mod+K with the task focused.
 15. Maya creates a task and assigns it to Toan; Toan hands it to his agent; the agent asks a
     question; the question shows in Toan's Priority tab; Toan answers, and the agent continues.
     The agent then fails the task: it shows in Toan's Priority tab, Toan reopens it, and the agent
-    claims it again. Toan tells his agent, in its terminal, to take another task assigned to Toan:
-    the agent claims it by its key with no step in the web app, and when its lease ends the task
-    is assigned to Toan again. Claim-next never returns a task assigned to Toan to his agent.
+    claims it again. Toan edits the brief of another task Maya assigned to him, then tells his
+    agent, in its terminal, to take it: the agent claims it by its key with no step in the web
+    app, and when its lease ends the task is assigned to Toan again. Claim-next never returns a
+    task assigned to Toan to his agent.
 16. Two teams number their tasks `ENG-1` and `DES-1`. Moving a task to the other team and back,
     and renaming a prefix, give it new keys, and every old key still opens it in the URL, the HTTP
     API and MCP. A `create_task` call with no team lands in the creator's default team.
 17. Through MCP with an agent token, with or without `X-Board-Profile`, an agent can't move a task
     into or out of Backlog, can't mark another task Done, can't end another agent's claim, by a
     cancel or by deleting the root it wrote, and can't approve or request changes. With a profile
-    its token wasn't made for, it is refused.
+    its token wasn't made for, it is refused. During the learning period, a migrated token sent
+    with no header is refused the same actions, and can't confirm an edit or answer an approval
+    hold, while it still unblocks a `needs_input` hold, cancels and reopens a task its person
+    owns, as today. A board owner's agent token can't cancel a task another person owns.
 18. Through MCP, an agent hands a task over for review in one call: the task shows In Review in
     its owner's Priority tab, and claim-next doesn't return it while held. The owner requests
     changes with a reply: the task is not canceled, shows In Progress, and the agent's next
     claim-next returns it, with a `task.unblocked` event that carries `changes: true`. The
     agent hands it over again and the owner approves: claim-next returns it, a claim by its ID
     works too, and a release keeps it In Review and assigned to the agent.
-19. Toan edits the brief of a task Maya created, held for approval: the hold stays, and Maya's
+19. Lee edits the brief of a task Maya created, held for approval: the hold stays, and Maya's
     approval in the task panel leaves no `edited` hold; approved from an inbox row instead, the
-    task then takes the `edited` hold. Maya, its creator, edits the brief while Toan's agent holds the claim: after the
-    confirm the agent gets `claim_lost` and its next claim reads the new brief. In two browsers,
-    Maya opens an approval, Toan edits the brief, and Maya's Approve is refused, showing the new
-    brief; an Approve from an inbox row drawn before a newer hold is refused the same way.
+    task then takes the `edited` hold. Maya, its creator, edits the brief while Toan's agent
+    holds the claim: after the confirm the agent gets `claim_lost` and its next claim reads the
+    new brief. In two browsers, Maya opens an approval, Lee edits the brief, and Maya's Approve is
+    refused, showing the new brief; an Approve from an inbox row drawn before a newer hold is
+    refused the same way. A bulk move to Done skips a held task and reports it.
 20. A member outside the team can't move a Triage task to Backlog, alone, in a bulk edit or by
     deleting its root. After joining the team in Settings → Teams, they can.
 21. A member adds "Blocked by" to a task someone else created. Canceling a task that 3 others need
     lists them in the confirm; each then shows its canceled need, and any member removes it.
-22. An owner adds an In QA status to the started category; people and the assigned agent move a
-    task into it and out of it.
+22. An owner adds an In QA status to the started category for Engineering; people and the
+    assigned agent move an Engineering task into it and out of it. It doesn't show in Design's
+    status picker or kanban layout, and moving a task in In QA to Design puts it In Progress.
 23. If the GitHub App is added (O75): a task with two closing pull requests and one reference
     moves to Done only after both closing ones merge; the reference never moves it, and the same
     key on another board is untouched. A task held for approval whose closing pull request a
     person merges on GitHub shows **Merged** on the hold, and Mark done from the Priority tab
-    finishes it.
+    finishes it. On another held task, a GitHub reviewer who may not approve it requests changes:
+    the hold stays and shows **Changes requested** with the review's link, and the task's owner
+    answers it with Request changes from the Priority item. A review that arrives late, after
+    that hold was answered and the task handed over again, only shows on the new hold.
+24. If the Linear import is added (O78): a test Linear team with gaps in its numbers, an open
+    issue blocked by a completed one, and a finished issue numbered above every open one imports
+    into a new team with the same keys. The counter starts above that finished number, the
+    completed blocker shows as a note and not a need, and its key in a message links to Linear.
+    Running the import again adds and changes nothing. Two test teams then migrate separately.
+    The first has an issue blocked by an open issue of the second, one blocked by a canceled
+    issue, and a parent with a child. Both blocked tasks import held, and claim-next never returns
+    them. When the second team imports, the first hold becomes a need and clears; the canceled
+    one waits for a person. The child's brief links its parent, and once sub-tasks arrive the
+    parent lists it. A run stopped halfway leaves no imported task claimable, and its retry gives
+    the same result as one clean run.
 
 ## Files and uploads
 
@@ -1060,7 +1311,7 @@ Two words: a **file** is an upload stored in S3 with a row in the `files` table;
 | Versioning    | Off.                                                                                                                                                                                                                                 | Deleting a file must really delete it, as deleting a message deletes its text.                                                                                       |
 | CORS          | Allowed origin: only that environment's site (`https://dev.factory.birdwatch.com` or `https://factory.birdwatch.com`). Methods `POST`, `GET`, `HEAD`. Headers `content-type`, `range` and `x-amz-*`. Exposes `ETag`. Max age 1 hour. | The browser uploads to S3 and reads text previews from it; no other site can.                                                                                        |
 | Lifecycle     | Abort unfinished multipart uploads after 1 day, and delete objects under `incoming/` after 1 day.                                                                                                                                    | Guards; uploads are single requests, and finished files leave `incoming/`.                                                                                           |
-| Object keys   | `incoming/<board id>/<file id>` while uploading, then `attachment/<board id>/<file id>`, `avatar/<person id>/<file id>`, `preview/<file id>.webp`, `export/<file id>.zip`.                                                           | One prefix per purpose, so the role's rights and any scanning can be limited by prefix. No signed form ever names a final key.                                       |
+| Object keys   | `incoming/<board id>/<file id>` while uploading, then `attachment/<board id>/<file id>`, `avatar/<person id>/<file id>`, `emoji/<file id>`, `preview/<file id>.webp`, `export/<file id>.zip`.                                        | One prefix per purpose, so the role's rights and any scanning can be limited by prefix. No signed form ever names a final key.                                       |
 
 ### How the web app reaches AWS
 
@@ -1145,11 +1396,11 @@ file's real type from its first bytes); `image-size` (an image's width and heigh
 
 **Proposed (P144).** A new numbered migration adds:
 
-| Table                | Columns                                                                                                                                                                                                                                                                                                                                                                                                                       | Notes                                                                                                                    |
-| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `files`              | `id` (`att_` and 16 random base32 characters, as in 03), `board_id` (null for profile photos), `purpose` (`attachment`, `avatar`, `export`), `key` (unique), `name`, `declared_type`, `type`, `size`, `etag`, `width`, `height`, `placeholder`, `preview_key`, `state` (`pending`, `ready`, `deleted`), `scan` (`off`, `pending`, `clean`, `threat`, `failed`), `uploaded_by` (actor), `created_at`, `ready_at`, `deleted_at` | Times are milliseconds, as in every table. Indexes on `(state, created_at)` for cleanup and a full-text index on `name`. |
-| `message_files`      | `board_id`, `n`, `file_id`, `position`                                                                                                                                                                                                                                                                                                                                                                                        | One row per attachment. A file may be carried by more than one message (03's rule).                                      |
-| `people.avatar_file` | a file ID                                                                                                                                                                                                                                                                                                                                                                                                                     | The profile photo. `auth_user.image` stays unused.                                                                       |
+| Table                | Columns                                                                                                                                                                                                                                                                                                                                                                                                                                | Notes                                                                                                                    |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `files`              | `id` (`att_` and 16 random base32 characters, as in 03), `board_id` (null for profile photos), `purpose` (`attachment`, `avatar`, `emoji`, `export`), `key` (unique), `name`, `declared_type`, `type`, `size`, `etag`, `width`, `height`, `placeholder`, `preview_key`, `state` (`pending`, `ready`, `deleted`), `scan` (`off`, `pending`, `clean`, `threat`, `failed`), `uploaded_by` (actor), `created_at`, `ready_at`, `deleted_at` | Times are milliseconds, as in every table. Indexes on `(state, created_at)` for cleanup and a full-text index on `name`. |
+| `message_files`      | `board_id`, `n`, `file_id`, `position`                                                                                                                                                                                                                                                                                                                                                                                                 | One row per attachment. A file may be carried by more than one message (03's rule).                                      |
+| `people.avatar_file` | a file ID                                                                                                                                                                                                                                                                                                                                                                                                                              | The profile photo. `auth_user.image` stays unused.                                                                       |
 
 Each new table gets a row type in `packages/backend/src/db/rows.ts`. Backend tests use a fake S3
 client, as they use a fake SendGrid.
@@ -1158,11 +1409,11 @@ client, as they use a fake SendGrid.
 
 **Proposed (P144).**
 
-| Purpose       | Who may read it                                                                                                                                                                                                                                                                            |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Attachment    | Anyone who can read a live message that carries it: its channel (private channels and direct messages answer "not found" to others), or the task scope for tasks (everyone on the board). The uploader's principal, always, as 03 says; for an agent token, only the uploader's own actor. |
-| Profile photo | Anyone signed in, and any token holder.                                                                                                                                                                                                                                                    |
-| Export        | Only the person who asked for it.                                                                                                                                                                                                                                                          |
+| Purpose                     | Who may read it                                                                                                                                                                                                                                                                            |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Attachment                  | Anyone who can read a live message that carries it: its channel (private channels and direct messages answer "not found" to others), or the task scope for tasks (everyone on the board). The uploader's principal, always, as 03 says; for an agent token, only the uploader's own actor. |
+| Profile photo, custom emoji | Anyone signed in, and any token holder.                                                                                                                                                                                                                                                    |
+| Export                      | Only the person who asked for it, signed in or with a full token.                                                                                                                                                                                                                          |
 
 - **Downloads go through the app.** `GET /api/files/<id>` (session) and
   `GET /api/v1/boards/<b>/files/<id>` (token) check access and answer `302` to an S3 link that
@@ -1232,15 +1483,16 @@ for S3 scans each new object and, with tagging on, tags it `GuardDutyMalwareScan
 2026-12-20). It can run on its own, without turning on the rest of GuardDuty, and can be limited
 to object prefixes. If we turn it on:
 
-- It scans only the final prefixes, `attachment/` and `avatar/`, never `incoming/`. So the copy at
+- It scans only the final prefixes, `attachment/`, `avatar/` and `emoji/`, never `incoming/`. So the copy at
   finish has no tags to carry, and the role needs no `s3:PutObjectTagging`.
 
 - A new file's `scan` is `pending`. The uploader sees it at once; others see a "Scanning…" card in
   the right-sized box at once, with no preview or download, until the tag arrives. After finish,
-  the server reads the tag every 2 seconds for up to 2 minutes, after its response; when a result
+  the server reads the tag every second for up to 2 minutes, after its response; when a result
   lands it stores it and publishes a live hint, so an open thread swaps the card for the preview
-  within 2 s. The minute job and the download route read the tag for any file still pending. How
-  long a scan takes is **unverified** and measured in the Files and images wave.
+  within 3 s of the result. After those 2 minutes, the minute job reads the tag for any file
+  still pending, so a late result shows within about a minute, and the download route reads it
+  too. How long a scan takes is **unverified** and measured in the Files and images wave.
 - `UNSUPPORTED`, `ACCESS_DENIED`, `FAILED`, or no tag 15 minutes after upload, count as "not
   scanned": the file opens for others with a **Not scanned** mark, and owners are told.
 - `THREATS_FOUND` blocks the file for everyone: the message shows "This file was blocked by a
@@ -1267,8 +1519,10 @@ T3 Code's copied components and owned code, never by editing the copied files.
 
 1. Pasting a screenshot shows progress; the image shows in the thread within 2 s of the upload
    ending, for both people, with no layout shift. With scanning on, the other person sees the
-   "Scanning…" card within those 2 s, and the image within 2 s of a clean result, without a
-   reload.
+   "Scanning…" card within those 2 s, and the image within 3 s of a clean result for 95 of 100
+   uploads, without a reload; a test script reads the tag every 200 ms to time the result. A
+   backend test with the fake S3 client shows a result that lands after 2 minutes picked up by
+   the next minute job.
 2. The network panel shows the file going to the S3 host, not the app.
 3. Dropping 10 files uploads them together; one can be canceled; an 11th is refused before
    uploading. A 101 MiB file is refused before uploading, with the limit shown.
@@ -1310,31 +1564,34 @@ revoke another person's personal token. Lists of people stop at 500. Every perso
 
 **Proposed ([P154](../../design/decisions.md#p154), [P155](../../design/decisions.md#p155)).**
 
-| Feature               | What a person or admin can do                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | Why                                                                | Size                          | Wave                       |
-| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ | ----------------------------- | -------------------------- |
-| Profiles              | Photo, title, time zone (detected, editable). A profile card on any name or avatar: photo, title, local time, status, role, and for agents their person and what they are working on, with buttons Message, View tasks and Copy handle. A People page in the board.                                                                                                                                                                                                                                                        | In a large team, faces and local time decide who to ask.           | M                             | People and presence        |
-| Status and presence   | A status with emoji, text and "clear after"; presets ("In a meeting", "Out sick", "On vacation"). Active means a tab used in the last 10 minutes; "Set yourself away". Agents show "working on MAIN-142" from their live claims, or "idle", never a fake dot.                                                                                                                                                                                                                                                              | Whether to wait for an answer.                                     | M                             | People and presence        |
-| People for agents     | `GET /people`, `GET /people/<handle>` and MCP `people` (list, get): name, title, time zone, local time, status, presence; email only for owners' tokens.                                                                                                                                                                                                                                                                                                                                                                   | Agents check if someone is away before pinging.                    | S                             | People and presence        |
-| Audit log             | Owners and admins see security and admin actions with actor, IP address, browser and time; filter; export CSV; read through `GET /audit` with an owner's token. Kept 1 year.                                                                                                                                                                                                                                                                                                                                               | The first item on a security questionnaire.                        | M (table in Fast and correct) | Sign-in and security       |
-| Admin and guest roles | Admin: everything but changing owners and workspace security settings. Guest: sees only the members-only channels and direct messages they are added to, with an end date and a badge everywhere; can't browse channels or see the people list. What guests see of tasks is **Open ([O77](../../design/decisions.md#o77))**.                                                                                                                                                                                               | Separating IT from ownership; contractors and clients.             | L                             | Enterprise admin and trust |
-| Single sign-on        | SAML or OIDC with Okta, Entra ID or Google Workspace; verified domains; a person signing in for the first time from a verified domain is created as a member; "require single sign-on" turns off passwords for that domain, enforced on the server; owners keep a password and two-factor sign-in as a way back in.                                                                                                                                                                                                        | Required before most companies roll out a tool.                    | L                             | Sign-in and security       |
-| SCIM provisioning     | The identity provider creates, updates and disables people.                                                                                                                                                                                                                                                                                                                                                                                                                                                                | Leavers lose access without anyone remembering.                    | M                             | Enterprise admin and trust |
-| Two-factor sign-in    | An authenticator app with backup codes; owners can require it for password users, and a session without it reaches only the setup page.                                                                                                                                                                                                                                                                                                                                                                                    | A reused password is the common break-in.                          | M                             | Sign-in and security       |
-| Sessions              | See your sessions (device, IP address, last active); sign out one or all. Owners sign a person out without disabling them. Owners set session length and idle timeout.                                                                                                                                                                                                                                                                                                                                                     | A lost laptop.                                                     | S                             | Sign-in and security       |
-| Token control         | Tokens expire (30, 90 or 365 days; 90 by default); read-only personal tokens; service key grants can be limited to one board; owners see every token and revoke any; an email a week before expiry. [Agent tokens](#agent-tokens) come earlier, with direct messages.                                                                                                                                                                                                                                                      | A leaked token today never expires, and owners can't revoke one.   | M                             | Enterprise admin and trust |
-| Workspace settings    | Settings → Workspace: allowed email domains for invitations, who may invite, default channels for new people, file limits, session length, required two-factor sign-in and single sign-on, retention.                                                                                                                                                                                                                                                                                                                      | One place for policy.                                              | M                             | Enterprise admin and trust |
-| Offboarding           | **Offboard…** in one step: disables the person, ends their sessions, revokes their tokens, ends their agents' claims, cancels their scheduled sends, moves their open tasks' ownership and assignments to someone (so holds reach the new owner), and stops their machines through the existing machine stop action. It reports each result. Owners change a person's email, with a confirmation email. Erasing replaces name and email with placeholders, deletes the photo, and keeps the handle so history still reads. | Leavers and data requests.                                         | M                             | Enterprise admin and trust |
-| Export                | Owners export a board: JSON per channel and thread, a tasks CSV, people and files, as a zip in the files bucket with an emailed link. It covers what the owner can read, so direct messages and private channels they are not in stay out. Legal requests are Open ([O79](../../design/decisions.md#o79)).                                                                                                                                                                                                                 | Data portability, backups, audits.                                 | M                             | Enterprise admin and trust |
-| Retention             | Owners keep messages and files forever (the default) or delete them after a number of days (at least 90). The daily job turns old messages into tombstones and deletes their files and edit history, but keeps what work depends on (below).                                                                                                                                                                                                                                                                               | Regulated teams must delete old chat.                              | M                             | Enterprise admin and trust |
-| Private boards        | **Open ([O73](../../design/decisions.md#o73)).** A board with its own members. To everyone else it is "not found": in the board switcher, live updates, search and the API. Membership is checked on every call and each time a live stream opens, which it does at least every 5 minutes. Inside it, every member sees every task (D82).                                                                                                                                                                                  | Confidential incidents, personnel changes and unreleased products. | L                             | Enterprise admin and trust |
+| Feature               | What a person or admin can do                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | Why                                                                | Size                          | Wave                       |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ | ----------------------------- | -------------------------- |
+| Profiles              | Photo, title, time zone (detected, editable). A profile card on any name or avatar: photo, title, local time, status, role, and for agents their person and what they are working on, with buttons Message, View tasks and Copy handle. A People page in the board.                                                                                                                                                                                                                                                                                                                               | In a large team, faces and local time decide who to ask.           | M                             | People and presence        |
+| Status and presence   | A status with emoji, text and "clear after"; presets ("In a meeting", "Out sick", "On vacation"). Active means a tab used in the last 10 minutes; "Set yourself away". Agents show "working on MAIN-142" from their live claims, or "idle", never a fake dot.                                                                                                                                                                                                                                                                                                                                     | Whether to wait for an answer.                                     | M                             | People and presence        |
+| People for agents     | `GET /people`, `GET /people/<handle>` and MCP `people` (list, get): name, title, time zone, local time, status, presence; email only for owners and admins, signed in or with a full token.                                                                                                                                                                                                                                                                                                                                                                                                       | Agents check if someone is away before pinging.                    | S                             | People and presence        |
+| Audit log             | Owners and admins see security and admin actions with actor, IP address, browser and time; filter; export CSV; read through `GET /audit` with an owner's full token. Kept 1 year.                                                                                                                                                                                                                                                                                                                                                                                                                 | The first item on a security questionnaire.                        | M (table in Fast and correct) | Sign-in and security       |
+| Admin and guest roles | Admin: everything but changing owners and workspace security settings. Guest: sees only the members-only channels and direct messages they are added to, with an end date and a badge everywhere; can't browse channels or see the people list. What guests see of tasks is **Open ([O77](../../design/decisions.md#o77))**.                                                                                                                                                                                                                                                                      | Separating IT from ownership; contractors and clients.             | L                             | Enterprise admin and trust |
+| Single sign-on        | SAML or OIDC with Okta, Entra ID or Google Workspace; verified domains; a person signing in for the first time from a verified domain is created as a member; "require single sign-on" turns off passwords for that domain, enforced on the server; owners keep a password and two-factor sign-in as a way back in.                                                                                                                                                                                                                                                                               | Required before most companies roll out a tool.                    | L                             | Sign-in and security       |
+| SCIM provisioning     | The identity provider creates, updates and disables people.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | Leavers lose access without anyone remembering.                    | M                             | Enterprise admin and trust |
+| Two-factor sign-in    | An authenticator app with backup codes; owners can require it for password users, and a session without it reaches only the setup page.                                                                                                                                                                                                                                                                                                                                                                                                                                                           | A reused password is the common break-in.                          | M                             | Sign-in and security       |
+| Sessions              | See your sessions (device, IP address, last active); sign out one or all. Owners sign a person out without disabling them. Owners set session length and idle timeout.                                                                                                                                                                                                                                                                                                                                                                                                                            | A lost laptop.                                                     | S                             | Sign-in and security       |
+| Token control         | Tokens expire (30, 90 or 365 days; 90 by default); read-only personal tokens; service key grants can be limited to one board; owners see every token and revoke any; an email a week before expiry. [Agent tokens](#agent-tokens) come earlier, with direct messages.                                                                                                                                                                                                                                                                                                                             | A leaked token today never expires, and owners can't revoke one.   | M                             | Enterprise admin and trust |
+| Workspace settings    | Settings → Workspace: allowed email domains for invitations, who may invite, default channels for new people, file limits, session length, required two-factor sign-in and single sign-on, retention.                                                                                                                                                                                                                                                                                                                                                                                             | One place for policy.                                              | M                             | Enterprise admin and trust |
+| Offboarding           | **Offboard…** in one step: disables the person, ends their sessions, revokes their tokens, ends their agents' claims, cancels their scheduled sends, moves their open tasks' ownership and assignments to someone (so holds reach the new owner), and stops their machines through the existing machine stop action. It reports each result, including a machine that action refuses because chats still run on it. Owners change a person's email, with a confirmation email. Erasing replaces name and email with placeholders, deletes the photo, and keeps the handle so history still reads. | Leavers and data requests.                                         | M                             | Enterprise admin and trust |
+| Export                | Owners export a board: JSON per channel and thread, a tasks CSV, people and files, as a zip in the files bucket with an emailed link. It covers what the owner can read, so direct messages and private channels they are not in stay out. Legal requests are Open ([O79](../../design/decisions.md#o79)).                                                                                                                                                                                                                                                                                        | Data portability, backups, audits.                                 | M                             | Enterprise admin and trust |
+| Retention             | Owners keep messages and files forever (the default) or delete them after a number of days (at least 90). The daily job turns old messages into tombstones and deletes their files and edit history, but keeps what work depends on (below).                                                                                                                                                                                                                                                                                                                                                      | Regulated teams must delete old chat.                              | M                             | Enterprise admin and trust |
+| Private boards        | **Open ([O73](../../design/decisions.md#o73)).** A board with its own members. To everyone else it is "not found": in the board switcher, live updates, search and the API. Membership is checked on every call and each time a live stream opens, which it does at least every 5 minutes. Inside it, every member sees every task (D82).                                                                                                                                                                                                                                                         | Confidential incidents, personnel changes and unreleased products. | L                             | Enterprise admin and trust |
 
 ### How it fits the code
 
 - **Profiles and status.** Columns on `people`: `title`, `time_zone`, `status_emoji`,
   `status_text`, `status_until`, `avatar_file`. A `people.setProfile` mutation; changes go out on
   the people channel (`peopleTopic`). The minute job clears expired statuses.
-- **Presence.** Kept out of Postgres: a Redis key per person, refreshed every 60 s while a tab is
-  visible, expiring after 10 minutes. The web app reads presence in one batch for the avatars on
+- **Presence.** Kept out of Postgres: a Redis key per person, refreshed at most once a minute when
+  the person uses a visible tab (a key press, click, scroll or touch, or the tab gaining focus),
+  and expiring 10 minutes after the last use. A tab left open on an unattended laptop therefore
+  stops counting, so it never keeps someone active, holds back their missed-item email or puts
+  them in `@here`. The web app reads presence in one batch for the avatars on
   screen every 60 s. Upstash Realtime 1.2.3 has no presence feature, so this is our own small
   use of Redis keys. The key comes in the Never miss what needs you wave, where email needs it;
   this wave shows it on avatars.
@@ -1364,7 +1621,11 @@ revoke another person's personal token. Lists of people stop at 500. Every perso
 - **Offboarding** moves task ownership, which [04](./04-tasks.md#left-out-on-purpose) otherwise
   leaves out: a new owner-only change recorded as `task.owner_changed`. Without it, holds would
   wait for a disabled person. Stopping machines calls the machine stop action that Settings →
-  Machines already uses; offboarding adds no machine behavior.
+  Machines already uses; offboarding adds no machine behavior. That action refuses a machine with
+  running chats or a chat starting (`stop` in `apps/factory/src/server/machines-api.ts`), so the
+  result names such a machine and its chats; the machine stops on its own once no session runs
+  on it ([D134](../../design/decisions.md#d134)). Whether a disabled person's running chats
+  should be stopped belongs to the harness work, not this plan.
 - **Retention** never removes what work depends on. A task's root keeps its title and brief while
   the task is open or other tasks need it; a direct message's hidden root stays; a thread root
   keeps its title while it has newer replies. Message events carry IDs, not text, so the event log
@@ -1393,8 +1654,8 @@ confidential work ([O73](../../design/decisions.md#o73)).
 
 1. A profile card opens from any name; it shows local time and status; Message opens a direct
    message.
-2. Presence turns to away 10 minutes after the last tab goes idle; an agent with a live claim shows
-   "working on MAIN-142".
+2. Presence turns to away 10 minutes after the last use of any tab, even with a tab left visible;
+   an agent with a live claim shows "working on MAIN-142".
 3. Through MCP, an agent reads a person's status and local time.
 4. Single sign-on works end to end with a test identity provider; a new person from a verified
    domain arrives as a member; with "require single sign-on" on, the password form is gone for
@@ -1411,7 +1672,9 @@ confidential work ([O73](../../design/decisions.md#o73)).
    spreadsheet.
 9. An expired token gets `401 token_expired`; an owner revokes another person's token.
 10. **Offboard…** hands over 5 open tasks, one of them held for approval, which then shows in the
-    new owner's Priority tab, and revokes 2 tokens in one step, all in the audit log. A SCIM
+    new owner's Priority tab, and revokes 2 tokens in one step, all in the audit log. One of the
+    person's machines has a running chat: the result names the machine and its chat, and nothing
+    else is done to it. A SCIM
     disable of a person whose agent holds a claim and whose task waits for approval ends the
     claim and puts the approval in the board owners' Priority tab.
 11. An export finishes, its link works only for the owner who asked, and the export is in the
@@ -1431,49 +1694,67 @@ confidential work ([O73](../../design/decisions.md#o73)).
   `http.ts` and a tool in `apps/factory/src/lib/mcp.ts`. A test drives each operation through its
   HTTP route and its MCP tool, with the official MCP client the tests already use, and fails when
   a route or tool is missing, ignores an argument, or differs from a short written list of
-  people-only exceptions: manual drag order, drafts, joining and leaving channels and teams,
+  people-only exceptions: manual drag order, drafts, adding custom emoji, joining and leaving channels and teams,
   channel settings and archive (agent profiles can't change them today, `refuseProfile` in
   `members.ts`), approving and requesting changes, sign-in, sessions, two-factor sign-in, single
   sign-on, workspace settings, token management, offboarding and erasing. The test runs with an
   agent token, the plugin's default credential, and with a full token. The audit log and
-  owners' export are HTTP only, for owners' tokens, and stay out of agents' tools. Comparing
+  owners' export are HTTP only, for owners with a full token, and stay out of agents' tools. Comparing
   exports alone would miss those.
   Today they differ: the viewer has search, the sidebar, people and read marks that agents lack.
 - **New calls**, by wave:
 
-| Wave                       | HTTP routes                                                                                                                     | MCP tools                                                                                   |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| Fast and correct           | `GET /search`; `before=`, `after=` and `around=` on threads                                                                     | `search`; `read_thread` pages                                                               |
-| Files and images           | `/files` routes                                                                                                                 | `upload_file`, `start_upload`, `finish_upload`, `download_file`                             |
-| Never miss what needs you  | inbox done and snooze, follows, `/direct-messages`                                                                              | `inbox` gains `done`, `snooze`, `follow`, `unfollow`, `read`, `wait`; `send_direct_message` |
-| Sign-in and security       | `GET /audit` (owners)                                                                                                           | —                                                                                           |
-| Tasks people can run       | `POST /tasks/<id>/update`, task keys and teams everywhere, `GET /teams`, `team` on claim-next, `GET /guidance`, basic `filter=` | `update_task`, `teams`, `board_guidance`; `manage_task` unblock takes `hold` and `revision` |
-| Find and organise          | `/saved`, `/pins`, channel join, leave (people only) and members                                                                | `save`, `pin`, `channel` (details and members)                                              |
-| Views and planning         | `POST /tasks/bulk`, `/views`, `/projects`, `/templates`, the full `filter=`, cycle fields if O74 is yes                         | `bulk_update_tasks`, `list_views`, `projects`, `templates`                                  |
-| People and presence        | `/people`                                                                                                                       | `people`                                                                                    |
-| Slack habits               | `/scheduled`, `/drafts` (people only), share, edit history, `/user-groups`, channel archive (people only)                       | `schedule`, `share`; `read_thread` gains edit history; `people` lists user groups           |
-| Enterprise admin and trust | `/tokens` (owners), `/export` and `/audit` (owners)                                                                             | none: people-only or owner-only                                                             |
+| Wave                       | HTTP routes                                                                                                                     | MCP tools                                                                                                  |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| Fast and correct           | `GET /search`; `before=`, `after=` and `around=` on threads                                                                     | `search`; `read_thread` pages                                                                              |
+| Files and images           | `/files` routes                                                                                                                 | `upload_file`, `start_upload`, `finish_upload`, `download_file`                                            |
+| Never miss what needs you  | inbox done and snooze, follows, `/direct-messages`, `/user-groups`                                                              | `inbox` gains `done`, `snooze`, `follow`, `unfollow`, `read`, `wait`; `send_direct_message`; `user_groups` |
+| Sign-in and security       | `GET /audit` (owners)                                                                                                           | —                                                                                                          |
+| Tasks people can run       | `POST /tasks/<id>/update`, task keys and teams everywhere, `GET /teams`, `team` on claim-next, `GET /guidance`, basic `filter=` | `update_task`, `teams`, `board_guidance`; `manage_task` unblock takes `hold` and `revision`                |
+| Find and organise          | `/saved`, `/pins`, channel join, leave (people only) and members                                                                | `save`, `pin`, `channel` (details and members)                                                             |
+| Views and planning         | `POST /tasks/bulk`, `/views`, `/projects`, `/templates`, the full `filter=`, cycle fields if O74 is yes                         | `bulk_update_tasks`, `list_views`, `projects`, `templates`                                                 |
+| People and presence        | `/people`                                                                                                                       | `people`                                                                                                   |
+| Slack habits               | `/schedules` with update and send now, `/drafts` (people only), share, edit history, `/emoji`, channel archive (people only)    | `schedule`, `share`, `emoji`; `read_thread` gains edit history                                             |
+| Enterprise admin and trust | `/tokens` (owners), `/export` and `/audit` (owners)                                                                             | none: people-only or owner-only                                                                            |
 
 - **Fewer, broader tools.** Today's 20 tools grow to about 30. Related actions share one tool
   with an `action` argument, so agents don't wade through a long list.
-- **Retrying a claim.** Today `claim_task` and `create_task` with `claim` make a new claim token
-  on every call (`apps/factory/src/lib/mcp.ts`). So a retried `claim_task` can take a second
-  task, and a retried `create_task` with the same idempotency key is refused as `duplicate_id`,
-  because the token is part of the request's hash, and the agent never learns its claim's token.
-  Both tools take an optional `token`, and `create_task` requires one when it claims with an
-  `idempotencyKey`, as the API already does. The board skill tells agents to make the token, keep
-  it before sending, and send the same one on a retry, so the server's replay rule returns the
-  first claim, even if the task no longer matches the claim-next filters
-  ([Claim-next in SQL](#how-it-fits-the-code-2)). It also tells them that an approval hold hands
-  work over for review, so a plan to approve before coding starts is a question
-  (`needs_input`).
+- **Retrying a claim.** Today `claim_task` and `create_task` with `claim` make a new claim token on
+  every call (`apps/factory/src/lib/mcp.ts`). So a retried `claim_task` can take a second task, and
+  a retried `create_task` with the same idempotency key is refused as `duplicate_id`, because the
+  token is part of the request's hash, and the agent never learns its claim's token. Both tools take
+  an optional `token`, and `create_task` requires one when it claims with an `idempotencyKey`, as
+  the API already does. The board skill tells agents to make the token, keep it before sending, and
+  send the same one on a retry, so the server's replay rule returns the first claim, even if the
+  task no longer matches the claim-next filters ([Claim-next in SQL](#how-it-fits-the-code-2)). A
+  claim with a token whose claim has ended answers `409 claim_lost` with its own message: "This
+  token's claim on #142 has ended. Make a new token to claim again." So an agent that reuses one
+  token for its next claim-next knows to make a new one, instead of stopping as for a lost claim.
+  These rules, for claims by ID, claim-next and claiming creates, ship in the first half of the
+  Tasks people can run wave with the MCP `token` arguments and the skill's update, because that
+  half lets people end claims, which is what makes a retry after a lost answer risky. Claim-next
+  in SQL keeps the same check when it arrives in the second half.
+- **Retrying a claiming create.** A replay of a claiming `create_task` is the one replay that
+  checks its stored answer: it looks up the claim made with its token's hash, as the claim retry
+  does. If that claim has ended, because a person stopped it to change the brief or its lease ran
+  out, the replay answers `409 claim_lost`, whose message names the task it created, instead of
+  the stored claim. The skill tells the agent to read that task and claim it by its ID with a new
+  token if it should still do it, and never to create it again, which would make a second task.
+  The wave that ships these rules adds them to the [API guide](../../board/api.md), the error
+  table of the [setup guide](../../board/agents.md) and the board skill, which describe today's
+  API until then. The skill also tells agents that an approval hold hands work over for review, so
+  a plan to approve before coding starts is a question (`needs_input`).
 - **Board guidance for agents.** Owners write Markdown instructions for agents per board:
   repositories, branch rules, how to report, when to ask a person. `GET /guidance` and the MCP
   `board_guidance` tool return it, `whoami` reports its revision, and the board skill tells agents
   to read it at the start of a turn. Edits are kept with their history. Size S.
 - **Rate limits.** `@upstash/ratelimit` (2.2.4 on npm on 2026-12-20) on the existing Upstash
   Redis, a sliding window per principal and per token, checked in `handleBoardApi`, every
-  `/api/rpc` call (reads, batched reads and search too), the file routes and incoming webhooks. MCP tools call `handleBoardApi` in the same process, so a tool call counts once.
+  `/api/rpc` call (reads, batched reads and search too), the file routes and incoming webhooks.
+  An MCP tool call is charged once, where the tool starts. Some tools make several
+  `handleBoardApi` calls in the same process (`whoami` makes two today; `upload_file` and
+  `send_direct_message` will too), so the MCP server marks its inner calls and they skip the
+  general charge; each upload and search inside a tool still counts toward its own limit.
   Starting numbers: 600 reads and 120 writes a minute per token, 30 uploads and 60 searches a
   minute; a long poll counts once. Over the limit: `429 rate_limited` with `Retry-After`. People
   in the web app get higher limits. Size S, in the Fast and correct wave.
@@ -1496,16 +1777,34 @@ confidential work ([O73](../../design/decisions.md#o73)).
    moves a task's status and priority, bulk-edits tasks, reads a saved view, reads a person's
    status, marks an inbox item done, follows a thread and reads the board guidance.
 3. 1,000 requests in 10 s from one token get `429` with `Retry-After`, while other people's
-   requests go through. One MCP tool call counts as one request.
+   requests go through. One MCP tool call counts as one request, `whoami` and `upload_file`
+   included, and an `upload_file` still counts toward the upload limit.
 4. A `create_task` with `claim` whose answer is lost, sent again with the same idempotency key
-   and token, returns the same task and claim, and the first token renews it. A `claim_task`
+   and token, returns the same task and claim, and the first token renews it. Sent again after a
+   person stopped that claim to change the brief, it answers `claim_lost` naming the task, and
+   makes no second task. A `claim_task`
    with `team` and a linked-thread filter whose answer is lost, sent again with the same token
    after a teammate removes the link and moves the task to another team, returns the same claim
    and takes no second task.
-5. Across the switch to agent tokens, a Claude Code install and a Codex install, each with its
-   own old token, and a Codex install that has only read, all keep working. After direct
-   messages ship, each token acts only as the profiles it recorded, and a token both plugins
-   used is marked in the token list.
+5. During the learning period for old tokens on the dev site, a Claude Code install and a Codex
+   install, each with its own old token, a Codex install that has only read, a Claude Code and
+   Codex install sharing one token, and a script that sends no header all keep working, and the
+   script shows in the banner. Without a header, the script's token still unblocks a task its
+   person owns, as today, but can't confirm an edit, answer an approval hold, mark a task done
+   without a claim, end another agent's claim, or read a direct message or a file only a direct
+   message carries. A
+   backend test that moves the clock past the period, starting from
+   a deployment's own first serve, shows the rest: the shared token still works for a Codex that
+   stayed idle the whole time, the script's token made full in one click keeps acting as its
+   person, a profile the token doesn't allow is refused with a message that says how to allow it,
+   and a token both plugins used is marked in the token list.
+6. A retried `claim_task` whose first claim a person ended in between answers `claim_lost` and
+   takes nothing. A claim-next sent with a token whose earlier claim was completed answers
+   `claim_lost` with the message that says to make a new token.
+7. A board owner's agent token can't read the audit log, start or download an export, list or
+   revoke others' tokens, or read people's email addresses; the same owner, signed in or with a
+   full token, can. During the learning period, the owner's migrated token is refused those
+   routes too.
 
 ## What we leave out
 
@@ -1521,9 +1820,8 @@ can be added later without changing the model.
 | AI summaries, AI answers in search, daily recaps, a Today page, AI triage suggestions                       | The board makes no model calls ([02](./02-scope.md#non-goals-for-now)). Agents connected through MCP can search, read and summarize for a person.                                                                                                                                                                               |
 | A no-code workflow builder                                                                                  | Agents and the API are the automation.                                                                                                                                                                                                                                                                                          |
 | Outgoing webhooks and an integration directory (Jira, Sentry, Zendesk, Figma)                               | The event feed with long-poll already serves integrations; incoming webhooks bring alerts and builds into channels. Watchers are milestone D, and where they run is Open ([O39](../../design/decisions.md#o39)).                                                                                                                |
-| Custom emoji                                                                                                | Revisit in the Slack habits wave, once we check whether frimousse supports them (unverified).                                                                                                                                                                                                                                   |
 | Renaming channels                                                                                           | A path is a channel's ID in grants, links and agent setups, and never changes ([P51](../../design/decisions.md#p51)). A display name beside it would give one channel two names in mentions, search and links. Topic and description carry the human label, and a reorganisation archives the old channel and starts a new one. |
-| "Also send to channel" for thread replies                                                                   | The topic card already shows the reply summary.                                                                                                                                                                                                                                                                                 |
+| "Also send to channel" for thread replies                                                                   | A channel shows only topic cards (D86), so a reply has no place of its own there. **Share** in a message's More menu, or `F`, posts a thread's conclusion as a new thread, which shows as its own topic card.                                                                                                                   |
 | Converting a group direct message to a private channel                                                      | Rare; start a channel and share the messages.                                                                                                                                                                                                                                                                                   |
 | Inbox items for reactions to your messages                                                                  | Noise; reactions show on the message and in Activity's Reactions filter.                                                                                                                                                                                                                                                        |
 | Initiatives, a roadmap timeline, dashboards, Insights charts                                                | Portfolio planning above teams and projects; revisit once teams and projects are in use.                                                                                                                                                                                                                                        |
@@ -1544,37 +1842,37 @@ of the features it delivers and the quality bar checks it touches, and gets the 
 the next starts. A check that needs a later wave runs in that wave. Each wave includes its HTTP
 routes and MCP tools (the parity rule) and its tests on PGlite (P131).
 
-| #   | Wave                             | Delivers                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | Size                                            |
-| --- | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------- |
-| 1   | **Fast and correct**             | The load-test board; targeted live updates, private live channels and the personal live channel; at most 2 request rounds on first load; long-thread paging; no silent caps in threads, inbox, search, people, private channels or the sidebar; the access rule in SQL; rate limits; search that matches all words, for people and agents; the audit log table; the offline send queue; the optional topic; the paper cuts.                                                                | about 8 weeks, in two halves                    |
-| 2   | **Files and images**             | The buckets and the web app's AWS role from the template; the `files` tables; uploads by button, paste and drop; previews and the full-screen viewer; download links; cleanup; profile photo upload; agent upload and download.                                                                                                                                                                                                                                                            | about 3 weeks                                   |
-| 3   | **Never miss what needs you**    | Follows; the inbox written at write time with the Priority tab, done, snooze and paging; notification preferences and mute; browser notifications and badges; the per-person active key; email for missed items; pause and working hours; unread marks for other boards; Web Push and the installable app; direct messages, without profiles or presence; agent tokens.                                                                                                                    | about 9 weeks, in two halves                    |
-| 4   | **Sign-in and security**         | Single sign-on; two-factor sign-in; sessions; the sign-in policy enforced on the server; the audit log page.                                                                                                                                                                                                                                                                                                                                                                               | about 4 weeks                                   |
-| 5   | **Tasks people can run**         | Teams, with Settings → Teams and their Triage view; task status beside task state; task keys; priority; due dates; label colors; members' rights and assigning teammates; Start and Mark done; claim-next in SQL; history in the panel; follows on tasks; server-side lists and counts; filters by team, status, assignee, priority and label, and grouping; the task list's keys; My Tasks; Mod+K task actions; create from a message; internal link previews; board guidance for agents. | about 11 weeks, in two halves                   |
-| 6   | **Find and organise**            | The search page and full search language; saved items and reminders; pins; sidebar sections, stars and hiding; all unreads; reactions in Activity; the full keyboard map.                                                                                                                                                                                                                                                                                                                  | about 8 weeks, in two halves                    |
-| 7   | **Views and planning**           | The rest of the filters and display options; statuses added inside a category; the kanban layout; saved views; multi-select, bulk edit and Undo; peek; sub-tasks; relations and duplicates; templates; pull request chips; projects; CSV export; the GitHub App (if O75 is yes); cycles and estimates (if O74 is yes).                                                                                                                                                                     | about 7 weeks, 9 with the GitHub App and cycles |
-| 8   | **People and presence**          | Quote reply; profiles, photos, profile cards and the People page; status and presence; people lookup for agents.                                                                                                                                                                                                                                                                                                                                                                           | about 3 weeks                                   |
-| 9   | **Slack habits**                 | Scheduled send; drafts on the server and the Drafts and scheduled page; share a message; edit history; `@channel`, `@here` and user groups; channel archive and posting rules; slash commands; incoming webhooks; typing indicators; recent emoji.                                                                                                                                                                                                                                         | about 7 weeks, in two halves                    |
-| 10  | **Enterprise admin and trust**   | Admin and guest roles; SCIM; token control; workspace settings; offboarding; export; retention; private boards (if O73 is yes).                                                                                                                                                                                                                                                                                                                                                            | about 8 weeks, 10 with private boards           |
-| —   | **Council review of the result** | Fable and Codex Astra review the built board on the dev site against this plan and the quality bar (D145). Gaps they find become fixes before production.                                                                                                                                                                                                                                                                                                                                  | —                                               |
+| #   | Wave                             | Delivers                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | Size                                                     |
+| --- | -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
+| 1   | **Fast and correct**             | The load-test board; targeted live updates, private live channels and the personal live channel; at most 2 request rounds on first load; long-thread paging; no silent caps in threads, inbox, search, people, private channels or the sidebar; the access rule in SQL; rate limits; search that matches all words, for people and agents; the audit log table; the offline send queue; the optional topic; the paper cuts.                                                                                                   | about 8 weeks, in two halves                             |
+| 2   | **Files and images**             | The buckets and the web app's AWS role from the template; the `files` tables; uploads by button, paste and drop; previews and the full-screen viewer; download links; cleanup; profile photo upload; agent upload and download.                                                                                                                                                                                                                                                                                               | about 3 weeks                                            |
+| 3   | **Never miss what needs you**    | Follows; the inbox written at write time with the Priority tab, done, snooze and paging; notification preferences and mute; browser notifications and badges; the per-person active key; email for missed items; pause and working hours; unread marks for other boards; Web Push and the installable app; direct messages, without profiles or presence, with quote reply; group mentions; agent tokens.                                                                                                                     | about 10 weeks, in two halves                            |
+| 4   | **Sign-in and security**         | Single sign-on; two-factor sign-in; sessions; the sign-in policy enforced on the server; the audit log page.                                                                                                                                                                                                                                                                                                                                                                                                                  | about 4 weeks                                            |
+| 5   | **Tasks people can run**         | Teams, with Settings → Teams and their Triage view; task status beside task state; task keys; priority; due dates; label colors; members' rights and assigning teammates; Start and Mark done; claim-next in SQL; history in the panel; follows on tasks; server-side lists and counts; filters by team, status, assignee, priority and label, and grouping; the task list's keys; My Tasks; Mod+K task actions; create from a message; internal link previews; board guidance for agents; the Linear import (if O78 is yes). | about 11 weeks, in two halves, 12 with the Linear import |
+| 6   | **Find and organise**            | The search page and full search language; saved items and reminders; pins; sidebar sections, stars and hiding; all unreads; reactions in Activity; the full keyboard map.                                                                                                                                                                                                                                                                                                                                                     | about 8 weeks, in two halves                             |
+| 7   | **Views and planning**           | The rest of the filters and display options; statuses added inside a category; the kanban layout; saved views; multi-select, bulk edit and Undo; peek; sub-tasks; relations and duplicates; templates; pull request chips; projects; CSV export; the GitHub App (if O75 is yes); cycles and estimates (if O74 is yes).                                                                                                                                                                                                        | about 7 weeks, 9 with the GitHub App and cycles          |
+| 8   | **People and presence**          | Profiles, photos, profile cards and the People page; status and presence; people lookup for agents.                                                                                                                                                                                                                                                                                                                                                                                                                           | about 3 weeks                                            |
+| 9   | **Slack habits**                 | Scheduled send; drafts on the server and the Drafts and scheduled page; share a message; edit history; channel archive and posting rules; slash commands; incoming webhooks; typing indicators; recent emoji; custom emoji.                                                                                                                                                                                                                                                                                                   | about 7 weeks, in two halves                             |
+| 10  | **Enterprise admin and trust**   | Admin and guest roles; SCIM; token control; workspace settings; offboarding; export; retention; private boards (if O73 is yes).                                                                                                                                                                                                                                                                                                                                                                                               | about 8 weeks, 10 with private boards                    |
+| —   | **Council review of the result** | Fable and Codex Astra review the built board on the dev site against this plan and the quality bar (D145). Gaps they find become fixes before production.                                                                                                                                                                                                                                                                                                                                                                     | —                                                        |
 
 Added up from the item sizes (S a day or two, M a week, L two weeks), this is about 70
 engineer-weeks of work. A wave over 6 weeks ships in two halves, each merged to `dev` with the
 checks of what it delivers, so the user sees working software every few weeks. Rules that guard
 each other ship in the same half:
 
-| Wave                       | First half                                                                                                                                                      | Second half                                                                                                                                                                                            |
-| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Fast and correct           | The load-test board, the access rule in SQL, search that matches all words, rate limits, the audit log table, long-thread paging.                               | Targeted live updates and the live channels, 2 request rounds on first load, the other silent caps, the offline send queue, the optional topic, the paper cuts.                                        |
-| Never miss what needs you  | Follows, the inbox, notification preferences and mute, browser notifications, the active key, email, agent tokens with migrated tokens learning their profiles. | Direct messages, pause and working hours, other boards, Web Push and the installable app.                                                                                                              |
-| Tasks people can run       | Teams and their Triage view, task status with its move rules, task keys, members' rights, Start and Mark done, server-side lists, claims assign.                | Priority, due dates, label colors, claim-next in SQL, history, follows on tasks, filters and grouping, the list's keys, My Tasks, Mod+K actions, create from a message, link previews, board guidance. |
-| Find and organise          | The search page and language, saved items and reminders, pins.                                                                                                  | Sidebar sections, all unreads, reactions in Activity, the full keyboard map.                                                                                                                           |
-| Views and planning         | The rest of the filters and display options, statuses added inside a category, the kanban layout, saved views, multi-select, bulk edit and Undo, peek.          | Sub-tasks, relations and duplicates, templates, pull request chips, projects, CSV export, the GitHub App and cycles if chosen.                                                                         |
-| Slack habits               | Scheduled send, drafts on the server, share, edit history, group mentions, channel archive and posting rules.                                                   | Slash commands, incoming webhooks, typing indicators, recent emoji.                                                                                                                                    |
-| Enterprise admin and trust | Admin and guest roles, SCIM, token control, offboarding.                                                                                                        | Workspace settings, export, retention, private boards if chosen.                                                                                                                                       |
+| Wave                       | First half                                                                                                                                                                          | Second half                                                                                                                                                                                                                         |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Fast and correct           | The load-test board, the access rule in SQL, search that matches all words, rate limits, the audit log table, long-thread paging.                                                   | Targeted live updates and the live channels, 2 request rounds on first load, the other silent caps, the offline send queue, the optional topic, the paper cuts.                                                                     |
+| Never miss what needs you  | Follows, the inbox, notification preferences and mute, browser notifications, the active key, email, agent tokens, with the learning period for old tokens.                         | Direct messages and quote reply, group mentions, pause and working hours, other boards, Web Push and the installable app.                                                                                                           |
+| Tasks people can run       | Teams and their Triage view, task status with its move rules, task keys, members' rights, Start and Mark done, server-side lists, claims assign, the claim token rules for retries. | Priority, due dates, label colors, claim-next in SQL, history, follows on tasks, filters and grouping, the list's keys, My Tasks, Mod+K actions, create from a message, link previews, board guidance, the Linear import if chosen. |
+| Find and organise          | The search page and language, saved items and reminders, pins.                                                                                                                      | Sidebar sections, all unreads, reactions in Activity, the full keyboard map.                                                                                                                                                        |
+| Views and planning         | The rest of the filters and display options, statuses added inside a category, the kanban layout, saved views, multi-select, bulk edit and Undo, peek.                              | Sub-tasks, relations and duplicates, templates, pull request chips, projects, CSV export, the GitHub App and cycles if chosen.                                                                                                      |
+| Slack habits               | Scheduled send, drafts on the server, share, edit history, channel archive and posting rules.                                                                                       | Slash commands, incoming webhooks, typing indicators, recent emoji, custom emoji.                                                                                                                                                   |
+| Enterprise admin and trust | Admin and guest roles, SCIM, token control, offboarding.                                                                                                                            | Workspace settings, export, retention, private boards if chosen.                                                                                                                                                                    |
 
 Waves that touch different code can run side by side (files alongside tasks, for example), which
-shortens the calendar. A pilot with a few teams can start after wave 5, about 35 engineer-weeks in; a
+shortens the calendar. A pilot with a few teams can start after wave 5, about 36 engineer-weeks in; a
 company-wide rollout waits for wave 10, with roles, guests, token control and retention. The
 council reviews this plan first, and building starts only after the user's OK (D145).
 
@@ -1582,19 +1880,19 @@ council reviews this plan first, and building starts only after the user's OK (D
 
 New Open rows for the user. The leaning is our recommendation.
 
-| #                                    | Question                                                                                                                                                                                                                                                                   | Options                                                                                                                                             | Leaning                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| [O69](../../design/decisions.md#o69) | What shape do direct messages take?                                                                                                                                                                                                                                        | One flat chat per direct message · titled threads like channels                                                                                     | One flat chat ([Direct messages](#direct-messages)).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| [O70](../../design/decisions.md#o70) | Should a channel get a message box at the bottom that starts a thread, with the topic taken from the first line? D86 says a channel has no bottom box.                                                                                                                     | Keep D86: the New thread popup, with the topic made optional · add a bottom box                                                                     | Keep D86 with the optional topic; look again after direct messages ship.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| [O71](../../design/decisions.md#o71) | May a person reopen a Done task, and what happens to tasks that needed it?                                                                                                                                                                                                 | Never (today) · reopen to Todo, dependents untouched · reopen and send not-yet-started dependents back to waiting                                   | Reopen to Todo and send dependents back to waiting, so no task runs before its needs are done. When a dependent is claimed or started, the confirm lists it, and the reopen ends its claim (`endClaim: true`) and sends it back too. Reopening runs the cycle check on the task's needs, because the check skips completed tasks, and is refused if it would close a cycle.                                                                                                                                                                                                                                                                                                                      |
-| [O72](../../design/decisions.md#o72) | May owners and admins see private channels' names and members, and manage membership, without reading messages? P98 hides private channels from owners. Direct messages stay hidden either way.                                                                            | No (today) · names and members only, recorded in the audit log                                                                                      | Names and members only, recorded in the audit log.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| [O73](../../design/decisions.md#o73) | Private boards with their own members?                                                                                                                                                                                                                                     | Not now · in the Enterprise admin and trust wave                                                                                                    | In the Enterprise admin and trust wave. Every task is visible to the whole board (D82), so confidential incidents, personnel changes and unreleased products need a board of their own; inside it, D82 still holds.                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| [O74](../../design/decisions.md#o74) | Build cycles (sprints) and estimates?                                                                                                                                                                                                                                      | Not in this plan · optional per team, in the Views and planning wave                                                                                | Optional per team, off by default, in the Views and planning wave. Many people-led teams plan in weekly cycles; agents ignore them.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| [O75](../../design/decisions.md#o75) | Create a GitHub App so pull requests link to tasks by their key, chips show live state, and status follows the pull request? It is a new credential (D71).                                                                                                                 | Chips with the link and number only · a GitHub App                                                                                                  | A GitHub App in the Views and planning wave: private repositories need it, and seeing review and merge state is a daily engineering habit. Each repository is connected to one board. A pull request links when its branch name, title or description names the task key; "Fixes" or the branch name makes it closing, "Part of" or "Ref" only a reference, and an explicit word wins over the branch name, as in Linear. A team turns on each move: opened to In Progress, review requested to In Review, changes requested back to In Progress, and merged to Done once every closing pull request has merged (one closed without merging stops counting), and only when Mark done is allowed. |
-| [O76](../../design/decisions.md#o76) | Turn on GuardDuty Malware Protection for S3? It costs money and delays others seeing a file by the scan time.                                                                                                                                                              | Off · production only · both environments                                                                                                           | Both environments, so dev tests the same path; re-read the price first.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| [O77](../../design/decisions.md#o77) | What do guests see of tasks? D82 says everyone on the board sees every task.                                                                                                                                                                                               | Every task · tasks they made or are assigned, and tasks linked to threads they can read                                                             | The narrow rule; guests are not "everyone on the board". A task a guest can't read shows to them like a hidden link end, in needs, links, projects and history. Linking a task to a thread guests can read warns that they will see it. A follow never grants access. It is one change to the access rule, in both its forms.                                                                                                                                                                                                                                                                                                                                                                    |
-| [O78](../../design/decisions.md#o78) | How does a team bring its work from Linear, and its chat from Slack? The batch API can't set a task's key, creator, dates or finished state, so `ENG-1234` in old pull requests and docs would point nowhere. Old Slack channels must either be imported or stay in Slack. | Linear: history stays in Linear · an owner-only import of open work · an import of everything. Slack: channels stay in Slack, read-only · an import | Linear: an owner-only import of a team's open work that keeps keys, assignees, needs, priority and due dates, before a team with an established backlog switches; finished history stays in Linear. Slack: old channels stay in Slack as a read-only archive. The user decides both together, before the company-wide rollout.                                                                                                                                                                                                                                                                                                                                                                   |
-| [O79](../../design/decisions.md#o79) | How does the company answer a legal or HR request for messages? The owner's export leaves out direct messages and private channels the owner is not in, and nothing stops retention deleting what a case needs.                                                            | Not in this plan · a compliance export and legal hold for owners, recorded in the audit log                                                         | Not in this plan; ask the user's legal team before the company-wide rollout.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| #                                    | Question                                                                                                                                                                                                                                                                   | Options                                                                                                                                                     | Leaning                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [O69](../../design/decisions.md#o69) | What shape do direct messages take?                                                                                                                                                                                                                                        | One flat chat per direct message · titled threads like channels                                                                                             | One flat chat ([Direct messages](#direct-messages)).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| [O70](../../design/decisions.md#o70) | Should a channel get a message box at the bottom that starts a thread, with the topic taken from the first line? D86 says a channel has no bottom box.                                                                                                                     | Keep D86: the New thread popup, with the topic made optional · add a bottom box                                                                             | Keep D86 with the optional topic; look again after direct messages ship.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| [O71](../../design/decisions.md#o71) | May a person reopen a Done or Canceled task, and what happens to tasks that needed it?                                                                                                                                                                                     | Never (today) · Done: reopen to Todo, dependents untouched · Done: reopen and send not-yet-started dependents back to waiting · Canceled: reopen to Backlog | Done: reopen to Todo and send dependents back to waiting, so no task runs before its needs are done. When a dependent is claimed or started, the confirm lists it, and the reopen ends its claim and sends it back too; the reopen carries the epoch of each claim the confirm listed, so a dependent claimed after the confirm refuses it and the confirm shows again. Canceled: reopen to Backlog with its assignee, keeping its key, chat and links, so a slip in Triage or a bulk edit can be put right; a canceled need never satisfies, so no dependent has run, and they simply keep waiting. A task canceled by deleting its root stays canceled. Either reopen runs the cycle check on the task's needs, because the check skips finished tasks, and is refused if it would close a cycle.                                                                        |
+| [O72](../../design/decisions.md#o72) | May owners and admins see private channels' names and members, and manage membership, without reading messages? P98 hides private channels from owners. Direct messages stay hidden either way.                                                                            | No (today) · names and members only, recorded in the audit log                                                                                              | Names and members only, recorded in the audit log.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| [O73](../../design/decisions.md#o73) | Private boards with their own members?                                                                                                                                                                                                                                     | Not now · in the Enterprise admin and trust wave                                                                                                            | In the Enterprise admin and trust wave. Every task is visible to the whole board (D82), so confidential incidents, personnel changes and unreleased products need a board of their own; inside it, D82 still holds.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| [O74](../../design/decisions.md#o74) | Build cycles (sprints) and estimates?                                                                                                                                                                                                                                      | Not in this plan · optional per team, in the Views and planning wave                                                                                        | Optional per team, off by default, in the Views and planning wave. Many people-led teams plan in weekly cycles; agents ignore them.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| [O75](../../design/decisions.md#o75) | Create a GitHub App so pull requests link to tasks by their key, chips show live state, and status follows the pull request? It is a new credential (D71).                                                                                                                 | Chips with the link and number only · a GitHub App                                                                                                          | A GitHub App in the Views and planning wave: private repositories need it, and seeing review and merge state is a daily engineering habit. Each repository is connected to one board. A pull request links when its branch name, title or description names the task key; "Fixes" or the branch name makes it closing, "Part of" or "Ref" only a reference, and an explicit word wins over the branch name, as in Linear. A team turns on each move: opened to In Progress, review requested to In Review, changes requested back to In Progress on a task with no hold, and merged to Done once every closing pull request has merged (one closed without merging stops counting), and only when Mark done is allowed. No pull request event answers a hold: a review requesting changes, or a merge, shows on an approval hold, and a person who may approve answers it. |
+| [O76](../../design/decisions.md#o76) | Turn on GuardDuty Malware Protection for S3? It costs money and delays others seeing a file by the scan time.                                                                                                                                                              | Off · production only · both environments                                                                                                                   | Both environments, so dev tests the same path; re-read the price first.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| [O77](../../design/decisions.md#o77) | What do guests see of tasks? D82 says everyone on the board sees every task.                                                                                                                                                                                               | Every task · tasks they made or are assigned, and tasks linked to threads they can read                                                                     | The narrow rule; guests are not "everyone on the board". A task a guest can't read shows to them like a hidden link end, in needs, links, projects and history. Linking a task to a thread guests can read warns that they will see it. A follow never grants access. It is one change to the access rule, in both its forms.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| [O78](../../design/decisions.md#o78) | How does a team bring its work from Linear, and its chat from Slack? The batch API can't set a task's key, creator, dates or finished state, so `ENG-1234` in old pull requests and docs would point nowhere. Old Slack channels must either be imported or stay in Slack. | Linear: history stays in Linear · an owner-only import of open work · an import of everything. Slack: channels stay in Slack, read-only · an import         | Linear: an owner-only import of a team's open work that keeps keys, assignees, needs, priority and due dates, in the Tasks people can run wave, before a team with an established backlog switches ([Importing from Linear](#importing-from-linear)). A blocker canceled in Linear, or not imported, holds the task for a person, and no agent claims the team's tasks until the run finishes. Finished history stays in Linear, and its keys link there. Slack: old channels stay in Slack as a read-only archive. The user decides both together, before the pilot.                                                                                                                                                                                                                                                                                                      |
+| [O79](../../design/decisions.md#o79) | How does the company answer a legal or HR request for messages? The owner's export leaves out direct messages and private channels the owner is not in, and nothing stops retention deleting what a case needs.                                                            | Not in this plan · a compliance export and legal hold for owners, recorded in the audit log                                                                 | Not in this plan; ask the user's legal team before the company-wide rollout.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 
 [O45](../../design/decisions.md#o45) stays Open: this plan proposes yes to direct messages,
 presence and typing, and D142 has decided attachments.

@@ -386,7 +386,9 @@ changed text is a replay.
    ([10](./10-storage.md#idempotency)).
 7. A task create that claims (`claim: true`) and carries `idempotencyKey` must send its own claim
    `token` ([04](./04-tasks.md#claims-and-leases)). A replay cannot return a token the server
-   made, because the stored response leaves it out.
+   made, because the stored response leaves it out. Under P156 its replay is the one that checks
+   its stored answer: if the claim it made has ended, the replay answers `409 claim_lost`, naming
+   the task it created, instead of a claim the agent no longer holds.
 
 We have no middleware that rewrites text in v1, so a strict rule costs nothing.
 
