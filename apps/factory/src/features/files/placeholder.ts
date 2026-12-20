@@ -32,3 +32,12 @@ export function placeholderUrl(hash: string | null | undefined): string | null {
   decoded.set(hash, url);
   return url;
 }
+
+/**
+ * Whether a box draws its placeholder behind the picture: until a picture shows, and after that
+ * only for an opaque image, where the picture covers it. A transparent image would show the blur
+ * through its clear parts.
+ */
+export function keepsPlaceholder(hasAlpha: boolean, shown: boolean): boolean {
+  return !(hasAlpha && shown);
+}
