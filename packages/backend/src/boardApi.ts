@@ -2,10 +2,32 @@
 // http.ts calls them, after reading the bearer token and X-Board-Profile header.
 import * as z from "zod";
 
+import type { FileRow } from "./db/rows";
+import {
+  accessOf,
+  type FileAccess,
+  finishFile,
+  listFilesArgs,
+  readableFile,
+  startAnswer,
+  startArgs,
+  startAttachment,
+} from "./files";
 import { args } from "./lib/args";
-import { apiQuery, boardApiMutation } from "./lib/functions";
+import { findBoard } from "./lib/board";
+import { withAccess } from "./lib/caller";
+import {
+  fileNotFound,
+  fileRow,
+  fileStore,
+  fileView,
+  isUploader,
+  listFiles as listBoardFiles,
+} from "./lib/files";
+import { apiAction, apiMutation, apiQuery, boardApiMutation } from "./lib/functions";
 import * as ops from "./lib/ops";
 import { returns } from "./lib/returns";
+import { fileListV, finishUploadResultV, startUploadResultV } from "./lib/validators";
 
 export const me = apiQuery({
   args: {},
@@ -256,4 +278,89 @@ export const unlink = boardApiMutation({
   args: args.unlink,
   returns: returns.unlink,
   handler: async (ctx, a) => await ops.unlink(ctx, a),
+});
+
+// ---------- files (docs/board/api.md#files) ----------
+// The same steps as the signed-in person's (src/files.ts), with the token's rights. The helpers
+// below are not exported, so only the four routes count as operations (parity.test.ts).
+
+/** The upload start's write for a token: always an attachment, with the same checks and caps. */
+const startUploadRow = apiMutation({
+  args: startArgs,
+  isolation: "read committed",
+  handler: async (ctx, a) => {
+    fileStore();
+    return await startAttachment(ctx, a);
+  },
+});
+
+/**
+ * POST /boards/<b>/files: an upload form for one file (a signed S3 POST), or the file once a
+ * replay finds it ready. The caller posts the bytes to S3 with it, then finishes.
+ */
+export const startUpload = apiAction({
+  args: startArgs,
+  returns: startUploadResultV,
+  handler: async (ctx, a) => {
+    const { file, replayed } = await ctx.runMutation(startUploadRow, { ...a, auth: ctx.auth });
+    return await startAnswer(file, replayed);
+  },
+});
+
+/** The token's own attachment on this board, to finish; file_not_found for any other. */
+const fileForFinish = apiQuery({
+  args: { board: z.string(), id: z.string() },
+  handler: async (ctx, a): Promise<FileRow> => {
+    fileStore();
+    const board = await findBoard(ctx.db, a.board);
+    await withAccess(ctx.db, board, ctx.caller);
+    const file = await fileRow(ctx.db, a.id);
+    if (
+      !file ||
+      file.boardId !== board.id ||
+      file.purpose !== "attachment" ||
+      !isUploader(ctx.caller, file)
+    ) {
+      fileNotFound(a.id);
+    }
+    return file;
+  },
+});
+
+/** POST /boards/<b>/files/<id>/finish: checks the uploaded bytes; the file becomes ready. */
+export const finishUpload = apiAction({
+  args: { board: z.string(), id: z.string() },
+  returns: finishUploadResultV,
+  handler: async (ctx, a) => {
+    const file = await ctx.runQuery(fileForFinish, { ...a, auth: ctx.auth });
+    return { file: fileView(await finishFile(ctx, file)) };
+  },
+});
+
+/**
+ * GET /boards/<b>/files/<id>, the token file route: the file when the token may read it, for
+ * http.ts to sign a link to or stream the preview of. A file of another board is file_not_found
+ * before any other check, and so is a profile photo (it has no board): tokens don't read photos.
+ */
+export const fileLink = apiQuery({
+  args: { board: z.string(), id: z.string() },
+  handler: async (ctx, a): Promise<FileAccess> => {
+    fileStore();
+    const board = await findBoard(ctx.db, a.board);
+    const file = await fileRow(ctx.db, a.id);
+    if (!file || file.boardId !== board.id) fileNotFound(a.id);
+    return accessOf((await readableFile(ctx.db, ctx.caller, a.id)).file);
+  },
+});
+
+/** GET /boards/<b>/files: the Files list, as the signed-in person's (src/files.ts listFiles). */
+export const listFiles = apiQuery({
+  args: listFilesArgs,
+  returns: fileListV,
+  handler: async (ctx, a) => {
+    const board = await findBoard(ctx.db, a.board);
+    const caller = await withAccess(ctx.db, board, ctx.caller);
+    const { board: _board, ...filters } = a;
+    return await listBoardFiles(ctx.db, board, caller, filters);
+  },
 });

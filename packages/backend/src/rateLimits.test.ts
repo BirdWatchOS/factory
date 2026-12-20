@@ -179,6 +179,58 @@ describe("the HTTP API's rate limits", () => {
     expect(t.limiter.taken("tokenRead", hash)).toBe(0);
   });
 
+  test("an upload start is one write and one upload; its finish and the file reads are one each", async () => {
+    const { t, ada } = await setup({});
+    const hash = sha256Hex(ada);
+    const counts = () => ({
+      read: t.limiter.taken("tokenRead", hash),
+      write: t.limiter.taken("tokenWrite", hash),
+      upload: t.limiter.taken("tokenUpload", hash),
+      principalUpload: t.limiter.taken("principalUpload", "user:ada"),
+    });
+    const start = await post("/boards/main/files", ada, {
+      name: "a.txt",
+      type: "text/plain",
+      size: 3,
+    });
+    expect(start.status).toBe(201);
+    expect(counts()).toEqual({ read: 0, write: 1, upload: 1, principalUpload: 1 });
+    const { id, fields } = (await start.json()) as { id: string; fields: Record<string, string> };
+    await t.files.upload(fields, "abc");
+    expect((await post(`/boards/main/files/${id}/finish`, ada, {})).status).toBe(200);
+    expect(counts()).toEqual({ read: 0, write: 2, upload: 1, principalUpload: 1 });
+    expect((await api(`/boards/main/files/${id}`, ada)).status).toBe(302);
+    expect((await api("/boards/main/files", ada)).status).toBe(200);
+    expect(counts()).toEqual({ read: 2, write: 2, upload: 1, principalUpload: 1 });
+  });
+
+  test("upload starts over the token's upload limit get 429, preCharged (MCP) ones too", async () => {
+    const { t, ada } = await setup({ tokenUpload: 3 });
+    const hash = sha256Hex(ada);
+    const body = JSON.stringify({ name: "a.txt", type: "text/plain", size: 1 });
+    const inProcess = () =>
+      handleBoardApi(
+        new Request("https://factory.test/api/v1/boards/main/files", {
+          method: "POST",
+          body,
+          headers: { Authorization: `Bearer ${ada}`, "content-type": "application/json" },
+        }),
+        { preCharged: true },
+      );
+    expect(await statuses(2, () => post("/boards/main/files", ada, JSON.parse(body)))).toEqual([
+      201, 201,
+    ]);
+    expect((await inProcess()).status).toBe(201);
+    const refused = await inProcess();
+    expect(refused.status).toBe(429);
+    expect(((await refused.json()) as { error: { message: string } }).error.message).toContain(
+      "3 uploads a minute",
+    );
+    // The preCharged starts counted toward the upload limit only.
+    expect(t.limiter.taken("tokenUpload", hash)).toBe(4);
+    expect(t.limiter.taken("tokenWrite", hash)).toBe(2);
+  });
+
   test("anything but { preCharged: true } as the second argument still charges", async () => {
     const { t, ada } = await setup({});
     const request = new Request("https://factory.test/api/v1/me", {

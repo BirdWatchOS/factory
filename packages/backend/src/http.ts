@@ -6,14 +6,20 @@
 // a task batch weighs one write per 10 tasks.
 // The MCP server (apps/factory/src/lib/mcp.ts) charges each tool call itself and calls this API
 // in process with { preCharged: true }, so a tool that makes several calls counts once; a search
-// still counts toward the search limit. Only that function argument skips the charge.
+// still counts toward the search limit, and an upload start toward the upload limit. Only that
+// function argument skips the charge.
+// GET /boards/<b>/files/<id> (the token file route) answers a redirect to a short-lived S3 link,
+// the link as JSON (?link=1) or the preview image (?preview=1), not the usual JSON.
 // Every write gets the request's IP address and browser, and the token's ID, for the audit log.
 import { randomBytes } from "@noble/hashes/utils.js";
 import { base64urlnopad } from "@scure/base";
 
 import * as b from "./boardApi";
-import { type CallOptions, type FunctionDef, runMutation, runQuery } from "./functions";
+import { type CallOptions, type FunctionDef, runAction, runMutation, runQuery } from "./functions";
 import { isBoardError } from "./lib/errors";
+import { FILE_LIMITS, INLINE_TYPES } from "./lib/fileRules";
+import { contentDisposition } from "./lib/fileStore";
+import { fileStore } from "./lib/files";
 import { requestInfo } from "./lib/request";
 import { serverTiming } from "./lib/timing";
 import { type Charge, batchWrites, chargeToken } from "./rateLimits";
@@ -28,6 +34,8 @@ const TIME_KEYS = new Set([
   "firstSeenAt",
   "lastSeenAt",
   "addedAt",
+  "expiresAt",
+  "readyAt",
 ]);
 const WAIT_MAX_SECONDS = 25;
 const ROUTED_METHODS = new Set(["GET", "POST", "DELETE"]);
@@ -112,6 +120,15 @@ function str(params: URLSearchParams, key: string): string | undefined {
 /** An optional parameter: missing or empty is absent. */
 function opt(params: URLSearchParams, key: string): string | undefined {
   return params.get(key) || undefined;
+}
+
+/** An optional true or false; missing or empty is absent. */
+function bool(params: URLSearchParams, key: string): boolean | undefined {
+  const raw = opt(params, key);
+  if (raw === undefined) return undefined;
+  if (raw === "true" || raw === "1") return true;
+  if (raw === "false" || raw === "0") return false;
+  throw new HttpError(400, "invalid_request", `${key} must be true or false.`);
 }
 
 /**
@@ -237,7 +254,91 @@ async function get(auth: Auth, board: string, parts: string[], q: URLSearchParam
     }
   }
   if (head === "inbox" && !id) return await runQuery(b.inbox, { auth, board });
+  if (head === "files" && !id) {
+    return await runQuery(
+      b.listFiles,
+      defined({
+        auth,
+        board,
+        channel: opt(q, "channel"),
+        root: opt(q, "root")?.replace(/^#/, ""),
+        chatOnly: bool(q, "chatOnly"),
+        kind: opt(q, "kind"),
+        by: opt(q, "by"),
+        q: opt(q, "q"),
+        sort: opt(q, "sort"),
+        before: opt(q, "before"),
+        limit: num(q, "limit"),
+      }),
+    );
+  }
   return undefined;
+}
+
+const LINK_CACHE = "private, max-age=240";
+/** As on the session file route (apps/factory/src/server/files-api.ts); Proposed. */
+const PREVIEW_CACHE = "private, max-age=300, stale-while-revalidate=86400";
+
+/** Does If-None-Match name this ETag (or *)? */
+function etagMatches(ifNoneMatch: string | null, etag: string): boolean {
+  if (!ifNoneMatch) return false;
+  return ifNoneMatch
+    .split(",")
+    .map((tag) => tag.trim().replace(/^W\//, ""))
+    .some((tag) => tag === etag || tag === "*");
+}
+
+/**
+ * GET /boards/<b>/files/<id>, the token file route. The read rule runs on the file's own board,
+ * which must be the route's (boardApi.ts fileLink); any other file is 404 file_not_found.
+ * - By default, 302 to a 5-minute S3 link: inline for the safe types, else as a download.
+ * - ?download=1: the same link, always as a download.
+ * - ?link=1: 200 { url, expiresAt, file }, never cached.
+ * - ?preview=1: the WebP preview, with an ETag (304 when it matches); 404 until it is made.
+ */
+async function fileAnswer(
+  auth: Auth,
+  board: string,
+  id: string,
+  q: URLSearchParams,
+  request: Request,
+): Promise<Response> {
+  const found = await runQuery(b.fileLink, { auth, board, id });
+  const store = fileStore();
+  const notFound = () => new HttpError(404, "file_not_found", `No file ${id}.`);
+  if (q.get("preview") === "1") {
+    if (found.view.preview !== "ready") throw notFound();
+    const etag = `"${found.view.id}-p"`;
+    const headers = new Headers({
+      etag,
+      "cache-control": PREVIEW_CACHE,
+      "x-content-type-options": "nosniff",
+    });
+    if (etagMatches(request.headers.get("if-none-match"), etag)) {
+      return new Response(null, { status: 304, headers });
+    }
+    const preview = await store.stream(found.previewKey);
+    if (!preview) throw notFound();
+    headers.set("content-type", "image/webp");
+    headers.set("content-length", String(preview.size));
+    return new Response(preview.body, { status: 200, headers });
+  }
+  const type = found.view.type;
+  const inline = q.get("download") !== "1" && INLINE_TYPES.has(type);
+  const link = await store.signGet(found.key, {
+    type,
+    disposition: contentDisposition(inline ? "inline" : "attachment", found.view.name),
+    seconds: FILE_LIMITS.linkSeconds,
+  });
+  if (q.get("link") === "1") {
+    return json(200, { url: link.url, expiresAt: link.expiresAt, file: found.view });
+  }
+  // A fresh Response, never Response.redirect, whose headers cannot be changed afterwards
+  // (handleBoardApi adds Server-Timing).
+  return new Response(null, {
+    status: 302,
+    headers: { location: link.url, "cache-control": LINK_CACHE },
+  });
 }
 
 const TASK_ACTIONS = new Set([
@@ -280,6 +381,12 @@ async function post(
       opts,
     );
 
+  if (head === "files" && !id) {
+    return created(await runAction(b.startUpload, { ...body, auth, board } as never, opts));
+  }
+  if (head === "files" && id && verb === "finish" && parts.length === 3) {
+    return ok(await runAction(b.finishUpload, { ...body, id, auth, board } as never, opts));
+  }
   if (head === "links" && !id) return ok(await call(b.link));
   if (head === "links" && id === "delete" && !verb) return ok(await call(b.unlink));
   if (head === "channels" && !id) return created(await call(b.createChannel));
@@ -398,7 +505,8 @@ export async function handleBoardApi(
 /**
  * What a request counts as: a GET is a read and a search also a search; a POST or DELETE is a
  * write, except a claim renewal (POST .../tasks/<id>/renew), which counts only toward its own
- * limit. A preCharged request skips everything but the search count.
+ * limit; an upload start (POST .../files) is also an upload. A preCharged request skips
+ * everything but the search and upload counts.
  */
 function chargesFor(method: string, parts: string[], preCharged: boolean): Charge[] {
   const charges: Charge[] = [];
@@ -406,6 +514,9 @@ function chargesFor(method: string, parts: string[], preCharged: boolean): Charg
   if (method === "GET") {
     if (!preCharged) charges.push("read");
     if (onBoard && parts[2] === "search" && parts.length === 3) charges.push("search");
+  } else if (method === "POST" && onBoard && parts[2] === "files" && parts.length === 3) {
+    if (!preCharged) charges.push("write");
+    charges.push("upload");
   } else if (!preCharged) {
     const renew =
       method === "POST" &&
@@ -473,6 +584,10 @@ async function answerBoardApi(request: Request, preCharged: boolean): Promise<Re
 
     if (request.method === "GET") {
       if (parts[0] === "me" && parts.length === 1) return json(200, await runQuery(b.me, { auth }));
+      // Not JSON with no-store like the other reads, so before get().
+      if (parts[0] === "boards" && parts[1] && parts[2] === "files" && parts.length === 4) {
+        return await fileAnswer(auth, parts[1], parts[3]!, url.searchParams, request);
+      }
       if (parts[0] === "boards" && parts.length === 1)
         return json(200, { boards: await runQuery(b.boards, { auth }) });
       if (parts[0] === "boards" && parts[1]) {

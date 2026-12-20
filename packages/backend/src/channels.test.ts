@@ -559,7 +559,24 @@ describe("a private channel leaks nothing", () => {
       })
     ).task;
     expect(open.task?.needs).toEqual([task.id]);
-    return { ...s, start, root, reply, task, blocked, open };
+    // A file in vault, named after the secret.
+    const bytes = new TextEncoder().encode(SECRET);
+    const started = await ana.action(api.files.startUpload, {
+      board,
+      name: `${SECRET}.txt`,
+      type: "text/plain",
+      size: bytes.length,
+    });
+    if (started.state !== "pending") throw new Error("Expected a pending upload.");
+    await t.files.upload(started.fields, bytes);
+    const { file } = await ana.action(api.files.finishUpload, { id: started.id });
+    await ana.mutation(api.board.post, {
+      board,
+      channel: "vault",
+      text: SECRET + " file",
+      attachments: [file.id],
+    });
+    return { ...s, start, root, reply, task, blocked, open, file };
   }
 
   type Call = (x: Awaited<ReturnType<typeof privateBoard>>) => Promise<unknown>;
@@ -738,11 +755,35 @@ describe("a private channel leaks nothing", () => {
         x.t.query(b.events, { auth: auth(x), board, after: x.start, all: true, limit: 200 }),
       inbox: (x) => x.t.query(b.inbox, { auth: auth(x), board }),
       search: (x) => x.t.query(b.search, { auth: auth(x), board, q: SECRET }),
+      startUpload: (x) =>
+        x.t.action(b.startUpload, {
+          auth: auth(x),
+          board,
+          name: "a.txt",
+          type: "text/plain",
+          size: 1,
+        }),
+      finishUpload: (x) => x.t.action(b.finishUpload, { auth: auth(x), board, id: x.file.id }),
+      fileLink: (x) => x.t.query(b.fileLink, { auth: auth(x), board, id: x.file.id }),
+      listFiles: async (x) => {
+        expect(
+          await codeOf(x.t.query(b.listFiles, { auth: auth(x), board, channel: "vault" })),
+        ).toBe("channel_not_found");
+        const all = await x.t.query(b.listFiles, { auth: auth(x), board });
+        expect(all.files).toEqual([]);
+        return all;
+      },
     };
   }
 
   /** Errors that say "not found" or "taken", never "forbidden": nothing about what is inside. */
-  const HIDING = new Set(["channel_not_found", "message_not_found", "conflict", "invalid_needs"]);
+  const HIDING = new Set([
+    "channel_not_found",
+    "message_not_found",
+    "file_not_found",
+    "conflict",
+    "invalid_needs",
+  ]);
 
   /** Runs every call, checks nothing private came back, and returns each call's error code. */
   async function expectNoLeak(
@@ -860,6 +901,8 @@ describe("a private channel leaks nothing", () => {
     ).toEqual({
       ...HIDDEN_WRITES,
       needs: "invalid_needs",
+      finishUpload: "file_not_found",
+      fileLink: "file_not_found",
     });
   });
 
@@ -876,6 +919,8 @@ describe("a private channel leaks nothing", () => {
     ).toEqual({
       ...HIDDEN_WRITES,
       needs: "invalid_needs",
+      finishUpload: "file_not_found",
+      fileLink: "file_not_found",
     });
   });
 
