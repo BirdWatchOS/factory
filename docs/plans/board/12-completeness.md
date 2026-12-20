@@ -274,7 +274,10 @@ loads pages both ways as you scroll.
   opens around its first unread reply (the **New** line, D85) or a linked message, such as a
   search result or a quote, and pages both ways; with nothing unread it opens at the newest.
   Scrolling loads every page it passes, so the read mark never moves past replies that were
-  never shown; **Jump to latest** marks the skipped ones read, as Slack does. Opening at a linked
+  never shown. A page loads only when the reader scrolls toward an edge of the shown replies,
+  one page per approach, so an open panel left alone loads nothing. The panel keeps at most
+  three pages (600 replies) rendered: a page far off the other side stops showing and shows
+  again when the reader scrolls back, with the screen held still either way; **Jump to latest** marks the skipped ones read, as Slack does. Opening at a linked
   message leaves unread replies above it unread until they are shown, and a bar at the top says
   how many there are. The HTTP route
   `GET /threads/<id>` and the MCP tool `read_thread` gain the same arguments. Each page carries

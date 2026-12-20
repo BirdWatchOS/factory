@@ -57,9 +57,13 @@ Rules for data:
   another page. It shows the roots oldest first. The thread panel uses `useThreadPages` in
   `features/chat/thread/use-thread-pages.ts`, with its rules in `thread-pages-model.ts`. It reads
   `q.thread` (the newest 200 replies) and `q.threadPage` (`before`, `after` or `around` a
-  message), and keeps one window of pages that grows both ways as you scroll. At the newest
-  page, no reply leaves the list as new ones arrive: fill pages (`after` the last reply above)
-  close the gap the newest page leaves, about one per 200 new replies. The link picker uses `linkQueries.recentThreads`
+  message), and keeps one window of pages that grows both ways as you scroll. A page loads only
+  when you scroll toward an edge of the shown replies and come within 800px of it, once per
+  approach (`watchEdges`), so a panel left alone loads nothing. The list renders at most three
+  pages once you settle: a page far off the other side stops showing but stays in the window
+  with its cursor and data, and shows again when you scroll back (`growWindow`, `trimWindow`).
+  At the newest page, no reply leaves the window as new ones arrive: fill pages (`after` the last
+  reply above) close the gap the newest page leaves, about one per 200 new replies. The link picker uses `linkQueries.recentThreads`
   in `features/links/queries.ts` to suggest up to 20 roots in activity order.
 - **Writes** use `useBoardMutation` with an optimistic update when the screen can show the
   change at once (Decided, D72). Use `useBoardAction` for actions and `isPending` to show that

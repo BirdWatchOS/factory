@@ -1,6 +1,7 @@
 // The thread panel's window of reply pages as pure data: where a thread opens, which pages it
-// holds, how they merge, where gaps need filling and which pages stay live. No React here, so the
-// rules are unit-tested (thread-pages-model.test.ts). use-thread-pages.ts runs them.
+// holds and which of them it shows, how they merge, where gaps need filling, which pages stay
+// live, and when scrolling loads the next page. No React here, so the rules are unit-tested
+// (thread-pages-model.test.ts). use-thread-pages.ts and thread-view.tsx run them.
 import { rowKey, type ThreadData } from "~/data/optimistic";
 import type { MessageView } from "~/lib/board";
 
@@ -18,6 +19,9 @@ export type ThreadFocus = "auto" | "latest" | "start";
  * replies arrive; `fill` holds the `after` cursors of the pages that close the gap it leaves above
  * itself, and `pinned` the first reply it held when the window opened, which stays in the list.
  * A jump replaces the window and bumps `generation`, which gives the list a fresh scroller.
+ * `shown` is the run of pages the list renders, by slot key: at most SHOWN_PAGES once settled.
+ * The other pages stay in the window with their cursors and data, and show again when the reader
+ * scrolls back to them.
  */
 export interface ThreadWindow {
   generation: number;
@@ -28,7 +32,15 @@ export interface ThreadWindow {
   /** The newest page's first reply when the window opened; null until that page loads. */
   pinned: number | null;
   focus: ThreadFocus;
+  /** The first and last shown page's slot keys; null shows every page. */
+  shown: { first: string; last: string } | null;
 }
+
+/** How many pages (200 replies each) the list keeps rendered once the reader settles. */
+export const SHOWN_PAGES = 3;
+
+/** How close (px) an edge of the shown replies must come before the next page loads. */
+export const LOAD_MARGIN_PX = 800;
 
 /** A fresh window at `opening`, after `previous` when it replaces one. */
 export function openWindow(
@@ -44,6 +56,7 @@ export function openWindow(
     fill: [],
     pinned: null,
     focus,
+    shown: null,
   };
 }
 
@@ -196,4 +209,188 @@ export function livePages(
   return pages.map(
     (page, index) => page === undefined || page.next === null || (index >= from && index <= to),
   );
+}
+
+/** The first and last shown slot's index in windowSlots order. */
+export function shownSpan(window: ThreadWindow, slots: readonly PageSlot[]): [number, number] {
+  const last = slots.length - 1;
+  if (window.shown === null) return [0, last];
+  const { first, last: end } = window.shown;
+  const from = slots.findIndex((slot) => slot.key === first);
+  const to = slots.findIndex((slot) => slot.key === end);
+  return [from === -1 ? 0 : from, to === -1 ? last : to];
+}
+
+/** The window with `from`..`to` (slot indices) shown. */
+function showSpan(
+  window: ThreadWindow,
+  slots: readonly PageSlot[],
+  from: number,
+  to: number,
+): ThreadWindow {
+  return { ...window, shown: { first: slots[from]!.key, last: slots[to]!.key } };
+}
+
+/** What reaching an edge of the shown pages does. */
+export type GrowAction = { window: ThreadWindow } | { retry: string } | null;
+
+/**
+ * One more page on `side` of the shown pages: the next page the window already holds (shown again
+ * from its cached data), else a new page from the edge page's cursor. A failed edge page is asked
+ * for again instead; one still loading, or an edge at the thread's end, does nothing.
+ * `pages` and `failed` follow windowSlots order.
+ */
+export function growWindow(
+  window: ThreadWindow,
+  pages: ReadonlyArray<ThreadData | undefined>,
+  failed: readonly boolean[],
+  side: "older" | "newer",
+): GrowAction {
+  const slots = windowSlots(window);
+  const [from, to] = shownSpan(window, slots);
+  const edge = side === "older" ? from : to;
+  const page = pages[edge];
+  if (page === undefined) return failed[edge] === true ? { retry: slots[edge]!.key } : null;
+  const cursor = side === "older" ? page.older : page.next;
+  if (cursor === null) return null;
+  const neighbour = side === "older" ? from - 1 : to + 1;
+  if (neighbour >= 0 && neighbour < slots.length) {
+    return {
+      window:
+        side === "older"
+          ? showSpan(window, slots, neighbour, to)
+          : showSpan(window, slots, from, neighbour),
+    };
+  }
+  const grown: ThreadWindow =
+    side === "older"
+      ? { ...window, older: [...window.older, cursor] }
+      : { ...window, newer: [...window.newer, cursor] };
+  if (window.shown === null) return { window: grown };
+  const key = `${side === "older" ? "before" : "after"}:${cursor}`;
+  return {
+    window: {
+      ...grown,
+      shown: side === "older" ? { ...window.shown, first: key } : { ...window.shown, last: key },
+    },
+  };
+}
+
+/**
+ * The window with far pages no longer shown, or null when nothing should go. Once every shown page
+ * has loaded and the screen is known, while more than `max` pages show, the page farthest from
+ * the screen goes, from the side with more pages beyond the screen. A side keeps at least one page
+ * between the screen and its edge, so letting a page go never brings an edge near.
+ */
+export function trimWindow(
+  window: ThreadWindow,
+  pages: ReadonlyArray<ThreadData | undefined>,
+  visible: readonly [number, number] | null,
+  max: number = SHOWN_PAGES,
+): ThreadWindow | null {
+  if (visible === null) return null;
+  const slots = windowSlots(window);
+  const [from, to] = shownSpan(window, slots);
+  if (to - from + 1 <= max) return null;
+  const shown = pages.slice(from, to + 1);
+  if (shown.some((page) => page === undefined)) return null;
+  const onScreen = screenPages(shown as ThreadData[], visible);
+  if (onScreen === null) return null;
+  let above = onScreen[0];
+  let below = shown.length - 1 - onScreen[1];
+  let top = 0;
+  let bottom = 0;
+  while (shown.length - top - bottom > max) {
+    if (above >= 2 && above >= below) {
+      top++;
+      above--;
+    } else if (below >= 2) {
+      bottom++;
+      below--;
+    } else break;
+  }
+  return top === 0 && bottom === 0 ? null : showSpan(window, slots, from + top, to - bottom);
+}
+
+/** The first and last of `pages` holding the screen's replies (the nearest when none does). */
+function screenPages(
+  pages: readonly ThreadData[],
+  visible: readonly [number, number],
+): [number, number] | null {
+  const [low, high] = visible;
+  const distance = (range: [number, number] | null) =>
+    range === null ? Infinity : Math.max(0, range[0] - high, low - range[1]);
+  const distances = pages.map((page) => distance(pageRange(page)));
+  const nearest = Math.min(...distances);
+  if (nearest === Infinity) return null;
+  return [distances.indexOf(nearest), distances.lastIndexOf(nearest)];
+}
+
+/**
+ * The scroll position the edge rule last saw: how far (px) the shown replies run above and below
+ * the screen, and whether each edge already loaded a page on this approach.
+ */
+export interface EdgeWatch {
+  top: number;
+  bottom: number;
+  topSpent: boolean;
+  bottomSpent: boolean;
+}
+
+/** Where the screen is: px of content above it and below it. */
+export interface ScrollSample {
+  top: number;
+  bottom: number;
+}
+
+/** Which edges have more replies to show, with no shown page still loading. */
+export interface EdgeRoom {
+  older: boolean;
+  newer: boolean;
+}
+
+/**
+ * The edge rule, run on each scroll: a page loads only when the screen moves toward an edge and
+ * is within `margin` of it, at most once per approach. An edge that loaded stays spent until the
+ * screen is farther than `margin` from it again, which a landed page does by pushing the edge away.
+ * A page landing, or the list settling, never loads one: only movement toward an edge does, so
+ * an open panel left alone never loads a page. `prev` null starts watching from `sample`.
+ */
+export function watchEdges(
+  prev: EdgeWatch | null,
+  sample: ScrollSample,
+  room: EdgeRoom,
+  margin: number = LOAD_MARGIN_PX,
+): { watch: EdgeWatch; load: "older" | "newer" | null } {
+  if (prev === null) {
+    return { watch: { ...sample, topSpent: false, bottomSpent: false }, load: null };
+  }
+  let topSpent = prev.topSpent && sample.top <= margin;
+  let bottomSpent = prev.bottomSpent && sample.bottom <= margin;
+  let load: "older" | "newer" | null = null;
+  if (!topSpent && room.older && sample.top < prev.top && sample.top <= margin) {
+    load = "older";
+    topSpent = true;
+  } else if (!bottomSpent && room.newer && sample.bottom < prev.bottom && sample.bottom <= margin) {
+    load = "newer";
+    bottomSpent = true;
+  }
+  return { watch: { ...sample, topSpent, bottomSpent }, load };
+}
+
+/**
+ * The watch after the panel moved the list itself (letting a page go and keeping the screen
+ * still): the new distances, and an edge that this left near counts as spent, so the move never
+ * loads a page.
+ */
+export function rebaseEdges(
+  prev: EdgeWatch | null,
+  sample: ScrollSample,
+  margin: number = LOAD_MARGIN_PX,
+): EdgeWatch {
+  return {
+    ...sample,
+    topSpent: (prev?.topSpent ?? false) || sample.top <= margin,
+    bottomSpent: (prev?.bottomSpent ?? false) || sample.bottom <= margin,
+  };
 }

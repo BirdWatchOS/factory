@@ -2,7 +2,8 @@
 // then "N replies", the replies grouped like the channel, and the reply composer.
 // Opens with the parent and unread reply together when they fit, a linked message, or the end.
 // A long thread loads 200 replies at a time (use-thread-pages.ts): the opening post, Linked and
-// "N replies" show once the first page is loaded, and pages load both ways as you scroll.
+// "N replies" show once the first page is loaded, and pages load both ways as you scroll toward an
+// edge, one per approach. At most three pages stay rendered once you settle.
 // It follows new replies and marks the thread read up to the replies you have actually seen.
 // After t3code@cba2f06 apps/web/src/components/ChatView.tsx (scroller column with the composer
 // under it) and apps/web/src/components/chat/MessagesTimeline.tsx.
@@ -31,9 +32,9 @@ import { useNavigate } from "~/lib/router";
 import { MessageSquareOffIcon } from "lucide-react";
 import {
   type KeyboardEvent,
-  useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -80,15 +81,13 @@ import {
   sectionVisibleBelowStrip,
 } from "./label-nudge";
 import { ThreadHeader } from "./thread-header";
+import { type EdgeWatch, rebaseEdges, type ScrollSample, watchEdges } from "./thread-pages-model";
 import { PanelScrollPill } from "./panel-scroll-pill";
 import { UnreadAboveBar } from "./unread-above-bar";
 import { type ThreadPages, useThreadPages } from "./use-thread-pages";
 
 /** How long a linked message (?message=) stays highlighted. */
 const FLASH_MS = 2600;
-
-/** How far past the loaded replies the next page starts loading. */
-const LOAD_MARGIN_PX = 800;
 
 const ROW_ITEM = cn(
   "min-w-0 [contain-intrinsic-size:auto_3.5rem] has-[[data-engaged]]:[content-visibility:visible]",
@@ -117,11 +116,29 @@ const PANEL_PILL_FADE_PX = 40;
 const panelScrollMask = (fade: number) =>
   `linear-gradient(to bottom, var(--color-black) calc(100% - ${fade}px), transparent), linear-gradient(var(--color-black), var(--color-black))`;
 
+/** How much of the list sits above and below the screen. */
+function scrollSample(port: HTMLElement): ScrollSample {
+  return {
+    top: port.scrollTop,
+    bottom: Math.max(0, port.scrollHeight - port.scrollTop - port.clientHeight),
+  };
+}
+
+const NO_ROOM = { older: false, newer: false };
+
 function isEditable(target: EventTarget): boolean {
   return (
     target instanceof HTMLElement &&
     (target.isContentEditable ||
       target.closest("input, textarea, select, [contenteditable]") !== null)
+  );
+}
+
+/** The list item for a scroller key, among the list's own children. */
+function itemFor(list: HTMLElement | null, key: string): HTMLElement | undefined {
+  if (!list) return undefined;
+  return Array.from(list.children).find(
+    (node): node is HTMLElement => node instanceof HTMLElement && node.dataset.messageId === key,
   );
 }
 
@@ -573,40 +590,55 @@ function ThreadBody({
     };
   }, [anchorArmed, anchorKey, targetKey, positionThread, focus, scrollToEnd, scrollToStart]);
 
-  // Pages load as either end of the loaded replies comes near, once the panel has its position.
-  const [nearTop, setNearTop] = useState(false);
-  const [nearBottom, setNearBottom] = useState(false);
-  const observeEdge = useCallback((node: HTMLDivElement | null, edge: "top" | "bottom") => {
-    if (!node || typeof IntersectionObserver === "undefined") return;
-    const set = edge === "top" ? setNearTop : setNearBottom;
-    const observer = new IntersectionObserver(
-      (entries) => set(entries.some((entry) => entry.isIntersecting)),
-      {
-        root: node.closest<HTMLElement>("[data-slot=message-scroller-viewport]"),
-        rootMargin:
-          edge === "top" ? `${LOAD_MARGIN_PX}px 0px 0px 0px` : `0px 0px ${LOAD_MARGIN_PX}px 0px`,
-      },
-    );
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, []);
-  const observeTop = useCallback(
-    (node: HTMLDivElement | null) => observeEdge(node, "top"),
-    [observeEdge],
-  );
-  const observeBottom = useCallback(
-    (node: HTMLDivElement | null) => observeEdge(node, "bottom"),
-    [observeEdge],
-  );
-  const { loadOlder, loadNewer, loading } = pages;
-  const canOlder = !showOpening && !loading;
-  const canNewer = !atLiveEnd && !loading;
+  // A page loads only when you scroll toward an edge of the shown replies and come within
+  // LOAD_MARGIN_PX of it, once per approach (watchEdges in thread-pages-model.ts). A page landing
+  // or the list settling never loads one, so a panel left alone loads nothing.
+  const { loadOlder, loadNewer, loading, canTrim, trim } = pages;
+  const edges = useRef<EdgeWatch | null>(null);
   useEffect(() => {
-    if (!anchorArmed && nearTop && canOlder) loadOlder();
-  }, [anchorArmed, nearTop, canOlder, loadOlder]);
+    const port = viewport.current;
+    if (!anchorArmed && port) edges.current = watchEdges(null, scrollSample(port), NO_ROOM).watch;
+  }, [anchorArmed]);
+  const onListScroll = (port: HTMLElement) => {
+    onScrolledChange(port.scrollTop > 0);
+    if (anchorArmed) return;
+    const room = { older: !showOpening && !loading, newer: !atLiveEnd && !loading };
+    const { watch, load } = watchEdges(edges.current, scrollSample(port), room);
+    edges.current = watch;
+    if (load === "older") loadOlder();
+    else if (load === "newer") loadNewer();
+  };
+
+  // Pages far off screen stop showing once you settle. The reply at the top of the screen keeps
+  // its place while the pages above it go: the layout effect runs after every commit and acts only
+  // on the one that let them go.
+  const keepAt = useRef<{ key: string; top: number } | null>(null);
+  const firstOnScreen = visibility.visibleMessageIds[0];
   useEffect(() => {
-    if (!anchorArmed && nearBottom && canNewer) loadNewer();
-  }, [anchorArmed, nearBottom, canNewer, loadNewer]);
+    if (anchorArmed || !canTrim) return;
+    const port = viewport.current;
+    const node = firstOnScreen === undefined ? undefined : itemFor(content.current, firstOnScreen);
+    keepAt.current =
+      port && node && firstOnScreen !== undefined
+        ? {
+            key: firstOnScreen,
+            top: node.getBoundingClientRect().top - port.getBoundingClientRect().top,
+          }
+        : null;
+    trim();
+  }, [anchorArmed, canTrim, trim, firstOnScreen]);
+  useLayoutEffect(() => {
+    const keep = keepAt.current;
+    const port = viewport.current;
+    if (keep === null || !port) return;
+    keepAt.current = null;
+    const node = itemFor(content.current, keep.key);
+    if (node) {
+      const shift = node.getBoundingClientRect().top - port.getBoundingClientRect().top - keep.top;
+      if (Math.abs(shift) >= 1) port.scrollTop += shift;
+    }
+    edges.current = rebaseEdges(edges.current, scrollSample(port));
+  });
 
   // "N unread replies above" is spoken once when it appears.
   const unreadAbove = pages.unreadOlder > 0;
@@ -751,12 +783,9 @@ function ThreadBody({
               maskImage: scrollMask,
               WebkitMaskImage: scrollMask,
             }}
-            onScroll={(event) => onScrolledChange(event.currentTarget.scrollTop > 0)}
+            onScroll={(event) => onListScroll(event.currentTarget)}
             ref={viewport}
           >
-            {/* Outside the content, so the scroller sees a page above as a prepend and keeps the
-                first visible reply in place. */}
-            <div aria-hidden="true" className="h-px" ref={observeTop} />
             <MessageScrollerContent
               aria-busy={loading || undefined}
               aria-label="Thread messages"
@@ -868,7 +897,6 @@ function ThreadBody({
                 </MessageScrollerItem>
               ))}
             </MessageScrollerContent>
-            <div aria-hidden="true" className="h-px" ref={observeBottom} />
           </MessageScrollerViewport>
           <PanelScrollPill
             atLiveEnd={atLiveEnd}

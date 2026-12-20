@@ -4,13 +4,22 @@ import type { ThreadData } from "~/data/optimistic";
 import type { MessageView } from "~/lib/board";
 
 import {
+  type EdgeWatch,
   gapCursor,
+  growWindow,
+  LOAD_MARGIN_PX,
   livePages,
   mergeThreadPages,
   openingFor,
   openWindow,
   pinOf,
+  rebaseEdges,
+  SHOWN_PAGES,
+  shownSpan,
+  type ThreadCursor,
   type ThreadWindow,
+  trimWindow,
+  watchEdges,
   windowSlots,
 } from "./thread-pages-model";
 
@@ -109,6 +118,7 @@ describe("the window's pages", () => {
       fill: [],
       pinned: null,
       focus: "start",
+      shown: null,
     });
   });
   it("puts fill pages between the before pages and the newest page", () => {
@@ -262,5 +272,260 @@ describe("which pages stay live", () => {
       true,
       true,
     ]);
+  });
+});
+
+/**
+ * The server for a thread whose replies are numbered 2 to `newest`, 200 a page, with each cursor
+ * kind: the newest page, before, after and around a reply.
+ */
+function longThread(newest: number) {
+  const span = (from: number, to: number) => {
+    const lo = Math.max(2, from);
+    const hi = Math.min(newest, to);
+    return page(lo, hi, {
+      older: lo > 2 ? String(lo) : null,
+      next: hi < newest ? String(hi) : null,
+    });
+  };
+  return (cursor: ThreadCursor | null): ThreadData => {
+    if (cursor === null) return span(newest - 199, newest);
+    if ("before" in cursor) return span(Number(cursor.before) - 200, Number(cursor.before) - 1);
+    if ("after" in cursor) return span(Number(cursor.after) + 1, Number(cursor.after) + 200);
+    return span(Number(cursor.around) - 100, Number(cursor.around) + 99);
+  };
+}
+
+/** Every page of the window, loaded. */
+function loadAll(window: ThreadWindow, read: (cursor: ThreadCursor | null) => ThreadData) {
+  return windowSlots(window).map((slot) => read(slot.cursor));
+}
+
+/** The shown pages' replies, merged. */
+function shownReplies(window: ThreadWindow, pages: ReadonlyArray<ThreadData | undefined>) {
+  const [from, to] = shownSpan(window, windowSlots(window));
+  return mergeThreadPages(pages.slice(from, to + 1));
+}
+
+/** The numbers of the replies, checked to run one after another with none twice or missing. */
+function contiguous(replies: readonly MessageView[]): [number, number] {
+  const numbers = replies.map((reply) => Number(reply.id));
+  numbers.forEach((n, i) => {
+    if (i > 0) expect(n).toBe(numbers[i - 1]! + 1);
+  });
+  return [numbers[0]!, numbers.at(-1)!];
+}
+
+function shownCount(window: ThreadWindow): number {
+  const [from, to] = shownSpan(window, windowSlots(window));
+  return to - from + 1;
+}
+
+const NONE_FAILED: boolean[] = [];
+
+describe("the shown pages", () => {
+  const read = longThread(5001);
+  it("adds a page at an edge, and keeps showing every page until it trims", () => {
+    const window = openWindow({ around: "4700" });
+    const older = growWindow(window, loadAll(window, read), NONE_FAILED, "older");
+    expect(older).toEqual({ window: { ...window, older: ["4600"] } });
+    const newer = growWindow(window, loadAll(window, read), NONE_FAILED, "newer");
+    expect(newer).toEqual({ window: { ...window, newer: ["4799"] } });
+  });
+  it("shows a page the window already holds again, with no new cursor", () => {
+    const window: ThreadWindow = {
+      ...openWindow({ around: "4700" }),
+      newer: ["4799", "4999"],
+      shown: { first: "around:4700", last: "after:4799" },
+    };
+    const action = growWindow(window, loadAll(window, read), NONE_FAILED, "newer");
+    expect(action).toEqual({
+      window: { ...window, shown: { first: "around:4700", last: "after:4999" } },
+    });
+  });
+  it("moves the shown edge onto a new page", () => {
+    const window: ThreadWindow = {
+      ...openWindow({ around: "4700" }),
+      newer: ["4799"],
+      shown: { first: "around:4700", last: "after:4799" },
+    };
+    const action = growWindow(window, loadAll(window, read), NONE_FAILED, "older");
+    expect(action).toEqual({
+      window: { ...window, older: ["4600"], shown: { first: "before:4600", last: "after:4799" } },
+    });
+  });
+  it("asks again for a failed edge page, waits for a loading one and stops at the ends", () => {
+    const window: ThreadWindow = { ...openWindow({ around: "4700" }), older: ["4600"] };
+    const pages = loadAll(window, read);
+    expect(growWindow(window, [undefined, pages[1]], [true, false], "older")).toEqual({
+      retry: "before:4600",
+    });
+    expect(growWindow(window, [undefined, pages[1]], [false, false], "older")).toBeNull();
+    const head = openWindow(null);
+    expect(growWindow(head, loadAll(head, read), NONE_FAILED, "newer")).toBeNull();
+    const start = openWindow({ after: "1" });
+    expect(growWindow(start, loadAll(start, read), NONE_FAILED, "older")).toBeNull();
+  });
+  it("lets the farthest page go once more than three show, never the screen's or its neighbour", () => {
+    const window: ThreadWindow = {
+      ...openWindow({ around: "4700" }),
+      older: ["4600", "4400"],
+      newer: ["4799"],
+    };
+    const pages = loadAll(window, read);
+    // Pages 4200-4399, 4400-4599, 4600-4799, 4800-4999; the reader is in the newest of them.
+    const trimmed = trimWindow(window, pages, [4850, 4870]);
+    expect(trimmed?.shown).toEqual({ first: "before:4600", last: "after:4799" });
+    expect(trimmed?.older).toEqual(["4600", "4400"]);
+    // In the oldest one: the newest goes.
+    expect(trimWindow(window, pages, [4250, 4270])?.shown).toEqual({
+      first: "before:4400",
+      last: "around:4700",
+    });
+    // Across the middle two: one page each side stays, so nothing goes yet.
+    expect(trimWindow(window, pages, [4590, 4610])).toBeNull();
+  });
+  it("trims nothing before the screen is known, while a page loads, or at three pages", () => {
+    const window: ThreadWindow = {
+      ...openWindow({ around: "4700" }),
+      older: ["4600", "4400"],
+      newer: ["4799"],
+    };
+    const pages = loadAll(window, read);
+    expect(trimWindow(window, pages, null)).toBeNull();
+    expect(trimWindow(window, [undefined, ...pages.slice(1)], [4850, 4870])).toBeNull();
+    const three: ThreadWindow = { ...window, newer: [] };
+    expect(trimWindow(three, loadAll(three, read), [4650, 4670])).toBeNull();
+  });
+  it("scrolls a 5,000-reply thread end to end with at most three pages shown once settled", () => {
+    let window = openWindow(null);
+    let up = 0;
+    // Up from the newest reply to the opening post, one page per approach to the top.
+    for (;;) {
+      const pages = loadAll(window, read);
+      const first = shownReplies(window, pages).replies[0]!;
+      const visible: [number, number] = [Number(first.id), Number(first.id) + 8];
+      window = trimWindow(window, pages, visible) ?? window;
+      expect(shownCount(window)).toBeLessThanOrEqual(SHOWN_PAGES);
+      contiguous(shownReplies(window, pages).replies);
+      const action = growWindow(window, pages, NONE_FAILED, "older");
+      if (action === null) break;
+      expect("window" in action).toBe(true);
+      window = (action as { window: ThreadWindow }).window;
+      expect(shownCount(window)).toBeLessThanOrEqual(SHOWN_PAGES + 1);
+      up++;
+    }
+    expect(up).toBe(24);
+    let pages = loadAll(window, read);
+    expect(contiguous(shownReplies(window, pages).replies)[0]).toBe(2);
+    expect(shownReplies(window, pages).older).toBeNull();
+    // Back down to the newest reply: every page shows again from the window, none is asked for.
+    const cursors = window.older.length + window.newer.length;
+    for (;;) {
+      pages = loadAll(window, read);
+      const last = shownReplies(window, pages).replies.at(-1)!;
+      const visible: [number, number] = [Number(last.id) - 8, Number(last.id)];
+      window = trimWindow(window, pages, visible) ?? window;
+      expect(shownCount(window)).toBeLessThanOrEqual(SHOWN_PAGES);
+      const action = growWindow(window, pages, NONE_FAILED, "newer");
+      if (action === null) break;
+      window = (action as { window: ThreadWindow }).window;
+    }
+    expect(window.older.length + window.newer.length).toBe(cursors);
+    pages = loadAll(window, read);
+    const shown = shownReplies(window, pages);
+    expect(contiguous(shown.replies)[1]).toBe(5001);
+    expect(shown.next).toBeNull();
+  });
+});
+
+describe("loading a page only when the reader scrolls toward an edge", () => {
+  const both = { older: true, newer: true };
+  const start = (top: number, bottom: number) => watchEdges(null, { top, bottom }, both).watch;
+  /** Runs samples through the rule, returning the watch and the loads asked for. */
+  function run(watch: EdgeWatch, samples: Array<[number, number]>, room = both) {
+    const loads: string[] = [];
+    let current = watch;
+    for (const [top, bottom] of samples) {
+      const step = watchEdges(current, { top, bottom }, room);
+      current = step.watch;
+      if (step.load !== null) loads.push(step.load);
+    }
+    return { watch: current, loads };
+  }
+
+  it("loads nothing in a panel left alone, even right at an edge", () => {
+    // Opened at the first unread reply 300 from the end, and at the newest reply, scrolled to the
+    // bottom: the same position, sample after sample.
+    for (const [top, bottom] of [
+      [5600, 7200],
+      [23440, 0],
+      [0, 9000],
+    ] as const) {
+      const still = Array.from({ length: 50 }, (): [number, number] => [top, bottom]);
+      expect(run(start(top, bottom), still).loads).toEqual([]);
+    }
+  });
+  it("never loads as pages land, whether or not the screen kept its place (the old cascade)", () => {
+    // The reader came within the margin of the top once: one page. Then pages land above. With
+    // the screen kept in place the edge moves away; without it the screen stays near the top.
+    // Neither loads again without the reader moving.
+    const near = run(start(2000, 9000), [[600, 10400]]);
+    expect(near.loads).toEqual(["older"]);
+    const kept = run(near.watch, [
+      [14200, 10400],
+      [14200, 10400],
+      [27800, 10400],
+    ]);
+    expect(kept.loads).toEqual([]);
+    const notKept = run(
+      near.watch,
+      Array.from({ length: 20 }, (): [number, number] => [600, 10400 + 13600]),
+    );
+    expect(notKept.loads).toEqual([]);
+  });
+  it("loads one page per approach to the top, and again after the edge moved away", () => {
+    const { watch, loads } = run(start(3000, 9000), [
+      [1500, 10500],
+      [700, 11300],
+      [300, 11700],
+      [0, 12000],
+    ]);
+    expect(loads).toEqual(["older"]);
+    // The page lands and the screen keeps its place: the edge is far again, so the next approach
+    // loads the next page.
+    const again = run(watch, [
+      [13600, 12000],
+      [1000, 24600],
+      [790, 24810],
+    ]);
+    expect(again.loads).toEqual(["older"]);
+  });
+  it("loads at the bottom the same way, and not while moving away from an edge", () => {
+    expect(run(start(9000, 2000), [[10500, 500]]).loads).toEqual(["newer"]);
+    expect(run(start(500, 9000), [[700, 8800]]).loads).toEqual([]);
+    expect(run(start(9000, 500), [[8800, 700]]).loads).toEqual([]);
+  });
+  it("loads by a jump that lands near an edge, such as Home or End", () => {
+    expect(run(start(30000, 9000), [[0, 39000]]).loads).toEqual(["older"]);
+    expect(run(start(9000, 30000), [[39000, 0]]).loads).toEqual(["newer"]);
+  });
+  it("loads nothing where there is nothing more, and does not spend the approach", () => {
+    const blocked = run(start(2000, 9000), [[600, 10400]], { older: false, newer: true });
+    expect(blocked.loads).toEqual([]);
+    expect(run(blocked.watch, [[400, 10600]]).loads).toEqual(["older"]);
+  });
+  it("never loads for the panel's own move that keeps the screen still", () => {
+    // A page above stopped showing: the content above the screen shrank by a page.
+    const watch = rebaseEdges(start(14000, 9000), { top: 600, bottom: 9000 });
+    expect(watch.topSpent).toBe(true);
+    expect(run(watch, [[600, 9000]]).loads).toEqual([]);
+    // Only after scrolling away and back.
+    expect(
+      run(watch, [
+        [LOAD_MARGIN_PX + 1, 8700],
+        [700, 8900],
+      ]).loads,
+    ).toEqual(["older"]);
   });
 });
