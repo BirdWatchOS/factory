@@ -434,3 +434,134 @@ Sources for [Access to Google Cloud](../gcp-access.md) (D94, P118).
 - Graceful shutdown: https://docs.cloud.google.com/compute/docs/instances/graceful-shutdown-overview
 - Persistent disks: https://docs.cloud.google.com/compute/docs/disks/persistent-disks
 - Disk and image pricing: https://cloud.google.com/compute/disks-image-pricing
+
+## Board completeness: Slack, Linear and file storage (read 2026-12-20)
+
+Sources for [board 12](../plans/board/12-completeness.md) (D142–D145, P142–P159). Vendor features,
+prices and limits change: re-read them before relying on them.
+
+### Testing in the browser
+
+- agent-browser, Vercel's browser CLI for agents, version 0.35.1: https://github.com/vercel-labs/agent-browser
+  at `bc164e7`. Its guide ships with the CLI (`agent-browser skills get core`): sessions, the
+  encrypted sign-in vault (`auth save`, `auth login`), `a11y` (an axe-core scan), `vitals`,
+  `set viewport`, `set media`, `set offline`, `errors`, `console` and `record`. Used by the `e2e`
+  skill.
+
+### Slack, the chat benchmark
+
+- Keyboard shortcuts: https://slack.com/help/articles/201374536
+- Activity view: https://slack.com/intl/en-ie/help/articles/46751260742035-Introducing-the-new-Activity-view-in-Slack
+- Search modifiers: https://slack.com/help/articles/202528808-Search-in-Slack
+- Files: https://slack.com/help/articles/201330736-Add-files-to-Slack
+- Pausing notifications, status and away: https://slack.com/help/articles/214908388
+- Unreads: https://slack.com/help/articles/226410907
+- Saving items for later: https://slack.com/help/articles/360042650274
+- Accessibility: https://slack.com/help/articles/4455747966739-Accessibility-in-Slack
+- Enterprise security: https://slack.com/resources/why-use-slack/slacks-enterprise-security-features
+- AI features (left out here): https://api.slack.com/help/articles/25076892548883
+- Recent features: https://slack.com/intl/en-in/whats-new,
+  https://slack.com/blog/news/slack-feature-drop-november2026,
+  https://slack.com/blog/news/slack-feature-drop-october2026
+
+### Linear, the task benchmark
+
+- Docs home: https://linear.app/docs
+- Teams: https://linear.app/docs/teams. Each team has its own identifier, workflow, triage and
+  cycles; teams can be private on the Business and Enterprise plans.
+- Creating issues, templates, sub-issues, due dates: https://linear.app/docs/creating-issues.md,
+  https://linear.app/docs/issue-templates.md, https://linear.app/docs/parent-and-sub-issues.md,
+  https://linear.app/docs/due-dates.md
+- Display options and views: https://linear.app/docs/display-options.md,
+  https://linear.app/docs/custom-views.md
+- Inbox and triage: https://linear.app/docs/inbox.md, https://linear.app/docs/triage.md,
+  https://linear.app/changelog/2026-09-03-priority-inbox
+- Search: https://linear.app/docs/search.md
+- Projects, cycles and estimates: https://linear.app/docs/projects.md,
+  https://linear.app/docs/use-cycles.md, https://linear.app/docs/estimates.md
+- Left out here: https://linear.app/docs/initiatives.md, https://linear.app/docs/timeline.md,
+  https://linear.app/docs/insights.md, https://linear.app/docs/sla.md,
+  https://linear.app/changelog/2024-12-05-recurring-issues
+- Agents and integrations: https://linear.app/docs/agents-in-linear.md,
+  https://linear.app/docs/mcp.md, https://linear.app/docs/github,
+  https://linear.app/docs/api-and-webhooks.md. The GitHub page: a pull request links through the
+  issue ID in its branch name, title, description or commits; closing words such as "fixes" move
+  the issue on merge, while "ref" or "part of" do not; with several linked pull requests, the
+  status moves only when the last one reaches the state; each move is a team setting.
+- Roles, audit log and export: https://linear.app/docs/members-roles.md,
+  https://linear.app/docs/audit-log.md, https://linear.app/docs/exporting-data.md
+- Notifications: https://linear.app/docs/notifications. A person is subscribed to an issue they
+  create, are assigned or are mentioned in. The status-changes category covers completions,
+  cancellations, urgent-priority changes and changes to blocking relationships. Notifications
+  always show in the inbox; nobody is notified of their own actions; email digests wait and are
+  sent only for what is still unread.
+
+### File storage on AWS
+
+- Vercel OIDC to AWS: https://vercel.com/docs/oidc/aws. The team issuer is
+  `https://oidc.vercel.com/<team slug>`, the audience `https://vercel.com/<team slug>`, and `sub`
+  is `owner:<team>:project:<project>:environment:<environment>`. `awsCredentialsProvider` comes
+  from `@vercel/oidc-aws-credentials-provider`. Vercel sets `AWS_REGION` to the function's region,
+  so the code sets the bucket's region itself. Its example uploads from the browser with a
+  presigned POST.
+- Vercel Functions limits: https://vercel.com/docs/functions/limitations. Request bodies up to
+  4.5 MB.
+- Vercel Skew Protection: https://vercel.com/docs/skew-protection. On by default for projects
+  made after 2024-11-19 on Pro and Enterprise. With Next.js it keeps only the framework's own
+  requests (static files, client navigations, prefetches and Server Actions) on the deployment
+  that served the page; plain `fetch` calls reach the latest one. Maximum age 12 hours by default
+  on Pro, one day on Enterprise. Used for the switch to the new inbox in board 12.
+- GuardDuty Malware Protection for S3:
+  https://docs.aws.amazon.com/guardduty/latest/ug/gdu-malware-protection-s3.html and
+  https://docs.aws.amazon.com/guardduty/latest/ug/how-malware-protection-for-s3-gdu-works.html.
+  It can be turned on without the rest of GuardDuty; optional tagging writes
+  `GuardDutyMalwareScanStatus` (`NO_THREATS_FOUND`, `THREATS_FOUND`, `UNSUPPORTED`,
+  `ACCESS_DENIED`, `FAILED`), which a bucket policy can use to refuse reads.
+- S3 GetObject: https://docs.aws.amazon.com/AmazonS3/latest/API/API_GetObject.html. A signed link
+  can override only `Cache-Control`, `Content-Disposition`, `Content-Encoding`,
+  `Content-Language`, `Content-Type` and `Expires`; `X-Content-Type-Options` is not among them.
+- S3 events in CloudTrail:
+  https://docs.aws.amazon.com/AmazonS3/latest/userguide/cloudtrail-logging-s3-info.html. Object
+  reads and writes are data events, which CloudTrail logs only when set up to.
+- S3 CopyObject: https://docs.aws.amazon.com/AmazonS3/latest/API/API_CopyObject.html.
+  `x-amz-copy-source-if-match` copies only if the source's ETag matches. Tags are copied by
+  default (`x-amz-tagging-directive` is `COPY`).
+- Configuring GuardDuty Malware Protection for a bucket:
+  https://docs.aws.amazon.com/guardduty/latest/ug/configuring-malware-protection-for-s3-guardduty.html.
+  Protection can be limited to object prefixes.
+- HTTP caching, RFC 9111: https://www.rfc-editor.org/rfc/rfc9111.html. A `private` response may
+  be stored by the browser's own cache; after `max-age` it must be checked again, and a `304`
+  lets the stored copy be reused. `Clear-Site-Data: "cache"`:
+  https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Clear-Site-Data, available
+  across browsers since September 2023; what else it clears varies by browser.
+- S3 PutObject: https://docs.aws.amazon.com/AmazonS3/latest/API/API_PutObject.html. A write to an
+  existing key replaces the object unless versioning or Object Lock is on. That a signed POST form
+  can be used again until it expires is unverified: AWS's POST pages did not load on 2026-12-20.
+
+### Workflows and notifications
+
+- Vercel Workflows: https://vercel.com/docs/workflows. Workflows records each run's steps, inputs,
+  outputs, sleeps and errors automatically, and team owners can read the decrypted run data. Used
+  for keeping the Linear key out of the import's workflow data in board 12.
+- MDN, Notification tag: https://developer.mozilla.org/en-US/docs/Web/API/Notification/tag.
+  Notifications that share a tag are linked, and one can replace another so the screen doesn't
+  fill with similar ones.
+
+### Search and phone push
+
+- PostgreSQL, Controlling text search:
+  https://www.postgresql.org/docs/current/textsearch-controls.html. `websearch_to_tsquery`
+  ignores `tsquery` operators, weight labels and prefix-match labels in its input; `to_tsquery`
+  takes `*` after a word for prefix matching.
+- WebKit, Web Push for web apps on iOS and iPadOS:
+  https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/. From iOS and iPadOS
+  16.4, a web app added to the Home Screen may ask for push permission, after a tap.
+
+### Packages (npm registry, read 2026-12-20)
+
+`@aws-sdk/client-s3`, `@aws-sdk/s3-presigned-post` and `@aws-sdk/s3-request-presigner` 3.1194.0;
+`@vercel/oidc-aws-credentials-provider` 4.0.5; `@upstash/ratelimit` 2.2.4; `@dnd-kit/core` 6.3.1;
+`fractional-indexing` 4.0.0; `file-type` 22.4.0; `image-size` 2.4.0; `sharp` 0.35.6; `web-push` 4.0.0;
+`@legendapp/list` 3.10.0; `@daypicker/react` 10.0.3; `chrono-node` 2.10.3;
+`@better-auth/sso`, `@better-auth/scim` and `@better-auth/passkey`
+1.7.31, which need `better-auth` 1.7.31.

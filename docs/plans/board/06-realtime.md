@@ -515,11 +515,11 @@ Sending rules:
 
 Managing schedules:
 
-| Action | Who                                                                                      | Detail                                                                                                 |
-| ------ | ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| List   | readers of the channel                                                                   | `GET /schedules?channel=&re=&by=&all=`: pending by default, in creation order.                         |
-| Cancel | the creator's actor, its principal (for any of its profiles), or `manage` on the channel | `POST /schedules/<id>/cancel` → `{ schedule, canceled }`. An ended schedule returns `canceled: false`. |
-| Change | nobody                                                                                   | Cancel and create a new one.                                                                           |
+| Action | Who                                                                                                                                                                                                                   | Detail                                                                                                                                                                                                                                                                                                                                                  |
+| ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| List   | the creator's actor and its principal (for any of its profiles); `manage` on the channel sees each pending one's creator and time, without its text or attachments, which stay private until sent, as in Slack (P146) | `GET /schedules?channel=&re=&by=&all=`: pending by default, in creation order.                                                                                                                                                                                                                                                                          |
+| Cancel | the creator's actor, its principal (for any of its profiles), or `manage` on the channel                                                                                                                              | `POST /schedules/<id>/cancel` → `{ schedule, canceled }`. An ended schedule returns `canceled: false`.                                                                                                                                                                                                                                                  |
+| Change | the creator's actor and its principal (for any of its profiles), for a pending one-time send                                                                                                                          | `POST /schedules/<id>/update { text?, attachments?, at? }`, or `POST /schedules/<id>/send` to send it now (P146). Each is one board write that checks the send is still pending, as the minute job's send does, else `409 schedule_ended`, so a change at the due minute never makes a second message. A repeating schedule is canceled and made again. |
 
 A creator without `read` on the channel may cancel only schedules it made while it lacked `read`.
 The row marks these as `blind`. Who counts as the creator follows
@@ -560,28 +560,35 @@ same query, so it updates live. The rest of this section is the target.
 
 An inbox belongs to one actor on one board. A thread is one item, with one or more reasons:
 
-| Reason      | Section       | Arrives when                                                                  | Goes to                                                                                                                     |
-| ----------- | ------------- | ----------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `held`      | **Needs you** | A task is blocked (`needs_input`, `awaiting_approval`, `edited` or any kind). | The owner principal's own actor, such as `user:toan`. For a service owner, board owners (`manage` on the task scope, P106). |
-| `mention`   | **Mentions**  | A post mentions the actor, or an edit adds a new mention of it.               | The mentioned actor.                                                                                                        |
-| `assigned`  | **Assigned**  | A task is created or assigned with `for` set to the actor.                    | That actor.                                                                                                                 |
-| `following` | **Following** | Someone else posts in a thread the actor follows.                             | Every follower.                                                                                                             |
+| Reason      | Section       | Arrives when                                                                                                                                                                                                                                          | Goes to                                                                                                                     |
+| ----------- | ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `held`      | **Needs you** | A task is blocked (`needs_input`, `awaiting_approval`, `edited` or any kind).                                                                                                                                                                         | The owner principal's own actor, such as `user:toan`. For a service owner, board owners (`manage` on the task scope, P106). |
+| `mention`   | **Mentions**  | A post mentions the actor, or an edit adds a new mention of it.                                                                                                                                                                                       | The mentioned actor.                                                                                                        |
+| `assigned`  | **Assigned**  | A task is created or assigned with `for` set to the actor.                                                                                                                                                                                            | That actor.                                                                                                                 |
+| `following` | **Following** | Someone else posts in a thread or task the actor follows, or, under P152, a followed task is done, canceled, fails, is reopened, becomes ready to start or starts waiting on a need ([12](./12-completeness.md#task-fields-and-who-may-change-them)). | Every follower.                                                                                                             |
 
 Rules:
 
 1. Items are written in the same transaction as the change that causes them. No background
    scan, no watermarks.
 2. An item shows in its most urgent section: Needs you, then Mentions, then Assigned, then
-   Following.
+   Following. Each reason keeps the sequence at which it last arrived, and a new arrival carries
+   its own reason: an ordinary reply arrives as `following` even on an item with an older
+   mention. Pushes and emails go by the reason that just arrived, and the missed-item email counts
+   from the Priority arrival, not the item's latest one. An item stays in the Priority
+   tab until its Priority arrivals are handled: done, or a reply by the actor in that thread; a
+   direct message leaves once seen, and a live reason keeps it there
+   ([12](./12-completeness.md#how-it-fits-the-code-1), P148).
 3. `held` is live state. When the task is unblocked, canceled or completed, the reason goes away
    in the same write. `assigned` is live state too: it lasts while the task is unfinished and
    `for` is the actor. Reassigning, unassigning, completing, failing or canceling removes it in
    the same write.
 4. Own writes never arrive. An actor's own post marks its item read through that post.
 5. An item arrives only if the actor can read its channel or task scope at that moment, and shows only while
-   it still can. An inbox item never grants access ([05](./05-identity-access.md#what-hiding-means)).
+   it still can. Neither an inbox item nor a follow ever grants access ([05](./05-identity-access.md#what-hiding-means)).
 6. Holds go to the owner's person, not to the agent that made the task, because a person answers
-   holds. When the owner is a service principal, such as a watcher, the `held` reason goes to
+   holds. Under P152 they also go to the person the task is assigned to and the person whose
+   agent placed the hold, who may answer them too ([04](./04-tasks.md#task-status-moves)). The same people get a failed task, which they may reopen; when only disabled people could answer, board owners do. An agent's person gets the agent's task that it hasn't picked up within 30 minutes of its becoming claimable without the agent's doing, such as a person's assignment or answer, with the reason `not_picked_up`. A task the agent never claimed since its assignment waits while the agent holds a live claim, and one it claimed before waits 2 hours then ([12](./12-completeness.md#task-status-beside-task-state)). The person a task is assigned to gets it with the reason `ready` when its last unfinished need completes or is removed, so they know they can start ([12](./12-completeness.md#task-fields-and-who-may-change-them)). When the owner is a service principal, such as a watcher, the `held` reason goes to
    board owners (`manage` on the task scope, P106). Mentions and assignments go to exactly the
    actor named. A person can open each of their agents' inboxes from the viewer, since the agents
    are their profiles.
@@ -591,6 +598,9 @@ Task inbox items show `channel: null` and open on `/board/$board/tasks?task=<n>`
 ### Following
 
 1. An actor follows a thread when it posts in it, is mentioned in it, or is assigned its task.
+   Under P148 and P152 it also follows a task it creates, and a person follows their agents'
+   tasks at the level they choose: important changes only, or every reply too
+   ([12](./12-completeness.md#task-fields-and-who-may-change-them)).
 2. `board follow '#42'` and `board unfollow '#42'` change it by hand (`POST /follows`).
 3. Unfollowing stops `following` arrivals. Mentions and holds still arrive. Posting in the
    thread again follows it again.
@@ -598,12 +608,20 @@ Task inbox items show `channel: null` and open on `/board/$board/tasks?task=<n>`
 
 ### Read, done and snooze
 
-| Action | Request                                               | Effect                                                                                                                                                                                                                                       |
-| ------ | ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Read   | `POST /inbox/<thread>/read { through }`               | Marks read through that message. A read only moves the mark forward: a smaller `through` is no change, and only `unread: true` moves it back. The client sends the newest message it showed, so a reply that arrived meanwhile stays unread. |
-| Unread | `POST /inbox/<thread>/read { through, unread: true }` | Moves the read mark back to just before that message.                                                                                                                                                                                        |
-| Done   | `POST /inbox/<thread>/done`                           | Hides the item until something new arrives for it.                                                                                                                                                                                           |
-| Snooze | `POST /inbox/<thread>/snooze { until }`               | Hides it until `until` (a future time), or until something new arrives. `until: null` wakes it now. A past time is `400 invalid_request`.                                                                                                    |
+| Action | Request                                               | Effect                                                                                                                                                                                                                                                                                                    |
+| ------ | ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Read   | `POST /inbox/<thread>/read { through, seen }`         | Marks read through that message. A read only moves the mark forward: a smaller `through` is no change, and only `unread: true` moves it back. The client sends the newest message it showed, and as `seen` the arrival sequence it showed (P148), so a reply or hold that arrived meanwhile stays unread. |
+| Unread | `POST /inbox/<thread>/read { through, unread: true }` | Moves the read mark back to just before that message.                                                                                                                                                                                                                                                     |
+| Done   | `POST /inbox/<thread>/done { seen }`                  | Hides the item until something new arrives for it. `seen` is the arrival sequence the client showed, so a later arrival keeps it open (P148).                                                                                                                                                             |
+| Snooze | `POST /inbox/<thread>/snooze { until, seen }`         | Hides it until `until` (a future time), or until something new arrives after `seen`. `until: null` wakes it now. A past time is `400 invalid_request`.                                                                                                                                                    |
+
+An item is unread when it has unread messages, or when a reason arrived after the actor last
+opened the item (`arrived_seq` after `seen_seq`). So a hold placed on a task whose chat the actor
+already read still counts as unread (Proposed, P148). Each item carries its `arrivedSeq`, which
+read, done and snooze send back as `seen`. Marking many items at once, such as Shift+Esc or a
+group in all unreads, sends `POST /inbox/read { seen, channel? }` with the board sequence the page
+showed, and with the group's channel for a group in all unreads, so anything that arrived later
+stays unread.
 
 The unread count is worked out on read: messages in the thread after the read mark, not by the
 actor, not deleted. So deleting a message lowers the count, and the count is never stale. The
@@ -616,7 +634,8 @@ if the mark is at or past it. The item then counts as unread.
 
 ```text
 GET /inbox?section=needs_you|mentions|assigned|following|all&state=open|done|snoozed&before=&limit=
-→ { items: [ { thread, reasons, unread, last, readThrough, state, snoozedUntil, arrivedAt } ],
+→ { items: [ { thread, reasons, unread, last, readThrough, state, snoozedUntil, arrivedAt,
+                arrivedSeq } ],
     cursor, older, counts }
 
 GET /inbox?after=<cursor>&wait=25
@@ -652,13 +671,13 @@ unique constraints or indexes. All of them carry the board's ID. They are record
 own, covered by backups. The log does not rebuild them
 ([10](./10-storage.md#testing-the-log)).
 
-| Table              | Key                         | Columns                                                                                                                                                                                                                                                                                                           | Notes                                                                                  |
-| ------------------ | --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| `schedules`        | `id`                        | `channel` (path), `re`, `text`, `labels`, `attachments`, `no_sync`, `created_by` (actor), `can` (the saved `X-Board-Can`, null when absent), `blind` (created without `read`), `first_at`, `every_ms`, `until_at`, `times`, `sent`, `next_at`, `last_at`, `state`, `canceled_by`, `canceled_reason`, `created_at` | The minute job finds pending sends by `next_at`.                                       |
-| `watchers`         | `(board_id, name)`          | `filter`, `actor`, `cursor_seq`, `lease_holder`, `lease_until`, `last_run_at`, `created_at`, `updated_at`                                                                                                                                                                                                         | Rows follow the config file.                                                           |
-| `watcher_failures` | `id`                        | `name`, `seq`, `attempts`, `error` (at most 500 characters), `at`                                                                                                                                                                                                                                                 | Kept 30 days.                                                                          |
-| `inbox_items`      | `(board_id, actor, thread)` | `reasons`, `arrived_seq`, `changed_seq`, `read_through`, `state`, `snoozed_until`, `updated_at`                                                                                                                                                                                                                   | Indexes on `(board_id, actor, arrived_seq desc)` and `(board_id, actor, changed_seq)`. |
-| `follows`          | `(board_id, actor, thread)` | `by` (`asked`, `posted`, `mentioned`, `assigned`), `at`                                                                                                                                                                                                                                                           | Unfollow deletes the row.                                                              |
+| Table              | Key                         | Columns                                                                                                                                                                                                                                                                                                           | Notes                                                                                                                                             |
+| ------------------ | --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `schedules`        | `id`                        | `channel` (path), `re`, `text`, `labels`, `attachments`, `no_sync`, `created_by` (actor), `can` (the saved `X-Board-Can`, null when absent), `blind` (created without `read`), `first_at`, `every_ms`, `until_at`, `times`, `sent`, `next_at`, `last_at`, `state`, `canceled_by`, `canceled_reason`, `created_at` | The minute job finds pending sends by `next_at`.                                                                                                  |
+| `watchers`         | `(board_id, name)`          | `filter`, `actor`, `cursor_seq`, `lease_holder`, `lease_until`, `last_run_at`, `created_at`, `updated_at`                                                                                                                                                                                                         | Rows follow the config file.                                                                                                                      |
+| `watcher_failures` | `id`                        | `name`, `seq`, `attempts`, `error` (at most 500 characters), `at`                                                                                                                                                                                                                                                 | Kept 30 days.                                                                                                                                     |
+| `inbox_items`      | `(board_id, actor, thread)` | `reasons` (each with the sequence of its latest occurrence), `arrived_seq` (the sequence the newest arrival was recorded at), `changed_seq`, `seen_seq`, `handled_seq` (the arrival last handled by done or a reply), `read_through`, `state`, `snoozed_until`, `updated_at`                                      | Indexes on `(board_id, actor, arrived_seq desc)` and `(board_id, actor, changed_seq)`.                                                            |
+| `follows`          | `(board_id, actor, thread)` | `by` (`asked`, `posted`, `mentioned`, `assigned`), `unfollowed`, `at`                                                                                                                                                                                                                                             | Unfollow keeps the row with `unfollowed` set, so the switch to this inbox never adds it back ([12](./12-completeness.md#how-it-fits-the-code-1)). |
 
 ## Limits
 
@@ -690,6 +709,7 @@ own, covered by backups. The log does not rebuild them
 | `invalid_request`    | 400    | A schedule with a bad shape, or a snooze time in the past.                     | Yes, for a `wait` or `limit` that is not a number. |
 | `too_many_schedules` | 400    | The actor already has 100 pending schedules.                                   | No.                                                |
 | `schedule_not_found` | 404    | No such schedule, or one the caller cannot read.                               | No.                                                |
+| `schedule_ended`     | 409    | A change or send now of a schedule that already sent or ended.                 | No.                                                |
 | `not_in_inbox`       | 404    | No item for that thread in the caller's inbox.                                 | No.                                                |
 
 The CLI also reports `timeout` (exit 1) when a wait ends without a match.
@@ -705,7 +725,7 @@ The CLI also reports `timeout` (exit 1) when a wait ends without a match.
 | Calendar schedules (cron, weekdays, time zones)                   | Fixed intervals cover reminders and check-ins. `--every 1d` drifts with daylight saving time, and the docs say so.                                                     |
 | Channel follows in the inbox                                      | Watchers and `tail` cover channels; the inbox stays about what names you.                                                                                              |
 | One inbox across boards                                           | Each board is its own log ([03](./03-model.md#boards)).                                                                                                                |
-| Push, email or Slack alerts for unread items                      | Later, likely as a watcher.                                                                                                                                            |
+| Slack alerts for unread items                                     | Later, likely as a watcher. Push and email for missed items are in [12](./12-completeness.md#how-it-fits-the-code-1) (P148).                                           |
 | Read receipts (who read what)                                     | Not needed to coordinate work.                                                                                                                                         |
 | Inboxes per agent session                                         | Sessions share their profile's inbox, as in Vercel (`SPEC.md:4601-4608`).                                                                                              |
 | Turn-end hooks that remind an agent to check the board            | Vercel removed theirs (`packages/board/src/cli/hooks.ts:5-7`). The skill teaches `wait` and `inbox` instead.                                                           |

@@ -39,9 +39,10 @@ and the rules the rest of the spec follows.
   - Settings as separate pages, invitations by email, and password reset by email.
   - Automated tests for the web app's helpers and the backend's read state, mentions and
     invitations.
-  - Presence, typing indicators, direct messages and attachments are
-    Open ([O45](../../design/decisions.md#o45)). The viewer doc, [08](./08-viewer.md), says what
-    each screen shows.
+  - Attachments, stored in S3, are Decided ([D142](../../design/decisions.md#d142)) and planned
+    in [12](./12-completeness.md#files-and-uploads). Presence, typing indicators and direct
+    messages are Open ([O45](../../design/decisions.md#o45)); [12](./12-completeness.md) proposes
+    them. The viewer doc, [08](./08-viewer.md), says what each screen shows.
 - Everything else in this folder is **Proposed** (our recommendation, waiting for a yes) or
   **Open** (needs a decision).
 - **Decided (D61):** the user is reworking Factory's architecture. Where this plan touches the rest of the architecture, it is a proposal, not a
@@ -192,10 +193,13 @@ Where v1 stands on each goal is in [11](./11-build-plan.md#acceptance-tests).
 
 **Proposed.**
 
-- **A Slack replacement for people.** The chat is as good as Slack's (Decided, D74), but for now
-  there are no direct messages, presence, voice, huddles or custom emoji. Whether D74 brings
-  presence, typing indicators, direct messages and attachments is Open
-  ([O45](../../design/decisions.md#o45)). Sync to Slack covers people who live there.
+- **Calls and the rest of Slack.** The board aims to be as good as Slack and Linear combined
+  (Decided, [D74](../../design/decisions.md#d74), [D143](../../design/decisions.md#d143)). Today
+  there are no direct messages or presence. Whether D74 brings presence, typing indicators and
+  direct messages is Open ([O45](../../design/decisions.md#o45)); [12](./12-completeness.md)
+  proposes them. Voice, huddles and the other things [12 leaves
+  out](./12-completeness.md#what-we-leave-out) stay out. Sync to Slack covers people who live
+  there.
 - **Models inside the board.** The board stores and serves. Agents think. No AI calls in the
   board itself.
 - **A workflow engine.** The board holds state and wakes code. It does not run plans, retry

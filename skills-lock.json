@@ -1,5 +1,19 @@
 {
   "skills": {
+    "agent-browser": {
+      "commit": "bc164e7293773c52daa7444d79984543099a5c2f",
+      "computedHash": "a0dfac7503f69bcf529b2660fc79964064c4f179eb65695904ddc45fc0d99d20",
+      "skillPath": "skills/agent-browser/SKILL.md",
+      "source": "vercel-labs/agent-browser",
+      "sourceType": "github"
+    },
+    "council": {
+      "commit": "b4260d887cf22bd26617cdf86847138577d46414",
+      "computedHash": "3b6285136d0d36c0225eaa78006461a73369ba8e7cfb26d6d3c491c49a89e407",
+      "skillPath": "skills/council/SKILL.md",
+      "source": "t3dotgg/tstack",
+      "sourceType": "github"
+    },
     "domain-modeling": {
       "commit": "72188b29f453b07d5759c56e303e1542cb1cea92",
       "computedHash": "0309daaa3e5520b6a1d9c8496bb20284c478748148910730294311ee5690e364",

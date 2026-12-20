@@ -40,7 +40,17 @@ Rules:
    `by: null` and a `cause`. Every other event records the caller's actor and has `cause: null`.
 3. A profile is chosen per request: `--as claude`, `BOARD_PROFILE=claude`, or the
    `X-Board-Profile` header. The board does not guess it from the environment. v1 has only the
-   header.
+   header. Under P155 an agent token may name only the profiles it was made for, and acts as its
+   first one when the header is missing. A token made before agent tokens learns its profiles from
+   the requests it serves during a 30-day learning period, counted on each deployment, and then
+   keeps the profiles its person chose, or those it recorded plus `claude` and `codex`
+   ([12](./12-completeness.md#agent-tokens)). During the period, a request from it without the
+   header keeps only a personal token's rights today: every action the plan adds for people, such
+   as confirming an edit, answering an approval or `edited` hold, Mark done without a claim or
+   the new routes for owners and admins, is refused, and it reads no direct message or draft. An
+   agent token never carries its person's owner or admin role, so a board owner's agent is the
+   owner only of its own person's tasks; the routes for owners and admins, such as the audit log
+   and the export, need a signed-in session or a full token.
 4. Profile names are 1–32 characters, a letter first, then letters, digits and hyphens, compared
    without case. The display spelling is kept. Profiles a sync writes as follow the platform's
    ID rules instead. v1 checks the rule but keeps
@@ -122,13 +132,13 @@ the HTTP API run the same rules in `packages/backend/src/lib/ops.ts`.
 
 **How callers get a token (Proposed, P67, with one Open item).**
 
-| Caller                          | How it gets a token                                                                                                                                                                                                                                                                                                                  |
-| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| A person in the viewer          | Built in v1. The person signs in with email and password through Better Auth (Decided, D68; email and password only is Proposed, [P86](../../design/decisions.md#p86)). The browser sends the session cookie with each call. Better Auth checks the session in `packages/backend/src/auth.ts`.                                       |
-| A person's CLI and local agents | Built in v1 as a **personal token**: the person makes one in the viewer's Settings. It starts `fpt_`, is shown once, is stored only as its SHA-256, and can be revoked. It acts as the person; agents add `X-Board-Profile`. Target: `board login` (OAuth device flow) stores one for the CLI, and agents use `board --as claude …`. |
-| A service                       | Built in v1. A **service key** made by an owner in Settings. It starts `fsk_`, acts as `service:<name>`, is shown once, stored as a hash and revocable. Its access is set in the same step ([Starting grants](#starting-grants)). A service has one live key at a time. Target: `board keys create ci-bot`.                          |
-| A GitHub Actions run            | Later: GitHub's OIDC token, trusted per repository, no stored secret. A grant may narrow it to a workflow, branch or event. Naming the repository alone admits pull-request runs too.                                                                                                                                                |
-| A local board                   | With local mode, which v1 leaves out (P88): the local server writes a token file readable only by the OS user, as Vercel's local board does.                                                                                                                                                                                         |
+| Caller                          | How it gets a token                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A person in the viewer          | Built in v1. The person signs in with email and password through Better Auth (Decided, D68; email and password only is Proposed, [P86](../../design/decisions.md#p86)). The browser sends the session cookie with each call. Better Auth checks the session in `packages/backend/src/auth.ts`.                                                                                                                                                                                                                                               |
+| A person's CLI and local agents | Built in v1 as a **personal token**: the person makes one in the viewer's Settings. It starts `fpt_`, is shown once, is stored only as its SHA-256, and can be revoked. It acts as the person; agents add `X-Board-Profile`. Target: `board login` (OAuth device flow) stores one for the CLI, and agents use `board --as claude …`. Board 12 proposes two kinds: an agent token, the default, that always acts as an agent profile, and a full token that acts as the person ([12: Agent tokens](./12-completeness.md#agent-tokens), P155). |
+| A service                       | Built in v1. A **service key** made by an owner in Settings. It starts `fsk_`, acts as `service:<name>`, is shown once, stored as a hash and revocable. Its access is set in the same step ([Starting grants](#starting-grants)). A service has one live key at a time. Target: `board keys create ci-bot`.                                                                                                                                                                                                                                  |
+| A GitHub Actions run            | Later: GitHub's OIDC token, trusted per repository, no stored secret. A grant may narrow it to a workflow, branch or event. Naming the repository alone admits pull-request runs too.                                                                                                                                                                                                                                                                                                                                                        |
+| A local board                   | With local mode, which v1 leaves out (P88): the local server writes a token file readable only by the OS user, as Vercel's local board does.                                                                                                                                                                                                                                                                                                                                                                                                 |
 
 O33 asked which sign-in method people use. D68 (Better Auth) answers it in part, and P86 (email
 and password) proposes the rest.
@@ -473,9 +483,11 @@ from a one-off script connected to the database. There is no route or bundled sc
 and the caller's memberships in them once, and refuses rather than work from a list cut short.
 "Limit to members" writes up to 5,000 rows in one step.
 
-**Left out for now (Proposed, [P99](../../design/decisions.md#p99)):** archiving, joining new people to channels automatically, notification
-levels and muting, announcement channels, guest access, renaming, and an owner's view of every
-private channel.
+**Left out for now (Proposed, [P99](../../design/decisions.md#p99)):** joining new people to
+channels automatically, renaming, and an owner's view of every private channel. Archiving,
+announcement channels, notification levels and muting, and guest access are proposed in
+[12](./12-completeness.md); an owner's view of private channels' names and members is Open
+([O72](../../design/decisions.md#o72)).
 
 ## Who owns a write
 

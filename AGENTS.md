@@ -108,6 +108,14 @@ before you break it.
   **Decided (D139).** The web app's server calls Compute Engine through
   `@googleapis/compute`, Google's REST client for Compute Engine.
   **Proposed (P141)** covers how. See [docs/gcp-access.md](docs/gcp-access.md).
+- **Decided (D142–D146).** File uploads are stored in S3 (Amazon's file
+  storage, D142). The board aims to be as good as Slack and Linear combined
+  (D143). Factory has its own AWS user, `factory-admin`, with full admin
+  rights; its key is in `.envs/` (D144, [docs/aws-access.md](docs/aws-access.md)).
+  A council of Fable and Codex Astra reviews the board plan and the built
+  result (D145). The board is built from
+  [board 12](docs/plans/board/12-completeness.md), as Fable approved it,
+  wave by wave in its build order (D146).
 - Do not build features or add workspaces unless the user asks. Use a
   package when it does the job (Decided, D70: "for anything that has package, use it").
 - Code and docs that were removed stay removed. Do not restore them unless
@@ -269,6 +277,7 @@ docs/board/api.md            The board's HTTP API (Proposed, P87).
 docs/board/agents.md         How coding agents connect to the board: the setup guide a person hands
                              to their agent, and how to change the plugin (D77).
 docs/gcp-access.md           Using the Google Cloud project and key (D94, P118).
+docs/aws-access.md           Using Factory's own AWS user and key (D144).
 docs/worktrees.md            Making, setting up and removing worktrees (D125).
 plugins/factory/             The Factory plugin for Claude Code and Codex (D77): one manifest and
                              one MCP settings file each, and the shared board skill
@@ -299,6 +308,7 @@ Code guide (D60): [docs/webapp](docs/webapp/README.md).
 | Web UI code          | [docs/webapp](docs/webapp/README.md)                                                                          |
 | The board            | [board plan](docs/plans/board/README.md), [HTTP API](docs/board/api.md), [agents guide](docs/board/agents.md) |
 | Google Cloud access  | [docs/gcp-access.md](docs/gcp-access.md) (D94)                                                                |
+| AWS access           | [docs/aws-access.md](docs/aws-access.md) (D144)                                                               |
 | Worktrees            | [docs/worktrees.md](docs/worktrees.md) (D125)                                                                 |
 
 ## Commands
@@ -342,6 +352,14 @@ workspace's script with `pnpm --filter @birdwatch/factory-app <script>` or
 Docs work needs none of these. Do not start dev servers unless asked.
 Stop what you start by the PID you captured; never kill by name pattern.
 
+**Testing in the browser.** Check every change that people can see end to end
+on the dev site, <https://dev.factory.birdwatch.com>, in a real browser with
+agent-browser, after it deploys there. Follow the `e2e` skill
+([.agents/skills/e2e/SKILL.md](.agents/skills/e2e/SKILL.md)): it covers
+waiting for the deploy, signing in without printing secrets, test data on the
+shared dev site, the checks to run on each page and the report. Don't test on a
+local server. Vitest stays the tool for unit and backend tests.
+
 ## Writing docs
 
 - Plain English. Short sentences. One idea per paragraph. Tables for
@@ -371,14 +389,30 @@ Stop what you start by the PID you captured; never kill by name pattern.
 ## Skills
 
 Installed in `.agents/skills/` (Codex reads them there; `.claude/skills/`
-links to them for Claude Code). They are pinned in `skills-lock.json`; update
-with `npx skills@latest update`.
+links to them for Claude Code). Skills from other projects are pinned in
+`skills-lock.json`; update them with `npx skills@latest update`. `e2e` is our
+own and is not in the lock file.
 
-| Skill             | Use                                                                                                                                  |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `grill-with-docs` | The user starts it (`/grill-with-docs`). A long interview that stress-tests a plan and writes the results down. Loads the two below. |
-| `grilling`        | Asks the user rounds of numbered questions, each with a recommended answer.                                                          |
-| `domain-modeling` | Sharpens terms and records decisions while you talk.                                                                                 |
+| Skill             | Use                                                                                                                                     |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `grill-with-docs` | The user starts it (`/grill-with-docs`). A long interview that stress-tests a plan and writes the results down. Loads the two below.    |
+| `grilling`        | Asks the user rounds of numbered questions, each with a recommended answer.                                                             |
+| `domain-modeling` | Sharpens terms and records decisions while you talk.                                                                                    |
+| `council`         | The user says "council". Reviewers from different model makers score a plan or a change in rounds until each one is satisfied.          |
+| `agent-browser`   | Vercel's short pointer to agent-browser, a browser CLI for agents. It loads the guide that ships with the installed CLI.                |
+| `e2e`             | Ours. How to test Factory end to end on the dev site with agent-browser: waiting for the deploy, signing in, test data, checks, report. |
+
+**Council members** (the user's choice; the skill's author asks for this
+setting to live here). The council has two read-only reviewers, each at high
+reasoning effort:
+
+- **Fable**: Claude Fable 5.2 (`claude-fable-5-2`), run as a Claude Code
+  subagent with the model `fable`.
+- **Codex Astra**: GPT-6.3-Astra (`gpt-6.3-astra`), run through the Codex CLI:
+  `codex exec -m gpt-6.3-astra -s read-only -c model_reasoning_effort='"high"' -C <folder> -o <answer file> - < <brief file>`.
+
+Each reviewer gives a score out of 10 and says whether it agrees the work is
+complete. Rounds go on until both agree.
 
 **Where these skills write in this repo** (this overrides the skills'
 defaults of a root `GLOSSARY.md` and `docs/adr/`):

@@ -253,17 +253,17 @@ _A failed task keeps its reason and needs. **reopen** makes it ready again, or w
 
 ### Task actions
 
-| State                          | Owner or `manage` sees                                                         | Anyone with `label` (and matching `for`, if set) sees |
-| ------------------------------ | ------------------------------------------------------------------------------ | ----------------------------------------------------- |
-| `waiting`                      | Block, Change needs, Assign, Cancel                                            | —                                                     |
-| `ready`                        | Block, Change needs, Assign, Cancel                                            | Claim                                                 |
-| `claimed`                      | Assign, Cancel                                                                 | — (the claimant's actions are below)                  |
-| `blocked`, `needs_input`       | **Answer and unblock**, Unblock, Change needs, Assign, Cancel                  | —                                                     |
-| `blocked`, `awaiting_approval` | **Approve** (unblock), **Reject** (cancel with a reason), Change needs, Assign | —                                                     |
-| `blocked`, `edited`            | The edit, **Unblock**, Change needs, Assign, Cancel                            | —                                                     |
-| `blocked`, any other kind      | The kind and reason, Unblock, Change needs, Assign, Cancel                     | —                                                     |
-| `failed`                       | Reopen, Cancel                                                                 | —                                                     |
-| `completed`, `canceled`        | —                                                                              | —                                                     |
+| State                          | Owner or `manage` sees                                                                                                           | Anyone with `label` (and matching `for`, if set) sees |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
+| `waiting`                      | Block, Change needs, Assign, Cancel                                                                                              | —                                                     |
+| `ready`                        | Block, Change needs, Assign, Cancel                                                                                              | Claim                                                 |
+| `claimed`                      | Assign, Cancel                                                                                                                   | — (the claimant's actions are below)                  |
+| `blocked`, `needs_input`       | **Answer and unblock**, Unblock, Change needs, Assign, Cancel                                                                    | —                                                     |
+| `blocked`, `awaiting_approval` | **Approve** (unblock), **Request changes** (a reply, then back to In Progress, P151), Change needs, Assign, **Cancel task** last | —                                                     |
+| `blocked`, `edited`            | The edit, **Unblock**, Change needs, Assign, Cancel                                                                              | —                                                     |
+| `blocked`, any other kind      | The kind and reason, Unblock, Change needs, Assign, Cancel                                                                       | —                                                     |
+| `failed`                       | Reopen, Cancel                                                                                                                   | —                                                     |
+| `completed`, `canceled`        | —                                                                                                                                | —                                                     |
 
 These rights apply on the task scope (Proposed, P106): every person has `label`; board owners have `manage`.
 
@@ -324,7 +324,8 @@ Saving an edit with no change sends nothing, and an edit that would lose checkbo
 so first. A send shows at once, dimmed; if the server refuses it, the row says **Not
 sent** with **Retry**, **Edit** and **Discard**, and Retry reuses the same key. The web composer
 sends no `after` on replies, so a person never sees the `newer_message` banner; the guard stays
-for agents. Not yet: the preview toggle and attachments ("Files can't be attached yet.").
+for agents. Not yet: the preview toggle and attachments ("Files can't be attached yet."); attachments are
+planned in [12](./12-completeness.md#files-and-uploads).
 
 ## Inbox
 
@@ -332,12 +333,12 @@ Vercel's inbox is in the CLI and SDK on `main` at `a4236f4`, not yet in a releas
 API answers 501 for it. Its inspector shows none in the replay we saw. Ours puts it in the
 viewer, because a person's first question is "what needs me?" ([06](./06-realtime.md#inbox)).
 
-| Section   | Holds                                                                                                                                    |
-| --------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| Needs you | Tasks you own that are blocked, whatever the hold kind. Also held service-owned tasks for board owners (manage on the task scope, P106). |
-| Mentions  | Threads where someone mentioned you.                                                                                                     |
-| Assigned  | Tasks assigned to you.                                                                                                                   |
-| Following | New replies in threads you posted in or follow.                                                                                          |
+| Section   | Holds                                                                                                                                                                                                   |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Needs you | Tasks you own that are blocked, whatever the hold kind. Also held service-owned tasks for board owners (manage on the task scope, P106).                                                                |
+| Mentions  | Threads where someone mentioned you.                                                                                                                                                                    |
+| Assigned  | Tasks assigned to you.                                                                                                                                                                                  |
+| Following | New replies in threads and tasks you posted in or follow, and, under P148 and P152, a followed task's important changes, such as Done ([12](./12-completeness.md#task-fields-and-who-may-change-them)). |
 
 Holds on tasks your agents made come to you, because a person answers holds. Holds on
 service-owned tasks, such as a watcher's, go to board owners, who have `manage` on the task scope (Proposed, P106).
@@ -491,7 +492,10 @@ Other writes carry no key. Retries use their own checks: `revision`, `if` or cla
 - **Direct messages, presence and typing indicators.** Left out of this version. Whether chat as
   good as Slack's (Decided, D74) brings them is Open
   ([O45](../../design/decisions.md#o45); [02](./02-scope.md#non-goals-for-now)).
-- **Archiving channels, joining people to channels automatically, and notification levels.** Left
-  out for now (Proposed, [P99](../../design/decisions.md#p99)).
+  [12](./12-completeness.md) proposes them, with files, notifications and the rest of the
+  completeness plan.
+- **Joining people to channels automatically.** Left out for now (Proposed,
+  [P99](../../design/decisions.md#p99)). Archiving channels and notification levels are proposed
+  in [12](./12-completeness.md#navigation-and-notifications).
 - **Editing grants as raw JSON.** The grant pages use forms; the CLI takes files.
 - **Theming per board.** One theme.

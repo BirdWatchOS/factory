@@ -15,8 +15,8 @@ backed up.
   `packages/backend/src/lib/`. Where the plan's target differs from the code, the text says
   which one it means.
 - Everything else here is **Proposed** or **Open**. What v1 leaves out is Proposed in
-  [P88](../../design/decisions.md#p88). For storage that means attachments and their file
-  store, local mode, the grants tables, schedules, watchers, the inbox's own tables and sync. Titles join full-text search (D74) under P108.
+  [P88](../../design/decisions.md#p88). For storage that means attachments (planned in
+  [12](./12-completeness.md#files-and-uploads)), local mode, the grants tables, schedules, watchers, the inbox's own tables and sync. Titles join full-text search (D74) under P108.
 
 Vercel's behavior is cited at `vercel/board@a4236f4`, read 2026-12-07.
 
@@ -275,8 +275,11 @@ How changes reach readers live (Upstash Realtime for the viewer, long-polls for 
 
 **Not in v1 (Proposed, [P88](../../design/decisions.md#p88)).**
 
-**Open ([O40](../../design/decisions.md#o40)):** where attachment bytes go when attachments are
-built. The board's data is in Postgres ([D126](../../design/decisions.md#d126)).
+**Decided ([D142](../../design/decisions.md#d142)).** Attachment bytes are stored in S3, Amazon's
+file storage. The board's data, including a `files` table that records each file, stays in
+Postgres ([D126](../../design/decisions.md#d126)). The buckets, tables, access checks and cleanup
+are Proposed in [12: Files and uploads](./12-completeness.md#files-and-uploads)
+([P144](../../design/decisions.md#p144), [P145](../../design/decisions.md#p145)).
 
 ## Local mode
 
