@@ -785,6 +785,33 @@ describe("previews", () => {
     ]);
   });
 
+  test("a preview left failed when its last run died is given up too", async () => {
+    clock();
+    const { t, ada } = await setup();
+    const id = (await finished(t, ada, "dot.png", "image/png", await image("png", 8, 8))).id;
+    await t.finishAfterWork();
+    await ada.mutation(boardFns.post, {
+      board: "main",
+      channel: "general",
+      text: "a picture",
+      attachments: [id],
+    });
+    // Two tries failed and recorded it; the third was claimed and died before recording.
+    await t.run((db) =>
+      db.exec(sql`update files set preview_state = 'failed', preview_tried_at = ${T0}::bigint,
+        preview_attempts = 3, preview_key = null, placeholder = null where id = ${id}`),
+    );
+    clock(60_000);
+    expect(await runMutation(claimPreviewRetries, {})).toEqual([]);
+    expect(await retryPreviews()).toBe(0);
+    expect((await row(t, id)).previewState).toBe("failed");
+    clock(121_000);
+    t.published.length = 0;
+    expect(await retryPreviews()).toBe(0);
+    expect(await row(t, id)).toMatchObject({ previewState: "none", previewAttempts: 3 });
+    expect(t.published).toHaveLength(1);
+  });
+
   test("over 50 megapixels ends as none after one try", async () => {
     const { t, ada } = await setup();
     const big = new Uint8Array(

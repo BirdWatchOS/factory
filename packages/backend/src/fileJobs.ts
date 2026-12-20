@@ -52,8 +52,9 @@ export const claimPreviewRetries = internalMutation({
 });
 
 /**
- * Previews whose every try died (still pending after the last try, more than 2 minutes ago)
- * become none, so the file shows as a card, and open tabs hear of it. Up to 100.
+ * Previews with no tries left that never finished (still pending, or failed when the last try
+ * died before it could record its failure), more than 2 minutes after that try, become none, so
+ * the file shows as a card, and open tabs hear of it. Up to 100.
  */
 export const giveUpPreviews = internalMutation({
   args: {},
@@ -61,7 +62,7 @@ export const giveUpPreviews = internalMutation({
     const files = await ctx.db.many<FileRow>(
       sql`update files set preview_state = 'none'
           where id in (select id from files
-            where state = 'ready' and preview_state = 'pending'
+            where state = 'ready' and preview_state in ('pending', 'failed')
               and preview_attempts >= ${PREVIEW_TRIES}
               and preview_tried_at < ${Date.now() - 120_000}::bigint
             order by preview_tried_at, id limit 100
