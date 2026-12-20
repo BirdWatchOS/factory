@@ -1,5 +1,5 @@
 // A text file in a message (plain text, logs, code, JSON, CSV, Markdown, and names such as
-// Dockerfile): a card with a header (icon, name, size, Download) and a body with the file's
+// Dockerfile): a card with a header (icon, name, size, Open, Download) and a body with the file's
 // first lines as a highlighted code block, through the app's Markdown component, whose lazily
 // loaded highlighter does the work.
 //
@@ -10,21 +10,21 @@
 // bytes never change). It shows 12 lines; Expand shows up to 200, with a footer when the file is
 // longer. Logs and plain text wrap long lines, so even a few lines can be taller than the body:
 // the card measures that once they show, fades the bottom edge and offers Expand. If the lines
-// can't be fetched, the reserved body says so and offers the download. There is no Open: the
-// session file route sends text as a download, so the full text waits for the file page.
+// can't be fetched, the reserved body says so and offers the download. Open goes to the file
+// page's full text view (text-view.tsx), in a new tab.
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
 import { Button } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/button";
 import { SharedTooltipTrigger } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/shared-tooltip";
 import { middleTruncateAttachmentName } from "@birdwatch/factory-ui/src/vendor/t3code/components/composerInlineChip";
 import { useQuery } from "@tanstack/react-query";
-import { ChevronDownIcon, DownloadIcon, LinkIcon } from "lucide-react";
+import { ChevronDownIcon, DownloadIcon, ExternalLinkIcon, LinkIcon } from "lucide-react";
 import { type RefObject, useEffect, useRef, useState } from "react";
 
 import { CopyButton } from "~/components/copy-button";
 import { MessageText } from "~/components/message-text";
 
 import { FILE_ICONS, fileIconName, formatFileSize, languageFor, wrapsLines } from "./file-icons";
-import { downloadUrl, fetchFileLink, type FileView } from "./file-urls";
+import { downloadUrl, fetchFileLink, type FileView, openUrl } from "./file-urls";
 import { ATTACHMENT_GROUP, hoverActionLabels } from "./hover-actions";
 import { useInView } from "./use-in-view";
 
@@ -194,6 +194,19 @@ export function TextAttachment({
             </span>
           ) : null}
           <SharedTooltipTrigger
+            label="Open"
+            render={
+              <Button
+                aria-label={labels.open}
+                render={<a href={openUrl(file.id)} rel="noopener" target="_blank" />}
+                size="icon-xs"
+                variant="ghost-muted"
+              />
+            }
+          >
+            <ExternalLinkIcon aria-hidden="true" className="size-3" />
+          </SharedTooltipTrigger>
+          <SharedTooltipTrigger
             label="Download"
             render={
               <Button
@@ -261,6 +274,15 @@ export function TextAttachment({
           {expanded && head.data?.more ? (
             <span className="min-w-0">
               {moreText(lines.length, file.size)} ·{" "}
+              <a
+                className="underline underline-offset-2"
+                href={openUrl(file.id)}
+                rel="noopener"
+                target="_blank"
+              >
+                Open
+              </a>{" "}
+              ·{" "}
               <a
                 className="underline underline-offset-2"
                 download={file.name}

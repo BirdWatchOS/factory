@@ -1,4 +1,5 @@
 // The full-screen image viewer: one host in the board shell, opened from media-viewer-store.ts.
+// Its Open goes to the file page (file-page.tsx), which draws the image with the same ViewerImage.
 // It uses the copied media dialog (DialogPopup variant="media", its black backdrop) and the
 // copied media-close and media-navigation buttons. The top bar names the file, its place in the
 // gallery ("2 of 5"), who shared it and when, with Download, Open, a background switch for
@@ -78,13 +79,23 @@ export function viewerSources(
   return { first: original, better: null };
 }
 
-type Backdrop = "dark" | "light" | "checker";
+/** What a transparent image is drawn on; the background button steps through them. */
+export type Backdrop = "dark" | "light" | "checker";
 const BACKDROPS: Backdrop[] = ["dark", "light", "checker"];
-const BACKDROP_LABEL: Record<Backdrop, string> = {
+export const BACKDROP_LABEL: Record<Backdrop, string> = {
   dark: "Dark background",
   light: "Light background",
   checker: "Checkerboard background",
 };
+
+/** The background after `backdrop`, and the icon of the button that switches to it. */
+export function nextBackdrop(backdrop: Backdrop): { next: Backdrop; Icon: typeof SunIcon } {
+  const next = BACKDROPS[(BACKDROPS.indexOf(backdrop) + 1) % BACKDROPS.length]!;
+  return {
+    next,
+    Icon: backdrop === "dark" ? SunIcon : backdrop === "light" ? Grid2x2Icon : MoonIcon,
+  };
+}
 
 /** The blurred placeholder and a spinner, at the image's shape, while there is nothing to show. */
 function ViewerPlaceholder({ file }: { file: ViewerItem["file"] }) {
@@ -107,9 +118,13 @@ function ViewerPlaceholder({ file }: { file: ViewerItem["file"] }) {
   );
 }
 
-/** The picture of one item: the first source at once, the better one when it has decoded. */
-function ViewerImage({ item, backdrop }: { item: ViewerItem; backdrop: Backdrop }) {
-  const { first, better } = viewerSources(item.file, localPreview(item.file.id));
+/**
+ * The picture of one file: the first source at once, the better one when it has decoded. It fits
+ * inside --media-width and --media-height, which its container sets. The viewer and the file page
+ * both draw images with it.
+ */
+export function ViewerImage({ file, backdrop }: { file: ViewerItem["file"]; backdrop: Backdrop }) {
+  const { first, better } = viewerSources(file, localPreview(file.id));
   const [shown, setShown] = useState(first);
   useEffect(() => {
     if (!better) return;
@@ -127,10 +142,10 @@ function ViewerImage({ item, backdrop }: { item: ViewerItem; backdrop: Backdrop 
       live = false;
     };
   }, [better]);
-  if (!shown) return <ViewerPlaceholder file={item.file} />;
+  if (!shown) return <ViewerPlaceholder file={file} />;
   return (
     <img
-      alt={item.file.name}
+      alt={file.name}
       className={cn(
         "block max-h-[var(--media-height)] max-w-[var(--media-width)] rounded-sm object-contain select-none",
         backdrop === "light" && "bg-white",
@@ -199,9 +214,7 @@ function MediaViewer({ items, index }: { items: ViewerItem[]; index: number }) {
     if (action) act(action);
   };
 
-  const nextBackdrop = BACKDROPS[(BACKDROPS.indexOf(backdrop) + 1) % BACKDROPS.length]!;
-  const BackdropIcon =
-    backdrop === "dark" ? SunIcon : backdrop === "light" ? Grid2x2Icon : MoonIcon;
+  const { next: backdropAfter, Icon: BackdropIcon } = nextBackdrop(backdrop);
 
   return (
     <Dialog
@@ -266,11 +279,11 @@ function MediaViewer({ items, index }: { items: ViewerItem[]; index: number }) {
           </SharedTooltipTrigger>
           {item.file.hasAlpha ? (
             <SharedTooltipTrigger
-              label={BACKDROP_LABEL[nextBackdrop]}
+              label={BACKDROP_LABEL[backdropAfter]}
               render={
                 <Button
-                  aria-label={BACKDROP_LABEL[nextBackdrop]}
-                  onClick={() => setBackdrop(nextBackdrop)}
+                  aria-label={BACKDROP_LABEL[backdropAfter]}
+                  onClick={() => setBackdrop(backdropAfter)}
                   size="icon"
                   type="button"
                   variant="media-close"
@@ -333,7 +346,7 @@ function MediaViewer({ items, index }: { items: ViewerItem[]; index: number }) {
               {/* A refetch that makes the preview ready starts the picture again from it. */}
               <ViewerImage
                 backdrop={backdrop}
-                item={item}
+                file={item.file}
                 key={`${item.file.id}:${item.file.preview}`}
               />
             </TransformComponent>

@@ -167,8 +167,9 @@ apps/factory/            The web app (@birdwatch/factory-app, D67, D141): Next.j
                              the App Router, Turbopack, React 19.3 + React Compiler, Tailwind 4,
                              Cache Components and Partial Prefetching (port 3000 in dev).
                              src/app/: static pages for /board (D69), /chat (D123),
-                             /settings/<section> (D138), /sign-in, /invite/<token>,
-                             /forgot-password and /reset-password. layout.tsx sets
+                             /settings/<section> (D138), /files/<id> (the file page, P144),
+                             /sign-in, /invite/<token>, /forgot-password and
+                             /reset-password. layout.tsx sets
                              ensureStatic = "navigation" to keep page output static.
                              next.config.ts redirects / to /board, /settings to /settings/account and
                              /board/<board>/settings/... to the matching Settings section,
@@ -188,7 +189,8 @@ apps/factory/            The web app (@birdwatch/factory-app, D67, D141): Next.j
                              settings (the Settings page's sections, left column and Back link),
                              auth, harness-chat (the /chat pages), machines (Settings →
                              Machines), files (the files a message carries: image rows, the
-                             image viewer, video, audio, text and file cards). src/data/:
+                             image viewer, video, audio, text and file cards; and the file
+                             page with its full text view and PDF frame). src/data/:
                              the app's data layer for TanStack Query, optimistic updates (D72)
                              and live updates (D127). src/server/: rpc.ts runs public backend
                              functions (P126). session.ts checks the session. files-api.ts

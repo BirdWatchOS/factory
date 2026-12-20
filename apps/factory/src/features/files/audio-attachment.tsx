@@ -1,4 +1,4 @@
-// An audio file in a message: a card with the kind icon, the name, the size and the browser's own
+// An audio file in a message (and, wider, on the file page): a card with the kind icon, the name, the size and the browser's own
 // player, which loads nothing until it is played. The source refreshes its link like a video's,
 // and a file the browser can't play (or that is gone) says so in the player's place.
 import { middleTruncateAttachmentName } from "@birdwatch/factory-ui/src/vendor/t3code/components/composerInlineChip";
@@ -12,9 +12,12 @@ import { mediaProblemText, useMediaSource } from "./video-attachment";
 export function AudioAttachment({
   file,
   messageLink,
+  large = false,
 }: {
   file: FileView;
   messageLink?: (() => string) | undefined;
+  /** The file page's player: wider, and without the hover actions (the page has them). */
+  large?: boolean;
 }) {
   const media = useMediaSource(file);
   const message = media.problem ? mediaProblemText(media.problem, "audio") : null;
@@ -22,10 +25,10 @@ export function AudioAttachment({
   const Icon = FILE_ICONS[fileIconName(file)];
   return (
     <div
-      className={`${ATTACHMENT_GROUP} relative flex w-full max-w-[360px] min-w-0 flex-col gap-2 rounded-lg border border-border/80 bg-card px-3 py-2`}
+      className={`${ATTACHMENT_GROUP} relative flex w-full ${large ? "max-w-xl" : "max-w-[360px]"} min-w-0 flex-col gap-2 rounded-lg border border-border/80 bg-card px-3 py-2`}
       data-attachment=""
     >
-      <div className="flex min-w-0 items-center gap-3 pe-20">
+      <div className={`flex min-w-0 items-center gap-3 ${large ? "" : "pe-20"}`}>
         <span className="flex size-9 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
           <Icon aria-hidden="true" className="size-5" />
         </span>
@@ -75,7 +78,7 @@ export function AudioAttachment({
           ) : null}
         </span>
       ) : null}
-      <HoverActions file={file} messageLink={messageLink} />
+      {large ? null : <HoverActions file={file} messageLink={messageLink} />}
     </div>
   );
 }
