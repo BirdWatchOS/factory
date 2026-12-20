@@ -4,8 +4,9 @@
 // - The HTTP API (src/http.ts) charges each request once, before it routes: the token, keyed by
 //   its SHA-256 and never the raw token, and the token's principal across all its tokens. GET is
 //   a read; POST and DELETE are writes; a long poll counts once. GET .../search also counts as a
-//   search. Claim renewals count only toward their own limit. A task batch weighs one write per
-//   10 tasks.
+//   search, and POST .../files (an upload start) as an upload, even when the MCP server already
+//   charged the tool call. Claim renewals count only toward their own limit. A task batch weighs
+//   one write per 10 tasks.
 // - The MCP server (apps/factory/src/lib/mcp.ts) charges each tool call once, when the tool
 //   starts, and marks its calls to the HTTP API as preCharged.
 // - The web app's /api/rpc (apps/factory/src/server/rpc.ts) charges the signed-in person, or the

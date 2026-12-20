@@ -1,6 +1,6 @@
 import { BoardError } from "@birdwatch/factory-backend/lib/errors";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { serveMcp } from "~/lib/mcp";
 
@@ -105,11 +105,14 @@ describe.each([
         "create_task",
         "create_tasks",
         "delete_message",
+        "download_file",
         "edit_message",
+        "finish_upload",
         "inbox",
         "label_message",
         "link",
         "list_channels",
+        "list_files",
         "list_tasks",
         "list_threads",
         "manage_task",
@@ -118,8 +121,10 @@ describe.each([
         "reply",
         "search",
         "start_thread",
+        "start_upload",
         "unlink",
         "update_claim",
+        "upload_file",
         "wait_for_changes",
         "whoami",
       ].sort(),
@@ -446,6 +451,11 @@ const MINIMAL_ARGS: Record<string, Record<string, unknown>> = {
   claim_task: {},
   update_claim: { id: "1", action: "release", epoch: 1, token: "t" },
   manage_task: { id: "1", action: "reopen" },
+  upload_file: { name: "a.log", type: "text/plain", text: "x" },
+  start_upload: { name: "a.bin", type: "application/octet-stream", size: 1 },
+  finish_upload: { id: "att_aaaaaaaaaaaaaaaa" },
+  download_file: { id: "att_aaaaaaaaaaaaaaaa" },
+  list_files: { channel: "general" },
 };
 
 const READ_TOOLS = [
@@ -457,6 +467,8 @@ const READ_TOOLS = [
   "search",
   "wait_for_changes",
   "list_tasks",
+  "download_file",
+  "list_files",
 ];
 
 describe("rate limits", () => {
@@ -534,6 +546,242 @@ describe("rate limits", () => {
         charges: [[READ_TOOLS.includes(name) ? "read" : "write"]],
       });
     }
+    expect(calls).toEqual([]);
+  });
+});
+
+describe("file tools", () => {
+  const FILE = { id: "att_k3j7x2m4q7w5e5r6", name: "build.log", type: "text/plain", size: 5 };
+  const FORM = {
+    url: "https://files.test/upload",
+    fields: {
+      key: "incoming/b/att_k3j7x2m4q7w5e5r6",
+      "Content-Type": "text/plain",
+      policy: "cG9s",
+    },
+  };
+  let uploads: Array<{ url: string; entries: Array<[string, FormDataEntryValue]> }> = [];
+  let s3Status = 204;
+
+  beforeEach(() => {
+    uploads = [];
+    s3Status = 204;
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      uploads.push({ url: String(url), entries: [...(init.body as FormData).entries()] });
+      return new Response(s3Status === 204 ? null : "<Error><Code>AccessDenied</Code></Error>", {
+        status: s3Status,
+      });
+    });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  /** The board API's answers: a pending upload form, then the finished file. */
+  function boardAnswers(
+    start: { status: number; body: unknown } = {
+      status: 201,
+      body: { id: FILE.id, state: "pending", expiresAt: "2026-12-20T12:10:00.000Z", ...FORM },
+    },
+  ) {
+    reply = (call) =>
+      call.path.endsWith("/finish") ? { status: 200, body: { file: FILE } } : start;
+  }
+
+  it("upload_file starts, posts the form to S3 (fields first, file last) and finishes, charged once", async () => {
+    boardAnswers();
+    const client = await connect(false);
+    const result = await client.callTool({
+      name: "upload_file",
+      arguments: { name: "build.log", type: "text/plain", text: "hello", idempotencyKey: "u1" },
+    });
+    expect(result.isError).toBeFalsy();
+    expect(text(result)).toEqual({ file: FILE });
+    expect(calls.map((c) => [c.method, c.path])).toEqual([
+      ["POST", "/api/v1/boards/main/files"],
+      ["POST", `/api/v1/boards/main/files/${FILE.id}/finish`],
+    ]);
+    expect(calls[0]!.body).toEqual({
+      name: "build.log",
+      type: "text/plain",
+      size: 5,
+      idempotencyKey: "u1",
+    });
+    for (const call of calls) expect(call.preCharged).toBe(true);
+    // One write for the tool; the API counts the upload start toward the upload limit.
+    expect(limits.charges).toEqual([{ token: "fpt_test", charges: ["write"] }]);
+    expect(uploads).toHaveLength(1);
+    expect(uploads[0]!.url).toBe(FORM.url);
+    const names = uploads[0]!.entries.map(([name]) => name);
+    expect(names).toEqual([...Object.keys(FORM.fields), "file"]);
+    const file = uploads[0]!.entries.at(-1)![1] as File;
+    expect(await file.text()).toBe("hello");
+  });
+
+  it("upload_file counts the size in UTF-8 bytes and refuses over 50 KB without calling anything", async () => {
+    boardAnswers();
+    const client = await connect(false);
+    await client.callTool({
+      name: "upload_file",
+      arguments: { name: "a.txt", type: "text/plain", text: "é" },
+    });
+    expect((calls[0]!.body as { size: number }).size).toBe(2);
+    calls = [];
+    uploads = [];
+    const big = await client.callTool({
+      name: "upload_file",
+      arguments: { name: "a.txt", type: "text/plain", text: "é".repeat(25_601) },
+    });
+    expect(big.isError).toBe(true);
+    expect(text(big)).toEqual({
+      status: 413,
+      error: { code: "too_large", message: "Use start_upload for files over 50 KB." },
+    });
+    expect(calls).toEqual([]);
+    expect(uploads).toEqual([]);
+  });
+
+  it("nothing reaches S3 when the tool's charge or the upload charge is refused", async () => {
+    boardAnswers();
+    limits.refuse = new BoardError({
+      code: "rate_limited",
+      message: "Slow down.",
+      status: 429,
+      retryAfter: 3,
+    });
+    const client = await connect(false);
+    const args = { name: "a.txt", type: "text/plain", text: "x" };
+    const refused = await client.callTool({ name: "upload_file", arguments: args });
+    expect(text(refused)).toMatchObject({ status: 429 });
+    expect(calls).toEqual([]);
+    limits.refuse = null;
+    const error = { code: "rate_limited", message: "3 uploads a minute.", retryAfter: 9 };
+    boardAnswers({ status: 429, body: { error } });
+    const overUploads = await client.callTool({ name: "upload_file", arguments: args });
+    expect(overUploads.isError).toBe(true);
+    expect(text(overUploads)).toEqual({ status: 429, error });
+    expect(calls.map((c) => c.path)).toEqual(["/api/v1/boards/main/files"]);
+    expect(uploads).toEqual([]);
+  });
+
+  it("upload_file answers a replay of a finished upload without uploading again", async () => {
+    boardAnswers({
+      status: 200,
+      body: { id: FILE.id, state: "ready", file: FILE, replayed: true },
+    });
+    const client = await connect(false);
+    const result = await client.callTool({
+      name: "upload_file",
+      arguments: { name: "build.log", type: "text/plain", text: "hello", idempotencyKey: "u1" },
+    });
+    expect(text(result)).toEqual({ file: FILE });
+    expect(uploads).toEqual([]);
+    expect(calls).toHaveLength(1);
+  });
+
+  it("upload_file passes on S3's refusal and does not finish", async () => {
+    boardAnswers();
+    s3Status = 403;
+    const client = await connect(false);
+    const result = await client.callTool({
+      name: "upload_file",
+      arguments: { name: "a.txt", type: "text/plain", text: "x" },
+    });
+    expect(result.isError).toBe(true);
+    expect(text(result)).toMatchObject({
+      status: 502,
+      error: { code: "upload_failed", message: expect.stringContaining("AccessDenied") as unknown },
+    });
+    expect(calls).toHaveLength(1);
+  });
+
+  it("start_upload returns the form with a curl command that sends the file last", async () => {
+    boardAnswers({
+      status: 201,
+      body: {
+        id: FILE.id,
+        state: "pending",
+        expiresAt: "2026-12-20T12:10:00.000Z",
+        url: FORM.url,
+        fields: { ...FORM.fields, quoted: "it's" },
+      },
+    });
+    const client = await connect(false);
+    const result = await client.callTool({
+      name: "start_upload",
+      arguments: { name: "big.bin", type: "application/octet-stream", size: 20_000_000 },
+    });
+    expect(calls[0]!.body).toEqual({
+      name: "big.bin",
+      type: "application/octet-stream",
+      size: 20_000_000,
+    });
+    const answer = text(result) as { id: string; curl: string };
+    expect(answer.id).toBe(FILE.id);
+    expect(answer.curl).toBe(
+      "curl -sS --fail-with-body --form-string 'key=incoming/b/att_k3j7x2m4q7w5e5r6' " +
+        "--form-string 'Content-Type=text/plain' --form-string 'policy=cG9s' " +
+        "--form-string 'quoted=it'\\''s' -F 'file=@<path>' 'https://files.test/upload'",
+    );
+    expect(uploads).toEqual([]);
+  });
+
+  it("finish_upload, download_file and list_files call their routes", async () => {
+    reply = () => ({ status: 200, body: {} });
+    const client = await connect(false);
+    await client.callTool({ name: "finish_upload", arguments: { id: FILE.id } });
+    await client.callTool({ name: "download_file", arguments: { board: "ops", id: FILE.id } });
+    await client.callTool({
+      name: "list_files",
+      arguments: { root: "#42", chatOnly: true, kind: "text", q: "build", limit: 5 },
+    });
+    expect(calls.map((c) => [c.method, c.path])).toEqual([
+      ["POST", `/api/v1/boards/main/files/${FILE.id}/finish`],
+      ["GET", `/api/v1/boards/ops/files/${FILE.id}`],
+      ["GET", "/api/v1/boards/main/files"],
+    ]);
+    expect(Object.fromEntries(calls[1]!.query)).toEqual({ link: "1" });
+    expect(Object.fromEntries(calls[2]!.query)).toEqual({
+      root: "42",
+      chatOnly: "true",
+      kind: "text",
+      q: "build",
+      limit: "5",
+    });
+  });
+
+  it("refuses a file ID of the wrong shape without calling the API", async () => {
+    const client = await connect(false);
+    const result = await client.callTool({ name: "download_file", arguments: { id: "../etc" } });
+    expect(result.isError).toBe(true);
+    expect(calls).toEqual([]);
+  });
+
+  it.each([
+    ["start_thread", { channel: "db", title: "Logs" }, "messages"],
+    ["reply", { re: "42" }, "messages"],
+    ["create_task", { title: "Fix it" }, "tasks"],
+    ["edit_message", { id: "42" }, "messages/42/edit"],
+  ])("%s passes attachments on, and needs no text", async (name, args, route) => {
+    const client = await connect(false);
+    const result = await client.callTool({
+      name,
+      arguments: { ...args, attachments: [FILE.id] },
+    });
+    expect(result.isError).toBeFalsy();
+    expect(calls[0]!.path).toBe(`/api/v1/boards/main/${route}`);
+    expect(calls[0]!.body).toMatchObject({ attachments: [FILE.id] });
+    expect(calls[0]!.body).not.toHaveProperty("text");
+  });
+
+  it("refuses more than 10 attachments without calling the API", async () => {
+    const client = await connect(false);
+    const result = await client.callTool({
+      name: "reply",
+      arguments: { re: "42", attachments: Array.from({ length: 11 }, () => FILE.id) },
+    });
+    expect(result.isError).toBe(true);
     expect(calls).toEqual([]);
   });
 });
