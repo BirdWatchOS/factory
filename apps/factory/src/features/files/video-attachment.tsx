@@ -11,7 +11,7 @@
 // request): if it does, the browser can't decode it (HEVC .mov in Chrome or Firefox); if not, the
 // file is gone. Either message shows inside the video's own box, so nothing below it moves.
 import { prepareVideoFirstFrame } from "@birdwatch/factory-ui/src/vendor/t3code/lib/videoFirstFrame";
-import { type SyntheticEvent, useRef, useState } from "react";
+import { type CSSProperties, type SyntheticEvent, useRef, useState } from "react";
 
 import { formatDuration } from "./file-icons";
 import { downloadUrl, type FileView, freshOriginalUrl, originalUrl } from "./file-urls";
@@ -136,12 +136,28 @@ export function videoBox(file: Pick<FileView, "width" | "height">): Box {
     : singleImageBox({ width: 480, height: 270 });
 }
 
+/**
+ * The file page's larger box: the video's own size (1280 × 720 when unknown), no wider than the
+ * column and no taller than 70% of the window.
+ */
+export function largeVideoStyle(file: Pick<FileView, "width" | "height">): CSSProperties {
+  const width = file.width && file.height ? file.width : 1280;
+  const height = file.width && file.height ? file.height : 720;
+  return {
+    width: `min(100%, ${width}px, calc(70dvh * ${width / height}))`,
+    aspectRatio: `${width} / ${height}`,
+  };
+}
+
 export function VideoAttachment({
   file,
   messageLink,
+  large = false,
 }: {
   file: FileView;
   messageLink?: (() => string) | undefined;
+  /** The file page's player: larger, and without the hover actions (the page has them). */
+  large?: boolean;
 }) {
   const frame = useRef<HTMLDivElement>(null);
   const near = useInView(frame);
@@ -153,11 +169,15 @@ export function VideoAttachment({
       className={`${ATTACHMENT_GROUP} relative overflow-hidden rounded-lg bg-black`}
       data-attachment=""
       ref={frame}
-      style={{
-        width: `${box.width}px`,
-        maxWidth: "100%",
-        aspectRatio: `${box.width} / ${box.height}`,
-      }}
+      style={
+        large
+          ? largeVideoStyle(file)
+          : {
+              width: `${box.width}px`,
+              maxWidth: "100%",
+              aspectRatio: `${box.width} / ${box.height}`,
+            }
+      }
     >
       {media.problem === "unsupported" || media.problem === "missing" ? null : (
         <video
@@ -198,7 +218,7 @@ export function VideoAttachment({
           ) : null}
         </span>
       ) : null}
-      <HoverActions file={file} messageLink={messageLink} />
+      {large ? null : <HoverActions file={file} messageLink={messageLink} />}
     </div>
   );
 }
