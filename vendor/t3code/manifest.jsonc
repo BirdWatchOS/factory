@@ -183,6 +183,12 @@
       ],
       "why": "The app frame: the sidebar (provider, resizable rail, mobile sheet, menus) with its state rule and width limits, the 52px page header and breadcrumb, the page container, the command palette body, and the settings group card. The sidebar takes stand-ins for settings, local storage, Effect's Schema and its screen reader announcement.",
     },
+    "media-helpers": {
+      "from": "apps/web/src",
+      "to": "packages/ui/src/vendor/t3code",
+      "include": ["components/composerInlineChip.ts", "lib/videoFirstFrame.ts"],
+      "why": "Pure helpers for files in messages: the middle truncation of attachment names, and the seek that shows a video's first frame.",
+    },
     "client-runtime-helpers": {
       "from": "packages/client-runtime/src",
       "to": "packages/ui/src/vendor/t3code/client-runtime",

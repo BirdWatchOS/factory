@@ -274,7 +274,7 @@ packages/harness-provider/   The harness provider (@birdwatch/factory-harness-pr
 packages/typescript-config/  Shared tsconfig: base.json (NodeNext, strict,
                              noUncheckedIndexedAccess), used by packages/ui,
                              packages/harness-provider and scripts.
-packages/ui/                 src/vendor/t3code/ holds 74 copied T3 Code files in 7 file sets.
+packages/ui/                 src/vendor/t3code/ holds 76 copied T3 Code files in 8 file sets.
                              src/components/ holds owned shadcn/coss copies and markdown.tsx
                              (ours: hardened Streamdown); src/styles/agent.css holds their CSS;
                              src/lib/ holds stand-ins. UI libraries installed (D58). Used by
