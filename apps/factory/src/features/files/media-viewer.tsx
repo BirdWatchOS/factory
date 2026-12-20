@@ -241,7 +241,9 @@ function MediaViewer({ items, index }: { items: ViewerItem[]; index: number }) {
         variant="media"
       >
         <DialogTitle className="sr-only">Image viewer</DialogTitle>
-        <div className="absolute inset-x-0 top-0 z-20 flex min-w-0 items-center gap-2 px-2 text-white">
+        {/* A dark fade behind the top bar keeps the name and buttons readable over any page:
+            the copied media backdrop is 75% black. */}
+        <div className="absolute inset-x-0 top-0 z-20 flex min-w-0 items-center gap-2 bg-linear-to-b from-black/85 via-black/60 to-transparent px-2 pt-2 pb-6 text-white">
           <div className="flex min-w-0 flex-1 flex-col">
             <span className="truncate text-sm font-medium">{item.file.name}</span>
             <span className="truncate text-xs text-white/70">

@@ -20,7 +20,7 @@ import { type FileView, originalUrl, previewUrl } from "./file-urls";
 import { ATTACHMENT_GROUP, FULL_ACTIONS_MIN_WIDTH, HoverActions } from "./hover-actions";
 import { type Box, singleImageBox } from "./layout";
 import { localPreview } from "./local-previews";
-import { placeholderUrl } from "./placeholder";
+import { keepsPlaceholder, placeholderUrl } from "./placeholder";
 import { useAfter, useInView } from "./use-in-view";
 
 /** Originals up to this size stand in for a slow preview, and animated ones play on their own. */
@@ -186,7 +186,7 @@ export function ImageTile({
             ...(fills
               ? {}
               : { width: `${picture.width * 100}%`, height: `${picture.height * 100}%` }),
-            ...(placeholder
+            ...(placeholder && keepsPlaceholder(file.hasAlpha, settled !== null)
               ? { backgroundImage: `url("${placeholder}")`, backgroundSize: "cover" }
               : {}),
           }}

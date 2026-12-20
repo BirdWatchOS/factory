@@ -14,6 +14,7 @@ import {
   hoverActionsWidth,
 } from "./hover-actions";
 import { animatedBadge, imageLabel, pictureStack, tileSource } from "./image-attachment";
+import { keepsPlaceholder } from "./placeholder";
 import {
   MEDIA_ERR_NETWORK,
   MEDIA_ERR_SRC_NOT_SUPPORTED,
@@ -338,5 +339,14 @@ describe("video", () => {
     expect(html).toContain("aspect-ratio:202.5 / 360");
     expect(html).toContain("0:03");
     expect(html).toContain('preload="none"');
+  });
+});
+
+describe("placeholders", () => {
+  it("keeps an opaque image's placeholder, and drops a transparent one's once it shows", () => {
+    expect(keepsPlaceholder(false, false)).toBe(true);
+    expect(keepsPlaceholder(false, true)).toBe(true);
+    expect(keepsPlaceholder(true, false)).toBe(true);
+    expect(keepsPlaceholder(true, true)).toBe(false);
   });
 });
