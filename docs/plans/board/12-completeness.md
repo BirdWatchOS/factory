@@ -1827,7 +1827,10 @@ are off, every file function answers `503 files_not_set_up`, `files.settings` an
   background (Proposed). The app checks access and answers `304` with no body, so a revisited
   channel never downloads its images twice; when access is gone, the app answers `404` and the
   browser drops its copy, so someone who lost access sees an image at most once more. A profile
-  photo has `private, max-age=31536000, immutable`, because a new photo is a new file. Signing out and signing in both send
+  photo has `private, max-age=31536000, immutable`, because a new photo is a new file. Every
+  preview also has `Vercel-CDN-Cache-Control: no-store`: Vercel's CDN never stores one, and it
+  passes `Cache-Control` to the browser unchanged (with `Cache-Control` alone, it strips
+  `stale-while-revalidate`). Signing out and signing in both send
   `Clear-Site-Data: "cache"`, so the next person on a shared browser sees nothing from the last,
   even when the last session expired or was ended from another device. A membership change on
   the personal live channel refetches that person's views, so previews they can no longer read

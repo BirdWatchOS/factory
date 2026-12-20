@@ -142,6 +142,12 @@ Sources for the database (D126, D128, P128, P131, O41), live updates (D127, P127
   in `apps/factory/vercel.json` (P129).
   [Docs](https://vercel.com/docs/schedules),
   [configuration](https://vercel.com/docs/schedules/configuration).
+- Vercel's CDN strips `stale-while-revalidate` and `s-maxage` from a response whose only cache
+  header is `Cache-Control`. With `CDN-Cache-Control` or `Vercel-CDN-Cache-Control` also set,
+  it passes `Cache-Control` to the browser unchanged; `Vercel-CDN-Cache-Control` reaches neither
+  the browser nor other CDNs. The file route's previews use this (board 12, Files and uploads).
+  Read 2026-12-20: [cache-control headers](https://vercel.com/docs/caching/cache-control-headers),
+  [CDN cache](https://vercel.com/docs/caching/cdn-cache).
 
 ## Coding agent plugins and MCP (read 2026-12-07)
 

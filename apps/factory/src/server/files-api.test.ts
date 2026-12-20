@@ -157,6 +157,7 @@ describe("the session file route", () => {
       "private, max-age=300, stale-while-revalidate=86400",
     );
     expect(response.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(response.headers.get("vercel-cdn-cache-control")).toBe("no-store");
     expect(await response.text()).toBe(`webp:preview/${ID}.webp`);
     const again = await get("?preview=1", { "if-none-match": `W/"${ID}-p"` });
     expect(again.status).toBe(304);
