@@ -59,9 +59,12 @@ Rules for data:
   `q.thread` (the newest 200 replies) and `q.threadPage` (`before`, `after` or `around` a
   message), and keeps one window of pages that grows both ways as you scroll. A page loads only
   when you scroll toward an edge of the shown replies and come within 800px of it, once per
-  approach (`watchEdges`), so a panel left alone loads nothing. The list renders at most three
-  pages once you settle: a page far off the other side stops showing but stays in the window
-  with its cursor and data, and shows again when you scroll back (`growWindow`, `trimWindow`).
+  approach (`watchEdges`), so a panel left alone loads nothing. An approach made while a shown
+  page is still loading waits, and loads its page once that one lands. A failed edge page shows
+  a **Try again** row, and the next scroll toward that edge asks again (`reopenEdge`). Once you
+  settle, the list renders three pages, or four while the screen sits across two: a page far
+  off the other side stops showing but stays in the window with its cursor and data, and shows
+  again when you scroll back (`growWindow`, `trimWindow`).
   At the newest page, no reply leaves the window as new ones arrive: fill pages (`after` the last
   reply above) close the gap the newest page leaves, about one per 200 new replies. The link picker uses `linkQueries.recentThreads`
   in `features/links/queries.ts` to suggest up to 20 roots in activity order.

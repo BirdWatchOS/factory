@@ -1,9 +1,9 @@
 // The thread panel's replies, 200 at a time. One window of contiguous pages opens at the newest
 // reply, the first unread reply or a linked message, and grows both ways as you scroll; a jump
-// replaces it. The list shows at most three of its pages once you settle: a page far off the other
-// side stops showing, keeps its cursor and data, and shows again when you scroll back. At the
-// newest reply, no reply leaves the window as new ones arrive. The rules are pure in
-// thread-pages-model.ts.
+// replaces it. Once you settle, the list shows at most three of its pages while the screen sits
+// inside one page, and four while it sits across two: a page far off the other side stops
+// showing, keeps its cursor and data, and shows again when you scroll back. At the newest reply,
+// no reply leaves the window as new ones arrive. The rules are pure in thread-pages-model.ts.
 import { useStableCallback } from "@birdwatch/factory-ui/src/vendor/t3code/hooks/useStableCallback";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
@@ -113,6 +113,9 @@ export function useThreadPages({
   }, [stored, pages]);
   const [from, to] = current === null ? [0, -1] : shownSpan(current, slots);
   const loading = pending.slice(from, to + 1).some(Boolean);
+  // A shown page at an edge that failed to load: the panel offers to ask for it again.
+  const failedOlder = current !== null && failed[from] === true;
+  const failedNewer = current !== null && failed[to] === true;
 
   // A page that could not open (a linked message that is not in this thread) opens the newest.
   if (
@@ -179,6 +182,13 @@ export function useThreadPages({
   };
   const loadOlder = useStableCallback(() => grow("older"));
   const loadNewer = useStableCallback(() => grow("newer"));
+  /** Asks again for the failed page at an edge (the panel's Retry row). */
+  const retryEdge = useStableCallback((side: "older" | "newer") => {
+    if (current === null) return;
+    const [first, last] = shownSpan(current, slots);
+    const slot = slots[side === "older" ? first : last];
+    if (slot) retry(slot.key);
+  });
   /** The newest replies, marked read through the newest one (skipped replies too, as in Slack). */
   const jumpToLatest = useStableCallback(() => {
     replace(null, "latest");
@@ -232,6 +242,10 @@ export function useThreadPages({
     unreadOlder: merged.unreadOlder,
     unreadNewer: merged.unreadNewer,
     loading,
+    /** True while the shown page at that edge failed to load; retryEdge asks for it again. */
+    failedOlder,
+    failedNewer,
+    retryEdge,
     /** True while pages far off screen can stop showing; trim() lets them go. */
     canTrim: trimmed !== null,
     trim,

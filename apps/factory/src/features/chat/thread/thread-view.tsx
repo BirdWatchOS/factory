@@ -3,7 +3,9 @@
 // Opens with the parent and unread reply together when they fit, a linked message, or the end.
 // A long thread loads 200 replies at a time (use-thread-pages.ts): the opening post, Linked and
 // "N replies" show once the first page is loaded, and pages load both ways as you scroll toward an
-// edge, one per approach. At most three pages stay rendered once you settle.
+// edge, one per approach; an approach made while another page loads gets its page once that one
+// lands, and a page that fails shows a Try again row. Once you settle, three pages stay rendered,
+// or four while the screen sits across two of them.
 // It follows new replies and marks the thread read up to the replies you have actually seen.
 // After t3code@cba2f06 apps/web/src/components/ChatView.tsx (scroller column with the composer
 // under it) and apps/web/src/components/chat/MessagesTimeline.tsx.
@@ -25,6 +27,7 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/empty";
+import { Button } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/button";
 import { useStableCallback } from "@birdwatch/factory-ui/src/vendor/t3code/hooks/useStableCallback";
 import { announce } from "@birdwatch/factory-ui/src/vendor/t3code/lib/announce";
 import { useDebouncer } from "@tanstack/react-pacer";
@@ -81,7 +84,13 @@ import {
   sectionVisibleBelowStrip,
 } from "./label-nudge";
 import { ThreadHeader } from "./thread-header";
-import { type EdgeWatch, rebaseEdges, type ScrollSample, watchEdges } from "./thread-pages-model";
+import {
+  type EdgeWatch,
+  rebaseEdges,
+  reopenEdge,
+  type ScrollSample,
+  watchEdges,
+} from "./thread-pages-model";
 import { PanelScrollPill } from "./panel-scroll-pill";
 import { UnreadAboveBar } from "./unread-above-bar";
 import { type ThreadPages, useThreadPages } from "./use-thread-pages";
@@ -125,6 +134,21 @@ function scrollSample(port: HTMLElement): ScrollSample {
 }
 
 const NO_ROOM = { older: false, newer: false };
+
+/** In place of a page at an edge that failed to load: says so and asks for it again. */
+function PageRetryRow({ side, onRetry }: { side: "older" | "newer"; onRetry: () => void }) {
+  return (
+    <div
+      className="flex flex-wrap items-center justify-center gap-2 py-3 text-muted-foreground text-sm"
+      role="alert"
+    >
+      <span>Couldn't load {side === "older" ? "earlier" : "later"} replies.</span>
+      <Button onClick={onRetry} size="sm" variant="outline">
+        Try again
+      </Button>
+    </div>
+  );
+}
 
 function isEditable(target: EventTarget): boolean {
   return (
@@ -419,7 +443,9 @@ function ThreadBody({
       return key === "root" || key === "task" || !message ? null : messageNumber(message);
     })
     .filter((n) => n !== null);
-  const onlyAbove = visibleNumbers.length === 0 && visibility.visibleMessageIds.length > 0;
+  const onlyAbove =
+    visibleNumbers.length === 0 &&
+    visibility.visibleMessageIds.some((key) => !key.startsWith("retry-"));
   if (onlyAbove && rootN !== null) visibleNumbers.push(rootN);
   const lowestShown = visibleNumbers.length > 0 ? Math.min(...visibleNumbers) : null;
   const highestShown = visibleNumbers.length > 0 ? Math.max(...visibleNumbers) : null;
@@ -591,23 +617,46 @@ function ThreadBody({
   }, [anchorArmed, anchorKey, targetKey, positionThread, focus, scrollToEnd, scrollToStart]);
 
   // A page loads only when you scroll toward an edge of the shown replies and come within
-  // LOAD_MARGIN_PX of it, once per approach (watchEdges in thread-pages-model.ts). A page landing
-  // or the list settling never loads one, so a panel left alone loads nothing.
-  const { loadOlder, loadNewer, loading, canTrim, trim } = pages;
+  // LOAD_MARGIN_PX of it, once per approach (watchEdges in thread-pages-model.ts). An approach
+  // made while a shown page is still loading waits, and gets its page once there is room, even
+  // when you are already at the very top or bottom and cannot scroll on. A page landing never
+  // loads one by itself, so a panel left alone loads nothing.
+  const { loadOlder, loadNewer, loading, canTrim, trim, failedOlder, failedNewer, retryEdge } =
+    pages;
+  const roomOlder = !showOpening && !loading;
+  const roomNewer = !atLiveEnd && !loading;
   const edges = useRef<EdgeWatch | null>(null);
   useEffect(() => {
     const port = viewport.current;
     if (!anchorArmed && port) edges.current = watchEdges(null, scrollSample(port), NO_ROOM).watch;
   }, [anchorArmed]);
-  const onListScroll = (port: HTMLElement) => {
-    onScrolledChange(port.scrollTop > 0);
-    if (anchorArmed) return;
-    const room = { older: !showOpening && !loading, newer: !atLiveEnd && !loading };
-    const { watch, load } = watchEdges(edges.current, scrollSample(port), room);
+  const checkEdges = (port: HTMLElement, settled: boolean) => {
+    const room = { older: roomOlder, newer: roomNewer };
+    const { watch, load } = watchEdges(edges.current, scrollSample(port), room, { settled });
     edges.current = watch;
     if (load === "older") loadOlder();
     else if (load === "newer") loadNewer();
   };
+  const onListScroll = (port: HTMLElement) => {
+    onScrolledChange(port.scrollTop > 0);
+    if (!anchorArmed) checkEdges(port, false);
+  };
+  // Room came back (the loading page landed): an approach still waiting loads its page now.
+  const settleEdges = useStableCallback(() => {
+    const port = viewport.current;
+    if (!anchorArmed && port && edges.current !== null) checkEdges(port, true);
+  });
+  useEffect(() => {
+    if (roomOlder || roomNewer) settleEdges();
+  }, [roomOlder, roomNewer, settleEdges]);
+  // A failed edge page no longer spends its approach: the next scroll toward it, or its Try again
+  // row, asks for it again.
+  useEffect(() => {
+    if (failedOlder) edges.current = reopenEdge(edges.current, "older");
+  }, [failedOlder]);
+  useEffect(() => {
+    if (failedNewer) edges.current = reopenEdge(edges.current, "newer");
+  }, [failedNewer]);
 
   // Pages far off screen stop showing once you settle. The reply at the top of the screen keeps
   // its place while the pages above it go: the layout effect runs after every commit and acts only
@@ -799,6 +848,14 @@ function ThreadBody({
               // Keep the final line clear of both the pill and the bottom mask.
               style={{ paddingBottom: PANEL_END_PADDING_PX }}
             >
+              {failedOlder ? (
+                <MessageScrollerItem
+                  className={cn("min-w-0", PANEL_INSET_CLASS)}
+                  messageId="retry-older"
+                >
+                  <PageRetryRow onRetry={() => retryEdge("older")} side="older" />
+                </MessageScrollerItem>
+              ) : null}
               {!showOpening ? null : root.task && !root.deleted ? (
                 <MessageScrollerItem
                   className={cn(
@@ -887,6 +944,14 @@ function ThreadBody({
                   />
                 </MessageScrollerItem>
               ))}
+              {failedNewer ? (
+                <MessageScrollerItem
+                  className={cn("min-w-0", PANEL_INSET_CLASS)}
+                  messageId="retry-newer"
+                >
+                  <PageRetryRow onRetry={() => retryEdge("newer")} side="newer" />
+                </MessageScrollerItem>
+              ) : null}
               {failed.map((send) => (
                 <MessageScrollerItem
                   className={cn("min-w-0 pt-2", PANEL_INSET_CLASS)}

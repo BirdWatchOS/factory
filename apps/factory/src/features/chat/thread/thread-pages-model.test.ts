@@ -14,6 +14,7 @@ import {
   openWindow,
   pinOf,
   rebaseEdges,
+  reopenEdge,
   SHOWN_PAGES,
   shownSpan,
   type ThreadCursor,
@@ -385,6 +386,27 @@ describe("the shown pages", () => {
     // Across the middle two: one page each side stays, so nothing goes yet.
     expect(trimWindow(window, pages, [4590, 4610])).toBeNull();
   });
+  it("keeps four pages while the screen sits across two, and three once it is inside one", () => {
+    const window: ThreadWindow = {
+      ...openWindow({ around: "4700" }),
+      older: ["4600", "4400"],
+      newer: ["4799"],
+    };
+    const pages = loadAll(window, read);
+    // The reader stopped where pages 4400-4599 and 4600-4799 meet: the bound is one more page.
+    expect(trimWindow(window, pages, [4590, 4610])).toBeNull();
+    expect(shownCount(window)).toBe(SHOWN_PAGES + 1);
+    // Scrolling on into 4600-4799 lets the oldest page (4200-4399) go.
+    const trimmed = trimWindow(window, pages, [4650, 4670]);
+    expect(trimmed?.shown).toEqual({ first: "before:4600", last: "after:4799" });
+    expect(trimWindow(trimmed!, pages, [4650, 4670])).toBeNull();
+    // Five pages (4000-4999) with the screen across 4200-4399 and 4400-4599: the far one goes.
+    const five: ThreadWindow = { ...window, older: ["4600", "4400", "4200"] };
+    const fivePages = loadAll(five, read);
+    const fiveTrimmed = trimWindow(five, fivePages, [4390, 4410]);
+    expect(fiveTrimmed?.shown).toEqual({ first: "before:4200", last: "around:4700" });
+    expect(shownCount(fiveTrimmed!)).toBe(SHOWN_PAGES + 1);
+  });
   it("trims nothing before the screen is known, while a page loads, or at three pages", () => {
     const window: ThreadWindow = {
       ...openWindow({ around: "4700" }),
@@ -397,7 +419,7 @@ describe("the shown pages", () => {
     const three: ThreadWindow = { ...window, newer: [] };
     expect(trimWindow(three, loadAll(three, read), [4650, 4670])).toBeNull();
   });
-  it("scrolls a 5,000-reply thread end to end with at most three pages shown once settled", () => {
+  it("scrolls a 5,000-reply thread end to end with three pages shown once settled in one", () => {
     let window = openWindow(null);
     let up = 0;
     // Up from the newest reply to the opening post, one page per approach to the top.
@@ -527,5 +549,68 @@ describe("loading a page only when the reader scrolls toward an edge", () => {
         [700, 8900],
       ]).loads,
     ).toEqual(["older"]);
+  });
+  it("loads a page for an approach made while another page loaded, once it lands", () => {
+    // The reader pressed End, then Home while the newer page was still loading: no room above.
+    const busy = { older: false, newer: false };
+    const blocked = run(start(3000, 9000), [[0, 12000]], busy);
+    expect(blocked.loads).toEqual([]);
+    // At the very top no scroll comes; the newer page landing settles the panel with room again.
+    const settle = (watch: EdgeWatch, room = both) =>
+      watchEdges(watch, { top: 0, bottom: 21000 }, room, { settled: true });
+    const landed = settle(blocked.watch);
+    expect(landed.load).toBe("older");
+    // Once only: settling again, or staying put, loads nothing more.
+    expect(settle(landed.watch).load).toBeNull();
+    expect(run(landed.watch, [[0, 21000]]).loads).toEqual([]);
+    // Still loading: it keeps waiting.
+    expect(settle(blocked.watch, busy).load).toBeNull();
+    expect(settle(settle(blocked.watch, busy).watch).load).toBe("older");
+  });
+  it("forgets a waiting approach once the reader moves away from that edge", () => {
+    const blocked = run(start(3000, 9000), [[200, 11800]], { older: false, newer: true });
+    const away = run(blocked.watch, [[LOAD_MARGIN_PX + 1, 11000]], { older: false, newer: true });
+    expect(away.loads).toEqual([]);
+    const settled = watchEdges(
+      away.watch,
+      { top: LOAD_MARGIN_PX + 1, bottom: 11000 },
+      { older: true, newer: true },
+      { settled: true },
+    );
+    expect(settled.load).toBeNull();
+  });
+  it("never loads by settling alone, even right at an edge", () => {
+    for (const [top, bottom] of [
+      [0, 9000],
+      [9000, 0],
+    ] as const) {
+      const watch = start(top, bottom);
+      expect(watchEdges(watch, { top, bottom }, both, { settled: true }).load).toBeNull();
+    }
+  });
+  it("asks again for a failed edge page on the next approach, never by itself", () => {
+    const near = run(start(2000, 9000), [[0, 11000]]);
+    expect(near.loads).toEqual(["older"]);
+    // The page failed: the reader is still at the top, and nothing asks again on its own.
+    const reopened = reopenEdge(near.watch, "older")!;
+    expect(
+      watchEdges(reopened, { top: 0, bottom: 11000 }, both, { settled: true }).load,
+    ).toBeNull();
+    expect(run(reopened, [[0, 11000]]).loads).toEqual([]);
+    // A small scroll up from just below the top asks again, with no trip away first.
+    expect(
+      run(reopened, [
+        [300, 10700],
+        [100, 10900],
+      ]).loads,
+    ).toEqual(["older"]);
+    // Without the failure, the same scroll loads nothing: the approach was spent.
+    expect(
+      run(near.watch, [
+        [300, 10700],
+        [100, 10900],
+      ]).loads,
+    ).toEqual([]);
+    expect(reopenEdge(null, "newer")).toBeNull();
   });
 });

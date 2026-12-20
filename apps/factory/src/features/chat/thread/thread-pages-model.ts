@@ -19,7 +19,8 @@ export type ThreadFocus = "auto" | "latest" | "start";
  * replies arrive; `fill` holds the `after` cursors of the pages that close the gap it leaves above
  * itself, and `pinned` the first reply it held when the window opened, which stays in the list.
  * A jump replaces the window and bumps `generation`, which gives the list a fresh scroller.
- * `shown` is the run of pages the list renders, by slot key: at most SHOWN_PAGES once settled.
+ * `shown` is the run of pages the list renders, by slot key: once settled, at most SHOWN_PAGES
+ * while the screen sits inside one page, and one more while it sits across two (trimWindow).
  * The other pages stay in the window with their cursors and data, and show again when the reader
  * scrolls back to them.
  */
@@ -36,7 +37,10 @@ export interface ThreadWindow {
   shown: { first: string; last: string } | null;
 }
 
-/** How many pages (200 replies each) the list keeps rendered once the reader settles. */
+/**
+ * How many pages (200 replies each) the list keeps rendered once the reader settles inside one
+ * page. A screen across two pages keeps one more, so at most four pages stay rendered.
+ */
 export const SHOWN_PAGES = 3;
 
 /** How close (px) an edge of the shown replies must come before the next page loads. */
@@ -280,7 +284,9 @@ export function growWindow(
  * The window with far pages no longer shown, or null when nothing should go. Once every shown page
  * has loaded and the screen is known, while more than `max` pages show, the page farthest from
  * the screen goes, from the side with more pages beyond the screen. A side keeps at least one page
- * between the screen and its edge, so letting a page go never brings an edge near.
+ * between the screen and its edge, so letting a page go never brings an edge near. So a screen
+ * inside one page keeps `max` pages, and a screen across two pages keeps `max + 1`: the two it
+ * sits on and one beyond each.
  */
 export function trimWindow(
   window: ThreadWindow,
@@ -328,13 +334,17 @@ function screenPages(
 
 /**
  * The scroll position the edge rule last saw: how far (px) the shown replies run above and below
- * the screen, and whether each edge already loaded a page on this approach.
+ * the screen, whether each edge already loaded a page on this approach (spent), and whether an
+ * approach to it is still waiting for its page (armed: the screen came near while a shown page was
+ * loading, or before the page there could be asked for).
  */
 export interface EdgeWatch {
   top: number;
   bottom: number;
   topSpent: boolean;
   bottomSpent: boolean;
+  topArmed: boolean;
+  bottomArmed: boolean;
 }
 
 /** Where the screen is: px of content above it and below it. */
@@ -353,35 +363,65 @@ export interface EdgeRoom {
  * The edge rule, run on each scroll: a page loads only when the screen moves toward an edge and
  * is within `margin` of it, at most once per approach. An edge that loaded stays spent until the
  * screen is farther than `margin` from it again, which a landed page does by pushing the edge away.
- * A page landing, or the list settling, never loads one: only movement toward an edge does, so
- * an open panel left alone never loads a page. `prev` null starts watching from `sample`.
+ * An approach that finds no room (a shown page still loading) stays armed while the screen stays
+ * within `margin`, and loads its page as soon as there is room: on a later scroll, or when the
+ * panel settles (`settled`, run when the loading page lands). Settling never arms an edge, so a page
+ * landing never loads one on its own, and an open panel left alone never loads a page.
+ * `prev` null starts watching from `sample`.
  */
 export function watchEdges(
   prev: EdgeWatch | null,
   sample: ScrollSample,
   room: EdgeRoom,
-  margin: number = LOAD_MARGIN_PX,
+  { margin = LOAD_MARGIN_PX, settled = false }: { margin?: number; settled?: boolean } = {},
 ): { watch: EdgeWatch; load: "older" | "newer" | null } {
   if (prev === null) {
-    return { watch: { ...sample, topSpent: false, bottomSpent: false }, load: null };
+    return {
+      watch: {
+        ...sample,
+        topSpent: false,
+        bottomSpent: false,
+        topArmed: false,
+        bottomArmed: false,
+      },
+      load: null,
+    };
   }
-  let topSpent = prev.topSpent && sample.top <= margin;
-  let bottomSpent = prev.bottomSpent && sample.bottom <= margin;
+  const nearTop = sample.top <= margin;
+  const nearBottom = sample.bottom <= margin;
+  let topSpent = prev.topSpent && nearTop;
+  let bottomSpent = prev.bottomSpent && nearBottom;
+  let topArmed = prev.topArmed && nearTop && !topSpent;
+  let bottomArmed = prev.bottomArmed && nearBottom && !bottomSpent;
+  if (!settled && !topSpent && nearTop && sample.top < prev.top) topArmed = true;
+  if (!settled && !bottomSpent && nearBottom && sample.bottom < prev.bottom) bottomArmed = true;
   let load: "older" | "newer" | null = null;
-  if (!topSpent && room.older && sample.top < prev.top && sample.top <= margin) {
+  if (topArmed && room.older) {
     load = "older";
     topSpent = true;
-  } else if (!bottomSpent && room.newer && sample.bottom < prev.bottom && sample.bottom <= margin) {
+    topArmed = false;
+  } else if (bottomArmed && room.newer) {
     load = "newer";
     bottomSpent = true;
+    bottomArmed = false;
   }
-  return { watch: { ...sample, topSpent, bottomSpent }, load };
+  return { watch: { ...sample, topSpent, bottomSpent, topArmed, bottomArmed }, load };
+}
+
+/**
+ * The watch after the edge page on `side` failed to load: that approach is no longer spent, so the
+ * next scroll toward the edge asks for the page again. The failure itself never asks again, so a
+ * page that keeps failing never loops.
+ */
+export function reopenEdge(prev: EdgeWatch | null, side: "older" | "newer"): EdgeWatch | null {
+  if (prev === null) return null;
+  return side === "older" ? { ...prev, topSpent: false } : { ...prev, bottomSpent: false };
 }
 
 /**
  * The watch after the panel moved the list itself (letting a page go and keeping the screen
  * still): the new distances, and an edge that this left near counts as spent, so the move never
- * loads a page.
+ * loads a page. No approach stays armed: an armed edge is near, and a near edge is now spent.
  */
 export function rebaseEdges(
   prev: EdgeWatch | null,
@@ -392,5 +432,7 @@ export function rebaseEdges(
     ...sample,
     topSpent: (prev?.topSpent ?? false) || sample.top <= margin,
     bottomSpent: (prev?.bottomSpent ?? false) || sample.bottom <= margin,
+    topArmed: false,
+    bottomArmed: false,
   };
 }
