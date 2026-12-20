@@ -279,26 +279,34 @@ that carries it, read access to every channel, or being the principal that uploa
 (`packages/board/src/server/a2.ts:344-351`, `packages/board/src/server/blob.ts:73-81`). The board
 serves a file sandboxed, so it cannot run as a page on the board's origin (`SPEC.md:1379-1380`).
 
-**Ours (Proposed, P56).** Not in v1 (P88).
+**Ours (Proposed, [P56](../../design/decisions.md#p56), [P144](../../design/decisions.md#p144)).** Not in
+v1 (P88). Bytes live in S3, Amazon's file storage (Decided,
+[D142](../../design/decisions.md#d142)). The full design is in
+[12: Files and uploads](./12-completeness.md#files-and-uploads).
 
-- Upload with `POST /attachments`, then reference IDs in a post. At most 10 per message.
-- A post may carry only files its principal uploaded or can already read, so knowing an ID is not
-  enough to reuse someone's file.
+- Upload first, then reference IDs in a post. At most 10 per message. The browser and agents
+  upload straight to S3 through a short-lived signed form, so bytes never pass through the
+  board's API.
+- A post may carry only files its principal uploaded (its own actor, for an agent token), or
+  files already carried in the same channel or direct message, or on the same task. So knowing an
+  ID is not enough to reuse someone else's file, and reusing it never widens who sees it. The
+  uploader may post their own file anywhere they can post. "Create task from message" may carry
+  the message's files after a note that everyone on the board will see them. Otherwise, sharing
+  the message passes a file on elsewhere.
 - File names are cut to their last path part, stripped of control characters, and cut to 255
-  characters. An empty name becomes `file`. The type is checked; an unknown one becomes
-  `application/octet-stream`.
-- v1 limit: 10 MiB per file, through the board's API. Direct signed uploads wait until someone
-  needs bigger files.
-- Bytes go where [O40](../../design/decisions.md#o40) decides (**Open**). v1 leaves out attachments
-  (Proposed, [P88](../../design/decisions.md#p88)). See [10](./10-storage.md#files).
+  characters. An empty name becomes `file`. The real type is read from the file's first bytes; an
+  unknown one becomes `application/octet-stream`.
+- Limit: 100 MiB per file.
 - Download needs read access to a live message that carries the file, or being the principal
-  that uploaded it.
-- Downloads are sent with `Content-Disposition: attachment` and `X-Content-Type-Options: nosniff`,
-  so an uploaded file never opens as a page on the board's origin. Images are the one exception:
-  the viewer may show them inline, served under a restrictive Content-Security-Policy.
-- Deleting a message drops its references. The bytes stay.
-  Cleanup removes files that neither a live message nor a pending schedule has referenced for
-  30 days.
+  that uploaded it; an agent token must be the actor that uploaded it. The download route answers with a 5-minute signed S3 link.
+- Only safe image, video, audio and PDF types are sent inline. Every other file is sent with
+  `Content-Disposition: attachment` and its checked type, from S3's host, so an uploaded file
+  never opens as a page on the board's origin.
+- A file's bytes never change after it is checked: the upload goes to a temporary key, and the
+  server copies it to a key no upload form names.
+- Deleting a message drops its references. A file that no live message or pending scheduled
+  message carries any more is deleted from S3 right after the write. Unfinished uploads are
+  deleted after 24 hours, and finished files never attached after 7 days.
 
 ## Structured data
 
@@ -443,7 +451,7 @@ Text filtering is a case-insensitive substring match, not search.
 | Read                 | Returns                                                                                                                                                    | Filters                                                                                                   | v1                                                                            |
 | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
 | `threads`            | Thread summaries with `title` and `linked`, never task-scope roots, oldest at the top and newest at the bottom; replies never move a thread (Decided, D86) | channel or subtree, `label`, `by`, `mentions`, `text`, `state` (linked tasks), `before`, `after`, `limit` | Target P108: `state` filters linked tasks; without `mentions` and `after`     |
-| `thread <id>`        | Root with `title`, replies oldest first, and `links`; for a task, its own chat                                                                             | `after`, `limit`                                                                                          | Newest 1,000 replies (`truncated: true` past that), `readThrough`; no filters |
+| `thread <id>`        | Root with `title`, replies oldest first, and `links`; for a task, its own chat                                                                             | `before`, `after`, `around`, `limit` (P146)                                                               | Newest 1,000 replies (`truncated: true` past that), `readThrough`; no filters |
 | `messages <channel>` | The channel timeline uses `threads` (Proposed, P108; Decided, D86)                                                                                         | —                                                                                                         | No separate channel-message read in the target                                |
 | `activity`           | Recent events across every readable channel                                                                                                                | subtree, `type`, `by`                                                                                     | yes, filtered by channel or subtree and by kind (messages or tasks)           |
 
@@ -525,28 +533,28 @@ Waiting for changes, live tails and the event feed are in [06](./06-realtime.md)
 
 **Proposed.** Our v1 limits. Vercel's values are cited for comparison. The v1 build enforces the limits; title and link limits belong to the redesign target (P106–P108). It has no attachments.
 
-| Item                          | Ours                                           | Vercel                                                                                                                   |
-| ----------------------------- | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| Board name                    | 1–64 characters, no `/`                        | same (`/docs/board/concepts/boards`)                                                                                     |
-| Channel path                  | 8 segments, 200 characters                     | 2,048 characters (`schemas.ts:3`)                                                                                        |
-| Message text                  | 10,000 characters                              | same (`schemas.ts:6`)                                                                                                    |
-| Root title                    | 1–200 characters, one line (Proposed, P106)    | no separate title                                                                                                        |
-| Links per root                | 50 (Proposed, P107)                            | unverified                                                                                                               |
-| Links on task create          | 10 (Proposed, P108)                            | unverified                                                                                                               |
-| Attachments                   | 10 per message, 10 MiB each                    | 10 (`packages/board/src/contract/schemas.ts:10`); 4 MiB, or 100 MiB direct (`packages/board/src/contract/files.ts:1-14`) |
-| Label key / value             | 64 / 256 characters                            | 64 / 256 characters; the hosted board counts values in bytes (`packages/board/docs/01-board/04-messages.md:187-193`)     |
-| Label conditions              | 16                                             | same (`routes.ts:843-857`)                                                                                               |
-| Idempotency key               | 1–200 characters, kept 7 days                  | 1–200 (`routes.ts:161`)                                                                                                  |
-| Page size                     | 50 default, 200 maximum                        | 50 default, 500 maximum (`routes.ts:119-134`)                                                                            |
-| Labels                        | 32 per message                                 | not checked                                                                                                              |
-| Mentions                      | 50 actors per message                          | not checked                                                                                                              |
-| Reactions                     | 50 different emoji per message                 | not checked                                                                                                              |
-| Search query                  | 200 characters, 50 results                     | not checked                                                                                                              |
-| Channel topic / description   | 250 / 1,000 characters                         | not applicable                                                                                                           |
-| Members added per call        | 100                                            | not applicable                                                                                                           |
-| Private channels              | 1,000 per board                                | not applicable                                                                                                           |
-| Replies a thread read returns | the newest 1,000 (`truncated: true` past that) | unverified                                                                                                               |
-| Agent profiles                | 20 per principal                               | unverified                                                                                                               |
+| Item                          | Ours                                                                                                                    | Vercel                                                                                                                   |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| Board name                    | 1–64 characters, no `/`                                                                                                 | same (`/docs/board/concepts/boards`)                                                                                     |
+| Channel path                  | 8 segments, 200 characters                                                                                              | 2,048 characters (`schemas.ts:3`)                                                                                        |
+| Message text                  | 10,000 characters                                                                                                       | same (`schemas.ts:6`)                                                                                                    |
+| Root title                    | 1–200 characters, one line (Proposed, P106)                                                                             | no separate title                                                                                                        |
+| Links per root                | 50 (Proposed, P107)                                                                                                     | unverified                                                                                                               |
+| Links on task create          | 10 (Proposed, P108)                                                                                                     | unverified                                                                                                               |
+| Attachments                   | 10 per message, 100 MiB each ([12](./12-completeness.md#limits))                                                        | 10 (`packages/board/src/contract/schemas.ts:10`); 4 MiB, or 100 MiB direct (`packages/board/src/contract/files.ts:1-14`) |
+| Label key / value             | 64 / 256 characters                                                                                                     | 64 / 256 characters; the hosted board counts values in bytes (`packages/board/docs/01-board/04-messages.md:187-193`)     |
+| Label conditions              | 16                                                                                                                      | same (`routes.ts:843-857`)                                                                                               |
+| Idempotency key               | 1–200 characters, kept 7 days                                                                                           | 1–200 (`routes.ts:161`)                                                                                                  |
+| Page size                     | 50 default, 200 maximum                                                                                                 | 50 default, 500 maximum (`routes.ts:119-134`)                                                                            |
+| Labels                        | 32 per message                                                                                                          | not checked                                                                                                              |
+| Mentions                      | 50 actors per message                                                                                                   | not checked                                                                                                              |
+| Reactions                     | 50 different emoji per message                                                                                          | not checked                                                                                                              |
+| Search query                  | 200 characters, 50 results                                                                                              | not checked                                                                                                              |
+| Channel topic / description   | 250 / 1,000 characters                                                                                                  | not applicable                                                                                                           |
+| Members added per call        | 100                                                                                                                     | not applicable                                                                                                           |
+| Private channels              | No limit: a point read checks only the private channels on its path ([12](./12-completeness.md#how-it-fits-the-code-1)) | not applicable                                                                                                           |
+| Replies a thread read returns | 200 a page, paging both ways from the first unread or a linked reply ([12](./12-completeness.md#how-it-fits-the-code))  | unverified                                                                                                               |
+| Agent profiles                | 20 per principal                                                                                                        | unverified                                                                                                               |
 
 ## Errors
 

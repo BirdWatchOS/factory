@@ -41,18 +41,18 @@ The root view carries the task state as `task`; storage keeps it in the `tasks` 
 
 Task state fields:
 
-| Field       | Type                               | Meaning                                                                      |
-| ----------- | ---------------------------------- | ---------------------------------------------------------------------------- |
-| `state`     | enum                               | `waiting`, `ready`, `claimed`, `blocked`, `completed`, `failed`, `canceled`. |
-| `owner`     | principal ID                       | The principal that made it a task. It manages the task.                      |
-| `createdBy` | actor ID                           | The actor that made it a task (such as `claude via toan`).                   |
-| `for`       | actor ID \| null                   | Assignee: only this actor may claim. `null` means anyone allowed.            |
-| `needs`     | message ID[]                       | Tasks that must complete before this one is ready. At most 20.               |
-| `claim`     | `{ actor, until, epoch }` \| null  | The live claim. The secret token is never shown.                             |
-| `epoch`     | number                             | Claim counter. Starts at 0; each new claim adds 1.                           |
-| `hold`      | `{ kind, reason, by, at }` \| null | Why the task is blocked.                                                     |
-| `result`    | string \| null                     | What the completer said, often a PR link. At most 2,000 characters.          |
-| `reason`    | string \| null                     | Why it failed or was canceled. At most 2,000 characters.                     |
+| Field       | Type                                    | Meaning                                                                                              |
+| ----------- | --------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `state`     | enum                                    | `waiting`, `ready`, `claimed`, `blocked`, `completed`, `failed`, `canceled`.                         |
+| `owner`     | principal ID                            | The principal that made it a task. It manages the task.                                              |
+| `createdBy` | actor ID                                | The actor that made it a task (such as `claude via toan`).                                           |
+| `for`       | actor ID \| null                        | Assignee: only this actor may claim. `null` means anyone allowed.                                    |
+| `needs`     | message ID[]                            | Tasks that must complete before this one is ready. At most 20.                                       |
+| `claim`     | `{ actor, until, epoch }` \| null       | The live claim. The secret token is never shown.                                                     |
+| `epoch`     | number                                  | Claim counter. Starts at 0; each new claim adds 1.                                                   |
+| `hold`      | `{ kind, reason, by, at, seq }` \| null | Why the task is blocked. `seq` is its `task.blocked` event's sequence, which an answer names (P151). |
+| `result`    | string \| null                          | What the completer said, often a PR link. At most 2,000 characters.                                  |
+| `reason`    | string \| null                          | Why it failed or was canceled. At most 2,000 characters.                                             |
 
 The board also keeps a `board.task=<state>` label on the root, so label filters and grants work
 on task state. v1 adds it when it builds a view, so reads and label filters see it; it is not
@@ -69,15 +69,15 @@ reopen; failed tasks can (`SPEC.md:3775-3783`, `packages/board/src/server/tasks.
 
 **Ours (Proposed).** The same seven.
 
-| State       | Means                                                             | Open? |
-| ----------- | ----------------------------------------------------------------- | ----- |
-| `waiting`   | Some need has not completed.                                      | yes   |
-| `ready`     | Anyone allowed may claim it.                                      | yes   |
-| `claimed`   | One actor holds a live lease on it.                               | yes   |
-| `blocked`   | Held for a person: an answer, an approval, or a fix to the brief. | yes   |
-| `completed` | Done. Its dependents may start. Final.                            | no    |
-| `failed`    | Tried and did not work. Can reopen.                               | no    |
-| `canceled`  | Will not be done. Final.                                          | no    |
+| State       | Means                                                                                                                                        | Open? |
+| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------- | ----- |
+| `waiting`   | Some need has not completed.                                                                                                                 | yes   |
+| `ready`     | Anyone allowed may claim it.                                                                                                                 | yes   |
+| `claimed`   | One actor holds a live lease on it.                                                                                                          | yes   |
+| `blocked`   | Held for a person (an answer, an approval, or a fix to the brief), or parked in Triage or Backlog ([Task status moves](#task-status-moves)). | yes   |
+| `completed` | Done. Its dependents may start. Final.                                                                                                       | no    |
+| `failed`    | Tried and did not work. Can reopen.                                                                                                          | no    |
+| `canceled`  | Will not be done. Final.                                                                                                                     | no    |
 
 ![Task state machine: waiting, ready, claimed, blocked, and the three finished states](./images/task-states.png)
 
@@ -96,6 +96,9 @@ Three kinds of caller move a task:
 
 **Proposed ([P106](../../design/decisions.md#p106)).** Every person has read, post, react and label on the task scope. Board owners have manage. A service needs grants covering `*` or the exact pattern `~tasks`, which can limit a key to tasks. No private channel hides a task.
 
+People also move tasks by status, under the rules in [Task status moves](#task-status-moves)
+(Proposed, P151, P152).
+
 Claiming a ready task needs `label` on the task scope. Creating a task needs `post`; adding labels
 or claiming at once also needs `label` ([05](./05-identity-access.md#permissions)).
 
@@ -108,25 +111,25 @@ the actor that claimed it. Vercel works the same way (`packages/board/docs/01-bo
 **Proposed.** `C` = claimant, `O` = owner, `S` = server. Any request on a task the caller cannot
 read is `404 message_not_found`; a readable thread that is not a task is `404 not_a_task`.
 
-| From                          | Action                                                                | To                                                | Who                                           | Rules and refusals                                                                                                                                           |
-| ----------------------------- | --------------------------------------------------------------------- | ------------------------------------------------- | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| (new task)                    | create                                                                | `waiting` if any need is unfinished, else `ready` | anyone with `post` on the task scope          | `claim: true` claims in the same write and fails the whole write if it cannot (`task_waiting`, `task_assigned`). Links are checked in the same write (P108). |
-| `waiting`                     | last need completes                                                   | `ready`                                           | S                                             | Same transaction as the completion.                                                                                                                          |
-| `ready`                       | claim                                                                 | `claimed`                                         | anyone with `label`, who matches `for` if set | `409 task_waiting`, `task_blocked`, `task_finished`, `task_assigned` or `task_claimed`, checked in that order.                                               |
-| `claimed`                     | renew                                                                 | `claimed`                                         | C                                             | Sets `until = now + lease`. Wrong or stale proof: `409 claim_lost`.                                                                                          |
-| `claimed`                     | release                                                               | `ready`                                           | C                                             | Keeps `for`.                                                                                                                                                 |
-| `claimed`                     | lease runs out                                                        | `ready`                                           | S                                             | `task.expired`; see [Expiry](#expiry). Keeps `for`.                                                                                                          |
-| `claimed`                     | complete                                                              | `completed`                                       | C                                             | Optional `result`. Readies dependents whose needs are now all complete, in the same transaction.                                                             |
-| `claimed`                     | fail                                                                  | `failed`                                          | C                                             | `reason` required. Dependents keep waiting.                                                                                                                  |
-| `claimed`                     | block                                                                 | `blocked`                                         | C                                             | `reason` required, `kind` optional. Ends the claim.                                                                                                          |
-| `waiting`, `ready`            | block                                                                 | `blocked`                                         | O                                             | `reason` required. Live claim: `409 task_claimed` (the owner must cancel or wait).                                                                           |
-| `blocked`                     | unblock                                                               | `ready`, or `waiting` if a need is unfinished     | O                                             | Not blocked and open: no change. Finished: `409 task_finished`.                                                                                              |
-| `failed`                      | reopen                                                                | `ready`, or `waiting`                             | O                                             | Clears `reason`. Keeps the ID and dependents. Open task: no change. Completed or canceled: `409 task_finished`.                                              |
-| any open                      | assign                                                                | same                                              | O                                             | Sets or clears `for`. A live claim stays. Finished: `409 task_finished`.                                                                                     |
-| `waiting`, `ready`, `blocked` | change needs                                                          | `waiting`/`ready`, or stays `blocked`             | O                                             | Live claim: `409 task_claimed`. Bad graph: `400 invalid_needs`.                                                                                              |
-| any open, `failed`            | cancel                                                                | `canceled`                                        | O                                             | `reason` required. Ends any claim, clears any hold.                                                                                                          |
-| `waiting`, `ready`, `claimed` | the root is edited by an actor other than the one that made it a task | `blocked` (kind `edited`)                         | S                                             | Ends any claim. The claimant should not keep working from a brief that changed under them.                                                                   |
-| any open, `failed`            | root deleted                                                          | `canceled` (reason `deleted`)                     | S                                             | An already canceled task keeps its reason. A completed task's root cannot be deleted while other tasks need it: `409 task_needed`.                           |
+| From                          | Action                                                                | To                                                | Who                                                                                                    | Rules and refusals                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| ----------------------------- | --------------------------------------------------------------------- | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| (new task)                    | create                                                                | `waiting` if any need is unfinished, else `ready` | anyone with `post` on the task scope                                                                   | `claim: true` claims in the same write and fails the whole write if it cannot (`task_waiting`, `task_assigned`). Links are checked in the same write (P108).                                                                                                                                                                                                                                                                                |
+| `waiting`                     | last need completes                                                   | `ready`                                           | S                                                                                                      | Same transaction as the completion.                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `ready`                       | claim                                                                 | `claimed`                                         | anyone with `label`, who matches `for` if set, or, claiming by ID, whose own person `for` names (P151) | `409 task_waiting`, `task_blocked`, `task_finished`, `task_assigned` or `task_claimed`, checked in that order.                                                                                                                                                                                                                                                                                                                              |
+| `claimed`                     | renew                                                                 | `claimed`                                         | C                                                                                                      | Sets `until = now + lease`. Wrong or stale proof: `409 claim_lost`.                                                                                                                                                                                                                                                                                                                                                                         |
+| `claimed`                     | release                                                               | `ready`                                           | C                                                                                                      | Keeps `for`, except that outside In Review it gives back the assignee a claim replaced ([Agent events](#agent-events)).                                                                                                                                                                                                                                                                                                                     |
+| `claimed`                     | lease runs out                                                        | `ready`                                           | S                                                                                                      | `task.expired`; see [Expiry](#expiry). Keeps `for`, except that outside In Review it gives back the assignee a claim replaced.                                                                                                                                                                                                                                                                                                              |
+| `claimed`                     | complete                                                              | `completed`                                       | C                                                                                                      | Optional `result`. Readies dependents whose needs are now all complete, in the same transaction.                                                                                                                                                                                                                                                                                                                                            |
+| `claimed`                     | fail                                                                  | `failed`                                          | C                                                                                                      | `reason` required. Dependents keep waiting.                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `claimed`                     | block                                                                 | `blocked`                                         | C                                                                                                      | `reason` required, `kind` optional. Ends the claim.                                                                                                                                                                                                                                                                                                                                                                                         |
+| `waiting`, `ready`            | block                                                                 | `blocked`                                         | O                                                                                                      | `reason` required. Live claim: `409 task_claimed` (the owner must cancel or wait).                                                                                                                                                                                                                                                                                                                                                          |
+| `blocked`                     | unblock                                                               | `ready`, or `waiting` if a need is unfinished     | O, and the people [Task status moves](#task-status-moves) names                                        | Not blocked and open: no change. Finished: `409 task_finished`. Clears only the hold: a parked task stays `blocked`. Carries the hold's sequence and the root's revision as shown; a change since is `409 hold_changed`. Both may be left out, as today, except on an approval hold. With `changes: true` (Request changes), a reply is required and the status moves to In Progress, unless the task is parked, which stays parked (P151). |
+| `failed`                      | reopen                                                                | `ready`, or `waiting`                             | O, and the people [Task status moves](#task-status-moves) names                                        | Clears `reason`. Keeps the ID and dependents. Open task: no change. Completed or canceled: `409 task_finished`.                                                                                                                                                                                                                                                                                                                             |
+| any open                      | assign                                                                | same                                              | O, and the people [12's table](./12-completeness.md#task-fields-and-who-may-change-them) names         | Sets or clears `for`. A live claim stays if the new assignee is its claimant; otherwise the claim ends, which needs `endClaim` (P151). Finished: `409 task_finished`.                                                                                                                                                                                                                                                                       |
+| `waiting`, `ready`, `blocked` | change needs                                                          | `waiting`/`ready`, or stays `blocked`             | O, and the people [12's table](./12-completeness.md#task-fields-and-who-may-change-them) names         | Live claim: `409 task_claimed`. Bad graph: `400 invalid_needs`.                                                                                                                                                                                                                                                                                                                                                                             |
+| any open, `failed`            | cancel                                                                | `canceled`                                        | O, and the people [Task status moves](#task-status-moves) names                                        | `reason` required. Ends any claim, clears any hold.                                                                                                                                                                                                                                                                                                                                                                                         |
+| `waiting`, `ready`, `claimed` | the root is edited by an actor other than the one that made it a task | `blocked` (kind `edited`)                         | S                                                                                                      | Ends any claim. The claimant should not keep working from a brief that changed under them. P152 refines when: [Edits by others](#task-status-moves).                                                                                                                                                                                                                                                                                        |
+| any open, `failed`            | root deleted                                                          | `canceled` (reason `deleted`)                     | the root's author, or `manage`                                                                         | A cancel under the rules of [Task status moves](#task-status-moves): a live claim needs `endClaim`, an agent never ends another actor's claim this way, and a Triage task needs a member of its team. An already canceled task keeps its reason. A completed task's root cannot be deleted while other tasks need it: `409 task_needed`.                                                                                                    |
 
 Two places where we choose one rule from Vercel's spec and code:
 
@@ -136,6 +139,88 @@ Two places where we choose one rule from Vercel's spec and code:
 - **Deleting a root.** Vercel cancels the task unless it is completed or already canceled
   (`packages/board/src/server/writes.ts:768-772`). We keep that, and also refuse to delete a
   completed root that other tasks need, so a dependent's history stays readable.
+
+## Task status moves
+
+**Proposed ([P151](../../design/decisions.md#p151), [P152](../../design/decisions.md#p152)).**
+People see a [task status](../../design/02-glossary.md#board-proposed-plan-d64) beside the task
+state ([12](./12-completeness.md#task-status-beside-task-state)). Each status move maps onto the
+transitions above, and this section is the one place that says who may make it.
+
+**Parked.** A task whose status is in the triage or backlog category is parked. Its state is
+`blocked`, so no agent can claim it, but parking does not use the task's one hold slot. The state
+is `blocked` while the task is parked or held, and opens only when neither stands.
+
+**Ending a claim.** A live claim ends through its claimant, its lease, a cancel, or a person's
+change to one task after a confirm: a status move, an assignment to another actor, or an edit of
+the title or brief. That change carries `endClaim: true`, else `409 task_claimed`. Deleting a
+task's root is a cancel, under the same rules. The claimant's next action gets `409 claim_lost`.
+Moving a claimed task back to Todo offers **and unassign** in the confirm. Bulk changes never end
+a claim; they skip claimed tasks and report them. The same rules hold on every path, today's
+owner actions included.
+
+| Move                                        | Effect on the task state                                                                                                                                                                                        | People, signed in or with a full token                                                                                   | Agents: agent tokens, or any profile                                        | Refused with                                                                                                                                                         |
+| ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Into Triage or Backlog                      | Parks it; a hold stays.                                                                                                                                                                                         | Any member; out of Triage, a member of the task's team.                                                                  | No.                                                                         | A live claim without `endClaim`: `task_claimed`.                                                                                                                     |
+| Out of Triage or Backlog, to an open status | Unparks it: `ready` or `waiting`, or stays `blocked` while a hold stands. Into a started status, assigns the mover when it has no assignee.                                                                     | Any member; out of Triage, a member of the task's team.                                                                  | No.                                                                         | —                                                                                                                                                                    |
+| Among Todo, In Progress, In Review          | None. Into a started status with no assignee, assigns the mover. Moving a held In Review task to In Progress or Todo, by a person who may approve, is Request changes ([Holds](#holds-the-person-in-the-loop)). | Any member.                                                                                                              | On tasks they hold a claim on or are assigned.                              | From a started status to Todo with a live claim, without `endClaim`: `task_claimed`.                                                                                 |
+| Done                                        | A new completion, `task.completed` with cause `manual`, from any open or failed state. Dependents become ready.                                                                                                 | Any member. Open sub-tasks are listed in the confirm.                                                                    | No: they complete through their claim.                                      | An unfinished need: `task_waiting`. A hold the caller may not answer: `task_blocked`; one it may answer is cleared. A live claim without `endClaim`: `task_claimed`. |
+| Canceled                                    | Cancel, as in the table above. Final. Deleting the root is a cancel.                                                                                                                                            | Any member, after a confirm that lists the tasks that need it.                                                           | The owner's rule, as today, but not while another actor holds a live claim. | Finished: `task_finished`.                                                                                                                                           |
+| Reopen a failed task                        | `ready` or `waiting`; the status and the assignee stay.                                                                                                                                                         | The owner, the person it is assigned to (directly or through one of their agents), and the person whose agent failed it. | The owner's rule, as today.                                                 | As in the table above.                                                                                                                                               |
+| Out of Done or Canceled                     | —                                                                                                                                                                                                               | **Open ([O71](../../design/decisions.md#o71))** for Done; never for Canceled.                                            | No.                                                                         | `task_finished`.                                                                                                                                                     |
+
+Changing a Triage task's team sends it to the new team's Triage. An agent token is a personal
+token that always acts as one of the agent profiles it was made for
+([12](./12-completeness.md#agent-tokens)). Statuses a board adds inside a category act like the
+others in that category ([12](./12-completeness.md#task-status-beside-task-state)).
+
+**Edits by others.** When anyone but the creator edits the title or brief, the task remembers it.
+While that mark stands, the task carries the `edited` hold whenever an agent could act on it: open,
+not parked, and not assigned to a person. Only an action in the task panel, where the brief shows,
+clears the mark: a person who may answer the `edited` hold answers any hold there, or moves the
+task out of Triage or Backlog there, with the brief's current revision. A move from a list row,
+the kanban layout or a bulk edit, or an answer from an inbox row, leaves the mark. So an edit
+during an approval hold keeps that hold, and approving it in the panel clears the mark too. A task
+assigned to a person never gets the hold. The editor is told before saving which agent will pause
+and who must confirm. An edit of a claimed task by anyone but its claimant, its creator included,
+ends the claim as above, so the agent takes the task again and reads the new brief.
+
+**Who answers holds.** `needs_input` and `edited`: the owner, the person the task is assigned to
+(directly or through one of their agents), and the person whose agent placed the hold.
+`awaiting_approval`: the owner, and the person whose agent asked (O34 stays Open), with
+**Approve** or **Request changes**. Each of them gets the hold in their Priority tab, and the
+people who may reopen a failed task get it there too. Every answer carries the hold's sequence
+and the root's revision as shown, so a newer hold or a changed brief is refused with
+`409 hold_changed` and shown first. The web app always sends both; an API call may leave them
+out, as agents do today, except on an approval hold (`400 invalid_request`). Request changes on a
+parked task records the reply and clears the hold, and the task stays parked.
+Agents answer `needs_input` and `edited` holds only under the owner's rule, as today, and never
+approve. When only disabled people may answer, board owners do.
+
+**Services** follow their grants: with `manage` on the task scope they act as a board owner;
+otherwise as agents.
+
+**Undo** reverses only field changes and moves between open statuses. It checks each task's
+`taskVersion` first, the sequence of its last task event, which every field change, status move,
+assignment and claim writes. It skips any task changed since, and never gives back a claim. Done and Canceled have
+no Undo.
+
+### Agent events
+
+**Proposed (P151).** The status and the assignee follow what an agent does. The task remembers
+the assignee and the status a claim replaced. Holds, failures and the same agent's later claims
+keep that memory; a person's assignment or status move clears it.
+
+| Agent event                                                                  | Task status                                                                                                                                                                                                                        | Assignee                                                                                                                                                                                     |
+| ---------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Creates a task                                                               | Todo, or Triage when its team's triage rule applies ([12](./12-completeness.md#teams)).                                                                                                                                            | As the create sets it.                                                                                                                                                                       |
+| Claims                                                                       | In Progress, if it was in an unstarted status such as Todo.                                                                                                                                                                        | The agent, if it had none, or, claimed by its ID, if it was the agent's own person.                                                                                                          |
+| Releases, or the lease ends                                                  | Back to the status the claim moved it from. In Review stays.                                                                                                                                                                       | Given back to what the claim replaced: none, so the task goes back to the pool, or the agent's person. An In Review task keeps the agent, so approved work stays with the agent that did it. |
+| Blocks for an answer or another kind                                         | Unchanged, with a badge.                                                                                                                                                                                                           | Kept, so the answer brings the task back to the same agent.                                                                                                                                  |
+| Hands over for review: blocks with `awaiting_approval` from a started status | In Review, in the same write. Claim-next skips In Review tasks, except those assigned to the caller, so after the approval the agent takes it through claim-next or by its ID. A person's Request changes moves it to In Progress. | Kept.                                                                                                                                                                                        |
+| Completes                                                                    | Done.                                                                                                                                                                                                                              | Kept.                                                                                                                                                                                        |
+| Fails                                                                        | Unchanged, with the Failed badge.                                                                                                                                                                                                  | Kept, so a reopen brings the task back to the same agent.                                                                                                                                    |
+| A person ends its claim                                                      | As the person's change sets it.                                                                                                                                                                                                    | Kept, unless that change sets another.                                                                                                                                                       |
 
 ## Claims and leases
 
@@ -201,24 +286,29 @@ then the oldest unassigned task. Unassigned tasks qualify only if the caller's o
 them, or an owner named in `--from`. It can wait for one to appear
 (`packages/board/src/server/tasks.ts:440-479, 683-694`).
 
-**Ours (Proposed, P60; channel filter [P108](../../design/decisions.md#p108)).** The same order and trust rule. Labels, assignee and `from` filter the task pool. A channel or subtree filter means tasks linked to a thread there that the caller can read; it is not a task's location.
+**Ours (Proposed, P60; channel filter [P108](../../design/decisions.md#p108)).** The same order and trust rule. Labels, assignee, `from` and, with teams, `team` (P159) filter the task pool. A channel or subtree filter means tasks linked to a thread there that the caller can read; it is not a task's location.
 
 ```bash
 board tasks claim --ready --channel db/ --label kind=bug --from user:maya --wait 10m
 ```
 
-1. If the request carries a `token` and a live claim matching the filters was made with it,
-   return that claim unchanged, as the Retry rule says. A lost response can then be retried
-   without taking a second task.
-2. Look for `ready` tasks (and tasks whose claim has lapsed) that match every `--label` and, when supplied, the linked-thread channel filter.
-3. First, the oldest one assigned to the caller (`for` = caller).
+1. If the request carries a `token`, look up the live claim made with it on this board first,
+   before any filter. If the caller may still label that task, return the claim unchanged, as the
+   Retry rule says, even if a teammate has since changed the task's links, team or labels;
+   otherwise answer `409 claim_lost`. A lost response can then be retried without taking a second
+   task.
+2. Look for `ready` tasks (and tasks whose claim has lapsed) that match every `--label` and, when supplied, the linked-thread channel filter. P151 skips parked tasks, and In Review tasks not assigned to the caller, which wait for a person.
+3. First, the oldest one assigned to the caller (`for` = caller). A task assigned to the
+   caller's person is claimed only by its ID, never here.
 4. Else, the oldest unassigned one owned by the caller's principal or a principal in `--from`.
+   P152 proposes the most urgent first, then the oldest, picked in one SQL query rather than
+   from the first 1,000 rows ([12](./12-completeness.md#how-it-fits-the-code-2)).
 5. Claim it in the same transaction. Two racing callers never get the same task.
 6. Nothing found: wait up to `--wait`, waking on task events, then return `null`
    (CLI exit code 1, reason `nothing_ready`).
 
 The HTTP call (Proposed, P108) is `POST /tasks/claim` with `channel` (optional: the whole board when left
-out), `labels`, `from`, `lease`, `token` and `wait`. One call waits at most 25 seconds; the
+out), `labels`, `from`, `team`, `lease`, `token` and `wait`. One call waits at most 25 seconds; the
 server tries again about every second. With nothing ready it answers
 `{ "task": null, "reason": "nothing_ready" }`. The viewer's **Claim next** button does the same
 without waiting.
@@ -226,7 +316,10 @@ without waiting.
 **Why the owner rule matters.** A task's brief is an instruction. An agent should only take
 instructions from people it trusts. By default that is its own principal: the person whose agent
 it is. `--from` widens it on purpose. **Open (O30):** should a board have a list of trusted task
-owners, so a team's workers do not each need `--from`? We suggest waiting until a team asks.
+owners, so a team's workers do not each need `--from`? With teams (P159), our leaning is a team
+setting that lets team members' agents take unassigned tasks that team members created. Under that
+setting, an edit by a team member needs no `edited` hold, because those agents already trust that
+member.
 
 ## Needs: tasks that wait for tasks
 
@@ -249,8 +342,8 @@ leaks (`packages/board/src/server/tasks.ts:301-407`, `SPEC.md:3859-3892`).
 | Valid need | An existing task whose root is not deleted, readable by the caller, on the same board, not canceled, not itself.                                                                                                                                   |
 | Count      | At most 20 needs per task.                                                                                                                                                                                                                         |
 | Ready      | When every need is `completed`.                                                                                                                                                                                                                    |
-| Failure    | A failed or canceled need never satisfies. The dependent keeps waiting until the owner changes its needs, reopens the need, or cancels.                                                                                                            |
-| Change     | `tasks needs '#7' '#3' '#5'` replaces the whole list. `--none` clears it. Only the owner, and not while claimed.                                                                                                                                   |
+| Failure    | A failed or canceled need never satisfies. The dependent keeps waiting until someone changes its needs, reopens the need, or cancels. Canceling a task lists the tasks that need it in the confirm.                                                |
+| Change     | `tasks needs '#7' '#3' '#5'` replaces the whole list. `--none` clears it. Any member (P152); agents only under the owner's rule. Not while claimed, unless a person's change carries `endClaim`.                                                   |
 | Cycles     | Only added edges are checked. The walk counts distinct tasks reached. It skips the needs of completed tasks. All task roots share the task scope; channel privacy does not affect the graph. More than 500 tasks, or a cycle: `400 invalid_needs`. |
 | Privacy    | One error message for missing, unreadable, non-task and cyclic needs.                                                                                                                                                                              |
 
@@ -270,12 +363,12 @@ list; `edited` is reserved for automatic holds. A reply does not unblock (`SPEC.
 
 **Ours (Proposed, P62).** The same model, with the conventions written down.
 
-| Kind                | Use                                                                             | The viewer shows                                             |
-| ------------------- | ------------------------------------------------------------------------------- | ------------------------------------------------------------ |
-| `needs_input`       | The agent needs an answer to go on.                                             | The question, a reply box, and **Answer and unblock**.       |
-| `awaiting_approval` | The work is ready; a person must approve the next step (merge, release, spend). | **Approve** (unblock) and **Reject** (cancel with a reason). |
-| `edited`            | Someone else changed the brief. Board only.                                     | The edit, and **Unblock**.                                   |
-| any other           | `[a-z0-9][a-z0-9_.-]*`, at most 64 characters.                                  | The kind and the reason.                                     |
+| Kind                | Use                                                                             | The viewer shows                                                                                                          |
+| ------------------- | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `needs_input`       | The agent needs an answer to go on.                                             | The question, a reply box, and **Answer and unblock**.                                                                    |
+| `awaiting_approval` | The work is ready; a person must approve the next step (merge, release, spend). | **Approve** (unblock), **Request changes** (a reply, then back to In Progress, P151) and **Cancel task** (with a reason). |
+| `edited`            | Someone else changed the brief. Board only.                                     | The edit, and **Unblock**.                                                                                                |
+| any other           | `[a-z0-9][a-z0-9_.-]*`, at most 64 characters.                                  | The kind and the reason.                                                                                                  |
 
 Rules:
 
@@ -284,6 +377,8 @@ Rules:
    the same: `board reply '#12' "Use Raft" && board tasks unblock '#12'`.
 3. The agent that blocked usually waits on the thread
    (`board wait '#12' --type task.unblocked`, [06](./06-realtime.md#waiting)), then claims again.
+   An unblock from Request changes carries `changes: true` and the reply's ID in its payload, so
+   the agent knows its work was sent back, not approved.
 4. Hold reasons are short and plain: "Raft or Paxos for leader election?" A person reads them
    in a list.
 5. An unblock proves which credential did it, not that a person pressed the button: an agent
@@ -365,11 +460,12 @@ board tasks run --ready --channel ci/ --label kind=flaky -- ./scripts/retry-flak
 
 ## Edits and deletes
 
-**Proposed (P106, P108).** The brief is the root's `text`; the title is its `title`. Only the root's author (or that author's principal) may edit them ([03](./03-model.md#editing-and-deleting)).
+**Proposed (P106, P108).** The brief is the root's `text`; the title is its `title`. Only the root's author (or that author's principal) may edit them ([03](./03-model.md#editing-and-deleting)). P152 proposes that any member may, under the rule in [Task status moves](#task-status-moves).
 
 When the editor is not the actor that made the task (`createdBy`), an open, unblocked task goes to `blocked` with kind `edited`, and any claim ends: the task's creator agreed to the old text, not the new one. A new task's root is written by its creator, so this happens when a principal edits what its agent profile wrote.
 
-Deleting a task root cancels the task with reason `deleted` (see the transition table). Replies edit and delete like any message; they never change task state.
+Deleting a task root cancels the task with reason `deleted`, under the cancel rules in
+[Task status moves](#task-status-moves) (see the transition table). Replies edit and delete like any message; they never change task state.
 
 ## Events
 
@@ -393,7 +489,7 @@ is the editor. `task.ready`, `task.expired`, stored `task.moved` and board-cause
 | `task.completed`     | `epoch`, `result`                                                                                       | yes             |
 | `task.failed`        | `epoch`, `reason`                                                                                       | yes             |
 | `task.blocked`       | `kind`, `reason`                                                                                        | yes             |
-| `task.unblocked`     | —                                                                                                       | yes             |
+| `task.unblocked`     | `changes` and `reply`, only for Request changes (P151)                                                  | yes             |
 | `task.reopened`      | —                                                                                                       | yes             |
 | `task.assigned`      | `for`                                                                                                   | yes             |
 | `task.needs_changed` | `needs`                                                                                                 | yes             |
@@ -455,19 +551,24 @@ has the task's `title`, `channel: null`, reply count, latest reply and `linked`:
 | 409    | `task_assigned`   | Claiming a task assigned to another actor.                                                                                                                              |
 | 409    | `task_finished`   | A claim, or an owner action, on a completed or canceled task (or a failed one, except reopen and cancel). Claimant actions on a finished task get `claim_lost` instead. |
 | 409    | `task_needed`     | Deleting a completed root that other tasks need.                                                                                                                        |
+| 409    | `hold_changed`    | An answer to a hold that names an older hold, or a brief revision that changed since it was shown (P151).                                                               |
 | 409    | `claim_lost`      | A claim action with a dead, wrong or replaced proof.                                                                                                                    |
 
 ## Left out on purpose
 
 These are in Vercel's "not in v1" list too (`SPEC.md:4208-4249`), and we agree:
 
-- **Moving a task's ownership** to another principal.
+- **Moving a task's ownership** to another principal, except when an owner offboards a person
+  ([12](./12-completeness.md#people-and-admin)), so holds never wait for a disabled person.
 - **Assigning to another principal's profile.** `for` must be one of the owner's own actors or
   `null`. **Open (O31):** we may want to let a person assign work to a shared team agent. That
-  needs a rule for whose instructions the agent takes, so it waits.
+  needs a rule for whose instructions the agent takes. Our leaning ties it to the trusted-owners
+  setting above: a team names shared agents, which its members may assign to and which take
+  instructions from its members.
 - **Reopening completed work.** A review that finds a problem creates a new fix task that needs
   nothing and links to the old one. The history stays honest.
 - **Typed task results.** `result` is text. Structured output goes in a reply.
-- **Auto-assign on claim** (Vercel's open question, `SPEC.md:4233-4235`): when a lease runs out,
-  the task goes back to the pool. **Open (O32):** keep it that way, or reserve it for the last
-  claimant for a few minutes so a restarted agent can pick it up again?
+- **Keeping a task for its last claimant** (Vercel's open question, `SPEC.md:4233-4235`). Under
+  P151 a claim assigns an unassigned task to the agent, and release or a lease that ends clears
+  that assignment, so the task goes back to the pool. **Open (O32):** keep it that way, or reserve
+  it for the last claimant for a few minutes so a restarted agent can pick it up again?
