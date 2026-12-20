@@ -1,5 +1,6 @@
 // An error inside a page or panel: what went wrong, Try again and Close when the caller offers
-// them, and the details (raw message and request reference) folded away for support.
+// them, and the details (raw message and request reference) folded away for support. ErrorLine is
+// its one-line form, for a small section of a panel or the end of a list.
 // After t3code@cba2f06 apps/web/src/routes/__root.tsx (RootRouteErrorView), as route-error.tsx.
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
 import { Button } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/button";
@@ -83,6 +84,26 @@ export function ErrorState({
           <ErrorDetails error={error} />
         </EmptyContent>
       </Empty>
+    </div>
+  );
+}
+
+/** One line in place of a section that failed to load: what failed, and Try again. */
+export function ErrorLine({
+  title,
+  onRetry,
+  className,
+}: {
+  title: ReactNode;
+  onRetry: () => void;
+  className?: string;
+}) {
+  return (
+    <div role="alert" className={cn("flex min-w-0 items-center gap-2 text-sm", className)}>
+      <span className="min-w-0 truncate text-muted-foreground">{title}</span>
+      <Button className="shrink-0" onClick={onRetry} size="xs" variant="outline">
+        Try again
+      </Button>
     </div>
   );
 }

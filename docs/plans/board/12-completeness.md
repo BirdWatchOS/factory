@@ -1649,6 +1649,13 @@ Two words: a **file** is an upload stored in S3 with a row in the `files` table;
   frame gets a new link when the PDF didn't show.
 - Find every file shared in a channel, on a task or anywhere they can read in a **Files** list,
   sorted and filtered by kind, by who shared it and by name, and later with `has:file` in search.
+  The list opens in the right panel from the channel's top bar, the channel details (its 5
+  newest files), a task's "Show all" and Mod+K's Files (all files). On a channel page it
+  switches between This channel and All channels. The Images filter shows a grid of thumbnails.
+  Open in thread puts the thread in the panel with the message flashed; its Back brings the list
+  back with its filters and scroll, and focus on that row.
+- See a task's chat files under its brief, in "Shared in the chat": up to 5, then Show all. The
+  brief's own files show only under the brief, so no file shows twice.
 - Upload a profile photo with a crop step, and replace or remove it.
 - Agents upload logs, screenshots and diffs, and download files, through the HTTP API and MCP.
 
@@ -1973,11 +1980,11 @@ to object prefixes. If we turn it on:
 The composer's tray of upload chips (T3 Code already has the composer attachment styles), paste
 and drop handlers on the editor, justified image rows with the full-screen viewer, video and audio
 players, text cards, file cards, up to 3 thumbnails and an attachment badge on topic cards, the
-Files list, and an Attachments section on tasks. All built from T3 Code's copied components and
-owned code, never by editing the copied files. Today the web app shows files in messages and attaches them from the message box, the
-message editor and the New thread and New task dialogs
-(`apps/factory/src/features/files/`, see the [code guide](../../webapp/README.md#files-in-messages));
-the Files list and the Attachments section are not built yet.
+Files list, and a task's "Shared in the chat" section. All built from T3 Code's copied
+components and owned code, never by editing the copied files. Today the web app shows files in
+messages, attaches them from the message box, the message editor and the New thread and New task
+dialogs, and lists them in the Files list and a task's "Shared in the chat" section
+(`apps/factory/src/features/files/`, see the [code guide](../../webapp/README.md#files-in-messages)).
 
 ### Acceptance checks
 

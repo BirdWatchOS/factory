@@ -1,6 +1,7 @@
 // The channel page's header. The breadcrumb ("main / #eng/backend") ends in the channel's
 // title, which is also its menu (settings, copy link, mark as read), as a thread title is in
-// T3 Code. Channel search sits before the shell's panel toggles; members appear in the content header.
+// T3 Code. Channel search and the Files button (the channel's Files list in the right panel) sit
+// before the shell's panel toggles; members appear in the content header.
 // After t3code@cba2f06 apps/web/src/components/chat/ChatHeader.tsx (the title as a menu
 // trigger with a chevron on hover) and apps/web/src/components/WorkspacePageHeader.tsx callers.
 import { toastManager } from "@birdwatch/factory-ui/src/components/toast";
@@ -25,11 +26,19 @@ import {
 } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/popover";
 import { SharedTooltipTrigger } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/shared-tooltip";
 import { Spinner } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/spinner";
+import { Toggle } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/toggle";
 import { useNowMinute } from "@birdwatch/factory-ui/src/vendor/t3code/hooks/useNowMinute";
 import { useDebouncedValue } from "@tanstack/react-pacer";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Link } from "~/lib/router";
-import { CheckCheckIcon, ChevronDownIcon, LinkIcon, SearchIcon, SettingsIcon } from "lucide-react";
+import {
+  CheckCheckIcon,
+  ChevronDownIcon,
+  FilesIcon,
+  LinkIcon,
+  SearchIcon,
+  SettingsIcon,
+} from "lucide-react";
 import { type ReactNode, useState } from "react";
 
 import { Avatar, AvatarStack } from "~/components/avatar";
@@ -51,6 +60,7 @@ import { SearchLanguageHint } from "~/features/search/search-hint";
 import { actorParts, errorText } from "~/lib/board";
 import { threadSearch } from "~/lib/navigation";
 import { formatAgo, useTimeZone } from "~/lib/time";
+import { useShell } from "~/shell/shell-context";
 
 /** The search runs from this many characters. */
 const MIN_SEARCH = 2;
@@ -102,7 +112,42 @@ export function useChannelCrumbs(board: string, channel: string): PageCrumb[] {
 }
 
 export function ChannelHeaderActions({ board, channel }: { board: string; channel: string }) {
-  return <ChannelSearch board={board} channel={channel} />;
+  return (
+    <>
+      <ChannelSearch board={board} channel={channel} />
+      <ChannelFilesButton channel={channel} />
+    </>
+  );
+}
+
+/** Opens (or closes) this channel's Files list in the right panel. */
+function ChannelFilesButton({ channel }: { channel: string }) {
+  const shell = useShell();
+  const open =
+    shell.panel?.kind === "files" &&
+    shell.panel.scope !== "all" &&
+    "channel" in shell.panel.scope &&
+    shell.panel.scope.channel === channel;
+  const label = `Files in #${channel}`;
+  return (
+    <SharedTooltipTrigger
+      label={label}
+      render={
+        <Toggle
+          aria-label={label}
+          onPressedChange={(pressed) => {
+            if (pressed) shell.openFiles({ channel });
+            else shell.closePanel();
+          }}
+          pressed={open}
+          size="sm"
+          variant="ghost"
+        />
+      }
+    >
+      <FilesIcon aria-hidden="true" className="size-4" />
+    </SharedTooltipTrigger>
+  );
 }
 
 export function ChannelMembersButton({ board, channel }: { board: string; channel: string }) {
