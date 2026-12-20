@@ -28,8 +28,12 @@ import { type ChannelInfo, type Me, q, useMe } from "~/data/queries";
 import { subscribeExplicitChannelRead, useMarkChannelRead } from "~/data/read-state";
 import { authorDisplay } from "~/components/actor-name";
 import { channelPostGate } from "~/features/channels/post-gate";
+import { newThreadUploads } from "~/features/chat/new-thread-dialog";
 import { useActorNames } from "~/features/chat/queries";
 import { useDocumentActive } from "~/features/chat/use-document-active";
+import { useFileDrop } from "~/features/files/drop-target";
+import { useFilesEnabled } from "~/features/files/files-settings";
+import { uploads } from "~/features/files/upload-store";
 import { useListKeys } from "~/features/tasks/list-keys";
 import { threadSearch } from "~/lib/navigation";
 import { useTimeZone } from "~/lib/time";
@@ -266,6 +270,16 @@ function ChannelTimelineBody({
   const { membership } = info;
   const { canPost } = channelPostGate(info);
   const showIntro = showChannelIntro(pages.exhausted, rows.length);
+  // Files dropped on the timeline start a thread: the New thread dialog opens with them.
+  const filesEnabled = useFilesEnabled();
+  const drop = useFileDrop({
+    label: "Drop files to start a thread",
+    enabled: filesEnabled && canPost,
+    onFiles: (picked) => {
+      uploads.attach(newThreadUploads(board, channel), board, picked);
+      setCreating(true);
+    },
+  });
 
   const unseenCount =
     frozenAt === null ? 0 : countNew(newMessages, Math.max(frozenAt, seenThrough ?? 0), me.actor);
@@ -280,7 +294,8 @@ function ChannelTimelineBody({
   }, [ownPendingKey, scrollToEnd]);
 
   return (
-    <div className="relative flex min-h-0 flex-1 flex-col" ref={containerRef}>
+    <div className="relative flex min-h-0 flex-1 flex-col" ref={containerRef} {...drop.dropProps}>
+      {drop.overlay}
       {pages.ready ? (
         <MessageScroller>
           <MessageScrollerViewport className="scroll-fade-t" preserveScrollOnPrepend>

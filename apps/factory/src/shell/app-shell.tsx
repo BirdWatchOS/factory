@@ -38,6 +38,7 @@ import { PageChromeProvider } from "~/components/page";
 import { type Me, q } from "~/data/queries";
 import { useMarkChannelRead } from "~/data/read-state";
 import { useChannelDialogs } from "~/features/channels/channel-dialogs-store";
+import { useWindowFileDropGuard } from "~/features/files/drop-target";
 import { useMediaViewer } from "~/features/files/media-viewer-store";
 import { validateBoardSearch } from "~/lib/board-search";
 import { closeThreadSearch, taskSearch, threadSearch } from "~/lib/navigation";
@@ -146,6 +147,8 @@ function ShellProvider({ board, me, children }: { board: string; me: Me; childre
   const thread = search.task ?? search.thread ?? null;
   const task = search.task !== undefined;
 
+  // A file dropped outside every drop target never makes the tab leave the board.
+  useWindowFileDropGuard();
   const [switcher, setSwitcher] = useState({ open: false, query: "" });
   const [createChannel, setCreateChannel] = useState({ open: false, parent: "", name: "" });
   const [newTaskOpen, setNewTaskOpen] = useState(false);

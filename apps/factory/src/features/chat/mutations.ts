@@ -12,6 +12,7 @@ import {
   toggleReaction,
 } from "~/data/optimistic";
 import { useMe } from "~/data/queries";
+import { localFileViews } from "~/features/files/local-previews";
 import { api } from "~/lib/api";
 
 /** Reactions: always send `remove` explicitly, since the server only adds without it. */
@@ -111,6 +112,7 @@ export function useNewThread() {
           text: args.text ?? "",
           idempotencyKey: args.idempotencyKey,
           ...(args.labels ? { labels: args.labels } : {}),
+          attachments: localFileViews(args.attachments),
         },
         me,
         Date.now(),

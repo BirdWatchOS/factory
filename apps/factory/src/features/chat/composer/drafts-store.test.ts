@@ -134,6 +134,65 @@ describe("drafts in two tabs", () => {
     expect(a.drafts.useDraftsStore.getState().synced[ENG]).toBe(1);
   });
 
+  it("keeps a draft's finished files across a reload, and clears them with the text on send", async () => {
+    const a = await openTab();
+    const file = {
+      id: "att_aaaaaaaaaaaaaaaa",
+      name: "shot.png",
+      type: "image/png",
+      size: 2048,
+      width: 64,
+      height: 48,
+      readyAt: now,
+    };
+    a.drafts.drafts.changeAttachments(ENG, { add: [file], remove: [] });
+    // Files alone make a draft: it is stored and comes back in a new tab.
+    const b = await openTab();
+    expect(b.drafts.drafts.get(ENG).attachments).toEqual([file]);
+    expect(b.drafts.drafts.get(ENG).markdown).toBe("");
+    // A refused send's key goes when the files change.
+    b.drafts.drafts.restore(ENG, { markdown: "hi", idempotencyKey: "key-1" }, true);
+    expect(b.drafts.drafts.get(ENG)).toMatchObject({
+      idempotencyKey: "key-1",
+      attachments: [file],
+    });
+    b.drafts.drafts.changeAttachments(ENG, { add: [], remove: [file.id] });
+    expect(b.drafts.drafts.get(ENG).idempotencyKey).toBeNull();
+    b.drafts.drafts.changeAttachments(ENG, { add: [file], remove: [] });
+    b.drafts.drafts.clearText(ENG);
+    expect(JSON.parse(stored(ENG)!)).toMatchObject({ deleted: true });
+    const c = await openTab();
+    expect(c.drafts.drafts.get(ENG).attachments).toEqual([]);
+  });
+
+  it("adds and removes one tab's files without dropping another tab's", async () => {
+    const shot = (id: string) => ({
+      id,
+      name: `${id}.png`,
+      type: "image/png",
+      size: 2048,
+      width: 64,
+      height: 48,
+      readyAt: now,
+    });
+    const a = await openTab();
+    const b = await openTab();
+    let mark = storage.log.length;
+    a.drafts.drafts.changeAttachments(ENG, { add: [shot("att_a")], remove: [] });
+    b.hear(mark);
+    // Tab B pastes an image and removes it again: tab A's file stays in the draft.
+    mark = storage.log.length;
+    b.drafts.drafts.changeAttachments(ENG, { add: [shot("att_b")], remove: [] });
+    b.drafts.drafts.changeAttachments(ENG, { add: [], remove: ["att_b"] });
+    a.hear(mark);
+    expect(a.drafts.drafts.get(ENG).attachments.map((file) => file.id)).toEqual(["att_a"]);
+    expect(b.drafts.drafts.get(ENG).attachments.map((file) => file.id)).toEqual(["att_a"]);
+    // Writing what is already there writes nothing, so two tabs never echo each other.
+    mark = storage.log.length;
+    a.drafts.drafts.changeAttachments(ENG, { add: [shot("att_a")], remove: [] });
+    expect(storage.log.length).toBe(mark);
+  });
+
   it("moves drafts from the old single map", async () => {
     storage.setItem(
       "factory.drafts.v1",
@@ -177,9 +236,47 @@ describe("parseDraftEntry", () => {
     });
     expect(parseDraftEntry('{"markdown":"x","updatedAt":5}', 10)).toEqual({
       markdown: "x",
+      attachments: [],
       idempotencyKey: null,
       toolbarOpen: false,
       updatedAt: 5,
+    });
+    // Files keep only their known fields; a malformed one is dropped.
+    expect(
+      parseDraftEntry(
+        JSON.stringify({
+          markdown: "",
+          updatedAt: 5,
+          attachments: [
+            {
+              id: "att_a",
+              name: "a.png",
+              type: "image/png",
+              size: 3,
+              width: 2,
+              height: 1,
+              readyAt: 4,
+              x: 1,
+            },
+            { id: "att_b", name: "b.txt" },
+            { id: "att_c", name: "c.txt", type: "text/plain", size: 9, readyAt: 4 },
+          ],
+        }),
+        10,
+      ),
+    ).toMatchObject({
+      attachments: [
+        { id: "att_a", name: "a.png", type: "image/png", size: 3, width: 2, height: 1, readyAt: 4 },
+        {
+          id: "att_c",
+          name: "c.txt",
+          type: "text/plain",
+          size: 9,
+          width: null,
+          height: null,
+          readyAt: 4,
+        },
+      ],
     });
     expect(parseDraftEntry("not json", 10)).toBeNull();
     expect(parseDraftEntry('{"markdown":"x"}', 10)).toBeNull();

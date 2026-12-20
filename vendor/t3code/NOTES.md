@@ -21,14 +21,14 @@ How the copying works: [docs/design/11-upstream-vendoring.md](../../docs/design/
 | ------------------------ | ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `ui-primitives`          | 35    | `components/ui/*`: button, dialog, menu, popover, select, tooltip, combobox, command, sheet, input, …                                                                                                                                                       |
 | `ui-helpers`             | 4     | `hooks/useCommitOnBlur.ts`, `lib/{observeResize,safePolygon,visibleAnimation}.ts`                                                                                                                                                                           |
-| `timeline-helpers`       | 7     | `components/chat/{ThreadDetailsSection,TimelineOverlays,TimelineSystemDivider}.tsx`; `hooks/{useDeadline,useDelayedStatus,useNowMinute,useNowSecond}.ts`                                                                                                    |
+| `timeline-helpers`       | 8     | `components/chat/{ThreadDetailsSection,TimelineOverlays,TimelineSystemDivider}.tsx`, `workspaceFileDrop.ts`; `hooks/{useDeadline,useDelayedStatus,useNowMinute,useNowSecond}.ts`                                                                            |
 | `composer-helpers`       | 10    | `components/chat/{ComposerBanner,ComposerBannerStack,ComposerCommandMenuLayer,ComposerControl,ComposerPromptLengthValidation,ComposerSurface,ReadOnlyComposerBar}.tsx`, `composerFocusRedirect.ts`, `composerMenuHighlight.ts`; `lib/surfaceShortcutKey.ts` |
 | `generic-helpers`        | 7     | `components/RenderErrorBoundary.tsx`, `hooks/{useMediaQuery,useResizeDrag,useStableCallback}.ts`, `lib/{announce,documentActivity,sidebarTree}.ts`                                                                                                          |
 | `client-runtime-helpers` | 2     | From `packages/client-runtime/src`: `clock.ts`, `delayedStatus.ts`                                                                                                                                                                                          |
 | `media-helpers`          | 2     | `components/composerInlineChip.ts` (`middleTruncateAttachmentName`), `lib/videoFirstFrame.ts` (`prepareVideoFirstFrame`)                                                                                                                                    |
 | `app-shell`              | 9     | `components/ui/{sidebar.tsx,sidebarState.ts}`, `components/{CommandPaletteContent,WorkspaceBreadcrumb,WorkspacePageContainer,WorkspacePageHeader}.tsx`, `components/threadSidebarWidth.ts`, `components/settings/SettingsGroup.tsx`, `workspaceTitlebar.ts` |
 
-Eight file sets, 76 files. `timeline-helpers`, `composer-helpers`, `generic-helpers`,
+Eight file sets, 77 files. `timeline-helpers`, `composer-helpers`, `generic-helpers`,
 `media-helpers` and `client-runtime-helpers` are the code preparation file sets (D60).
 
 The file lists are explicit, not globs. A new upstream file comes in only when someone adds

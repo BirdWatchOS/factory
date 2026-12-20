@@ -1,12 +1,13 @@
 // The Tiptap editor behind the composer and the inline message editor, as a React hook. The
 // extensions and the Markdown helpers live in editor-core.ts, so tests build the same editor.
 // After t3code@cba2f06 apps/web/src/components/ComposerPromptEditorTiptap.tsx.
-import { toastManager } from "@birdwatch/factory-ui/src/components/toast";
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
 import type { Editor } from "@tiptap/core";
 import type { EditorView } from "@tiptap/pm/view";
 import { EditorContent, useEditor } from "@tiptap/react";
 import { useState } from "react";
+
+import { type Picked, takePastedFiles } from "~/features/files/intake";
 
 import { composerExtensions, INPUT_RULES } from "./editor-core";
 import { coarsePointer, type SubmitKeyHandlers } from "./extensions/submit-keys";
@@ -32,6 +33,13 @@ export interface ComposerEditorConfig {
   onLink: (editor: Editor) => boolean;
   onChange: (editor: Editor) => void;
   onFocus?: (editor: Editor) => void;
+  /**
+   * Files pasted into the editor (the paste rule in features/files/intake.ts). Returns false
+   * when this composer takes no files (uploads aren't set up), so the paste goes on as usual.
+   */
+  onFiles?: (picked: Picked) => boolean;
+  /** Mod+U: opens the file picker. Returns false when there is none. */
+  onAttach?: () => boolean;
   /** Once, when the editor holds its first text (before anyone can type). */
   onCreate?: (editor: Editor) => void;
 }
@@ -77,6 +85,16 @@ export function useComposerEditor(config: ComposerEditorConfig): Editor | null {
         handleKeyDown: (_view: EditorView, event: KeyboardEvent) => {
           if (
             (event.metaKey || event.ctrlKey) &&
+            !event.shiftKey &&
+            !event.altKey &&
+            event.key.toLowerCase() === "u" &&
+            config.onAttach?.()
+          ) {
+            event.preventDefault();
+            return true;
+          }
+          if (
+            (event.metaKey || event.ctrlKey) &&
             event.shiftKey &&
             event.key.toLowerCase() === "v"
           ) {
@@ -89,12 +107,14 @@ export function useComposerEditor(config: ComposerEditorConfig): Editor | null {
           plainPaste = false;
           const data = event.clipboardData;
           if (!data) return false;
-          const text = data.getData("text/plain");
-          if (data.files.length > 0 && text === "") {
-            event.preventDefault();
-            toastManager.add({ type: "info", title: "Files can't be attached yet." });
-            return true;
+          if (data.files.length > 0) {
+            const picked = takePastedFiles(data);
+            if (picked && config.onFiles?.(picked)) {
+              event.preventDefault();
+              return true;
+            }
           }
+          const text = data.getData("text/plain");
           // Formatted text (HTML) is parsed by the editor and stored as Markdown anyway.
           if (plain || insideCode(view) || data.getData("text/html") !== "") return false;
           if (!looksLikeMarkdown(text)) return false;

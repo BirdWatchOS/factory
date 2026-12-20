@@ -1,4 +1,6 @@
-// New standalone tasks: a title, Markdown brief and optional links. Failed drafts survive closing.
+// New standalone tasks: a title, Markdown brief, files and optional links. Failed drafts survive
+// closing. Files pasted anywhere in the dialog or dropped on it go to the brief's tray; Create
+// waits for uploads still running, then creates the task.
 import { ButtonKbd } from "~/components/button-kbd";
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
 import {
@@ -23,6 +25,7 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/popover";
+import { Spinner } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/spinner";
 import { Switch } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/switch";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "~/lib/router";
@@ -39,12 +42,14 @@ import {
   Suspense,
   type FormEvent,
   type KeyboardEvent,
+  type RefObject,
   useEffect,
   useId,
   useRef,
   useState,
 } from "react";
 
+import { ConfirmDialog } from "~/components/confirm-dialog";
 import { LabelChips, visibleLabels } from "~/components/label-chips";
 import { ActorCombobox, type ActorOption } from "~/components/pickers/actor-combobox";
 import { LabelsEditor } from "~/components/pickers/labels-editor";
@@ -55,6 +60,17 @@ import { taskSearch } from "~/lib/navigation";
 import { Chip } from "~/components/chip";
 import { SharedTooltipTrigger } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/shared-tooltip";
 import { RootPicker, type PickedRoot } from "~/features/links/root-picker";
+import { useComposerFiles } from "~/features/files/composer-files";
+import { useFileDrop } from "~/features/files/drop-target";
+import { takePastedFiles } from "~/features/files/intake";
+import {
+  failedUploadText,
+  inFlight,
+  readyFileOf,
+  uploadingLabel,
+  uploads,
+} from "~/features/files/upload-store";
+import { useStableCallback } from "@birdwatch/factory-ui/src/vendor/t3code/hooks/useStableCallback";
 import { oneLineTitle } from "~/lib/title";
 
 import { modKeyLabel } from "./mod-key";
@@ -101,6 +117,9 @@ export interface NewTaskDialogProps {
   onCreated?: ((taskId: string) => void) | undefined;
 }
 
+/** The open form's way of closing, which asks first while files upload. */
+type CloseGuard = RefObject<(() => void) | null>;
+
 export function NewTaskDialog({
   board,
   open,
@@ -109,8 +128,15 @@ export function NewTaskDialog({
   links = NO_LINKS,
   onCreated,
 }: NewTaskDialogProps) {
+  const closeGuardRef: CloseGuard = useRef(null);
   return (
-    <Dialog onOpenChange={onOpenChange} open={open}>
+    <Dialog
+      onOpenChange={(next) => {
+        if (!next && closeGuardRef.current) closeGuardRef.current();
+        else onOpenChange(next);
+      }}
+      open={open}
+    >
       {open ? (
         <NewTaskForm
           board={board}
@@ -118,6 +144,7 @@ export function NewTaskDialog({
           links={links}
           onCreated={onCreated}
           onOpenChange={onOpenChange}
+          closeGuardRef={closeGuardRef}
         />
       ) : null}
     </Dialog>
@@ -133,8 +160,10 @@ function NewTaskForm({
   links: locked,
   onCreated,
   onOpenChange,
+  closeGuardRef,
 }: Pick<NewTaskDialogProps, "board" | "title" | "onCreated" | "onOpenChange"> & {
   links: readonly PickedRoot[];
+  closeGuardRef: CloseGuard;
 }) {
   const draftKey = JSON.stringify([board, ...locked.map((link) => link.id).sort()]);
   const baseId = useId();
@@ -159,6 +188,17 @@ function NewTaskForm({
   const [linkOpen, setLinkOpen] = useState(false);
   const [another, setAnother] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The brief's files, kept in the tab's upload queue with this form's draft key.
+  const tray = `new-task:${draftKey}`;
+  const files = useComposerFiles(tray, board);
+  /** Create was pressed while files upload: it creates the task when they finish. */
+  const [waiting, setWaiting] = useState(false);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const drop = useFileDrop({
+    label: "Drop files to attach",
+    enabled: files.enabled,
+    onFiles: (picked) => files.attach(picked),
+  });
 
   const mentionables = useQuery(q.mentionables(board)).data ?? [];
   const openTasks = useQuery(taskQueries.open(board)).data?.tasks ?? [];
@@ -183,19 +223,33 @@ function NewTaskForm({
   const description = draft.description.trim();
   const tooLong = draft.description.length > MAX_TEXT;
   const allLinks = [...locked, ...draft.picked];
-  const ready = title.length > 0 && !tooLong && allLinks.length <= 10;
+  const ready =
+    title.length > 0 && !tooLong && allLinks.length <= 10 && files.summary.failed.length === 0;
   const update = (patch: Partial<Draft>) => setDraft((current) => ({ ...current, ...patch }));
 
-  const submit = (event?: FormEvent) => {
+  const submit = useStableCallback((event?: FormEvent) => {
     event?.preventDefault();
-    if (!ready) {
+    const items = uploads.list(tray);
+    const failed = items.filter((item) => item.status === "failed");
+    // Every way out but waiting below ends a create that waited.
+    setWaiting(false);
+    if (!ready || failed.length > 0) {
       if (!title) {
         setError("Give the task a title.");
         titleRef.current?.focus();
+      } else if (failed.length > 0) {
+        setError(failedUploadText(failed));
       }
       // A draft that is too long already says so under the description.
       return;
     }
+    if (items.some(inFlight)) {
+      setError(null);
+      setWaiting(true);
+      return;
+    }
+    const taken = uploads.take(tray);
+    const attachments = taken.map((item) => item.fileId!);
     const sent = draft;
     const token = draft.claim ? newClaimToken() : null;
     // mutateAsync, not mutate with callbacks: the form unmounts as the dialog closes, and the
@@ -211,6 +265,7 @@ function NewTaskForm({
         ...(visibleLabels(draft.labels).length > 0 ? { labels: draft.labels } : {}),
         ...(draft.assignee ? { for: draft.assignee } : {}),
         ...(token ? { claim: true, token } : {}),
+        ...(attachments.length > 0 ? { attachments } : {}),
       })
       .then((result) => {
         if (!another) {
@@ -220,7 +275,8 @@ function NewTaskForm({
       })
       .catch((cause: unknown) => {
         // The toast says what went wrong; what you wrote comes back: into the open form, or
-        // into the dialog when it opens again.
+        // into the dialog when it opens again. Its files go back into the tray.
+        uploads.restore(tray, board, taken.map(readyFileOf));
         if (mounted.current) {
           setDraft(sent);
           setError(errorText(cause));
@@ -239,7 +295,31 @@ function NewTaskForm({
     } else {
       onOpenChange(false);
     }
-  };
+  });
+
+  // Closing the dialog drops what was written, so its files go too; a create the server
+  // refused puts its draft and files back after this.
+  useEffect(() => () => uploads.clear(tray), [tray]);
+
+  // A create that waits for its files goes when the last one finishes, or says which file
+  // failed. Once is enough: it stops listening then.
+  useEffect(() => {
+    if (!waiting) return;
+    return uploads.whenSettled(tray, () => submit());
+  }, [waiting, tray, submit]);
+  const uploading = files.summary.uploading;
+  // Every way of closing (Cancel, Escape, a click outside, the close button) asks first while
+  // files upload.
+  const cancel = useStableCallback(() => {
+    if (uploads.list(tray).some(inFlight)) setConfirmDiscard(true);
+    else onOpenChange(false);
+  });
+  useEffect(() => {
+    closeGuardRef.current = cancel;
+    return () => {
+      closeGuardRef.current = null;
+    };
+  }, [closeGuardRef, cancel]);
 
   const onKeyDown = (event: KeyboardEvent<HTMLFormElement>) => {
     if (
@@ -260,7 +340,22 @@ function NewTaskForm({
 
   return (
     <DialogPopup className="max-w-xl" initialFocus={titleRef}>
-      <form className="contents" onKeyDownCapture={onKeyDown} onSubmit={submit}>
+      <form
+        className="contents"
+        onKeyDownCapture={onKeyDown}
+        // Files pasted anywhere in the dialog (the title too) go to the brief's tray; text still
+        // pastes into the field.
+        onPaste={(event) => {
+          if (event.defaultPrevented || !files.enabled) return;
+          const picked = takePastedFiles(event.clipboardData);
+          if (!picked) return;
+          event.preventDefault();
+          files.attach(picked, { pasted: true });
+        }}
+        onSubmit={submit}
+        {...drop.dropProps}
+      >
+        {drop.overlay}
         <DialogHeader>
           <DialogTitle>New task</DialogTitle>
           <DialogDescription className="sr-only">
@@ -312,6 +407,7 @@ function NewTaskForm({
                 placeholder="Add a brief (Markdown works)"
                 ariaLabel="Brief"
                 onSubmit={() => submit()}
+                files={{ tray, state: files }}
               />
             </Suspense>
             <div className="flex flex-wrap items-center gap-1.5">
@@ -439,6 +535,25 @@ function NewTaskForm({
                 {draft.description.length.toLocaleString("en-US")}.
               </p>
             ) : null}
+            {files.noticeLines.length > 0 ? (
+              <Alert role="alert" variant="error">
+                <CircleAlertIcon />
+                <AlertDescription>
+                  <div className="flex items-start justify-between gap-2">
+                    <span>{files.noticeLines.join(" ")}</span>
+                    <Button
+                      aria-label="Dismiss"
+                      onClick={files.dismissNotice}
+                      size="icon-xs"
+                      type="button"
+                      variant="ghost"
+                    >
+                      <XIcon aria-hidden="true" />
+                    </Button>
+                  </div>
+                </AlertDescription>
+              </Alert>
+            ) : null}
             {error ? (
               <Alert id={errorId} variant="error">
                 <CircleAlertIcon />
@@ -467,20 +582,41 @@ function NewTaskForm({
             </Label>
           </div>
           <span className="hidden flex-1 sm:block" />
-          <Button size="default" type="button" variant="ghost" onClick={() => onOpenChange(false)}>
+          <Button size="default" type="button" variant="ghost" onClick={cancel}>
             Cancel
           </Button>
           <Button
             size="default"
+            aria-busy={waiting || undefined}
             aria-describedby={error ? errorId : undefined}
             type="submit"
             variant="default"
           >
-            Create task
-            <ButtonKbd keys={[modKeyLabel(), "↵"]} />
+            {waiting && uploading > 0 ? (
+              <>
+                <Spinner className="size-4" />
+                {uploadingLabel(uploading)}
+              </>
+            ) : (
+              <>
+                Create task
+                <ButtonKbd keys={[modKeyLabel(), "↵"]} />
+              </>
+            )}
           </Button>
         </DialogFooter>
       </form>
+      <ConfirmDialog
+        confirmLabel="Discard"
+        description="The files still uploading are canceled, and the task isn't created."
+        onConfirm={() => {
+          for (const item of uploads.list(tray)) if (inFlight(item)) uploads.remove(item.localId);
+          onOpenChange(false);
+        }}
+        onOpenChange={setConfirmDiscard}
+        open={confirmDiscard}
+        title={`Discard ${uploading === 1 ? "1 upload" : `${uploading} uploads`}?`}
+      />
     </DialogPopup>
   );
 }

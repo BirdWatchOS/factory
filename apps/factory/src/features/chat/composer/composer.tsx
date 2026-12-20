@@ -39,10 +39,16 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import { EmojiPicker } from "~/components/emoji-picker";
 import { q, useMe } from "~/data/queries";
+import { AttachButton } from "~/features/files/attach-button";
+import { AttachmentTray } from "~/features/files/attachment-tray";
+import { useComposerFiles } from "~/features/files/composer-files";
+import type { Picked } from "~/features/files/intake";
+import { failedUploadText, sendRule, uploadingLabel, uploads } from "~/features/files/upload-store";
 import { newKey } from "~/lib/board";
 import { taskSearch, threadSearch } from "~/lib/navigation";
 
 import { useComposerBanners } from "./banners";
+import { keepDraftFiles } from "./draft-files";
 import {
   type ComposerTarget,
   draftKeyFor,
@@ -92,10 +98,18 @@ const MENTION_TIP = (
     <Kbd>@</Kbd>
   </span>
 );
-/** The composer card: banners, optional formatting row, the editor and the footer. */
+
+// Finished files go into the saved drafts from the tab's upload queue, open box or not.
+if (typeof window !== "undefined") keepDraftFiles(uploads);
+
+/**
+ * The composer card: banners, optional formatting row, the upload tray, the editor and the
+ * footer.
+ */
 export function ComposerCard({
   banners,
   toolbar,
+  attachments,
   body,
   bodyRef,
   validation,
@@ -106,6 +120,8 @@ export function ComposerCard({
 }: {
   banners: ComposerBannerStackItem[];
   toolbar?: ReactNode;
+  /** The upload tray, above the text. */
+  attachments?: ReactNode;
   body: ReactNode;
   bodyRef?: (element: HTMLDivElement | null) => void;
   validation?: string | null;
@@ -135,8 +151,9 @@ export function ComposerCard({
             <div className={composerMainSurfaceClassName()} data-chat-composer-main-surface="true">
               <div className="rounded-2xl" data-chat-composer-surface="true">
                 {toolbar}
+                {attachments ? <div className="min-w-0 px-4 pt-3">{attachments}</div> : null}
                 <div
-                  className="relative px-4 pt-3 pb-2"
+                  className={cn("relative px-4 pb-2", attachments ? "pt-1" : "pt-3")}
                   data-chat-composer-body="true"
                   ref={bodyRef}
                 >
@@ -235,7 +252,11 @@ function LiveComposer({
   const [linkDraft, setLinkDraft] = useState<LinkDraft | null>(null);
   const [emojiOpen, setEmojiOpen] = useState(false);
   const scope: MentionScope | null = channel ? { board: target.board, channel } : null;
-  const banners = useComposerBanners({ draftKey });
+  const files = useComposerFiles(draftKey, target.board);
+  const sendBanners = useComposerBanners({ draftKey });
+  const banners = files.notice ? [files.notice, ...sendBanners] : sendBanners;
+  /** Send was pressed while files upload: it goes when they finish. */
+  const [sendWaiting, setSendWaiting] = useState(false);
 
   // Saves the draft 300ms after typing stops; leaving the channel saves at once.
   const saveDraft = useDebouncer(
@@ -246,15 +267,41 @@ function LiveComposer({
   const submit = useStableCallback((editor: Editor): boolean => {
     saveDraft.flush();
     const text = getComposerMarkdown(editor);
-    if (text.trim() === "" || isTooLong(text.length)) return true;
+    const rule = sendRule({
+      hasText: text.trim() !== "",
+      tooLong: isTooLong(text.length),
+      items: uploads.list(draftKey),
+    });
+    if (!rule.enabled) {
+      setSendWaiting(false);
+      return true;
+    }
+    if (rule.waits) {
+      // Send waits in the composer: the text stays editable, and it goes when the files finish.
+      setSendWaiting(true);
+      return true;
+    }
+    setSendWaiting(false);
     const current = drafts.get(draftKey);
     // Text put back from a refused send keeps that send's key until it is changed (saveText
     // drops the key on any change), so sending it again can only post it once.
     const idempotencyKey = current.idempotencyKey ?? newKey();
+    const attachments = uploads.take(draftKey).map((item) => item.fileId!);
     loadMarkdown(editor, "");
     drafts.clearText(draftKey);
     dismissMentionWarnings(draftKey);
-    send({ text, idempotencyKey });
+    send({ text, idempotencyKey, attachments });
+    return true;
+  });
+
+  const takeFiles = useStableCallback((picked: Picked): boolean => {
+    if (!files.enabled) return false;
+    files.attach(picked, { pasted: true });
+    return true;
+  });
+  const openPicker = useStableCallback((): boolean => {
+    if (!files.enabled) return false;
+    files.openPicker();
     return true;
   });
 
@@ -316,6 +363,8 @@ function LiveComposer({
     onLink: openLink,
     onChange,
     onFocus: noteComposerFocus,
+    onFiles: takeFiles,
+    onAttach: openPicker,
   });
   const isEmpty = useEditorState({ editor, selector: ({ editor: e }) => e?.isEmpty ?? true });
   const pickerTip = useSharedTooltip(ADD_EMOJI_TIP, !!editor);
@@ -325,8 +374,26 @@ function LiveComposer({
   const flushDraft = useStableCallback(() => saveDraft.flush());
   useEffect(() => {
     if (!editor) return;
-    return registerComposer(editor, draftKey, flushDraft);
-  }, [editor, draftKey, flushDraft]);
+    return registerComposer(editor, draftKey, flushDraft, takeFiles);
+  }, [editor, draftKey, flushDraft, takeFiles]);
+
+  // After a reload, the draft's finished files come back as ready chips. The queue outlives the
+  // panel, so a composer that opens again finds its chips there.
+  useEffect(() => {
+    if (uploads.list(draftKey).length > 0) return;
+    const saved = drafts.get(draftKey).attachments;
+    if (saved.length > 0) uploads.restore(draftKey, target.board, saved);
+  }, [draftKey, target.board]);
+
+  // A send that waits for its files goes when the last one finishes, if it still can (the
+  // person may have canceled every file of an empty message), or stops when one fails.
+  useEffect(() => {
+    if (!sendWaiting) return;
+    return uploads.whenSettled(draftKey, (result) => {
+      setSendWaiting(false);
+      if (result === "ready" && editor) submit(editor);
+    });
+  }, [sendWaiting, draftKey, editor, submit]);
 
   // Text put back from outside (a refused send into an empty box, Edit on a failed send)
   // replaces what the editor shows. The cursor moves to the end only if you are typing here.
@@ -379,9 +446,12 @@ function LiveComposer({
   };
 
   const tooLong = isTooLong(draftLength);
+  const rule = sendRule({ hasText: !isEmpty, tooLong, items: files.items });
+  const waiting = sendWaiting && files.summary.uploading > 0;
 
   return (
     <ComposerCard
+      attachments={files.items.length > 0 ? <AttachmentTray composer={draftKey} /> : null}
       banners={banners}
       body={
         <>
@@ -397,11 +467,16 @@ function LiveComposer({
       footerEnd={
         <>
           <LengthCounter length={draftLength} />
-          <SendButton disabled={isEmpty || tooLong} reply={"root" in target} />
+          <SendButton
+            disabled={!rule.enabled}
+            reply={"root" in target}
+            waiting={waiting ? uploadingLabel(files.summary.uploading) : null}
+          />
         </>
       }
       footerStart={
         <>
+          {files.enabled ? <AttachButton disabled={!editor} onOpen={files.openPicker} /> : null}
           <SharedTooltipTrigger
             label="Formatting"
             render={
@@ -457,7 +532,10 @@ function LiveComposer({
           />
         ) : null
       }
-      validation={lengthError(draftLength)}
+      validation={
+        lengthError(draftLength) ??
+        (files.summary.failed.length > 0 ? failedUploadText(files.summary.failed) : null)
+      }
     >
       <LinkPopover
         anchor={anchor}
@@ -468,6 +546,7 @@ function LiveComposer({
           editor?.commands.focus();
         }}
       />
+      {files.pickerInput}
     </ComposerCard>
   );
 }

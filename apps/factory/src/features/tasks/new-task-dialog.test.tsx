@@ -18,6 +18,7 @@ vi.mock("@birdwatch/factory-ui/src/vendor/t3code/components/ui/dialog", () => {
     ].map((key) => [key, Container]),
   );
 });
+vi.mock("~/components/confirm-dialog", () => ({ ConfirmDialog: () => null }));
 vi.mock("@tanstack/react-query", () => ({ useQuery: () => ({ data: undefined }) }));
 vi.mock("~/lib/router", () => ({ useNavigate: () => vi.fn() }));
 vi.mock("~/data/queries", () => ({

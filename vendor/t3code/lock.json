@@ -189,7 +189,7 @@
     "timeline-helpers": {
       "commit": "cba2f06bc7fcaf14eb6a43754a03415ba9652c5f",
       "commitDate": "2026-12-04",
-      "syncedAt": "2026-12-12T07:09:14.093Z",
+      "syncedAt": "2026-12-20T17:22:55.195Z",
       "files": {
         "apps/web/src/components/chat/ThreadDetailsSection.tsx": {
           "to": "packages/ui/src/vendor/t3code/components/chat/ThreadDetailsSection.tsx",
@@ -205,6 +205,11 @@
           "to": "packages/ui/src/vendor/t3code/components/chat/TimelineSystemDivider.tsx",
           "upstreamBlob": "d9d2801780e60bc92ad3df5a5bf2fa5528f1e8ef",
           "copiedHash": "sha256:56e981546bc659a36aab88ea1da7d5051dd168d88c26efb9b6affe3a49266673"
+        },
+        "apps/web/src/components/chat/workspaceFileDrop.ts": {
+          "to": "packages/ui/src/vendor/t3code/components/chat/workspaceFileDrop.ts",
+          "upstreamBlob": "519fe45721d1dd00523add5e66a0ef9d38024d35",
+          "copiedHash": "sha256:1fe1cb92d5d68e13530a4776b44a5ec3192cdccd04952e338e4c75792d18fc07"
         },
         "apps/web/src/hooks/useDeadline.ts": {
           "to": "packages/ui/src/vendor/t3code/hooks/useDeadline.ts",

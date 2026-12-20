@@ -414,7 +414,7 @@ are Proposed unless marked Decided.
 | File set                 | Files | Prepared pieces                                                                      |
 | ------------------------ | ----- | ------------------------------------------------------------------------------------ |
 | `app-shell`              | 9     | Sidebar, page header, breadcrumb, page container, command palette and settings group |
-| `timeline-helpers`       | 7     | Dividers, overlays and clocks                                                        |
+| `timeline-helpers`       | 8     | Dividers, overlays and clocks                                                        |
 | `composer-helpers`       | 10    | Banners, controls and focus                                                          |
 | `generic-helpers`        | 7     | Error boundary, accessibility and layout helpers                                     |
 | `client-runtime-helpers` | 2     | Clocks and delayed status, under `client-runtime/`                                   |

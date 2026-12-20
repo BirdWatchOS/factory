@@ -1,4 +1,6 @@
-// A dialog's Markdown field uses the same editor and controls as the reply composer.
+// A dialog's Markdown field uses the same editor and controls as the reply composer. With
+// `files`, it has the composer's upload tray above the editor and the attach button (Mod+U), and
+// pasted files go to that tray.
 // After t3code@cba2f06 apps/web/src/components/chat/CompactComposerControlsMenu.tsx (icon controls).
 // After t3code@cba2f06 apps/web/src/components/chat/ChatComposer.tsx (formatting controls).
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
@@ -13,6 +15,10 @@ import { ALargeSmall, AtSignIcon, SmileIcon } from "lucide-react";
 import { useRef, useState } from "react";
 
 import { EmojiPicker } from "~/components/emoji-picker";
+import { AttachButton } from "~/features/files/attach-button";
+import { AttachmentTray } from "~/features/files/attachment-tray";
+import type { ComposerFiles } from "~/features/files/composer-files";
+import type { Picked } from "~/features/files/intake";
 
 import {
   ComposerEditorContent,
@@ -34,6 +40,8 @@ export interface MarkdownFieldProps {
   autoFocus?: boolean;
   mentionScope?: MentionScope | null;
   className?: string;
+  /** The field's files: its tray's key and the dialog's useComposerFiles. */
+  files?: { tray: string; state: ComposerFiles } | undefined;
 }
 
 const HEIGHT = "min-h-32 max-h-64";
@@ -48,6 +56,7 @@ export function MarkdownField({
   autoFocus = false,
   mentionScope = null,
   className,
+  files,
 }: MarkdownFieldProps) {
   const [trigger] = useState(createTriggerStore);
   const [anchor, setAnchor] = useState<HTMLDivElement | null>(null);
@@ -66,6 +75,16 @@ export function MarkdownField({
     return true;
   });
   const cancel = useStableCallback(() => false);
+  const takeFiles = useStableCallback((picked: Picked): boolean => {
+    if (!files?.state.enabled) return false;
+    files.state.attach(picked, { pasted: true });
+    return true;
+  });
+  const openPicker = useStableCallback((): boolean => {
+    if (!files?.state.enabled) return false;
+    files.state.openPicker();
+    return true;
+  });
   const editor = useComposerEditor({
     initialMarkdown,
     placeholder: getPlaceholder,
@@ -76,6 +95,8 @@ export function MarkdownField({
     keys: { multiline: true, submit, cancel },
     onLink: openLink,
     onChange: change,
+    onFiles: takeFiles,
+    onAttach: openPicker,
   });
   const emojiTip = useSharedTooltip(EMOJI_TIP, !!editor);
   return (
@@ -115,7 +136,18 @@ export function MarkdownField({
           }}
         />
       ) : null}
-      <div className="relative px-3 pt-3 pb-2" ref={setAnchor}>
+      {files && files.state.items.length > 0 ? (
+        <div className="min-w-0 px-3 pt-3">
+          <AttachmentTray composer={files.tray} />
+        </div>
+      ) : null}
+      <div
+        className={cn(
+          "relative px-3 pb-2",
+          files && files.state.items.length > 0 ? "pt-1" : "pt-3",
+        )}
+        ref={setAnchor}
+      >
         <SuggestionMenu anchor={anchor} editor={editor} scope={mentionScope} trigger={trigger} />
         {editor ? (
           <ComposerEditorContent editor={editor} />
@@ -126,6 +158,9 @@ export function MarkdownField({
         )}
       </div>
       <div className="flex items-center gap-0.5 px-2 pb-2">
+        {files?.state.enabled ? (
+          <AttachButton disabled={!editor} onOpen={files.state.openPicker} />
+        ) : null}
         <SharedTooltipTrigger
           label="Formatting"
           render={
@@ -183,6 +218,7 @@ export function MarkdownField({
           editor?.commands.focus();
         }}
       />
+      {files?.state.pickerInput}
     </div>
   );
 }

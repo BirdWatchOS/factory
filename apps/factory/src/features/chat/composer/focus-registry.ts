@@ -1,11 +1,16 @@
 // The mounted composers, so typing or pasting with nothing focused lands in one (the last one
-// used, else the first mounted), and Edit or a closed message editor can hand focus back.
+// used, else the first mounted), and Edit or a closed message editor can hand focus back. Files
+// pasted with nothing focused go to that composer's tray (the paste rule in
+// features/files/intake.ts); the copied pasteTextToFocusComposer handles text only.
 // After t3code@cba2f06 apps/web/src/components/chat/composerFocusRedirect.ts (its callers).
 import {
   pasteTextToFocusComposer,
+  shouldRedirectInputToComposer,
   shouldTypeToFocusComposer,
 } from "@birdwatch/factory-ui/src/vendor/t3code/components/chat/composerFocusRedirect";
 import type { Editor } from "@tiptap/core";
+
+import { type Picked, takePastedFiles } from "~/features/files/intake";
 
 import { behindModal } from "./editor";
 
@@ -14,6 +19,8 @@ interface Entry {
   draftKey: string;
   /** Saves the draft now (the composer saves 300ms after typing stops). */
   flush: () => void;
+  /** Takes pasted files into the composer's tray; false when it takes none. */
+  addFiles: (picked: Picked) => boolean;
 }
 
 // Browser only. Composers register here when they mount.
@@ -42,8 +49,29 @@ function onKeyDown(event: KeyboardEvent) {
   entry?.editor.commands.focus("end");
 }
 
+/** Text to paste into the composer: the copied rule, or the text of a paste that holds files too. */
+function textToPaste(event: ClipboardEvent, filesIgnored: boolean): string | null {
+  if (!filesIgnored) return pasteTextToFocusComposer(event);
+  if (!event.clipboardData || !shouldRedirectInputToComposer(event)) return null;
+  const text = event.clipboardData.getData("text/plain");
+  return text.length > 0 ? text : null;
+}
+
 function onPaste(event: ClipboardEvent) {
-  const text = pasteTextToFocusComposer(event);
+  const data = event.clipboardData;
+  const withFiles = (data?.files.length ?? 0) > 0;
+  if (data && withFiles && shouldRedirectInputToComposer(event)) {
+    const picked = takePastedFiles(data);
+    if (picked) {
+      const entry = currentTarget();
+      if (entry?.addFiles(picked)) {
+        event.preventDefault();
+        entry.editor.commands.focus("end");
+      }
+      return;
+    }
+  }
+  const text = textToPaste(event, withFiles);
   if (text === null) return;
   const entry = currentTarget();
   if (!entry) return;
@@ -57,8 +85,9 @@ export function registerComposer(
   editor: Editor,
   draftKey: string,
   flush: () => void = () => {},
+  addFiles: (picked: Picked) => boolean = () => false,
 ): () => void {
-  const entry: Entry = { editor, draftKey, flush };
+  const entry: Entry = { editor, draftKey, flush, addFiles };
   mounted.push(entry);
   if (mounted.length === 1) {
     window.addEventListener("keydown", onKeyDown, true);

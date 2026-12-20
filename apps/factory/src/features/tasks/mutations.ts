@@ -24,6 +24,7 @@ import {
   type TaskTransition,
 } from "~/data/optimistic";
 import { useMe } from "~/data/queries";
+import { localFileViews } from "~/features/files/local-previews";
 import { api, type FunctionArgs, type FunctionReference, type FunctionReturnType } from "~/lib/api";
 import { claims, errorCode, errorText, newKey } from "~/lib/board";
 
@@ -328,6 +329,7 @@ export function useCreateTask() {
             text: args.text ?? "",
             idempotencyKey: args.idempotencyKey,
             ...(args.labels ? { labels: args.labels } : {}),
+            attachments: localFileViews(args.attachments),
             task: {
               ...(args.needs ? { needs: args.needs } : {}),
               ...(args.for !== undefined ? { for: args.for } : {}),

@@ -1,7 +1,7 @@
 import { BoardError } from "@birdwatch/factory-backend/lib/errors";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { call } from "~/data/call";
+import { call, callNow } from "~/data/call";
 import { api } from "~/lib/api";
 
 /** The server behind /api/rpc: it gets each call's JSON body and returns the answer's JSON. */
@@ -81,5 +81,33 @@ describe("call", () => {
     await expect(call("query", api.board.boards, {})).resolves.toEqual([]);
     write.resolve({ ok: true, value: null });
     await expect(sent).resolves.toBeNull();
+  });
+
+  it("sends upload calls at once, neither waiting for nor holding up the line of writes", async () => {
+    const write = deferred();
+    const start = deferred();
+    let writes = 0;
+    server.mockImplementation((body: { name: string }) =>
+      body.name === "files.startUpload"
+        ? start.promise
+        : (writes += 1) === 1
+          ? write.promise
+          : Promise.resolve({ ok: true, value: "later" }),
+    );
+    const sent = call("mutation", api.board.markInboxRead, { board: "main" });
+    const started = callNow("action", api.files.startUpload, {
+      board: "main",
+      name: "a.txt",
+      type: "text/plain",
+      size: 3,
+    });
+    await tick();
+    expect(server).toHaveBeenCalledTimes(2);
+    write.resolve({ ok: true, value: null });
+    await expect(sent).resolves.toBeNull();
+    // The next write goes out while the upload start is still waiting.
+    await expect(call("mutation", api.board.markInboxRead, { board: "x" })).resolves.toBe("later");
+    start.resolve({ ok: true, value: { id: "att_x", state: "pending" } });
+    await expect(started).resolves.toMatchObject({ id: "att_x" });
   });
 });

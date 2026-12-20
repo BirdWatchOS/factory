@@ -33,6 +33,7 @@ export const MESSAGE_BOX_SHORTCUTS: readonly Pick<Shortcut, "keys" | "label">[] 
   { keys: ["enter"], label: "Send" },
   { keys: ["shift", "enter"], label: "New line" },
   { keys: ["up"], label: "Edit your last message, from an empty box" },
+  { keys: ["mod", "u"], label: "Attach files" },
 ];
 
 export const NEW_THREAD_SHORTCUT = { hotkey: "c", keys: ["c"], label: "New thread" } as const;

@@ -1,18 +1,38 @@
 // Editing a message in place: the same editor as the composer, inside the message row.
 // Enter saves, Escape cancels. The new text shows at once; if the server refuses, the editor
-// opens again with your text and the reason.
+// opens again with your text and the reason. The message's files show as ready chips in the
+// tray: X removes one (Save asks first, since a removed file is deleted for everyone), and the
+// attach button, paste and drop add more. Save waits for uploads, like the dialogs.
 import { toastManager } from "@birdwatch/factory-ui/src/components/toast";
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
 import { Button } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/button";
+import { Spinner } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/spinner";
 import { useStableCallback } from "@birdwatch/factory-ui/src/vendor/t3code/hooks/useStableCallback";
 import { useDebouncer } from "@tanstack/react-pacer";
 import type { Editor } from "@tiptap/core";
 import { useEditorState } from "@tiptap/react";
 import { useEffect, useRef, useState } from "react";
 
+import { ConfirmDialog } from "~/components/confirm-dialog";
 import { useBoardMutation } from "~/data/mutations";
 import { editedMessage, patchMessageEverywhere } from "~/data/optimistic";
 import { api } from "~/lib/api";
+import { AttachButton } from "~/features/files/attach-button";
+import { AttachmentTray } from "~/features/files/attachment-tray";
+import { useComposerFiles } from "~/features/files/composer-files";
+import { useFileDrop } from "~/features/files/drop-target";
+import type { FileView } from "~/features/files/file-urls";
+import { localFileView } from "~/features/files/local-previews";
+import { filesChange, removeFilesQuestion } from "~/features/files/edit-files";
+import type { Picked } from "~/features/files/intake";
+import {
+  failedUploadText,
+  inFlight,
+  type ReadyFile,
+  readyFileOf,
+  uploadingLabel,
+  uploads,
+} from "~/features/files/upload-store";
 import { errorText, type MessageView } from "~/lib/board";
 
 import { ComposerCard } from "./composer";
@@ -35,18 +55,60 @@ import { createTriggerStore } from "./use-trigger-state";
 export interface MessageEditorProps {
   /** `channel` lets the @ menu put the channel's members first. */
   message: Pick<MessageView, "id" | "board" | "text" | "revision" | "re" | "task"> &
-    Partial<Pick<MessageView, "channel">>;
+    Partial<Pick<MessageView, "channel" | "attachments">>;
   /** Called when the editor closes (saved or canceled). */
   onDone?: () => void;
 }
 
 const EDITOR_HEIGHT = "max-h-80 min-h-[1lh]";
+const NO_FILES: FileView[] = [];
+
+/** The files a save added, by its request, so a refused save can put them back. */
+const addedBySave = new WeakMap<object, ReadyFile[]>();
+
+/** The editor's upload tray. */
+export function editTray(board: string, id: string): string {
+  return `edit:${board}/${id}`;
+}
 
 export function MessageEditor({ message, onDone }: MessageEditorProps) {
-  const allowEmpty = message.re === null && message.task != null;
+  const briefOfTask = message.re === null && message.task != null;
+  const before = message.attachments ?? NO_FILES;
+  // The files the tray starts with: the message's when the editor opened, so a live update of
+  // the message never resets the chips (or cancels new uploads) while it is edited.
+  const [initialFiles] = useState(before);
+  const tray = editTray(message.board, message.id);
+  const files = useComposerFiles(tray, message.board);
+  const allowEmpty = briefOfTask || files.items.length > 0;
+  const [waiting, setWaiting] = useState(false);
+  const [confirmRemove, setConfirmRemove] = useState<Pick<FileView, "id" | "name">[] | null>(null);
+  const drop = useFileDrop({
+    label: "Drop files to add to this message",
+    enabled: files.enabled,
+    onFiles: (picked) => files.attach(picked),
+  });
+
   const reopen = useEditingStore((state) =>
     state.reopen?.id === message.id ? state.reopen : null,
   );
+  // Reopened after a refused save: the files that save added come back as chips too.
+  const [addedFiles] = useState(() => reopen?.files ?? []);
+
+  // The message's files start as ready chips; what is left when the editor closes (new uploads
+  // of a canceled edit) is discarded. Files the message carries are never discarded here.
+  useEffect(() => {
+    uploads.clear(tray);
+    if (initialFiles.length > 0) {
+      uploads.restore(
+        tray,
+        message.board,
+        initialFiles.map((file) => ({ ...file, view: file })),
+        { carried: true },
+      );
+    }
+    if (addedFiles.length > 0) uploads.restore(tray, message.board, addedFiles);
+    return () => uploads.clear(tray);
+  }, [tray, message.board, initialFiles, addedFiles]);
   const stopEditing = useEditingStore((state) => state.stopEditing);
   const [initial] = useState(() => reopen?.markdown ?? message.text);
   const [trigger] = useState(createTriggerStore);
@@ -67,14 +129,37 @@ export function MessageEditor({ message, onDone }: MessageEditorProps) {
   const edit = useBoardMutation(
     api.board.edit,
     (store, a) =>
-      patchMessageEverywhere(store, a.board, a.id, (m) =>
-        a.text === undefined ? m : editedMessage(m, a.text, Date.now()),
-      ),
+      patchMessageEverywhere(store, a.board, a.id, (m) => {
+        if (a.text === undefined && a.attachments === undefined) return m;
+        const next = editedMessage(m, a.text ?? m.text, Date.now());
+        if (a.attachments === undefined) return next;
+        // Files the message had keep their views; new ones are this tab's uploads.
+        const views = a.attachments.flatMap((id) => {
+          const view = m.attachments?.find((file) => file.id === id) ?? localFileView(id);
+          return view ? [view] : [];
+        });
+        const result: MessageView = { ...next, attachments: views };
+        if (views.length === 0) delete result.attachments;
+        return result;
+      }),
     {
       errorToast: false,
+      onSuccess: (_result, a) => {
+        addedBySave.delete(a);
+      },
       onError: (error, a) => {
-        // Runs after this editor has closed, so it opens a fresh one with the text.
-        if (a.text !== undefined && reopenEditor(a.id, a.text, errorText(error))) return;
+        const added = addedBySave.get(a) ?? [];
+        addedBySave.delete(a);
+        // Runs after this editor has closed, so it opens a fresh one with the text and the
+        // files the save added.
+        if (
+          (a.text !== undefined || added.length > 0) &&
+          reopenEditor(a.id, a.text ?? message.text, errorText(error), added)
+        ) {
+          return;
+        }
+        // No editor to put them back in: they would be left on the server unattached.
+        uploads.discardFiles(added.map((file) => file.id));
         toastManager.add({
           type: "error",
           title: "Your edit wasn't saved.",
@@ -97,16 +182,57 @@ export function MessageEditor({ message, onDone }: MessageEditorProps) {
     focusComposer();
   });
 
-  const save = useStableCallback((editor: Editor): boolean => {
+  const save = useStableCallback((editor: Editor, confirmed = false): boolean => {
     const text = getComposerMarkdown(editor);
-    if ((!allowEmpty && text.trim() === "") || isTooLong(text.length)) return true;
+    const items = uploads.list(tray);
+    const empty = text.trim() === "" && items.length === 0;
+    const refused =
+      (empty && !briefOfTask) ||
+      isTooLong(text.length) ||
+      items.some((item) => item.status === "failed");
+    if (!refused && items.some(inFlight)) {
+      setWaiting(true);
+      return true;
+    }
+    // Every other way out ends a save that waited.
+    setWaiting(false);
+    if (refused) return true;
+    const ids = items.flatMap((item) => (item.fileId ? [item.fileId] : []));
+    const { dropped, changed } = filesChange(before, ids);
+    if (dropped.length > 0 && !confirmed) {
+      setConfirmRemove(dropped);
+      return true;
+    }
     baseline.current ??= normalizeMarkdown(editor, message.text);
-    if (text === baseline.current || text === tidyMarkdown(message.text)) {
+    const sameText = text === baseline.current || text === tidyMarkdown(message.text);
+    if (sameText && !changed) {
       close();
       return true;
     }
-    edit.mutate({ board: message.board, id: message.id, text, revision: message.revision });
+    // The chips are handed to the save, so closing discards nothing.
+    const taken = uploads.take(tray);
+    const request = {
+      board: message.board,
+      id: message.id,
+      revision: message.revision,
+      ...(sameText ? {} : { text }),
+      ...(changed ? { attachments: ids } : {}),
+    };
+    const added = taken.filter((item) => !item.carried).map(readyFileOf);
+    if (added.length > 0) addedBySave.set(request, added);
+    edit.mutate(request);
     close();
+    return true;
+  });
+
+  const takeFiles = useStableCallback((picked: Picked): boolean => {
+    if (!files.enabled) return false;
+    files.attach(picked, { pasted: true });
+    return true;
+  });
+  const openPicker = useStableCallback((): boolean => {
+    if (!files.enabled) return false;
+    files.openPicker();
     return true;
   });
 
@@ -138,20 +264,46 @@ export function MessageEditor({ message, onDone }: MessageEditorProps) {
     onLink: openLink,
     onChange,
     onCreate,
+    onFiles: takeFiles,
+    onAttach: openPicker,
   });
+  // A save that waits for its files goes when the last one finishes, or stops when one fails.
+  useEffect(() => {
+    if (!waiting) return;
+    return uploads.whenSettled(tray, (result) => {
+      setWaiting(false);
+      if (result === "ready" && editor) save(editor);
+    });
+  }, [waiting, tray, save, editor]);
   const isEmpty = useEditorState({ editor, selector: ({ editor: e }) => e?.isEmpty ?? true });
   const tooLong = isTooLong(length);
+  const nothingLeft = isEmpty && files.items.length === 0 && !briefOfTask;
+  const failed = files.summary.failed;
+  const uploading = files.summary.uploading;
+  const question = confirmRemove ? removeFilesQuestion(confirmRemove) : null;
 
   return (
-    <div className="mt-1">
+    <div className="relative mt-1" {...drop.dropProps}>
+      {drop.overlay}
       <ComposerCard
-        banners={[]}
+        attachments={files.items.length > 0 ? <AttachmentTray composer={tray} /> : null}
+        banners={files.notice ? [files.notice] : []}
         bodyRef={setAnchor}
         body={
           <>
             {reopen ? (
               <p className="px-1 pb-1.5 text-destructive-foreground text-xs" role="alert">
                 Not saved: {reopen.error}
+              </p>
+            ) : null}
+            {nothingLeft && editor ? (
+              <p className="px-1 pb-1.5 text-muted-foreground text-xs">
+                A message needs text or a file. Delete it instead.
+              </p>
+            ) : null}
+            {failed.length > 0 ? (
+              <p className="px-1 pb-1.5 text-destructive-foreground text-xs" role="alert">
+                {failedUploadText(failed)}
               </p>
             ) : null}
             {loses.length > 0 ? (
@@ -177,9 +329,12 @@ export function MessageEditor({ message, onDone }: MessageEditorProps) {
         }
         validation={lengthError(length)}
         footerStart={
-          <span className="min-w-0 flex-1 truncate text-2xs text-muted-foreground">
-            Escape to cancel · Enter to save
-          </span>
+          <>
+            {files.enabled ? <AttachButton disabled={!editor} onOpen={files.openPicker} /> : null}
+            <span className="min-w-0 flex-1 truncate ps-1 text-2xs text-muted-foreground">
+              Escape to cancel · Enter to save
+            </span>
+          </>
         }
         footerEnd={
           <>
@@ -188,14 +343,24 @@ export function MessageEditor({ message, onDone }: MessageEditorProps) {
               Cancel
             </Button>
             <Button
-              disabled={!editor || (!allowEmpty && isEmpty) || tooLong}
+              aria-busy={waiting || undefined}
+              disabled={
+                !editor || (!allowEmpty && isEmpty) || tooLong || failed.length > 0 || waiting
+              }
               onClick={() => {
                 if (editor) save(editor);
               }}
               size="xs"
               type="button"
             >
-              Save
+              {waiting && uploading > 0 ? (
+                <>
+                  <Spinner className="size-3.5" />
+                  {uploadingLabel(uploading)}
+                </>
+              ) : (
+                "Save"
+              )}
             </Button>
           </>
         }
@@ -212,7 +377,21 @@ export function MessageEditor({ message, onDone }: MessageEditorProps) {
             editor?.commands.focus();
           }}
         />
+        {files.pickerInput}
       </ComposerCard>
+      <ConfirmDialog
+        confirmLabel="Remove"
+        description={question?.description}
+        onConfirm={() => {
+          setConfirmRemove(null);
+          if (editor) save(editor, true);
+        }}
+        onOpenChange={(open) => {
+          if (!open) setConfirmRemove(null);
+        }}
+        open={confirmRemove !== null}
+        title={question?.title ?? ""}
+      />
     </div>
   );
 }

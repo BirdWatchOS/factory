@@ -321,8 +321,9 @@ export function MessageRow({
             {grouped && message.editedAt ? <EditedMark at={message.editedAt} /> : null}
           </div>
         )}
-        {/* Outside CollapsibleBody, so "Show more" never hides a long opening post's files. */}
-        {files.length > 0 && !hideBody ? (
+        {/* Outside CollapsibleBody, so "Show more" never hides a long opening post's files.
+            While the message is edited, its files show as chips in the editor's tray. */}
+        {files.length > 0 && !hideBody && !editing ? (
           <AttachmentList
             message={message}
             messageLink={pending ? undefined : () => actions.linkTo(message)}
