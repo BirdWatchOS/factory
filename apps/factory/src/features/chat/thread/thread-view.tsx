@@ -863,6 +863,9 @@ function ThreadBody({
       <div className="relative flex min-h-0 flex-1 flex-col">
         <MessageScroller>
           <MessageScrollerViewport
+            // Named apart from the channel's list beside it ("Messages" by default), so the page has
+            // no two regions with the same name.
+            aria-label={root.task && !root.deleted ? "Task chat" : "Thread"}
             // The shared viewport mask fades 24px under the header, which left a ghost row there.
             // Panels have no top fade (the header's border marks the scroll) and a 12px bottom fade.
             style={{
