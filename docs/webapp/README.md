@@ -139,7 +139,7 @@ server. The plan is [Files and uploads](../plans/board/12-completeness.md#files-
 | `attachment-tray.tsx`, `attach-button.tsx`                 | The tray above the text (the `attachments` slot of `ComposerCard`): image and video tiles (which say "Waiting", "Starting…" or "Waiting for connection" over the picture), and file chips with progress, Retry and X. Removing a chip moves focus to the next chip's X, or to the text. The paperclip button (Mod+U) and its hidden file input.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `composer-files.tsx`, `files-settings.ts`                  | `useComposerFiles` gives a message box its tray, picker and refusal banner. `files-settings.ts` reads `files.settings`; with uploads off, the button, Mod+U and drop targets are hidden.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `drop-target.tsx`, `drop-overlay.tsx`                      | Drop targets on the copied `makeWorkspaceFileDropHandlers`: the thread and task panels, the message editor, both dialogs, and the channel timeline (it opens New thread with the files). The innermost target shows its overlay; dragging text shows none. A window guard in the board shell cancels drops elsewhere.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| `waiting-sends.ts`, `waiting-row.tsx`                      | Waiting sends (Proposed): Send in a thread's or task's message box while files upload, or behind an earlier waiting send, moves the box's chips to the send's own tray (`send:<key>`) and empties the box. The row after the replies shows its text, its chips read-only with live progress, and "Uploading 2 files…" with Cancel, or "Waiting for the message above to upload" with Send now, or "Not sent: report.pdf failed to upload" with Retry, Edit and Discard. Sends from one box post in order, with their own idempotency key, through the box's post (`chat/composer/waiting-sender.tsx`, mounted once in the board shell), so the pending row takes the row's React key. A failed one holds up nothing. Kept in the tab's memory: a reload drops them.                                                                                                                                     |
+| `waiting-sends.ts`, `waiting-row.tsx`                      | Waiting sends (Proposed): Send in a thread's or task's message box while files upload, or behind an earlier waiting send, moves the box's chips to the send's own tray (`send:<key>`) and empties the box. The row after the replies shows its text, its chips read-only with live progress, and "Uploading 2 files…" with Cancel, or "Waiting for the message above to upload" with Send now, or "Not sent: report.pdf failed to upload" with Retry, Edit and Discard. Sends from one box post in order, with their own idempotency key, through the box's post (`chat/composer/waiting-sender.tsx`, on every signed-in page), so the pending row takes the row's React key. A failed one holds up nothing. Kept in the tab's memory: a reload drops them.                                                                                                                                             |
 
 A thread's or channel's message box keeps its finished files in its saved draft
 (`chat/composer/draft-files.ts`, listening to the upload queue), so a file that finishes while
@@ -147,13 +147,24 @@ the box is closed comes back after a reload; each tab writes only the files it a
 A refused edit of a message reopens the editor with the files it added. Closing the New task
 dialog any way while files upload asks first. A failed file in the message box says so above
 Send. Edit on a send the server refused puts its files back in the tray with its text, and
-Discard discards them.
+Discard discards them. A waiting send gets a fresh idempotency key, so it never reuses the key
+of a refused send whose text came back into the box; that refused send's row goes. Each waiting
+send's record has the shape the later offline send queue will store: its target (board,
+channel, thread or task), text, files with their IDs as they become known, and status (waiting,
+failed or sending).
 
-The shared top bar shows the tab's uploads and waiting sends from any board page
-(`shell/upload-status.tsx`): "Uploading 2 files…" with a ring of the bytes sent, and a popover
-that lists each upload with where it goes, its progress, Cancel and Open. When an upload or a
-waiting send fails while its thread is not open, a toast says "report.pdf failed to upload in
-<thread title>" with Open. Leaving the page with uploads or waiting sends asks the browser's
+The top bar of board pages and Settings shows the tab's uploads and waiting sends
+(`shell/upload-status.tsx`): "Uploading 2 files…" with a ring of the bytes sent, or "1 message
+not sent" in red when a waiting send's file failed. Its popover lists each upload with where it
+goes, its progress, Cancel (or Retry for a failed file of a waiting send) and Open. Open goes to
+the thread on its own board. `UploadsHost`, mounted once for every signed-in page
+(`app/(signed-in)/signed-in.tsx`), keeps waiting sends posting from any page, and shows the
+failure toasts. When an upload or a waiting send's file fails while its thread is not open, a
+toast says "report.pdf failed to upload in <thread title>" with Open. When a waiting send's post
+is refused while its thread is not open, a toast says "Message not sent in <thread title>" with
+Open; if the thread was deleted or the person can no longer post there, it offers Copy text
+instead. A waiting row's status is not a live region: the uploads' one live region says when a
+waiting send fails or posts. Leaving the page with uploads or waiting sends asks the browser's
 "Leave site?" question, and as the page goes it discards its unfinished uploads with one
 `keepalive` request per 10 files (`callOnLeave` in `data/call.ts`).
 

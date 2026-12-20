@@ -9,8 +9,14 @@
 // message box that has one (chat/composer/waiting-sender.tsx).
 //
 // The record is the first piece of the later offline send queue (deferred, D147): that queue
-// adds persistence and an offline trigger to this same record. Today it lives in the tab's
-// memory, so a reload drops waiting sends.
+// adds persistence and an offline trigger to this same record, so the record alone can rebuild
+// the send: { key, target (board, channel, thread or task), text, files: [{ localId, fileId?,
+// name, type, size }], createdAt, status }. Its files and status follow the send's tray as its
+// uploads go. Today it lives in the tab's memory, so a reload drops waiting sends.
+//
+// The store tells screen readers, through the uploads' one live region, when a waiting send
+// fails or posts, and tells its listeners (the signed-in pages' toasts) when its post is refused.
+import { announce as announceToReaders } from "@birdwatch/factory-ui/src/vendor/t3code/lib/announce";
 import { useSyncExternalStore } from "react";
 import { create } from "zustand";
 
@@ -19,6 +25,8 @@ import { inFlight, type UploadItem, type UploadQueue, uploads } from "./upload-s
 /** Where a waiting send goes: a thread's or a task's chat. */
 export interface WaitingTarget {
   board: string;
+  /** The thread's channel, or null for a task. */
+  channel: string | null;
   root: string;
   /** The root is a task (it opens with ?task=). */
   task: boolean;
@@ -27,7 +35,7 @@ export interface WaitingTarget {
 export interface WaitingFile {
   /** The upload's ID in this tab's upload queue. */
   localId: string;
-  /** Its file's ID, once the upload start answered. */
+  /** Its file's ID, once the upload start answered (kept in step with the tray). */
   fileId?: string;
   name: string;
   type: string;
@@ -45,8 +53,11 @@ export interface WaitingSend {
   text: string;
   files: WaitingFile[];
   createdAt: number;
-  /** waiting: its files upload, or it waits its turn; sending: handed to the post. */
-  status: "waiting" | "sending";
+  /**
+   * waiting: its files upload, or it waits its turn; failed: one of its files failed (Retry
+   * makes it waiting again); sending: handed to the post.
+   */
+  status: "waiting" | "failed" | "sending";
   /** Send now: it goes as soon as its own files are done, ahead of earlier sends. */
   sendNow: boolean;
 }
@@ -65,7 +76,13 @@ export interface WaitingPost {
   attachments: string[];
 }
 
-export type Sender = (post: WaitingPost) => Promise<unknown>;
+/** How a post went: the post's error when the server refused it or it never arrived. */
+export type SendResult = { ok: true } | { ok: false; error: unknown };
+
+export type Sender = (post: WaitingPost) => Promise<SendResult>;
+
+/** Told when a waiting send's post is refused, with the send as it was. */
+export type PostFailureListener = (send: WaitingSend, error: unknown) => void;
 
 /** The upload tray that holds a waiting send's files. */
 export function sendTray(key: string): string {
@@ -116,10 +133,19 @@ const NO_SENDS: WaitingSend[] = [];
 
 type Queue = Pick<UploadQueue, "useUploadStore" | "list" | "move" | "take" | "clear" | "retry">;
 
+export interface WaitingDeps {
+  now?: () => number;
+  /** Says something to screen readers. */
+  announce?: (message: string) => void;
+}
+
 /** A store of waiting sends over an upload queue. The app uses the one below; tests make their own. */
-export function createWaitingSends(queue: Queue, now: () => number = Date.now) {
+export function createWaitingSends(queue: Queue, deps: WaitingDeps = {}) {
+  const now = deps.now ?? Date.now;
+  const announce = deps.announce ?? (() => {});
   const useWaitingStore = create<WaitingState>()(() => ({ lists: {} }));
   const senders = new Map<string, Sender>();
+  const failureListeners = new Set<PostFailureListener>();
 
   const find = (key: string): WaitingSend | undefined => {
     for (const list of Object.values(useWaitingStore.getState().lists)) {
@@ -152,6 +178,30 @@ export function createWaitingSends(queue: Queue, now: () => number = Date.now) {
       queue.list(sendTray(key)),
     );
 
+  /**
+   * Keeps each unsent record in step with its tray: its files (with their IDs once known, and
+   * without the ones canceled) and whether one failed. Says "Not sent: …" when one just failed.
+   */
+  const sync = () => {
+    const state = useWaitingStore.getState();
+    let changed = false;
+    const lists: Record<string, WaitingSend[]> = {};
+    for (const [composer, list] of Object.entries(state.lists)) {
+      lists[composer] = list.map((send) => {
+        if (send.status === "sending") return send;
+        const items = queue.list(sendTray(send.key));
+        const failed = items.filter((item) => item.status === "failed");
+        const status = failed.length > 0 ? "failed" : "waiting";
+        const files = items.map(fileOf);
+        if (status === send.status && sameFiles(files, send.files)) return send;
+        changed = true;
+        if (status === "failed" && send.status !== "failed") announce(failedSendText(failed));
+        return { ...send, status, files };
+      });
+    }
+    if (changed) useWaitingStore.setState({ lists });
+  };
+
   /** Posts the sends whose turn has come, for the message boxes that have a sender. */
   let pumping = false;
   let again = false;
@@ -164,6 +214,7 @@ export function createWaitingSends(queue: Queue, now: () => number = Date.now) {
     try {
       do {
         again = false;
+        sync();
         for (const [composer, list] of Object.entries(useWaitingStore.getState().lists)) {
           const sender = senders.get(composer);
           if (!sender) continue;
@@ -186,15 +237,21 @@ export function createWaitingSends(queue: Queue, now: () => number = Date.now) {
       forget(send.key);
       return;
     }
-    update(send.key, (current) => ({
-      ...current,
-      status: "sending",
-      files: taken.map((item) => fileOf(item)),
-    }));
+    const files = taken.map((item) => fileOf(item));
+    const sent: WaitingSend = { ...send, status: "sending", files };
+    update(send.key, (current) => ({ ...current, status: "sending", files }));
     // The record stays until the post settles, so its row shows until the pending row does.
     void sender({ text: send.text, idempotencyKey: send.key, attachments })
-      .catch(() => {})
-      .finally(() => forget(send.key));
+      .catch((error: unknown): SendResult => ({ ok: false, error }))
+      .then((result) => {
+        forget(send.key);
+        if (result.ok) {
+          announce("Message sent");
+          return;
+        }
+        announce("Message not sent");
+        for (const listener of failureListeners) listener(sent, result.error);
+      });
   };
 
   queue.useUploadStore.subscribe(pump);
@@ -296,6 +353,14 @@ export function createWaitingSends(queue: Queue, now: () => number = Date.now) {
       forget(key);
     },
 
+    /** Calls `listener` when a waiting send's post is refused. Returns a function that stops it. */
+    onPostFailed(listener: PostFailureListener): () => void {
+      failureListeners.add(listener);
+      return () => {
+        failureListeners.delete(listener);
+      };
+    },
+
     /**
      * Lets a message box's sends go out through `sender` (the box's post). Returns a function
      * that stops it.
@@ -320,10 +385,19 @@ function fileOf(item: UploadItem): WaitingFile {
   };
 }
 
+function sameFiles(a: readonly WaitingFile[], b: readonly WaitingFile[]): boolean {
+  return (
+    a.length === b.length &&
+    a.every((file, at) => file.localId === b[at]?.localId && file.fileId === b[at]?.fileId)
+  );
+}
+
 export type WaitingSends = ReturnType<typeof createWaitingSends>;
 
-/** The tab's waiting sends. */
-export const waitingSends = createWaitingSends(uploads);
+/** The tab's waiting sends. They speak through the uploads' live region. */
+export const waitingSends = createWaitingSends(uploads, {
+  announce: (message) => announceToReaders(message, "uploads"),
+});
 
 /** A message box's waiting sends, live. */
 export function useWaitingSends(composer: string): WaitingSend[] {

@@ -1,10 +1,14 @@
 // Posts waiting sends (features/files/waiting-sends.ts) through their message box's post, so they
-// go out with the same pending row, failed row and mention warnings as any send. The board shell
-// mounts WaitingSendsHost once: each message box with a waiting send gets a sender, open or not,
-// so a send keeps going when its thread closes. Cancel and Edit put a send's text and files back
-// into its message box.
+// go out with the same pending row, failed row and mention warnings as any send. Every signed-in
+// page mounts WaitingSendsHost once (shell/upload-status.tsx, UploadsHost): each message box
+// with a waiting send gets a sender, open or not, so a send keeps going when its thread closes
+// or the person opens Settings. Cancel and Edit put a send's text and files back into its
+// message box.
 import { useStableCallback } from "@birdwatch/factory-ui/src/vendor/t3code/hooks/useStableCallback";
-import { useEffect } from "react";
+import { useSuspenseQuery } from "@tanstack/react-query";
+import { Suspense, useEffect } from "react";
+
+import { q } from "~/data/queries";
 
 import {
   useWaitingComposers,
@@ -33,6 +37,19 @@ function BoxSender({ composer }: { composer: string }) {
 /** One sender per message box that has a waiting send. Renders nothing. */
 export function WaitingSendsHost() {
   const composers = useWaitingComposers();
+  if (composers.length === 0) return null;
+  // The post's optimistic row needs the person's profile, which the board loaded before any
+  // send could wait.
+  return (
+    <Suspense fallback={null}>
+      <Senders composers={composers} />
+    </Suspense>
+  );
+}
+
+function Senders({ composers }: { composers: string[] }) {
+  const { data: me } = useSuspenseQuery(q.me());
+  if (!me) return null;
   return (
     <>
       {composers.map((composer) => (

@@ -73,7 +73,7 @@ import { FormattingToolbar } from "./formatting-toolbar";
 import { fetchLastOwnMessage, lastOwnMessageInCache } from "./last-message";
 import { isTooLong, LengthCounter, lengthError } from "./length-counter";
 import { type LinkDraft, linkDraftAt, LinkPopover } from "./link-popover";
-import { dismissMentionWarnings, lastSentId, useSend } from "./send";
+import { dismissMentionWarnings, lastSentId, pruneSends, useSend } from "./send";
 import { SendButton } from "./send-button";
 import { type MentionScope, SuggestionMenu } from "./suggestion-menu";
 import { createTriggerStore } from "./use-trigger-state";
@@ -281,18 +281,23 @@ function LiveComposer({
     });
     if (!rule.enabled) return true;
     const current = drafts.get(draftKey);
-    // Text put back from a refused send keeps that send's key until it is changed (saveText
-    // drops the key on any change), so sending it again can only post it once.
-    const idempotencyKey = current.idempotencyKey ?? newKey();
     // Files still upload, or an earlier send from this box waits for its own: this one waits
     // too, in the thread, and the box is free at once.
     const waits = rule.waits || waitingSends.busy(draftKey);
+    // Text put back from a refused send keeps that send's key until it is changed (saveText
+    // drops the key on any change), so sending it again can only post it once. A waiting send
+    // gets a fresh key: it carries files the refused send did not, and a post with the old key
+    // and other files would be refused as a different request. The refused send's row goes, as
+    // it does when its text is sent again.
+    const refusedKey = current.idempotencyKey;
+    const idempotencyKey = waits ? newKey() : (refusedKey ?? newKey());
+    if (waits && refusedKey !== null) pruneSends(queryClient, target, refusedKey);
     const attachments = waits ? [] : uploads.take(draftKey).map((item) => item.fileId!);
     if (waits) {
       waitingSends.add({
         key: idempotencyKey,
         composer: draftKey,
-        target: { board: target.board, root: String(target.root), task },
+        target: { board: target.board, channel, root: String(target.root), task },
         title,
         text,
       });

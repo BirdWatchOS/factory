@@ -3,7 +3,17 @@ import { describe, expect, it, vi } from "vitest";
 import type { UploadItem, UploadState } from "~/features/files/upload-store";
 import type { WaitingSend } from "~/features/files/waiting-sends";
 
-import { failureToast, leaveFileIds, newlyFailed, placeOf, statusLabel } from "./upload-status";
+import { BoardError } from "@birdwatch/factory-backend/lib/errors";
+
+import {
+  boardOfPath,
+  failureToast,
+  leaveFileIds,
+  newlyFailed,
+  placeOf,
+  postFailureToast,
+  topBarStatus,
+} from "./upload-status";
 
 vi.mock("~/components/avatar", () => ({ Avatar: () => null }));
 vi.mock("~/components/message-text", () => ({ MessageText: () => null }));
@@ -12,7 +22,7 @@ vi.mock("~/data/queries", () => ({ q: {}, useMe: () => ({ actor: "user:maya" }) 
 const send: WaitingSend = {
   key: "m1",
   composer: "main/t/7",
-  target: { board: "main", root: "7", task: false },
+  target: { board: "main", channel: "eng", root: "7", task: false },
   title: "Fix the login bug",
   text: "Here",
   files: [],
@@ -77,8 +87,10 @@ describe("the failure toast", () => {
       title: "report.pdf failed to upload in Fix the login bug",
       opens: { kind: "thread", board: "main", root: "7", task: false },
     });
-    expect(failureToast(failed, "12", place)).not.toBeNull();
-    expect(failureToast(failed, "7", place)).toBeNull();
+    expect(failureToast(failed, { board: "main", root: "12" }, place)).not.toBeNull();
+    expect(failureToast(failed, { board: "main", root: "7" }, place)).toBeNull();
+    // Thread 7 of another board is open: this one is out of sight.
+    expect(failureToast(failed, { board: "load", root: "7" }, place)).not.toBeNull();
     // A dialog is in front of the person: no toast.
     const dialog = item("x", 'new-task:["main"]', "failed");
     expect(failureToast(dialog, null, placeOf(dialog.composer, sends, titles))).toBeNull();
@@ -98,12 +110,67 @@ describe("the failure toast", () => {
   });
 });
 
+describe("a waiting send's refused post", () => {
+  const offline = new Error("Failed to fetch");
+  const gone = new BoardError({
+    code: "message_not_found",
+    message: "No message #7.",
+    status: 404,
+  });
+  const shut = new BoardError({ code: "forbidden", message: "You can't post.", status: 403 });
+
+  it("toasts with Open when its thread is not open, on its own board", () => {
+    const opens = { kind: "thread", board: "main", root: "7", task: false };
+    expect(postFailureToast(send, offline, null)).toEqual({
+      title: "Message not sent in Fix the login bug",
+      action: "open",
+      opens,
+    });
+    expect(postFailureToast(send, offline, { board: "load", root: "7" })).toMatchObject({ opens });
+    // Its failed row shows in the open thread.
+    expect(postFailureToast(send, offline, { board: "main", root: "7" })).toBeNull();
+  });
+
+  it("offers the text when the thread is gone or closed to the person", () => {
+    expect(postFailureToast(send, gone, null)).toEqual({
+      title: "Message not sent in Fix the login bug",
+      description: "It was deleted, or you can't see it any more.",
+      action: "copy",
+      text: "Here",
+    });
+    expect(postFailureToast(send, shut, null)).toMatchObject({
+      description: "You can't post there any more.",
+      action: "copy",
+    });
+    expect(postFailureToast({ ...send, text: " " }, shut, null)).toMatchObject({ action: null });
+  });
+
+  it("knows a page's board from its address", () => {
+    expect(boardOfPath("/board/main/c/eng")).toBe("main");
+    expect(boardOfPath("/board/load%20test")).toBe("load test");
+    expect(boardOfPath("/settings/account")).toBeNull();
+  });
+});
+
 describe("the top bar's status", () => {
-  it("says uploads first, then messages waiting", () => {
-    expect(statusLabel(2, [send])).toBe("Uploading 2 files…");
-    expect(statusLabel(0, [send])).toBe("1 message waiting to send");
-    expect(statusLabel(0, [{ ...send, status: "sending" }])).toBeNull();
-    expect(statusLabel(0, [])).toBeNull();
+  it("says uploads first, then messages waiting, then messages not sent", () => {
+    expect(topBarStatus(2, [send])).toEqual({ label: "Uploading 2 files…", failed: false });
+    expect(topBarStatus(0, [send])).toEqual({
+      label: "1 message waiting to send",
+      failed: false,
+    });
+    expect(topBarStatus(0, [{ ...send, status: "failed" }])).toEqual({
+      label: "1 message not sent",
+      failed: true,
+    });
+    expect(
+      topBarStatus(0, [
+        { ...send, status: "failed" },
+        { ...send, status: "failed" },
+      ])?.label,
+    ).toBe("2 messages not sent");
+    expect(topBarStatus(0, [{ ...send, status: "sending" }])).toBeNull();
+    expect(topBarStatus(0, [])).toBeNull();
   });
 
   it("discards unfinished uploads and the files of unsent messages as the page goes", () => {

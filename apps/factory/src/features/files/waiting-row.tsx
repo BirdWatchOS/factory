@@ -5,13 +5,19 @@
 // sent: report.pdf failed to upload" with Retry, Edit and Discard. Its React key is the message's
 // idempotency key, which the pending row and the stored row keep, so the thread swaps it for the
 // pending row in place.
+//
+// Its status is not a live region: the uploads' one live region says what matters ("report.pdf
+// failed to upload", "Message sent"). A button that goes away with its press moves focus on: Send
+// now and Discard to the message box, Retry to the row.
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
 import { Button } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/button";
 import { CircleAlertIcon } from "lucide-react";
+import { useRef } from "react";
 
 import { ActorName } from "~/components/actor-name";
 import { Avatar } from "~/components/avatar";
 import { MessageText } from "~/components/message-text";
+import { focusComposer } from "~/features/chat/composer/focus-registry";
 import { PENDING_BODY_CLASS } from "~/features/chat/message/pending-row";
 
 import { AttachmentTray } from "./attachment-tray";
@@ -75,12 +81,15 @@ export function WaitingRow({
   const failed = phase === "failed";
   const status = waitingStatus(phase, items);
   const canRetry = items.some((item) => item.status === "failed" && item.retryable);
+  const rowRef = useRef<HTMLDivElement>(null);
   return (
     <div
       aria-label={waitingLabel(send, phase)}
-      className={cn("flex gap-2.5 rounded-lg px-2 py-1", className)}
+      className={cn("flex gap-2.5 rounded-lg px-2 py-1 outline-none", className)}
       data-waiting-send=""
+      ref={rowRef}
       role="article"
+      tabIndex={-1}
     >
       <div className="w-8 shrink-0">
         <Avatar actor={actor} className={cn("mt-0.5", failed && "opacity-60")} size="md" />
@@ -93,7 +102,6 @@ export function WaitingRow({
               "inline-flex min-w-0 items-center gap-1 text-2xs",
               failed ? "font-medium text-destructive-foreground" : "text-muted-foreground",
             )}
-            role="status"
           >
             {failed ? <CircleAlertIcon aria-hidden="true" className="size-3.5 shrink-0" /> : null}
             <span className="truncate">{status}</span>
@@ -115,7 +123,10 @@ export function WaitingRow({
               <>
                 {canRetry ? (
                   <Button
-                    onClick={() => waitingSends.retry(send.key)}
+                    onClick={() => {
+                      waitingSends.retry(send.key);
+                      rowRef.current?.focus();
+                    }}
                     size="xs"
                     type="button"
                     variant="ghost"
@@ -127,7 +138,10 @@ export function WaitingRow({
                   Edit
                 </Button>
                 <Button
-                  onClick={() => waitingSends.discard(send.key)}
+                  onClick={() => {
+                    waitingSends.discard(send.key);
+                    focusComposer(send.composer);
+                  }}
                   size="xs"
                   type="button"
                   variant="ghost"
@@ -139,7 +153,10 @@ export function WaitingRow({
               <>
                 {phase === "behind" ? (
                   <Button
-                    onClick={() => waitingSends.sendNow(send.key)}
+                    onClick={() => {
+                      waitingSends.sendNow(send.key);
+                      focusComposer(send.composer);
+                    }}
                     size="xs"
                     type="button"
                     variant="ghost"

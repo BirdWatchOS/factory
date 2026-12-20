@@ -12,6 +12,7 @@ import { addPendingPost, findMessage } from "~/data/optimistic";
 import { type ChannelInfo, type Mentionable, q, useMe } from "~/data/queries";
 import { useAddChannelMembers } from "~/features/channels/mutations";
 import { localFileViews } from "~/features/files/local-previews";
+import type { SendResult } from "~/features/files/waiting-sends";
 import { api, type FunctionArgs } from "~/lib/api";
 import { actorParts } from "~/lib/board";
 
@@ -219,9 +220,10 @@ export interface SendInput {
 
 /**
  * Sends a message. Replies leave out `after`. The promise settles when the server answers; it
- * never rejects (a refused send shows as a failed row).
+ * never rejects (a refused send shows as a failed row), and says how it went, so a waiting
+ * send whose thread is not open can tell the person.
  */
-export function useSend(target: ComposerTarget): (input: SendInput) => Promise<void> {
+export function useSend(target: ComposerTarget): (input: SendInput) => Promise<SendResult> {
   const queryClient = useQueryClient();
   const { post } = useSendMutations(target);
   return async ({ text, idempotencyKey, attachments }) => {
@@ -231,6 +233,9 @@ export function useSend(target: ComposerTarget): (input: SendInput) => Promise<v
       "root" in target
         ? { board: target.board, re: String(target.root), text, idempotencyKey, ...files }
         : { board: target.board, channel: target.channel, text, idempotencyKey, ...files };
-    await post.mutateAsync(args).catch(() => {});
+    return await post.mutateAsync(args).then(
+      (): SendResult => ({ ok: true }),
+      (error: unknown): SendResult => ({ ok: false, error }),
+    );
   };
 }

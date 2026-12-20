@@ -19,7 +19,7 @@ describe("putting a waiting send back", () => {
     waitingSends.add({
       key: "m1",
       composer: BOX,
-      target: { board: "main", root: "7", task: false },
+      target: { board: "main", channel: "eng", root: "7", task: false },
       title: "Fix the login bug",
       text: "See the screenshot",
     });

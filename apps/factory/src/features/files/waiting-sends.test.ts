@@ -13,8 +13,10 @@ import {
   failedSendText,
   phasesOf,
   sendKeyOf,
+  type SendResult,
   sendTray,
   type WaitingPost,
+  type WaitingSend,
 } from "./waiting-sends";
 
 vi.mock("~/components/avatar", () => ({ Avatar: () => null }));
@@ -22,7 +24,7 @@ vi.mock("~/components/message-text", () => ({ MessageText: () => null }));
 vi.mock("~/data/queries", () => ({ useMe: () => ({ actor: "user:maya" }) }));
 
 const BOX = "main/t/7";
-const TARGET = { board: "main", root: "7", task: false };
+const TARGET = { board: "main", channel: "eng", root: "7", task: false };
 
 function view(id: string, name: string): FileView {
   return {
@@ -81,12 +83,16 @@ function setup() {
     online: () => false,
   };
   const queue = createUploadQueue(deps);
-  const sends = createWaitingSends(queue, () => Date.UTC(2026, 11, 20, 12));
+  const said: string[] = [];
+  const sends = createWaitingSends(queue, {
+    now: () => Date.UTC(2026, 11, 20, 12),
+    announce: (message) => said.push(message),
+  });
   const posted: WaitingPost[] = [];
-  const answers: ReturnType<typeof deferred<void>>[] = [];
+  const answers: ReturnType<typeof deferred<SendResult>>[] = [];
   const sender = (post: WaitingPost) => {
     posted.push(post);
-    const answer = deferred<void>();
+    const answer = deferred<SendResult>();
     answers.push(answer);
     return answer.promise;
   };
@@ -102,7 +108,7 @@ function setup() {
   /** Sends what the box holds now. */
   const send = (key: string, text: string) =>
     sends.add({ key, composer: BOX, target: TARGET, title: "Fix the login bug", text });
-  return { queue, sends, posted, answers, sender, attach, finish, send, starts, discarded };
+  return { queue, sends, posted, answers, sender, attach, finish, send, starts, discarded, said };
 }
 
 const flush = async () => {
@@ -135,9 +141,83 @@ describe("waiting sends", () => {
     ]);
     // The row stays until the post settles, so it shows until the pending row does.
     expect(t.sends.phase("m1")).toBe("sending");
-    t.answers[0]!.resolve();
+    t.answers[0]!.resolve({ ok: true });
     await flush();
     expect(t.sends.list(BOX)).toEqual([]);
+    expect(t.said).toEqual(["Message sent"]);
+  });
+
+  it("tells its listeners when the post is refused, after the thread was closed", async () => {
+    const t = setup();
+    const told: { send: WaitingSend; error: unknown }[] = [];
+    t.sends.onPostFailed((send, error) => told.push({ send, error }));
+    t.sends.register(BOX, t.sender);
+    t.attach("report.pdf");
+    await flush();
+    t.send("m1", "Here it is");
+    t.finish(0, "att_1", "report.pdf");
+    await flush();
+    const refused = new BoardError({
+      code: "message_not_found",
+      message: "No message #7.",
+      status: 404,
+    });
+    t.answers[0]!.resolve({ ok: false, error: refused });
+    await flush();
+    expect(told).toEqual([
+      {
+        send: expect.objectContaining({
+          key: "m1",
+          text: "Here it is",
+          target: TARGET,
+          title: "Fix the login bug",
+          files: [expect.objectContaining({ fileId: "att_1", name: "report.pdf" })],
+        }),
+        error: refused,
+      },
+    ]);
+    expect(t.sends.list(BOX)).toEqual([]);
+    expect(t.said).toEqual(["Message not sent"]);
+  });
+
+  it("treats a sender that throws as a refused post", async () => {
+    const t = setup();
+    const told: unknown[] = [];
+    t.sends.onPostFailed((_send, error) => told.push(error));
+    t.sends.register(BOX, () => Promise.reject(new Error("offline")));
+    t.send("m1", "Hi");
+    await flush();
+    expect(told).toEqual([new Error("offline")]);
+    expect(t.sends.list(BOX)).toEqual([]);
+  });
+
+  it("keeps its record in step with its tray: file IDs, canceled files and failure", async () => {
+    const t = setup();
+    t.attach("a.txt");
+    t.attach("b.txt");
+    await flush();
+    t.send("m1", "Two");
+    expect(t.sends.find("m1")?.files.map((file) => file.fileId)).toEqual([undefined, undefined]);
+    t.finish(0, "att_a", "a.txt");
+    await flush();
+    expect(t.sends.find("m1")).toMatchObject({
+      status: "waiting",
+      target: { channel: "eng" },
+      files: [{ name: "a.txt", fileId: "att_a" }, { name: "b.txt" }],
+    });
+    t.starts[1]!.answer.reject(
+      new BoardError({ code: "forbidden", message: "You can't post on Main.", status: 403 }),
+    );
+    await flush();
+    expect(t.sends.find("m1")?.status).toBe("failed");
+    expect(t.said).toContain("Not sent: b.txt failed to upload");
+    // Canceling the failed file leaves only the finished one, and the send is waiting again.
+    t.queue.remove(t.queue.list(sendTray("m1"))[1]!.localId);
+    await flush();
+    expect(t.sends.find("m1")).toMatchObject({
+      status: "waiting",
+      files: [{ name: "a.txt", fileId: "att_a" }],
+    });
   });
 
   it("keeps the same React key through the waiting, pending and stored rows", async () => {
