@@ -307,7 +307,8 @@ export async function startRow(
           for update`,
     );
     if (found) {
-      if (found.requestHash !== hash) {
+      // A later key of the same service never replays an earlier key's start (isUploader).
+      if (!isUploader(caller, found) || found.requestHash !== hash) {
         fail("conflict", "This idempotency key was used for a different upload.");
       }
       if (found.state === "deleted") {

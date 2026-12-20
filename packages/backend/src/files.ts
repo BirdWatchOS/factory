@@ -13,6 +13,7 @@ import {
   internalAction,
   internalMutation,
   internalQuery,
+  type MutationCtx,
   runAction,
   runMutation,
 } from "./functions";
@@ -81,28 +82,37 @@ export const startArgs = {
 export const startUploadRow = internalViewerMutation({
   args: startArgs,
   isolation: "read committed",
-  handler: async (ctx, a) => {
-    const board = await findBoard(ctx.db, a.board);
-    const caller = await withAccess(ctx.db, board, ctx.caller);
-    if (!mayPostOnBoard(caller)) fail("forbidden", `You can't post on ${board.name}.`);
-    const limits = fileLimits(board);
-    const size = checkSize(a.size, limits.fileBytes, "Files can be up to 100 MB.");
-    return await startRow(
-      { db: ctx.db, caller },
-      {
-        purpose: "attachment",
-        board,
-        keyPrefix: `attachment/${board.id}`,
-        route: "files.start",
-        name: a.name,
-        type: a.type,
-        size,
-        idempotencyKey: a.idempotencyKey,
-        media: a.media,
-      },
-    );
-  },
+  handler: async (ctx, a) => await startAttachment(ctx, a),
 });
+
+/**
+ * The upload start's write for an attachment, for the signed-in person (startUploadRow) and for a
+ * token holder (boardApi.ts): the same checks and caps, always with purpose 'attachment'.
+ */
+export async function startAttachment(
+  ctx: Pick<MutationCtx, "db"> & { caller: Caller },
+  a: z.output<z.ZodObject<typeof startArgs>>,
+): Promise<{ file: FileRow; replayed: boolean }> {
+  const board = await findBoard(ctx.db, a.board);
+  const caller = await withAccess(ctx.db, board, ctx.caller);
+  if (!mayPostOnBoard(caller)) fail("forbidden", `You can't post on ${board.name}.`);
+  const limits = fileLimits(board);
+  const size = checkSize(a.size, limits.fileBytes, "Files can be up to 100 MB.");
+  return await startRow(
+    { db: ctx.db, caller },
+    {
+      purpose: "attachment",
+      board,
+      keyPrefix: `attachment/${board.id}`,
+      route: "files.start",
+      name: a.name,
+      type: a.type,
+      size,
+      idempotencyKey: a.idempotencyKey,
+      media: a.media,
+    },
+  );
+}
 
 /** The upload start's answer: a fresh upload form while pending, or the file once ready. */
 export async function startAnswer(
@@ -418,16 +428,19 @@ export async function readableFile(
  */
 export const access = internalViewerQuery({
   args: { id: z.string() },
-  handler: async (ctx, a): Promise<FileAccess> => {
-    const { file } = await readableFile(ctx.db, ctx.caller, a.id);
-    return {
-      view: fileView(file),
-      purpose: file.purpose,
-      key: file.key,
-      previewKey: file.previewKey ?? previewKeyOf(file.id),
-    };
-  },
+  handler: async (ctx, a): Promise<FileAccess> =>
+    accessOf((await readableFile(ctx.db, ctx.caller, a.id)).file),
 });
+
+/** What a file route needs of a readable file: its view and its keys. */
+export function accessOf(file: FileRow): FileAccess {
+  return {
+    view: fileView(file),
+    purpose: file.purpose,
+    key: file.key,
+    previewKey: file.previewKey ?? previewKeyOf(file.id),
+  };
+}
 
 /**
  * The file page's data: the file, its board, and the newest live message that carries it and

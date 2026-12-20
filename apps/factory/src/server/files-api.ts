@@ -20,6 +20,9 @@ import { getRuntime } from "@birdwatch/factory-backend/runtime";
 // - ?preview=1: the WebP preview, streamed from the app with an ETag (304 when it matches). A
 //   message image may be shown from the browser's cache for up to a day while it checks again in
 //   the background (Proposed); a profile photo is cached for a year (a new photo is a new file).
+//   Vercel-CDN-Cache-Control: no-store keeps every preview out of Vercel's CDN cache, and makes
+//   the CDN pass Cache-Control to the browser unchanged: with Cache-Control alone, it strips
+//   stale-while-revalidate (vercel.com/docs/caching/cache-control-headers, read 2026-12-20).
 //
 // It reads the session without extending it (50 images on a page must not try 50 times), and
 // charges one read before it answers 401, so calls without a session count toward the address's
@@ -93,6 +96,7 @@ export async function handleFileGet(request: Request, id: string): Promise<Respo
         etag,
         "cache-control": found.purpose === "avatar" ? PHOTO_CACHE : PREVIEW_CACHE,
         "x-content-type-options": "nosniff",
+        "vercel-cdn-cache-control": "no-store",
       });
       if (matches(request.headers.get("if-none-match"), etag)) {
         return withTiming(new Response(null, { status: 304, headers }), startedAt);
