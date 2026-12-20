@@ -2,7 +2,9 @@ import { publicFunction } from "@birdwatch/factory-backend/api";
 import { sessionFromHeaders } from "@birdwatch/factory-backend/auth";
 import { runFunction } from "@birdwatch/factory-backend/functions";
 import { type BoardErrorData, isBoardError } from "@birdwatch/factory-backend/lib/errors";
+import { clientIp, requestInfo } from "@birdwatch/factory-backend/lib/request";
 import { serverTiming } from "@birdwatch/factory-backend/lib/timing";
+import { chargeViewer } from "@birdwatch/factory-backend/rateLimits";
 import * as z from "zod";
 
 import { isCrossSite } from "~/harness/chat-request";
@@ -12,7 +14,11 @@ import { isCrossSite } from "~/harness/chat-request";
 // session the request's cookies carry, and answers JSON: { ok: true, value } or
 // { ok: false, error } with the board error's code, message and status. Every answer carries
 // Server-Timing: app;dur=<ms>;desc="<function name>", timed from the request's start, or
-// desc="rpc" when the request names no known function.
+// desc="rpc" when the request names no known function. Each call is charged to the signed-in
+// person's rate limits, or the client IP's without a session (backend src/rateLimits.ts); over a
+// limit it answers 429 rate_limited with retryAfter and a Retry-After header. While signed-in
+// people are in shadow mode, their charge runs in the background and never delays the call. The function gets the
+// client's IP address and browser, which audit log rows keep (backend src/lib/audit.ts).
 
 export type RpcResult = { ok: true; value: unknown } | { ok: false; error: BoardErrorData };
 
@@ -37,6 +43,9 @@ function answer(result: RpcResult, timing: Timing, setCookies: string[] = []): R
   const headers = new Headers({ "cache-control": "no-store" });
   // A session due for extending comes back with a new cookie: pass it on to the browser.
   for (const cookie of setCookies) headers.append("set-cookie", cookie);
+  if (!result.ok && result.error.retryAfter !== undefined) {
+    headers.set("retry-after", String(result.error.retryAfter));
+  }
   const response = Response.json(result, {
     status: result.ok ? 200 : result.error.status,
     headers,
@@ -80,7 +89,20 @@ export async function handleRpc(request: Request): Promise<Response> {
   try {
     const session = await sessionFromHeaders(request.headers);
     setCookies = session.setCookies;
-    const value = await runFunction(fn, args, { identity: session.identity, origin });
+    // Rate limits count an IPv6 client by its /64 network; the audit log keeps the whole address.
+    const sender = requestInfo(request.headers);
+    const refused = await chargeViewer({
+      identity: session.identity,
+      ip: clientIp(request.headers),
+      kind: kind === "query" ? "read" : "write",
+      name,
+    });
+    if (refused) return answer({ ok: false, error: refused.data }, named, setCookies);
+    const value = await runFunction(fn, args, {
+      identity: session.identity,
+      origin,
+      request: sender,
+    });
     return answer({ ok: true, value }, named, setCookies);
   } catch (error) {
     if (isBoardError(error)) return answer({ ok: false, error: error.data }, named, setCookies);

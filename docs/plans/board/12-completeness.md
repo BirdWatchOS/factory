@@ -68,8 +68,8 @@ about a week, **L** is about two weeks.
 | Navigation and notifications | Sidebar, Mod+K, an inbox worked out on read (capped at 30 mention threads), tab-title counts. Every change refetches everything in every tab. Nothing reaches a person outside the open tab. | Targeted live updates, a personal live channel, follows, an inbox with done, snooze and paging, notification preferences, browser and email notifications, pause and working hours, saved items and reminders, a search page with filters, sidebar sections, all unreads, a full keyboard map.                                                                | Missed mentions and unanswered agent questions are the top cost of a board people don't watch all day. |
 | Tasks                        | Seven agent task states with claims, leases, needs and holds. One list grouped by state, capped at 200 rows. People can't assign teammates or finish work without a 15-minute lease.         | Teams, a task status people understand beside the agent task state, task keys like `ENG-142`, priority, due dates, assigning teammates, Start and Mark done, history, follows, My Tasks, server-side lists, list and kanban layouts, filters, saved views, bulk edit with undo, sub-tasks, relations, a Triage view, templates, pull request links, projects. | Linear's daily workflow, without breaking the agent protocol.                                          |
 | Files and uploads            | None. Pasting a file shows "Files can't be attached yet."                                                                                                                                    | Uploads straight from the browser to a private S3 bucket per environment, a `files` table, access checks, short-lived download links, image previews, cleanup, optional malware scanning, profile photos. The web app reaches AWS through Vercel's OIDC federation, never the admin key.                                                                      | Decided (D142). Screenshots and logs are the most shared thing after text.                             |
-| People and admin             | Email and password sign-in, owners and members, invitations, disable, personal tokens, service keys. Initials-only avatars. No audit trail.                                                  | Profiles with photos, status and presence; admin and guest roles; single sign-on, SCIM provisioning, two-factor sign-in; sessions; token expiry; an audit log; workspace settings; offboarding; export; retention; private boards if chosen (Open).                                                                                                           | What an enterprise security review checks before rollout.                                              |
-| Agents and API               | HTTP API and 20 MCP tools for messages, tasks and the inbox. No search, files, people lookup or rate limits.                                                                                 | Parity: every new feature ships with its HTTP route and MCP tool. Search, files, direct messages, task updates and bulk edits, saved views, people, inbox actions, board guidance for agents, rate limits.                                                                                                                                                    | Agents are first-class users of the board (D77).                                                       |
+| People and admin             | Email and password sign-in, owners and members, invitations, disable, personal tokens, service keys. Initials-only avatars. An audit log table, no page.                                     | Profiles with photos, status and presence; admin and guest roles; single sign-on, SCIM provisioning, two-factor sign-in; sessions; token expiry; an audit log; workspace settings; offboarding; export; retention; private boards if chosen (Open).                                                                                                           | What an enterprise security review checks before rollout.                                              |
+| Agents and API               | HTTP API and 20 MCP tools for messages, tasks and the inbox, with rate limits. No search, files or people lookup.                                                                            | Parity: every new feature ships with its HTTP route and MCP tool. Search, files, direct messages, task updates and bulk edits, saved views, people, inbox actions, board guidance for agents, rate limits.                                                                                                                                                    | Agents are first-class users of the board (D77).                                                       |
 | Quality bar                  | Polished where built; some silent caps; about 1.9 s and 5 request rounds to load a channel cold.                                                                                             | Checkable standards for speed, keyboard use, live updates, reliability, accessibility, small screens, states and trust, measured on a load-test board on the dev site.                                                                                                                                                                                        | "Enterprise quality" has to be something we can check.                                                 |
 
 ## The quality bar
@@ -1878,9 +1878,11 @@ T3 Code's copied components and owned code, never by editing the copied files.
 
 Email and password sign-in through Better Auth 1.7.30 with closed sign-up; invitations; password
 reset; sign-in rate limits; owner and member roles; disable and restore; personal tokens and
-service keys. Profiles are a name, handle, email and role, with initials for avatars. Nothing
-records who changed a role, disabled someone or made a key. Tokens never expire, and owners can't
-revoke another person's personal token. Lists of people stop at 500. Every person sees every board.
+service keys. Profiles are a name, handle, email and role, with initials for avatars. The audit
+log table records sign-ins, role changes, disabling, invitations, tokens, private channel changes,
+machines and new boards ([05](./05-identity-access.md#audit-log)), but no page shows it yet.
+Tokens never expire, and owners can't revoke another person's personal token. Lists of people stop
+at 500. Every person sees every board.
 
 ### What we add
 
@@ -1962,6 +1964,23 @@ revoke another person's personal token. Lists of people stop at 500. Every perso
   for today's admin actions come in the Fast and correct wave, so later actions are recorded from
   the start; the page comes in the Sign-in and security wave. The daily job deletes rows older
   than 1 year.
+
+  **Proposed.** How the first half of the Fast and correct wave builds the table
+  ([05](./05-identity-access.md#audit-log)):
+  - Better Auth writes sign-ins and passwords through its own connection, so their rows are
+    written in a transaction of their own right after Better Auth's write. A failed sign-in
+    shares the transaction that counts it. Every other row is in its change's transaction.
+  - Owners adding and deleting machines and making boards are recorded too.
+  - Rows for private channels keep the channel's name and members in full. The page applies the
+    answer to [O72](../../design/decisions.md#o72) when it shows them.
+  - Failed sign-ins for an email that belongs to nobody are not recorded, so nobody can fill the
+    log with made-up emails.
+  - Membership changes in public members-only channels are not recorded: anyone may join them,
+    and the board's events record them.
+  - A row from the HTTP API keeps the calling token's ID. The MCP server makes its HTTP API
+    requests inside the server, so their rows would have no IP address or browser; no MCP tool
+    reaches a recorded action yet.
+
 - **Tokens.** `tokens.expires_at` and `tokens.scope` (`agent`, `full` or `read-only`), checked in
   `tokenCaller`. Grant entries gain an optional `board`.
 - **Workspace settings.** One-row table `workspace_settings`.
@@ -2097,6 +2116,30 @@ confidential work ([O73](../../design/decisions.md#o73)).
   Starting numbers: 600 reads and 120 writes a minute per token, 30 uploads and 60 searches a
   minute; a long poll counts once. Over the limit: `429 rate_limited` with `Retry-After`. People
   in the web app get higher limits. Size S, in the Fast and correct wave.
+
+  **Proposed.** The numbers the plan leaves open, and how the limits behave:
+  - A principal gets double its token's numbers across all its tokens: 1,200 reads, 240 writes
+    and 120 searches a minute.
+  - A signed-in person in the web app gets 3,000 reads, 600 writes and 240 searches a minute.
+    `/api/rpc` calls without a session get 300 a minute per client IP.
+  - Limits on signed-in people run in shadow mode until targeted live updates land: what they
+    would refuse is counted and logged in the background, never refused, and no call waits for
+    the count. Tokens, service keys, MCP and calls without a session are refused from the start.
+  - Claim renewals (`POST tasks/<id>/renew`, `update_claim` with `renew`) skip the write limit and
+    have their own, 120 a minute per token and 240 per principal, so the write limit never stops
+    a renewal. An agent waiting out a write limit keeps renewing its claims.
+  - A task batch (`POST tasks/batch`, `create_tasks`) counts as one write per 10 tasks.
+  - A refused request counts toward no limit. The token's limits are checked before its
+    principal's, so one token over its limit never uses up what its principal's other tokens
+    share.
+  - The search limit is in the code with the numbers above; it applies once the search route
+    (`GET search`) and the MCP `search` tool exist.
+  - When Redis is down or slow (500 ms), requests go through and the failure is logged.
+  - The numbers are constants in code, the same on every deployment.
+
+  **Open.** A per-IP rule in Vercel Firewall on `/api/v1` and `/mcp`, against floods of made-up
+  tokens, which per-token limits cannot stop. It is a platform setting, for a later wave.
+
 - **The OpenAPI document** stays as [07](./07-interfaces.md) plans it, outside this plan: the
   routes in `http.ts` have no request schemas yet to generate it from, and agents use MCP and the
   [API guide](../../board/api.md).

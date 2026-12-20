@@ -85,6 +85,9 @@ The team shares the dev site and its database. Keep your traces small and easy t
 - Don't invite people, don't change anyone's role and don't disable anyone. Don't make tokens or
   service keys unless the check is about them; then revoke them at the end.
 - Delete or cancel only what you created.
+- The audit log has no page yet. Checking its rows takes one read-only query on the dev
+  database (`select at, actor, action, target, ip, user_agent, details from audit_log order by
+  at desc limit 20`), and only after the user says yes to it.
 - Upload only small test files you made in the scratchpad, never real documents.
 - Production, <https://factory.birdwatch.com>, gets read-only smoke checks, and only when the user
   asks for a production check.

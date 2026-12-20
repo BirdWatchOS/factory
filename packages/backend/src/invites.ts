@@ -11,7 +11,15 @@ import * as z from "zod";
 import { createAuth } from "./auth";
 import type { Invite, Person } from "./db/rows";
 import { type Db, sql } from "./db/sql";
-import { action, type ActionCtx, internalMutation, internalQuery, query } from "./functions";
+import {
+  action,
+  type ActionCtx,
+  internalMutation,
+  internalQuery,
+  type MutationCtx,
+  query,
+} from "./functions";
+import { audit } from "./lib/audit";
 import { authUserIdByEmail, deleteAuthUser, endSession } from "./lib/authUsers";
 import { viewerPerson } from "./lib/caller";
 import { INVITE_TTL_MS } from "./lib/email";
@@ -246,6 +254,12 @@ export const viewerOwner = internalQuery({
   },
 });
 
+/** The signed-in person acting, as an audit log actor: user:<handle>, or system with none. */
+async function actorOf(ctx: MutationCtx): Promise<string> {
+  const person = await viewerPerson(ctx);
+  return person ? `user:${person.handle}` : "system";
+}
+
 async function personWithEmail(db: Reader, email: string): Promise<Person | null> {
   return await db.maybe<Person>(sql`select * from people where email = ${email}`);
 }
@@ -339,6 +353,12 @@ export const store = internalMutation({
       acceptedAt: null,
       revokedAt: null,
     });
+    await audit(ctx, {
+      actor: a.invitedBy,
+      action: "invite.sent",
+      target: `invite:${id}`,
+      details: { email: a.email, role: a.role, replaced },
+    });
     ctx.changed(peopleTopic());
     return { id, expiresAt, replaced, at: now };
   },
@@ -356,6 +376,13 @@ export const discard = internalMutation({
     const invite = await ctx.db.get("invites", a.id);
     if (invite && invite.acceptedAt === null) {
       await ctx.db.delete("invites", a.id);
+      // The log keeps invite.sent, so it says the invitation never went out.
+      await audit(ctx, {
+        actor: await actorOf(ctx),
+        action: "invite.send_failed",
+        target: `invite:${a.id}`,
+        details: { email: invite.email, resend: false },
+      });
       ctx.changed(peopleTopic());
     }
     const candidates: Invite[] = [];
@@ -423,6 +450,12 @@ export const rotate = internalMutation({
       expiresAt,
       lastSentAt: now,
     });
+    await audit(ctx, {
+      actor: await actorOf(ctx),
+      action: "invite.resent",
+      target: `invite:${invite.id}`,
+      details: { email: invite.email, role: invite.role },
+    });
     ctx.changed(peopleTopic());
     return {
       email: invite.email,
@@ -449,6 +482,12 @@ export const unrotate = internalMutation({
     const invite = await ctx.db.get("invites", a.id);
     if (invite && invite.acceptedAt === null && invite.tokenHash === a.tokenHash) {
       await ctx.db.patch("invites", a.id, a.previous);
+      await audit(ctx, {
+        actor: await actorOf(ctx),
+        action: "invite.send_failed",
+        target: `invite:${a.id}`,
+        details: { email: invite.email, resend: true },
+      });
       ctx.changed(peopleTopic());
     }
     return null;
@@ -505,6 +544,12 @@ export const finish = internalMutation({
       role: invite.role,
     });
     if (invite.acceptedAt === null) await ctx.db.patch("invites", a.id, { acceptedAt: Date.now() });
+    await audit(ctx, {
+      actor: `user:${handle}`,
+      action: "invite.accepted",
+      target: `user:${handle}`,
+      details: { invite: invite.id, email: invite.email, role: invite.role },
+    });
     ctx.changed(peopleTopic());
     return handle;
   },

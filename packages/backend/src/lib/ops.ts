@@ -28,9 +28,10 @@ import { searchMessages } from "./search";
 import * as tasks from "./tasks";
 import * as check from "./validate";
 import type { args } from "./args";
+import { audit } from "./audit";
 import type { postResultV, taskResultV } from "./validators";
 
-type WCtx = MutationCtx & { caller: Caller };
+type WCtx = MutationCtx & { caller: Caller; tokenId?: string };
 type RCtx = QueryCtx & { caller: Caller };
 type A<K extends keyof typeof args> = ArgsOut<(typeof args)[K]>;
 
@@ -103,6 +104,12 @@ export async function createBoard(ctx: WCtx, a: A<"createBoard">) {
     nextSeq: 1,
     createdAt: Date.now(),
     createdBy: ctx.caller.actor,
+  });
+  await audit(ctx, {
+    actor: ctx.caller.actor,
+    action: "board.created",
+    target: `board:${key}`,
+    details: { name },
   });
   // The list of boards changed.
   ctx.changed(peopleTopic());

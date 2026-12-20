@@ -326,6 +326,21 @@ export interface HarnessSession {
   authMethod: "api_key" | "subscription";
 }
 
+/**
+ * One audit log row (lib/audit.ts): a security or admin action, who did it (actor), what it
+ * acted on (target), and the request's IP address and browser when it came from one.
+ */
+export interface AuditEntry {
+  id: string;
+  at: number;
+  actor: string;
+  action: string;
+  target: string | null;
+  ip: string | null;
+  userAgent: string | null;
+  details: Record<string, unknown>;
+}
+
 /** Every app table by its SQL name. Better Auth's auth_* tables are Better Auth's own. */
 export interface Tables {
   people: Person;
@@ -347,6 +362,7 @@ export interface Tables {
   idempotency: IdempotencyKey;
   harness_sessions: HarnessSession;
   machines: Machine;
+  audit_log: AuditEntry;
 }
 
 export type TableName = keyof Tables;

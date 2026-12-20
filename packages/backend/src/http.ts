@@ -2,13 +2,21 @@
 // route hands each request to handleBoardApi, so agents call
 // https://factory.birdwatch.com/api/v1/... with Authorization: Bearer <token>.
 // apps/factory/src/app/api/auth/[[...all]]/route.ts serves Better Auth's /api/auth routes.
+// Each request is charged once to its token's rate limits (src/rateLimits.ts) before it routes;
+// a task batch weighs one write per 10 tasks.
+// The MCP server (apps/factory/src/lib/mcp.ts) charges each tool call itself and calls this API
+// in process with { preCharged: true }, so a tool that makes several calls counts once; a search
+// still counts toward the search limit. Only that function argument skips the charge.
+// Every write gets the request's IP address and browser, and the token's ID, for the audit log.
 import { randomBytes } from "@noble/hashes/utils.js";
 import { base64urlnopad } from "@scure/base";
 
 import * as b from "./boardApi";
-import { type FunctionDef, runMutation, runQuery } from "./functions";
+import { type CallOptions, type FunctionDef, runMutation, runQuery } from "./functions";
 import { isBoardError } from "./lib/errors";
+import { requestInfo } from "./lib/request";
 import { serverTiming } from "./lib/timing";
+import { type Charge, batchWrites, chargeToken } from "./rateLimits";
 
 const TIME_KEYS = new Set([
   "createdAt",
@@ -55,9 +63,11 @@ function errorResponse(error: unknown): Response {
   if (error instanceof HttpError)
     return json(error.status, { error: { code: error.code, message: error.message } });
   if (isBoardError(error)) {
-    return json(error.data.status, {
-      error: { code: error.data.code, message: error.data.message },
-    });
+    const { code, message, status, retryAfter } = error.data;
+    if (retryAfter === undefined) return json(status, { error: { code, message } });
+    const response = json(status, { error: { code, message, retryAfter } });
+    response.headers.set("Retry-After", String(retryAfter));
+    return response;
   }
   console.error(error);
   return json(500, { error: { code: "internal", message: "Something went wrong on the board." } });
@@ -211,6 +221,7 @@ async function post(
   board: string,
   parts: string[],
   body: Record<string, unknown>,
+  opts: CallOptions,
 ): Promise<{ status: number; body: unknown } | undefined> {
   const [head, id, verb] = parts;
   const created = (result: unknown) => ({
@@ -228,6 +239,7 @@ async function post(
     await runMutation(
       fn,
       defined({ ...rest, ...(labels ? { labels } : {}), ...extra, auth, board }) as never,
+      opts,
     );
 
   if (head === "links" && !id) return ok(await call(b.link));
@@ -265,6 +277,7 @@ async function post(
       const result = await runMutation(
         b.claimNext,
         defined({ ...claimArgs, ...(labels ? { labels } : {}), token, auth, board }) as never,
+        opts,
       );
       if (result || Date.now() >= deadline)
         return ok(result ?? { task: null, reason: "nothing_ready" });
@@ -287,6 +300,7 @@ async function post(
           auth,
           board,
         }) as never,
+        opts,
       ),
     );
   }
@@ -317,20 +331,77 @@ async function post(
   return undefined;
 }
 
+/** How the caller in this process already charged the request. */
+export interface BoardApiOptions {
+  /**
+   * True when the MCP server charged the tool call that makes this request: the general read and
+   * write limits are skipped, the search limit is not. Anything but true charges as usual.
+   */
+  preCharged?: boolean;
+}
+
 /**
  * Answers one request to the board's HTTP API: GET, POST or DELETE on /api/v1 and below. Errors
- * come back as { error: { code, message } } with the error's HTTP status. Every answer, errors
- * included, carries Server-Timing: app;dur=<ms>;desc="<method> <path>".
+ * come back as { error: { code, message } } with the error's HTTP status; a 429 adds retryAfter
+ * and a Retry-After header. Every answer, errors included, carries
+ * Server-Timing: app;dur=<ms>;desc="<method> <path>".
  */
-export async function handleBoardApi(request: Request): Promise<Response> {
+export async function handleBoardApi(
+  request: Request,
+  options: BoardApiOptions = {},
+): Promise<Response> {
   const startedAt = performance.now();
-  const response = await answerBoardApi(request);
+  const response = await answerBoardApi(request, options?.preCharged === true);
   const { pathname } = new URL(request.url);
   response.headers.set("Server-Timing", serverTiming(startedAt, `${request.method} ${pathname}`));
   return response;
 }
 
-async function answerBoardApi(request: Request): Promise<Response> {
+/**
+ * What a request counts as: a GET is a read and a search also a search; a POST or DELETE is a
+ * write, except a claim renewal (POST .../tasks/<id>/renew), which counts only toward its own
+ * limit. A preCharged request skips everything but the search count.
+ */
+function chargesFor(method: string, parts: string[], preCharged: boolean): Charge[] {
+  const charges: Charge[] = [];
+  const onBoard = parts[0] === "boards" && parts[1] !== undefined;
+  if (method === "GET") {
+    if (!preCharged) charges.push("read");
+    if (onBoard && parts[2] === "search" && parts.length === 3) charges.push("search");
+  } else if (!preCharged) {
+    const renew =
+      method === "POST" &&
+      onBoard &&
+      parts[2] === "tasks" &&
+      parts[4] === "renew" &&
+      parts.length === 5;
+    charges.push(renew ? "renew" : "write");
+  }
+  return charges;
+}
+
+/** POST boards/<b>/tasks/batch, which weighs one write per TASKS_PER_WRITE tasks. */
+function isTaskBatch(method: string, parts: string[]): boolean {
+  return (
+    method === "POST" &&
+    parts[0] === "boards" &&
+    parts[2] === "tasks" &&
+    parts[3] === "batch" &&
+    parts.length === 4
+  );
+}
+
+/** How many tasks a batch body lists; 1 when it is not valid, which the route then refuses. */
+function taskCount(text: string): number {
+  try {
+    const body = JSON.parse(text) as { tasks?: unknown } | null;
+    return Array.isArray(body?.tasks) ? body.tasks.length : 1;
+  } catch {
+    return 1;
+  }
+}
+
+async function answerBoardApi(request: Request, preCharged: boolean): Promise<Response> {
   try {
     const url = new URL(request.url);
     const path = url.pathname.replace(/^\/api\/v1\/?/, "").replace(/\/+$/, "");
@@ -353,6 +424,14 @@ async function answerBoardApi(request: Request): Promise<Response> {
       token: match[1]!,
       profile: request.headers.get("X-Board-Profile") || null,
     };
+    // A task batch weighs by its size, so its body is read before the charge.
+    const text = request.method === "GET" ? "" : await request.text();
+    const charges = chargesFor(request.method, parts, preCharged);
+    if (charges.length > 0) {
+      const cost = isTaskBatch(request.method, parts) ? batchWrites(taskCount(text)) : 1;
+      const refused = await chargeToken(auth.token, charges, cost);
+      if (refused) throw refused;
+    }
 
     if (request.method === "GET") {
       if (parts[0] === "me" && parts.length === 1) return json(200, await runQuery(b.me, { auth }));
@@ -365,8 +444,8 @@ async function answerBoardApi(request: Request): Promise<Response> {
       throw new HttpError(404, "not_found", `No route GET /api/v1/${path}.`);
     }
 
+    const opts: CallOptions = { request: requestInfo(request.headers) };
     let body: Record<string, unknown> = {};
-    const text = await request.text();
     if (text.trim()) {
       try {
         body = JSON.parse(text) as Record<string, unknown>;
@@ -381,21 +460,28 @@ async function answerBoardApi(request: Request): Promise<Response> {
       if (parts[0] === "boards" && parts[1] && parts[2] === "links" && parts.length === 3) {
         return json(
           200,
-          await runMutation(b.unlink, {
-            auth,
-            board: parts[1],
-            from: body.from ?? str(url.searchParams, "from"),
-            to: body.to ?? str(url.searchParams, "to"),
-          } as never),
+          await runMutation(
+            b.unlink,
+            {
+              auth,
+              board: parts[1],
+              from: body.from ?? str(url.searchParams, "from"),
+              to: body.to ?? str(url.searchParams, "to"),
+            } as never,
+            opts,
+          ),
         );
       }
       throw new HttpError(404, "not_found", `No route DELETE /api/v1/${path}.`);
     }
     if (parts[0] === "boards" && parts.length === 1) {
-      return json(201, await runMutation(b.createBoard, { auth, name: String(body.name ?? "") }));
+      return json(
+        201,
+        await runMutation(b.createBoard, { auth, name: String(body.name ?? "") }, opts),
+      );
     }
     if (parts[0] === "boards" && parts[1]) {
-      const result = await post(auth, parts[1], parts.slice(2), body);
+      const result = await post(auth, parts[1], parts.slice(2), body, opts);
       if (result) return json(result.status, result.body);
     }
     throw new HttpError(404, "not_found", `No route POST /api/v1/${path}.`);

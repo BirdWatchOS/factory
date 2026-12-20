@@ -1,5 +1,6 @@
 // Recurring jobs. runMinuteJobs runs every minute and runDailyJobs once a day. Each job catches
 // and logs its own errors, so one that fails never stops the others.
+import { forgetAuditLog } from "./audit";
 import { forgetAuthLimits } from "./authGuard";
 import { expireLapsedClaims, forgetIdempotencyKeys } from "./timers";
 
@@ -17,10 +18,11 @@ export async function runMinuteJobs(): Promise<void> {
 }
 
 /**
- * Idempotency keys are kept 7 days (timers.ts), and per-email sign-in and reset limits a day
- * (authGuard.ts).
+ * Idempotency keys are kept 7 days (timers.ts), per-email sign-in and reset limits a day
+ * (authGuard.ts), and audit log rows 365 days (audit.ts).
  */
 export async function runDailyJobs(): Promise<void> {
   await run("forget old idempotency keys", forgetIdempotencyKeys);
   await run("forget old sign-in limits", forgetAuthLimits);
+  await run("forget audit log rows older than a year", forgetAuditLog);
 }

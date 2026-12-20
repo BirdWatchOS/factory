@@ -3,6 +3,7 @@
 import type { Board, Channel, ChannelMember, Person, RowPatch } from "../db/rows";
 import { type Db, sql } from "../db/sql";
 import { loadPaths, markPrivate, markPublic, openTo, privateOnPath, readableSql } from "./access";
+import { audit, type AuditAction } from "./audit";
 import type { BoardWrite } from "./board";
 import { can, type Caller, grantsAllow, need, principalOf } from "./caller";
 import { ensureChannel } from "./content";
@@ -61,6 +62,27 @@ export function channelRow(c: Channel) {
   };
 }
 
+/**
+ * An audit log row for a change that decides who can read a channel (lib/audit.ts). Only private
+ * channels' membership changes are recorded: anyone may join a public one, and the board's
+ * events already list those.
+ */
+async function auditChannel(
+  w: BoardWrite,
+  action: AuditAction,
+  path: string,
+  visibility: Visibility,
+  details: Record<string, unknown> = {},
+  actor: string = w.caller.actor,
+): Promise<void> {
+  await audit(w.ctx, {
+    actor,
+    action,
+    target: `channel:${w.board.key}/${path}`,
+    details: { board: w.board.key, visibility, ...details },
+  });
+}
+
 // ---------- create ----------
 
 export interface CreateChannelInput {
@@ -110,6 +132,15 @@ export async function createChannel(w: BoardWrite, input: CreateChannelInput) {
         }
       : {}),
   });
+  if (visibilityOf(c) === "private") {
+    const members = await w.db.many<{ principal: string }>(
+      sql`select principal from channel_members where board_id = ${w.board.id} and channel = ${path}
+          order by added_at, principal`,
+    );
+    await auditChannel(w, "channel.created", path, "private", {
+      members: members.map((m) => m.principal),
+    });
+  }
   const noAccess = resolved.filter((m) => m.noAccess).map((m) => m.principal);
   return { ...channelRow(c), ...(noAccess.length > 0 ? { noAccess } : {}) };
 }
@@ -167,7 +198,8 @@ export async function updateChannel(w: BoardWrite, input: UpdateChannelInput) {
     }
   }
 
-  if (input.visibility !== undefined && input.visibility !== visibilityOf(c)) {
+  const from = visibilityOf(c);
+  if (input.visibility !== undefined && input.visibility !== from) {
     refuseProfile(w.caller);
     if (kindOf(c) === "everyone") {
       fail("invalid_request", `Everyone is in #${c.path}. Limit it to members first.`);
@@ -193,6 +225,17 @@ export async function updateChannel(w: BoardWrite, input: UpdateChannelInput) {
   if (Object.keys(changed).length > 0) {
     await w.db.patch("channels", c.id, { ...patch, updatedAt: w.now });
     await w.event("channel.updated", { channel: c.path, payload: changed });
+    if (changed.kind === "members") {
+      await auditChannel(w, "channel.limited_to_members", c.path, from, {
+        memberCount: changed.memberCount,
+      });
+    }
+    if (input.visibility !== undefined && changed.visibility === input.visibility) {
+      await auditChannel(w, "channel.visibility_changed", c.path, input.visibility, {
+        from,
+        to: input.visibility,
+      });
+    }
   }
   return (await channelInfo(w.db, w.board, w.caller, c.path))!;
 }
@@ -219,6 +262,9 @@ export async function addMembers(w: BoardWrite, input: { path: string; members: 
   if (added.length > 0) {
     await bumpCount(w.db, c, added.length);
     await w.event("channel.members_added", { channel: c.path, payload: { members: added } });
+    if (visibilityOf(c) === "private") {
+      await auditChannel(w, "channel.members_added", c.path, "private", { members: added });
+    }
   }
   return {
     added,
@@ -244,6 +290,9 @@ export async function removeMember(w: BoardWrite, input: { path: string; member:
   }
   if (await removeMemberRows(w, c, principal)) {
     await w.event("channel.member_removed", { channel: c.path, payload: { member: principal } });
+    if (visibilityOf(c) === "private") {
+      await auditChannel(w, "channel.member_removed", c.path, "private", { member: principal });
+    }
   }
   return null;
 }
@@ -278,6 +327,7 @@ export async function leaveChannel(w: BoardWrite, input: { path: string }) {
   }
   if (await removeMemberRows(w, c, w.caller.principal)) {
     await w.event("channel.left", { channel: c.path, payload: {} });
+    if (visibilityOf(c) === "private") await auditChannel(w, "channel.left", c.path, "private");
   }
   return null;
 }
@@ -300,6 +350,16 @@ export async function adminAddMember(w: BoardWrite, input: { path: string; princ
       cause: "recovery",
       system: true,
     });
+    if (visibilityOf(c) === "private") {
+      await auditChannel(
+        w,
+        "channel.members_added",
+        path,
+        "private",
+        { members: [principal], recovery: true },
+        "system",
+      );
+    }
   }
   return null;
 }
