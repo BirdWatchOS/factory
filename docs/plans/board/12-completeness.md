@@ -1643,10 +1643,10 @@ Two words: a **file** is an upload stored in S3 with a row in the `files` table;
   it, bookmarking it or pasting it to a teammate works for anyone who can read the file. It
   shows who shared the file, where and when, with Open in thread, Download and Copy link; a PDF
   in the browser's viewer; an image with zoom; video and audio in larger players; text in full
-  (up to its first 5 MB) with line numbers, Wrap and Copy, highlighted up to 256 KB; any other
+  (up to its first 5 MB) with line numbers, Wrap and Copy, highlighted up to 64 KB; any other
   file as a card with Download. Anyone else sees "This file doesn't exist or you can't see it.".
-  A PDF's frame gets a fresh link 30 seconds before the last one ends, until it has loaded; after
-  that it keeps the PDF it loaded, so the reader keeps their page.
+  A PDF's frame gets one fresh link and keeps it, so the reader keeps their page; Reload over the
+  frame gets a new link when the PDF didn't show.
 - Find every file shared in a channel, on a task or anywhere they can read in a **Files** list,
   sorted and filtered by kind, by who shared it and by name, and later with `has:file` in search.
 - Upload a profile photo.

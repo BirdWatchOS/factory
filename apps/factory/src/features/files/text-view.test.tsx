@@ -1,6 +1,6 @@
 import { cloneElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { FileView } from "./file-urls";
 import {
@@ -14,10 +14,18 @@ import {
   readsWholeFile,
   TextView,
   viewLanguage,
+  widestLine,
   wrapsByDefault,
 } from "./text-view";
 
-const loaded: { data: { lines: string[]; text: string } | undefined } = { data: undefined };
+const loaded: { data: { lines: string[]; text: string; widest: number } | undefined } = {
+  data: undefined,
+};
+
+/** The loaded text the view shows. */
+function textOf(lines: string[]) {
+  return { lines, text: lines.join("\n"), widest: widestLine(lines) };
+}
 
 vi.mock("@tanstack/react-query", () => ({
   useQuery: ({ queryKey }: { queryKey: readonly unknown[] }) =>
@@ -71,7 +79,7 @@ describe("the lines", () => {
   });
 
   it("shows line numbers from 1, in blocks of 200", () => {
-    loaded.data = { lines: ["first", "", "third"], text: "first\n\nthird" };
+    loaded.data = textOf(["first", "", "third"]);
     const html = renderToStaticMarkup(<TextView file={file("app.log")} />);
     expect(html.match(/data-line-number="\d+"/g)).toEqual([
       'data-line-number="1"',
@@ -79,7 +87,6 @@ describe("the lines", () => {
       'data-line-number="3"',
     ]);
     expect(html).toContain("3 lines");
-    expect(html).toContain("content-visibility:auto");
     expect(lineBlocks(450)).toEqual([
       [0, 200],
       [200, 400],
@@ -90,6 +97,38 @@ describe("the lines", () => {
     expect(lineCount(1)).toBe("1 line");
     expect(lineCount(1204)).toBe("1,204 lines");
   });
+
+  it("keeps only the blocks near the screen in the page, the rest as boxes of their height", () => {
+    // With an observer, only the first block holds its lines until the others come near.
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        observe() {}
+        disconnect() {}
+      },
+    );
+    loaded.data = textOf(Array.from({ length: 450 }, (_, index) => `line ${index + 1}`));
+    const html = renderToStaticMarkup(<TextView file={file("app.log")} />);
+    expect(html.match(/data-line-number="/g)).toHaveLength(200);
+    expect(html).toContain('data-line-number="200"');
+    expect(html).not.toContain('data-line-number="201"');
+    expect(html).toContain("--block-h:4000px");
+    expect(html).toContain("--block-h:1000px");
+    expect(html).toContain("450 lines");
+  });
+
+  it("measures the widest line, a tab as 8 columns, so the width doesn't change as blocks fill", () => {
+    expect(widestLine(["ab", "abcd", ""])).toBe(4);
+    expect(widestLine(["\tx"])).toBe(9);
+    expect(widestLine([])).toBe(0);
+    loaded.data = textOf(["x".repeat(120)]);
+    const html = renderToStaticMarkup(<TextView file={file("index.ts")} />);
+    expect(html).toContain("--text-w:calc(121ch + 2.25rem)");
+  });
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
 });
 
 describe("wrapping", () => {
@@ -103,15 +142,17 @@ describe("wrapping", () => {
   });
 
   it("starts with the Wrap switch on for a log and off for code", () => {
-    loaded.data = { lines: ["x"], text: "x" };
+    loaded.data = textOf(["x"]);
     const log = renderToStaticMarkup(<TextView file={file("app.log")} />);
     expect(log).toContain('aria-pressed="true"');
-    expect(log).toContain("data-wrap");
+    expect(log).toContain('data-wrap=""');
     const code = renderToStaticMarkup(
       <TextView file={file("index.ts", { type: "text/x-typescript" })} />,
     );
     expect(code).toContain('aria-pressed="false"');
-    expect(code).not.toContain("data-wrap");
+    expect(code).not.toContain('data-wrap=""');
+    // The rows read Wrap from the scroller through CSS, so switching it renders no row again.
+    expect(code).toContain("group-data-[wrap]/text:whitespace-pre-wrap");
   });
 });
 
@@ -125,7 +166,7 @@ describe("the 5 MB cut", () => {
   it("reads only the first 5 MB of a larger file and says so", () => {
     expect(readsWholeFile(FULL_TEXT_BYTES + 1)).toBe(false);
     expect(cutNote(12 * 1024 * 1024)).toBe("Showing the first 5 MB of 12 MB.");
-    loaded.data = { lines: ["x"], text: "x" };
+    loaded.data = textOf(["x"]);
     const html = renderToStaticMarkup(
       <TextView file={file("big.log", { size: 12 * 1024 * 1024 })} />,
     );
@@ -133,7 +174,8 @@ describe("the 5 MB cut", () => {
     expect(html).toContain('href="/api/files/att_aaaaaaaaaaaaaaaa?download=1"');
   });
 
-  it("highlights files up to 256 KB only", () => {
+  it("highlights files up to 64 KB only", () => {
+    expect(HIGHLIGHT_BYTES).toBe(64 * 1024);
     expect(viewLanguage(file("index.ts", { size: HIGHLIGHT_BYTES }))).toBe("ts");
     expect(viewLanguage(file("index.ts", { size: HIGHLIGHT_BYTES + 1 }))).toBe("");
     expect(viewLanguage(file("notes.txt"))).toBe("");
