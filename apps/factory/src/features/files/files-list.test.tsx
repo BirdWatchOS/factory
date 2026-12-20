@@ -1,0 +1,175 @@
+import { BoardError } from "@birdwatch/factory-backend/lib/errors";
+import { cloneElement, type ReactElement, type ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { FileView } from "./file-urls";
+import { FilesList } from "./files-list";
+import { resetFilesView, setFilesFilters } from "./files-list-store";
+import type { FileRow } from "./queries";
+
+const { list, shell } = vi.hoisted(() => ({
+  list: {
+    data: undefined as { pages: { files: unknown[]; next: string | null }[] } | undefined,
+    isError: false,
+    error: null as unknown,
+    hasNextPage: false,
+    isFetchingNextPage: false,
+    fetchNextPage: () => Promise.resolve(),
+    refetch: () => Promise.resolve(),
+  },
+  shell: { channel: "eng" as string | null, openFiles: () => {}, openFromFiles: () => {} },
+}));
+
+vi.mock("@tanstack/react-query", () => ({
+  keepPreviousData: (data: unknown) => data,
+  infiniteQueryOptions: (options: unknown) => options,
+  useInfiniteQuery: () => list,
+  useQuery: () => ({ data: [] }),
+}));
+// A server render reads a zustand store's first state; read the current one, as the browser does.
+vi.mock("./files-list-store", async (original) => {
+  const store = await original<typeof import("./files-list-store")>();
+  const hook = <T,>(select: (state: ReturnType<typeof store.useFilesListView.getState>) => T) =>
+    select(store.useFilesListView.getState());
+  return { ...store, useFilesListView: Object.assign(hook, store.useFilesListView) };
+});
+vi.mock("@tanstack/react-pacer", () => ({ useDebouncedValue: (value: unknown) => [value] }));
+vi.mock("~/shell/shell-context", () => ({ useShell: () => shell }));
+vi.mock("~/data/queries", () => ({
+  useMe: () => ({ actor: "user:ada", principal: "user:ada" }),
+  q: { mentionables: () => ({}) },
+}));
+vi.mock("~/features/chat/queries", () => ({
+  useActorNames: () => new Map([["user:maya", "Maya Patel"]]),
+}));
+vi.mock("~/lib/router", () => ({ useNavigate: () => () => {} }));
+vi.mock("~/components/pickers/actor-combobox", () => ({
+  ActorCombobox: ({ label }: { label: string }) => <button aria-label={label} type="button" />,
+}));
+vi.mock("@birdwatch/factory-ui/src/vendor/t3code/components/ui/shared-tooltip", () => ({
+  SharedTooltipTrigger: ({
+    render,
+    children,
+  }: {
+    render: ReactElement<{ children?: ReactNode }>;
+    children?: ReactNode;
+  }) => cloneElement(render, {}, children ?? render.props.children),
+}));
+
+function file(id: string, over: Partial<FileView> = {}): FileView {
+  return {
+    id,
+    name: `${id}.png`,
+    type: "image/png",
+    size: 2048,
+    width: 64,
+    height: 48,
+    durationMs: null,
+    animated: false,
+    hasAlpha: false,
+    lines: null,
+    placeholder: null,
+    preview: "ready",
+    scan: "off",
+    ...over,
+  };
+}
+
+function row(f: FileView, n: number, channel: string | null = "eng"): FileRow {
+  return {
+    file: f,
+    message: { id: String(n), root: "1", channel, author: { actor: "user:maya" }, createdAt: n },
+  } as FileRow;
+}
+
+function show(rows: FileRow[], next: string | null = null) {
+  list.data = { pages: [{ files: rows, next }] };
+  list.hasNextPage = next !== null;
+}
+
+const render = (scope: Parameters<typeof FilesList>[0]["scope"] = { channel: "eng" }) =>
+  renderToStaticMarkup(<FilesList board="main" onClose={() => {}} scope={scope} />);
+
+beforeEach(() => {
+  resetFilesView();
+  list.data = undefined;
+  list.isError = false;
+  list.error = null;
+  list.hasNextPage = false;
+  shell.channel = "eng";
+});
+
+describe("the Files list", () => {
+  it("lists rows with Open in thread and Download, and where in All", () => {
+    show([
+      row(file("a"), 3),
+      row(file("doc", { name: "doc.pdf", type: "application/pdf" }), 2, null),
+    ]);
+    const html = render("all");
+    expect(html).toContain('aria-label="Files"');
+    expect(html).toContain('aria-label="Open image a.png, 2 KB, shared by Maya Patel in #eng"');
+    expect(html).toContain('aria-label="Open doc.pdf, 2 KB, shared by Maya Patel in Tasks"');
+    expect(html).toContain('aria-label="Open a.png in thread"');
+    expect(html).toContain('aria-label="Download doc.pdf"');
+    expect(html).toContain('href="/files/doc"');
+  });
+
+  it("leaves out where in one channel", () => {
+    show([row(file("a"), 3)]);
+    expect(render()).toContain('aria-label="Open image a.png, 2 KB, shared by Maya Patel"');
+  });
+
+  it("shows the Images filter as a grid of tiles, numbered in the gallery", () => {
+    setFilesFilters({ kind: "image" });
+    show([row(file("a"), 3), row(file("b"), 2)]);
+    const html = render();
+    expect(html).toContain('aria-label="Images"');
+    expect(html).toContain('aria-label="Open image a.png, 1 of 2, shared by Maya Patel"');
+    expect(html).toContain('aria-label="Open image b.png, 2 of 2, shared by Maya Patel"');
+    expect(html).not.toContain("in thread");
+  });
+
+  it("says where files will show when there are none yet", () => {
+    show([]);
+    const html = render();
+    expect(html).toContain("No files yet.");
+    expect(html).toContain("Files shared in this channel show here.");
+    expect(html).not.toContain("Clear filters");
+  });
+
+  it("offers Clear filters when the filters match nothing", () => {
+    setFilesFilters({ q: "nothing" });
+    show([]);
+    const html = render();
+    expect(html).toContain("No files match.");
+    expect(html).toContain("Clear filters");
+  });
+
+  it("says so when the channel can't be read", () => {
+    list.isError = true;
+    list.error = new BoardError({ code: "channel_not_found", message: "No channel", status: 404 });
+    expect(render({ channel: "vault" })).toContain(
+      "You don&#x27;t have access to this channel, or it was removed.",
+    );
+  });
+
+  it("offers This channel and All channels on a channel page only", () => {
+    show([]);
+    expect(render()).toContain("All channels");
+    shell.channel = null;
+    expect(render("all")).not.toContain("This channel");
+  });
+
+  it("keeps a place to load more while the server has more", () => {
+    show([row(file("a"), 3)], "cursor");
+    list.isFetchingNextPage = true;
+    expect(render()).toContain('aria-label="Loading more files"');
+    list.isFetchingNextPage = false;
+  });
+
+  it("offers Back to the task in a task's list", () => {
+    show([]);
+    expect(render({ task: 12 })).toContain('aria-label="Back to task #12"');
+  });
+});

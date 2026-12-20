@@ -1,10 +1,10 @@
-// The right panel: an open thread, or a channel's details. It sits inline beside the page, and
+// The right panel: an open thread, a channel's details, or the Files list. It sits inline beside the page, and
 // can be resized, when the page keeps 640px beside it; otherwise it is a sheet from the right.
 // The choice follows the measured width, so opening or closing the sidebar can switch it, and
 // the panel keeps its content when it does. Closing keeps the last content on screen until the
 // panel has slid away, and puts focus back where it was.
-// The thread view (with the editor and the Markdown renderer) and the channel details load only
-// when first shown, so pages without a panel never download them.
+// The thread view (with the editor and the Markdown renderer), the channel details and the Files
+// list load only when first shown, so pages without a panel never download them.
 // After t3code@cba2f06 apps/web/src/components/preview/PreviewPanelShell.tsx (inline panel:
 // width transition, content pinned to the right edge), apps/web/src/components/RightPanelSheet.tsx
 // (the sheet) and apps/web/src/components/threadSidebarWidth.ts (the 640px main column).
@@ -43,6 +43,7 @@ import {
   type PanelPlacement,
   panelMaxWidth,
 } from "./panel-width";
+import { filesScopeKey } from "./files-panel";
 import { RightPanelResizeHandle } from "./right-panel-resize-handle";
 import { type PanelContent, useShell } from "./shell-context";
 
@@ -52,20 +53,26 @@ const ThreadView = lazy(() =>
 
 const ChannelDetailsPanel = lazy(() => import("~/features/channels/channel-details-panel"));
 
+const FilesList = lazy(() => import("~/features/files/files-list"));
+
 /** The panel's marker attribute (data-right-panel), so focus and keys can tell it from the page. */
 const PANEL_SELECTOR = "[data-right-panel]";
 
 function samePanel(a: PanelContent | null, b: PanelContent | null): boolean {
   if (a === null || b === null) return a === b;
   if (a.kind === "thread" && b.kind === "thread") {
-    return a.thread === b.thread && a.message === b.message;
+    return a.thread === b.thread && a.message === b.message && a.fromFiles === b.fromFiles;
   }
   if (a.kind === "details" && b.kind === "details") return a.channel === b.channel;
+  if (a.kind === "files" && b.kind === "files") {
+    return filesScopeKey(a.scope) === filesScopeKey(b.scope);
+  }
   return false;
 }
 
 function panelLabel(content: PanelContent | null): string {
   if (content?.kind === "details") return `#${content.channel} details`;
+  if (content?.kind === "files") return "Files";
   if (content?.kind === "thread") return `Thread #${content.thread}`;
   return "Panel";
 }
@@ -104,7 +111,7 @@ export function RightPanel({
   /** The row has been measured; until then CSS hides the inline panel on narrow windows. */
   measured: boolean;
 }) {
-  const { board, panel, closePanel } = useShell();
+  const { board, panel, closePanel, backToFiles } = useShell();
   const { animate, durationMs } = usePanelAnimations();
   // The last content shown, kept while the panel closes.
   const [retained, setRetained] = useState(panel);
@@ -113,7 +120,9 @@ export function RightPanel({
   const clear = () => setRetained(null);
   useReturnFocus(panel !== null);
 
-  const body = content ? <PanelBody board={board} content={content} onClose={closePanel} /> : null;
+  const body = content ? (
+    <PanelBody board={board} content={content} onBack={backToFiles} onClose={closePanel} />
+  ) : null;
   if (placement === "sheet") {
     return (
       <PanelSheet
@@ -144,13 +153,22 @@ export function RightPanel({
 function PanelBody({
   board,
   content,
+  onBack,
   onClose,
 }: {
   board: string;
   content: PanelContent;
+  /** Back to the Files list, for a thread it opened. */
+  onBack: () => void;
   onClose: () => void;
 }) {
-  const key = content.kind === "thread" ? `thread:${content.thread}` : `details:${content.channel}`;
+  // One key for the Files list in every scope, so its scope switch keeps it (and its focus).
+  const key =
+    content.kind === "thread"
+      ? `thread:${content.thread}`
+      : content.kind === "details"
+        ? `details:${content.channel}`
+        : "files";
   // Try again bumps this, which resets the error boundary.
   const [attempt, setAttempt] = useState(0);
   // Thread headers own their auto height and scroll border; other panels keep the top bar height.
@@ -175,14 +193,17 @@ function PanelBody({
                   key={key}
                   onClose={onClose}
                   {...(content.message ? { highlight: String(content.message) } : {})}
+                  {...(content.fromFiles ? { onBack } : {})}
                 />
-              ) : (
+              ) : content.kind === "details" ? (
                 <ChannelDetailsPanel
                   board={board}
                   key={key}
                   onClose={onClose}
                   path={content.channel}
                 />
+              ) : (
+                <FilesList board={board} onClose={onClose} scope={content.scope} />
               )}
             </Suspense>
           </PanelErrorBoundary>

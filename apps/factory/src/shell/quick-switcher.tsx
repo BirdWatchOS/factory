@@ -21,6 +21,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "~/lib/router";
 import {
   ActivityIcon,
+  FilesIcon,
   InboxIcon,
   KeyboardIcon,
   LayoutListIcon,
@@ -133,6 +134,7 @@ function SwitcherContent({ initialQuery, onClose }: { initialQuery: string; onCl
     if (action === "new-channel") shell.openCreateChannel();
     if (action === "browse-channels") openBrowseChannels();
     if (action === "new-task") shell.openNewTask();
+    if (action === "files") shell.openFiles("all");
     if (action === "change-theme") setTheme(nextTheme(theme));
     if (action === "shortcuts") shell.openShortcuts();
   };
@@ -299,6 +301,7 @@ const ACTION_ICONS = {
   "new-channel": PlusIcon,
   "browse-channels": LayoutListIcon,
   "new-task": SquarePenIcon,
+  files: FilesIcon,
   "change-theme": SunMoonIcon,
   shortcuts: KeyboardIcon,
 } as const;

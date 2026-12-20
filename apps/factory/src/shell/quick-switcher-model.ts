@@ -14,6 +14,7 @@ export type SwitcherAction =
   | "new-channel"
   | "browse-channels"
   | "new-task"
+  | "files"
   | "change-theme"
   | "shortcuts";
 
@@ -74,6 +75,8 @@ export const SWITCHER_ACTIONS: readonly { action: SwitcherAction; label: string 
   { action: "new-channel", label: "New channel" },
   { action: "browse-channels", label: "Browse channels" },
   { action: "new-task", label: "New task" },
+  // Every file you can read on the board, in the Files list (the right panel).
+  { action: "files", label: "Files" },
   { action: "change-theme", label: "Change theme" },
   { action: "shortcuts", label: "Keyboard shortcuts" },
 ];

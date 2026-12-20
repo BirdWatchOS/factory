@@ -1,5 +1,6 @@
 // The Details panel for a channel, in the right panel: its topic and description, who made it,
-// who is in it and who can see it, the first members, and a way into the channel settings.
+// who is in it and who can see it, the first members, its newest files (See all files opens the
+// Files list), and a way into the channel settings.
 // Its close button shows inline too, just before the window's fixed panel toggles.
 // After t3code@cba2f06 apps/web/src/components/chat/ThreadDetailsSection.tsx (the sections) and
 // apps/web/src/components/chat/ChatRightPanel.tsx (the panel header).
@@ -16,8 +17,12 @@ import { useId } from "react";
 import { ActorName } from "~/components/actor-name";
 import { Avatar } from "~/components/avatar";
 import { q, useMe } from "~/data/queries";
+import { useActorNames } from "~/features/chat/queries";
+import { FileRowItem } from "~/features/files/file-row";
+import { openViewer } from "~/features/files/media-viewer-store";
+import { channelFilesQuery, galleryIndexes, galleryOf } from "~/features/files/queries";
 import { useTimeZone } from "~/lib/time";
-import type { ChannelDetailsPanelProps } from "~/shell/shell-context";
+import { type ChannelDetailsPanelProps, useShell } from "~/shell/shell-context";
 import { SHORTCUTS, shortcutText, useIsMac } from "~/shell/shortcuts";
 
 import { openChannelSettings } from "./channel-dialogs-store";
@@ -156,6 +161,9 @@ export function ChannelDetailsPanel({ board, path, onClose }: ChannelDetailsPane
             >
               <MembersPreview board={board} path={path} />
             </ThreadDetailsSection>
+            <ThreadDetailsSection headingId={`${id}-files`} title="Files">
+              <FilesPreview board={board} path={path} />
+            </ThreadDetailsSection>
             <div className="px-4.5 pt-1 pb-4">
               <Button
                 onClick={() => openChannelSettings(path, "about")}
@@ -215,6 +223,59 @@ function MembersPreview({ board, path }: { board: string; path: string }) {
         variant="ghost"
       >
         See all members
+      </Button>
+    </div>
+  );
+}
+
+/** The channel's 5 newest files, then See all files (the Files list in this panel). */
+function FilesPreview({ board, path }: { board: string; path: string }) {
+  const shell = useShell();
+  const names = useActorNames();
+  const { data, isPending } = useQuery(channelFilesQuery(board, path));
+  if (isPending) {
+    return (
+      <div aria-busy="true" className="flex flex-col gap-1 px-2.5" role="status">
+        <span className="sr-only">Loading files</span>
+        {["a", "b"].map((key) => (
+          <div className="flex h-10 items-center gap-2" key={key}>
+            <Skeleton className="size-8" />
+            <Skeleton className="h-3.5 w-32" />
+          </div>
+        ))}
+      </div>
+    );
+  }
+  const rows = data?.files ?? [];
+  const gallery = galleryOf(rows);
+  const indexes = galleryIndexes(rows);
+  return (
+    <div className="flex flex-col">
+      {rows.length === 0 ? (
+        <p className="px-2.5 text-muted-foreground text-sm">No files yet.</p>
+      ) : (
+        <ul aria-label="Newest files" className="flex flex-col">
+          {rows.map((row, at) => {
+            const index = indexes[at] ?? -1;
+            return (
+              <FileRowItem
+                image={index >= 0}
+                key={`${row.file.id}:${row.message.id}`}
+                names={names}
+                onOpenImage={(opener) => openViewer(gallery, index, opener)}
+                row={row}
+              />
+            );
+          })}
+        </ul>
+      )}
+      <Button
+        className="mt-1 justify-start"
+        onClick={() => shell.openFiles({ channel: path })}
+        size="sm"
+        variant="ghost"
+      >
+        See all files
       </Button>
     </div>
   );

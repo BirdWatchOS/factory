@@ -149,6 +149,7 @@ describe("buildSwitcherGroups", () => {
       "action:new-channel",
       "action:browse-channels",
       "action:new-task",
+      "action:files",
       "action:change-theme",
       "action:shortcuts",
     ]);
@@ -156,6 +157,16 @@ describe("buildSwitcherGroups", () => {
     expect(typed.find((group) => group.value === "actions")?.items[0]?.value).toBe(
       "action:browse-channels",
     );
+  });
+
+  it("offers Files, every file you can read, as an action", () => {
+    const typed = buildSwitcherGroups({ query: "files", channels, people, messages: [] });
+    expect(typed.find((group) => group.value === "actions")?.items[0]).toEqual({
+      kind: "action",
+      value: "action:files",
+      action: "files",
+      label: "Files",
+    });
   });
 });
 
