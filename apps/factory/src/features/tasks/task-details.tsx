@@ -47,17 +47,18 @@ import { LabelChips, visibleLabels } from "~/components/label-chips";
 import { LabelsEditor } from "~/components/pickers/labels-editor";
 import { type ActorOption, ActorCombobox } from "~/components/pickers/actor-combobox";
 import { type TaskOption, TaskCombobox } from "~/components/pickers/task-combobox";
-import { MessageText } from "~/components/message-text";
+import { appOrigin, MessageText } from "~/components/message-text";
 import { LeaseChip, TaskStateGlyph } from "~/components/task-state";
 import { ClockTime, RelativeTime } from "~/components/time";
 import { useActorNames } from "~/features/chat/queries";
 import { useEditMutation } from "~/features/chat/mutations";
 import { useHoldScrollPosition } from "~/features/chat/message/hold-scroll-position";
+import { AttachmentList } from "~/features/files/attachment-list";
 import { boardQuery } from "~/data/board-query";
 import { q, useMe } from "~/data/queries";
 import { api } from "~/lib/api";
 import { type MessageView, type TaskView, type Thread, actorName } from "~/lib/board";
-import { taskSearch } from "~/lib/navigation";
+import { messageAddress, taskSearch } from "~/lib/navigation";
 import { oneLineTitle } from "~/lib/title";
 import { PANEL_INSET_CLASS } from "~/shell/panel-width";
 
@@ -121,6 +122,7 @@ export function TaskDetails({
   const actions = useTaskActions(taskRoot, rights, needsMet === undefined ? {} : { needsMet });
   const note = taskClaimNote(actions, names);
   const { brief } = taskHeading(root);
+  const briefFiles = !root.deleted && (root.attachments?.length ?? 0) > 0;
   // A waiting task's blockers are why it waits: keep them beside its state, out of Details.
   const needsShown = task.state === "waiting" && task.needs.length > 0;
   const needsRow = (
@@ -140,7 +142,7 @@ export function TaskDetails({
       )}
     >
       {/* In the panel the header already shows the title (and edits it), so only the brief is here. */}
-      {!embedded || brief ? (
+      {!embedded || brief || briefFiles ? (
         <div className="flex flex-col gap-1">
           {!embedded ? (
             <TaskTitleHeading
@@ -157,6 +159,15 @@ export function TaskDetails({
             />
           ) : null}
           {brief ? <TaskBrief brief={brief} key={brief} me={me.actor} /> : null}
+          {/* The root row hides its body here, so the brief's files show under the brief, also
+              when the brief has no text. */}
+          {briefFiles ? (
+            <AttachmentList
+              className="mt-0"
+              message={root}
+              messageLink={() => messageAddress(appOrigin(), board, root)}
+            />
+          ) : null}
         </div>
       ) : null}
 

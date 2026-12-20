@@ -29,6 +29,8 @@ import { EmojiPicker } from "~/components/emoji-picker";
 import { visibleLabels, LabelChips } from "~/components/label-chips";
 import { MessageText } from "~/components/message-text";
 import { isPendingId } from "~/data/optimistic";
+import { AttachmentList } from "~/features/files/attachment-list";
+import { attachmentsLabel } from "~/features/files/attachments";
 import { type MessageView, titleOf } from "~/lib/board";
 import { formatClock, formatFull, useTimeZone } from "~/lib/time";
 
@@ -124,7 +126,10 @@ export function MessageRow({
     message.mentions.includes(actions.me.actor) && message.author.actor !== actions.me.actor;
   const author = authorDisplay(message.author.actor, actions.names);
   const clock = formatClock(message.createdAt, zone);
-  const excerpt = deleted ? "This message was deleted." : titleOf(message.text).slice(0, 140);
+  const files = deleted ? [] : (message.attachments ?? []);
+  const excerpt = deleted
+    ? "This message was deleted."
+    : [titleOf(message.text).slice(0, 140), attachmentsLabel(files)].filter(Boolean).join(", ");
   const label = `${author.name}${author.via ? ` via ${author.via}` : ""}, ${pending ? "sending" : clock}: ${excerpt}`;
   const canEdit = actions.canEdit(message);
   const canOpenThread = actions.kind === "channel" && message.re === null && !pending;
@@ -316,6 +321,13 @@ export function MessageRow({
             {grouped && message.editedAt ? <EditedMark at={message.editedAt} /> : null}
           </div>
         )}
+        {/* Outside CollapsibleBody, so "Show more" never hides a long opening post's files. */}
+        {files.length > 0 && !hideBody ? (
+          <AttachmentList
+            message={message}
+            messageLink={pending ? undefined : () => actions.linkTo(message)}
+          />
+        ) : null}
         {!deleted && !hideBody && visibleLabels(message.labels).length > 0 ? (
           <LabelChips className="mt-1" labels={message.labels} />
         ) : null}

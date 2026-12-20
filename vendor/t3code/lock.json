@@ -169,6 +169,23 @@
         }
       }
     },
+    "media-helpers": {
+      "commit": "cba2f06bc7fcaf14eb6a43754a03415ba9652c5f",
+      "commitDate": "2026-12-04",
+      "syncedAt": "2026-12-20T16:12:12.649Z",
+      "files": {
+        "apps/web/src/components/composerInlineChip.ts": {
+          "to": "packages/ui/src/vendor/t3code/components/composerInlineChip.ts",
+          "upstreamBlob": "ebfe34336e623287c71851b82aa9697998c8fb92",
+          "copiedHash": "sha256:399d975e7d0e958c6030c4cd45c35d4902fd21c45683fb8517578d66ad777eb5"
+        },
+        "apps/web/src/lib/videoFirstFrame.ts": {
+          "to": "packages/ui/src/vendor/t3code/lib/videoFirstFrame.ts",
+          "upstreamBlob": "834882adf2b89d293dc4e8f32b50d04a4c86e57b",
+          "copiedHash": "sha256:ff90a912509ff6ce9fc1537b8d02c7a7429933ddf115e50f1ca7462917da5054"
+        }
+      }
+    },
     "timeline-helpers": {
       "commit": "cba2f06bc7fcaf14eb6a43754a03415ba9652c5f",
       "commitDate": "2026-12-04",

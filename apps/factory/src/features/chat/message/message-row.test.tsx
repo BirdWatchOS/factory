@@ -114,3 +114,35 @@ describe("panel message attribution", () => {
     expect(html).not.toContain(">via ");
   });
 });
+
+describe("message attachments", () => {
+  it("reads the files after the text, and shows them outside the body", () => {
+    const html = renderToStaticMarkup(
+      <MessageRow
+        message={{
+          ...message("user:jonas"),
+          text: "",
+          attachments: [
+            {
+              id: "att_aaaaaaaaaaaaaaaa",
+              name: "report.pdf",
+              type: "application/pdf",
+              size: 2048,
+              width: null,
+              height: null,
+              durationMs: null,
+              animated: false,
+              hasAlpha: false,
+              lines: null,
+              placeholder: null,
+              preview: "none",
+              scan: "off",
+            },
+          ],
+        }}
+      />,
+    );
+    expect(html).toContain('aria-label="Jonas Weber, 8:47 PM: 1 attachment: report.pdf"');
+    expect(html).toContain('aria-label="Open report.pdf, 2 KB PDF"');
+  });
+});

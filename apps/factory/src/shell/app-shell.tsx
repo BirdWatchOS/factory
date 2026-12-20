@@ -38,6 +38,7 @@ import { PageChromeProvider } from "~/components/page";
 import { type Me, q } from "~/data/queries";
 import { useMarkChannelRead } from "~/data/read-state";
 import { useChannelDialogs } from "~/features/channels/channel-dialogs-store";
+import { useMediaViewer } from "~/features/files/media-viewer-store";
 import { validateBoardSearch } from "~/lib/board-search";
 import { closeThreadSearch, taskSearch, threadSearch } from "~/lib/navigation";
 import { useNavigate, usePathEffect, useSearch } from "~/lib/router";
@@ -47,6 +48,7 @@ import { ConnectionAnnouncer, ConnectionBanner } from "./connection-status";
 import { rememberLastChannel } from "./last-channel";
 import {
   ChannelDialogsHost,
+  MediaViewerHost,
   CreateChannelDialog,
   loadQuickSwitcher,
   NewTaskDialog,
@@ -158,6 +160,8 @@ function ShellProvider({ board, me, children }: { board: string; me: Me; childre
   const channelDialogsLoaded = useOpenedOnce(
     useChannelDialogs((state) => state.settings !== null || state.browse !== null),
   );
+  // The image viewer opens from any image through its store; its code loads the first time.
+  const viewerLoaded = useOpenedOnce(useMediaViewer((state) => state.open !== null));
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [lastThread, setLastThread] = useState(thread === null ? null : { board, thread, task });
   const [seen, setSeen] = useState({ thread, channel, task });
@@ -303,6 +307,11 @@ function ShellProvider({ board, me, children }: { board: string; me: Me; childre
       {channelDialogsLoaded ? (
         <LazyMount>
           <ChannelDialogsHost board={board} />
+        </LazyMount>
+      ) : null}
+      {viewerLoaded ? (
+        <LazyMount>
+          <MediaViewerHost />
         </LazyMount>
       ) : null}
     </ShellContext>

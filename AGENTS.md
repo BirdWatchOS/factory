@@ -187,7 +187,8 @@ apps/factory/            The web app (@birdwatch/factory-app, D67, D141): Next.j
                              src/features/: chat, channels, links, tasks, activity, inbox, search,
                              settings (the Settings page's sections, left column and Back link),
                              auth, harness-chat (the /chat pages), machines (Settings →
-                             Machines). src/data/:
+                             Machines), files (the files a message carries: image rows, the
+                             image viewer, video, audio, text and file cards). src/data/:
                              the app's data layer for TanStack Query, optimistic updates (D72)
                              and live updates (D127). src/server/: rpc.ts runs public backend
                              functions (P126). session.ts checks the session. files-api.ts
@@ -274,7 +275,7 @@ packages/harness-provider/   The harness provider (@birdwatch/factory-harness-pr
 packages/typescript-config/  Shared tsconfig: base.json (NodeNext, strict,
                              noUncheckedIndexedAccess), used by packages/ui,
                              packages/harness-provider and scripts.
-packages/ui/                 src/vendor/t3code/ holds 74 copied T3 Code files in 7 file sets.
+packages/ui/                 src/vendor/t3code/ holds 76 copied T3 Code files in 8 file sets.
                              src/components/ holds owned shadcn/coss copies and markdown.tsx
                              (ours: hardened Streamdown); src/styles/agent.css holds their CSS;
                              src/lib/ holds stand-ins. UI libraries installed (D58). Used by

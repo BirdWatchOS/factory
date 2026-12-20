@@ -297,6 +297,39 @@
   padding: 0;
 }
 
+/* A text file's first lines in its card (features/files/text-preview.tsx): the code block
+   without its own header, border or padding, at a fixed 20px line, so the body's reserved height
+   holds exactly its lines. Logs and plain text wrap long lines; code scrolls sideways. */
+.file-text-body .chat-markdown [data-streamdown="code-block"] {
+  border: none;
+  border-radius: 0;
+  background: transparent;
+}
+
+.file-text-body .chat-markdown [data-streamdown="code-block-header"],
+.file-text-body .chat-markdown [data-streamdown="code-block-actions"] {
+  display: none;
+}
+
+.file-text-body .chat-markdown [data-streamdown="code-block-body"] {
+  border-radius: 0;
+  padding: 0.5rem 0.75rem;
+  font-size: 0.75rem;
+  line-height: 1.25rem;
+}
+
+.file-text-body .chat-markdown pre,
+.file-text-body .chat-markdown code {
+  font-size: 0.75rem;
+  line-height: 1.25rem;
+}
+
+.file-text-body[data-wrap] .chat-markdown pre,
+.file-text-body[data-wrap] .chat-markdown code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 /* Tables: row separators only, cells that wrap at word boundaries, flush outer columns. */
 .chat-markdown [data-streamdown="table-wrapper"] {
   position: relative;

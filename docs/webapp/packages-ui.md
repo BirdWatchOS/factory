@@ -5,7 +5,7 @@
 
 ## `src/vendor/t3code/`: copied from T3 Code
 
-**Decided (D7, D51, D52, D54).** The sync script manages 74 T3 Code files in 7 file sets, all
+**Decided (D7, D51, D52, D54).** The sync script manages 76 T3 Code files in 8 file sets, all
 pinned at `cba2f06`. They use upstream's formatting and lint rules. Use `pnpm upstream` to
 sync them. See [11](../design/11-upstream-vendoring.md) and the
 [vendor notes](../../vendor/t3code/NOTES.md) for the local edits and source paths.
@@ -18,6 +18,7 @@ sync them. See [11](../design/11-upstream-vendoring.md) and the
 | `timeline-helpers`       | 7     | `ThreadDetailsSection` (a titled section in a side panel), `TimelineSystemDivider`, `TimelineOverlays` (`ScrollToEndButton`, a file-drop overlay), and the clock hooks `useNowSecond`, `useNowMinute`, `useDeadline` (`useDeadlinePassed`, `useNowAfter`), `useDelayedStatus` (show a status only after a delay).                                                                                                                                  |
 | `composer-helpers`       | 10    | `ComposerSurface` (the composer card; one recorded local edit), `ComposerCommandMenuLayer` and `composerMenuHighlight` (the `@` and `:` menus), `ReadOnlyComposerBar` (shown instead of the composer when you may not post), `ComposerBanner` and `ComposerBannerStack` (notices above the composer), `ComposerControl` (the small controls row), `ComposerPromptLengthValidation`, type-to-focus (`composerFocusRedirect`), `surfaceShortcutKey`. |
 | `generic-helpers`        | 7     | `RenderErrorBoundary`, `announce` (screen-reader announcements), `useMediaQuery`, `useResizeDrag`, `useStableCallback`, `documentActivity`, `sidebarTree`.                                                                                                                                                                                                                                                                                         |
+| `media-helpers`          | 2     | `middleTruncateAttachmentName` (`composerInlineChip`: a long file name cut in the middle, keeping its end) and `prepareVideoFirstFrame` (`videoFirstFrame`: seek a paused video a little, so it shows its first frame). Used by the files components in `apps/factory/src/features/files/`.                                                                                                                                                        |
 | `client-runtime-helpers` | 2     | In `client-runtime/`: `clock` (server clock offset, second and minute ticks, deadlines), `delayedStatus`.                                                                                                                                                                                                                                                                                                                                          |
 
 Things to know when you use them:

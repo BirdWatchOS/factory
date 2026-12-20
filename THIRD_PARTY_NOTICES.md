@@ -24,7 +24,7 @@ Copyright (c) 2026 T3 Tools Inc. MIT license: [vendor/t3code/LICENSE](vendor/t3c
 The UI file sets exclude T3 Code's names, logos, wordmark and product copy
 (its `TRADEMARK.md` reserves them).
 
-**Copied files.** 74 files in `packages/ui/src/vendor/t3code/`, copied by the sync
+**Copied files.** 76 files in `packages/ui/src/vendor/t3code/`, copied by the sync
 script from T3 Code at commit `cba2f06`. Each starts with a header that names its
 upstream path and the license. `vendor/t3code/lock.json` lists every file with its
 upstream path; `vendor/t3code/NOTES.md` says why each was taken and records the two
@@ -39,6 +39,9 @@ files we edited (`ComposerBanner.tsx` and `ComposerSurface.tsx`). Added on
 - `components/chat/ComposerSurface.tsx` (edited), `components/chat/ComposerCommandMenuLayer.tsx`,
   `components/chat/composerMenuHighlight.ts`, `components/chat/ReadOnlyComposerBar.tsx`,
   `components/chat/ThreadDetailsSection.tsx`
+
+Added on 2026-12-20, also from `apps/web/src/`: `components/composerInlineChip.ts` and
+`lib/videoFirstFrame.ts`.
 
 **Adapted stylesheet.** `apps/factory/src/styles/theme.css` (base rules, tokens,
 palette, geometry, glass surfaces, scrollbars and utilities) and

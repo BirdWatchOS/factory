@@ -24,13 +24,14 @@ import { visibleLabels } from "~/components/label-chips";
 import { appOrigin } from "~/components/message-text";
 import { LabelsEditor } from "~/components/pickers/labels-editor";
 import { isPendingId, type ThreadData } from "~/data/optimistic";
+import { deleteMessageTitle } from "./delete-title";
 import { q, type Me } from "~/data/queries";
 import { useEditingStore } from "~/features/chat/composer/editing-store";
 import { useMessageMutations } from "~/features/chat/mutations";
 import { useActorNames } from "~/features/chat/queries";
 import { actorParts, type MessageView } from "~/lib/board";
 import { useNavigate } from "~/lib/router";
-import { taskSearch, threadSearch } from "~/lib/navigation";
+import { messageAddress, taskSearch, threadSearch } from "~/lib/navigation";
 
 /** What the reader may do in this channel or thread (channelInfo.rights, thread.rights). */
 export interface TimelineRights {
@@ -91,10 +92,6 @@ function mentionsAsNames(text: string): string {
     /@\[([^\]\s]{1,120})\]/g,
     (_match, actor: string) => `@${actorParts(actor).name}`,
   );
-}
-
-function pathSegments(path: string): string {
-  return path.split("/").map(encodeURIComponent).join("/");
 }
 
 export function isOwn(message: MessageView, me: Me): boolean {
@@ -209,15 +206,7 @@ export function TimelineActionsProvider({
     canReact: (message) => rights.react && settled(message),
     canEdit: (message) => settled(message) && isOwn(message, me),
     canDelete: (message) => settled(message) && (isOwn(message, me) || rights.manage),
-    linkTo: (message) => {
-      const base = `${appOrigin()}/board/${encodeURIComponent(board)}`;
-      const place =
-        message.channel === null ? `${base}/tasks` : `${base}/c/${pathSegments(message.channel)}`;
-      const key = message.channel === null ? "task" : "thread";
-      return message.re
-        ? `${place}?${key}=${message.re}&message=${message.id}`
-        : `${place}?${key}=${message.id}`;
-    },
+    linkTo: (message) => messageAddress(appOrigin(), board, message),
     plainText: (message) => mentionsAsNames(message.text),
     openThread: (message) =>
       void navigate({
@@ -304,9 +293,11 @@ function DeleteMessageDialog({
         if (!open) onClose();
       }}
       open={message !== null}
-      title={
-        author ? `Delete message #${target.id} by ${author}?` : `Delete message #${target.id}?`
-      }
+      title={deleteMessageTitle({
+        id: target.id,
+        author,
+        files: target.deleted ? [] : (target.attachments ?? []),
+      })}
     >
       <OnDialogGone onGone={onGone} />
     </ConfirmDialog>

@@ -16,6 +16,7 @@ import {
   recentRepliers,
   repliesText,
   titleCounterVisible,
+  topicFiles,
 } from "./topic-card-model";
 
 function thread(id = "1", overrides: Partial<TopicThread> = {}): TopicThread {
@@ -77,6 +78,25 @@ describe("titles and previews", () => {
     expect(topicTitle(thread("12", { title: "", root: { ...thread("12").root, text: "" } }))).toBe(
       "#12",
     );
+  });
+  it("names a thread of only files after its first file, as the server does", () => {
+    const shot = {
+      id: "att_a",
+      name: "screenshot.png",
+      type: "image/png",
+      size: 1000,
+      width: 64,
+      height: 48,
+      durationMs: null,
+      animated: false,
+      hasAlpha: false,
+      lines: null,
+      placeholder: null,
+      preview: "ready" as const,
+      scan: "off" as const,
+    };
+    const root = { ...thread("12").root, text: "", attachments: [shot] };
+    expect(topicTitle(thread("12", { title: "", root }))).toBe("screenshot.png");
   });
   it.each([
     ["Topic\n\nA **body**", "A **body**"],
@@ -372,4 +392,45 @@ it("lists hidden links by kind, then accounts for unlisted and private links", (
       linkChips(linked, 1).chips,
     ).items,
   ).toHaveLength(2);
+});
+
+describe("topic card files", () => {
+  const view = (id: string, name: string, type: string) => ({
+    id,
+    name,
+    type,
+    size: 1000,
+    width: 64,
+    height: 48,
+    durationMs: null,
+    animated: false,
+    hasAlpha: false,
+    lines: null,
+    placeholder: null,
+    preview: (type.startsWith("image/") ? "ready" : "none") as "ready" | "none",
+    scan: "off" as const,
+  });
+  const png = (id: string) => view(id, `${id}.png`, "image/png");
+  const pdf = view("p", "report.pdf", "application/pdf");
+  const zip = view("z", "archive.zip", "application/zip");
+
+  it("names the badge after what the opening post carries", () => {
+    expect(topicFiles(undefined).badge).toBeNull();
+    expect(topicFiles([png("a"), png("b"), png("c")]).badge).toEqual({
+      icon: "image",
+      text: "3 images",
+    });
+    expect(topicFiles([pdf]).badge).toEqual({ icon: "file", text: "report.pdf" });
+    expect(topicFiles([pdf, zip, pdf, zip]).badge).toEqual({ icon: "file", text: "4 files" });
+    expect(topicFiles([png("a"), pdf, png("b")]).badge).toEqual({
+      icon: "file",
+      text: "2 images, 1 file",
+    });
+  });
+
+  it("keeps at most 3 thumbnails and every image for the viewer", () => {
+    const files = topicFiles(["a", "b", "c", "d", "e"].map(png));
+    expect(files.thumbnails.map((f) => f.id)).toEqual(["a", "b", "c"]);
+    expect(files.images).toHaveLength(5);
+  });
 });
