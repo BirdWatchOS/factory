@@ -217,17 +217,20 @@ export interface SendInput {
   attachments?: string[];
 }
 
-/** Sends a message. Replies leave out `after`. */
-export function useSend(target: ComposerTarget): (input: SendInput) => void {
+/**
+ * Sends a message. Replies leave out `after`. The promise settles when the server answers; it
+ * never rejects (a refused send shows as a failed row).
+ */
+export function useSend(target: ComposerTarget): (input: SendInput) => Promise<void> {
   const queryClient = useQueryClient();
   const { post } = useSendMutations(target);
-  return ({ text, idempotencyKey, attachments }) => {
+  return async ({ text, idempotencyKey, attachments }) => {
     pruneSends(queryClient, target, idempotencyKey);
     const files = attachments && attachments.length > 0 ? { attachments } : {};
-    if ("root" in target) {
-      post.mutate({ board: target.board, re: String(target.root), text, idempotencyKey, ...files });
-    } else {
-      post.mutate({ board: target.board, channel: target.channel, text, idempotencyKey, ...files });
-    }
+    const args: PostArgs =
+      "root" in target
+        ? { board: target.board, re: String(target.root), text, idempotencyKey, ...files }
+        : { board: target.board, channel: target.channel, text, idempotencyKey, ...files };
+    await post.mutateAsync(args).catch(() => {});
   };
 }

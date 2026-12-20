@@ -1,5 +1,7 @@
 // The composer: a Tiptap editor in the composer card. Enter sends at once (the message shows
-// dimmed until the server has it); drafts are kept per thread or task.
+// dimmed until the server has it); drafts are kept per thread or task. Sent while files upload,
+// or behind an earlier such send, a message becomes a waiting send (features/files/
+// waiting-sends.ts): the box empties at once and the message posts when its files finish.
 // After t3code@cba2f06 apps/web/src/components/chat/ChatComposer.tsx (the form, banner dock and
 // footer), apps/web/src/components/ChatView.tsx (the surface around it), and
 // apps/web/src/components/ui/shared-tooltip.tsx (the emoji trigger).
@@ -43,8 +45,9 @@ import { AttachButton } from "~/features/files/attach-button";
 import { AttachmentTray } from "~/features/files/attachment-tray";
 import { useComposerFiles } from "~/features/files/composer-files";
 import type { Picked } from "~/features/files/intake";
-import { failedUploadText, sendRule, uploadingLabel, uploads } from "~/features/files/upload-store";
-import { newKey } from "~/lib/board";
+import { failedUploadText, sendRule, uploads } from "~/features/files/upload-store";
+import { waitingSends } from "~/features/files/waiting-sends";
+import { newKey, titleOf } from "~/lib/board";
 import { taskSearch, threadSearch } from "~/lib/navigation";
 
 import { useComposerBanners } from "./banners";
@@ -221,6 +224,10 @@ interface ReadyProps {
   onEscape?: ((state: { empty: boolean }) => boolean) | undefined;
   /** The root's channel, or null for a task. */
   channel?: string | null;
+  /** The thread's or task's title, for its waiting sends. */
+  title?: string;
+  /** The root is a task. */
+  task?: boolean;
 }
 
 /** The newer of two message ids (message numbers grow). */
@@ -236,6 +243,8 @@ function LiveComposer({
   autoFocus,
   onEscape,
   channel = null,
+  title = "a thread",
+  task = false,
 }: ReadyProps) {
   const me = useMe();
   const queryClient = useQueryClient();
@@ -255,8 +264,6 @@ function LiveComposer({
   const files = useComposerFiles(draftKey, target.board);
   const sendBanners = useComposerBanners({ draftKey });
   const banners = files.notice ? [files.notice, ...sendBanners] : sendBanners;
-  /** Send was pressed while files upload: it goes when they finish. */
-  const [sendWaiting, setSendWaiting] = useState(false);
 
   // Saves the draft 300ms after typing stops; leaving the channel saves at once.
   const saveDraft = useDebouncer(
@@ -272,25 +279,28 @@ function LiveComposer({
       tooLong: isTooLong(text.length),
       items: uploads.list(draftKey),
     });
-    if (!rule.enabled) {
-      setSendWaiting(false);
-      return true;
-    }
-    if (rule.waits) {
-      // Send waits in the composer: the text stays editable, and it goes when the files finish.
-      setSendWaiting(true);
-      return true;
-    }
-    setSendWaiting(false);
+    if (!rule.enabled) return true;
     const current = drafts.get(draftKey);
     // Text put back from a refused send keeps that send's key until it is changed (saveText
     // drops the key on any change), so sending it again can only post it once.
     const idempotencyKey = current.idempotencyKey ?? newKey();
-    const attachments = uploads.take(draftKey).map((item) => item.fileId!);
+    // Files still upload, or an earlier send from this box waits for its own: this one waits
+    // too, in the thread, and the box is free at once.
+    const waits = rule.waits || waitingSends.busy(draftKey);
+    const attachments = waits ? [] : uploads.take(draftKey).map((item) => item.fileId!);
+    if (waits) {
+      waitingSends.add({
+        key: idempotencyKey,
+        composer: draftKey,
+        target: { board: target.board, root: String(target.root), task },
+        title,
+        text,
+      });
+    }
     loadMarkdown(editor, "");
     drafts.clearText(draftKey);
     dismissMentionWarnings(draftKey);
-    send({ text, idempotencyKey, attachments });
+    if (!waits) void send({ text, idempotencyKey, attachments });
     return true;
   });
 
@@ -385,16 +395,6 @@ function LiveComposer({
     if (saved.length > 0) uploads.restore(draftKey, target.board, saved);
   }, [draftKey, target.board]);
 
-  // A send that waits for its files goes when the last one finishes, if it still can (the
-  // person may have canceled every file of an empty message), or stops when one fails.
-  useEffect(() => {
-    if (!sendWaiting) return;
-    return uploads.whenSettled(draftKey, (result) => {
-      setSendWaiting(false);
-      if (result === "ready" && editor) submit(editor);
-    });
-  }, [sendWaiting, draftKey, editor, submit]);
-
   // Text put back from outside (a refused send into an empty box, Edit on a failed send)
   // replaces what the editor shows. The cursor moves to the end only if you are typing here.
   const seenRestore = useRef(restoredCount);
@@ -447,7 +447,6 @@ function LiveComposer({
 
   const tooLong = isTooLong(draftLength);
   const rule = sendRule({ hasText: !isEmpty, tooLong, items: files.items });
-  const waiting = sendWaiting && files.summary.uploading > 0;
 
   return (
     <ComposerCard
@@ -467,11 +466,7 @@ function LiveComposer({
       footerEnd={
         <>
           <LengthCounter length={draftLength} />
-          <SendButton
-            disabled={!rule.enabled}
-            reply={"root" in target}
-            waiting={waiting ? uploadingLabel(files.summary.uploading) : null}
-          />
+          <SendButton disabled={!rule.enabled} reply={"root" in target} />
         </>
       }
       footerStart={
@@ -566,7 +561,19 @@ function ThreadComposer(props: ReadyProps & { board: string; root: string | numb
   if (data && !data.rights.post) {
     return <ReadOnlyComposer text="You can read this thread but not reply here." />;
   }
-  return <ReadyComposer {...props} channel={data?.root.channel ?? null} />;
+  const root = data?.root;
+  const task = root?.task !== undefined;
+  const title = root
+    ? root.title?.trim() || titleOf(root.text) || (task ? `Task #${root.id}` : "Untitled thread")
+    : undefined;
+  return (
+    <ReadyComposer
+      {...props}
+      channel={root?.channel ?? null}
+      task={task}
+      {...(title !== undefined ? { title } : {})}
+    />
+  );
 }
 
 /**

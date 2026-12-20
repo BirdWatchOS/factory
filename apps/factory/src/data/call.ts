@@ -68,3 +68,22 @@ export function callNow<K extends Kind, Ref extends FunctionReference<K>>(
 ): Promise<FunctionReturnType<Ref>> {
   return send(kind, ref.name, args) as Promise<FunctionReturnType<Ref>>;
 }
+
+/**
+ * Sends a public function's call as the page goes away, with fetch's `keepalive`, so the browser
+ * finishes it after the tab is gone. Best effort: nothing waits for the answer. For discarding
+ * the uploads a closing tab leaves unfinished (shell/upload-status.tsx).
+ */
+export function callOnLeave<K extends Kind, Ref extends FunctionReference<K>>(
+  kind: K,
+  ref: Ref,
+  args: FunctionArgs<Ref>,
+): void {
+  if (typeof fetch !== "function") return;
+  void fetch("/api/rpc", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ kind, name: ref.name, args, origin: tabOrigin }),
+    keepalive: true,
+  }).catch(() => {});
+}

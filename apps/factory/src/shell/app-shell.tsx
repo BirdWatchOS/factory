@@ -38,6 +38,7 @@ import { PageChromeProvider } from "~/components/page";
 import { type Me, q } from "~/data/queries";
 import { useMarkChannelRead } from "~/data/read-state";
 import { useChannelDialogs } from "~/features/channels/channel-dialogs-store";
+import { WaitingSendsHost } from "~/features/chat/composer/waiting-sender";
 import { useWindowFileDropGuard } from "~/features/files/drop-target";
 import { useMediaViewer } from "~/features/files/media-viewer-store";
 import { validateBoardSearch } from "~/lib/board-search";
@@ -71,6 +72,7 @@ import { SHORTCUTS, shortcutText, useIsMac, useShellHotkeys } from "./shortcuts"
 import { BoardSidebar } from "./sidebar/board-sidebar";
 import { channelOrder } from "./sidebar/channel-tree-model";
 import { SidebarCookieSync } from "./sidebar/sidebar-cookie-sync";
+import { UploadStatus, useLeaveGuard, useUploadFailureToasts } from "./upload-status";
 import { useTabTitle } from "./use-tab-title";
 
 const subscribeResize = (onChange: () => void) => {
@@ -149,6 +151,9 @@ function ShellProvider({ board, me, children }: { board: string; me: Me; childre
 
   // A file dropped outside every drop target never makes the tab leave the board.
   useWindowFileDropGuard();
+  // Uploads and waiting sends: a toast when one fails out of sight, and a question on leaving.
+  useUploadFailureToasts(thread === null ? null : String(thread));
+  useLeaveGuard();
   const [switcher, setSwitcher] = useState({ open: false, query: "" });
   const [createChannel, setCreateChannel] = useState({ open: false, parent: "", name: "" });
   const [newTaskOpen, setNewTaskOpen] = useState(false);
@@ -278,6 +283,7 @@ function ShellProvider({ board, me, children }: { board: string; me: Me; childre
   return (
     <ShellContext value={shell}>
       {children}
+      <WaitingSendsHost />
       {switcherLoaded ? (
         <LazyMount>
           <QuickSwitcher
@@ -357,7 +363,12 @@ function ShellMain({ children }: { children: ReactNode }) {
             <PageChromeProvider
               banner={<ConnectionBanner />}
               leading={<HistoryButtons />}
-              controls={<PanelToggles />}
+              controls={
+                <>
+                  <UploadStatus />
+                  <PanelToggles />
+                </>
+              }
             >
               {children}
             </PageChromeProvider>

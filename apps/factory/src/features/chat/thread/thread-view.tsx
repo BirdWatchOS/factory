@@ -50,9 +50,12 @@ import { type Me, useMe } from "~/data/queries";
 import { useMarkThreadRead } from "~/data/read-state";
 import { Composer, useFailedSends } from "~/features/chat/composer";
 import { draftKeyFor } from "~/features/chat/composer/drafts-store";
+import { putBackWaitingSend } from "~/features/chat/composer/waiting-sender";
 import { useFileDrop } from "~/features/files/drop-target";
 import { useFilesEnabled } from "~/features/files/files-settings";
 import { uploads } from "~/features/files/upload-store";
+import { WaitingRow } from "~/features/files/waiting-row";
+import { useWaitingSends } from "~/features/files/waiting-sends";
 import { TimelineDivider } from "~/features/chat/timeline/day-divider";
 import { FailedRow } from "~/features/chat/message/failed-row";
 import { MessageRow } from "~/features/chat/message/message-row";
@@ -424,6 +427,22 @@ function ThreadBody({
   useEffect(() => {
     if (ownPendingKey !== null) scrollToEnd({ behavior: "smooth" });
   }, [ownPendingKey, scrollToEnd]);
+
+  // Messages sent while their files upload show after the replies until their pending row is
+  // there (the same React key), or their post fails into a failed row.
+  const failed = useFailedSends({ board, root: root.id });
+  const allWaiting = useWaitingSends(draftKeyFor({ board, root: root.id }));
+  const waiting = useMemo(() => {
+    const stored = new Set(rows.map((row) => row.key));
+    const refused = new Set(failed.map((send) => send.key));
+    return allWaiting.filter(
+      (send) => !stored.has(send.key) && !(send.status === "sending" && refused.has(send.key)),
+    );
+  }, [allWaiting, rows, failed]);
+  const lastWaitingKey = waiting.at(-1)?.key ?? null;
+  useEffect(() => {
+    if (lastWaitingKey !== null) scrollToEnd({ behavior: "smooth" });
+  }, [lastWaitingKey, scrollToEnd]);
 
   // Sets the opening position once, so later replies never pull the view.
   const [anchorArmed, setAnchorArmed] = useState(true);
@@ -825,7 +844,6 @@ function ThreadBody({
     });
   };
 
-  const failed = useFailedSends({ board, root: root.id });
   const count = Math.max(thread.replyCount, replies.length);
   const countLabel = `${count.toLocaleString("en-US")} ${count === 1 ? "reply" : "replies"}`;
 
@@ -935,32 +953,45 @@ function ThreadBody({
                   </div>
                 </MessageScrollerItem>
               ) : null}
-              {rows.map((row, index) => (
-                <MessageScrollerItem
-                  className={cn(
-                    ROW_ITEM,
-                    row.grouped
-                      ? row.unread || index === 0 || rows[index - 1]?.grouped
-                        ? "pt-1"
-                        : "pt-0.5"
-                      : !row.unread && index > 0 && "pt-3",
-                  )}
-                  key={row.key}
-                  messageId={row.key}
-                >
-                  {row.unread ? (
-                    <div className="scroll-mt-11" data-panel-section-label="new">
-                      <UnreadDivider />
-                    </div>
-                  ) : null}
-                  <MessageRow
-                    flash={flashKey === row.key}
-                    grouped={row.grouped}
-                    message={row.message}
-                    tabStop={row.key === lastKey}
-                  />
-                </MessageScrollerItem>
-              ))}
+              {[
+                ...rows.map((row, index) => (
+                  <MessageScrollerItem
+                    className={cn(
+                      ROW_ITEM,
+                      row.grouped
+                        ? row.unread || index === 0 || rows[index - 1]?.grouped
+                          ? "pt-1"
+                          : "pt-0.5"
+                        : !row.unread && index > 0 && "pt-3",
+                    )}
+                    key={row.key}
+                    messageId={row.key}
+                  >
+                    {row.unread ? (
+                      <div className="scroll-mt-11" data-panel-section-label="new">
+                        <UnreadDivider />
+                      </div>
+                    ) : null}
+                    <MessageRow
+                      flash={flashKey === row.key}
+                      grouped={row.grouped}
+                      message={row.message}
+                      tabStop={row.key === lastKey}
+                    />
+                  </MessageScrollerItem>
+                )),
+                // One list with the replies, so a waiting send's item stays mounted when its
+                // pending row takes its key.
+                ...waiting.map((send) => (
+                  <MessageScrollerItem
+                    className={cn(ROW_ITEM, "pt-3")}
+                    key={send.key}
+                    messageId={send.key}
+                  >
+                    <WaitingRow actor={me.actor} onPutBack={putBackWaitingSend} send={send} />
+                  </MessageScrollerItem>
+                )),
+              ]}
               {failedNewer ? (
                 <MessageScrollerItem
                   className={cn("min-w-0", PANEL_INSET_CLASS)}
