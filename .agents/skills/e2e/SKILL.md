@@ -1,0 +1,125 @@
+---
+name: e2e
+description: End-to-end test Factory's web app in a real browser with agent-browser, on the dev site after a change deploys there. Use to check that a feature or fix works, run a plan's acceptance checks, QA or bug-hunt the board, check phone widths, accessibility or speed, or gather proof for a council review of built work. Never test against a local server.
+---
+
+# End-to-end tests on the dev site
+
+Factory is checked on the dev site, <https://dev.factory.birdwatch.com>, in a real browser driven
+by agent-browser (Vercel's browser CLI for agents). Changes go to dev first (D75), and the user's
+rule is to test there, never on a local server. This skill says how to do that for Factory.
+agent-browser's own guide covers its commands.
+
+## 1. Before you start
+
+- Load agent-browser's guide for the installed version: `agent-browser skills get core`. For
+  open-ended QA or a bug hunt, also load `agent-browser skills get dogfood`.
+- If `agent-browser` is missing, install it: `npm i -g agent-browser && agent-browser install --with-deps`.
+- Write down what you will check before you open the browser: a numbered list of steps, each
+  with its expected result. For board work, take them from the feature's acceptance checks in
+  `docs/plans/board/12-completeness.md`. For a bug, take the repro steps.
+
+## 2. Wait until the change is live on dev
+
+A merge to `dev` deploys the Vercel project `factory-dev` (D80). Find the deployment for your
+commit and wait until its status is **Ready**:
+
+```bash
+f=$(git rev-parse --show-toplevel)/.envs/.env.production
+SHA=$(git rev-parse origin/dev)
+VERCEL_ORG_ID=$(grep -m1 '^VERCEL_TEAM_ID=' $f | cut -d= -f2-) \
+VERCEL_PROJECT_ID=$(grep -m1 '^DEV_VERCEL_PROJECT_ID=' $f | cut -d= -f2-) \
+vercel ls --token "$(grep -m1 '^VERCEL_TOKEN=' $f | cut -d= -f2-)" --meta githubCommitSha=$SHA
+```
+
+Run it again every minute until the row shows `● Ready`. An empty list means the deploy has not
+started yet. `● Error` means the build failed: read why with `vercel inspect <deployment url> --logs`
+(same settings and token), and stop testing until it is fixed.
+
+## 3. Use your own browser session
+
+```bash
+export AGENT_BROWSER_SESSION="$(agent-browser session id --scope worktree --prefix e2e)"
+```
+
+Never use the default session: every agent on the machine shares it. Run at most 4 browser
+sessions at once on this machine. Close yours when you finish: `agent-browser close`.
+
+## 4. Sign in
+
+The dev admin account is `DEV_ADMIN_EMAIL` and `DEV_ADMIN_PASSWORD` in `.envs/.env.production`.
+Never print them, never put the password on a command line and never write it to a file. Keep it
+in agent-browser's vault, which is encrypted and readable only by this machine's user. Check
+whether the vault entry exists with `agent-browser auth list`. If it doesn't, save it once:
+
+```bash
+f=$(git rev-parse --show-toplevel)/.envs/.env.production
+grep -m1 '^DEV_ADMIN_PASSWORD=' $f | cut -d= -f2- | tr -d '\n' | \
+  agent-browser auth save factory-dev-admin --url https://dev.factory.birdwatch.com/sign-in \
+  --username "$(grep -m1 '^DEV_ADMIN_EMAIL=' $f | cut -d= -f2-)" --password-stdin
+```
+
+Then sign in at the start of each run:
+
+```bash
+agent-browser auth login factory-dev-admin
+agent-browser wait --url "**/board**"
+```
+
+**A second person.** Checks with two people (live updates, direct messages, mentions, private
+channels) need a second dev account. It does not exist yet. The first check that needs it asks
+the user for an email address they can read, because accepting an invitation needs the emailed
+link. Then the admin invites that address, the link is accepted, the account's settings go in
+`.envs/.env.production` as `DEV_QA_EMAIL` and `DEV_QA_PASSWORD` (D71), and the vault entry is
+saved as `factory-dev-qa`. The second person runs in a second session, made with
+`--prefix e2e-qa`.
+
+## 5. Test data on the shared dev site
+
+The team shares the dev site and its database. Keep your traces small and easy to spot:
+
+- Post only in the channel `qa-e2e`. Create it if it is missing.
+- Start every thread title, message and task title with `[e2e]`.
+- Don't invite people, don't change anyone's role and don't disable anyone. Don't make tokens or
+  service keys unless the check is about them; then revoke them at the end.
+- Delete or cancel only what you created.
+- Upload only small test files you made in the scratchpad, never real documents.
+- Production, <https://factory.birdwatch.com>, gets read-only smoke checks, and only when the user
+  asks for a production check.
+
+## 6. Run the checks
+
+Work in agent-browser's loop: open a page, `snapshot -i`, act on the `@e` refs, wait for the
+result (`wait --text`, `wait --url` or `wait @ref`, not a fixed sleep), check it, then snapshot
+again. Compare each step with its expected result.
+
+On every page you touch, also run these:
+
+| Check         | How                                                                                                            | Passes when                                                           |
+| ------------- | -------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| Page errors   | `agent-browser errors` and `agent-browser console`                                                             | No errors.                                                            |
+| Accessibility | `agent-browser a11y --json` (an axe-core scan)                                                                 | No serious or critical violations.                                    |
+| Speed         | `agent-browser vitals`                                                                                         | Within the plan's quality bar.                                        |
+| Phone width   | `agent-browser set viewport 375 812`, then reload                                                              | The job still works and nothing scrolls sideways.                     |
+| Dark mode     | `agent-browser set media dark`, then reload: the app reads the theme at load                                   | Text is readable and nothing flashes white.                           |
+| Keyboard      | `agent-browser press <keys>` only, no clicks                                                                   | The job works by keyboard alone, and focus is always visible.         |
+| Offline       | `agent-browser set offline on`, act, then `set offline off`                                                    | The app says it is reconnecting, then catches up with no gaps.        |
+| Live updates  | A second session signed in as the second person                                                                | The other person's change shows within the time the quality bar says. |
+
+If dark mode stays light after the reload, the account's theme is not set to follow the system:
+switch it in Settings, check, then put it back.
+
+Keep evidence in `<scratchpad>/e2e/<run name>/`: a screenshot for each check
+(`agent-browser screenshot <path>`), and a video of each flow and each bug
+(`agent-browser record start <path>.webm`, then `agent-browser record stop`).
+
+## 7. Report
+
+For each check: the steps, what you expected, what happened, pass or fail, and the evidence path.
+List each bug with its repro steps. Then give the page-wide checks from step 6. Say plainly what
+you could not check, and why. Never call a check passed unless you saw it pass.
+
+## 8. Clean up
+
+Cancel or finish the `[e2e]` tasks you made, since tasks show in everyone's task list. Leave the
+`qa-e2e` channel. Close your session with `agent-browser close`.
