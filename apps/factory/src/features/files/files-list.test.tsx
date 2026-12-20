@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { FileView } from "./file-urls";
 import { FILE_ITEM, FILE_ITEM_MAIN, FILE_ITEM_THREAD } from "./file-row";
-import { FilesList, focusLost, openerTarget } from "./files-list";
+import { FilesList, focusLost, initialListFocus, openerTarget } from "./files-list";
 import { rememberFilesOpener, resetFilesView, setFilesFilters } from "./files-list-store";
 import type { FileRow } from "./queries";
 
@@ -252,5 +252,25 @@ describe("focusLost", () => {
 
   it("is false when something on the page still has focus", () => {
     expect(focusLost({ activeElement: { isConnected: true } as Element, body })).toBe(false);
+  });
+});
+
+describe("initialListFocus", () => {
+  it("leaves Back from a thread to the row whose Open in thread was pressed", () => {
+    for (const lost of [true, false]) {
+      for (const touch of [true, false]) {
+        expect(initialListFocus({ opened: "f1:m1", lost, touch })).toBe("opener");
+      }
+    }
+  });
+
+  it("moves lost focus to the name filter, or to the list on a touch screen", () => {
+    expect(initialListFocus({ opened: null, lost: true, touch: false })).toBe("search");
+    expect(initialListFocus({ opened: null, lost: true, touch: true })).toBe("list");
+  });
+
+  it("leaves focus alone when something still has it", () => {
+    expect(initialListFocus({ opened: null, lost: false, touch: false })).toBeNull();
+    expect(initialListFocus({ opened: null, lost: false, touch: true })).toBeNull();
   });
 });

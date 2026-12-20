@@ -15,6 +15,7 @@ import {
   StandalonePageHeader,
 } from "~/features/auth/standalone-page";
 import { type Search, useSearch } from "~/lib/router";
+import { sameSitePath } from "~/lib/same-site-path";
 import { sessionQuery } from "~/lib/session";
 
 export interface SignInSearch {
@@ -34,13 +35,10 @@ function validateSignInSearch(search: Search): SignInSearch {
   return out;
 }
 
-function safeRedirect(target: string | undefined): string {
-  return target && target.startsWith("/") && !target.startsWith("//") ? target : "/board";
-}
-
 export function SignInPage() {
   const search = useSearch(validateSignInSearch);
-  const target = safeRedirect(search.redirect);
+  // Only a page on this site, read the way the browser reads it (lib/same-site-path.ts).
+  const target = sameSitePath(search.redirect) ?? "/board";
   // Someone already signed in goes straight on to where they were headed, with a full page load
   // like every sign-in, so the session starts on a page of its own.
   const signedIn = useQuery(sessionQuery).data?.signedIn === true;

@@ -197,6 +197,31 @@ describe("buildSwitcherGroups", () => {
       ),
     ).toEqual(["people", "actions"]);
   });
+
+  it("keeps a channel or person named exactly what was typed ahead of a page or action", () => {
+    const byChannel = buildSwitcherGroups({
+      query: "tasks",
+      channels: [channel("tasks")],
+      people: [],
+      messages: [],
+    });
+    expect(byChannel.map((group) => group.value)).toEqual(["channels", "pages"]);
+    expect(byChannel[0]?.items[0]?.value).toBe("channel:tasks");
+    expect(
+      buildSwitcherGroups({
+        query: "#Files",
+        channels: [channel("files")],
+        people: [],
+        messages: [],
+      })[0]?.items[0]?.value,
+    ).toBe("channel:files");
+    const files: Mentionable = { ...people[1]!, actor: "user:files", handle: "files" };
+    expect(
+      buildSwitcherGroups({ query: "Files", channels: [], people: [files], messages: [] }).map(
+        (group) => group.value,
+      ),
+    ).toEqual(["people", "actions"]);
+  });
 });
 
 describe("switcherListHeight", () => {

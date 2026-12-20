@@ -1931,7 +1931,10 @@ still valid and start at most 300 uploads an hour; over either, the start answer
 wait in `retryAfter`. Each upload start also counts toward an upload rate limit: 30 a minute per
 token, 60 per principal, and 120 per person (counted but not enforced for people, as their other
 limits are today). A file over the size limit is refused before it uploads, with the limit in the
-message.
+message. The web app, the API and MCP count sizes in units of 1,024 and label them KB, MB and GB,
+so the 100 MiB limit reads "100 MB" (Proposed). macOS counts in units of 1,000, so Finder shows a
+bigger number for the same file: a 101 MiB file reads "101.0 MB" in the web app and 105.9 MB in
+Finder.
 
 ### Deleting and cleanup
 

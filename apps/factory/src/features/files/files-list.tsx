@@ -8,7 +8,7 @@
 // row (files-list-store.ts, shell/files-panel.ts). The Images filter shows a grid of thumbnails. It
 // loads 50 more as the end comes near, with Try again when that fails; arrow keys move between
 // rows. A hidden status tells screen readers what each filter change found. Opened from inside
-// the panel (See all files), focus moves to the name filter.
+// the panel (See all files), focus moves to the name filter, or to the list on a touch screen.
 import { PanelHeader } from "~/shell/panel-header";
 import { Button } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/button";
 import {
@@ -106,6 +106,26 @@ export function focusLost(doc: Pick<Document, "activeElement" | "body">): boolea
 }
 
 /**
+ * Where focus goes when the list opens. Back from a thread focuses the row whose Open in thread
+ * was pressed ("opener", once the rows are there). Opened from inside the panel, with focus lost,
+ * it goes to the name filter, or to the list on a touch screen, where focusing a text box would
+ * open the on-screen keyboard. Otherwise focus stays where it is (null).
+ */
+export function initialListFocus({
+  opened,
+  lost,
+  touch,
+}: {
+  opened: string | null;
+  lost: boolean;
+  touch: boolean;
+}): "opener" | "search" | "list" | null {
+  if (opened !== null) return "opener";
+  if (!lost) return null;
+  return touch ? "list" : "search";
+}
+
+/**
  * What Back focuses: the row with this key, at its Open in thread button (else its main part);
  * null when the row is gone.
  */
@@ -147,12 +167,21 @@ export function FilesList({
   const scroller = useRef<HTMLDivElement>(null);
   const frame = useRef<HTMLDivElement>(null);
   // Opened from inside the panel (See all files), focus went with the old content: it moves to
-  // the name filter, so the keyboard carries on in the list.
+  // the name filter (or the list), so the keyboard carries on in the list. Back from a thread
+  // leaves focus to the effect below, whatever order the two run in.
   useEffect(() => {
-    if (!focusLost(document)) return;
-    frame.current?.querySelector<HTMLInputElement>("input[type=search]")?.focus({
-      preventScroll: true,
+    const target = initialListFocus({
+      opened: useFilesListView.getState().opened,
+      lost: focusLost(document),
+      touch: window.matchMedia("(pointer: coarse)").matches,
     });
+    const node =
+      target === "search"
+        ? frame.current?.querySelector<HTMLInputElement>("input[type=search]")
+        : target === "list"
+          ? scroller.current
+          : null;
+    node?.focus({ preventScroll: true });
   }, []);
   // Back from a thread the list opened: the pages are still cached, so the old place exists.
   // Once the rows are there, the list scrolls back and the row whose Open in thread was pressed
