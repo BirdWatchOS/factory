@@ -1,5 +1,5 @@
 // The small overlay at the top right of every inline image, video, audio card and file card:
-// Download, Open (the file at full size, only for the types the browser shows: opensInline) and
+// Download, Open (the file page in a new tab, for the files it shows: opensOnFilePage) and
 // Copy link (the message's address, the same one the message menu copies). It shows on hover and
 // when anything in the attachment has keyboard focus; on touch screens it stays hidden, and the
 // viewer offers the same actions. A tile too narrow for all three shows Download only.
@@ -10,7 +10,7 @@ import { DownloadIcon, ExternalLinkIcon, LinkIcon } from "lucide-react";
 
 import { CopyButton } from "~/components/copy-button";
 
-import { downloadUrl, type FileView, openUrl, opensInline } from "./file-urls";
+import { downloadUrl, type FileView, openUrl, opensOnFilePage } from "./file-urls";
 
 /** The group class an attachment's frame carries, so the overlay shows on its hover and focus. */
 export const ATTACHMENT_GROUP = "group/attachment";
@@ -40,7 +40,7 @@ export function hoverActionLabels(name: string): { download: string; open: strin
 
 /** Which actions the overlay offers for a file. */
 export function hoverActionSet(input: {
-  file: Pick<FileView, "type">;
+  file: Pick<FileView, "type" | "name" | "preview">;
   /** The message's address is known (Copy link). */
   link: boolean;
   /** The attachment's own control already downloads or opens the file. */
@@ -51,7 +51,7 @@ export function hoverActionSet(input: {
 }): { download: boolean; open: boolean; copy: boolean } {
   const { file, link, ownDownload = false, ownOpen = false, narrow = false } = input;
   if (narrow) return { download: true, open: false, copy: false };
-  return { download: !ownDownload, open: !ownOpen && opensInline(file), copy: link };
+  return { download: !ownDownload, open: !ownOpen && opensOnFilePage(file), copy: link };
 }
 
 /** How many buttons an action set shows. */
@@ -67,7 +67,7 @@ export function HoverActions({
   narrow,
   className,
 }: {
-  file: Pick<FileView, "id" | "name" | "type">;
+  file: Pick<FileView, "id" | "name" | "type" | "preview">;
   /** The message's address; without it there is no Copy link (a message not stored yet). */
   messageLink?: (() => string) | undefined;
   /** The card's own control already downloads the file: no Download here. */

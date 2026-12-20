@@ -1639,6 +1639,14 @@ Two words: a **file** is an upload stored in S3 with a row in the `files` table;
   browser's own viewer. Code, logs, JSON, CSV and Markdown show their first 12 lines, highlighted,
   in a box of reserved height, with Expand to 200. Other files show as a card with an icon, name,
   size and type. Hovering a file shows Download, Open and Copy link.
+- Open any file on its **file page**, `/files/<id>`, an address that never expires: reloading
+  it, bookmarking it or pasting it to a teammate works for anyone who can read the file. It
+  shows who shared the file, where and when, with Open in thread, Download and Copy link; a PDF
+  in the browser's viewer; an image with zoom; video and audio in larger players; text in full
+  (up to its first 5 MB) with line numbers, Wrap and Copy, highlighted up to 256 KB; any other
+  file as a card with Download. Anyone else sees "This file doesn't exist or you can't see it.".
+  A PDF's frame gets a fresh link 30 seconds before the last one ends, until it has loaded; after
+  that it keeps the PDF it loaded, so the reader keeps their page.
 - Find every file shared in a channel, on a task or anywhere they can read in a **Files** list,
   sorted and filtered by kind, by who shared it and by name, and later with `has:file` in search.
 - Upload a profile photo.
@@ -1786,8 +1794,8 @@ file's real type from its first bytes); `image-size` (an image's width and heigh
    by kind (`image`, `media`, `pdf`, `text`, `other`), by who shared it (`by`) and by name (`q`,
    each word the start of a word in the name), sorted newest first, oldest first or by name, 50
    to a page (at most 100). Every mode checks each row against the read rule too, so a wrong
-   scope never widens the list. `files.describe { id }` gives the file page the file, its board
-   and the newest live message carrying it that the caller can read.
+   scope never widens the list. `files.describe { id }` gives the [file page](#what-people-and-agents-can-do)
+   the file, its board and the newest live message carrying it that the caller can read.
 
 ### The tables
 

@@ -120,37 +120,52 @@ describe("labels", () => {
       open: "Open report.pdf",
       copy: "Copy link to message",
     });
-    const pdf = { id: "att_x", name: "report.pdf", type: "application/pdf" };
+    const pdf = {
+      id: "att_x",
+      name: "report.pdf",
+      type: "application/pdf",
+      preview: "none" as const,
+    };
     const html = renderToStaticMarkup(<HoverActions file={pdf} messageLink={() => "x"} />);
     expect(html).toContain('aria-label="Download report.pdf"');
     expect(html).toContain('href="/api/files/att_x?download=1"');
     expect(html).toContain('aria-label="Open report.pdf"');
+    // Open goes to the file page.
+    expect(html).toContain('href="/files/att_x"');
     expect(html).toContain('aria-label="Copy link to message"');
     // Without a stored message there is nothing to link to.
     expect(renderToStaticMarkup(<HoverActions file={pdf} />)).not.toContain("Copy link");
   });
 
-  it("offers Open only for files the browser shows, and Download only on narrow tiles", () => {
-    const log = { type: "text/plain" };
+  it("offers Open for files the file page shows, and Download only on narrow tiles", () => {
+    const log = { type: "text/plain", name: "app.log", preview: "none" as const };
     expect(hoverActionSet({ file: log, link: true })).toEqual({
-      download: true,
-      open: false,
-      copy: true,
-    });
-    expect(hoverActionSet({ file: { type: "image/png" }, link: true })).toEqual({
       download: true,
       open: true,
       copy: true,
     });
-    expect(hoverActionSet({ file: { type: "image/png" }, link: true, narrow: true })).toEqual({
+    const png = { type: "image/png", name: "a.png", preview: "ready" as const };
+    expect(hoverActionSet({ file: png, link: true })).toEqual({
+      download: true,
+      open: true,
+      copy: true,
+    });
+    expect(hoverActionSet({ file: png, link: true, narrow: true })).toEqual({
       download: true,
       open: false,
       copy: false,
     });
+    // The file page shows a ZIP only as a download: no Open.
+    const zip = { type: "application/zip", name: "a.zip", preview: "none" as const };
+    expect(hoverActionSet({ file: zip, link: true })).toEqual({
+      download: true,
+      open: false,
+      copy: true,
+    });
     // A PDF card opens the file and has its own Download: the overlay adds only Copy link.
     expect(
       hoverActionSet({
-        file: { type: "application/pdf" },
+        file: { type: "application/pdf", name: "doc.pdf", preview: "none" },
         link: true,
         ownOpen: true,
         ownDownload: true,
@@ -256,8 +271,9 @@ describe("text cards", () => {
     );
     expect(html).toContain("height:76px");
     expect(html).toContain('aria-label="Download app.log"');
-    // The route sends text as a download, so there is no Open that would do the same.
-    expect(html).not.toContain("Open app.log");
+    // Open goes to the file page's full text view.
+    expect(html).toContain('aria-label="Open app.log"');
+    expect(html).toContain('href="/files/log"');
     // A log wraps long lines, so its footer row (for Expand) is there from the start.
     expect(html).toContain('aria-expanded="false"');
   });

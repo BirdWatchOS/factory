@@ -130,7 +130,7 @@ The paths are in `apps/factory/src/styles/app.css`.
 The root layout (`src/app/layout.tsx`) exports `ensureStatic = "navigation"`.
 The build fails if a page starts rendering per request.
 
-For routes with a board, channel, chat or invitation parameter,
+For routes with a board, channel, chat, invitation or file parameter,
 `generateStaticParams` supplies one placeholder for the build. The app
 builds other paths on their first visit and keeps the result.
 
@@ -151,7 +151,7 @@ It keeps TanStack Router's search encoding so existing links still work.
 `next.config.ts` redirects `/` to `/board` and uses
 `src/features/settings/paths.ts` for the Settings redirects below.
 
-The app root, board, Settings and chat each have an `error.tsx` screen.
+The app root, board, Settings, chat and the file page each have an `error.tsx` screen.
 
 **Proposed (P126).** The backend runs in the web app's process.
 
