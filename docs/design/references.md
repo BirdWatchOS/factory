@@ -490,6 +490,11 @@ prices and limits change: re-read them before relying on them.
   status moves only when the last one reaches the state; each move is a team setting.
 - Roles, audit log and export: https://linear.app/docs/members-roles.md,
   https://linear.app/docs/audit-log.md, https://linear.app/docs/exporting-data.md
+- Notifications: https://linear.app/docs/notifications. A person is subscribed to an issue they
+  create, are assigned or are mentioned in. The status-changes category covers completions,
+  cancellations, urgent-priority changes and changes to blocking relationships. Notifications
+  always show in the inbox; nobody is notified of their own actions; email digests wait and are
+  sent only for what is still unread.
 
 ### File storage on AWS
 
@@ -532,6 +537,15 @@ prices and limits change: re-read them before relying on them.
 - S3 PutObject: https://docs.aws.amazon.com/AmazonS3/latest/API/API_PutObject.html. A write to an
   existing key replaces the object unless versioning or Object Lock is on. That a signed POST form
   can be used again until it expires is unverified: AWS's POST pages did not load on 2026-12-20.
+
+### Workflows and notifications
+
+- Vercel Workflows: https://vercel.com/docs/workflows. Workflows records each run's steps, inputs,
+  outputs, sleeps and errors automatically, and team owners can read the decrypted run data. Used
+  for keeping the Linear key out of the import's workflow data in board 12.
+- MDN, Notification tag: https://developer.mozilla.org/en-US/docs/Web/API/Notification/tag.
+  Notifications that share a tag are linked, and one can replace another so the screen doesn't
+  fill with similar ones.
 
 ### Search and phone push
 

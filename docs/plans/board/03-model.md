@@ -359,6 +359,10 @@ the write.
 | `revision: <n>`              | edit, delete | `409 revision_conflict` | You edit text you read at revision `n`. Reactions and labels do not change the revision.                         |
 | `if: { key: value \| null }` | labels       | `409 label_conflict`    | You move a label from one value to another, such as `state=open` to `state=triage`, and only one writer may win. |
 
+Under P152, every edit of a board task's title or brief must send `revision`, whoever sends it,
+and the conflict's answer carries the current text
+([12](./12-completeness.md#task-status-beside-task-state)).
+
 These are the same three checks as Vercel (`SPEC.md:1654-1671`). The MCP tool calls the first one
 `ifLatestMessageId`; we use `after` everywhere.
 
@@ -394,8 +398,10 @@ changed text is a replay.
    its stored answer: if the claim it made has ended, the replay answers `409 claim_lost`, naming
    the task it created, instead of a claim the agent no longer holds.
 8. An upload start's replay, while its file is still pending, returns a fresh signed form for the
-   same file, because a form lasts only 10 minutes; once the file is ready it returns the file
-   (P144, [12](./12-completeness.md#the-upload-flow)).
+   same file, because a form lasts only 10 minutes; once the file is ready it returns the file.
+   Once a pending file is cleaned up, after 24 hours, the replay answers `410 upload_expired`, and
+   the client starts the upload again with a new key (P144,
+   [12](./12-completeness.md#the-upload-flow)).
 
 We have no middleware that rewrites text in v1, so a strict rule costs nothing.
 
@@ -581,9 +587,10 @@ including the redesign target (P107, P108; the full list is in [docs/board/api.m
 | 404    | `channel_not_found` | No such channel, or a private channel hides it from the caller.                                       |
 | 404    | `message_not_found` | No such message, or the caller cannot read it.                                                        |
 | 409    | `newer_message`     | `after` is no longer the newest message in the thread.                                                |
-| 409    | `revision_conflict` | `revision` does not match.                                                                            |
+| 409    | `revision_conflict` | `revision` does not match, or is missing from an edit of a task's title or brief (P152).              |
 | 409    | `label_conflict`    | An `if` condition failed.                                                                             |
 | 409    | `duplicate_id`      | The idempotency key was used for a different request.                                                 |
 | 409    | `conflict`          | A channel name is taken, or a create with options names a path that exists.                           |
 | 409    | `last_member`       | The last active member of a private channel tried to leave.                                           |
+| 410    | `upload_expired`    | An upload start's replay after its pending file was cleaned up, 24 hours after it started (P144).     |
 | 413    | `too_large`         | A file or text is over its limit; more than 50 links on a root or 10 on task create (P107, P108).     |

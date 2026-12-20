@@ -333,12 +333,12 @@ Vercel's inbox is in the CLI and SDK on `main` at `a4236f4`, not yet in a releas
 API answers 501 for it. Its inspector shows none in the replay we saw. Ours puts it in the
 viewer, because a person's first question is "what needs me?" ([06](./06-realtime.md#inbox)).
 
-| Section   | Holds                                                                                                                                    |
-| --------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| Needs you | Tasks you own that are blocked, whatever the hold kind. Also held service-owned tasks for board owners (manage on the task scope, P106). |
-| Mentions  | Threads where someone mentioned you.                                                                                                     |
-| Assigned  | Tasks assigned to you.                                                                                                                   |
-| Following | New replies in threads you posted in or follow.                                                                                          |
+| Section   | Holds                                                                                                                                                                                                   |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Needs you | Tasks you own that are blocked, whatever the hold kind. Also held service-owned tasks for board owners (manage on the task scope, P106).                                                                |
+| Mentions  | Threads where someone mentioned you.                                                                                                                                                                    |
+| Assigned  | Tasks assigned to you.                                                                                                                                                                                  |
+| Following | New replies in threads and tasks you posted in or follow, and, under P148 and P152, a followed task's important changes, such as Done ([12](./12-completeness.md#task-fields-and-who-may-change-them)). |
 
 Holds on tasks your agents made come to you, because a person answers holds. Holds on
 service-owned tasks, such as a watcher's, go to board owners, who have `manage` on the task scope (Proposed, P106).

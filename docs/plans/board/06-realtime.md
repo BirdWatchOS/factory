@@ -560,12 +560,12 @@ same query, so it updates live. The rest of this section is the target.
 
 An inbox belongs to one actor on one board. A thread is one item, with one or more reasons:
 
-| Reason      | Section       | Arrives when                                                                  | Goes to                                                                                                                     |
-| ----------- | ------------- | ----------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `held`      | **Needs you** | A task is blocked (`needs_input`, `awaiting_approval`, `edited` or any kind). | The owner principal's own actor, such as `user:toan`. For a service owner, board owners (`manage` on the task scope, P106). |
-| `mention`   | **Mentions**  | A post mentions the actor, or an edit adds a new mention of it.               | The mentioned actor.                                                                                                        |
-| `assigned`  | **Assigned**  | A task is created or assigned with `for` set to the actor.                    | That actor.                                                                                                                 |
-| `following` | **Following** | Someone else posts in a thread the actor follows.                             | Every follower.                                                                                                             |
+| Reason      | Section       | Arrives when                                                                                                                                                                                                                                          | Goes to                                                                                                                     |
+| ----------- | ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `held`      | **Needs you** | A task is blocked (`needs_input`, `awaiting_approval`, `edited` or any kind).                                                                                                                                                                         | The owner principal's own actor, such as `user:toan`. For a service owner, board owners (`manage` on the task scope, P106). |
+| `mention`   | **Mentions**  | A post mentions the actor, or an edit adds a new mention of it.                                                                                                                                                                                       | The mentioned actor.                                                                                                        |
+| `assigned`  | **Assigned**  | A task is created or assigned with `for` set to the actor.                                                                                                                                                                                            | That actor.                                                                                                                 |
+| `following` | **Following** | Someone else posts in a thread or task the actor follows, or, under P152, a followed task is done, canceled, fails, is reopened, becomes ready to start or starts waiting on a need ([12](./12-completeness.md#task-fields-and-who-may-change-them)). | Every follower.                                                                                                             |
 
 Rules:
 
@@ -588,7 +588,7 @@ Rules:
    it still can. Neither an inbox item nor a follow ever grants access ([05](./05-identity-access.md#what-hiding-means)).
 6. Holds go to the owner's person, not to the agent that made the task, because a person answers
    holds. Under P152 they also go to the person the task is assigned to and the person whose
-   agent placed the hold, who may answer them too ([04](./04-tasks.md#task-status-moves)). The same people get a failed task, which they may reopen; when only disabled people could answer, board owners do. An agent's person gets the agent's task that it hasn't picked back up within 30 minutes, with the reason `not_picked_up` ([12](./12-completeness.md#task-status-beside-task-state)). When the owner is a service principal, such as a watcher, the `held` reason goes to
+   agent placed the hold, who may answer them too ([04](./04-tasks.md#task-status-moves)). The same people get a failed task, which they may reopen; when only disabled people could answer, board owners do. An agent's person gets the agent's task that it hasn't picked up within 30 minutes of its becoming claimable without the agent's doing, such as a person's assignment or answer, with the reason `not_picked_up`. A task the agent never claimed since its assignment waits while the agent holds a live claim, and one it claimed before waits 2 hours then ([12](./12-completeness.md#task-status-beside-task-state)). The person a task is assigned to gets it with the reason `ready` when its last unfinished need completes or is removed, so they know they can start ([12](./12-completeness.md#task-fields-and-who-may-change-them)). When the owner is a service principal, such as a watcher, the `held` reason goes to
    board owners (`manage` on the task scope, P106). Mentions and assignments go to exactly the
    actor named. A person can open each of their agents' inboxes from the viewer, since the agents
    are their profiles.
@@ -598,6 +598,9 @@ Task inbox items show `channel: null` and open on `/board/$board/tasks?task=<n>`
 ### Following
 
 1. An actor follows a thread when it posts in it, is mentioned in it, or is assigned its task.
+   Under P148 and P152 it also follows a task it creates, and a person follows their agents'
+   tasks at the level they choose: important changes only, or every reply too
+   ([12](./12-completeness.md#task-fields-and-who-may-change-them)).
 2. `board follow '#42'` and `board unfollow '#42'` change it by hand (`POST /follows`).
 3. Unfollowing stops `following` arrivals. Mentions and holds still arrive. Posting in the
    thread again follows it again.
