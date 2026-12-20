@@ -67,14 +67,20 @@ export function newFileId(): string {
 }
 
 const CONTROLS = new RegExp(CONTROL.source, "gu");
+/**
+ * C1 controls and the bidirectional marks, embeddings, overrides and isolates: a right-to-left
+ * override can make "invoice\u202Efdp.exe" read as "invoiceexe.pdf".
+ */
+const HIDDEN = /[\u0080-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu;
 
 /**
- * A file name as stored and shown: the last part of a path, NFC, no control characters, trimmed,
- * at most 255 characters with its extension kept. An empty name becomes "file".
+ * A file name as stored and shown: the last part of a path, NFC, no control characters and no
+ * bidirectional controls, trimmed, at most 255 characters with its extension kept. An empty name
+ * becomes "file".
  */
 export function cleanFileName(raw: string): string {
   const last = raw.split(/[/\\]/).pop() ?? "";
-  const name = last.normalize("NFC").replace(CONTROLS, "").trim();
+  const name = last.normalize("NFC").replace(CONTROLS, "").replace(HIDDEN, "").trim();
   if (name === "" || name === "." || name === "..") return "file";
   const chars = Array.from(name);
   const max = FILE_LIMITS.nameChars;

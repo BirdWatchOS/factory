@@ -364,6 +364,7 @@ export interface FileRow {
   /** The checked type, set at the upload finish. */
   type: string | null;
   size: number;
+  /** The final copy's ETag; while pending, the uploaded object's ETag a finish claimed. */
   etag: string | null;
   width: number | null;
   height: number | null;

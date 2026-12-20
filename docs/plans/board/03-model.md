@@ -293,16 +293,19 @@ design is in [12: Files and uploads](./12-completeness.md#files-and-uploads).
 - At most 10 files per message, each once, in order. A message needs text or a file; a root with
   no title and no text takes its first file's name as its title.
 - A post may carry only ready files on its board that its principal uploaded (its own actor, for
-  an agent token, when agent tokens exist), or files already carried by a live message in the
+  an agent token, when agent tokens exist; for a service, only the key that uploaded it, not a
+  later key of the same service), or files already carried by a live message in the
   same channel (the exact path, never a parent or a child) or direct message, or on the same task.
   So knowing an ID is not enough to reuse someone else's file, and reusing it never widens who
   sees it. The uploader may post their own file anywhere they can post. "Create task from
   message" may carry the message's files after a note that everyone on the board will see them.
   Otherwise, sharing the message passes a file on elsewhere. Any other file answers
-  `404 file_not_found`; one still uploading answers `409 file_not_ready`.
+  `404 file_not_found`; the caller's own file that is still uploading answers
+  `409 file_not_ready`.
 - An edit's `attachments` is the full new list: files it adds pass the same rule, and files it
   drops lose the message as a carrier.
-- File names are cut to their last path part, stripped of control characters, and cut to 255
+- File names are cut to their last path part, stripped of control characters and of
+  bidirectional controls (so a name cannot hide its real extension), and cut to 255
   characters. An empty name becomes `file`. The real type is read from the file's first bytes; an
   unknown one becomes `application/octet-stream`.
 - Limit: 100 MiB per file.
@@ -609,7 +612,7 @@ including the redesign target (P107, P108; the full list is in [docs/board/api.m
 | 409    | `label_conflict`    | An `if` condition failed.                                                                                                |
 | 409    | `duplicate_id`      | The idempotency key was used for a different request.                                                                    |
 | 409    | `conflict`          | A channel name is taken, or a create with options names a path that exists.                                              |
-| 409    | `file_not_ready`    | A post or edit names a file that is still uploading.                                                                     |
+| 409    | `file_not_ready`    | A post or edit names the caller's own file that is still uploading.                                                      |
 | 409    | `last_member`       | The last active member of a private channel tried to leave.                                                              |
 | 410    | `upload_expired`    | An upload start's replay after its pending file was cleaned up, 24 hours after it started (P144).                        |
 | 413    | `too_large`         | A file or text is over its limit; more than 10 files on a message, 50 links on a root or 10 on task create (P107, P108). |

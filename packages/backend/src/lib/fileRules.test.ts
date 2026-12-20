@@ -42,6 +42,11 @@ test("names keep the last path part, without control characters, at most 255 cha
   expect(long.endsWith(".gz")).toBe(true);
   // Emoji are never cut in half.
   expect(Array.from(cleanFileName("😀".repeat(300)))).toHaveLength(255);
+  // No bidirectional controls, so a name cannot hide its real extension, and no C1 controls.
+  expect(cleanFileName("invoice\u202Efdp.exe")).toBe("invoicefdp.exe");
+  expect(cleanFileName("a\u2066b\u2069\u200e\u200f\u061c\u202a\u0085c.txt")).toBe("abc.txt");
+  // Right-to-left letters themselves stay.
+  expect(cleanFileName("\u05e9\u05dc\u05d5\u05dd.pdf")).toBe("\u05e9\u05dc\u05d5\u05dd.pdf");
 });
 
 test("types are lower case, without parameters, with m4a audio as audio/mp4", () => {

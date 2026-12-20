@@ -4,7 +4,7 @@
 // makes the next calls of one operation throw; removed lists every deleted key.
 import { createHash } from "node:crypto";
 
-import { FileChanged, type FileStore } from "../lib/fileStore";
+import { FileChanged, FileMissing, type FileStore } from "../lib/fileStore";
 
 export interface StoredObject {
   bytes: Uint8Array;
@@ -57,7 +57,7 @@ export function memoryFiles(options: { now?: () => number } = {}): MemoryFiles {
   };
   const found = (key: string): StoredObject => {
     const object = objects.get(key);
-    if (!object) throw s3Error("NoSuchKey", 404);
+    if (!object) throw new FileMissing();
     return object;
   };
 

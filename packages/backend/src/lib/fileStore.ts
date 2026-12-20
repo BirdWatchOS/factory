@@ -18,13 +18,19 @@ export interface FileStore {
   }): Promise<{ url: string; fields: Record<string, string>; expiresAt: number }>;
   /** The object's size and ETag, or null when it is not there (S3 answers 404, or 403 without list rights). */
   head(key: string): Promise<{ size: number; etag: string } | null>;
-  /** Bytes 0 to `end` (inclusive) of the object, only while its ETag is ifMatch (else FileChanged). */
+  /**
+   * Bytes 0 to `end` (inclusive) of the object, only while its ETag is ifMatch (else
+   * FileChanged). FileMissing when it is not there.
+   */
   getRange(key: string, i: { end: number; ifMatch: string }): Promise<Uint8Array>;
-  /** The whole object, for previews (at most 30 MB). */
+  /** The whole object, for previews (at most 30 MB). FileMissing when it is not there. */
   get(key: string): Promise<Uint8Array>;
   /** The object as a stream, or null when it is not there. */
   stream(key: string): Promise<{ body: ReadableStream<Uint8Array>; size: number } | null>;
-  /** Copies an object, only while the source's ETag is ifMatch (else FileChanged), with this type. */
+  /**
+   * Copies an object, only while the source's ETag is ifMatch (else FileChanged), with this type.
+   * FileMissing when the source is not there.
+   */
   copy(i: { from: string; to: string; ifMatch: string; type: string }): Promise<{ etag: string }>;
   put(key: string, bytes: Uint8Array, type: string): Promise<void>;
   /** Deletes these keys (a missing key is no error). */
@@ -44,6 +50,14 @@ export class FileChanged extends Error {
   constructor(message = "The file changed while it was checked.") {
     super(message);
     this.name = "FileChanged";
+  }
+}
+
+/** A read or copy of an object that is not there (S3's 404, or 403 without list rights). */
+export class FileMissing extends Error {
+  constructor(message = "The file is not there.") {
+    super(message);
+    this.name = "FileMissing";
   }
 }
 

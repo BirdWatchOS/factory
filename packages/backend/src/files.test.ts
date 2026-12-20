@@ -7,6 +7,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import type { FileRow } from "./db/rows";
 import { sql } from "./db/sql";
 import {
+  claimPreviewRetries,
   expireUnattached,
   expireUploads,
   forgetFileRows,
@@ -15,7 +16,7 @@ import {
 } from "./fileJobs";
 import * as files from "./files";
 import * as boardFns from "./board";
-import { runAction, runQuery } from "./functions";
+import { runAction, runMutation, runQuery } from "./functions";
 import { FileChanged } from "./lib/fileStore";
 import { FILE_LIMITS } from "./lib/fileRules";
 import { LOAD_TEST_DOMAIN } from "./lib/people";
@@ -241,10 +242,21 @@ describe("the upload start", () => {
     expect((await start(ada, "one more", "text/plain", 1)).state).toBe("pending");
   });
 
+  // PGlite runs one transaction at a time, so the two starts below never overlap here: the test
+  // checks the answer, and that the start takes the principal's advisory lock before it counts,
+  // which is what makes two starts at once on Postgres give one refusal.
   test("two starts at once at the cap give one refusal", async () => {
     clock();
-    const { ada } = await setup();
-    for (let i = 0; i < 19; i++) await start(ada, `f${i}`, "text/plain", 1);
+    const { t, ada } = await setup();
+    const query = vi.spyOn(t.pglite, "query");
+    await start(ada, "first", "text/plain", 1);
+    const texts = query.mock.calls.map((c) => String(c[0]));
+    const lock = texts.findIndex((q) => q.includes("pg_advisory_xact_lock"));
+    const count = texts.findIndex((q) => q.includes("count(*)"));
+    expect(lock).toBeGreaterThanOrEqual(0);
+    expect(count).toBeGreaterThan(lock);
+    query.mockRestore();
+    for (let i = 0; i < 18; i++) await start(ada, `f${i}`, "text/plain", 1);
     const results = await Promise.allSettled([
       start(ada, "x", "text/plain", 1),
       start(ada, "y", "text/plain", 1),
@@ -501,12 +513,110 @@ describe("the upload finish", () => {
   test("two finishes at once give one file", async () => {
     const { t, ada } = await setup();
     const id = await uploaded(t, ada, "a.txt", "text/plain", bytes("abc"));
+    const r = await row(t, id);
     const [one, two] = await Promise.all([
       ada.action(files.finishUpload, { id }),
       ada.action(files.finishUpload, { id }),
     ]);
     expect(one).toEqual(two);
-    expect(t.files.calls.filter((c) => c === "remove")).toHaveLength(1);
+    expect(t.files.objects.has(`incoming/${r.boardId}/${id}`)).toBe(false);
+    expect(new TextDecoder().decode(t.files.objects.get(r.key)!.bytes)).toBe("abc");
+  });
+
+  /** Holds the first call of one store operation until release() is called. */
+  function hold(t: Test, op: "head" | "getRange") {
+    const original = t.files[op].bind(t.files) as (...args: never[]) => Promise<unknown>;
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let calls = 0;
+    (t.files as unknown as Record<string, unknown>)[op] = async (...args: never[]) => {
+      calls += 1;
+      if (calls === 1) await gate;
+      return await original(...args);
+    };
+    return { release, held: () => vi.waitFor(() => expect(calls).toBeGreaterThan(0)) };
+  }
+
+  test("bytes posted again with the same form after a finish never reach the final key", async () => {
+    const { t, ada } = await setup();
+    const png = await image("png", 64, 48);
+    const started = await start(ada, "dot.png", "image/png", png.length);
+    if (started.state !== "pending") throw new Error("Expected a pending upload.");
+    await t.files.upload(started.fields, png);
+    const r = await row(t, started.id);
+    // The second finish loads the row while it is pending, then waits before it looks at S3.
+    const head = hold(t, "head");
+    const second = ada.action(files.finishUpload, { id: started.id });
+    await head.held();
+    const first = await ada.action(files.finishUpload, { id: started.id });
+    expect(first.file.type).toBe("image/png");
+    // The uploader posts other bytes of the same size with the same form, still valid.
+    const script = `<script>alert(document.domain)</script>`.padEnd(png.length, " ");
+    await t.files.upload(started.fields, bytes(script));
+    head.release();
+    expect(await second).toEqual(first);
+    expect(t.files.objects.get(r.key)!.bytes).toEqual(png);
+    expect((await row(t, started.id)).etag).toBe(t.files.objects.get(r.key)!.etag);
+    expect(t.files.calls.filter((c) => c === "copy")).toHaveLength(1);
+    await t.finishAfterWork();
+  });
+
+  test("a finish of other bytes while one runs is refused, and a later one checks them", async () => {
+    const { t, ada } = await setup();
+    const started = await start(ada, "a.txt", "text/plain", 3);
+    if (started.state !== "pending") throw new Error("Expected a pending upload.");
+    await t.files.upload(started.fields, bytes("abc"));
+    const r = await row(t, started.id);
+    // The first finish claims "abc", then waits before it reads the bytes.
+    const read = hold(t, "getRange");
+    const first = ada.action(files.finishUpload, { id: started.id }).catch((e: unknown) => e);
+    await read.held();
+    await t.files.upload(started.fields, bytes("xyz"));
+    await expect(ada.action(files.finishUpload, { id: started.id })).rejects.toMatchObject({
+      data: {
+        code: "upload_incomplete",
+        message: "The file changed while it was checked. Upload it again.",
+      },
+    });
+    read.release();
+    // The first finish finds the bytes changed and gives its claim up.
+    expect(await first).toMatchObject(code("upload_incomplete"));
+    expect((await row(t, started.id)).etag).toBe(null);
+    const { file } = await ada.action(files.finishUpload, { id: started.id });
+    expect(file).toMatchObject({ id: started.id, type: "text/plain" });
+    expect(new TextDecoder().decode(t.files.objects.get(r.key)!.bytes)).toBe("xyz");
+  });
+
+  test("a finish whose upload another finish removed answers the file", async () => {
+    const { t, ada } = await setup();
+    const id = await uploaded(t, ada, "a.txt", "text/plain", bytes("abc"));
+    // The second finish claims the same bytes, then waits until the first one is done.
+    const read = hold(t, "getRange");
+    const second = ada.action(files.finishUpload, { id });
+    await read.held();
+    const first = await ada.action(files.finishUpload, { id });
+    read.release();
+    expect(await second).toEqual(first);
+  });
+
+  test("a finish whose upload is gone while the file is pending is upload_incomplete", async () => {
+    const { t, ada } = await setup();
+    const id = await uploaded(t, ada, "a.txt", "text/plain", bytes("abc"));
+    const r = await row(t, id);
+    const read = hold(t, "getRange");
+    const finish = ada.action(files.finishUpload, { id }).catch((e: unknown) => e);
+    await read.held();
+    t.files.objects.delete(`incoming/${r.boardId}/${id}`);
+    read.release();
+    expect(await finish).toMatchObject({
+      data: {
+        code: "upload_incomplete",
+        message: "The file isn't uploaded yet. Upload it, then finish.",
+      },
+    });
+    expect((await row(t, id)).etag).toBe(null);
   });
 
   test("a finish that races the cleanup answers 410 and leaves its copy to the purge", async () => {
@@ -550,7 +660,7 @@ describe("previews", () => {
       animated: false,
       width: 64,
       height: 48,
-      previewAttempts: 0,
+      previewAttempts: 1,
     });
     expect(Buffer.from(r.placeholder!, "base64").length).toBeGreaterThan(5);
     const preview = t.files.objects.get(`preview/${id}.webp`)!;
@@ -560,11 +670,8 @@ describe("previews", () => {
       width: 64,
       height: 48,
     });
-    // The hint went to the board live channel, with no origin.
-    expect(t.published).toContainEqual({
-      channels: [expect.stringMatching(/board:main$/)],
-      origin: null,
-    });
+    // No message carries it yet, so no one's view changed: no board hint.
+    expect(t.published.filter((p) => p.channels.some((c) => c.endsWith("board:main")))).toEqual([]);
     // The claim stops a second run.
     expect(await runAction(files.makePreview, { id })).toBe(false);
   });
@@ -626,6 +733,12 @@ describe("previews", () => {
     const id = (await finished(t, ada, "dot.png", "image/png", await image("png", 8, 8))).id;
     await t.finishAfterWork();
     expect(await row(t, id)).toMatchObject({ previewState: "failed", previewAttempts: 1 });
+    await ada.mutation(boardFns.post, {
+      board: "main",
+      channel: "general",
+      text: "a picture",
+      attachments: [id],
+    });
     // Not before a minute has passed.
     expect(await retryPreviews()).toBe(0);
     clock(61_000);
@@ -638,6 +751,38 @@ describe("previews", () => {
     expect(t.published).toHaveLength(1);
     clock(300_000);
     expect(await retryPreviews()).toBe(0);
+  });
+
+  test("a preview whose runs die is given up after three claims", async () => {
+    clock();
+    const { t, ada } = await setup();
+    const id = (await finished(t, ada, "dot.png", "image/png", await image("png", 8, 8))).id;
+    await t.finishAfterWork();
+    await ada.mutation(boardFns.post, {
+      board: "main",
+      channel: "general",
+      text: "a picture",
+      attachments: [id],
+    });
+    // As if the first run had died at a time or memory limit: claimed, never recorded.
+    await t.run((db) =>
+      db.exec(sql`update files set preview_state = 'pending', preview_tried_at = ${T0}::bigint,
+        preview_attempts = 1, preview_key = null, placeholder = null where id = ${id}`),
+    );
+    // Two more claims whose runs die the same way.
+    for (const [i, at] of [121_000, 242_000].entries()) {
+      clock(at);
+      expect((await runMutation(claimPreviewRetries, {})).map((f) => f.id)).toEqual([id]);
+      expect((await row(t, id)).previewAttempts).toBe(i + 2);
+    }
+    clock(363_000);
+    expect(await runMutation(claimPreviewRetries, {})).toEqual([]);
+    t.published.length = 0;
+    expect(await retryPreviews()).toBe(0);
+    expect(await row(t, id)).toMatchObject({ previewState: "none", previewAttempts: 3 });
+    expect(t.published).toEqual([
+      { channels: [expect.stringMatching(/board:main$/)], origin: null },
+    ]);
   });
 
   test("over 50 megapixels ends as none after one try", async () => {

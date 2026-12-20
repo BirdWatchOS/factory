@@ -3,7 +3,10 @@
 // a preview that fits in 1,600 × 1,600 pixels; profile photos a 256 × 256 square, cropped where the
 // person chose or around the most interesting part. Animated images keep their first frame.
 // src/files.ts runs it after the upload finish, and the minute job retries failures.
-import sharp, { type Metadata } from "sharp";
+//
+// sharp, a native module, loads on the first preview, not when the server starts: a server whose
+// sharp cannot load still serves the board, and only previews fail.
+import type { Metadata } from "sharp";
 import { rgbaToThumbHash } from "thumbhash";
 
 import type { FilePurpose } from "../db/rows";
@@ -45,6 +48,7 @@ export async function renderPreview(
   input: Uint8Array,
   options: { purpose: FilePurpose; crop?: Crop | undefined },
 ): Promise<Preview> {
+  const { default: sharp } = await import("sharp");
   const open = () => sharp(input, { limitInputPixels: FILE_LIMITS.previewPixels });
   const meta = await open().metadata();
   const { width, height } = shownSize(meta);

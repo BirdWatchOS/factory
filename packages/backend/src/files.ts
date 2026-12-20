@@ -20,7 +20,7 @@ import { findBoard } from "./lib/board";
 import { type Caller, withAccess } from "./lib/caller";
 import { fail } from "./lib/errors";
 import { checkFile, CHECK_BYTES } from "./lib/fileCheck";
-import { FileChanged } from "./lib/fileStore";
+import { FileChanged, FileMissing } from "./lib/fileStore";
 import { FILE_LIMITS, fileLimits, formSeconds, PREVIEW_TYPES } from "./lib/fileRules";
 import {
   carrierOf,
@@ -167,20 +167,53 @@ export const rereadFile = internalQuery({
 });
 
 /**
- * The upload finish's write. Locks the row: a finish that another finish beat answers its file; a
- * file that the 24-hour cleanup or a discard deleted meanwhile gets purged_at cleared (and
- * deleted_at moved), so the purge job also removes the final copy just made, and answers expired.
+ * Claims an upload's finish for the uploaded object's ETag, before any copy: only a pending file
+ * no finish claimed, or one claimed for the same ETag (a finish of the same bytes beside this
+ * one). Stored in the pending row's etag. No row means another finish has other bytes, or the file
+ * is ready or deleted. So the final key only ever gets the bytes one finish checked.
+ */
+export const claimFinish = internalMutation({
+  args: { id: z.string(), etag: z.string() },
+  handler: async (ctx, a): Promise<FileRow | null> =>
+    await ctx.db.maybe<FileRow>(
+      sql`update files set etag = ${a.etag}
+          where id = ${a.id} and state = 'pending' and (etag is null or etag = ${a.etag})
+          returning *`,
+    ),
+});
+
+/** Gives up a finish's claim after it failed, so a later finish may check new bytes. */
+export const releaseFinish = internalMutation({
+  args: { id: z.string(), etag: z.string() },
+  handler: async (ctx, a): Promise<void> => {
+    await ctx.db.exec(
+      sql`update files set etag = null
+          where id = ${a.id} and state = 'pending' and etag = ${a.etag}`,
+    );
+  },
+});
+
+/**
+ * The upload finish's write. Locks the row: a finish that another finish of the same bytes beat
+ * answers its file; a file that the 24-hour cleanup or a discard deleted meanwhile gets purged_at
+ * cleared (and deleted_at moved), so the purge job also removes the final copy just made, and
+ * answers expired; a pending file another finish claimed for other bytes answers lost. `claimed`
+ * is the uploaded object's ETag this finish claimed; `etag` is the final copy's.
  */
 export const finishUploadRow = internalMutation({
   args: {
     id: z.string(),
+    claimed: z.string(),
     type: z.string(),
     etag: z.string(),
     width: z.number().nullable(),
     height: z.number().nullable(),
     textLines: z.number().nullable(),
   },
-  handler: async (ctx, a): Promise<{ outcome: "ready" | "already" | "expired"; file: FileRow }> => {
+  handler: async (
+    ctx,
+    a,
+  ): Promise<{ outcome: "ready" | "already" | "expired" | "lost"; file: FileRow }> => {
     const file = await fileRow(ctx.db, a.id, "for update");
     if (!file) fileNotFound(a.id);
     if (file.state === "ready") return { outcome: "already", file };
@@ -192,6 +225,8 @@ export const finishUploadRow = internalMutation({
       );
       return { outcome: "expired", file };
     }
+    // null: a failed finish of the same bytes gave the claim up; this finish's copy still holds.
+    if (file.etag !== null && file.etag !== a.claimed) return { outcome: "lost", file };
     const preview =
       PREVIEW_TYPES.has(a.type) && file.size <= FILE_LIMITS.previewBytes ? "pending" : "none";
     const ready = await ctx.db.one<FileRow>(
@@ -212,52 +247,64 @@ function incomplete(message: string): never {
   fail("upload_incomplete", message);
 }
 
+const NOT_UPLOADED = "The file isn't uploaded yet. Upload it, then finish.";
+const CHANGED = "The file changed while it was checked. Upload it again.";
+
 /**
  * The upload finish after `file` was loaded with the caller's rights: checks the uploaded object's
- * size and first 64 KB (its real type, an image's size, a text file's lines), copies it to the
- * final key only while its ETag is the one checked, marks the row ready, removes the upload and
- * makes the preview after the response. Two finishes at once give one file. Shared by the token
- * version (boardApi.ts).
+ * size, claims the finish for its ETag (claimFinish), checks its first 64 KB (its real type, an
+ * image's size, a text file's lines), copies it to the final key only while its ETag is the one
+ * checked, marks the row ready, removes the upload and makes the preview after the response. Two
+ * finishes at once give one file, and bytes posted again with the same form never reach the final
+ * key once a finish claimed other bytes or made the file ready. Shared by the token version
+ * (boardApi.ts).
  */
 export async function finishFile(ctx: ActionCtx, loaded: FileRow): Promise<FileRow> {
   const store = fileStore();
-  let file = loaded;
-  if (file.state === "ready") return file;
-  if (file.state === "deleted") expired();
-  const incoming = incomingKeyOf(file);
-  const head = await store.head(incoming);
-  if (!head) {
-    // A finish that ran beside this one may have copied it already.
-    const again = await ctx.runQuery(rereadFile, { id: file.id });
+  if (loaded.state === "ready") return loaded;
+  if (loaded.state === "deleted") expired();
+  const id = loaded.id;
+  // A finish that cannot go on answers what the row says now: another finish may have made it.
+  const settle = async (message: string): Promise<FileRow> => {
+    const again = await ctx.runQuery(rereadFile, { id });
     if (again?.state === "ready") return again;
     if (!again || again.state === "deleted") expired();
-    incomplete("The file isn't uploaded yet. Upload it, then finish.");
-  }
-  if (head.size !== file.size) incomplete("The uploaded file's size doesn't match.");
+    incomplete(message);
+  };
+  const incoming = incomingKeyOf(loaded);
+  const head = await store.head(incoming);
+  if (!head) return await settle(NOT_UPLOADED);
+  if (head.size !== loaded.size) incomplete("The uploaded file's size doesn't match.");
+  const claimed = await ctx.runMutation(claimFinish, { id, etag: head.etag });
+  if (!claimed) return await settle(CHANGED);
   let checked: Awaited<ReturnType<typeof checkFile>>;
   let etag: string;
   try {
     const bytes = await store.getRange(incoming, { end: CHECK_BYTES - 1, ifMatch: head.etag });
     checked = await checkFile({
       bytes,
-      size: file.size,
-      declared: file.declaredType,
-      name: file.name,
+      size: loaded.size,
+      declared: loaded.declaredType,
+      name: loaded.name,
     });
     ({ etag } = await store.copy({
       from: incoming,
-      to: file.key,
+      to: loaded.key,
       ifMatch: head.etag,
       type: checked.type,
     }));
   } catch (error) {
-    if (error instanceof FileChanged) {
-      incomplete("The file changed while it was checked. Upload it again.");
-    }
+    await ctx.runMutation(releaseFinish, { id, etag: head.etag }).catch((failure: unknown) => {
+      console.error(`Releasing the finish of ${id} failed:`, failure);
+    });
+    // Gone: a finish beside this one made the file and removed the upload, or the cleanup ran.
+    if (error instanceof FileMissing) return await settle(NOT_UPLOADED);
+    if (error instanceof FileChanged) incomplete(CHANGED);
     throw error;
   }
   const saved = await ctx.runMutation(finishUploadRow, {
-    id: file.id,
+    id,
+    claimed: head.etag,
     type: checked.type,
     etag,
     width: checked.width,
@@ -265,17 +312,15 @@ export async function finishFile(ctx: ActionCtx, loaded: FileRow): Promise<FileR
     textLines: checked.textLines,
   });
   if (saved.outcome === "expired") expired();
-  file = saved.file;
-  if (saved.outcome === "ready") {
-    // The bucket's 1-day rule for incoming/ is the backstop when this fails.
-    await store.remove([incoming]).catch((error: unknown) => {
-      console.error("Removing a finished upload's incoming object failed:", error);
-    });
-    if (file.previewState === "pending") {
-      getRuntime().waitUntil(runAction(makePreview, { id: file.id }));
-    }
+  if (saved.outcome === "lost") incomplete(CHANGED);
+  // The bucket's 1-day rule for incoming/ is the backstop when this fails.
+  await store.remove([incoming]).catch((error: unknown) => {
+    console.error("Removing a finished upload's incoming object failed:", error);
+  });
+  if (saved.outcome === "ready" && saved.file.previewState === "pending") {
+    getRuntime().waitUntil(runAction(makePreview, { id }));
   }
-  return file;
+  return saved.file;
 }
 
 /**
@@ -445,13 +490,15 @@ export const listFiles = viewerQuery({
 
 /**
  * Claims a just-finished file's first preview: only a ready file whose preview is pending and was
- * never tried. No row means another run has it, or it is done.
+ * never tried. The claim counts the try, so a run that dies (a time or memory limit) still counts.
+ * No row means another run has it, or it is done.
  */
 export const claimPreview = internalMutation({
   args: { id: z.string() },
   handler: async (ctx, a): Promise<FileRow | null> =>
     await ctx.db.maybe<FileRow>(
-      sql`update files set preview_tried_at = ${Date.now()}::bigint
+      sql`update files set preview_tried_at = ${Date.now()}::bigint,
+            preview_attempts = preview_attempts + 1
           where id = ${a.id} and state = 'ready' and preview_state = 'pending'
             and preview_tried_at is null
           returning *`,
@@ -499,15 +546,15 @@ export const savePreview = internalMutation({
 export const PREVIEW_TRIES = 3;
 
 /**
- * Records a failed preview: failed, for the minute job to retry, or none (a file card) after the
- * third try or at once for a failure trying again cannot fix.
+ * Records a failed preview (its claim counted the try): failed, for the minute job to retry, or
+ * none (a file card) after the third try or at once for a failure trying again cannot fix.
  */
 export const previewFailed = internalMutation({
   args: { id: z.string(), final: z.boolean() },
   handler: async (ctx, a): Promise<void> => {
     const file = await ctx.db.maybe<FileRow>(
-      sql`update files set preview_attempts = preview_attempts + 1,
-            preview_state = case when ${a.final} or preview_attempts + 1 >= ${PREVIEW_TRIES}
+      sql`update files set
+            preview_state = case when ${a.final} or preview_attempts >= ${PREVIEW_TRIES}
                                  then 'none' else 'failed' end
           where id = ${a.id} and state = 'ready' and preview_state in ('pending', 'failed')
           returning *`,

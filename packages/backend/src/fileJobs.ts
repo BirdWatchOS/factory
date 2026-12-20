@@ -11,9 +11,9 @@
 import type { FileRow } from "./db/rows";
 import { sql } from "./db/sql";
 import { internalMutation, runMutation } from "./functions";
-import { orphanedFilesSql, purgeFiles } from "./lib/files";
+import { orphanedFilesSql, publishFileChange, purgeFiles } from "./lib/files";
 import { getRuntime } from "./runtime";
-import { runPreview } from "./files";
+import { PREVIEW_TRIES, runPreview } from "./files";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const EXPIRE_BATCH = 500;
@@ -25,8 +25,9 @@ export async function purgeDeletedFiles(): Promise<number> {
 }
 
 /**
- * Claims up to 5 previews to try again: pending ones whose first try (or the finish) was more than
- * 2 minutes ago, and failed ones with tries left, tried more than a minute ago.
+ * Claims up to 5 previews to try again, counting the try: pending ones whose last try (or the
+ * finish) was more than 2 minutes ago, and failed ones, tried more than a minute ago; each only
+ * with tries left. A pending one is a run that never started or died without recording a failure.
  */
 export const claimPreviewRetries = internalMutation({
   args: {},
@@ -35,24 +36,47 @@ export const claimPreviewRetries = internalMutation({
     return await ctx.db.many<FileRow>(
       sql`with claimed as (
             select id from files
-            where state = 'ready' and (
+            where state = 'ready' and preview_attempts < ${PREVIEW_TRIES} and (
               (preview_state = 'pending'
                 and coalesce(preview_tried_at, ready_at) < ${now - 120_000}::bigint)
-              or (preview_state = 'failed' and preview_attempts < 3
-                and preview_tried_at < ${now - 60_000}::bigint))
+              or (preview_state = 'failed' and preview_tried_at < ${now - 60_000}::bigint))
             order by preview_tried_at nulls first, id
             limit ${PREVIEW_BATCH}
             for update skip locked)
-          update files f set preview_tried_at = ${now}::bigint
+          update files f set preview_tried_at = ${now}::bigint,
+            preview_attempts = f.preview_attempts + 1
           from claimed where f.id = claimed.id
           returning f.*`,
     );
   },
 });
 
+/**
+ * Previews whose every try died (still pending after the last try, more than 2 minutes ago)
+ * become none, so the file shows as a card, and open tabs hear of it. Up to 100.
+ */
+export const giveUpPreviews = internalMutation({
+  args: {},
+  handler: async (ctx): Promise<number> => {
+    const files = await ctx.db.many<FileRow>(
+      sql`update files set preview_state = 'none'
+          where id in (select id from files
+            where state = 'ready' and preview_state = 'pending'
+              and preview_attempts >= ${PREVIEW_TRIES}
+              and preview_tried_at < ${Date.now() - 120_000}::bigint
+            order by preview_tried_at, id limit 100
+            for update skip locked)
+          returning *`,
+    );
+    for (const file of files) await publishFileChange(ctx, file);
+    return files.length;
+  },
+});
+
 /** The minute job: makes previews that failed or never ran. Returns how many it made. */
 export async function retryPreviews(): Promise<number> {
   if (!getRuntime().files) return 0;
+  await runMutation(giveUpPreviews, {});
   let made = 0;
   for (const file of await runMutation(claimPreviewRetries, {})) {
     if (await runPreview(file)) made += 1;
@@ -95,9 +119,10 @@ export async function expireUploads(): Promise<number> {
  * Finished files nothing uses become deleted, up to 500: attachments that no message carries 7
  * days after their finish, and profile photo uploads that no person took a day after their finish
  * (a photo change that stopped after the upload finish). Rows are taken `for update skip locked`,
- * and a message write that attaches a file holds it `for share` (lib/files.ts checkAttachments),
- * so the two never cross: a file being attached is skipped, and an attach that waited for this
- * job sees the file deleted.
+ * and a message write that attaches a file writes a new version of its row (lib/files.ts
+ * checkAttachments), so the two never cross: a file being attached is skipped, a file attached
+ * after this job's snapshot makes it fail and run again, and an attach that waited for this job
+ * sees the file deleted.
  */
 export const expireUnattachedBatch = internalMutation({
   args: {},

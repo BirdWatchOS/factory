@@ -12,7 +12,7 @@ create table files (
   declared_type text not null,
   type text,                                                    -- the checked type, set at finish
   size bigint not null,
-  etag text,
+  etag text,                                                    -- the final copy's; pending: a finish's claim
   width integer,
   height integer,
   duration_ms integer,                                          -- video and audio, from the browser

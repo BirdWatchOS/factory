@@ -95,13 +95,32 @@ export function fileNotFound(id: string): never {
 // ---------- reading ----------
 
 /**
+ * Whether the caller counts as a file's uploader: its principal started the upload. A service
+ * key counts only for files started since the key was made, so a later key of the same service
+ * (made after the old one was revoked, perhaps with narrower grants) never inherits the old key's
+ * uploads. A service caller with no key time (the system caller) uploads nothing.
+ */
+export function isUploader(caller: Caller, f: Pick<FileRow, "principal" | "createdAt">): boolean {
+  if (f.principal !== caller.principal) return false;
+  if (caller.kind !== "service") return true;
+  return caller.keySince !== undefined && f.createdAt >= caller.keySince;
+}
+
+/** isUploader as one SQL condition on a files row `f`. */
+function uploaderSql(caller: Caller): SqlQuery {
+  if (caller.kind !== "service") return sql`f.principal = ${caller.principal}`;
+  if (caller.keySince === undefined) return sql`false`;
+  return sql`(f.principal = ${caller.principal} and f.created_at >= ${caller.keySince}::bigint)`;
+}
+
+/**
  * The read rule as one SQL condition on a files row `f`: the file is ready, not blocked by a scan,
- * and either the caller's principal uploaded it or the caller can read a live message on its board
- * that carries it. An attachment is checked on its own board only: `boardId` is that board's ID,
- * never one taken from the request, and the caller was built for it (withAccess, which keeps a
- * load-test person on their own board). Direct messages add their clause next to the message one,
- * and agent tokens narrow the uploader to its own actor. A profile photo is readable by anyone
- * signed in, except that a load-test person sees only photos of their own board's people.
+ * and either the caller is its uploader (isUploader) or the caller can read a live message on its
+ * board that carries it. An attachment is checked on its own board only: `boardId` is that
+ * board's ID, never one taken from the request, and the caller was built for it (withAccess,
+ * which keeps a load-test person on their own board). Direct messages add their clause next to the
+ * message one, and agent tokens narrow the uploader to its own actor. A profile photo is readable
+ * by anyone signed in, except that a load-test person sees only photos of their own board's people.
  */
 export function fileReadableSql(caller: Caller, boardId: string | null): SqlQuery {
   const usable = sql`f.state = 'ready' and f.scan in ('off', 'clean')`;
@@ -111,7 +130,7 @@ export function fileReadableSql(caller: Caller, boardId: string | null): SqlQuer
     : sql`true`;
   if (boardId === null) return sql`(${usable} and f.purpose = 'avatar' and ${photo})`;
   return sql`(${usable} and f.purpose = 'attachment' and f.board_id = ${boardId}::uuid
-    and (f.principal = ${caller.principal} or exists (
+    and (${uploaderSql(caller)} or exists (
       select 1 from message_files mf
       join messages m on m.board_id = mf.board_id and m.n = mf.n
       where mf.file_id = f.id and mf.board_id = ${boardId}::uuid and not m.deleted
@@ -122,9 +141,11 @@ export function fileReadableSql(caller: Caller, boardId: string | null): SqlQuer
 
 /**
  * Tells open tabs that a file's view changed (its preview was made, or will never be): for an
- * attachment, the board live channel, once per message: not while another file of a message that
- * carries it still waits for its preview. For a photo, the people channel. The origin is null, so
- * the uploader's own tab refetches too. Targeted live updates will change only this function.
+ * attachment, the board live channel, only when a message carries it (a file still in the
+ * composer is in no one's view; the post publishes its own hint), and once per message: not while
+ * another file of a message that carries it still waits for its preview. For a photo, the people
+ * channel. The origin is null, so the uploader's own tab refetches too. Targeted live updates will
+ * change only this function.
  */
 export async function publishFileChange(ctx: MutationCtx, file: FileRow): Promise<void> {
   if (file.purpose === "avatar") {
@@ -132,8 +153,10 @@ export async function publishFileChange(ctx: MutationCtx, file: FileRow): Promis
     return;
   }
   if (file.boardId === null) return;
-  const row = await ctx.db.maybe<{ key: string; waiting: boolean }>(
-    sql`select b.key, exists (
+  const row = await ctx.db.maybe<{ key: string; carried: boolean; waiting: boolean }>(
+    sql`select b.key,
+          exists (select 1 from message_files mf where mf.file_id = ${file.id}) as carried,
+          exists (
           select 1 from message_files mf
           join message_files other on other.board_id = mf.board_id and other.n = mf.n
           join files o on o.id = other.file_id
@@ -142,7 +165,7 @@ export async function publishFileChange(ctx: MutationCtx, file: FileRow): Promis
         ) as waiting
         from boards b where b.id = ${file.boardId}::uuid`,
   );
-  if (row && !row.waiting) ctx.changed(boardTopic(row.key));
+  if (row?.carried && !row.waiting) ctx.changed(boardTopic(row.key));
 }
 
 // ---------- the upload start ----------
@@ -390,11 +413,17 @@ export function checkAttachmentList(ids: readonly string[]): void {
 /**
  * Checks the files a message is about to carry, inside the board write, after the channel and
  * access checks: each is a ready attachment on this board, not blocked by a scan, and either the
- * caller's principal uploaded it or a live message in the same channel (exact path, not a parent
- * or a child) already carries it; in the task scope, on the same task (`root`). Anything else is
- * file_not_found, so an ID never reveals a file. The rows are locked `for share` until the write
- * ends; the cleanup jobs take them `for update skip locked`, so the two never cross. Returns the
- * files in the order given.
+ * caller is its uploader (isUploader) or a live message in the same channel (exact path, not a
+ * parent or a child) already carries it; in the task scope, on the same task (`root`). The
+ * caller's own pending upload is file_not_ready; anything else is file_not_found, so an ID never
+ * reveals a file. Returns the files in the order given.
+ *
+ * The rows get a new row version (an update that changes nothing), held until the write ends, not
+ * just a lock. A discard or a cleanup job (serializable) that read the file as carried by nothing
+ * before this write committed then fails with a serialization error when it reaches the row, and
+ * runs again on a fresh snapshot that sees the new carrier; while this write runs, the cleanup
+ * jobs skip the row (`for update skip locked`). One that commits first leaves the row deleted,
+ * and this write answers file_not_found. So a file is never attached and cleaned up at once.
  */
 export async function checkAttachments(
   w: BoardWrite,
@@ -405,7 +434,7 @@ export async function checkAttachments(
   if (ids.length === 0) return [];
   for (const id of ids) if (!ATTACHMENT_ID.test(id)) fileNotFound(id);
   const rows = await w.db.many<FileRow>(
-    sql`select * from files where id = any(${[...ids]}::text[]) for share`,
+    sql`update files set state = state where id = any(${[...ids]}::text[]) returning *`,
   );
   const byId = new Map(rows.map((f) => [f.id, f]));
   const others: string[] = [];
@@ -414,9 +443,10 @@ export async function checkAttachments(
     if (!f || f.purpose !== "attachment" || f.boardId !== w.board.id || f.scan === "threat") {
       fileNotFound(id);
     }
-    if (f.state === "pending") fail("file_not_ready", `${f.name} is still uploading.`);
+    const own = isUploader(w.caller, f);
+    if (f.state === "pending" && own) fail("file_not_ready", `${f.name} is still uploading.`);
     if (f.state !== "ready") fileNotFound(id);
-    if (f.principal !== w.caller.principal) others.push(id);
+    if (!own) others.push(id);
   }
   if (others.length > 0) {
     const place = isTaskScope(where.channel)

@@ -126,7 +126,7 @@ describe("posting with files", () => {
   });
 
   test("refuses files of another board, unfinished uploads and unknown IDs", async () => {
-    const { t, ada } = await setup();
+    const { t, ada, bob } = await setup();
     await addBoard(t, "side");
     const side = await file(t, ada, "side.txt", "side");
     await expect(post(ada, { channel: "general", attachments: [side] })).rejects.toMatchObject(
@@ -142,6 +142,12 @@ describe("posting with files", () => {
       post(ada, { channel: "general", attachments: [pending.id] }),
     ).rejects.toMatchObject({
       data: { code: "file_not_ready", status: 409, message: "report.pdf is still uploading." },
+    });
+    // Someone else's unfinished upload is not found: its ID reveals nothing, not even its name.
+    await expect(
+      post(bob, { channel: "general", attachments: [pending.id] }),
+    ).rejects.toMatchObject({
+      data: { code: "file_not_found", message: `No file ${pending.id}.` },
     });
     for (const bad of ["att_zzzzzzzzzzzzzzzz", "nope", "../x"]) {
       await expect(post(ada, { channel: "general", attachments: [bad] })).rejects.toMatchObject(
@@ -648,7 +654,71 @@ describe("the Files list", () => {
   });
 });
 
+describe("service keys", () => {
+  test("a service's later key does not inherit files an earlier key uploaded", async () => {
+    clock();
+    const { t } = await setup();
+    const id = "att_ssssssssssssssss";
+    await t.run(async (db) => {
+      await db.exec(sql`insert into files (id, board_id, purpose, key, name, declared_type, type,
+          size, state, uploaded_by, principal, created_at, ready_at)
+        select ${id}, b.id, 'attachment', 'attachment/' || b.id || '/' || ${id}, 'ops.txt',
+          'text/plain', 'text/plain', 3, 'ready', 'service:bot', 'service:bot',
+          ${T0}::bigint, ${T0}::bigint
+        from boards b where b.key = 'main'`);
+      for (const [token, createdAt] of [
+        ["fst_old-key", T0 - 1000],
+        ["fst_new-key", T0 + 1000],
+      ] as const) {
+        await db.insert("tokens", {
+          kind: "service",
+          name: "bot",
+          principal: "service:bot",
+          hash: sha256Hex(token),
+          hint: token,
+          can: [{ channel: "*", can: ["read", "post"] }],
+          createdBy: "user:ada",
+          createdAt,
+          lastUsedAt: null,
+          revokedAt: null,
+        });
+      }
+    });
+    const postAs = (token: string) =>
+      runMutation(apiFns.post, {
+        board: "main",
+        channel: "general",
+        text: "from the bot",
+        attachments: [id],
+        auth: { token, profile: null },
+      } as never);
+    // The key that started the upload may attach it; a key made after it may not.
+    await expect(postAs("fst_new-key")).rejects.toMatchObject(code("file_not_found"));
+    expect(await postAs("fst_old-key")).toMatchObject({ message: { attachments: [{ id }] } });
+  });
+});
+
 describe("cleanup", () => {
+  test("attaching writes a new version of the file's row, not only a lock", async () => {
+    // PGlite runs one transaction at a time, so a cleanup cannot run beside a post here. On
+    // Postgres the new row version is what makes a serializable discard or cleanup that read the
+    // file as unused before the post committed fail and run again (lib/files.ts checkAttachments).
+    const { t, ada } = await setup();
+    const id = await file(t, ada);
+    const version = async () =>
+      (
+        await t.run((db) =>
+          db.one<{ v: string }>(sql`select xmin::text as v from files where id = ${id}`),
+        )
+      ).v;
+    const before = await version();
+    await post(ada, { channel: "general", text: "x", attachments: [id] });
+    expect(await version()).not.toBe(before);
+    await expect(ada.mutation(files.discardUploads, { ids: [id] })).resolves.toEqual({
+      discarded: 0,
+    });
+  });
+
   test("attachments no message took go after 7 days; carried ones stay", async () => {
     clock();
     const { t, ada } = await setup();

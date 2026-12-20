@@ -17,7 +17,7 @@ import { createPresignedPost } from "@aws-sdk/s3-presigned-post";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { awsCredentialsProvider } from "@vercel/oidc-aws-credentials-provider";
 
-import { FileChanged, type FileStore } from "./fileStore";
+import { FileChanged, FileMissing, type FileStore } from "./fileStore";
 
 /** AWS credentials, as the SDK's credential providers return them. */
 export interface Credentials {
@@ -163,13 +163,19 @@ export function createS3Store(options: S3StoreOptions): FileStore {
         return out.Body ? await out.Body.transformToByteArray() : new Uint8Array();
       } catch (error) {
         if (isChanged(error)) throw new FileChanged();
+        if (isMissing(error)) throw new FileMissing();
         throw error;
       }
     },
 
     async get(key) {
-      const out = await client.send(new GetObjectCommand({ Bucket: bucket, Key: key }));
-      return out.Body ? await out.Body.transformToByteArray() : new Uint8Array();
+      try {
+        const out = await client.send(new GetObjectCommand({ Bucket: bucket, Key: key }));
+        return out.Body ? await out.Body.transformToByteArray() : new Uint8Array();
+      } catch (error) {
+        if (isMissing(error)) throw new FileMissing();
+        throw error;
+      }
     },
 
     async stream(key) {
@@ -198,6 +204,7 @@ export function createS3Store(options: S3StoreOptions): FileStore {
         return { etag: out.CopyObjectResult?.ETag ?? "" };
       } catch (error) {
         if (isChanged(error)) throw new FileChanged();
+        if (isMissing(error)) throw new FileMissing();
         throw error;
       }
     },

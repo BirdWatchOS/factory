@@ -9,7 +9,7 @@ import {
 } from "@aws-sdk/client-s3";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
-import { contentDisposition, FileChanged } from "./fileStore";
+import { contentDisposition, FileChanged, FileMissing } from "./fileStore";
 import { type Credentials, createS3Store, DELETE_BATCH, filesConfig, freshCredentials } from "./s3";
 
 const NOW = Date.parse("2026-12-20T12:00:00Z");
@@ -76,6 +76,26 @@ describe("S3 answers", () => {
     await expect(s.getRange("incoming/b/att_x", { end: 9, ifMatch: '"e"' })).rejects.toBeInstanceOf(
       FileChanged,
     );
+  });
+
+  test("a 404 or 403 on a copy, a ranged read or a read is FileMissing", async () => {
+    const s = store();
+    for (const [name, status] of [
+      ["NoSuchKey", 404],
+      ["AccessDenied", 403],
+    ] as const) {
+      mockSend(() => {
+        throw s3Error(name, status);
+      });
+      await expect(
+        s.copy({ from: "incoming/b/att_x", to: "attachment/b/att_x", ifMatch: '"e"', type: "a/b" }),
+      ).rejects.toBeInstanceOf(FileMissing);
+      await expect(
+        s.getRange("incoming/b/att_x", { end: 9, ifMatch: '"e"' }),
+      ).rejects.toBeInstanceOf(FileMissing);
+      await expect(s.get("attachment/b/att_x")).rejects.toBeInstanceOf(FileMissing);
+      vi.restoreAllMocks();
+    }
   });
 
   test("copy only while the ETag matches, replacing the metadata with the checked type", async () => {
