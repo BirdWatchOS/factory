@@ -9,7 +9,8 @@ import * as z from "zod";
 
 import type { Machine, Person } from "./db/rows";
 import { type Db, sql } from "./db/sql";
-import type { Caller } from "./lib/caller";
+import { audit } from "./lib/audit";
+import { type Caller, viewerPerson } from "./lib/caller";
 import { fail } from "./lib/errors";
 import { internalMutation, internalQuery } from "./functions";
 import { viewerMutation, viewerQuery } from "./lib/functions";
@@ -171,6 +172,12 @@ export const create = viewerMutation({
       createdAt: Date.now(),
       deletedAt: null,
     });
+    await audit(ctx, {
+      actor: ctx.caller.actor,
+      action: "machine.created",
+      target: `machine:${machineId}`,
+      details: { name, owner, instance: `${prefix}${machineId}`, zone },
+    });
     ctx.changed(peopleTopic());
     return machineId;
   },
@@ -289,17 +296,29 @@ export const markEnrolled = internalMutation({
 
 /**
  * Marks a machine deleted. Its sessions keep it as their machine and can no longer run, and its
- * owner may get a new machine. A machine already deleted keeps its first time.
+ * owner may get a new machine. A machine already deleted keeps its first time. The audit log
+ * names the signed-in person who deleted it, or system when the call has no identity.
  */
 export const markDeleted = internalMutation({
   args: { machineId: z.string() },
   returns: z.null(),
   handler: async (ctx, a) => {
-    const changed = await ctx.db.exec(
+    const deleted = await ctx.db.many<Pick<Machine, "name" | "owner">>(
       sql`update machines set deleted_at = ${Date.now()}
-          where machine_id = ${a.machineId} and deleted_at is null`,
+          where machine_id = ${a.machineId} and deleted_at is null
+          returning name, owner`,
     );
-    if (changed > 0) ctx.changed(peopleTopic());
+    const machine = deleted[0];
+    if (machine) {
+      const person = await viewerPerson(ctx);
+      await audit(ctx, {
+        actor: person ? `user:${person.handle}` : "system",
+        action: "machine.deleted",
+        target: `machine:${a.machineId}`,
+        details: { name: machine.name, owner: machine.owner },
+      });
+      ctx.changed(peopleTopic());
+    }
     return null;
   },
 });

@@ -30,7 +30,7 @@ webhooks; schedules; sync; local mode; grants for people and a grants editor
 (people get fixed access by role; only service keys carry their own access); and the board HTTP API's SSE feeds.
 The redesign target opens a thread with `?thread=<n>` and a task with `?task=<n>`; old task links using `?thread=<n>` remain aliases (Proposed, P109).
 
-Also not built yet: `X-Board-Can`, inbox done, snooze and follows, rate limits, an OpenAPI
+Also not built yet: `X-Board-Can`, inbox done, snooze and follows, an OpenAPI
 document, and the rebuild tool (the log cannot rebuild the tables yet:
 [10](./10-storage.md#our-choice)). Old idempotency keys are deleted after 7 days by a daily
 job ([10](./10-storage.md#idempotency)).
@@ -162,7 +162,7 @@ waiters, and records the numbers here.
 | The board grows into a second Factory, with its own users, runners and UI                                                        | medium     | high   | The non-goals in [02](./02-scope.md#non-goals-for-now). No agent running in the board. Every milestone checked against them.                                                                  |
 | Writes to one board run one at a time                                                                                            | low        | medium | Each write that changes board content updates the board's row. Postgres serializes those changes. The backend retries serialization failures and deadlocks. Measure. Split busy boards.       |
 | Many waiting agents cost many function calls                                                                                     | medium     | medium | In v1 a waiting `events` call re-runs its query about every 250 ms, and a waiting claim-next tries again every second. Measure with many agents; move to a cheaper wake-up if the cost shows. |
-| Agents misuse the board: post too much, never renew, poll instead of wait                                                        | high       | medium | The skill teaches the habits; the server rate-limits per principal (not in v1); `wait` is cheaper than polling.                                                                               |
+| Agents misuse the board: post too much, never renew, poll instead of wait                                                        | high       | medium | The skill teaches the habits; the server rate-limits per token and per principal; `wait` is cheaper than polling.                                                                             |
 | An agent unblocks its own approval with its person's token                                                                       | medium     | high   | Agents must check approvals they cannot forge for irreversible steps (O34).                                                                                                                   |
 | Sync leaks private text to a public channel                                                                                      | low        | high   | Sync rules in reviewed code; `noSync`; a warning in the grants docs.                                                                                                                          |
 | We depend on Neon, Upstash and Better Auth ([D126](../../design/decisions.md#d126), [D127](../../design/decisions.md#d127), D68) | medium     | medium | Pin package versions and read release notes before upgrading. Keep the board's rules together in `packages/backend/src/lib/`.                                                                 |

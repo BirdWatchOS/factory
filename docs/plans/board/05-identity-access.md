@@ -238,17 +238,21 @@ emails link to the dev web app.
 **Per client IP.** Better Auth stores the counts in the Postgres table `auth_rate_limit` so every
 server instance sees the same counts. Better Auth answers `429` over a limit.
 
-| Path (under `/api/auth`)  | Limit per IP                                    |
-| ------------------------- | ----------------------------------------------- |
-| `/sign-in/email`          | 10 a minute                                     |
-| `/sign-up/email`          | 5 a minute                                      |
-| `/request-password-reset` | 5 every 15 minutes                              |
-| `/reset-password`         | 10 every 15 minutes                             |
-| `/change-password`        | 5 a minute                                      |
-| Everything else           | No limit (the session check runs on every page) |
+| Path (under `/api/auth`)  | Limit per IP                                         |
+| ------------------------- | ---------------------------------------------------- |
+| `/sign-in/email`          | 10 a minute                                          |
+| `/sign-up/email`          | 5 a minute                                           |
+| `/request-password-reset` | 5 every 15 minutes                                   |
+| `/reset-password`         | 10 every 15 minutes                                  |
+| `/change-password`        | 5 a minute                                           |
+| Everything else           | No limit here (the session check runs on every page) |
 
 Better Auth reads the client IP from Vercel's `x-real-ip` and falls back to `x-forwarded-for`
-(`IP_HEADERS` in `packages/backend/src/auth.ts`).
+(`IP_HEADERS` in `packages/backend/src/lib/request.ts`).
+
+The board's HTTP API, MCP and the web app's `/api/rpc` have their own limits per token, principal,
+person and IP, counted in Upstash Redis (`packages/backend/src/rateLimits.ts`,
+[Rate limits in the API guide](../../board/api.md#rate-limits)).
 
 **Per email.** The `auth_limits` table keeps sign-in and reset counts
 (`packages/backend/src/authGuard.ts`). The daily job deletes rows untouched for a day
@@ -260,6 +264,60 @@ Better Auth reads the client IP from Vercel's `x-real-ip` and falls back to `x-f
   does not count.
 - **Invitations.** A resend waits 60 seconds, and an owner sends at most 50 new invitations an
   hour ([Invitations](#invitations)).
+
+## Audit log
+
+**Ours (built; Proposed, [P155](../../design/decisions.md#p155)).** The
+[audit log](../../design/02-glossary.md#board-proposed-plan-d64) records security and admin
+actions in the `audit_log` table (`packages/backend/migrations/0006_audit_log.sql`). Each row
+has the time, the actor, the action, the target, the client's IP address and browser string, and
+details. Nothing in the web app or the API reads it yet: a page for owners and `GET /audit` come
+later ([12](./12-completeness.md#people-and-admin)).
+
+**How a row is written.** `audit()` in `packages/backend/src/lib/audit.ts` is the only writer. A
+mutation calls it after its change, and only when something changed, in the same transaction:
+the row commits or rolls back with the change. A no-op or a refused call writes nothing.
+Better Auth writes sign-ins and passwords through its own connection, so those rows are written
+in their own transaction right after Better Auth's write.
+
+**Where the IP address and browser come from.** `requestInfo` in
+`packages/backend/src/lib/request.ts` reads the IP address from the same headers as Better Auth
+and the rate limits: Vercel's `x-real-ip`, then `x-forwarded-for` when it holds one address. It
+keeps the address whole as sent; the rate limits cut an IPv6 address to its /64 network. The browser string is
+the `User-Agent` header, cut to 512 characters. The web app's `/api/rpc`, the HTTP API, the
+machines routes and Better Auth's hooks pass them on. A row from the HTTP API also has the
+calling token's ID in `details.tokenId`. A row with no request behind it, such as a recovery run
+by hand, has neither.
+
+**Actors and targets.** An actor is `user:<handle>`, `user:<handle>+<profile>`,
+`service:<name>`, `system` (no person acting) or `anonymous` (signed out). A target is
+`user:<handle>`, `invite:<id>`, `token:<id>`, `channel:<board key>/<path>`, `machine:<id>` or
+`board:<key>`.
+
+| Action                                                                                    | Recorded when                                                                                                                                                                        |
+| ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `person.role_changed`, `person.renamed`, `person.disabled`, `person.restored`             | An owner changes a role, renames someone else, or takes away or gives back access.                                                                                                   |
+| `invite.sent`, `invite.resent`, `invite.send_failed`, `invite.revoked`, `invite.accepted` | An owner sends, resends or withdraws an invitation; its email fails (the invitation is then removed, or its old link comes back); someone accepts it.                                |
+| `token.created`, `token.revoked`                                                          | A personal token or service key is made or revoked. Details keep its kind, name, principal and last 4 characters.                                                                    |
+| `channel.created`, `channel.visibility_changed`, `channel.limited_to_members`             | A private channel is made, a members-only channel turns public or private, or an everyone channel is limited to members.                                                             |
+| `channel.members_added`, `channel.member_removed`, `channel.left`                         | People or services are added to, removed from or leave a private channel, including the recovery run by hand. Rows for private channels keep the channel's name and members in full. |
+| `machine.created`, `machine.deleted`, `board.created`                                     | An owner adds or deletes a machine, or makes a board.                                                                                                                                |
+| `auth.signed_in`, `auth.sign_in_failed`                                                   | A person signs in with a password, or a sign-in for a person's email fails: a wrong password, or a disabled person. Details say whether that failure paused sign-in for the email.   |
+| `auth.password_changed`, `auth.password_reset_requested`, `auth.password_reset`           | A person changes their password, a reset email goes out, or a reset link is used.                                                                                                    |
+
+**What is not recorded (Proposed).**
+
+- A failed sign-in for an email that belongs to nobody, so nobody can fill the log with made-up
+  emails. Better Auth's per-IP limit still slows guessing.
+- A sign-in that server code makes with no request, such as the password check when an
+  invitation is accepted for an account that already exists.
+- Membership changes in public channels, members-only or not: anyone may join them, and the
+  board's events record them.
+- Secrets: never a token, a token's hash, a password, an invite link or message text.
+
+**Keeping rows.** The daily job deletes rows older than 365 days, 1,000 per transaction
+(`packages/backend/src/audit.ts`). Until the page exists, reading the log takes a query on the
+database by someone with database access.
 
 ## Permissions
 

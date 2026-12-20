@@ -15,7 +15,10 @@ import * as z from "zod";
 import type { Isolation } from "./db/database";
 import type { Db } from "./db/sql";
 import { fail } from "./lib/errors";
+import type { RequestInfo } from "./lib/request";
 import { getRuntime } from "./runtime";
+
+export type { RequestInfo };
 
 /** Who is signed in: subject is the Better Auth user ID. null when signed out. */
 export type Identity = { subject: string } | null;
@@ -30,6 +33,8 @@ export interface MutationCtx extends QueryCtx {
   after(task: () => Promise<unknown>): void;
   /** Publishes a live update on this channel after the transaction commits. */
   changed(channel: string): void;
+  /** The IP address and browser of the request this call serves, for the audit log. */
+  request: RequestInfo | null;
 }
 
 export interface ActionCtx {
@@ -111,6 +116,11 @@ export interface CallOptions {
   identity?: Identity;
   /** The browser tab that asked, so its own live update echo can be skipped. */
   origin?: string | null;
+  /**
+   * The IP address and browser of the request this call serves (lib/request.ts requestInfo).
+   * Mutations record them in the audit log; an action passes them to the calls it makes.
+   */
+  request?: RequestInfo | null;
 }
 
 function describe(error: z.ZodError): string {
@@ -173,6 +183,7 @@ export async function runMutation<F extends FunctionDef<"mutation">>(
         identity,
         after: (task) => after.push(task),
         changed: (channel) => channels.add(channel),
+        request: options.request ?? null,
       },
       parsed,
     );
@@ -196,7 +207,11 @@ export async function runAction<F extends FunctionDef<"action">>(
 ): Promise<ResultOf<F>> {
   const parsed = parseArgs(fn, args);
   const identity = options.identity ?? null;
-  const inner: CallOptions = { identity, origin: options.origin ?? null };
+  const inner: CallOptions = {
+    identity,
+    origin: options.origin ?? null,
+    request: options.request ?? null,
+  };
   const ctx: ActionCtx = {
     identity,
     runQuery: (f, a) => runQuery(f, a, inner),

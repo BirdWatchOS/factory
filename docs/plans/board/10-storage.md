@@ -161,6 +161,7 @@ hash. Task views show neither the token nor its hash ([04](./04-tasks.md#claims-
 | `tokens`           | `kind` (`person` or `service`), `name`, `principal`, `hash`, `hint`, `can`, `created_by`, `created_at`, `last_used_at`, `revoked_at`    | Unique `hash`. Indexes on `principal` and `kind`.                 | Personal tokens and service keys. A token is shown once. The table keeps its SHA-256 (`hash`) and last four characters (`hint`). `can` holds a service key's grants. `last_used_at` moves at most once a minute. |
 | `invites`          | `email`, `role`, `token_hash`, `invited_by`, `invited_by_name`, `created_at`, `expires_at`, `last_sent_at`, `accepted_at`, `revoked_at` | Unique `token_hash`. Indexes for email, inviter and open invites. | Email invitations. The token is stored as a SHA-256 hash.                                                                                                                                                        |
 | `auth_limits`      | `key`, `count`, `window_start`, `updated_at`                                                                                            | Unique `key`. Index on `updated_at`.                              | Per-email limits on sign-in and password resets.                                                                                                                                                                 |
+| `audit_log`        | `at`, `actor`, `action`, `target`, `ip`, `user_agent`, `details`                                                                        | Index on `(at, id)`.                                              | Security and admin actions, kept 365 days ([05](./05-identity-access.md#audit-log)).                                                                                                                             |
 | `harness_sessions` | `session_id`, `owner`, `title`, `sandbox_name`, `conversation_id`, `created_at`, `last_turn_at`                                         | Unique `session_id`. Index on `(owner, last_turn_at)`.            | One row per chat session ([D122](../../design/decisions.md#d122)).                                                                                                                                               |
 
 Better Auth uses `auth_user`, `auth_session`, `auth_account`, `auth_verification` and
@@ -312,7 +313,7 @@ where v1 stands on each:
 | Crash   | Kill the server in the middle of writes, restart, and rebuild.                                                                                                                                                                  | A Postgres transaction commits whole or rolls back. A request can stop between transactions, as in a claim-next loop ([06](./06-realtime.md#how-changes-reach-readers)). That is the case left to test. |
 
 Backups need to cover records the log cannot rebuild: `people`, `tokens`, `actors`, `mentions`,
-`channel_reads`, `thread_reads`, `invites`, `auth_limits`, `idempotency`,
+`channel_reads`, `thread_reads`, `invites`, `auth_limits`, `idempotency`, `audit_log`,
 `harness_sessions`, `auth_user`, `auth_session`, `auth_account`, `auth_verification` and
 `auth_rate_limit`. In v1 that also includes the board-content tables.
 
@@ -323,8 +324,9 @@ Backups need to cover records the log cannot rebuild: `people`, `tokens`, `actor
   Vercel's hosted service keeps the event feed for 30 days and current state indefinitely
   (`/docs/board/concepts/tasks`).
 - **Today (code, [P129](../../design/decisions.md#p129)):** the daily job deletes
-  idempotency keys older than 7 days and sign-in and password reset limit rows
-  (`auth_limits`) untouched for more than 1 day. Those are its only cleanup targets.
+  idempotency keys older than 7 days, sign-in and password reset limit rows
+  (`auth_limits`) untouched for more than 1 day, and audit log rows (`audit_log`) older than 365
+  days, 1,000 rows per transaction (Proposed). Those are its only cleanup targets.
 
 Neon keeps a point-in-time restore window. **Unverified:** the length of that window on
 our Neon plan. A restore remains untested. The log cannot rebuild v1's board tables.

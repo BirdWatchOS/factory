@@ -969,7 +969,13 @@ describe("the access cache inside one write", () => {
     return await t.run(async (db) => {
       const b = await lockBoard(db, board);
       const who = await db.one<Person>(sql`select * from people where handle = ${handle}`);
-      const ctx: MutationCtx = { db, identity: null, after: () => {}, changed: () => {} };
+      const ctx: MutationCtx = {
+        db,
+        identity: null,
+        after: () => {},
+        changed: () => {},
+        request: null,
+      };
       const w = new BoardWrite(ctx, b, await withAccess(db, b, personCaller(who, null)));
       const out = await fn(w);
       await w.commit();

@@ -1,11 +1,13 @@
-// What the server functions run against: the database, live update publishing and background
-// work. Production builds it from the environment on first use; tests set their own
-// (src/test/setup.ts).
+// What the server functions run against: the database, live update publishing, background
+// work and the rate limit counts. Production builds it from the environment on first use; tests
+// set their own (src/test/setup.ts).
+import { Redis } from "@upstash/redis";
 import { attachDatabasePool, waitUntil } from "@vercel/functions";
 import pg from "pg";
 
 import { type Database, pgDatabase } from "./db/database";
-import { publishChanges } from "./realtime";
+import { type Limiter, openLimiter, upstashLimiter } from "./lib/limiter";
+import { publishChanges, realtimeNamespace } from "./realtime";
 
 export interface Runtime {
   database: Database;
@@ -18,6 +20,8 @@ export interface Runtime {
   publish(channels: string[], origin: string | null): Promise<void>;
   /** Keeps work going after the response is sent (emails, publishing). */
   waitUntil(work: Promise<unknown>): void;
+  /** The rate limit counts (src/rateLimits.ts), shared by every server instance. */
+  limiter: Limiter;
 }
 
 let current: Runtime | undefined;
@@ -38,10 +42,22 @@ function productionRuntime(): Runtime {
   const pool = new pg.Pool({ connectionString, max: 5, idleTimeoutMillis: 10_000 });
   // On Vercel, idle connections close before the instance is suspended.
   attachDatabasePool(pool);
+  const redisUrl = process.env.UPSTASH_REDIS_REST_URL;
+  const redisToken = process.env.UPSTASH_REDIS_REST_TOKEN;
+  if (!redisUrl || !redisToken) console.warn("Rate limits are off: Upstash Redis is not set up.");
   return {
     database: pgDatabase(pool),
     authPool: pool,
     publish: publishChanges,
     waitUntil: (work) => waitUntil(work),
+    // Without Redis (a local run) nothing is limited. Dev and production count apart, by host.
+    limiter:
+      redisUrl && redisToken
+        ? upstashLimiter(
+            new Redis({ url: redisUrl, token: redisToken }),
+            realtimeNamespace(),
+            (work) => waitUntil(work),
+          )
+        : openLimiter(),
   };
 }

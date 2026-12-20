@@ -20,6 +20,7 @@ import {
   unrotate,
   viewerOwner,
 } from "./invites";
+import { audit } from "./lib/audit";
 import { endSessions } from "./lib/authUsers";
 import { can, viewerCaller } from "./lib/caller";
 import { emailConfig } from "./lib/email";
@@ -121,7 +122,14 @@ export const setRole = viewerMutation({
     if (p.role === a.role) return null;
     await ctx.db.patch("people", p.id, { role: a.role });
     // An owner who becomes a member can no longer invite: their open invitations stop working.
-    if (a.role === "member") await revokeInvitesBy(ctx.db, `user:${p.handle}`, Date.now());
+    const invitesRevoked =
+      a.role === "member" ? await revokeInvitesBy(ctx.db, `user:${p.handle}`, Date.now()) : 0;
+    await audit(ctx, {
+      actor: ctx.caller.actor,
+      action: "person.role_changed",
+      target: `user:${p.handle}`,
+      details: { from: p.role, to: a.role, invitesRevoked },
+    });
     ctx.changed(peopleTopic());
     return null;
   },
@@ -148,6 +156,15 @@ export const setName = viewerMutation({
     refuseLoadTestPerson(p);
     if (p.name !== name) {
       await ctx.db.patch("people", p.id, { name });
+      // Only an owner renaming someone else is an admin action.
+      if (target !== ctx.caller.principal) {
+        await audit(ctx, {
+          actor: ctx.caller.actor,
+          action: "person.renamed",
+          target,
+          details: { from: p.name, to: name },
+        });
+      }
       ctx.changed(peopleTopic());
     }
     return null;
@@ -171,11 +188,22 @@ export const setDisabled = viewerMutation({
     if (a.disabled && p.disabledAt === null) {
       const now = Date.now();
       await ctx.db.patch("people", p.id, { disabledAt: now });
-      await revokeInvitesBy(ctx.db, `user:${p.handle}`, now);
-      await endSessions(ctx.db, p.authUserId);
+      const invitesRevoked = await revokeInvitesBy(ctx.db, `user:${p.handle}`, now);
+      const sessionsEnded = await endSessions(ctx.db, p.authUserId);
+      await audit(ctx, {
+        actor: ctx.caller.actor,
+        action: "person.disabled",
+        target: `user:${p.handle}`,
+        details: { invitesRevoked, sessionsEnded },
+      });
       ctx.changed(peopleTopic());
     } else if (!a.disabled && p.disabledAt !== null) {
       await ctx.db.patch("people", p.id, { disabledAt: null });
+      await audit(ctx, {
+        actor: ctx.caller.actor,
+        action: "person.restored",
+        target: `user:${p.handle}`,
+      });
       ctx.changed(peopleTopic());
     }
     return null;
@@ -303,6 +331,12 @@ export const revokeInvite = viewerMutation({
     if (i.acceptedAt !== null) fail("invite_used", "This invitation was already used.");
     if (i.revokedAt === null) {
       await ctx.db.patch("invites", i.id, { revokedAt: Date.now() });
+      await audit(ctx, {
+        actor: ctx.caller.actor,
+        action: "invite.revoked",
+        target: `invite:${i.id}`,
+        details: { email: i.email, role: i.role },
+      });
       ctx.changed(peopleTopic());
     }
     return null;
@@ -420,7 +454,7 @@ export const storeToken = internalMutation({
       for (const g of a.can ?? [])
         if (g.channel !== "*" && !isTaskScope(g.channel)) channelScope(g.channel);
     }
-    await ctx.db.insert("tokens", {
+    const stored = await ctx.db.insert("tokens", {
       kind: a.kind,
       name,
       principal,
@@ -431,6 +465,19 @@ export const storeToken = internalMutation({
       createdAt: Date.now(),
       lastUsedAt: null,
       revokedAt: null,
+    });
+    // Never the token or its hash: the last 4 characters (hint) are what Settings shows.
+    await audit(ctx, {
+      actor: caller.actor,
+      action: "token.created",
+      target: `token:${stored.id}`,
+      details: {
+        kind: a.kind,
+        name,
+        principal,
+        hint: a.hint,
+        ...(a.kind === "service" ? { can: stored.can } : {}),
+      },
     });
     ctx.changed(peopleTopic());
     return { principal };
@@ -470,6 +517,12 @@ export const revokeToken = viewerMutation({
     if (t.revokedAt) return null;
     const now = Date.now();
     await ctx.db.patch("tokens", t.id, { revokedAt: now });
+    await audit(ctx, {
+      actor: ctx.caller.actor,
+      action: "token.revoked",
+      target: `token:${t.id}`,
+      details: { kind: t.kind, name: t.name, principal: t.principal, hint: t.hint },
+    });
     ctx.changed(peopleTopic());
     // A service with no live key leaves every channel. A new key for the same name must be
     // added to channels again, so a re-made key never inherits private channels.

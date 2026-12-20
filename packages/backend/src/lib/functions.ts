@@ -18,7 +18,8 @@ import { type Caller, tokenCaller, touchActor, viewerCaller } from "./caller";
 export const authArg = z.strictObject({ token: z.string(), profile: z.string().nullable() });
 
 export type ViewerQueryCtx = QueryCtx & { caller: Caller };
-export type ViewerMutationCtx = MutationCtx & { caller: Caller };
+/** tokenId: the API token that called (apiMutation), for the audit log. */
+export type ViewerMutationCtx = MutationCtx & { caller: Caller; tokenId?: string };
 
 interface Def<C, S extends Shape, R> {
   args?: S;
@@ -89,7 +90,10 @@ export function apiQuery<S extends Shape = {}, R = unknown>(def: Def<ViewerQuery
   });
 }
 
-/** An internal mutation for an API token holder. Records the actor and the token's use. */
+/**
+ * An internal mutation for an API token holder. Records the actor and the token's use, and gives
+ * the handler the token's ID (ctx.tokenId) for the audit log.
+ */
 export function apiMutation<S extends Shape = {}, R = unknown>(def: Def<ViewerMutationCtx, S, R>) {
   return internalMutation<WithAuth<S>, R>({
     args: { ...(def.args ?? ({} as S)), auth: authArg },
@@ -103,7 +107,10 @@ export function apiMutation<S extends Shape = {}, R = unknown>(def: Def<ViewerMu
       if (!token.lastUsedAt || now - token.lastUsedAt > 60_000) {
         await ctx.db.patch("tokens", token.id, { lastUsedAt: now });
       }
-      return await def.handler({ ...ctx, caller }, rest as unknown as ArgsOut<S>);
+      return await def.handler(
+        { ...ctx, caller, tokenId: token.id },
+        rest as unknown as ArgsOut<S>,
+      );
     },
   });
 }
