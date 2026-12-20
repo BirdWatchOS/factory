@@ -1632,11 +1632,13 @@ Two words: a **file** is an upload stored in S3 with a row in the `files` table;
   text: today both the composer and `postMessage` refuse empty text.
 - See each file upload with a progress bar and Cancel. Text stays editable; Send waits until the
   uploads finish.
-- See images inline at their real shape with a blurred placeholder, so the timeline never jumps,
-  and open them in a full-screen viewer with arrows, zoom and download. Video and audio play
-  inline. PDFs open in the browser's own viewer. Code, logs, JSON, CSV and Markdown show their
-  first 200 lines, highlighted, with Expand. Other files show as a card with an icon, name, size
-  and type.
+- See images inline at their real shape with a blurred placeholder, so the timeline never jumps;
+  several images show in justified rows, every one of them and none cropped. Open them in a
+  full-screen viewer with arrows, swipe, zoom, download and keyboard keys. Video (`.mov` from Macs
+  and iPhones too) plays inline at its real shape, and audio plays inline. PDFs open in the
+  browser's own viewer. Code, logs, JSON, CSV and Markdown show their first 12 lines, highlighted,
+  in a box of reserved height, with Expand to 200. Other files show as a card with an icon, name,
+  size and type. Hovering a file shows Download, Open and Copy link.
 - Find every file shared in a channel, on a task or anywhere they can read in a **Files** list,
   sorted and filtered by kind, by who shared it and by name, and later with `has:file` in search.
 - Upload a profile photo.
@@ -1932,9 +1934,12 @@ to object prefixes. If we turn it on:
 
 The composer's tray of upload chips (T3 Code already has the composer attachment styles), paste
 and drop handlers on the editor (today paste only shows a toast and a dropped file may make the
-browser leave the page), an image grid with the full-screen viewer, file cards, an attachment
-badge on topic cards, the Files list, and an Attachments section on tasks. All built from
-T3 Code's copied components and owned code, never by editing the copied files.
+browser leave the page), justified image rows with the full-screen viewer, video and audio
+players, text cards, file cards, up to 3 thumbnails and an attachment badge on topic cards, the
+Files list, and an Attachments section on tasks. All built from T3 Code's copied components and
+owned code, never by editing the copied files. Today the web app shows files in messages
+(`apps/factory/src/features/files/`, see the [code guide](../../webapp/README.md#files-in-messages));
+attaching from the composer, the Files list and the Attachments section are not built yet.
 
 ### Acceptance checks
 

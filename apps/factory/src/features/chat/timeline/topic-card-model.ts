@@ -3,6 +3,8 @@ import { isPendingId, rowKey } from "~/data/optimistic";
 import type { TopicThread, Linked } from "~/data/queries";
 import { MarkdownManager } from "@tiptap/markdown";
 
+import { groupAttachments } from "~/features/files/attachments";
+import type { FileView } from "~/features/files/file-urls";
 import { titleOf } from "~/lib/board";
 import { formatAgo } from "~/lib/time";
 
@@ -261,3 +263,35 @@ export const EMPTY_LINKED: Linked = {
   threadCount: 0,
   privateCount: 0,
 };
+
+/** The opening post's files as the card shows them: up to 3 image thumbnails and one badge. */
+export interface TopicFiles {
+  /** Up to 3 of the opening post's images, for 40 px thumbnails. */
+  thumbnails: FileView[];
+  /** Every image of the opening post, the viewer's gallery. */
+  images: FileView[];
+  /** The badge: "3 images", "report.pdf", "4 files", "2 images, 1 file". */
+  badge: { icon: "image" | "file"; text: string } | null;
+}
+
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+/** The badge and thumbnails of a topic card, from its opening post's attachments only. */
+export function topicFiles(files: readonly FileView[] | undefined): TopicFiles {
+  const { images, rest } = groupAttachments(files ?? []);
+  const others = rest.map((entry) => entry.file);
+  let badge: TopicFiles["badge"] = null;
+  if (images.length > 0 && others.length === 0) {
+    badge = { icon: "image", text: plural(images.length, "image") };
+  } else if (images.length === 0 && others.length === 1) {
+    badge = { icon: "file", text: others[0]!.name };
+  } else if (images.length === 0 && others.length > 1) {
+    badge = { icon: "file", text: plural(others.length, "file") };
+  } else if (images.length > 0) {
+    badge = {
+      icon: "file",
+      text: `${plural(images.length, "image")}, ${plural(others.length, "file")}`,
+    };
+  }
+  return { thumbnails: images.slice(0, 3), images, badge };
+}

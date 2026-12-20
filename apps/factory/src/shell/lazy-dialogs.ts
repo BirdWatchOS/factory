@@ -28,3 +28,10 @@ export const ChannelDialogsHost = lazy(() =>
     default: module.ChannelDialogsHost,
   })),
 );
+
+/** The full-screen image viewer, opened from any image through its own store. */
+export const MediaViewerHost = lazy(() =>
+  import("~/features/files/media-viewer").then((module) => ({
+    default: module.MediaViewerHost,
+  })),
+);

@@ -19,19 +19,22 @@ See the [installed package sources](../design/references.md#web-ui-libraries-and
 ## In the web app
 
 `apps/factory/package.json` pins these build and UI libraries. Versions and licenses
-come from the workspace and installed `package.json` files (read 2026-12-16).
+come from the workspace and installed `package.json` files (read 2026-12-16; `thumbhash` and
+`react-zoom-pan-pinch` read 2026-12-20 with `npm view`).
 
-| Library                        | Version      | License | For                                                                              |
-| ------------------------------ | ------------ | ------- | -------------------------------------------------------------------------------- |
-| `next`                         | 16.5.2       | MIT     | App Router and build (D141).                                                     |
-| `@tailwindcss/turbopack`       | 4.3.5        | MIT     | Runs Tailwind 4 in Turbopack (dev dependency).                                   |
-| `babel-plugin-react-compiler`  | 1.0.0        | MIT     | React Compiler, with `reactCompiler: true` in `next.config.ts` (dev dependency). |
-| `@fontsource-variable/inter`   | 5.3.1        | OFL-1.1 | Inter Variable, self-hosted (P105).                                              |
-| `@fontsource/noto-color-emoji` | 5.3.4        | OFL-1.1 | Color emoji where the system has none (P105).                                    |
-| `frimousse`                    | 0.4.0        | MIT     | The emoji picker (P94).                                                          |
-| `emojibase-data`               | 18.0.0       | MIT     | The picker's emoji list, served from our own origin (P94).                       |
-| `match-sorter`                 | 8.3.2        | MIT     | Ranks matches in the pickers (people, tasks, channels, labels).                  |
-| `date-fns`, `@date-fns/tz`     | 4.4.0, 1.5.0 | MIT     | Times in the reader's time zone, through `apps/factory/src/lib/time.ts`.         |
+| Library                        | Version      | License | For                                                                                     |
+| ------------------------------ | ------------ | ------- | --------------------------------------------------------------------------------------- |
+| `next`                         | 16.5.2       | MIT     | App Router and build (D141).                                                            |
+| `@tailwindcss/turbopack`       | 4.3.5        | MIT     | Runs Tailwind 4 in Turbopack (dev dependency).                                          |
+| `babel-plugin-react-compiler`  | 1.0.0        | MIT     | React Compiler, with `reactCompiler: true` in `next.config.ts` (dev dependency).        |
+| `@fontsource-variable/inter`   | 5.3.1        | OFL-1.1 | Inter Variable, self-hosted (P105).                                                     |
+| `@fontsource/noto-color-emoji` | 5.3.4        | OFL-1.1 | Color emoji where the system has none (P105).                                           |
+| `frimousse`                    | 0.4.0        | MIT     | The emoji picker (P94).                                                                 |
+| `emojibase-data`               | 18.0.0       | MIT     | The picker's emoji list, served from our own origin (P94).                              |
+| `match-sorter`                 | 8.3.2        | MIT     | Ranks matches in the pickers (people, tasks, channels, labels).                         |
+| `date-fns`, `@date-fns/tz`     | 4.4.0, 1.5.0 | MIT     | Times in the reader's time zone, through `apps/factory/src/lib/time.ts`.                |
+| `thumbhash`                    | 0.1.1        | MIT     | Decodes an image's stored placeholder in the browser (`features/files/placeholder.ts`). |
+| `react-zoom-pan-pinch`         | 4.4.0        | MIT     | Zoom, pan and pinch in the image viewer (`features/files/media-viewer.tsx`).            |
 
 The two fonts are under the SIL Open Font License, and they ship inside the build, so they
 belong in `THIRD_PARTY_NOTICES.md`.

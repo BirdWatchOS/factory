@@ -358,3 +358,39 @@ it("uses T3's type scale for card roles without pixel text sizes or leading", ()
   expect(html).toContain("whitespace-nowrap text-xs font-medium text-foreground");
   expect(html).toContain("min-w-0 truncate text-xs text-muted-foreground tabular-nums");
 });
+
+describe("topic card files", () => {
+  const image = (id: string) => ({
+    id,
+    name: `${id}.png`,
+    type: "image/png",
+    size: 1000,
+    width: 64,
+    height: 48,
+    durationMs: null,
+    animated: false,
+    hasAlpha: false,
+    lines: null,
+    placeholder: null,
+    preview: "ready" as const,
+    scan: "off" as const,
+  });
+
+  it("shows up to 3 thumbnails above the card's link and counts the opening post's images", () => {
+    const row = thread();
+    const html = render({
+      ...row,
+      root: { ...row.root, attachments: ["a", "b", "c", "d"].map(image) },
+    });
+    const thumbnails = html.match(/<button\b[^>]*data-topic-thumbnail=""[^>]*>/g) ?? [];
+    expect(thumbnails).toHaveLength(3);
+    expect(thumbnails[0]).toContain("relative z-10");
+    expect(thumbnails[0]).toContain('aria-label="Open image a.png, 1 of 4, shared by codex"');
+    expect(html).toContain('src="/api/files/a?preview=1"');
+    expect(html).toContain(">4 images</span>");
+  });
+
+  it("shows no files row without files", () => {
+    expect(render(thread())).not.toContain("data-topic-files");
+  });
+});

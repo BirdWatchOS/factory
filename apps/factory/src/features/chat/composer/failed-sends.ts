@@ -2,6 +2,7 @@
 // They live in TanStack's mutation cache (gcTime: Infinity), so they survive switching channels.
 import { type Mutation, useMutationState, useQueryClient } from "@tanstack/react-query";
 
+import { localFile } from "~/features/files/local-previews";
 import { errorCode, errorText } from "~/lib/board";
 
 import { type ComposerTarget, draftKeyFor, drafts } from "./drafts-store";
@@ -12,6 +13,8 @@ export interface FailedSend {
   /** The send's idempotency key: a stable React key, and the key Retry sends again with. */
   key: string;
   text: string;
+  /** The files it carried, in order, with the names this tab knows them by. */
+  files: { id: string; name: string }[];
   /** Why the server refused it, in words. */
   error: string;
   /** The board error code ("forbidden", "too_large", …), when there is one. */
@@ -69,6 +72,10 @@ export function useFailedSends(target: ComposerTarget): FailedSend[] {
     return {
       key,
       text,
+      files: (entry.args.attachments ?? []).map((id) => ({
+        id,
+        name: localFile(id)?.name ?? "a file",
+      })),
       error: errorText(entry.error),
       code: errorCode(entry.error),
       at: entry.at,
