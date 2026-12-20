@@ -87,7 +87,7 @@ messages, 20,000 tasks, one thread with 5,000 replies and 2,000 small files. It 
 cases that make caps show: 1,500 ready tasks that an agent may not take, older than the one it
 may; one task that 1,200 others need; and search hits in private channels that outrank the
 readable ones. Speed and scale checks run there. The seed grows in each wave as that wave's
-tables arrive. Today no board is large enough to show the caps.
+tables arrive.
 
 The dev site is shared, and people are not tied to one board, so the seed's people are marked as
 load-test people: `people.load_board_id` names the one board where each is listed. The seed's
@@ -100,10 +100,41 @@ everyone channels, get no rows from "Limit to members", cannot be added to a cha
 listed like everyone else. Settings → People and `board.actors` always leave them out, because
 Settings is one page for every board; no switch shows them there, and the 500-row cap of the
 people list is checked through the API on `load` (Proposed). Owners cannot change a load-test
-person's role, access or name: the seed script manages them. The seed script can remove the board
-with its load-test people. Checks of notifications, email and offboarding use the named test
-accounts of the `e2e` skill, never load-test people. Wave 1 adds the `load` board to that skill's
-rules for test data on the shared dev site.
+person's role, access or name: the seed script manages them. Checks of notifications, email and
+offboarding use the named test accounts of the `e2e` skill, never load-test people. The `e2e`
+skill's rules for test data on the shared dev site cover the `load` board.
+
+**The seed script** (Proposed). `pnpm --filter @birdwatch/factory-backend run load-board seed`
+makes the board (`packages/backend/scripts/load-board.ts` and `src/loadBoard.ts`); `remove` deletes
+the board with its load-test people, their tokens and sign-in rows, and `reseed` does both. Every
+row is written by set-based SQL inside Postgres, one phase per transaction. The script reads the
+database address only from `.envs/.env.dev` and refuses the production database. Today it seeds
+what the current tables hold:
+
+- 600 load-test people `lt-0001`…`lt-0600`, with no password, and 50 agents: the profiles
+  `ltbot-01`…`ltbot-50` of `lt-0001`…`lt-0050`. 70 of the people get a personal token, written to
+  `.envs/load-test.json` and never printed.
+- 4,000 channels: 1,000 everyone and public members-only channels, and 3,000 private ones with
+  about 8 members each.
+- About 500,000 messages over 120 days, among them the thread with 5,000 replies in
+  `area-01/c-01`, and 20,000 tasks: 12,000 done, 1,500 canceled, 300 failed, 200 blocked, 1,500
+  waiting and 4,500 ready.
+- The cases that make caps show: 1,500 older ready tasks that `lt-0001+ltbot-01` may not take and
+  the newest one it may; the task 1,200 waiting tasks need; and the search word `quasar`, with 400
+  strong hits in 40 private channels that no test account is in and 30 weak readable ones.
+
+Teams, direct messages and files join the seed in their waves. Today's code fails every call on a
+board with more than 1,000 private channels, so the first seed uses `--private-channels 900` to
+record the "before" numbers, and the full 3,000 follow once the access rule in SQL is on the dev
+site. The seed gives the dev admin account, and the QA account once it exists, state on `load`
+only: membership in every 10th private channel, the long thread read up to 300 replies before its
+end, read marks on most everyone channels and 100 threads that mention them.
+
+`scripts/load/measure.ts` takes the measurements there. `search` and `thread` time 100 tries after
+one warm-up and read the server time from `Server-Timing`. `flood` sends 1,000 requests in 10 s with
+one token and records the 429 answers, while a second token and a signed-in person keep working.
+Token calls rotate through the seeded tokens, so no limit that is not being tested is hit. The
+results go to a JSON file in the scratchpad; tokens and passwords never appear in it.
 
 **How speed is measured.** From a laptop on Chrome's "Fast 4G" setting, against the dev site, after
 one warm-up request, over 100 tries; the standard is met when 95 of the 100 meet it. Server time is

@@ -78,7 +78,9 @@ saved as `factory-dev-qa`. The second person runs in a second session, made with
 
 The team shares the dev site and its database. Keep your traces small and easy to spot:
 
-- Post only in the channel `qa-e2e`. Create it if it is missing.
+- Post only in the channel `qa-e2e` or in channels under it, such as `qa-e2e/access-sec`. Create
+  them if they are missing. Change settings, members or privacy only of channels your check
+  created.
 - Start every thread title, message and task title with `[e2e]`.
 - Don't invite people, don't change anyone's role and don't disable anyone. Don't make tokens or
   service keys unless the check is about them; then revoke them at the end.
@@ -86,6 +88,46 @@ The team shares the dev site and its database. Keep your traces small and easy t
 - Upload only small test files you made in the scratchpad, never real documents.
 - Production, <https://factory.birdwatch.com>, gets read-only smoke checks, and only when the user
   asks for a production check.
+
+### The load-test board
+
+The board `load` on dev is for speed and scale checks only
+([the quality bar](../../../docs/plans/board/12-completeness.md#the-quality-bar)). The
+`load-board` script makes it: `pnpm --filter @birdwatch/factory-backend run load-board <command>`.
+
+| Command                                               | What it does                                                                                                              |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `seed [--private-channels <n>] [--viewer <email>]...` | Makes the board, its load-test people and agents, and gives the dev admin (and `DEV_QA_EMAIL`, if set) their state there. |
+| `reseed`                                              | Removes the board, then seeds it again. Takes the options of `seed`.                                                      |
+| `remove`                                              | Deletes the board, its people, their tokens and sign-in rows.                                                             |
+| `viewer [--email <email>]`                            | Gives a viewer their state on `load` again: memberships, read marks and mention threads.                                  |
+| `facts`                                               | Prints the numbers the checks need: the long thread, the task many others need, the takable task and the search word.     |
+
+- Seed, reseed or remove only when your task says so. Seed only after the filters for load-test
+  people are live on dev, or real people drop out of capped lists.
+- Its people (`lt-0001`…, emails under `@load.invalid`) and agents (`ltbot-01`…) are load-test
+  people. Never invite, rename, disable or email them, and never use them for checks of
+  notifications, email or offboarding: use the named accounts above.
+- Their tokens are in `.envs/load-test.json`. Never print that file or a token from it.
+- Post there only what a check needs, titled `[e2e]`.
+- A check that uses up a case (completing the task 1,200 others need, claiming the one takable
+  task) ends with `load-board reseed`, and the report says so. A check that moves your read marks
+  there ends with `load-board viewer`.
+- The script never touches production: it reads the database address only from `.envs/.env.dev`
+  and refuses the production database.
+- Run one load script at a time on the shared dev site, and the flood test only against `load`.
+
+How to measure:
+
+- Server time: `node scripts/load/measure.ts search|thread|flood --out <scratchpad>/load/<run>.json`.
+  `search --via rpc|api` and `thread --via api|rpc` time 100 tries after one warm-up and read
+  `Server-Timing`. `flood --surface api|mcp` sends 1,000 requests in 10 s with one token. Token
+  calls rotate through the seeded tokens; rpc calls sign in as the dev admin (`--as qa` for the
+  QA account). The file holds only timings, statuses and counts.
+- Browser time: `agent-browser eval` with a MutationObserver from the key press to the painted
+  result, over 100 tries after one warm-up, plus `agent-browser network har` for request rounds.
+  Chrome's "Fast 4G" setting goes through `agent-browser cdp-url` (unverified: the setting may not
+  last past that connection). Without it, browser times are a lower bound.
 
 ## 6. Run the checks
 
