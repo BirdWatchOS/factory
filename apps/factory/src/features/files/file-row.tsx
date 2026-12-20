@@ -20,9 +20,13 @@ import { localPreview } from "./local-previews";
 import { keepsPlaceholder, placeholderUrl } from "./placeholder";
 import type { FileRow } from "./queries";
 
-/** The marker of each row or tile, and of its main part, for arrow-key movement. */
+/**
+ * The marker of each row or tile (its value: the row's key, when given), of its main part, for
+ * arrow-key movement, and of its Open in thread button, for focus on Back.
+ */
 export const FILE_ITEM = "data-file-item";
 export const FILE_ITEM_MAIN = "data-file-item-main";
+export const FILE_ITEM_THREAD = "data-file-item-thread";
 
 /** The preview of an image (or the tab's own copy), else null. */
 function pictureOf(file: FileView): string | null {
@@ -92,6 +96,7 @@ export function FileRowItem({
   onOpenImage,
   onOpenInThread,
   download = false,
+  itemKey,
 }: {
   row: FileRow;
   names: ReadonlyMap<string, string>;
@@ -105,6 +110,8 @@ export function FileRowItem({
   onOpenInThread?: (() => void) | undefined;
   /** Shows the Download button. */
   download?: boolean;
+  /** The row's key, on its FILE_ITEM marker, so the list can find it again. */
+  itemKey?: string;
 }) {
   const { file, message } = row;
   const by = authorDisplay(message.author.actor, names).name;
@@ -134,7 +141,7 @@ export function FileRowItem({
   const mainClass =
     "flex min-w-0 flex-1 items-center gap-2.5 rounded-md px-2 py-1.5 text-start outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring";
   return (
-    <li className="flex min-w-0 items-center gap-0.5" {...{ [FILE_ITEM]: "" }}>
+    <li className="flex min-w-0 items-center gap-0.5" {...{ [FILE_ITEM]: itemKey ?? "" }}>
       {image && onOpenImage ? (
         <button
           aria-label={`Open image ${label}`}
@@ -167,6 +174,7 @@ export function FileRowItem({
               size="icon-sm"
               type="button"
               variant="ghost-muted"
+              {...{ [FILE_ITEM_THREAD]: "" }}
             />
           }
         >

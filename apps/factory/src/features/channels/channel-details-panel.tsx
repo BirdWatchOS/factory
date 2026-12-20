@@ -16,6 +16,7 @@ import { useId } from "react";
 
 import { ActorName } from "~/components/actor-name";
 import { Avatar } from "~/components/avatar";
+import { ErrorLine } from "~/components/error-state";
 import { q, useMe } from "~/data/queries";
 import { useActorNames } from "~/features/chat/queries";
 import { FileRowItem } from "~/features/files/file-row";
@@ -232,7 +233,7 @@ function MembersPreview({ board, path }: { board: string; path: string }) {
 function FilesPreview({ board, path }: { board: string; path: string }) {
   const shell = useShell();
   const names = useActorNames();
-  const { data, isPending } = useQuery(channelFilesQuery(board, path));
+  const { data, isPending, isError, refetch } = useQuery(channelFilesQuery(board, path));
   if (isPending) {
     return (
       <div aria-busy="true" className="flex flex-col gap-1 px-2.5" role="status">
@@ -249,10 +250,20 @@ function FilesPreview({ board, path }: { board: string; path: string }) {
   const rows = data?.files ?? [];
   const gallery = galleryOf(rows);
   const indexes = galleryIndexes(rows);
+  // A failed load says so; after a failed reload, the rows shown may be out of date.
   return (
     <div className="flex flex-col">
+      {isError ? (
+        <ErrorLine
+          className="px-2.5"
+          onRetry={() => void refetch()}
+          title={rows.length === 0 ? "Couldn't load files." : "Couldn't refresh files."}
+        />
+      ) : null}
       {rows.length === 0 ? (
-        <p className="px-2.5 text-muted-foreground text-sm">No files yet.</p>
+        isError ? null : (
+          <p className="px-2.5 text-muted-foreground text-sm">No files yet.</p>
+        )
       ) : (
         <ul aria-label="Newest files" className="flex flex-col">
           {rows.map((row, at) => {

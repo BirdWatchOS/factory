@@ -1653,7 +1653,7 @@ Two words: a **file** is an upload stored in S3 with a row in the `files` table;
   newest files), a task's "Show all" and Mod+K's Files (all files). On a channel page it
   switches between This channel and All channels. The Images filter shows a grid of thumbnails.
   Open in thread puts the thread in the panel with the message flashed; its Back brings the list
-  back with its filters and scroll.
+  back with its filters and scroll, and focus on that row.
 - See a task's chat files under its brief, in "Shared in the chat": up to 5, then Show all. The
   brief's own files show only under the brief, so no file shows twice.
 - Upload a profile photo.

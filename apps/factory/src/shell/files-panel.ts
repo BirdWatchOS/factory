@@ -1,9 +1,11 @@
 // The Files list's place in the right panel, as pure state changes the shell applies (and the
 // tests check). The open thread lives in the address (?thread= or ?task=) and wins over the
 // list. "Open in thread" remembers the list (`back`) for the thread it opens: closing that thread
-// by its Back button, or by the browser's Back, shows the list again with its filters and scroll
-// (they live in features/files/files-list-store.ts). Opening any other thread, or closing the
-// panel, forgets it.
+// by its Back button, or by the browser's Back, shows the list again with its filters, scroll and
+// focus (they live in features/files/files-list-store.ts). The list stays remembered for that
+// thread, so the browser's Back and Forward move between the two, each thread with its Back
+// button. Opening any other thread, opening the list from a button, or closing the panel,
+// forgets it.
 import type { FilesScope } from "./shell-context";
 
 export interface FilesPanel {
@@ -24,7 +26,7 @@ export function filesScopeKey(scope: FilesScope): string {
 /**
  * The Files list after the open thread changed from `before` to `after` (null: none). A newly
  * opened thread replaces the list (it keeps `back` only when it is the thread the list opened);
- * closing the thread the list opened shows the list again.
+ * closing the thread the list opened shows the list again, still remembered for that thread.
  */
 export function afterThreadChange(
   state: FilesPanel,
@@ -36,7 +38,7 @@ export function afterThreadChange(
     return { files: null, back: state.back?.thread === after ? state.back : null };
   }
   if (state.back !== null && state.back.thread === before) {
-    return { files: state.back.scope, back: null };
+    return { files: state.back.scope, back: state.back };
   }
   return state;
 }

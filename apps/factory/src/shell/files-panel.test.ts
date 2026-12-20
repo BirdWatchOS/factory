@@ -24,9 +24,23 @@ describe("the Files list in the right panel", () => {
     expect(shown).toEqual({ files: null, back: { scope: { channel: "eng" }, thread: 7 } });
   });
 
-  it("Back (closing that thread) shows the list again, then forgets it", () => {
+  it("Back (closing that thread) shows the list again", () => {
     const shown = afterThreadChange(openedFromFiles(list, 7), null, 7);
-    expect(afterThreadChange(shown, 7, null)).toEqual({ files: { channel: "eng" }, back: null });
+    expect(afterThreadChange(shown, 7, null)).toEqual({
+      files: { channel: "eng" },
+      back: { scope: { channel: "eng" }, thread: 7 },
+    });
+  });
+
+  it("the browser's Back and Forward after Back move between the list and the thread", () => {
+    const thread = afterThreadChange(openedFromFiles(list, 7), null, 7);
+    const listAgain = afterThreadChange(thread, 7, null);
+    // The browser's Back opens the thread again, with its Back to files button.
+    const threadAgain = afterThreadChange(listAgain, null, 7);
+    expect(threadAgain.back?.thread).toBe(7);
+    expect(threadAgain.files).toBeNull();
+    // And Back once more shows the list, not an empty panel.
+    expect(afterThreadChange(threadAgain, 7, null).files).toEqual({ channel: "eng" });
   });
 
   it("another thread forgets the list, so closing it closes the panel", () => {

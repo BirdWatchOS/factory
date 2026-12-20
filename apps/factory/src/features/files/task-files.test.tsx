@@ -3,13 +3,18 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { MessageView } from "~/lib/board";
+import { type Shell, ShellContext } from "~/shell/shell-context";
 
 import type { FileView } from "./file-urls";
 import type { FileRow } from "./queries";
 import { TaskChatFiles, taskChatFiles } from "./task-files";
 
 const { page } = vi.hoisted(() => ({
-  page: { data: undefined as { files: unknown[]; next: string | null } | undefined },
+  page: {
+    data: undefined as { files: unknown[]; next: string | null } | undefined,
+    isError: false,
+    refetch: () => Promise.resolve(),
+  },
 }));
 
 vi.mock("@tanstack/react-query", () => ({ useQuery: () => page }));
@@ -63,6 +68,7 @@ const root = (attachments?: FileView[]) =>
 
 beforeEach(() => {
   page.data = undefined;
+  page.isError = false;
 });
 
 describe("a task's Shared in the chat", () => {
@@ -98,6 +104,27 @@ describe("a task's Shared in the chat", () => {
     expect(html).toContain("· 1");
     // Fewer than 6: no Show all.
     expect(html).not.toContain("Show all");
+  });
+
+  it("past 5, offers the task's Files list without a number (it counts other rows)", () => {
+    page.data = {
+      files: Array.from({ length: 6 }, (_, i) => row(file(`f${i}`), 6 - i)),
+      next: null,
+    };
+    const html = renderToStaticMarkup(
+      <ShellContext value={{ openFiles: () => {} } as unknown as Shell}>
+        <TaskChatFiles board="main" root={root()} />
+      </ShellContext>,
+    );
+    expect(html).toContain("· 6");
+    expect(html).toContain("Show all files on this task");
+  });
+
+  it("says so when the chat's files fail to load, with Try again", () => {
+    page.isError = true;
+    const html = renderToStaticMarkup(<TaskChatFiles board="main" root={root()} />);
+    expect(html).toContain("Couldn&#x27;t load the chat&#x27;s files.");
+    expect(html).toContain("Try again");
   });
 
   it("shows nothing while loading or when the chat has no files", () => {

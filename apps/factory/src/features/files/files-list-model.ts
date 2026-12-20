@@ -1,6 +1,6 @@
 // The Files list's words and choices as pure data: its title per scope, the kind chips, the sort
-// menu, the empty states, the "Shared by" choices with you first, what a row says, and which row
-// an arrow key moves to. Shared by files-list.tsx, file-row.tsx and the tests.
+// menu, the empty states, what a screen reader hears when the filters change, the "Shared by"
+// choices with you first, what a row says, and which row an arrow key moves to. Shared by files-list.tsx, file-row.tsx and the tests.
 import type { ActorOption } from "~/components/pickers/actor-combobox";
 import type { FilesScope } from "~/shell/shell-context";
 
@@ -39,6 +39,21 @@ export function emptyText(scope: FilesScope): { title: string; description: stri
   return "channel" in scope
     ? { title, description: "Files shared in this channel show here." }
     : { title, description: "Files shared in this task show here." };
+}
+
+/**
+ * What a screen reader hears once a filter or scope change has loaded: "12 files", "50 or more
+ * files" (the server has more pages), or the empty state's title.
+ */
+export function resultText(
+  count: number,
+  more: boolean,
+  filtered: boolean,
+  scope: FilesScope,
+): string {
+  if (count === 0) return filtered ? "No files match." : emptyText(scope).title;
+  const files = count === 1 && !more ? "file" : "files";
+  return more ? `${count} or more ${files}` : `${count} ${files}`;
 }
 
 /** What the panel says when the scope can't be read (channel_not_found, message_not_found). */

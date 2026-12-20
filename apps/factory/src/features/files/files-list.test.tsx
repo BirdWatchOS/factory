@@ -4,8 +4,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { FileView } from "./file-urls";
-import { FilesList } from "./files-list";
-import { resetFilesView, setFilesFilters } from "./files-list-store";
+import { FILE_ITEM, FILE_ITEM_MAIN, FILE_ITEM_THREAD } from "./file-row";
+import { FilesList, openerTarget } from "./files-list";
+import { rememberFilesOpener, resetFilesView, setFilesFilters } from "./files-list-store";
 import type { FileRow } from "./queries";
 
 const { list, shell } = vi.hoisted(() => ({
@@ -15,6 +16,8 @@ const { list, shell } = vi.hoisted(() => ({
     error: null as unknown,
     hasNextPage: false,
     isFetchingNextPage: false,
+    isFetchNextPageError: false,
+    isPlaceholderData: false,
     fetchNextPage: () => Promise.resolve(),
     refetch: () => Promise.resolve(),
   },
@@ -97,8 +100,30 @@ beforeEach(() => {
   list.isError = false;
   list.error = null;
   list.hasNextPage = false;
+  list.isFetchingNextPage = false;
+  list.isFetchNextPageError = false;
+  list.isPlaceholderData = false;
   shell.channel = "eng";
 });
+
+/** A row as the DOM has it: its key, and its marked buttons. */
+function fakeItem(key: string, thread: boolean) {
+  const main = { name: `main ${key}` };
+  const button = { name: `thread ${key}` };
+  return {
+    main,
+    button,
+    getAttribute: (name: string) => (name === FILE_ITEM ? key : null),
+    querySelector: (selector: string) =>
+      selector === `[${FILE_ITEM_THREAD}]`
+        ? thread
+          ? button
+          : null
+        : selector === `[${FILE_ITEM_MAIN}]`
+          ? main
+          : null,
+  };
+}
 
 describe("the Files list", () => {
   it("lists rows with Open in thread and Download, and where in All", () => {
@@ -165,7 +190,50 @@ describe("the Files list", () => {
     show([row(file("a"), 3)], "cursor");
     list.isFetchingNextPage = true;
     expect(render()).toContain('aria-label="Loading more files"');
-    list.isFetchingNextPage = false;
+  });
+
+  it("tells a screen reader what the filters found, once they have loaded", () => {
+    setFilesFilters({ kind: "pdf" });
+    show([row(file("a"), 3)]);
+    expect(render()).toContain('role="status">1 file</p>');
+    show([row(file("a"), 3)], "cursor");
+    expect(render()).toContain('role="status">1 or more files</p>');
+    show([]);
+    expect(render()).toContain('role="status">No files match.</p>');
+  });
+
+  it("marks the list busy and says nothing while the old rows show for new filters", () => {
+    show([row(file("a"), 3)]);
+    list.isPlaceholderData = true;
+    const html = render();
+    expect(html).toContain('aria-busy="true"');
+    expect(html).toContain('role="status"></p>');
+  });
+
+  it("offers Try again when loading more fails", () => {
+    show([row(file("a"), 3)], "cursor");
+    list.isFetchNextPageError = true;
+    const html = render();
+    expect(html).toContain("Couldn&#x27;t load more files.");
+    expect(html).toContain("Try again");
+    expect(html).not.toContain('aria-label="Loading more files"');
+    // While it tries again, the spinner shows instead.
+    list.isFetchingNextPage = true;
+    expect(render()).toContain('aria-label="Loading more files"');
+  });
+
+  it("keys each row, so Back can focus the one whose Open in thread was pressed", () => {
+    rememberFilesOpener("a:3");
+    show([row(file("a"), 3), row(file("b"), 2)]);
+    const html = render();
+    expect(html).toContain(`${FILE_ITEM}="a:3"`);
+    expect(html).toContain(`${FILE_ITEM_THREAD}=""`);
+    const rows = [fakeItem("b:2", true), fakeItem("a:3", true), fakeItem("c:1", false)];
+    const root = { querySelectorAll: () => rows } as unknown as ParentNode;
+    expect(openerTarget(root, "a:3")).toBe(rows[1]?.button);
+    // Without its Open in thread button, the row's main part; a row that is gone: nothing.
+    expect(openerTarget(root, "c:1")).toBe(rows[2]?.main);
+    expect(openerTarget(root, "z:9")).toBeNull();
   });
 
   it("offers Back to the task in a task's list", () => {

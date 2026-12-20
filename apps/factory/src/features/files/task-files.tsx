@@ -3,11 +3,14 @@
 // left out here (files.listFiles with chatOnly, and any brief file a chat message shared again);
 // a file two chat messages carry shows once. So no file shows twice in the panel's details.
 // Compact rows: an image opens the viewer with the task's chat images as its gallery, any other
-// file the file page. Up to 5, then "Show all N", which opens the Files list for the task.
+// file the file page. Up to 5, then "Show all files on this task", which opens the Files list for
+// the task: that list has the brief's files too, and a row per message, so it carries no number.
+// A failed load says so, with Try again.
 import { Button } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/button";
 import { useQuery } from "@tanstack/react-query";
 import { use } from "react";
 
+import { ErrorLine } from "~/components/error-state";
 import { useActorNames } from "~/features/chat/queries";
 import type { MessageView } from "~/lib/board";
 import { ShellContext } from "~/shell/shell-context";
@@ -40,13 +43,23 @@ export function taskChatFiles(
 export function TaskChatFiles({ board, root }: { board: string; root: MessageView }) {
   const shell = use(ShellContext);
   const names = useActorNames();
-  const { data } = useQuery(taskChatFilesQuery(board, root.id));
-  if (!data) return null;
+  const { data, isError, refetch } = useQuery(taskChatFilesQuery(board, root.id));
+  const headingId = `task-${root.id}-chat-files`;
+  if (!data) {
+    if (!isError) return null;
+    return (
+      <section aria-labelledby={headingId} className="flex flex-col gap-1">
+        <h3 className="text-muted-foreground text-xs font-medium" id={headingId}>
+          Shared in the chat
+        </h3>
+        <ErrorLine onRetry={() => void refetch()} title="Couldn't load the chat's files." />
+      </section>
+    );
+  }
   const { files, shown, count } = taskChatFiles(data.files, root, data.next !== null);
   if (files.length === 0) return null;
   const gallery = galleryOf(files);
   const indexes = galleryIndexes(shown);
-  const headingId = `task-${root.id}-chat-files`;
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-1">
       <h3
@@ -77,7 +90,7 @@ export function TaskChatFiles({ board, root }: { board: string; root: MessageVie
           size="xs"
           variant="ghost"
         >
-          Show all {count}
+          Show all files on this task
         </Button>
       ) : null}
     </section>

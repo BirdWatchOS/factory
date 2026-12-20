@@ -4,9 +4,10 @@
 // A toolbar narrows it: This channel or All channels (on a channel page), a name filter, kind
 // chips, who shared it and the sort. Rows open the file (images in the viewer, with the listed
 // images as the gallery); Open in thread swaps the panel for the thread with the message
-// flashed, and the thread's Back brings the list back with its filters and scroll
-// (files-list-store.ts, shell/files-panel.ts). The Images filter shows a grid of thumbnails. It
-// loads 50 more as the end comes near; arrow keys move between rows.
+// flashed, and the thread's Back brings the list back with its filters, scroll and focus on that
+// row (files-list-store.ts, shell/files-panel.ts). The Images filter shows a grid of thumbnails. It
+// loads 50 more as the end comes near, with Try again when that fails; arrow keys move between
+// rows. A hidden status tells screen readers what each filter change found.
 import { PanelHeader } from "~/shell/panel-header";
 import { Button } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/button";
 import {
@@ -45,7 +46,7 @@ import { ArrowDownUpIcon, ArrowLeftIcon, FilesIcon, SearchIcon, XIcon } from "lu
 import { type KeyboardEvent, useEffect, useLayoutEffect, useRef } from "react";
 
 import { authorDisplay } from "~/components/actor-name";
-import { ErrorState } from "~/components/error-state";
+import { ErrorLine, ErrorState } from "~/components/error-state";
 import { ActorCombobox } from "~/components/pickers/actor-combobox";
 import { RowSkeleton } from "~/components/row-skeleton";
 import { q, useMe } from "~/data/queries";
@@ -56,7 +57,7 @@ import { useNavigate } from "~/lib/router";
 import { type FilesScope, useShell } from "~/shell/shell-context";
 import { SHORTCUTS, shortcutText, useIsMac } from "~/shell/shortcuts";
 
-import { FILE_ITEM, FILE_ITEM_MAIN, FileRowItem, FileTile } from "./file-row";
+import { FILE_ITEM, FILE_ITEM_MAIN, FILE_ITEM_THREAD, FileRowItem, FileTile } from "./file-row";
 import {
   emptyText,
   gridColumns,
@@ -64,6 +65,7 @@ import {
   MISSING_SCOPE_CODES,
   missingScopeText,
   nextIndex,
+  resultText,
   scopeLabel,
   sharedByOptions,
   SORT_LABELS,
@@ -71,9 +73,11 @@ import {
 } from "./files-list-model";
 import {
   clearFilesFilters,
+  fileRowKey,
   type FilesKind,
   type FilesSort,
   hasFilters,
+  rememberFilesOpener,
   rememberFilesScroll,
   setFilesFilters,
   useFilesListView,
@@ -91,6 +95,21 @@ import {
 /** How close to the end (px) the next page starts loading. */
 const LOAD_AHEAD_PX = 400;
 
+/**
+ * What Back focuses: the row with this key, at its Open in thread button (else its main part);
+ * null when the row is gone.
+ */
+export function openerTarget(root: ParentNode, key: string): HTMLElement | null {
+  for (const item of root.querySelectorAll<HTMLElement>(`[${FILE_ITEM}]`)) {
+    if (item.getAttribute(FILE_ITEM) !== key) continue;
+    return (
+      item.querySelector<HTMLElement>(`[${FILE_ITEM_THREAD}]`) ??
+      item.querySelector<HTMLElement>(`[${FILE_ITEM_MAIN}]`)
+    );
+  }
+  return null;
+}
+
 export function FilesList({
   board,
   scope,
@@ -106,13 +125,28 @@ export function FilesList({
   const list = useInfiniteQuery({ ...filesListQuery(args), placeholderData: keepPreviousData });
   const rows = rowsOf(list.data?.pages);
   const missing = list.isError && MISSING_SCOPE_CODES.has(errorCode(list.error) ?? "");
+  const loaded = list.data !== undefined;
+  // What a filter change found, for screen readers: the first page only, so loading more as the
+  // end comes near says nothing new. Empty while the old rows show for the new filters.
+  const first = list.data?.pages[0];
+  const result =
+    first === undefined || list.isPlaceholderData || missing
+      ? ""
+      : resultText(first.files.length, first.next !== null, hasFilters({ ...filters, q }), scope);
 
   const scroller = useRef<HTMLDivElement>(null);
   // Back from a thread the list opened: the pages are still cached, so the old place exists.
+  // Once the rows are there, the list scrolls back and the row whose Open in thread was pressed
+  // gets focus again (or the list itself, when that row is gone).
+  const restored = useRef(false);
   useLayoutEffect(() => {
     const node = scroller.current;
-    if (node) node.scrollTop = useFilesListView.getState().scrollTop;
-  }, []);
+    if (!node || !loaded || restored.current) return;
+    restored.current = true;
+    node.scrollTop = useFilesListView.getState().scrollTop;
+    const { opened } = useFilesListView.getState();
+    if (opened !== null) (openerTarget(node, opened) ?? node).focus({ preventScroll: true });
+  }, [loaded]);
   // A new filter or scope starts at the top.
   const argsKey = JSON.stringify(args);
   const shownKey = useRef(argsKey);
@@ -126,10 +160,15 @@ export function FilesList({
     <div className="flex h-full min-h-0 flex-col">
       <FilesHeader onClose={onClose} scope={scope} />
       <FilesToolbar board={board} scope={scope} />
+      <p className="sr-only" role="status">
+        {result}
+      </p>
       <div
-        className="header-scroll-fade min-h-0 flex-1 overflow-y-auto"
+        aria-busy={list.isPlaceholderData ? true : undefined}
+        className="header-scroll-fade min-h-0 flex-1 overflow-y-auto outline-none"
         onScroll={(event) => rememberFilesScroll(event.currentTarget.scrollTop)}
         ref={scroller}
+        tabIndex={-1}
       >
         {missing ? (
           <p className="p-4 text-muted-foreground text-sm" role="status">
@@ -151,7 +190,13 @@ export function FilesList({
         ) : (
           <FileRows rows={rows} showPlace={scope === "all"} />
         )}
-        {list.hasNextPage ? (
+        {list.isFetchNextPageError && !list.isFetchingNextPage ? (
+          <ErrorLine
+            className="justify-center px-4 pb-3"
+            onRetry={() => void list.fetchNextPage()}
+            title="Couldn't load more files."
+          />
+        ) : list.hasNextPage ? (
           // A new page mounts a new watcher, in case the end is still near.
           <NextPage
             key={list.data?.pages.length ?? 0}
@@ -389,10 +434,14 @@ function FileRows({ rows, showPlace }: { rows: readonly FileRow[]; showPlace: bo
           <FileRowItem
             download
             image={index >= 0}
-            key={`${row.file.id}:${row.message.id}`}
+            itemKey={fileRowKey(row.file.id, row.message.id)}
+            key={fileRowKey(row.file.id, row.message.id)}
             names={names}
             onOpenImage={(opener) => openViewer(gallery, index, opener)}
-            onOpenInThread={() => shell.openFromFiles(row.message)}
+            onOpenInThread={() => {
+              rememberFilesOpener(fileRowKey(row.file.id, row.message.id));
+              shell.openFromFiles(row.message);
+            }}
             row={row}
             showPlace={showPlace}
           />

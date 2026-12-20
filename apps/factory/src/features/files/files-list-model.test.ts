@@ -6,6 +6,7 @@ import {
   missingScopeText,
   nextIndex,
   placeLabel,
+  resultText,
   rowLabel,
   scopeLabel,
   sharedByOptions,
@@ -16,6 +17,14 @@ describe("the Files list's words", () => {
     expect(scopeLabel({ channel: "eng/db" })).toBe("#eng/db");
     expect(scopeLabel({ task: 12 })).toBe("Task #12");
     expect(scopeLabel("all")).toBe("All channels");
+  });
+
+  it("tells a screen reader what a filter change found", () => {
+    expect(resultText(12, false, true, { channel: "eng" })).toBe("12 files");
+    expect(resultText(1, false, false, "all")).toBe("1 file");
+    expect(resultText(50, true, false, "all")).toBe("50 or more files");
+    expect(resultText(0, false, true, "all")).toBe("No files match.");
+    expect(resultText(0, false, false, { task: 3 })).toBe("No files yet.");
   });
 
   it("says where files show when there are none yet", () => {
