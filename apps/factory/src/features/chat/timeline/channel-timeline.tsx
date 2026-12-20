@@ -298,7 +298,11 @@ function ChannelTimelineBody({
       {drop.overlay}
       {pages.ready ? (
         <MessageScroller>
-          <MessageScrollerViewport className="scroll-fade-t" preserveScrollOnPrepend>
+          <MessageScrollerViewport
+            aria-label={`#${channel}`}
+            className="scroll-fade-t"
+            preserveScrollOnPrepend
+          >
             <div aria-hidden="true" className="h-px" ref={observeTop} />
             <MessageScrollerContent
               aria-label={`Threads in #${channel}`}

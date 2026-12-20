@@ -331,6 +331,15 @@ function InlinePanel({
     const row = panelRef.current?.parentElement;
     if (row) setRowWidth((known) => known ?? row.clientWidth);
   });
+  // That measurement lays the panel out at its first width, so changing it before the first paint
+  // would still run the width transition and slide the page beside it. A panel open with the page
+  // gets its transition one frame after the row is measured; until then its width just changes.
+  const [settled, setSettled] = useState(!open);
+  useEffect(() => {
+    if (settled || rowWidth === null) return;
+    const frame = window.requestAnimationFrame(() => setSettled(true));
+    return () => window.cancelAnimationFrame(frame);
+  }, [settled, rowWidth]);
 
   // transitionend can be skipped (a hidden tab, a width that did not change); do not wait forever.
   useEffect(() => {
@@ -347,7 +356,8 @@ function InlinePanel({
         "relative h-full min-h-0 shrink-0 self-stretch overflow-hidden border-border border-l bg-background surface-grain",
         // Before the row is measured, hide the inline panel on narrow windows.
         !measured && "max-lg:hidden",
-        "[[data-panel-animations=true]_&]:transition-[width] [[data-panel-animations=true]_&]:duration-(--panel-animation-duration) [[data-panel-animations=true]_&]:ease-out",
+        settled &&
+          "[[data-panel-animations=true]_&]:transition-[width] [[data-panel-animations=true]_&]:duration-(--panel-animation-duration) [[data-panel-animations=true]_&]:ease-out",
         open
           ? !openedWithPage && "[[data-panel-animations=true]_&]:starting:w-0!"
           : "pointer-events-none border-l-0",
