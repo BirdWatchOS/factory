@@ -6,6 +6,7 @@ import {
   CROP_VIEW,
   cropOf,
   maxZoom,
+  mayAnimate,
   PHOTO_PROBLEM,
   photoProblem,
   zoomAround,
@@ -75,8 +76,19 @@ describe("the crop", () => {
     expect(cropOf(wide, outside)).toEqual({ x: 0, y: 0, size: 1440 });
   });
 
-  it("sends no crop for a photo under 64 pixels", () => {
+  it("crops the whole short side of a photo under 64 pixels, where the view shows it", () => {
     const tiny = { width: 48, height: 64 };
-    expect(cropOf(tiny, centred(tiny))).toBeNull();
+    expect(cropOf(tiny, centred(tiny))).toEqual({ x: 0, y: 8, size: 48 });
+    const atBottom = { scale: 1, positionX: 0, positionY: CROP_VIEW - coverSize(tiny).height };
+    expect(cropOf(tiny, atBottom)).toEqual({ x: 0, y: 16, size: 48 });
+  });
+});
+
+describe("mayAnimate", () => {
+  it("is true for the types that may be animated", () => {
+    for (const type of ["image/gif", "image/png", "image/webp", "IMAGE/WEBP"]) {
+      expect(mayAnimate(type)).toBe(true);
+    }
+    expect(mayAnimate("image/jpeg")).toBe(false);
   });
 });

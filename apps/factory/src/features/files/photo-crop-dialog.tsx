@@ -1,8 +1,9 @@
 // The crop step of a profile photo (Settings → Account → Photo): the picked photo in a round mask,
 // opening at a centre crop. Drag (or the arrow keys) moves it, the slider, the wheel or a pinch
 // zooms it (react-zoom-pan-pinch). Save hands back the square the mask shows, in the photo's own
-// pixels (features/files/photo-crop.ts), and people.setPhoto cuts it out on the server. A GIF
-// becomes a still photo, and the dialog says so.
+// pixels (features/files/photo-crop.ts), and people.setPhoto cuts it out on the server. An
+// animated image becomes a still photo; for a GIF, PNG or WebP (types that may animate) the
+// dialog says so.
 import { Button } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/button";
 import {
   Dialog,
@@ -29,6 +30,7 @@ import {
   CROP_VIEW,
   cropOf,
   maxZoom,
+  mayAnimate,
   type View,
   zoomAround,
 } from "./photo-crop";
@@ -176,8 +178,10 @@ function CropForm({ photo, onSave }: { photo: PickedPhoto; onSave: (crop: Crop |
               value={at?.scale ?? 1}
             />
           </label>
-          {photo.type === "image/gif" ? (
-            <p className="text-muted-foreground text-xs">A GIF becomes a still photo.</p>
+          {mayAnimate(photo.type) ? (
+            <p className="text-muted-foreground text-xs">
+              An animated image becomes a still photo.
+            </p>
           ) : null}
         </div>
       </DialogPanel>

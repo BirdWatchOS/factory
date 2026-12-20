@@ -1821,7 +1821,7 @@ are off, every file function answers `503 files_not_set_up`, `files.settings` an
 | Purpose                     | Who may read it                                                                                                                                                                                                                                                                                                                                                               |
 | --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Attachment                  | Anyone who can read a live message that carries it: its channel (private channels and direct messages answer "not found" to others), or the task scope for tasks (everyone on the board). The uploader's principal, always, as 03 says; for an agent token, only the uploader's own actor; for a service, only the key that uploaded it, not a later key of the same service. |
-| Profile photo, custom emoji | Anyone signed in. Token holders read custom emoji, but not profile photos yet: the token file route belongs to one board, and a photo has none.                                                                                                                                                                                                                               |
+| Profile photo, custom emoji | Anyone signed in. A profile photo only as its preview (the crop), and only while it is the photo of a person who is not disabled: its original, an upload nobody took and a disabled person's photo answer "not found". Token holders read custom emoji, but not profile photos yet: the token file route belongs to one board, and a photo has none.                         |
 | Export                      | Only the person who asked for it, signed in or with a full token.                                                                                                                                                                                                                                                                                                             |
 
 - **Downloads go through the app.** `GET /api/files/<id>` (session) and
@@ -1882,22 +1882,27 @@ S3 in the browser, through CORS, and highlight it with Shiki, which the chat alr
 
 **Proposed (P144).** A person changes only their own photo, in Settings → Account → Profile,
 where a Photo row shows their avatar at 64 px with Upload photo (Replace photo once they have
-one) and Remove photo. Owners removing someone else's photo waits for the admin roles. The
+one) and Remove photo. Owners removing someone else's photo waits for the admin roles;
+meanwhile, disabling a person hides their photo everywhere until they are restored. The
 browser refuses anything but a PNG, JPEG, WebP or GIF up to 10 MB before it uploads ("Use a PNG,
 JPEG, WebP or GIF photo up to 10 MB."). A crop step follows: the photo in a round mask, opening
 at a centre crop, with drag (or the arrow keys) to move it and a slider, the wheel or a pinch to
-zoom; it says "A GIF becomes a still photo." for a GIF. Save uploads the original with a progress
-ring around the avatar.
+zoom; it says "An animated image becomes a still photo." for a GIF, PNG or WebP. A photo under
+64 pixels on its short side is cropped to that whole side, where the person moves it. Save
+uploads the original with a progress ring around the avatar.
 
 The upload uses the same three steps as an attachment, with no board: `people.startPhoto` is
 the upload start, and `people.setPhoto` with the file and the crop square (in the pixels of the
-image after its EXIF rotation, at least 64) runs the upload finish, makes the 256 × 256 WebP
-preview from that square before it answers, makes the file the person's photo and deletes the
-old one. `people.setPhoto` with no file removes the photo. A load-test person has no photo.
+image after its EXIF rotation, at least 64 or the short side) runs the upload finish, makes the
+256 × 256 WebP preview from that square before it answers, makes the file the person's photo,
+deletes the original and deletes the old photo. Only the crop is kept: nobody reads the rest of
+the picture or its EXIF data, such as a phone photo's location. An upload it refuses is deleted
+at once. `people.setPhoto` with no file removes the photo. A load-test person has no photo.
 
 Every person's avatar shows their photo over their initials, which stay while it loads and if
 it fails; agents and services keep their bot tile. The signed-in pages read who has a photo from
-`people.photos`, and a change reaches every open tab within a second through the people channel.
+`people.photos`, which leaves out disabled people, and a change reaches every open tab within a
+second through the people channel.
 A photo's preview is cached for a year, because a new photo is a new file.
 
 ### Limits

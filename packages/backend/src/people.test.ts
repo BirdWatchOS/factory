@@ -6,6 +6,8 @@ import { api } from "./api";
 import * as boardApi from "./boardApi";
 import type { Actor, FileRow } from "./db/rows";
 import { sql } from "./db/sql";
+import * as files from "./files";
+import { runQuery } from "./functions";
 import { BoardError } from "./lib/errors";
 import { sha256Hex } from "./lib/hash";
 import { LOAD_TEST_DOMAIN } from "./lib/people";
@@ -186,6 +188,10 @@ const photoOf = (t: Test, handle: string) =>
       ).avatarFile,
   );
 
+/** The session file route's check for this person: the preview (?preview=1) or the original. */
+const readPhoto = (handle: string, id: string, preview: boolean) =>
+  runQuery(files.access, { id, preview }, { identity: { subject: `auth_${handle}` } });
+
 /** The red, green and blue of the preview's middle pixel. */
 async function middle(t: Test, id: string): Promise<number[]> {
   const preview = t.files.objects.get(`preview/${id}.webp`);
@@ -225,7 +231,9 @@ describe("profile photos", () => {
     expect(row.previewState).toBe("ready");
     expect(row.placeholder).not.toBeNull();
     expect(t.files.objects.has(`preview/${id}.webp`)).toBe(true);
-    expect(t.files.objects.has(row.key)).toBe(true);
+    // Only the crop is kept: the original goes once the preview is made.
+    expect(t.files.objects.has(row.key)).toBe(false);
+    expect(t.files.removed).toContain(row.key);
     expect(row.key).toMatch(/^avatar\/[0-9a-f-]+\/att_/);
     expect(await photoOf(t, "ana")).toBe(id);
     // Open tabs hear of it on the people channel.
@@ -264,6 +272,19 @@ describe("profile photos", () => {
     ).toBe("invalid_request");
     // The photo stays the last one set.
     expect(await photoOf(t, "ana")).toBe(left);
+
+    // A photo under 64 pixels takes a crop of its whole short side, and nothing smaller.
+    const small = await uploadPhoto(t, ana, await halves(50, 30));
+    expect(
+      await codeOf(
+        ana.action(api.people.setPhoto, { file: small, crop: { x: 0, y: 0, size: 20 } }),
+      ),
+    ).toBe("invalid_request");
+    await ana.action(api.people.setPhoto, { file: small, crop: { x: 0, y: 0, size: 30 } });
+    expect(await photoOf(t, "ana")).toBe(small);
+    const [r3, , b3] = await middle(t, small);
+    expect(r3).toBeGreaterThan(200);
+    expect(b3).toBeLessThan(60);
   });
 
   test("replacing a photo deletes the old one; removing deletes it too", async () => {
@@ -299,6 +320,10 @@ describe("profile photos", () => {
     const fake = await uploadPhoto(t, ana, text, "me.png", "image/png");
     expect(await codeOf(ana.action(api.people.setPhoto, { file: fake }))).toBe("unsupported_type");
     expect(await photoOf(t, "ana")).toBeNull();
+    // The refused upload is deleted at once, so nobody can read it.
+    await t.finishAfterWork();
+    expect((await fileOf(t, fake)).state).toBe("deleted");
+    expect(await codeOf(readPhoto("toan", fake, true))).toBe("file_not_found");
 
     const mine = await uploadPhoto(t, ana, await halves(80, 80));
     expect(await codeOf(toan.action(api.people.setPhoto, { file: mine }))).toBe("file_not_found");
@@ -307,6 +332,39 @@ describe("profile photos", () => {
     expect(await codeOf(ana.action(api.people.setPhoto, { file: "att_aaaaaaaaaaaaaaaa" }))).toBe(
       "file_not_found",
     );
+  });
+
+  test("others read only a photo's preview: never the original, its name or an untaken upload", async () => {
+    const { t, toan, ana } = await setup();
+    const id = await uploadPhoto(t, ana, await halves(400, 200), "IMG_0001.jpg");
+    // Before it is anyone's photo, nobody reads it, not even as a preview.
+    expect(await codeOf(readPhoto("toan", id, true))).toBe("file_not_found");
+    await ana.action(api.people.setPhoto, { file: id, crop: { x: 0, y: 0, size: 100 } });
+    expect((await readPhoto("toan", id, true)).previewKey).toBe(`preview/${id}.webp`);
+    // The original (the session file route without ?preview=1, ?link=1 and ?download=1) and the
+    // file page are not found, for others and for the person alike.
+    for (const handle of ["toan", "ana"]) {
+      expect(await codeOf(readPhoto(handle, id, false))).toBe("file_not_found");
+    }
+    expect(await codeOf(toan.query(files.describe, { id }))).toBe("file_not_found");
+    expect(await codeOf(ana.query(files.describe, { id }))).toBe("file_not_found");
+  });
+
+  test("disabling a person hides their photo until they are restored", async () => {
+    const { t, toan, ana } = await setup();
+    const id = await uploadPhoto(t, ana, await halves(80, 80));
+    await ana.action(api.people.setPhoto, { file: id });
+    const before = t.published.length;
+    await toan.mutation(api.people.setDisabled, { handle: "ana", disabled: true });
+    expect(
+      t.published.slice(before).some((p) => p.channels.some((c) => c.includes("people"))),
+    ).toBe(true);
+    expect(await toan.query(api.people.photos, {})).toEqual({ photos: {} });
+    expect(await codeOf(readPhoto("toan", id, true))).toBe("file_not_found");
+    // The photo is kept: restoring the person brings it back.
+    await toan.mutation(api.people.setDisabled, { handle: "ana", disabled: false });
+    expect(await toan.query(api.people.photos, {})).toEqual({ photos: { "user:ana": id } });
+    expect((await readPhoto("toan", id, true)).purpose).toBe("avatar");
   });
 
   test("load-test people have no photos, and photos leaves them out", async () => {

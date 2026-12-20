@@ -19,7 +19,7 @@ export const PHOTO_ACCEPT = [...PHOTO_TYPES].join(",");
 
 /** The crop view's side in CSS pixels: the round mask's diameter. */
 export const CROP_VIEW = 256;
-/** The smallest square the server takes, in the photo's pixels. */
+/** The smallest square the server takes, in the photo's pixels (or the short side, when smaller). */
 export const MIN_CROP = 64;
 /** The most the crop zooms in. */
 export const MAX_ZOOM = 8;
@@ -36,6 +36,14 @@ export interface View {
   scale: number;
   positionX: number;
   positionY: number;
+}
+
+/** Types that may be animated: the server keeps only their first frame. */
+const MAY_ANIMATE = new Set(["image/gif", "image/png", "image/webp"]);
+
+/** Whether the crop step says "An animated image becomes a still photo." for this type. */
+export function mayAnimate(type: string): boolean {
+  return MAY_ANIMATE.has(normalizeType(type));
 }
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
@@ -61,20 +69,14 @@ export function centred(photo: { width: number; height: number }, view = CROP_VI
 }
 
 /**
- * The square the view shows, in the photo's pixels, kept inside the photo and at least 64 pixels.
- * null for a photo under 64 pixels on its short side: the server then crops around the most
- * interesting part.
+ * The square the view shows, in the photo's pixels, kept inside the photo and at least 64 pixels
+ * (the whole short side of a photo under 64 pixels, which never zooms).
  */
-export function cropOf(
-  photo: { width: number; height: number },
-  at: View,
-  view = CROP_VIEW,
-): Crop | null {
+export function cropOf(photo: { width: number; height: number }, at: View, view = CROP_VIEW): Crop {
   const side = Math.min(photo.width, photo.height);
-  if (side < MIN_CROP) return null;
   // CSS pixels of the view per pixel of the photo.
   const perPixel = (view / side) * at.scale;
-  const size = clamp(Math.round(view / perPixel), MIN_CROP, side);
+  const size = clamp(Math.round(view / perPixel), Math.min(MIN_CROP, side), side);
   return {
     x: clamp(Math.round(-at.positionX / perPixel), 0, photo.width - size),
     y: clamp(Math.round(-at.positionY / perPixel), 0, photo.height - size),

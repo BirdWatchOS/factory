@@ -897,6 +897,7 @@ describe("previews", () => {
 describe("reading", () => {
   const access = (client: { subject: string }, id: string) =>
     runQuery(files.access, { id }, { identity: client });
+  const bobId = { subject: "auth_bob" };
 
   test("only the uploader reads a file no message carries", async () => {
     const { t, ada } = await setup();
@@ -953,19 +954,23 @@ describe("reading", () => {
     );
   });
 
-  test("anyone signed in reads a profile photo", async () => {
+  test("anyone signed in reads a profile photo, only as its preview", async () => {
     const { t } = await setup();
     const adaId = await personId(t, "ada");
     await t.run(async (db) => {
       await db.exec(sql`insert into files (id, board_id, purpose, key, name, declared_type, type,
-          size, state, uploaded_by, principal, created_at, ready_at)
+          size, state, preview_state, uploaded_by, principal, created_at, ready_at)
         values ('att_aaaaaaaaaaaaaaaa', null, 'avatar', ${`avatar/${adaId}/att_aaaaaaaaaaaaaaaa`},
-          'me.png', 'image/png', 'image/png', 10, 'ready', 'user:ada', 'user:ada', 0, 0)`);
+          'me.png', 'image/png', 'image/png', 10, 'ready', 'ready', 'user:ada', 'user:ada', 0, 0)`);
       await db.exec(
         sql`update people set avatar_file = 'att_aaaaaaaaaaaaaaaa' where handle = 'ada'`,
       );
     });
-    expect((await access({ subject: "auth_bob" }, "att_aaaaaaaaaaaaaaaa")).purpose).toBe("avatar");
+    const id = "att_aaaaaaaaaaaaaaaa";
+    const preview = await runQuery(files.access, { id, preview: true }, { identity: bobId });
+    expect(preview.purpose).toBe("avatar");
+    await expect(access(bobId, id)).rejects.toMatchObject(code("file_not_found"));
+    await expect(access({ subject: "auth_ada" }, id)).rejects.toMatchObject(code("file_not_found"));
   });
 });
 
