@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { formatFileSize } from "./file-icons";
 import {
   checkPicked,
   type Clipboard,
@@ -76,6 +77,14 @@ describe("checkPicked", () => {
     expect(checkPicked({ files: [fileOf("101m.bin", 101 * MiB)], folders: [] }, 0).refused).toEqual(
       ["101m.bin is 101.0 MB. Files can be up to 100 MB."],
     );
+  });
+
+  it("uses one unit rule for sizes and the limit: a file the limit takes never reads as more", () => {
+    // 1 MB is 1,048,576 bytes everywhere, the limit included: 100 MB is 104,857,600 bytes.
+    for (const size of [100 * MiB, 100 * MiB - 1, 99.6 * MiB]) {
+      expect(checkPicked({ files: [fileOf("big.bin", size)], folders: [] }, 0).refused).toEqual([]);
+      expect(formatFileSize(size)).toBe("100 MB");
+    }
   });
 });
 

@@ -56,7 +56,13 @@ export function useComposerFiles(composer: string, board: string): ComposerFiles
             id: "refused-files",
             variant: "error",
             icon: <CircleAlertIcon />,
-            title: <span role="alert">{noticeText(lines)}</span>,
+            // The banner cuts its title to one line; this notice wraps, so every refused file
+            // and the limit stay readable.
+            title: (
+              <span className="whitespace-normal wrap-break-word" role="alert">
+                {noticeText(lines)}
+              </span>
+            ),
             dismissLabel: "Dismiss",
             onDismiss: dismissNotice,
           }

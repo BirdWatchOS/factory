@@ -39,6 +39,11 @@ async function signIn(): Promise<string> {
   await createAuth({ allowSignUp: true }).api.signUpEmail({
     body: { email: "ana@example.com", password: "a long enough password", name: "Ana" },
   });
+  return await signInAgain();
+}
+
+/** Signs the person signIn made in once more: a new session. */
+async function signInAgain(): Promise<string> {
   const response = await authHandler(
     new Request(`${SITE}/api/auth/sign-in/email`, {
       method: "POST",
@@ -78,6 +83,19 @@ test("a session due for extending is extended only with a cookie to send back", 
 
   // Right after, nothing is due, so no new cookie.
   expect((await sessionFromHeaders(new Headers({ cookie }))).setCookies).toEqual([]);
+});
+
+test("each session has a tag of its own, the same on every check", async () => {
+  await newTest();
+  const first = await signIn();
+  const second = await signInAgain();
+  const tagOf = async (cookie: string) =>
+    (await sessionFromHeaders(new Headers({ cookie }))).sessionTag;
+  const tag = await tagOf(first);
+  expect(tag).toMatch(/^[0-9a-f]{16}$/);
+  expect(await tagOf(first)).toBe(tag);
+  expect(await tagOf(second)).not.toBe(tag);
+  expect(await tagOf("")).toBeNull();
 });
 
 // ---------- the audit log ----------

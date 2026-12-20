@@ -2,8 +2,9 @@
 // opening at a centre crop. Drag (or the arrow keys) moves it, the slider, the wheel or a pinch
 // zooms it (react-zoom-pan-pinch). Save hands back the square the mask shows, in the photo's own
 // pixels (features/files/photo-crop.ts), and people.setPhoto cuts it out on the server. An
-// animated image becomes a still photo; for a GIF, PNG or WebP (types that may animate) the
-// dialog says so.
+// animated image becomes a still photo; when the picked GIF, PNG or WebP really has more than one
+// frame (isAnimated reads its bytes), the dialog says so. The arrow keys on the Zoom slider zoom
+// by 0.25, as they do on the photo.
 import { Button } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/button";
 import {
   Dialog,
@@ -16,7 +17,7 @@ import {
   DialogTitle,
 } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/dialog";
 import { Spinner } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/spinner";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   type ReactZoomPanPinchRef,
   TransformComponent,
@@ -29,6 +30,8 @@ import {
   type Crop,
   CROP_VIEW,
   cropOf,
+  isAnimated,
+  keyZoom,
   maxZoom,
   mayAnimate,
   type View,
@@ -77,6 +80,13 @@ function CropForm({ photo, onSave }: { photo: PickedPhoto; onSave: (crop: Crop |
   const zoom = useRef<ReactZoomPanPinchRef>(null);
   const cover = loaded ? coverSize(loaded.size) : null;
   const most = loaded ? maxZoom(loaded.size) : 1;
+  const animated = useAnimated(photo);
+  const zoomTo = (scale: number) => {
+    if (!loaded || !at) return;
+    const next = zoomAround(loaded.size, at, scale);
+    zoom.current?.setTransform(next.positionX, next.positionY, next.scale, 0);
+    setAt(next);
+  };
 
   return (
     <DialogPopup className="max-w-sm" closeButtonSize="icon-sm">
@@ -167,18 +177,19 @@ function CropForm({ photo, onSave }: { photo: PickedPhoto; onSave: (crop: Crop |
               disabled={!loaded || most <= 1}
               max={most}
               min={1}
-              onChange={(event) => {
-                if (!loaded || !at) return;
-                const next = zoomAround(loaded.size, at, Number(event.currentTarget.value));
-                zoom.current?.setTransform(next.positionX, next.positionY, next.scale, 0);
-                setAt(next);
+              onChange={(event) => zoomTo(Number(event.currentTarget.value))}
+              onKeyDown={(event) => {
+                const next = keyZoom(event.key, at?.scale ?? 1, most);
+                if (next === null) return;
+                event.preventDefault();
+                zoomTo(next);
               }}
               step={0.01}
               type="range"
               value={at?.scale ?? 1}
             />
           </label>
-          {mayAnimate(photo.type) ? (
+          {animated ? (
             <p className="text-muted-foreground text-xs">
               An animated image becomes a still photo.
             </p>
@@ -197,4 +208,24 @@ function CropForm({ photo, onSave }: { photo: PickedPhoto; onSave: (crop: Crop |
       </DialogFooter>
     </DialogPopup>
   );
+}
+
+/** Whether the picked photo has more than one frame: false until its bytes are read. */
+function useAnimated(photo: PickedPhoto): boolean {
+  const [animated, setAnimated] = useState(false);
+  // Reads the picked file's bytes, an outside source, once per photo.
+  useEffect(() => {
+    if (!mayAnimate(photo.type)) return;
+    let live = true;
+    void fetch(photo.url)
+      .then((response) => response.arrayBuffer())
+      .then((buffer) => {
+        if (live) setAnimated(isAnimated(photo.type, new Uint8Array(buffer)));
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [photo.type, photo.url]);
+  return animated;
 }

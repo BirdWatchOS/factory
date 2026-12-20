@@ -1,5 +1,4 @@
 "use client";
-import { useRouter } from "next/navigation";
 import { type ReactNode, use, useEffect } from "react";
 import { browser } from "react-dom";
 
@@ -38,11 +37,14 @@ function RememberSettingsReturn(): null {
   return null;
 }
 
+/**
+ * A full page load, not a client navigation: this tab's memory of the last session (its data,
+ * its uploads, the images it kept) goes with the old page.
+ */
 function ToSignIn(): null {
-  const router = useRouter();
   useEffect(() => {
     const { pathname, search, hash } = window.location;
-    router.replace(`/sign-in${stringifySearch({ redirect: pathname + search + hash })}`);
-  }, [router]);
+    window.location.replace(`/sign-in${stringifySearch({ redirect: pathname + search + hash })}`);
+  }, []);
   return null;
 }

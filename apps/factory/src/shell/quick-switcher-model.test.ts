@@ -168,6 +168,60 @@ describe("buildSwitcherGroups", () => {
       label: "Files",
     });
   });
+
+  it("puts a page or action named exactly what was typed first", () => {
+    const agent: Mentionable = {
+      ...people[1]!,
+      actor: "user:toan+e2e-files",
+      profile: "e2e-files",
+      name: "e2e-files via Toan Nguyen",
+    };
+    const thread = { ...result, rootTitle: "Files in threads" };
+    const groups = buildSwitcherGroups({
+      query: "Files",
+      channels: [channel("files-team")],
+      people: [agent],
+      messages: [thread],
+    });
+    expect(groups.map((group) => group.value)).toEqual([
+      "actions",
+      "channels",
+      "people",
+      "threads",
+    ]);
+    expect(groups[0]?.items[0]?.value).toBe("action:files");
+    // A partial name keeps the usual order.
+    expect(
+      buildSwitcherGroups({ query: "fil", channels: [], people: [agent], messages: [] }).map(
+        (group) => group.value,
+      ),
+    ).toEqual(["people", "actions"]);
+  });
+
+  it("keeps a channel or person named exactly what was typed ahead of a page or action", () => {
+    const byChannel = buildSwitcherGroups({
+      query: "tasks",
+      channels: [channel("tasks")],
+      people: [],
+      messages: [],
+    });
+    expect(byChannel.map((group) => group.value)).toEqual(["channels", "pages"]);
+    expect(byChannel[0]?.items[0]?.value).toBe("channel:tasks");
+    expect(
+      buildSwitcherGroups({
+        query: "#Files",
+        channels: [channel("files")],
+        people: [],
+        messages: [],
+      })[0]?.items[0]?.value,
+    ).toBe("channel:files");
+    const files: Mentionable = { ...people[1]!, actor: "user:files", handle: "files" };
+    expect(
+      buildSwitcherGroups({ query: "Files", channels: [], people: [files], messages: [] }).map(
+        (group) => group.value,
+      ),
+    ).toEqual(["people", "actions"]);
+  });
 });
 
 describe("switcherListHeight", () => {

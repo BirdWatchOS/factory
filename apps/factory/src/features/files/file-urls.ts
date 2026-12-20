@@ -7,33 +7,47 @@
 // - ?link=1: JSON { url, expiresAt, file } for code that fetches the bytes itself (text cards,
 //   the file page's full text and PDF).
 //
+// Each address also carries the session's file tag (?s=, lib/file-tag.ts), so a new session never
+// reuses what the browser kept in memory for the last one.
+//
 // "Open" goes to the file page (/files/<id>, features/files/file-page.tsx) in a new tab: one file
 // at full size at an address that never expires. It is offered for the files the page shows
 // (images, video, audio, PDF and text; opensOnFilePage); for any other file the page would only
 // offer the download.
 import type { MessageView } from "~/lib/board";
+import { fileTag } from "~/lib/file-tag";
 
 import { attachmentKind } from "./file-icons";
 
 /** A file as a message carries it (lib/validators.ts fileViewV). */
 export type FileView = NonNullable<MessageView["attachments"]>[number];
 
-const base = (id: string) => `/api/files/${encodeURIComponent(id)}`;
+/**
+ * A file's address on the session file route, with the session's file tag last. The server
+ * ignores the tag; it makes each session's addresses its own, so a browser that kept a file in
+ * memory for an earlier session (which Clear-Site-Data may not reach) asks the server again.
+ */
+export function fileUrl(id: string, query: Record<string, string> = {}, tag = fileTag()): string {
+  const params = new URLSearchParams(query);
+  if (tag !== "") params.set("s", tag);
+  const search = params.toString();
+  return `/api/files/${encodeURIComponent(id)}${search === "" ? "" : `?${search}`}`;
+}
 
 export function originalUrl(id: string): string {
-  return base(id);
+  return fileUrl(id);
 }
 
 export function previewUrl(id: string): string {
-  return `${base(id)}?preview=1`;
+  return fileUrl(id, { preview: "1" });
 }
 
 export function downloadUrl(id: string): string {
-  return `${base(id)}?download=1`;
+  return fileUrl(id, { download: "1" });
 }
 
 export function linkUrl(id: string): string {
-  return `${base(id)}?link=1`;
+  return fileUrl(id, { link: "1" });
 }
 
 /** Where "Open" goes: the file page, /files/<id>. */
@@ -48,7 +62,7 @@ export function opensOnFilePage(file: Pick<FileView, "type" | "name" | "preview"
 
 /** The original again with a fresh query, so the browser asks for a new S3 link. */
 export function freshOriginalUrl(id: string, attempt: number): string {
-  return `${base(id)}?fresh=${attempt}`;
+  return fileUrl(id, { fresh: String(attempt) });
 }
 
 /** The ?link=1 answer. */

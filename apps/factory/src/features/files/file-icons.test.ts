@@ -75,6 +75,15 @@ describe("icons and labels", () => {
     expect(typeLabel(f("archive.zip", "application/zip"))).toBe("ZIP");
     expect(typeLabel(f("Dockerfile", "text/plain"))).toBe("Dockerfile");
     expect(typeLabel(f("noext", "application/octet-stream"))).toBe("File");
+  });
+
+  it("does not call a file a PNG when its bytes are not one", () => {
+    expect(typeLabel(f("e2e-trust-html-as.png", "application/octet-stream"))).toBe("File");
+    expect(typeLabel(f("report.pdf", "application/zip"))).toBe("File");
+    expect(typeLabel(f("photo.png", "image/png"))).toBe("PNG");
+    expect(typeLabel(f("photo.png", "image/jpeg"))).toBe("PNG");
+    // The type is not known yet (a chip before the upload starts): trust the name.
+    expect(typeLabel(f("photo.png", ""))).toBe("PNG");
     expect(sizeAndType({ ...f("archive.zip", "application/zip"), size: 4_299_161 })).toBe(
       "4.1 MB ZIP",
     );

@@ -304,7 +304,7 @@ function NewThreadForm({
   });
   const onCreate = useStableCallback((editor: Editor) => {
     editor.view.dom.setAttribute("aria-labelledby", `${id}-message-label`);
-    editor.view.dom.setAttribute("aria-required", "true");
+    markRequired(editor.view.dom, files.enabled);
   });
   const editor = useComposerEditor({
     initialMarkdown: draft.body,
@@ -320,6 +320,9 @@ function NewThreadForm({
     onFiles: takeFiles,
     onAttach: openPicker,
   });
+  useEffect(() => {
+    if (editor?.isInitialized && !editor.isDestroyed) markRequired(editor.view.dom, files.enabled);
+  }, [editor, files.enabled]);
   const pickerTip = useSharedTooltip(ADD_EMOJI_TIP, !!editor);
   const hasFiles = files.items.length > 0;
   const ready =
@@ -693,4 +696,10 @@ function NewThreadForm({
       />
     </DialogPopup>
   );
+}
+
+/** The message is required only where files can't be attached: a title and a file can post. */
+function markRequired(dom: HTMLElement, filesEnabled: boolean): void {
+  if (filesEnabled) dom.removeAttribute("aria-required");
+  else dom.setAttribute("aria-required", "true");
 }

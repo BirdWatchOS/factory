@@ -123,7 +123,9 @@ const rootItem = (result: SearchResult): SwitcherItem => ({
 /**
  * The groups for a query. Empty: recent roots, channels with a mention, the other channels in sidebar order,
  * pages and actions. Typed: the thread for "#12", then matching channels, people and agents, pages,
- * threads and tasks (from the server) and actions. Empty groups are left out.
+ * threads and tasks (from the server) and actions. A page or action named exactly what was typed
+ * moves to the front, unless a channel path, a person's handle or an agent profile equals it too.
+ * Empty groups are left out.
  */
 export function buildSwitcherGroups({
   query,
@@ -194,7 +196,22 @@ export function buildSwitcherGroups({
     "Actions",
     matchSorter([...SWITCHER_ACTIONS], text, { keys: ["label"] }).map(actionItem),
   );
-  return groups;
+  // A page or action named exactly what was typed ("files", "Tasks") comes first, so Enter
+  // runs it; match-sorter already puts it first in its own group. A channel or person named just
+  // as exactly keeps its place at the front: typing a channel's name still opens the channel.
+  const same = (value: string | null | undefined, typed: string) =>
+    value?.toLowerCase() === typed.toLowerCase();
+  if (
+    channels.some((channel) => same(channel.path, channelQuery)) ||
+    people.some((person) => same(person.handle, personQuery) || same(person.profile, personQuery))
+  ) {
+    return groups;
+  }
+  const named = (group: SwitcherGroup) =>
+    group.items.some(
+      (item) => (item.kind === "page" || item.kind === "action") && same(item.label, text),
+    );
+  return [...groups.filter(named), ...groups.filter((group) => !named(group))];
 }
 
 /** Heights the switcher renders: a group heading and one result row (quick-switcher.tsx). */

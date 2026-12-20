@@ -390,6 +390,63 @@
     var(--app-scrollbar-width) 100%;
 }
 
+/* A row that scrolls sideways (the Files list's kind chips) fades at an edge with more beyond it,
+   so a cut-off chip reads as "scroll for more". Nothing fades when the row fits: the scroll
+   timeline is inactive then. Browsers without scroll-driven animations show no fade. */
+@property --row-fade-start {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@property --row-fade-end {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@keyframes row-fade-start {
+  from {
+    --row-fade-start: 0px;
+  }
+  to {
+    --row-fade-start: 1.5rem;
+  }
+}
+@keyframes row-fade-end {
+  from {
+    --row-fade-end: 1.5rem;
+  }
+  to {
+    --row-fade-end: 0px;
+  }
+}
+
+@utility row-scroll-fade {
+  -webkit-mask-image: linear-gradient(
+    to right,
+    transparent,
+    black var(--row-fade-start),
+    black calc(100% - var(--row-fade-end)),
+    transparent
+  );
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    black var(--row-fade-start),
+    black calc(100% - var(--row-fade-end)),
+    transparent
+  );
+
+  @supports (animation-timeline: scroll()) {
+    animation:
+      row-fade-start 1ms linear both,
+      row-fade-end 1ms linear both;
+    animation-timeline: scroll(self x), scroll(self x);
+    animation-range:
+      0 1.5rem,
+      calc(100% - 1.5rem) 100%;
+  }
+}
+
 @utility visible-animate-spin {
   animation: var(--animate-spin);
   animation-play-state: var(--visible-animation-state, paused);

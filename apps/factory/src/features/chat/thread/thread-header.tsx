@@ -28,6 +28,7 @@ import {
 import type { TaskActions, TaskRights } from "~/features/tasks/task-actions";
 import type { MessageView } from "~/lib/board";
 import { oneLineTitle } from "~/lib/title";
+import { PANEL_SHEET_HEADER_START } from "~/shell/panel-header";
 
 export function ThreadHeader({
   board,
@@ -110,6 +111,7 @@ export function ThreadHeader({
       data-auto-height=""
       className={cn(
         "z-10 flex min-h-(--workspace-topbar-height) shrink-0 items-start gap-1 border-b bg-background ps-4 pe-2 pt-3 pb-2.5",
+        PANEL_SHEET_HEADER_START,
         scrolled ? "border-border" : "border-transparent",
       )}
     >

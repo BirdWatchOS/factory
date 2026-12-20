@@ -306,8 +306,10 @@ function ChannelTimelineBody({
               data-timeline-rows=""
               role="feed"
             >
+              {/* A feed holds only articles (axe's aria-required-children): the intro and the
+                  New thread button sit in articles of their own. */}
               {showIntro ? (
-                <div className={TIMELINE_LANE}>
+                <div aria-label={`About #${channel}`} className={TIMELINE_LANE} role="article">
                   <ChannelIntro
                     channel={channel}
                     createdAt={info.createdAt}
@@ -340,7 +342,11 @@ function ChannelTimelineBody({
               {canPost && !showIntro ? (
                 // A plain div stays outside the scroller's message visibility/read registry and
                 // the keyboard list, which walks only data-topic-card links.
-                <div className={cn(TIMELINE_LANE, "px-1 pt-2")}>
+                <div
+                  aria-label="New thread"
+                  className={cn(TIMELINE_LANE, "px-1 pt-2")}
+                  role="article"
+                >
                   <Button
                     variant="ghost"
                     size="sm"

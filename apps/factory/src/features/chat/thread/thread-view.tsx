@@ -887,21 +887,27 @@ function ThreadBody({
               // Keep the final line clear of both the pill and the bottom mask.
               style={{ paddingBottom: PANEL_END_PADDING_PX }}
             >
+              {/* A feed holds only articles (axe's aria-required-children): each item that is not a
+                  message sits in an article of its own. */}
               {failedOlder ? (
                 <MessageScrollerItem
+                  aria-label="Earlier replies"
                   className={cn("min-w-0", PANEL_INSET_CLASS)}
                   messageId="retry-older"
+                  role="article"
                 >
                   <PageRetryRow onRetry={() => retryEdge("older")} side="older" />
                 </MessageScrollerItem>
               ) : null}
               {!showOpening ? null : root.task && !root.deleted ? (
                 <MessageScrollerItem
+                  aria-label="Task details"
                   className={cn(
                     "min-w-0",
                     flashKey === "root" && "animate-message-flash rounded-lg",
                   )}
                   messageId="task"
+                  role="article"
                 >
                   <TaskDetails
                     embedded
@@ -926,12 +932,14 @@ function ThreadBody({
               )}
               {showOpening ? (
                 <MessageScrollerItem
+                  aria-label="Linked items"
                   className={cn(
                     "min-w-0",
                     PANEL_INSET_CLASS,
                     root.task && !root.deleted ? "pt-2" : "pt-3",
                   )}
                   messageId="linked"
+                  role="article"
                 >
                   <LinkedSection
                     board={board}
@@ -949,8 +957,10 @@ function ThreadBody({
               ) : null}
               {showOpening && count > 0 ? (
                 <MessageScrollerItem
+                  aria-label={countLabel}
                   className={cn("min-w-0", PANEL_INSET_CLASS)}
                   messageId="replies-divider"
+                  role="article"
                 >
                   <div className="scroll-mt-11" data-panel-section-label="replies">
                     <TimelineDivider label={countLabel} />
@@ -998,8 +1008,10 @@ function ThreadBody({
               ]}
               {failedNewer ? (
                 <MessageScrollerItem
+                  aria-label="Later replies"
                   className={cn("min-w-0", PANEL_INSET_CLASS)}
                   messageId="retry-newer"
+                  role="article"
                 >
                   <PageRetryRow onRetry={() => retryEdge("newer")} side="newer" />
                 </MessageScrollerItem>

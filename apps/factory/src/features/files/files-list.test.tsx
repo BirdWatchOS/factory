@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { FileView } from "./file-urls";
 import { FILE_ITEM, FILE_ITEM_MAIN, FILE_ITEM_THREAD } from "./file-row";
-import { FilesList, openerTarget } from "./files-list";
+import { FilesList, focusLost, initialListFocus, openerTarget } from "./files-list";
 import { rememberFilesOpener, resetFilesView, setFilesFilters } from "./files-list-store";
 import type { FileRow } from "./queries";
 
@@ -239,5 +239,38 @@ describe("the Files list", () => {
   it("offers Back to the task in a task's list", () => {
     show([]);
     expect(render({ task: 12 })).toContain('aria-label="Back to task #12"');
+  });
+});
+
+describe("focusLost", () => {
+  const body = { isConnected: true } as Element as HTMLElement;
+  it("is true when focus sits on the body or on a button that is gone", () => {
+    expect(focusLost({ activeElement: body, body })).toBe(true);
+    expect(focusLost({ activeElement: null, body })).toBe(true);
+    expect(focusLost({ activeElement: { isConnected: false } as Element, body })).toBe(true);
+  });
+
+  it("is false when something on the page still has focus", () => {
+    expect(focusLost({ activeElement: { isConnected: true } as Element, body })).toBe(false);
+  });
+});
+
+describe("initialListFocus", () => {
+  it("leaves Back from a thread to the row whose Open in thread was pressed", () => {
+    for (const lost of [true, false]) {
+      for (const touch of [true, false]) {
+        expect(initialListFocus({ opened: "f1:m1", lost, touch })).toBe("opener");
+      }
+    }
+  });
+
+  it("moves lost focus to the name filter, or to the list on a touch screen", () => {
+    expect(initialListFocus({ opened: null, lost: true, touch: false })).toBe("search");
+    expect(initialListFocus({ opened: null, lost: true, touch: true })).toBe("list");
+  });
+
+  it("leaves focus alone when something still has it", () => {
+    expect(initialListFocus({ opened: null, lost: false, touch: false })).toBeNull();
+    expect(initialListFocus({ opened: null, lost: false, touch: true })).toBeNull();
   });
 });

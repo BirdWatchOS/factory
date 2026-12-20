@@ -28,6 +28,7 @@ import {
   type RefObject,
   Suspense,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -88,9 +89,11 @@ export function usePanelPlacement(rowRef: RefObject<HTMLDivElement | null>): {
 } {
   const narrowWindow = useMediaQuery("max-lg");
   const [fits, setFits] = useState<boolean | null>(null);
-  useEffect(() => {
+  // Measured before the first paint too, so the panel never starts in one place and moves.
+  useLayoutEffect(() => {
     const row = rowRef.current;
     if (!row) return;
+    setFits(inlinePanelFits(row.clientWidth));
     return observeResize(row, (entries) => {
       const entry = entries.at(-1);
       if (entry) setFits(inlinePanelFits(entry.contentRect.width));
@@ -318,6 +321,16 @@ function InlinePanel({
   const max = panelMaxWidth(rowWidth);
   const width = clampPanelWidth(threadWidth ?? PANEL_DEFAULT_WIDTH, max);
   const closing = !open && children !== null;
+  // A panel already open when the page loads (a ?thread= link) shows at its full width at once:
+  // sliding it in would shift the page beside it. Panels opened later slide in.
+  const [openedWithPage, setOpenedWithPage] = useState(open);
+  if (openedWithPage && !open) setOpenedWithPage(false);
+  // The row is measured before the panel's first paint too (the panel sits in it), so a
+  // remembered width too wide for this row never shows for a frame and then shrinks.
+  useLayoutEffect(() => {
+    const row = panelRef.current?.parentElement;
+    if (row) setRowWidth((known) => known ?? row.clientWidth);
+  });
 
   // transitionend can be skipped (a hidden tab, a width that did not change); do not wait forever.
   useEffect(() => {
@@ -335,7 +348,9 @@ function InlinePanel({
         // Before the row is measured, hide the inline panel on narrow windows.
         !measured && "max-lg:hidden",
         "[[data-panel-animations=true]_&]:transition-[width] [[data-panel-animations=true]_&]:duration-(--panel-animation-duration) [[data-panel-animations=true]_&]:ease-out",
-        open ? "[[data-panel-animations=true]_&]:starting:w-0!" : "pointer-events-none border-l-0",
+        open
+          ? !openedWithPage && "[[data-panel-animations=true]_&]:starting:w-0!"
+          : "pointer-events-none border-l-0",
       )}
       data-panel-placement="inline"
       data-right-panel=""
