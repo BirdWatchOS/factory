@@ -3,7 +3,9 @@
 // copied media-close and media-navigation buttons. The top bar names the file, its place in the
 // gallery ("2 of 5"), who shared it and when, with Download, Open, a background switch for
 // transparent images, and Close. It shows the preview at once, then swaps to the original once it
-// has decoded when that is an image the browser shows and up to 20 MB. Zoom with the wheel, a
+// has decoded when that is an image the browser shows and up to 20 MB. While a preview is still
+// being made and the original can't stand in, it shows the blurred placeholder with a spinner;
+// the page's refetch brings the ready preview in (syncViewerFiles). Zoom with the wheel, a
 // pinch or a double click, drag to pan, up to 8x (react-zoom-pan-pinch). Keys: ← and → move,
 // + or = zoom in, - zoom out, 0 fit, Esc closes. At phone width the arrows sit at the bottom, and
 // when not zoomed a swipe moves between images and a swipe down closes. Focus stays inside while
@@ -17,6 +19,7 @@ import {
   DialogTitle,
 } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/dialog";
 import { SharedTooltipTrigger } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/shared-tooltip";
+import { Spinner } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/spinner";
 import { PREVIEW_TYPES } from "@birdwatch/factory-backend/lib/fileRules";
 import {
   ChevronLeftIcon,
@@ -42,6 +45,7 @@ import { formatFull, useTimeZone } from "~/lib/time";
 
 import { downloadUrl, openUrl, originalUrl, previewUrl } from "./file-urls";
 import { localPreview } from "./local-previews";
+import { placeholderUrl } from "./placeholder";
 import {
   closeViewer,
   stepViewer,
@@ -56,15 +60,22 @@ import {
 /** Originals up to this size replace the preview in the viewer. */
 export const VIEWER_ORIGINAL_BYTES = 20 * 1024 * 1024;
 
-/** Where the viewer starts: the tab's own copy, the preview, or the original while it has none. */
-export function viewerSources(file: ViewerItem["file"], local: string | undefined) {
+/**
+ * Where the viewer starts: the tab's own copy, the preview, or the original while it has none.
+ * `first` is null while the preview is still being made and the original is too big or not a
+ * type the browser shows: the viewer shows the placeholder until a refetch brings the preview.
+ */
+export function viewerSources(
+  file: ViewerItem["file"],
+  local: string | undefined,
+): { first: string | null; better: string | null } {
   const original =
     PREVIEW_TYPES.has(file.type) && file.size <= VIEWER_ORIGINAL_BYTES
       ? originalUrl(file.id)
       : null;
   if (local) return { first: local, better: null };
   if (file.preview === "ready") return { first: previewUrl(file.id), better: original };
-  return { first: original ?? previewUrl(file.id), better: null };
+  return { first: original, better: null };
 }
 
 type Backdrop = "dark" | "light" | "checker";
@@ -74,6 +85,27 @@ const BACKDROP_LABEL: Record<Backdrop, string> = {
   light: "Light background",
   checker: "Checkerboard background",
 };
+
+/** The blurred placeholder and a spinner, at the image's shape, while there is nothing to show. */
+function ViewerPlaceholder({ file }: { file: ViewerItem["file"] }) {
+  const placeholder = placeholderUrl(file.placeholder);
+  const ratio = file.width && file.height ? file.width / file.height : 4 / 3;
+  return (
+    <div
+      className="relative flex items-center justify-center overflow-hidden rounded-sm bg-white/5"
+      data-viewer-placeholder=""
+      style={{
+        aspectRatio: `${ratio}`,
+        width: `min(var(--media-width), calc(var(--media-height) * ${ratio}), ${file.width ?? 480}px)`,
+        ...(placeholder
+          ? { backgroundImage: `url("${placeholder}")`, backgroundSize: "cover" }
+          : {}),
+      }}
+    >
+      <Spinner size="lg" />
+    </div>
+  );
+}
 
 /** The picture of one item: the first source at once, the better one when it has decoded. */
 function ViewerImage({ item, backdrop }: { item: ViewerItem; backdrop: Backdrop }) {
@@ -95,6 +127,7 @@ function ViewerImage({ item, backdrop }: { item: ViewerItem; backdrop: Backdrop 
       live = false;
     };
   }, [better]);
+  if (!shown) return <ViewerPlaceholder file={item.file} />;
   return (
     <img
       alt={item.file.name}
@@ -295,7 +328,12 @@ function MediaViewer({ items, index }: { items: ViewerItem[]; index: number }) {
               contentClass="flex! items-center justify-center"
               wrapperClass="max-h-[var(--media-height)]! max-w-[var(--media-width)]!"
             >
-              <ViewerImage backdrop={backdrop} item={item} key={item.file.id} />
+              {/* A refetch that makes the preview ready starts the picture again from it. */}
+              <ViewerImage
+                backdrop={backdrop}
+                item={item}
+                key={`${item.file.id}:${item.file.preview}`}
+              />
             </TransformComponent>
           </TransformWrapper>
         </div>

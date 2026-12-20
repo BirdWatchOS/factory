@@ -54,6 +54,35 @@ export function closeViewer(run: (change: () => void) => void = (change) => chan
   if (opener?.isConnected) opener.focus({ preventScroll: true });
 }
 
+/** The fields of a file that change after it is shared, when its preview is made. */
+function sameView(a: FileView, b: FileView): boolean {
+  return (
+    a.preview === b.preview &&
+    a.width === b.width &&
+    a.height === b.height &&
+    a.placeholder === b.placeholder
+  );
+}
+
+/**
+ * Brings the open viewer's files up to date with a fresh copy of them (a refetch after the
+ * preview is made), so an image whose preview was still pending swaps it in. Files it does not
+ * show are ignored; nothing changes when nothing differs.
+ */
+export function syncViewerFiles(files: readonly FileView[]): void {
+  const open = useMediaViewer.getState().open;
+  if (!open || files.length === 0) return;
+  const byId = new Map(files.map((file) => [file.id, file]));
+  let changed = false;
+  const items = open.items.map((item) => {
+    const fresh = byId.get(item.file.id);
+    if (!fresh || sameView(fresh, item.file)) return item;
+    changed = true;
+    return { ...item, file: fresh };
+  });
+  if (changed) useMediaViewer.setState({ open: { ...open, items } });
+}
+
 /** Moves to the previous (-1) or next (1) image, wrapping around at the ends. */
 export function stepViewer(direction: -1 | 1): void {
   useMediaViewer.setState((state) => {

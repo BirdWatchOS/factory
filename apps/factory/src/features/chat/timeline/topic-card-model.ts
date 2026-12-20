@@ -30,8 +30,13 @@ export function mergeTimelinePages(pages: TopicThread[][]): TopicThread[] {
     });
 }
 
+/**
+ * The card's title: the thread's title, else its text's first line, else its first file's name
+ * (as the server titles a root with only files), else its number.
+ */
 export function topicTitle(thread: TopicThread): string {
-  return thread.title || titleOf(thread.root.text) || `#${thread.root.id}`;
+  const firstFile = thread.root.attachments?.[0]?.name.trim();
+  return thread.title || titleOf(thread.root.text) || firstFile || `#${thread.root.id}`;
 }
 
 type Lexer = MarkdownManager["instance"]["Lexer"];

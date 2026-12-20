@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   aspectOf,
   GAP,
+  imageInBox,
   justifiedRows,
   MAX_SINGLE_HEIGHT,
   MAX_WIDTH,
@@ -27,14 +28,69 @@ describe("singleImageBox", () => {
   });
 
   it("never grows an image past its own pixels", () => {
-    expect(singleImageBox({ width: 64, height: 48 })).toEqual({ width: 64, height: 48 });
+    expect(singleImageBox({ width: 64, height: 48 })).toEqual({
+      width: 64,
+      height: 48,
+      image: { width: 64, height: 48 },
+    });
   });
 
-  it("puts a tiny image in a 48 px box at its shape", () => {
-    expect(singleImageBox({ width: 16, height: 16 })).toEqual({ width: MIN_BOX, height: MIN_BOX });
-    const box = singleImageBox({ width: 20, height: 10 });
-    expect(box.height).toBe(MIN_BOX);
-    expect(box.width).toBe(96);
+  it("puts a tiny image in the middle of a 48 px box at its own size", () => {
+    expect(singleImageBox({ width: 16, height: 16 })).toEqual({
+      width: MIN_BOX,
+      height: MIN_BOX,
+      image: { width: 16, height: 16 },
+    });
+    expect(singleImageBox({ width: 20, height: 10 })).toEqual({
+      width: MIN_BOX,
+      height: MIN_BOX,
+      image: { width: 20, height: 10 },
+    });
+  });
+
+  it("keeps a full-page screenshot within 360 px high and at least 48 px wide", () => {
+    const box = singleImageBox({ width: 1440, height: 30000 });
+    expect(box.width).toBe(MIN_BOX);
+    expect(box.height).toBe(MAX_SINGLE_HEIGHT);
+    close(box.image.height, MAX_SINGLE_HEIGHT);
+    close(box.image.width, 17.28);
+  });
+
+  it("keeps a thin strip within 480 px wide and at least 48 px high", () => {
+    const banner = singleImageBox({ width: 2000, height: 100 });
+    expect(banner).toEqual({
+      width: MAX_WIDTH,
+      height: MIN_BOX,
+      image: { width: 480, height: 24 },
+    });
+    const sliver = singleImageBox({ width: 1000, height: 10 });
+    expect(sliver.width).toBe(MAX_WIDTH);
+    expect(sliver.height).toBe(MIN_BOX);
+    close(sliver.image.height, 4.8);
+  });
+
+  it("never makes a box past 480 x 360 px or under 48 px", () => {
+    const sizes: [number, number][] = [
+      [1440, 30000],
+      [1080, 20000],
+      [4, 400],
+      [2000, 100],
+      [1000, 10],
+      [20, 10],
+      [16, 16],
+      [1, 1],
+      [100000, 1],
+      [1, 100000],
+    ];
+    for (const [width, height] of sizes) {
+      const box = singleImageBox({ width, height });
+      expect(box.width).toBeGreaterThanOrEqual(MIN_BOX);
+      expect(box.height).toBeGreaterThanOrEqual(MIN_BOX);
+      expect(box.width).toBeLessThanOrEqual(MAX_WIDTH);
+      expect(box.height).toBeLessThanOrEqual(MAX_SINGLE_HEIGHT);
+      expect(box.image.width).toBeLessThanOrEqual(Math.min(width, box.width));
+      expect(box.image.height).toBeLessThanOrEqual(Math.min(height, box.height) + 0.01);
+    }
   });
 
   it("uses 4:3 while the size is unknown", () => {
@@ -42,6 +98,24 @@ describe("singleImageBox", () => {
     expect(box.width).toBe(MAX_WIDTH);
     close(box.height, 360);
     expect(aspectOf({ width: 0, height: 10 })).toBeCloseTo(4 / 3);
+  });
+});
+
+describe("imageInBox", () => {
+  it("fills a box of the same shape", () => {
+    expect(imageInBox({ width: 480, height: 270 }, 16 / 9)).toEqual({ width: 1, height: 1 });
+  });
+
+  it("centres a tall image in a wider box by its width", () => {
+    const share = imageInBox({ width: 48, height: 360 }, 1440 / 30000);
+    close(share.width, 17.28 / 48, 3);
+    expect(share.height).toBe(1);
+  });
+
+  it("centres a wide image in a taller box by its height", () => {
+    const share = imageInBox({ width: 480, height: 48 }, 20);
+    expect(share.width).toBe(1);
+    close(share.height, 0.5, 3);
   });
 });
 
@@ -74,14 +148,16 @@ describe("justifiedRows", () => {
       const rows = justifiedRows(images);
       const placed = rows.flatMap((row) => row.tiles.map((tile) => tile.index));
       expect(placed).toEqual(images.map((_, index) => index));
-      const clamp = count <= 3 ? { min: 120, max: 240 } : { min: 120, max: 160 };
+      const clamp = count <= 4 ? { min: 120, max: 240 } : { min: 120, max: 160 };
       for (const row of rows) {
         expect(row.width).toBeLessThanOrEqual(MAX_WIDTH + 0.01);
         expect(row.height).toBeGreaterThanOrEqual(clamp.min - 0.01);
         expect(row.height).toBeLessThanOrEqual(clamp.max + 0.01);
         for (const tile of row.tiles) {
-          // Every tile keeps the image's own shape: nothing is cropped.
-          close(tile.width / tile.height, aspectOf(images[tile.index]!), 1);
+          // Every tile keeps the image's own shape (nothing is cropped), or is 48 px wide.
+          expect(tile.aspect).toBeCloseTo(aspectOf(images[tile.index]!), 5);
+          if (tile.width > MIN_BOX) close(tile.width / tile.height, tile.aspect, 1);
+          expect(tile.width).toBeGreaterThanOrEqual(MIN_BOX);
           close(tile.height, row.height, 1);
         }
         const used = row.tiles.reduce((sum, tile) => sum + tile.width, 0);
@@ -120,6 +196,29 @@ describe("justifiedRows", () => {
     expect(rows.map((row) => row.tiles.length)).toEqual([1, 1]);
     expect(rows[0]!.width).toBeLessThanOrEqual(MAX_WIDTH);
     close(rows[0]!.tiles[0]!.width / rows[0]!.tiles[0]!.height, 10);
+  });
+
+  it("justifies 4 images like 2 or 3: rows up to 240 px that fill the width", () => {
+    const rows = justifiedRows([shapes.photo, shapes.photo, shapes.photo, shapes.photo]);
+    expect(rows.map((row) => row.tiles.length)).toEqual([2, 2]);
+    for (const row of rows) close(row.width, MAX_WIDTH, 0);
+    const phones = justifiedRows(Array.from({ length: 4 }, () => ({ width: 1170, height: 2532 })));
+    for (const row of phones) expect(row.height).toBe(240);
+  });
+
+  it("gives a very tall image a 48 px tile, without going past the box", () => {
+    const strip = { width: 1440, height: 30000 };
+    const rows = justifiedRows([strip, shapes.square, strip]);
+    expect(rows).toHaveLength(1);
+    const [row] = rows;
+    expect(row!.tiles[0]!.width).toBe(MIN_BOX);
+    expect(row!.tiles[2]!.width).toBe(MIN_BOX);
+    expect(row!.width).toBeLessThanOrEqual(MAX_WIDTH);
+    const tall = justifiedRows(Array.from({ length: 10 }, () => strip));
+    for (const each of tall) {
+      expect(each.width).toBeLessThanOrEqual(MAX_WIDTH);
+      for (const tile of each.tiles) expect(tile.width).toBe(MIN_BOX);
+    }
   });
 
   it("sums the rows into one box", () => {

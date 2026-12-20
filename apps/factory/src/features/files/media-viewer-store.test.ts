@@ -6,6 +6,7 @@ import {
   openViewer,
   stepViewer,
   swipeAction,
+  syncViewerFiles,
   useMediaViewer,
   viewerAnnouncement,
   viewerKeyAction,
@@ -100,6 +101,29 @@ describe("the store", () => {
 
   it("does not open an empty gallery", () => {
     openViewer([], 0);
+    expect(useMediaViewer.getState().open).toBeNull();
+  });
+});
+
+describe("syncViewerFiles", () => {
+  beforeEach(() => useMediaViewer.setState({ open: null }));
+
+  it("brings a preview made while the viewer is open into the viewer", () => {
+    const pending = { ...item("a"), file: { ...item("a").file, preview: "pending" as const } };
+    openViewer([pending, item("b")], 0);
+    const before = useMediaViewer.getState().open;
+    syncViewerFiles([item("b").file]);
+    // Nothing differs: the same state, so nothing renders again.
+    expect(useMediaViewer.getState().open).toBe(before);
+    syncViewerFiles([item("a").file, item("z").file]);
+    const open = useMediaViewer.getState().open!;
+    expect(open.items[0]!.file.preview).toBe("ready");
+    expect(open.items).toHaveLength(2);
+    expect(open.index).toBe(0);
+  });
+
+  it("does nothing while the viewer is closed", () => {
+    syncViewerFiles([item("a").file]);
     expect(useMediaViewer.getState().open).toBeNull();
   });
 });

@@ -1,7 +1,8 @@
 // A send the server has not stored yet. The row is the same element before and after the
 // server answers (same React key), so only these marks change: "Sending…" where the time goes,
-// and slightly dimmed text. Its files show from the tab's own copies (features/files/
-// local-previews.ts), which the stored row keeps using, so its images never flash.
+// and slightly dimmed text. Not built yet: a pending row carries no files, because attaching
+// from the composer is still to come. When it is, the row shows them from the tab's own copies
+// (features/files/local-previews.ts), which the stored row keeps using, so images never flash.
 import { Spinner } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/spinner";
 
 /** Pending rows read a little lighter until they are stored. */

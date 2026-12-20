@@ -28,6 +28,8 @@ describe("the reserved body", () => {
     expect(hasFooter(3)).toBe(false);
     expect(hasFooter(12)).toBe(true);
     expect(hasFooter(null)).toBe(true);
+    // A file that wraps long lines can overflow with fewer than 12.
+    expect(hasFooter(3, true)).toBe(true);
   });
 });
 

@@ -1,8 +1,10 @@
 // An image in a message. Its box has its final size from the stored width and height before any
 // pixel loads, so nothing moves. The box shows the blurred placeholder (ThumbHash), then the
 // preview fades in over 150 ms (no fade with reduced motion, or when it is already in the cache).
-// A preview that is still being made for more than 2 s is replaced by the original when that is
-// small enough to show. Animated images show their still preview with a badge and play once they
+// A box bigger than the image (a tiny icon, a thin strip) shows the image in its middle at its
+// fitted size, on the muted backing. A preview that is still being made for more than 2 s is
+// replaced by the original when that is small enough to show; when the preview arrives, the
+// original stays on screen until the preview has loaded over it. Animated images show their still preview with a badge and play once they
 // scroll into view (up to 5 MB, unless the reader prefers reduced motion); larger ones play on a
 // click. Transparent images draw on a light backing in dark mode. A tile is a button that opens
 // the viewer.
@@ -15,7 +17,7 @@ import { type CSSProperties, type MouseEvent, useRef, useState } from "react";
 
 import { formatFileSize } from "./file-icons";
 import { type FileView, originalUrl, previewUrl } from "./file-urls";
-import { ATTACHMENT_GROUP, HoverActions } from "./hover-actions";
+import { ATTACHMENT_GROUP, FULL_ACTIONS_MIN_WIDTH, HoverActions } from "./hover-actions";
 import { type Box, singleImageBox } from "./layout";
 import { localPreview } from "./local-previews";
 import { placeholderUrl } from "./placeholder";
@@ -55,8 +57,21 @@ export function tileSource(input: {
   return null;
 }
 
-/** One image picture that fades in once it has loaded, unless it was ready at once. */
-function FadeImage({ src, alt, className }: { src: string; alt: string; className?: string }) {
+/**
+ * One image picture that fades in once it has loaded, unless it was ready at once. `onShown` runs
+ * when it is on screen (loaded, or already decoded from the cache).
+ */
+function FadeImage({
+  src,
+  alt,
+  onShown,
+  className,
+}: {
+  src: string;
+  alt: string;
+  onShown?: () => void;
+  className?: string;
+}) {
   const [state, setState] = useState<"loading" | "instant" | "loaded">("loading");
   return (
     <img
@@ -70,16 +85,30 @@ function FadeImage({ src, alt, className }: { src: string; alt: string; classNam
       decoding="async"
       draggable={false}
       loading="lazy"
-      onLoad={() => setState((current) => (current === "loading" ? "loaded" : current))}
+      onLoad={() => {
+        setState((current) => (current === "loading" ? "loaded" : current));
+        onShown?.();
+      }}
       ref={(image) => {
         // Already decoded from the cache when it mounts: no fade.
         if (image?.complete && image.naturalWidth > 0) {
           setState((current) => (current === "loading" ? "instant" : current));
+          onShown?.();
         }
       }}
       src={src}
     />
   );
+}
+
+/**
+ * The pictures to draw, bottom first: the last one that finished loading stays under a new source
+ * until that one has loaded too, so a swap (the original, then the preview) never flashes back
+ * to the placeholder.
+ */
+export function pictureStack(src: string | null, settled: string | null): string[] {
+  if (!src) return settled ? [settled] : [];
+  return settled && settled !== src ? [settled, src] : [src];
 }
 
 export interface ImageTileProps {
@@ -90,6 +119,13 @@ export interface ImageTileProps {
   messageLink?: (() => string) | undefined;
   /** Its box: a fixed size, or a share of a justified row (flex). */
   style: CSSProperties;
+  /** The box's size at full width, in px (layout.ts). */
+  box: Box;
+  /**
+   * The image inside the box, as shares of its width and height (layout.ts imageInBox): less
+   * than 1 when the box is wider or taller than the image, which then sits in the middle.
+   */
+  picture?: Box;
   /** Show the Download, Open and Copy link overlay. */
   actions?: boolean;
   className?: string;
@@ -101,6 +137,8 @@ export function ImageTile({
   onOpen,
   messageLink,
   style,
+  box,
+  picture = { width: 1, height: 1 },
   actions = true,
   className,
 }: ImageTileProps) {
@@ -111,6 +149,7 @@ export function ImageTile({
   const slow = useAfter(pending && near, 2000);
   const spinner = useAfter(pending && near, 1000);
   const [play, setPlay] = useState(false);
+  const [settled, setSettled] = useState<string | null>(null);
   const local = localPreview(file.id);
   const placeholder = placeholderUrl(file.placeholder);
   const src = tileSource({ file, local, slow });
@@ -118,6 +157,7 @@ export function ImageTile({
   const autoPlays = !reduceMotion && file.size <= INLINE_ORIGINAL_BYTES;
   const playing = animated && (play || (autoPlays && near));
   const original = playing && src !== originalUrl(file.id) ? originalUrl(file.id) : null;
+  const fills = picture.width >= 1 && picture.height >= 1;
 
   const open = (event: MouseEvent<HTMLButtonElement>) => onOpen(event.currentTarget);
 
@@ -131,12 +171,7 @@ export function ImageTile({
       )}
       data-attachment=""
       ref={frame}
-      style={{
-        ...style,
-        ...(placeholder
-          ? { backgroundImage: `url("${placeholder}")`, backgroundSize: "cover" }
-          : {}),
-      }}
+      style={style}
     >
       <button
         aria-label={label}
@@ -144,9 +179,29 @@ export function ImageTile({
         onClick={open}
         type="button"
       >
-        {src ? <FadeImage alt={file.name} key={src} src={src} /> : null}
-        {original ? <FadeImage alt="" key={original} src={original} /> : null}
-        {!src && !placeholder && spinner ? (
+        <span
+          className={cn("absolute", fills ? "inset-0" : "inset-0 m-auto")}
+          data-picture=""
+          style={{
+            ...(fills
+              ? {}
+              : { width: `${picture.width * 100}%`, height: `${picture.height * 100}%` }),
+            ...(placeholder
+              ? { backgroundImage: `url("${placeholder}")`, backgroundSize: "cover" }
+              : {}),
+          }}
+        >
+          {pictureStack(src, settled).map((source) => (
+            <FadeImage
+              alt={source === src ? file.name : ""}
+              key={source}
+              onShown={source === src ? () => setSettled(source) : undefined}
+              src={source}
+            />
+          ))}
+          {original ? <FadeImage alt="" key={original} src={original} /> : null}
+        </span>
+        {!src && !settled && !placeholder && spinner ? (
           <span className="absolute inset-0 flex items-center justify-center">
             <Spinner size="xs" tone="muted" />
           </span>
@@ -167,7 +222,13 @@ export function ImageTile({
           <PlayIcon aria-hidden="true" className="size-4" />
         </button>
       ) : null}
-      {actions ? <HoverActions file={file} messageLink={messageLink} /> : null}
+      {actions ? (
+        <HoverActions
+          file={file}
+          messageLink={messageLink}
+          narrow={box.width < FULL_ACTIONS_MIN_WIDTH}
+        />
+      ) : null}
     </div>
   );
 }
@@ -185,13 +246,15 @@ export function SingleImage({
   onOpen: (index: number, opener: HTMLElement) => void;
   messageLink?: (() => string) | undefined;
 }) {
-  const box: Box = singleImageBox(file);
+  const box = singleImageBox(file);
   return (
     <ImageTile
+      box={box}
       file={file}
       label={imageLabel(file.name, 0, 1, by)}
       messageLink={messageLink}
       onOpen={(opener) => onOpen(0, opener)}
+      picture={{ width: box.image.width / box.width, height: box.image.height / box.height }}
       style={{
         width: `${box.width}px`,
         maxWidth: "100%",

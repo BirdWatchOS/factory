@@ -6,7 +6,11 @@
 // - ?preview=1: the WebP preview, which the browser may keep for a day and check in the background;
 // - ?link=1: JSON { url, expiresAt, file } for code that fetches the bytes itself (text cards).
 //
-// "Open" goes to the original in a new tab for now; the file page (/files/<id>) takes its place.
+// "Open" goes to the original in a new tab for now, and only for the types the route sends inline
+// (images, video, audio and PDF; opensInline): for any other type the route answers with a
+// download, so Open would only do what Download does. The file page (/files/<id>) takes its place.
+import { INLINE_TYPES } from "@birdwatch/factory-backend/lib/fileRules";
+
 import type { MessageView } from "~/lib/board";
 
 /** A file as a message carries it (lib/validators.ts fileViewV). */
@@ -33,6 +37,11 @@ export function linkUrl(id: string): string {
 /** Where "Open" goes: the file at full size in a new tab. */
 export function openUrl(id: string): string {
   return base(id);
+}
+
+/** Whether the original opens in the browser (so "Open" is offered) rather than downloading. */
+export function opensInline(file: Pick<FileView, "type">): boolean {
+  return INLINE_TYPES.has(file.type);
 }
 
 /** The original again with a fresh query, so the browser asks for a new S3 link. */

@@ -79,6 +79,25 @@ describe("titles and previews", () => {
       "#12",
     );
   });
+  it("names a thread of only files after its first file, as the server does", () => {
+    const shot = {
+      id: "att_a",
+      name: "screenshot.png",
+      type: "image/png",
+      size: 1000,
+      width: 64,
+      height: 48,
+      durationMs: null,
+      animated: false,
+      hasAlpha: false,
+      lines: null,
+      placeholder: null,
+      preview: "ready" as const,
+      scan: "off" as const,
+    };
+    const root = { ...thread("12").root, text: "", attachments: [shot] };
+    expect(topicTitle(thread("12", { title: "", root }))).toBe("screenshot.png");
+  });
   it.each([
     ["Topic\n\nA **body**", "A **body**"],
     ["# Topic\n\nA body", "A body"],

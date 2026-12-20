@@ -6,12 +6,19 @@ import { AttachmentList } from "./attachment-list";
 import { attachmentsLabel, groupAttachments, showsInline } from "./attachments";
 import { FileCard, fileCardLabel } from "./file-card";
 import type { FileView } from "./file-urls";
-import { HoverActions, hoverActionLabels } from "./hover-actions";
-import { animatedBadge, imageLabel, tileSource } from "./image-attachment";
+import {
+  FULL_ACTIONS_MIN_WIDTH,
+  HoverActions,
+  hoverActionLabels,
+  hoverActionSet,
+  hoverActionsWidth,
+} from "./hover-actions";
+import { animatedBadge, imageLabel, pictureStack, tileSource } from "./image-attachment";
 import {
   MEDIA_ERR_NETWORK,
   MEDIA_ERR_SRC_NOT_SUPPORTED,
   mediaErrorAction,
+  mediaProblemText,
 } from "./video-attachment";
 
 vi.mock("~/features/chat/queries", () => ({
@@ -113,17 +120,60 @@ describe("labels", () => {
       open: "Open report.pdf",
       copy: "Copy link to message",
     });
-    const html = renderToStaticMarkup(
-      <HoverActions file={{ id: "att_x", name: "report.pdf" }} messageLink={() => "x"} />,
-    );
+    const pdf = { id: "att_x", name: "report.pdf", type: "application/pdf" };
+    const html = renderToStaticMarkup(<HoverActions file={pdf} messageLink={() => "x"} />);
     expect(html).toContain('aria-label="Download report.pdf"');
     expect(html).toContain('href="/api/files/att_x?download=1"');
     expect(html).toContain('aria-label="Open report.pdf"');
     expect(html).toContain('aria-label="Copy link to message"');
     // Without a stored message there is nothing to link to.
+    expect(renderToStaticMarkup(<HoverActions file={pdf} />)).not.toContain("Copy link");
+  });
+
+  it("offers Open only for files the browser shows, and Download only on narrow tiles", () => {
+    const log = { type: "text/plain" };
+    expect(hoverActionSet({ file: log, link: true })).toEqual({
+      download: true,
+      open: false,
+      copy: true,
+    });
+    expect(hoverActionSet({ file: { type: "image/png" }, link: true })).toEqual({
+      download: true,
+      open: true,
+      copy: true,
+    });
+    expect(hoverActionSet({ file: { type: "image/png" }, link: true, narrow: true })).toEqual({
+      download: true,
+      open: false,
+      copy: false,
+    });
+    // A PDF card opens the file and has its own Download: the overlay adds only Copy link.
     expect(
-      renderToStaticMarkup(<HoverActions file={{ id: "att_x", name: "report.pdf" }} />),
-    ).not.toContain("Copy link");
+      hoverActionSet({
+        file: { type: "application/pdf" },
+        link: true,
+        ownOpen: true,
+        ownDownload: true,
+      }),
+    ).toEqual({ download: false, open: false, copy: true });
+    expect(hoverActionsWidth(3)).toBe(84);
+    expect(FULL_ACTIONS_MIN_WIDTH).toBeGreaterThan(hoverActionsWidth(3));
+  });
+
+  it("keeps a file card's hover overlay off its own actions and its name", () => {
+    const pdf = file("p", { name: "doc.pdf", type: "application/pdf" });
+    const html = renderToStaticMarkup(
+      <FileCard action="open" file={pdf} messageLink={() => "x"} />,
+    );
+    expect(html.match(/aria-label="Download doc.pdf"/g)).toHaveLength(1);
+    expect(html).not.toContain('aria-label="Open doc.pdf"');
+    expect(html).toContain('aria-label="Copy link to message"');
+    expect(html).toContain(`padding-inline-end:${hoverActionsWidth(1) + 4}px`);
+    const zip = file("z", { name: "a.zip", type: "application/zip" });
+    const card = renderToStaticMarkup(<FileCard file={zip} />);
+    // The whole card downloads, and a ZIP never opens: no overlay, no room kept for one.
+    expect(card).not.toContain("data-attachment-actions");
+    expect(card).not.toContain("padding-inline-end");
   });
 
   it("names cards by what they do, their size and type", () => {
@@ -146,6 +196,28 @@ describe("images", () => {
     expect(tileSource({ file: pending, local: undefined, slow: true })).toBe("/api/files/a");
     const big = file("b", { preview: "pending", size: 6 * 1024 * 1024 });
     expect(tileSource({ file: big, local: undefined, slow: true })).toBeNull();
+  });
+
+  it("keeps the last loaded picture under a new source until that one loads", () => {
+    expect(pictureStack(null, null)).toEqual([]);
+    expect(pictureStack("/p", null)).toEqual(["/p"]);
+    expect(pictureStack("/p", "/p")).toEqual(["/p"]);
+    expect(pictureStack("/api/files/a?preview=1", "/api/files/a")).toEqual([
+      "/api/files/a",
+      "/api/files/a?preview=1",
+    ]);
+    expect(pictureStack(null, "/api/files/a")).toEqual(["/api/files/a"]);
+  });
+
+  it("puts a tiny image in the middle of a 48 px box, not scaled up", () => {
+    const html = renderToStaticMarkup(
+      <AttachmentList message={message([file("i", { width: 16, height: 16 })])} />,
+    );
+    expect(html).toContain("width:48px");
+    expect(html).toMatch(/data-picture="" style="width:33\.3\d*%;height:33\.3\d*%/);
+    // Too narrow for every action: Download only.
+    expect(html).toContain('aria-label="Download i.png"');
+    expect(html).not.toContain('aria-label="Open i.png"');
   });
 
   it("badges animated images, with the size when they wait for a click", () => {
@@ -184,10 +256,36 @@ describe("text cards", () => {
     );
     expect(html).toContain("height:76px");
     expect(html).toContain('aria-label="Download app.log"');
+    // The route sends text as a download, so there is no Open that would do the same.
+    expect(html).not.toContain("Open app.log");
+    // A log wraps long lines, so its footer row (for Expand) is there from the start.
+    expect(html).toContain('aria-expanded="false"');
   });
 });
 
 describe("video", () => {
+  it("says why a video can't play, and offers the download only when the file is there", () => {
+    expect(mediaProblemText("unsupported", "video")).toEqual({
+      text: "This video can't play in this browser.",
+      download: true,
+    });
+    expect(mediaProblemText("missing", "audio")).toEqual({
+      text: "This file is no longer available.",
+      download: false,
+    });
+  });
+
+  it("reserves a phone video's box at its real shape", () => {
+    const video = file("v", {
+      name: "clip.mov",
+      type: "video/quicktime",
+      width: 1080,
+      height: 1920,
+    });
+    const html = renderToStaticMarkup(<AttachmentList message={message([video])} />);
+    expect(html).toContain("aspect-ratio:202.5 / 360");
+  });
+
   it("turns a video the browser can't decode into a card, and refreshes an expired link", () => {
     expect(
       mediaErrorAction({ code: MEDIA_ERR_SRC_NOT_SUPPORTED, sinceSourceMs: 500, refreshes: 0 }),

@@ -1,8 +1,9 @@
 // The files this tab uploaded, by file ID, for the life of the tab: the name, and for images and
 // videos the local copy (a blob: URL of the picked file) with its size in pixels. A message sent
 // from this tab shows its files from these copies, before and after the server stores it, so the
-// stored row draws the same pixels with no flash and no request. The composer's upload queue
-// fills it; nothing here is ever sent anywhere.
+// stored row draws the same pixels with no flash and no request. Nothing fills it yet: the
+// composer's upload queue will, once attaching from the composer is built. Nothing here is ever
+// sent anywhere.
 
 export interface LocalFile {
   name: string;

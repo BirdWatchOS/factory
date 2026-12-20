@@ -1,5 +1,5 @@
 // A text file in a message (plain text, logs, code, JSON, CSV, Markdown, and names such as
-// Dockerfile): a card with a header (icon, name, size, Download, Open) and a body with the file's
+// Dockerfile): a card with a header (icon, name, size, Download) and a body with the file's
 // first lines as a highlighted code block, through the app's Markdown component, whose lazily
 // loaded highlighter does the work.
 //
@@ -8,20 +8,23 @@
 // the card nears the viewport: a fresh link from ?link=1, then the first 64 KB of the file from S3
 // (a Range request), cut at the last whole line, at most 200 lines, cached by file ID (a file's
 // bytes never change). It shows 12 lines; Expand shows up to 200, with a footer when the file is
-// longer. If the lines can't be fetched, the reserved body says so and offers the download.
+// longer. Logs and plain text wrap long lines, so even a few lines can be taller than the body:
+// the card measures that once they show, fades the bottom edge and offers Expand. If the lines
+// can't be fetched, the reserved body says so and offers the download. There is no Open: the
+// session file route sends text as a download, so the full text waits for the file page.
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
 import { Button } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/button";
 import { SharedTooltipTrigger } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/shared-tooltip";
 import { middleTruncateAttachmentName } from "@birdwatch/factory-ui/src/vendor/t3code/components/composerInlineChip";
 import { useQuery } from "@tanstack/react-query";
-import { ChevronDownIcon, DownloadIcon, ExternalLinkIcon, LinkIcon } from "lucide-react";
-import { useRef, useState } from "react";
+import { ChevronDownIcon, DownloadIcon, LinkIcon } from "lucide-react";
+import { type RefObject, useEffect, useRef, useState } from "react";
 
 import { CopyButton } from "~/components/copy-button";
 import { MessageText } from "~/components/message-text";
 
 import { FILE_ICONS, fileIconName, formatFileSize, languageFor, wrapsLines } from "./file-icons";
-import { downloadUrl, fetchFileLink, type FileView, openUrl } from "./file-urls";
+import { downloadUrl, fetchFileLink, type FileView } from "./file-urls";
 import { ATTACHMENT_GROUP, hoverActionLabels } from "./hover-actions";
 import { useInView } from "./use-in-view";
 
@@ -96,9 +99,34 @@ async function loadHead(
   return headLines(text, file.size <= HEAD_BYTES);
 }
 
-/** Whether a card keeps a footer row for Expand: its file may have more than 12 lines. */
-export function hasFooter(lines: number | null): boolean {
-  return lines === null || lines >= SHOWN_LINES;
+/**
+ * Whether a card keeps a footer row for Expand from the start, so it keeps its height when the
+ * lines arrive: its file may have more than 12 lines, or it wraps long lines (which can overflow
+ * the body with fewer).
+ */
+export function hasFooter(lines: number | null, wraps = false): boolean {
+  return wraps || lines === null || lines >= SHOWN_LINES;
+}
+
+/** Whether the body's content is taller than the body, measured whenever either changes size. */
+function useOverflows(
+  body: RefObject<HTMLElement | null>,
+  content: RefObject<HTMLElement | null>,
+  active: boolean,
+): boolean {
+  const [overflows, setOverflows] = useState(false);
+  useEffect(() => {
+    const outer = body.current;
+    const inner = content.current;
+    if (!active || !outer || !inner || typeof ResizeObserver === "undefined") return;
+    const measure = () => setOverflows(inner.scrollHeight > outer.clientHeight + 1);
+    const observer = new ResizeObserver(measure);
+    observer.observe(outer);
+    observer.observe(inner);
+    measure();
+    return () => observer.disconnect();
+  }, [body, content, active]);
+  return overflows;
 }
 
 /** The footer of an expanded card whose file is longer: "Showing the first 200 lines of 1.2 MB". */
@@ -114,6 +142,8 @@ export function TextAttachment({
   messageLink?: (() => string) | undefined;
 }) {
   const card = useRef<HTMLDivElement>(null);
+  const body = useRef<HTMLDivElement>(null);
+  const content = useRef<HTMLDivElement>(null);
   const near = useInView(card, "400px");
   const [expanded, setExpanded] = useState(false);
   const head = useQuery({
@@ -129,11 +159,13 @@ export function TextAttachment({
   const wrap = wrapsLines(file);
   const lines = head.data?.lines ?? [];
   const shown = expanded ? lines : lines.slice(0, SHOWN_LINES);
-  const canExpand = lines.length > SHOWN_LINES;
+  // Measured only while collapsed: expanded, the body scrolls on its own.
+  const overflows = useOverflows(body, content, !expanded && head.data !== undefined);
+  const canExpand = lines.length > SHOWN_LINES || overflows || expanded;
   const reserved = reservedHeight(file.lines);
-  // The footer's row is there from the start whenever the file may be longer than 12 lines, so
-  // the card keeps its height when the lines arrive.
-  const footer = hasFooter(file.lines);
+  // The footer's row is there from the start whenever the file may be longer than 12 lines or
+  // wraps, so the card keeps its height when the lines arrive.
+  const footer = hasFooter(file.lines, wrap) || canExpand;
 
   return (
     <div
@@ -174,19 +206,6 @@ export function TextAttachment({
           >
             <DownloadIcon aria-hidden="true" className="size-3" />
           </SharedTooltipTrigger>
-          <SharedTooltipTrigger
-            label="Open"
-            render={
-              <Button
-                aria-label={labels.open}
-                render={<a href={openUrl(file.id)} rel="noopener" target="_blank" />}
-                size="icon-xs"
-                variant="ghost-muted"
-              />
-            }
-          >
-            <ExternalLinkIcon aria-hidden="true" className="size-3" />
-          </SharedTooltipTrigger>
         </span>
       </div>
       <div
@@ -195,6 +214,7 @@ export function TextAttachment({
           expanded && "max-h-[60vh] overflow-y-auto",
         )}
         data-wrap={wrap ? "" : undefined}
+        ref={body}
         style={expanded ? { minHeight: `${reserved}px` } : { height: `${reserved}px` }}
       >
         {head.isError ? (
@@ -209,7 +229,16 @@ export function TextAttachment({
             </a>
           </div>
         ) : head.data ? (
-          <MessageText text={fenced(shown, languageFor(file))} />
+          <div ref={content}>
+            <MessageText text={fenced(shown, languageFor(file))} />
+          </div>
+        ) : null}
+        {overflows && !expanded ? (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-8 bg-linear-to-t from-card to-transparent"
+            data-text-fade=""
+          />
         ) : null}
       </div>
       {footer ? (
@@ -232,15 +261,6 @@ export function TextAttachment({
           {expanded && head.data?.more ? (
             <span className="min-w-0">
               {moreText(lines.length, file.size)} ·{" "}
-              <a
-                className="underline underline-offset-2"
-                href={openUrl(file.id)}
-                rel="noopener"
-                target="_blank"
-              >
-                Open
-              </a>{" "}
-              ·{" "}
               <a
                 className="underline underline-offset-2"
                 download={file.name}

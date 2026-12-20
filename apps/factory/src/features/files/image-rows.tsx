@@ -1,10 +1,11 @@
 // Two to ten images of one message, in justified rows (layout.ts justifiedRows): every image at
 // its real shape, none cropped, none hidden. Each row keeps its width from the layout, up to the
-// column's width; its tiles share it by their shapes (flex-grow by aspect ratio), so a narrower
-// column scales the whole row down and every tile keeps its shape and the row one height.
+// column's width; its tiles share it by their widths (flex-grow by the tile's own shape), so a
+// narrower column scales the whole row down and every tile keeps its shape and the row one
+// height. A very tall image's tile is 48 px wide, with the image in its middle.
 import type { FileView } from "./file-urls";
 import { ImageTile, imageLabel } from "./image-attachment";
-import { justifiedRows } from "./layout";
+import { imageInBox, justifiedRows } from "./layout";
 
 export function ImageRows({
   files,
@@ -29,14 +30,17 @@ export function ImageRows({
         >
           {row.tiles.map((tile) => {
             const file = files[tile.index]!;
+            const shape = tile.width / tile.height;
             return (
               <ImageTile
+                box={tile}
                 file={file}
                 key={file.id}
                 label={imageLabel(file.name, tile.index, files.length, by)}
                 messageLink={messageLink}
                 onOpen={(opener) => onOpen(tile.index, opener)}
-                style={{ flex: `${tile.aspect} 1 0%`, aspectRatio: `${tile.aspect}` }}
+                picture={imageInBox(tile, tile.aspect)}
+                style={{ flex: `${shape} 1 0%`, aspectRatio: `${shape}` }}
               />
             );
           })}

@@ -1,9 +1,11 @@
 // A message's attachments, under its text and before its labels: images as one group (one image
 // in its own box, more in justified rows), then videos, audio, PDFs, text files and other files,
 // each in the order they were attached. Every box reserves its final size from the stored fields,
-// so nothing moves when it loads. The one switch on the malware scan's state is here: while
+// so nothing moves when it loads. A refetch also refreshes these files in the open viewer, so a
+// preview made while it is open swaps in. The one switch on the malware scan's state is here: while
 // scanning is off (scan = 'off') only the first branch runs.
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
+import { useEffect } from "react";
 
 import { authorDisplay } from "~/components/actor-name";
 import { useActorNames } from "~/features/chat/queries";
@@ -14,7 +16,7 @@ import { groupAttachments, showsInline, viewerItems } from "./attachments";
 import type { FileView } from "./file-urls";
 import { SingleImage } from "./image-attachment";
 import { ImageRows } from "./image-rows";
-import { openViewer } from "./media-viewer-store";
+import { openViewer, syncViewerFiles } from "./media-viewer-store";
 import { TextAttachment } from "./text-preview";
 import { VideoAttachment } from "./video-attachment";
 
@@ -37,6 +39,8 @@ export function AttachmentList({
 }) {
   const names = useActorNames();
   const files = message.deleted ? [] : (message.attachments ?? []);
+  // A refetch (after a preview is made) updates the viewer when it shows these files.
+  useEffect(() => syncViewerFiles(files), [files]);
   if (files.length === 0) return null;
   const by = authorDisplay(message.author.actor, names).name;
   const { images, rest } = groupAttachments(files.filter((file) => showsInline(file)));

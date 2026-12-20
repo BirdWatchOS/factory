@@ -1,13 +1,13 @@
 // An audio file in a message: a card with the kind icon, the name, the size and the browser's own
-// player, which loads nothing until it is played. The source refreshes its link like a video's.
+// player, which loads nothing until it is played. The source refreshes its link like a video's,
+// and a file the browser can't play (or that is gone) says so in the player's place.
 import { middleTruncateAttachmentName } from "@birdwatch/factory-ui/src/vendor/t3code/components/composerInlineChip";
 import { SharedTooltipTrigger } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/shared-tooltip";
 
-import { FileCard } from "./file-card";
 import { FILE_ICONS, fileIconName, formatDuration, formatFileSize, typeLabel } from "./file-icons";
-import type { FileView } from "./file-urls";
+import { downloadUrl, type FileView } from "./file-urls";
 import { ATTACHMENT_GROUP, HoverActions } from "./hover-actions";
-import { useMediaSource } from "./video-attachment";
+import { mediaProblemText, useMediaSource } from "./video-attachment";
 
 export function AudioAttachment({
   file,
@@ -17,15 +17,8 @@ export function AudioAttachment({
   messageLink?: (() => string) | undefined;
 }) {
   const media = useMediaSource(file);
-  if (media.problem === "unsupported") {
-    return (
-      <FileCard
-        file={file}
-        messageLink={messageLink}
-        note="This audio can't play in this browser. Download it."
-      />
-    );
-  }
+  const message = media.problem ? mediaProblemText(media.problem, "audio") : null;
+  const replaced = media.problem === "unsupported" || media.problem === "missing";
   const Icon = FILE_ICONS[fileIconName(file)];
   return (
     <div
@@ -49,19 +42,37 @@ export function AudioAttachment({
           </span>
         </span>
       </div>
-      <audio
-        aria-label={`Audio ${file.name}`}
-        className="h-8 w-full"
-        controls
-        onError={media.onError}
-        onLoadStart={media.onLoadStart}
-        onLoadedMetadata={media.onLoadedMetadata}
-        preload="none"
-        src={media.src}
-      />
-      {media.problem === "failed" ? (
-        <span className="text-xs text-muted-foreground" role="status">
-          The audio stopped loading. Download it instead.
+      {replaced ? null : (
+        <audio
+          aria-label={`Audio ${file.name}`}
+          className="h-8 w-full"
+          controls
+          onError={media.onError}
+          onLoadedMetadata={media.onLoadedMetadata}
+          onPlay={media.onPlay}
+          preload="none"
+          src={media.src}
+        />
+      )}
+      {message ? (
+        <span
+          className={
+            replaced
+              ? "flex h-8 items-center gap-1 text-xs text-muted-foreground"
+              : "text-xs text-muted-foreground"
+          }
+          role="status"
+        >
+          {message.text}
+          {message.download ? (
+            <a
+              className="underline underline-offset-2"
+              download={file.name}
+              href={downloadUrl(file.id)}
+            >
+              Download it
+            </a>
+          ) : null}
         </span>
       ) : null}
       <HoverActions file={file} messageLink={messageLink} />
