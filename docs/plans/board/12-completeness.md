@@ -37,6 +37,8 @@ Their daily jobs on the board:
 - A council of Fable and Codex Astra reviews this plan and the built result; once both agree on
   the plan, it waits for the user's OK before building starts
   ([D145](../../design/decisions.md#d145)).
+- The board is built from this plan, as Fable approved it, wave by wave in the
+  [build order](#build-order) ([D146](../../design/decisions.md#d146)).
 - The stack every proposal here respects: static Next.js pages that load data in the browser
   ([D141](../../design/decisions.md#d141)); Postgres on Neon with plain `pg` and hand-written SQL
   ([D126](../../design/decisions.md#d126), [D128](../../design/decisions.md#d128)) in numbered
@@ -2154,7 +2156,7 @@ Waves that touch different code can run side by side (files alongside tasks, for
 shortens the calendar. A pilot with a few teams can start after wave 5, about 36 engineer-weeks in,
 38 with the Linear import. Incoming webhooks come in wave 3, so a pilot team's alert and deploy
 channels can move with it. A company-wide rollout waits for wave 10, with roles, guests, token control and retention. The
-council reviews this plan first, and building starts only after the user's OK (D145).
+council reviewed this plan, and the user approved building it, starting with wave 1 (D146).
 
 ## Open questions
 

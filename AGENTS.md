@@ -108,13 +108,14 @@ before you break it.
   **Decided (D139).** The web app's server calls Compute Engine through
   `@googleapis/compute`, Google's REST client for Compute Engine.
   **Proposed (P141)** covers how. See [docs/gcp-access.md](docs/gcp-access.md).
-- **Decided (D142–D145).** File uploads are stored in S3 (Amazon's file
+- **Decided (D142–D146).** File uploads are stored in S3 (Amazon's file
   storage, D142). The board aims to be as good as Slack and Linear combined
   (D143). Factory has its own AWS user, `factory-admin`, with full admin
   rights; its key is in `.envs/` (D144, [docs/aws-access.md](docs/aws-access.md)).
   A council of Fable and Codex Astra reviews the board plan and the built
-  result (D145). The plan is
-  [board 12](docs/plans/board/12-completeness.md) (Proposed).
+  result (D145). The board is built from
+  [board 12](docs/plans/board/12-completeness.md), as Fable approved it,
+  wave by wave in its build order (D146).
 - Do not build features or add workspaces unless the user asks. Use a
   package when it does the job (Decided, D70: "for anything that has package, use it").
 - Code and docs that were removed stay removed. Do not restore them unless
