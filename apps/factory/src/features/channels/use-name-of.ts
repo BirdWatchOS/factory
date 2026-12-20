@@ -3,11 +3,12 @@
 import { useQuery } from "@tanstack/react-query";
 
 import { q } from "~/data/queries";
+import { useParams } from "~/lib/router";
 
 import { handleOf, principalOf } from "./channel-model";
 
 export function useNameOf(): (id: string) => string {
-  const { data } = useQuery(q.mentionables());
+  const { data } = useQuery(q.mentionables(useParams().board));
   const names = new Map<string, string>();
   for (const m of data ?? []) {
     names.set(m.actor, m.name);

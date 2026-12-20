@@ -222,6 +222,8 @@ packages/backend/            The backend workspace (@birdwatch/factory-backend, 
                              machine records (17). jobs.ts runs the
                              scheduled jobs (P129). timers.ts handles lease expiry and old
                              idempotency keys. seed.ts sets up the first owner and board.
+                             loadBoard.ts seeds and removes the load-test board `load`
+                             (P142).
                              realtime.ts publishes live updates and serves the stream.
                              realtime-channels.ts names the channels and realtimeAccess.ts
                              checks who can listen (P127). src/db/ holds database.ts (transactions),
@@ -230,8 +232,10 @@ packages/backend/            The backend workspace (@birdwatch/factory-backend, 
                              shared backend helpers. src/test/ sets up PGlite for Vitest
                              tests in src/**/*.test.ts (P131).
                              scripts/migrate.ts applies migrations and scripts/seed.ts sets up
-                             a new database. The web app imports @birdwatch/factory-backend/<path>
-                             and deploys the backend as part of its server (P126).
+                             a new database. scripts/load-board.ts runs loadBoard.ts against
+                             the dev database only. The web app imports
+                             @birdwatch/factory-backend/<path> and deploys the backend as part
+                             of its server (P126).
 packages/harness-provider/   The harness provider (@birdwatch/factory-harness-provider, D115, D116,
                              D135): runs a harness with a model provider, model and auth method.
                              src/generic/: the generic types, the Redis keys and scripts, and the
@@ -254,6 +258,9 @@ packages/ui/                 src/vendor/t3code/ holds 74 copied T3 Code files in
                              src/lib/ holds stand-ins. UI libraries installed (D58). Used by
                              apps/factory.
 scripts/upstream/sync.ts     The sync script: copies and syncs upstream code (D51).
+scripts/load/measure.ts      Measures search, long-thread and flood checks on the load-test
+                             board on the dev site, from Server-Timing (P142). Refuses any
+                             address but DEV_FACTORY_URL.
 scripts/*-worktree.sh        Worktrees beside the main checkout (D125): create-worktree.sh,
                              setup-worktree.sh and remove-worktree.sh. See docs/worktrees.md.
 vendor/t3code/               manifest.jsonc, lock.json, LICENSE, NOTES.md for the UI file sets.
@@ -327,6 +334,7 @@ package requires Node 24.15 or later.
 | `pnpm check`                                                                                    | `oxfmt --check`, then `pnpm lint`. CI-safe, read-only.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `pnpm typecheck`                                                                                | `turbo run typecheck` runs the harness embed, then `next typegen` and `tsc --noEmit` in `apps/factory`. Both `packages/backend` and `packages/ui` run `tsc --noEmit`. The harness-provider package runs the embed, then `tsc --noEmit`. Then `tsc -p scripts` checks scripts.                                                                                                                                                                                                                                                                         |
 | `pnpm --filter @birdwatch/factory-backend run migrate`                                          | Applies numbered SQL migrations to the database at `DATABASE_URL` (P128). The Vercel build runs this before building the web app.                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `pnpm --filter @birdwatch/factory-backend run load-board <command>`                             | Makes or removes the load-test board `load` on the dev database (P142): `seed`, `remove`, `reseed`, `viewer` and `facts`. It reads the address only from `.envs/.env.dev` and refuses to run unless `.envs/.env.production` has a `DATABASE_URL` that names another database. `seed` takes `--private-channels <n>` (3,000 by default), `--scale` and `--viewer <email>`. The tokens go to `.envs/load-test.json`, never printed. Run it only when the user asks. See the `e2e` skill.                                                                |
 | A push or merge to `main` (or `dev`) on GitHub                                                  | Deploys production (or the dev environment) on its own (Decided, D80). The Vercel project `factory` (or `factory-dev`) runs migrations against its own database, then builds the web app. Pushes to other branches start no deployment (`git.deploymentEnabled` in `apps/factory/vercel.json`), so pull requests get no preview. Push or merge only when the user asks.                                                                                                                                                                               |
 | `vercel deploy --prod`                                                                          | Deploys the web app to production (Vercel project `factory`) from the repo root. `.vercel/` (git-ignored) links the project, whose root directory is `apps/factory` (P85); `.vercelignore` keeps secrets out of the upload. Deploy only when the user asks.                                                                                                                                                                                                                                                                                           |
 | `VERCEL_ORG_ID=<VERCEL_TEAM_ID> VERCEL_PROJECT_ID=<DEV_VERCEL_PROJECT_ID> vercel deploy --prod` | Deploys from the repo root to the Vercel project `factory-dev` at `https://dev.factory.birdwatch.com` (D75). The project's root directory is `apps/factory` (P85). The build runs migrations against the dev database, then builds the web app. Check a change here before production.                                                                                                                                                                                                                                                                |

@@ -32,18 +32,34 @@ export interface Caller {
   /** For people: when they joined (people.createdAt). With no read mark, older is read. */
   since?: number;
   /**
+   * For load-test people (people.load_board_id): their own board, the only board they may
+   * call (onlyOwnBoard). null or missing for everyone else.
+   */
+  loadBoardId?: string | null;
+  /**
    * The board's private channels and the caller's memberships in them. Loaded once per call
    * after the board is found (withAccess); can() refuses to answer for a channel without it.
    */
   access?: ChannelAccess;
 }
 
-/** The caller with the board's channel access loaded. */
+/**
+ * Refuses a load-test person on any board but their own, as if the board did not exist. They
+ * are listed only there (lib/people.ts listedOn), so they may not read or act anywhere else.
+ */
+export function onlyOwnBoard(caller: Caller, board: Pick<Board, "id" | "name">): void {
+  if (caller.loadBoardId && caller.loadBoardId !== board.id) {
+    fail("board_not_found", `No board named ${board.name}.`);
+  }
+}
+
+/** The caller with the board's channel access loaded. Load-test people only on their board. */
 export async function withAccess(
   db: Reader,
   board: Board,
   caller: Caller,
 ): Promise<Caller & { access: ChannelAccess }> {
+  onlyOwnBoard(caller, board);
   return { ...caller, access: await loadAccess(db, board.id, caller.principal) };
 }
 
@@ -75,6 +91,7 @@ export function personCaller(person: Person, profile: string | null): Caller {
     grants: [],
     handle: person.handle,
     since: person.createdAt,
+    loadBoardId: person.loadBoardId,
   };
 }
 

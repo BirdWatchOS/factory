@@ -27,7 +27,14 @@ import { fail } from "./lib/errors";
 import { viewerMutation, viewerQuery } from "./lib/functions";
 import { sha256Hex } from "./lib/hash";
 import { dropMemberships, liveServiceKey } from "./lib/members";
-import { insertPersonRow, normalizeEmail, personName } from "./lib/people";
+import {
+  insertPersonRow,
+  isUndeliverable,
+  listedOn,
+  normalizeEmail,
+  personName,
+  refuseLoadTestPerson,
+} from "./lib/people";
 import { channelScope } from "./lib/validate";
 import { isTaskScope } from "./lib/scope";
 import { grantEntry, permission } from "./lib/validators";
@@ -57,7 +64,10 @@ export const personByEmail = internalQuery({
   },
 });
 
-/** People with access. Owners also see emails and disabled people (with disabledAt). */
+/**
+ * People with access. Owners also see emails and disabled people (with disabledAt). Load-test
+ * people (lib/people.ts listedOn) are never listed: Settings is one page for every board.
+ */
 export const list = viewerQuery({
   args: {},
   returns: z.array(
@@ -73,7 +83,7 @@ export const list = viewerQuery({
   ),
   handler: async (ctx) => {
     const people = await ctx.db.many<Person>(
-      sql`select * from people order by created_at, id limit 500`,
+      sql`select * from people p where ${listedOn(null)} order by created_at, id limit 500`,
     );
     const owner = ctx.caller.role === "owner";
     const actors = await ctx.db.many<Pick<Actor, "actor" | "lastSeenAt">>(
@@ -107,6 +117,7 @@ export const setRole = viewerMutation({
     if (a.handle === ctx.caller.handle) fail("invalid_request", "You cannot change your own role.");
     const p = await ctx.db.maybe<Person>(sql`select * from people where handle = ${a.handle}`);
     if (!p) fail("not_found", `No person @${a.handle}.`);
+    refuseLoadTestPerson(p);
     if (p.role === a.role) return null;
     await ctx.db.patch("people", p.id, { role: a.role });
     // An owner who becomes a member can no longer invite: their open invitations stop working.
@@ -134,6 +145,7 @@ export const setName = viewerMutation({
       sql`select * from people where handle = ${target.slice("user:".length)}`,
     );
     if (!p) fail("not_found", `No person ${target}.`);
+    refuseLoadTestPerson(p);
     if (p.name !== name) {
       await ctx.db.patch("people", p.id, { name });
       ctx.changed(peopleTopic());
@@ -155,6 +167,7 @@ export const setDisabled = viewerMutation({
     if (a.handle === ctx.caller.handle) fail("invalid_request", "You cannot disable yourself.");
     const p = await ctx.db.maybe<Person>(sql`select * from people where handle = ${a.handle}`);
     if (!p) fail("not_found", `No person @${a.handle}.`);
+    refuseLoadTestPerson(p);
     if (a.disabled && p.disabledAt === null) {
       const now = Date.now();
       await ctx.db.patch("people", p.id, { disabledAt: now });
@@ -181,6 +194,9 @@ export const invite = action({
   handler: async (ctx, a): Promise<{ id: string; email: string; expiresAt: number }> => {
     const owner: { principal: string; name: string } = await ctx.runQuery(viewerOwner, {});
     const email = normalizeEmail(a.email);
+    if (isUndeliverable(email)) {
+      fail("invalid_request", "Addresses under .invalid never receive email.");
+    }
     emailConfig();
     const token = newInviteToken();
     const stored: { id: string; expiresAt: number; replaced: string[]; at: number } =

@@ -160,7 +160,7 @@ function NewTaskForm({
   const [another, setAnother] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const mentionables = useQuery(q.mentionables()).data ?? [];
+  const mentionables = useQuery(q.mentionables(board)).data ?? [];
   const openTasks = useQuery(taskQueries.open(board)).data?.tasks ?? [];
 
   // The server lets you assign only your own actors: you, or one of your agents.

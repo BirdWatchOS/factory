@@ -657,6 +657,35 @@ test("a password reset email goes out at most once per 15 minutes per person", a
   expect(fakes.sent).toHaveLength(3);
 });
 
+test("nothing is ever sent to an address under .invalid, such as a load-test person's", async () => {
+  const { t, owner } = await setup();
+  expect(
+    await codeOf(owner.action(api.people.invite, { email: "x@load.invalid", role: "member" })),
+  ).toBe("invalid_request");
+  const stored = await t.run(
+    async (db) => await db.many<Invite>(sql`select * from invites limit 10`),
+  );
+  expect(stored).toHaveLength(0);
+  // A load-test person exists, so only the guard keeps their reset email from going out.
+  await t.run(async (db) => {
+    await db.exec(
+      sql`insert into people (auth_user_id, email, name, handle, role, created_at, load_board_id)
+          select 'load-test-0001', 'lt-0001@load.invalid', 'Load', 'lt-0001', 'member', 0, id
+          from boards where key = 'main'`,
+    );
+  });
+  await t.action(sendPasswordReset, {
+    email: "lt-0001@load.invalid",
+    name: "ignored",
+    token: "reset-token",
+  });
+  expect(fakes.sent).toHaveLength(0);
+  const limits = await t.run(
+    async (db) => await db.many<AuthLimit>(sql`select * from auth_limits`),
+  );
+  expect(limits).toHaveLength(0);
+});
+
 test("too many wrong passwords pause sign-in for that email", async () => {
   const { t } = await setup();
   const email = "ana@example.com";

@@ -41,6 +41,7 @@ import { kindOf, visibilityOf } from "./members";
 import type { sidebarChannelV, threadSummaryV, activityRowV } from "./validators";
 import { channelReadsFor, isUnread, threadRead, unreadSince } from "./readState";
 import { fail } from "./errors";
+import { actorListedOn, listedOn } from "./people";
 import * as check from "./validate";
 
 type Reader = Db;
@@ -1105,10 +1106,13 @@ const byName = (a: { name: string; actor: string }, b: { name: string; actor: st
  * People, agents and services to mention and pick: every person who may sign in, then agent
  * profiles, then services, each sorted by name, so the order never moves. No emails, and no
  * activity times (they change every minute, and the list would be sent again each time).
+ * Load-test people and their agents are listed only for their own board (lib/people.ts
+ * listedOn); with no board, never.
  */
-export async function mentionables(db: Reader) {
+export async function mentionables(db: Reader, boardId: string | null) {
   const people = await db.many<Person>(
-    sql`select * from people order by created_at, id limit ${MENTIONABLE_PEOPLE + 1}`,
+    sql`select * from people p where ${listedOn(boardId)}
+        order by created_at, id limit ${MENTIONABLE_PEOPLE + 1}`,
   );
   if (people.length > MENTIONABLE_PEOPLE) {
     fail("too_large", `The board has more than ${MENTIONABLE_PEOPLE} people to list.`);
@@ -1127,7 +1131,7 @@ export async function mentionables(db: Reader) {
     .sort(byName);
   const actorsOfKind = (kind: "agent" | "service") =>
     db.many<Actor>(
-      sql`select * from actors where kind = ${kind}
+      sql`select * from actors a where kind = ${kind} and ${actorListedOn(boardId)}
           order by handle collate "C", first_seen_at, id limit ${MENTIONABLE_ACTORS}`,
     );
   const [agentRows, serviceRows] = await Promise.all([

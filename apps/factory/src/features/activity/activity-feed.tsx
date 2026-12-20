@@ -92,7 +92,7 @@ export function ActivityFeed({
   selectedThread: string | null;
 }) {
   const me = useMe();
-  const { data: mentionables = [] } = useQuery(q.mentionables());
+  const { data: mentionables = [] } = useQuery(q.mentionables(board));
   const mentionActors = [...mentionables.map((person) => person.actor), me.actor];
   const shell = useShell();
   const zone = useTimeZone();

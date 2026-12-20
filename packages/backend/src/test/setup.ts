@@ -169,6 +169,7 @@ export async function addPerson(
       role,
       createdAt: now - 60_000,
       disabledAt: null,
+      loadBoardId: null,
     });
     await db.insert("actors", {
       actor: `user:${handle}`,

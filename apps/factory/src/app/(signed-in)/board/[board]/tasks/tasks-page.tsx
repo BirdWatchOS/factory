@@ -69,7 +69,7 @@ export function TasksPage() {
     placeholderData: keepPreviousData,
   });
   const openList = useQuery(taskQueries.open(board));
-  const actors: FilterActor[] = (useQuery(q.mentionables()).data ?? []).map((option) => ({
+  const actors: FilterActor[] = (useQuery(q.mentionables(board)).data ?? []).map((option) => ({
     actor: option.actor,
     name: option.name,
     kind: option.kind,

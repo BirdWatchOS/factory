@@ -125,6 +125,7 @@ function channelFacts(
 }
 
 function memberRow(
+  board: string,
   principal: string,
   store: OptimisticLocalStore,
   me: Me,
@@ -135,7 +136,7 @@ function memberRow(
     principal === me.principal
       ? { name: me.name, handle: me.handle }
       : store
-          .getQuery(api.board.mentionables, {})
+          .getQuery(api.board.mentionables, { board })
           ?.find((m) => m.principal === principal && m.kind !== "agent");
   return {
     principal,
@@ -164,7 +165,9 @@ export function applyJoin(
   const facts = channelFacts(store, board, path);
   patchInfo(store, board, path, infoAfterJoin);
   patchMembers(store, board, path, (list) =>
-    list.kind === "members" ? membersWith(list, [memberRow(me.principal, store, me, now)]) : list,
+    list.kind === "members"
+      ? membersWith(list, [memberRow(board, me.principal, store, me, now)])
+      : list,
   );
   patchBrowse(store, board, (browse) => browseWithMembership(browse, path, true));
   if (facts?.kind === "members") {
@@ -204,7 +207,7 @@ export function applyAddMembers(
   const principals = [...new Set(members.map(principalOf))];
   const fresh = principals.filter((p) => !list || !hasMember(list, p));
   if (fresh.length === 0) return;
-  const rows = fresh.map((p) => memberRow(p, store, me, now));
+  const rows = fresh.map((p) => memberRow(board, p, store, me, now));
   patchMembers(store, board, path, (current) =>
     current.kind === "members" ? membersWith(current, rows) : current,
   );

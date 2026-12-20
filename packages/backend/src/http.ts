@@ -8,6 +8,7 @@ import { base64urlnopad } from "@scure/base";
 import * as b from "./boardApi";
 import { type FunctionDef, runMutation, runQuery } from "./functions";
 import { isBoardError } from "./lib/errors";
+import { serverTiming } from "./lib/timing";
 
 const TIME_KEYS = new Set([
   "createdAt",
@@ -318,9 +319,18 @@ async function post(
 
 /**
  * Answers one request to the board's HTTP API: GET, POST or DELETE on /api/v1 and below. Errors
- * come back as { error: { code, message } } with the error's HTTP status.
+ * come back as { error: { code, message } } with the error's HTTP status. Every answer, errors
+ * included, carries Server-Timing: app;dur=<ms>;desc="<method> <path>".
  */
 export async function handleBoardApi(request: Request): Promise<Response> {
+  const startedAt = performance.now();
+  const response = await answerBoardApi(request);
+  const { pathname } = new URL(request.url);
+  response.headers.set("Server-Timing", serverTiming(startedAt, `${request.method} ${pathname}`));
+  return response;
+}
+
+async function answerBoardApi(request: Request): Promise<Response> {
   try {
     const url = new URL(request.url);
     const path = url.pathname.replace(/^\/api\/v1\/?/, "").replace(/\/+$/, "");
