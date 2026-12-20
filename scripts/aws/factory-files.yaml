@@ -1,0 +1,125 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Factory's files for one environment: the S3 bucket and the web app's role, which Vercel's OIDC
+  federation assumes. Deploy in us-east-2. See docs/aws-access.md.
+
+Parameters:
+  Environment:
+    Type: String
+    AllowedValues: [dev, prod]
+  OidcProviderArn:
+    Type: String
+    Description: The existing IAM OIDC provider for oidc.vercel.com/birdwatch-team. Never created here.
+    AllowedPattern: "^arn:aws:iam::[0-9]{12}:oidc-provider/oidc\\.vercel\\.com/birdwatch-team$"
+
+Mappings:
+  Env:
+    dev:
+      Bucket: factory-files-dev
+      Project: factory-dev
+      Origin: https://dev.factory.birdwatch.com
+    prod:
+      Bucket: factory-files-prod
+      Project: factory
+      Origin: https://factory.birdwatch.com
+
+Resources:
+  Bucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketName: !FindInMap [Env, !Ref Environment, Bucket]
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      # No VersioningConfiguration: versioning stays off, so a delete really deletes.
+      CorsConfiguration:
+        CorsRules:
+          - AllowedOrigins: [!FindInMap [Env, !Ref Environment, Origin]]
+            AllowedMethods: [POST, GET, HEAD]
+            AllowedHeaders: [content-type, range, "x-amz-*"]
+            ExposedHeaders: [ETag]
+            MaxAge: 3600
+      LifecycleConfiguration:
+        Rules:
+          - Id: abort-unfinished-multipart
+            Status: Enabled
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 1
+          - Id: expire-incoming
+            Status: Enabled
+            Prefix: incoming/
+            ExpirationInDays: 1
+      Tags:
+        - Key: project
+          Value: factory
+
+  BucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref Bucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: TlsOnly
+            Effect: Deny
+            Principal: "*"
+            Action: "s3:*"
+            Resource:
+              - !GetAtt Bucket.Arn
+              - !Sub "${Bucket.Arn}/*"
+            Condition:
+              Bool:
+                "aws:SecureTransport": "false"
+
+  WebRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub factory-web-${Environment}
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !Ref OidcProviderArn
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                "oidc.vercel.com/birdwatch-team:aud": https://vercel.com/birdwatch-team
+                "oidc.vercel.com/birdwatch-team:sub": !Sub
+                  - owner:birdwatch-team:project:${Project}:environment:production
+                  - Project: !FindInMap [Env, !Ref Environment, Project]
+      Policies:
+        - PolicyName: factory-files-objects
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - s3:PutObject
+                  - s3:GetObject
+                  - s3:GetObjectTagging
+                  - s3:DeleteObject
+                Resource: !Sub "${Bucket.Arn}/*"
+      Tags:
+        - Key: project
+          Value: factory
+
+Outputs:
+  RoleArn:
+    Value: !GetAtt WebRole.Arn
+  BucketName:
+    Value: !Ref Bucket
+  Region:
+    Value: !Ref "AWS::Region"
