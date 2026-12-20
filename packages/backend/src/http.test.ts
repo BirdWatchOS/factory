@@ -2,6 +2,7 @@ import sharp from "sharp";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
 import { api as fns } from "./api";
+import { sql } from "./db/sql";
 import { expireUploads } from "./fileJobs";
 import { handleBoardApi } from "./http";
 import { sha256Hex } from "./lib/hash";
@@ -325,6 +326,48 @@ describe("the token file routes", () => {
       );
     }
     expect((await postJson(ada, `main/files/${started.id}/finish`, {})).status).toBe(200);
+  });
+
+  test("a later key of the same service never finishes, reads or replays an earlier key's upload", async () => {
+    clock();
+    const { t } = await filesBoard();
+    const old = await addToken(t, "service:ci", "fsk_files-ci-old");
+    const body = { name: "secret-plan.txt", type: "text/plain", size: 5, idempotencyKey: "k" };
+    const ready = (await (await postJson(old, "main/files", body)).json()) as Started;
+    await t.files.upload(ready.fields, bytes("plans"));
+    expect((await postJson(old, `main/files/${ready.id}/finish`, {})).status).toBe(200);
+    const pendingBody = { ...body, name: "draft.txt", idempotencyKey: "k2" };
+    const pending = (await (await postJson(old, "main/files", pendingBody)).json()) as Started;
+    await t.files.upload(pending.fields, bytes("draft"));
+    await t.run(async (db) => {
+      await db.exec(
+        sql`update tokens set revoked_at = ${Date.now()} where hash = ${sha256Hex(old)}`,
+      );
+    });
+    clock(3600_000);
+    const later = await addToken(t, "service:ci", "fsk_files-ci-new");
+    for (const response of [
+      await postJson(later, `main/files/${pending.id}/finish`, {}),
+      await call(later, `main/files/${ready.id}?link=1`),
+      await call(later, `main/files/${ready.id}`),
+    ]) {
+      expect(response.status).toBe(404);
+      expect(((await response.json()) as { error: { code: string } }).error.code).toBe(
+        "file_not_found",
+      );
+    }
+    for (const replay of [body, pendingBody]) {
+      const refused = await postJson(later, "main/files", replay);
+      expect(refused.status).toBe(409);
+      expect(((await refused.json()) as { error: { code: string } }).error.code).toBe("conflict");
+    }
+    // The refused replay left the pending file's form end where it was.
+    const [row] = await t.run((db) =>
+      db.many<{ formExpiresAt: number }>(
+        sql`select form_expires_at from files where id = ${pending.id}`,
+      ),
+    );
+    expect(row?.formExpiresAt).toBe(T0 + 600_000);
   });
 
   test("the 21st live upload form is refused with retryAfter", async () => {

@@ -710,12 +710,18 @@ describe("file tools", () => {
     const client = await connect(false);
     const result = await client.callTool({
       name: "start_upload",
-      arguments: { name: "big.bin", type: "application/octet-stream", size: 20_000_000 },
+      arguments: {
+        name: "big.mp4",
+        type: "video/mp4",
+        size: 20_000_000,
+        media: { width: 1280, height: 720, durationMs: 9_000 },
+      },
     });
     expect(calls[0]!.body).toEqual({
-      name: "big.bin",
-      type: "application/octet-stream",
+      name: "big.mp4",
+      type: "video/mp4",
       size: 20_000_000,
+      media: { width: 1280, height: 720, durationMs: 9_000 },
     });
     const answer = text(result) as { id: string; curl: string };
     expect(answer.id).toBe(FILE.id);

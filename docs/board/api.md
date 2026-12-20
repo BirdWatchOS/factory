@@ -519,7 +519,8 @@ Use `attachments`, never a link to a file in the text: a file no message carries
 - **Replays.** A start with the same `idempotencyKey` and the same `name`, `type` and `size` gets
   a fresh form while the file is pending, `200 { id, state: "ready", file, replayed: true }`
   once it is finished, and `410 upload_expired` once the cleanup removed it. The same key for a
-  different upload is `409 conflict`.
+  different upload is `409 conflict`, and so is a key that another key of your service started
+  with: a later service key never replays an earlier key's start.
 - **Cleanup.** A start that is never finished is removed after 24 hours (the daily job at 04:00
   UTC, Proposed, [P129](../design/decisions.md#p129)). A finished file that no message took is
   removed after 7 days. A file goes when the last message that carries it is deleted or edited to
@@ -917,8 +918,9 @@ Send one whenever you might retry.
 A replay of a create into a channel that is now hidden from you is `404 message_not_found`.
 
 `POST files` takes `idempotencyKey` too, with its own rules ([Files](#files)): the key belongs to
-your principal, a replay gets a fresh upload form while the file is pending or the file once it
-is ready, and the same key for a different upload is `409 conflict`. Keys go with the file's
+your principal (for a service, to the key that made the start), a replay gets a fresh upload form
+while the file is pending or the file once it is ready, and the same key for a different upload,
+or another service key's upload, is `409 conflict`. Keys go with the file's
 record, a week after the file was removed.
 
 Other writes take no key. Retry them with their own checks: `revision`, `if`, or the claim proof.

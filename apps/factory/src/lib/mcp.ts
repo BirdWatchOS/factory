@@ -961,6 +961,16 @@ function registerTools(server: McpServer, caller: Caller) {
         type: fileType,
         size: z.number().int().describe("The file's exact size in bytes, at most 100 MB."),
         idempotencyKey,
+        media: z
+          .object({
+            width: z.number().optional().describe("A video's width in pixels."),
+            height: z.number().optional().describe("A video's height in pixels."),
+            durationMs: z.number().optional().describe("Its length in milliseconds."),
+          })
+          .optional()
+          .describe(
+            "For a video or audio file only, read before the upload: it shapes the player. The board drops values out of range.",
+          ),
       }),
       annotations: WRITE,
     },
@@ -970,6 +980,7 @@ function registerTools(server: McpServer, caller: Caller) {
         type: a.type,
         size: a.size,
         idempotencyKey: a.idempotencyKey,
+        media: a.media,
       });
       const start = started.body as StartAnswer;
       if (!started.ok || start.state !== "pending") return toolResult(started);
