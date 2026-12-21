@@ -309,6 +309,13 @@ describe("labels menu", () => {
     expect(labelToCreate("note: a=b", options)).toMatchObject({
       option: { create: { note: "a=b" } },
     });
+    // A pasted web address is no label "https: //x.test"; under a key it is a value.
+    expect(labelToCreate("https://x.test", options)).toEqual({
+      error: 'Write labels as key: value, such as "link: https://x.test".',
+    });
+    expect(labelToCreate("link: https://x.test", options)).toMatchObject({
+      option: { create: { link: "https://x.test" } },
+    });
   });
 
   it("says when a pick would replace the task's other value of the key", () => {

@@ -1,4 +1,4 @@
-// Edit a message's labels: chips you can remove, and a field that adds key=value pairs (Enter or
+// Edit a message's labels: chips you can remove, and a field that adds "key: value" pairs (Enter or
 // a comma adds; Backspace in the empty field removes the last). Keys under board.* belong to the
 // board: they stay hidden and are kept as they are.
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
@@ -26,7 +26,7 @@ export function LabelsEditor({
   onChange,
   suggestions = [],
   label = "Labels",
-  placeholder = "Add a label: key=value",
+  placeholder = "Add a label, such as kind: bug",
   disabled = false,
   className,
 }: {
@@ -58,7 +58,7 @@ export function LabelsEditor({
     try {
       parsed = parseLabels(text);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Write labels as key=value.");
+      setError(cause instanceof Error ? cause.message : "Write labels as key: value.");
       return false;
     }
     if (Object.keys(parsed).some((key) => key.startsWith("board."))) {

@@ -12,7 +12,8 @@
 // is watched, and a press outside a menu ends the watch). While that row is drawn again focus
 // is on the page for a moment; a task key typed then still reaches the row. Letters and digits
 // typed after a task key wait for its menu's filter box (holdKeysForMenu), so S then 1 typed fast
-// both count. Undo in a toast puts focus back where it was (restoreFocusAfterUndo), also after F6
+// both count; keys typed after a held pick go to the task keys again once the menu has closed
+// (sendKeysAfterMenu), so S 2 S 1 typed fast makes both picks. Undo in a toast puts focus back where it was (restoreFocusAfterUndo), also after F6
 // into the toasts.
 import { useStableCallback } from "@birdwatch/factory-ui/src/vendor/t3code/hooks/useStableCallback";
 import { useEffect } from "react";
@@ -195,19 +196,29 @@ export function holdsKey(event: Pick<KeyboardEvent, "key" | "metaKey" | "ctrlKey
 }
 
 /**
+ * A key typed while a menu opens: its character, and its place on the keyboard (`code`, which the
+ * hotkeys read).
+ */
+export interface HeldKey {
+  key: string;
+  code: string;
+}
+
+/**
  * Types held keys into a menu's filter box, in order: `press` sends one as a key press and
  * answers whether the menu took it (a number key picked an item, which closes the menu), and
- * `type` adds one to the box. The keys after a pick are dropped with the menu.
+ * `type` adds one to the box. Returns the keys after a pick, which are not the closed menu's.
  */
 export function replayHeldKeys(
-  keys: readonly string[],
-  press: (key: string) => boolean,
-  type: (key: string) => void,
-): void {
-  for (const key of keys) {
-    if (press(key)) return;
+  keys: readonly HeldKey[],
+  press: (key: HeldKey) => boolean,
+  type: (key: HeldKey) => void,
+): HeldKey[] {
+  for (const [index, key] of keys.entries()) {
+    if (press(key)) return keys.slice(index + 1);
     type(key);
   }
+  return [];
 }
 
 /** A key press on the filter box; true when the menu took it (its handler prevented the default). */
@@ -234,7 +245,7 @@ export function holdKeysForMenu(): void {
   keyHold?.abort();
   const hold = new AbortController();
   keyHold = hold;
-  const held: string[] = [];
+  const held: HeldKey[] = [];
   const end = () => {
     hold.abort();
     if (keyHold === hold) keyHold = null;
@@ -250,7 +261,7 @@ export function holdKeysForMenu(): void {
       }
       event.preventDefault();
       event.stopImmediatePropagation();
-      held.push(event.key);
+      held.push({ key: event.key, code: event.code });
     },
     options,
   );
@@ -263,17 +274,76 @@ export function holdKeysForMenu(): void {
       end();
       if (held.length === 0) return;
       // After the focus change, so the menu's own focus handling has run.
-      queueMicrotask(() =>
-        replayHeldKeys(
+      queueMicrotask(() => {
+        const rest = replayHeldKeys(
           held,
-          (key) => pressKey(input, key),
-          (key) => typeKey(input, key),
-        ),
-      );
+          (key) => pressKey(input, key.key),
+          (key) => typeKey(input, key.key),
+        );
+        if (rest.length > 0) sendKeysAfterMenu(rest);
+      });
     },
     options,
   );
   window.setTimeout(end, HOLD_MS);
+}
+
+/** How often sendKeysAfterMenu looks whether the menu has closed. */
+const SEND_CHECK_MS = 16;
+
+/**
+ * After a held key picked in a menu (S 2 S 1 typed before the first menu's filter box had
+ * focus): the keys after it wait until the menu has closed and nothing else has the keyboard
+ * (taskKeysBusy), then go to the task keys as key presses on what has focus, in order. So the
+ * second S opens the status menu again, and 1, held for that menu, picks in it. Keys typed
+ * meanwhile wait at the end. Any other key, a press, or half a second with the menu still open
+ * drops them.
+ */
+function sendKeysAfterMenu(keys: readonly HeldKey[]): void {
+  keyHold?.abort();
+  const hold = new AbortController();
+  keyHold = hold;
+  const queue = [...keys];
+  const end = () => {
+    hold.abort();
+    if (keyHold === hold) keyHold = null;
+  };
+  const options = { capture: true, signal: hold.signal };
+  document.addEventListener(
+    "keydown",
+    (event) => {
+      if (!holdsKey(event)) {
+        end();
+        return;
+      }
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      queue.push({ key: event.key, code: event.code });
+    },
+    options,
+  );
+  document.addEventListener("pointerdown", end, options);
+  let waited = 0;
+  const check = () => {
+    if (hold.signal.aborted) return;
+    if (taskKeysBusy()) {
+      waited += SEND_CHECK_MS;
+      if (waited < HOLD_MS) window.setTimeout(check, SEND_CHECK_MS);
+      else end();
+      return;
+    }
+    end();
+    for (const key of queue) sendKey(key);
+  };
+  window.setTimeout(check, 0);
+}
+
+/** One key press and release on what has focus, as the task keys and list keys hear it. */
+function sendKey({ key, code }: HeldKey): void {
+  const target = document.activeElement ?? document.body;
+  for (const type of ["keydown", "keyup"]) {
+    target.dispatchEvent(new KeyboardEvent(type, { key, code, bubbles: true, cancelable: true }));
+  }
 }
 
 /** The row links of the task lists and the Inbox, in page order. */

@@ -4,7 +4,7 @@
 // is narrow. At phone width Priority and Assignee show their icon alone, so Status, Priority and
 // Assignee share the first line, and Labels, the Blocked flag and the number start a second one.
 // On a touch phone Priority and Assignee have 44 px touch targets, as the Tasks page rows'
-// buttons do. The menus open as dropdowns that fit the screen there, not as bottom sheets.
+// buttons do. The menus open as dropdowns that fit the screen there.
 // S, P, A, L and I act here while the panel is open (task-keys.ts).
 import { anchoredToastManager, toastManager } from "@birdwatch/factory-ui/src/components/toast";
 import { Button } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/button";

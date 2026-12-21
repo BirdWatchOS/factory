@@ -29,6 +29,12 @@ class FakeElement {
     page.active = this;
   }
   scrollIntoView() {}
+  /** The keys pressed on this element (sendKeysAfterMenu). */
+  sent: string[] = [];
+  dispatchEvent(event: { type: string; key?: string }) {
+    if (event.type === "keydown") this.sent.push(event.key ?? "");
+    return true;
+  }
 }
 
 interface Row {
@@ -46,7 +52,7 @@ class FakeInput extends FakeElement {
   set value(next: string) {
     this.text = next;
   }
-  dispatchEvent(event: { type: string; key?: string }) {
+  override dispatchEvent(event: { type: string; key?: string }) {
     if (event.type === "keydown" && /^\d$/.test(event.key ?? "")) {
       this.picked.push(event.key!);
       return false;
@@ -58,7 +64,7 @@ class FakeInput extends FakeElement {
 class FakeKeyboardEvent {
   constructor(
     readonly type: string,
-    readonly init: { key: string },
+    readonly init: { key: string; code?: string },
   ) {}
   get key() {
     return this.init.key;
@@ -84,6 +90,8 @@ interface Listener {
 const page = {
   rows: [] as Row[],
   active: null as FakeElement | null,
+  /** A menu is open or closing: the keyboard is the menu's (taskKeysBusy). */
+  menuOpen: false,
   body: new FakeElement("body"),
   listeners: [] as Listener[],
 };
@@ -102,7 +110,8 @@ const fakeDocument = {
       ? { contains: (el: unknown) => el === row.link, querySelector: () => row.link }
       : null;
   },
-  querySelectorAll() {
+  querySelectorAll(selector: string) {
+    if (selector.includes("data-open")) return page.menuOpen ? [{ matches: () => false }] : [];
     return page.rows.map((r) => r.link);
   },
   addEventListener(type: string, fn: Listener["fn"], options: boolean | { signal: AbortSignal }) {
@@ -154,6 +163,7 @@ beforeEach(() => {
   vi.stubGlobal("KeyboardEvent", FakeKeyboardEvent);
   page.listeners = [];
   page.active = null;
+  page.menuOpen = false;
 });
 
 afterEach(() => {
@@ -267,14 +277,59 @@ describe("fast picks on a row", () => {
     expect(key("1")).toBe(false);
   });
 
-  it("drops the keys after the one that picked", () => {
+  it("keeps the keys after the one that picked for the task keys", () => {
     const typed: string[] = [];
-    replayHeldKeys(
-      ["a", "3", "s"],
-      (k) => k === "3",
-      (k) => typed.push(k),
+    const held = ["a", "3", "s", "1"].map((k) => ({ key: k, code: "" }));
+    const rest = replayHeldKeys(
+      held,
+      (k) => k.key === "3",
+      (k) => typed.push(k.key),
     );
     expect(typed).toEqual(["a"]);
+    expect(rest.map((k) => k.key)).toEqual(["s", "1"]);
+  });
+
+  it("sends the keys after a held pick to the row once the menu has closed", async () => {
+    const own = row(57);
+    page.rows = [own];
+    page.active = own.link;
+    holdKeysForMenu();
+    // S 2 S 1 typed before the first menu's filter box has focus.
+    expect([key("2"), key("s"), key("1")]).toEqual([true, true, true]);
+    const input = new FakeInput("filter", true);
+    page.active = input;
+    page.menuOpen = true;
+    send("focusin", { target: input });
+    await Promise.resolve();
+    expect(input.picked).toEqual(["2"]);
+    // The menu is still closing: the rest wait, and a key typed now waits behind them.
+    vi.advanceTimersByTime(50);
+    expect(own.link.sent).toEqual([]);
+    expect(key("j")).toBe(true);
+    // Focus is back on the row: S opens the status menu again, and 1 is held for it.
+    page.active = own.link;
+    page.menuOpen = false;
+    vi.advanceTimersByTime(20);
+    expect(own.link.sent).toEqual(["s", "1", "j"]);
+  });
+
+  it("drops the keys after a held pick when the menu does not close", async () => {
+    const own = row(57);
+    page.active = own.link;
+    holdKeysForMenu();
+    key("2");
+    key("s");
+    const input = new FakeInput("filter", true);
+    page.active = input;
+    page.menuOpen = true;
+    send("focusin", { target: input });
+    await Promise.resolve();
+    vi.advanceTimersByTime(600);
+    page.active = own.link;
+    page.menuOpen = false;
+    vi.advanceTimersByTime(100);
+    expect(own.link.sent).toEqual([]);
+    expect(key("1")).toBe(false);
   });
 
   it("ends the hold after half a second without the menu", () => {
