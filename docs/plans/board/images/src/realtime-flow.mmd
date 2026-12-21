@@ -4,8 +4,6 @@ flowchart LR
   R -- "GET /api/realtime" --> V["Viewer fetches its<br/>queries again"]
   A["Agent"] -- "GET /events?wait=" --> LP["Web app HTTP API<br/>queries the log every 250 ms"]
   LP -. "reads" .-> DB
-  A -- "POST /tasks/claim<br/>with wait" --> CN["Web app HTTP API<br/>tries claim-next every second"]
-  CN --> W
-  S["Minute job (Vercel Schedules)<br/>ends lapsed leases"] -- "task.expired" --> W
+  A -- "POST /tasks/#lt;id#gt;/update<br/>with expectStatus" --> W
   LATER["<b>Not in v1 (P88)</b><br/>SSE tails, watchers,<br/>schedules, inbox waits"]:::later
   classDef later fill:#f8fafc,stroke:#94a3b8,stroke-dasharray: 5 5,color:#475569
