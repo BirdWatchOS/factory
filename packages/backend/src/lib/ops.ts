@@ -583,3 +583,14 @@ export async function link(ctx: WCtx, a: A<"link">) {
 export async function unlink(ctx: WCtx, a: A<"unlink">) {
   return await inBoard(ctx, a.board, (w) => unlinkRoots(w, num(a.from), num(a.to)));
 }
+
+export async function linkSuggestions(ctx: RCtx, a: A<"linkSuggestions">) {
+  const { board, caller } = await boardFor(ctx, a.board);
+  return await reads.linkSuggestions(
+    ctx.db,
+    board,
+    caller,
+    a.root === undefined ? null : num(a.root),
+    (a.recent ?? []).map(num),
+  );
+}

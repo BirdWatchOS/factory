@@ -626,3 +626,127 @@ test("activity includes only readable other ends for link changes", async () => 
     title: "Hidden title",
   });
 });
+
+test("link suggestions list the tasks of the root's linked threads and the recent roots the caller can read", async () => {
+  const { ada, bo, post } = await setup();
+  const thread = await post("Pricing page");
+  const task = async (title: string, links: string[] = []) =>
+    (await ada.mutation(api.board.createTask, { board, title, links })).task;
+  const root = await task("Root", [thread.id]);
+  const older = await task("Older", [thread.id]);
+  const already = await task("Already linked", [thread.id, root.id]);
+  const gone = await task("Gone", [thread.id]);
+  await ada.mutation(api.board.remove, { board, id: gone.id });
+  const newer = await task("Newer", [thread.id]);
+  // A private thread Ada cannot read: its tasks are suggested to Bo only.
+  await bo.mutation(api.board.createChannel, { board, path: "vault", visibility: "private" });
+  const secret = (await bo.mutation(api.board.post, { board, channel: "vault", text: "Secret" }))
+    .message;
+  const hidden = (await bo.mutation(api.board.createTask, { board, title: "Hidden" })).task;
+  await bo.mutation(api.board.link, { board, from: root.id, to: secret.id });
+  await bo.mutation(api.board.link, { board, from: secret.id, to: hidden.id });
+  const reply = (await ada.mutation(api.board.post, { board, re: thread.id, text: "Reply" }))
+    .message;
+
+  const suggested = await ada.query(api.board.linkSuggestions, { board, root: root.id });
+  expect(suggested.related.map((r) => r.id)).toEqual([newer.id, older.id]);
+  expect(suggested.related[0]).toEqual({
+    id: newer.id,
+    kind: "task",
+    title: "Newer",
+    channel: null,
+    status: "todo",
+  });
+  expect(suggested.recent).toEqual([]);
+  expect(
+    (await bo.query(api.board.linkSuggestions, { board, root: root.id })).related.map((r) => r.id),
+  ).toEqual([hidden.id, newer.id, older.id]);
+
+  // Recent keeps the order sent, at most 5, and drops the root itself, replies, deleted,
+  // missing and unreadable roots.
+  const recent = await ada.query(api.board.linkSuggestions, {
+    board,
+    root: root.id,
+    recent: [
+      thread.id,
+      root.id,
+      secret.id,
+      reply.id,
+      gone.id,
+      "99999",
+      already.id,
+      older.id,
+      thread.id,
+      newer.id,
+      hidden.id,
+    ],
+  });
+  expect(recent.recent.map((r) => r.id)).toEqual([
+    thread.id,
+    already.id,
+    older.id,
+    newer.id,
+    hidden.id,
+  ]);
+  expect(recent.recent[0]).toEqual({
+    id: thread.id,
+    kind: "thread",
+    title: "Pricing page",
+    channel: "eng",
+  });
+  // With no root (the New task dialog) only recent comes back.
+  expect(await ada.query(api.board.linkSuggestions, { board, recent: [older.id] })).toEqual({
+    recent: [expect.objectContaining({ id: older.id })],
+    related: [],
+  });
+});
+
+test("a task's blockers, the tasks it blocks and its links come back with status and assignee", async () => {
+  const { ada, post } = await setup();
+  const thread = await post("Spec");
+  const blocker = (await ada.mutation(api.board.createTask, { board, title: "Blocker" })).task;
+  const task = (
+    await ada.mutation(api.board.createTask, {
+      board,
+      title: "Task",
+      blockedBy: [blocker.id],
+      links: [thread.id],
+    })
+  ).task;
+  const blocked = (
+    await ada.mutation(api.board.createTask, { board, title: "Blocked", blockedBy: [task.id] })
+  ).task;
+  await ada.mutation(api.board.updateTask, {
+    board,
+    id: blocker.id,
+    status: "in_progress",
+    assignee: "user:ada",
+  });
+  await ada.mutation(api.board.link, { board, from: thread.id, to: blocker.id });
+  const view = await ada.query(api.board.thread, { board, id: task.id });
+  // Each blocker and blocked task comes with its assignee, when it has one.
+  expect(view?.needs).toEqual([
+    {
+      id: blocker.id,
+      title: "Blocker",
+      status: "in_progress",
+      channel: null,
+      assignee: "user:ada",
+    },
+  ]);
+  expect(view?.dependents).toEqual([
+    { id: blocked.id, title: "Blocked", status: "todo", channel: null },
+  ]);
+  expect(view?.root.task?.blockedBy).toEqual([{ id: blocker.id, status: "in_progress" }]);
+  // The thread shows each linked task's status and assignee.
+  expect((await ada.query(api.board.thread, { board, id: thread.id }))?.links).toEqual([
+    expect.objectContaining({ id: blocker.id, status: "in_progress", assignee: "user:ada" }),
+    expect.objectContaining({ id: task.id, status: "todo" }),
+  ]);
+  // Removing a blocker from the blocked side and from the blocking side.
+  await ada.mutation(api.board.setBlockers, { board, id: task.id, remove: [blocker.id] });
+  await ada.mutation(api.board.setBlockers, { board, id: blocked.id, remove: [task.id] });
+  const after = await ada.query(api.board.thread, { board, id: task.id });
+  expect(after?.needs).toEqual([]);
+  expect(after?.dependents).toEqual([]);
+});

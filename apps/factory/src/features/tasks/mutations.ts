@@ -278,25 +278,6 @@ export function useRenameTask(): (root: MessageView, title: string) => void {
   };
 }
 
-/** Sets a task's blockers to `ids`: adds and removes what changed, shown at once. */
-export function useSetBlockers(): (root: MessageView, ids: readonly string[]) => void {
-  const queryClient = useQueryClient();
-  const me = useMe();
-  return (root, ids) => {
-    const current = root.task?.blockedBy.map((b) => b.id) ?? [];
-    const add = ids.filter((id) => !current.includes(id));
-    const remove = current.filter((id) => !ids.includes(id));
-    if (add.length === 0 && remove.length === 0) return;
-    sendMutation(
-      queryClient,
-      api.board.setBlockers,
-      { board: root.board, id: root.id, add, remove },
-      (store) =>
-        patchTaskEverywhere(store, root.board, root.id, { blockedBy: ids }, me, Date.now()),
-    ).catch((error: unknown) => toastManager.add({ type: "error", title: errorText(error) }));
-  };
-}
-
 /** Creates a task and shows its row, links and counts at once. */
 export function useCreateTask() {
   const me = useMe();

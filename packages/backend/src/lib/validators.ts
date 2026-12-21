@@ -374,6 +374,8 @@ export const taskRefV = z.strictObject({
   title: z.string(),
   status: taskStatusV,
   channel: nullableString,
+  /** The task's assignee (a person's principal), when it has one. */
+  assignee: z.string().optional(),
 });
 
 /** One change in a call that changes many tasks at once (D158): the same fields as updateTask. */
@@ -648,4 +650,15 @@ export const taskRunV = z.strictObject({
   stoppedBy: nullableString,
   error: nullableString,
   costUsd: z.number(),
+});
+
+// ---------- link suggestions (D154) ----------
+
+/** A root the link picker suggests (board.linkSuggestions): a thread, or a task with its status. */
+export const linkCandidateV = z.strictObject({
+  id: z.string(),
+  kind: z.union([z.literal("thread"), z.literal("task")]),
+  title: z.string(),
+  channel: nullableString,
+  status: taskStatusV.optional(),
 });
