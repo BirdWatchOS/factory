@@ -91,28 +91,56 @@ function titleWords(text: string): string[] {
 export function rankByTitle(roots: readonly PickedRoot[], query: string): PickedRoot[] {
   const typed = titleWords(query);
   if (typed.length === 0) return [...roots];
-  const last = typed.length - 1;
-  const score = (root: PickedRoot) => {
-    const title = titleWords(root.title);
-    if (title.join(" ") === typed.join(" ")) return 0;
-    const all = typed.every((word, i) =>
-      i === last ? title.some((each) => each.startsWith(word)) : title.includes(word),
-    );
-    return all ? 1 : 2;
-  };
   return roots
-    .map((root, index) => ({ root, index, score: score(root) }))
+    .map((root, index) => ({ root, index, score: titleScore(root.title, typed) }))
     .sort((a, b) => a.score - b.score || a.index - b.index)
     .map((each) => each.root);
 }
 
+/** 0: the title is what is typed; 1: it holds every typed word (the last as a start); 2: neither. */
+function titleScore(title: string, typed: readonly string[]): number {
+  const own = titleWords(title);
+  if (own.join(" ") === typed.join(" ")) return 0;
+  const last = typed.length - 1;
+  const all = typed.every((word, i) =>
+    i === last ? own.some((each) => each.startsWith(word)) : own.includes(word),
+  );
+  return all ? 1 : 2;
+}
+
 /**
- * Whether the picker's Enter waits instead of picking the highlighted row: while a title search
- * runs, the rows on screen answer an older or shorter query (the last results stay up while the
- * next load), so the root that matches what is typed may not be among them yet.
+ * The root an Enter held back during a search picks once the answer for the same text arrives:
+ * the top row, when it is the number typed or its title holds every typed word. Otherwise none,
+ * and the highlighted row waits for another Enter.
  */
-export function holdsEnter(key: string, searching: boolean): boolean {
-  return key === "Enter" && searching;
+export function heldEnterPick(
+  top: PickedRoot | undefined,
+  query: string,
+  number: string | null,
+): PickedRoot | null {
+  if (!top) return null;
+  if (number !== null) return top;
+  const typed = titleWords(query);
+  return typed.length > 0 && titleScore(top.title, typed) < 2 ? top : null;
+}
+
+/**
+ * Whether the picker's Enter waits instead of picking the highlighted row: while a search
+ * runs, the rows on screen answer an older or shorter query (the last results stay up while the
+ * next load), so the root that matches what is typed may not be among them yet. The picker
+ * keeps the Enter and acts on it when the answer arrives (heldEnterPick).
+ */
+export function holdsEnter(key: HeldKey, searching: boolean): boolean {
+  // The Enter that confirms an IME composition (Japanese, Chinese, Korean) only ends it.
+  if (key.isComposing || key.keyCode === 229) return false;
+  return key.key === "Enter" && searching;
+}
+
+/** The parts of a keydown that holdsEnter reads. */
+export interface HeldKey {
+  key: string;
+  isComposing?: boolean;
+  keyCode?: number;
 }
 
 /** Accept only a complete positive message number. */

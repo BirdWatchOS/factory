@@ -106,6 +106,8 @@ export function MemberPicker({
         </Badge>
       ))}
       <Combobox
+        // The first match is highlighted as you type, so Enter adds it.
+        autoHighlight
         disabled={disabled}
         filteredItems={rankMemberOptions(options, query)}
         isItemEqualToValue={(a: MemberOption, b: MemberOption) => a.actor === b.actor}
