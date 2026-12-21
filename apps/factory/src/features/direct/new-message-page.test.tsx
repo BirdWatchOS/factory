@@ -14,6 +14,7 @@ const { state } = vi.hoisted(() => ({
   state: {
     to: "maya" as string | undefined,
     found: undefined as DirectConversation | null | undefined,
+    namesPending: false,
     asked: [] as Array<readonly string[] | null>,
     onFiles: null as ((picked: Picked, options: { pasted: boolean }) => void) | null,
     started: [] as unknown[],
@@ -27,7 +28,9 @@ vi.mock("@tanstack/react-query", () => ({
   useQuery: (options: { queryKey: readonly unknown[] }) =>
     options.queryKey[0] === "find"
       ? { data: state.found, isError: false }
-      : { data: [], isError: false },
+      : state.namesPending
+        ? { data: undefined, isPending: true, isError: false }
+        : { data: [], isPending: false, isError: false },
 }));
 vi.mock("./queries", () => ({
   directQueries: {
@@ -94,6 +97,7 @@ const toan = { principal: "user:toan", handle: "toan", name: "Toan", disabled: f
 beforeEach(() => {
   state.to = "maya";
   state.found = undefined;
+  state.namesPending = false;
   state.asked = [];
   state.onFiles = null;
   state.started = [];
@@ -134,6 +138,14 @@ describe("New message", () => {
     expect(renderToStaticMarkup(<NewMessagePage />)).toContain("Message maya");
     state.to = "toan";
     expect(renderToStaticMarkup(<NewMessagePage />)).toContain("Jot something down");
+  });
+
+  it("waits for people's names before the first message's box takes its words", () => {
+    state.found = null;
+    state.namesPending = true;
+    const html = renderToStaticMarkup(<NewMessagePage />);
+    expect(html).not.toContain("data-first-message");
+    expect(html).not.toContain("Message maya");
   });
 
   it("starts the conversation for files, and gives them to its own message box", async () => {

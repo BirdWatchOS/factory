@@ -188,6 +188,7 @@ export function Conversation({
     <ThreadView
       board={key}
       direct={{
+        label: conversationName(conversation, me.principal),
         placeholder: composerPlaceholder(conversation, me.principal),
         blocked: blockedText(conversation, me.principal),
         intro: <ConversationIntro conversation={conversation} me={me.principal} />,
