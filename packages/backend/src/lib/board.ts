@@ -15,7 +15,7 @@ import type { Caller } from "./caller";
 import { reactionGlyphs } from "./emoji";
 import { fail } from "./errors";
 import { fileView, type FileView } from "./files";
-import { priorityId } from "./taskStatus";
+import { isOpenStatus, priorityId } from "./taskStatus";
 import type { taskViewV } from "./validators";
 
 type Reader = Db;
@@ -310,6 +310,8 @@ export type TaskView = z.infer<typeof taskViewV>;
 export interface TaskRelations {
   blockedBy: Array<{ id: string; status: TaskStatus }>;
   blocking: number;
+  /** Open blockers the caller cannot read (in a private channel): counted, never named. */
+  privateBlockers?: number;
 }
 
 const NO_RELATIONS: TaskRelations = { blockedBy: [], blocking: 0 };
@@ -327,6 +329,7 @@ export function taskView(task: Task, relations: TaskRelations = NO_RELATIONS): T
     createdBy: task.createdBy,
     blockedBy: relations.blockedBy,
     blocking: relations.blocking,
+    ...(relations.privateBlockers ? { privateBlockers: relations.privateBlockers } : {}),
     run: null,
     completedAt: task.completedAt,
     canceledAt: task.canceledAt,
@@ -408,15 +411,17 @@ export function messageView(
 
 /**
  * What one read learned about blockers, so each is looked up once: a blocker's status, or null
- * when the caller cannot read it; and how many readable tasks a task blocks.
+ * when the caller cannot read it (or it is gone); the status of each blocker that exists but the
+ * caller cannot read; and how many readable tasks a task blocks.
  */
 export interface NeedCache {
   readonly status: Map<string, TaskStatus | null>;
+  readonly hidden: Map<string, TaskStatus>;
   readonly blocking: Map<number, number>;
 }
 
 export function needCache(): NeedCache {
-  return { status: new Map(), blocking: new Map() };
+  return { status: new Map(), hidden: new Map(), blocking: new Map() };
 }
 
 /**
@@ -436,15 +441,21 @@ export async function readableBlockers(
     const ns = unknown.map(Number).filter((n) => Number.isSafeInteger(n) && n >= 1);
     const found = new Map<number, TaskStatus>();
     if (ns.length > 0) {
-      const rows = await db.many<{ n: number; status: TaskStatus }>(
+      // Every blocker, with whether the caller may read it: an unreadable one is kept only as
+      // its status (privateBlockers), never its number or title.
+      const rows = await db.many<{ n: number; status: TaskStatus; readable: boolean }>(
         caller.access?.system
-          ? sql`select t.n, t.status from tasks t
+          ? sql`select t.n, t.status, true as readable from tasks t
                 where t.board_id = ${board.id} and t.n = any(${ns}::bigint[])`
-          : sql`select t.n, t.status from tasks t
-                where t.board_id = ${board.id} and t.n = any(${ns}::bigint[])
-                  and ${readableSql(caller, board.id, sql.raw("t.channel"))}`,
+          : sql`select t.n, t.status,
+                  ${readableSql(caller, board.id, sql.raw("t.channel"))} as readable
+                from tasks t
+                where t.board_id = ${board.id} and t.n = any(${ns}::bigint[])`,
       );
-      for (const r of rows) found.set(r.n, r.status);
+      for (const r of rows) {
+        if (r.readable) found.set(r.n, r.status);
+        else cache.hidden.set(String(r.n), r.status);
+      }
     }
     for (const id of unknown) {
       const n = Number(id);
@@ -455,6 +466,14 @@ export async function readableBlockers(
     const status = cache.status.get(id);
     return status ? [{ id, status }] : [];
   });
+}
+
+/** How many of these needs (already looked up) are open and hidden from the caller. */
+export function openHiddenBlockers(cache: NeedCache, needs: readonly string[]): number {
+  return [...new Set(needs)].filter((id) => {
+    const status = cache.hidden.get(id);
+    return status !== undefined && isOpenStatus(status);
+  }).length;
 }
 
 /** The needs the caller may see (readableBlockers without the statuses). */
@@ -506,9 +525,19 @@ export async function withRelations<V extends { task?: TaskView }>(
   cache: NeedCache = needCache(),
 ): Promise<V> {
   if (!view.task || !task) return view;
-  const blockedBy = await readableBlockers(db, board, caller, task.needs.map(String), cache);
+  const needs = task.needs.map(String);
+  const blockedBy = await readableBlockers(db, board, caller, needs, cache);
   await loadBlocking(db, board, caller, [task.n], cache);
-  return { ...view, task: { ...view.task, blockedBy, blocking: cache.blocking.get(task.n) ?? 0 } };
+  const privateBlockers = openHiddenBlockers(cache, needs);
+  return {
+    ...view,
+    task: {
+      ...view.task,
+      blockedBy,
+      blocking: cache.blocking.get(task.n) ?? 0,
+      ...(privateBlockers > 0 ? { privateBlockers } : {}),
+    },
+  };
 }
 
 /** Up to 5 distinct authors of a thread's live replies, newest first. Reads at most 50. */

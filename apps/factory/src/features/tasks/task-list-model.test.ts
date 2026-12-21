@@ -14,6 +14,7 @@ import {
   listGroups,
   NO_FILTERS,
   shownStatuses,
+  taskRowFlag,
   taskRowReason,
   taskSummary,
   urlPatch,
@@ -246,6 +247,19 @@ describe("words", () => {
     } as unknown as MessageView;
     expect(taskRowReason(root)).toBe("Blocked by #3, #5");
     expect(taskRowReason({ task: { blockedBy: [] } } as unknown as MessageView)).toBeNull();
+    expect(taskRowFlag(root)).toBe("Blocked #3, #5");
+  });
+
+  it("names private blockers without their numbers, so the flag always has a reason", () => {
+    const only = { task: { blockedBy: [], privateBlockers: 1 } } as unknown as MessageView;
+    expect(taskRowReason(only)).toBe("Blocked by a private task");
+    expect(taskRowFlag(only)).toBe("Blocked by a private task");
+    const both = {
+      task: { blockedBy: [{ id: "3", status: "todo" }], privateBlockers: 2 },
+    } as unknown as MessageView;
+    expect(taskRowReason(both)).toBe("Blocked by #3, 2 private tasks");
+    expect(taskRowFlag(both)).toBe("Blocked #3, 2 private tasks");
+    expect(taskRowFlag({ task: { blockedBy: [] } } as unknown as MessageView)).toBeNull();
   });
 
   it("picks the empty state that explains why the list is empty", () => {

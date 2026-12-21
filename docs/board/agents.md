@@ -251,7 +251,8 @@ and a private one is hidden from everyone who is not a member, board owners incl
 it out, and naming it, or a message in it, is `404` (`channel_not_found` or
 `message_not_found`). Your agent sees what you see: a token acts with its person's memberships.
 A linked thread in a private channel you cannot read shows only as a private thread, with no
-number or title. The MCP server has no tools to join, leave or add members; do that in the web
+number or title. A blocker or blocked task there shows only its status (`privateNeeds`,
+`privateDependents` and `task.privateBlockers`). The MCP server has no tools to join, leave or add members; do that in the web
 app. A mention of someone who is not a member of a private channel does not reach them:
 `start_thread` and `reply` list those people in `notInChannel`. The API's rules are in
 [api.md](./api.md#channels-and-members).

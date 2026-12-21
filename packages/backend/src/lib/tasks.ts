@@ -191,17 +191,23 @@ async function validateBlockers(
  */
 async function checkCycles(w: BoardWrite, task: number, added: number[]): Promise<void> {
   const seen = new Set<number>();
-  const queue = [...added];
+  // Each task reached, with the added blocker the walk started from, for the error.
+  const queue = added.map((n) => ({ n, from: n }));
   while (queue.length > 0) {
-    const n = queue.shift()!;
-    if (n === task) fail("invalid_needs", NEEDS_ERROR);
+    const { n, from } = queue.shift()!;
+    if (n === task) {
+      fail(
+        "invalid_needs",
+        `Would make a loop: #${task} already blocks #${from}, directly or through other tasks.`,
+      );
+    }
     if (seen.has(n)) continue;
     seen.add(n);
     if (seen.size > check.LIMITS.cycleWalk)
       fail("invalid_needs", "The blockers graph is too large to check.");
     const t = await findTask(w.db, w.board, n);
     if (!t) continue;
-    queue.push(...t.needs);
+    queue.push(...t.needs.map((need) => ({ n: need, from })));
   }
 }
 

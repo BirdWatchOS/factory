@@ -61,12 +61,11 @@ import {
   PICKER_KINDS,
   pickedLink,
   pickedRef,
-  pickerExclude,
   type PickedRoot,
   type Relation,
   RELATION_LABELS,
   relatedIds,
-  type TaskRef,
+  type TaskRelations,
   unavailableReason,
 } from "./link-model";
 import type { LinkMenuHandle } from "./link-shortcut";
@@ -83,10 +82,10 @@ export interface LinkedSectionProps {
   /** thread.links from q.thread, in the server's order. */
   links: readonly LinkView[];
   /**
-   * A task's blockers and the tasks it blocks (thread.needs and thread.dependents); null for a
-   * thread, which has neither.
+   * A task's blockers and the tasks it blocks (thread.needs and thread.dependents, and the
+   * private ones as statuses); null for a thread, which has neither.
    */
-  relations: { blockedBy: readonly TaskRef[]; blocking: readonly TaskRef[] } | null;
+  relations: TaskRelations | null;
   /** May link and unlink from this root (thread.rights.post). */
   canLink: boolean;
   /** Offer New linked task: it opens with this root locked in as a link. */
@@ -156,6 +155,15 @@ export function LinkedSection({
   const setBlocker = useSetBlocker();
   const [menuOpen, setMenuOpen] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
+  // Whether the picker is still open when a blocker's answer comes back (read in callbacks).
+  const pickerShown = useRef(false);
+  const showPicker = (open: boolean) => {
+    pickerShown.current = open;
+    setPickerOpen(open);
+  };
+  // A blocker picked in the picker, until the server answers; then the one it refused, and why.
+  const [adding, setAdding] = useState(false);
+  const [refusal, setRefusal] = useState<{ id: string; reason: string } | null>(null);
   const [relation, setRelation] = useState<Relation>("thread");
   const [taskOpen, setTaskOpen] = useState(false);
   const [taskMounted, setTaskMounted] = useState(false);
@@ -187,7 +195,8 @@ export function LinkedSection({
 
   const openPicker = (next: Relation) => {
     setRelation(next);
-    setPickerOpen(true);
+    setRefusal(null);
+    showPicker(true);
   };
 
   /** Focus the row that takes the removed row's place, else the add button. */
@@ -256,11 +265,35 @@ export function LinkedSection({
     );
   };
 
+  /**
+   * A blocker picked in the picker. The picker stays open until the server answers: a refusal
+   * (a loop through other tasks, which this panel cannot see) shows there beside the task, with
+   * the server's reason; a toast says it when the picker was closed meanwhile.
+   */
+  const addPicked = (picked: PickedRoot, edge: { task: PickedRoot; blocker: PickedRoot }) => {
+    if (adding) return;
+    setAdding(true);
+    setRefusal(null);
+    setBlocker(board, { ...edge, add: true }).then(
+      () => {
+        setAdding(false);
+        showPicker(false);
+      },
+      (error: unknown) => {
+        setAdding(false);
+        if (pickerShown.current) setRefusal({ id: picked.id, reason: errorText(error) });
+        else toastManager.add({ type: "error", title: errorText(error) });
+      },
+    );
+  };
+
   const onPick = (picked: PickedRoot) => {
-    setPickerOpen(false);
-    if (relation === "blockedBy") void blocker({ task: root, blocker: picked, add: true });
-    else if (relation === "blocking") void blocker({ task: picked, blocker: root, add: true });
-    else link.mutate({ board, from: root.id, to: picked.id }, picked);
+    if (relation === "blockedBy") addPicked(picked, { task: root, blocker: picked });
+    else if (relation === "blocking") addPicked(picked, { task: picked, blocker: root });
+    else {
+      showPicker(false);
+      link.mutate({ board, from: root.id, to: picked.id }, picked);
+    }
   };
 
   // Up and Down move between the rows' links; Enter opens one (it is a link).
@@ -365,8 +398,22 @@ export function LinkedSection({
                       className="grid h-8 grid-cols-[16px_minmax(0,1fr)_auto] items-center gap-2 rounded-lg px-2 text-sm text-muted-foreground"
                       key={`private:${row.index}`}
                     >
-                      <LockIcon aria-hidden className="size-4 shrink-0" />
-                      <span className="min-w-0 truncate">A private thread</span>
+                      {"status" in row ? (
+                        <TaskStatusGlyph status={row.status} tooltip={false} />
+                      ) : (
+                        <LockIcon aria-hidden className="size-4 shrink-0" />
+                      )}
+                      <span className="flex min-w-0 items-center gap-1.5">
+                        {"status" in row ? (
+                          <LockIcon aria-hidden className="size-3.5 shrink-0" />
+                        ) : null}
+                        <span className="min-w-0 truncate">
+                          {"status" in row ? "A private task" : "A private thread"}
+                        </span>
+                      </span>
+                      {"status" in row ? (
+                        <span className="text-xs">{taskStatusLabel(row.status)}</span>
+                      ) : null}
                     </div>
                   );
                 const view = rowView(row);
@@ -392,7 +439,7 @@ export function LinkedSection({
         })}
       </div>
       {/* Top-anchored like the quick switcher, so the box stays put while results change. */}
-      <CommandDialog open={pickerOpen} onOpenChange={setPickerOpen}>
+      <CommandDialog open={pickerOpen} onOpenChange={showPicker}>
         <CommandDialogPopup
           aria-label={pickerLabel}
           className="max-w-[480px]"
@@ -402,9 +449,14 @@ export function LinkedSection({
             key={relation}
             board={board}
             kinds={PICKER_KINDS[relation]}
-            exclude={pickerExclude(relation, root.id, relations)}
+            exclude={[root.id]}
             finishedLast={blockers}
-            unavailable={(candidate) => unavailableReason(relation, candidate)}
+            unavailable={(candidate) =>
+              refusal?.id === candidate.id
+                ? "Can't add"
+                : unavailableReason(relation, candidate, relations)
+            }
+            notice={refusal ? `Can't add #${refusal.id}: ${refusal.reason}` : null}
             label={pickerLabel}
             linkedIds={relatedIds(relation, links, relations)}
             linkedLabel={blockers ? "Added" : "Linked"}
@@ -422,7 +474,6 @@ export function LinkedSection({
             onOpenChange={setTaskOpen}
             title={root.kind === "thread" ? root.title : undefined}
             links={[root]}
-            onCreated={() => {}}
           />
         </Suspense>
       ) : null}

@@ -86,8 +86,9 @@ export const runSummaryV = z.strictObject({
 
 /**
  * A task: Linear's status, at most one assignee (a person's principal), a priority, and its
- * blockers. blockedBy lists only the blockers the caller can read, each with its status; blocking
- * counts the readable tasks this one blocks. run is the latest run, or null.
+ * blockers. blockedBy lists only the blockers the caller can read, each with its status;
+ * privateBlockers counts the open blockers in channels the caller cannot read (left out when
+ * none); blocking counts the readable tasks this one blocks. run is the latest run, or null.
  */
 export const taskViewV = z.strictObject({
   status: taskStatusV,
@@ -96,6 +97,7 @@ export const taskViewV = z.strictObject({
   priority: taskPriorityV,
   createdBy: z.string(),
   blockedBy: z.array(z.strictObject({ id: z.string(), status: taskStatusV })),
+  privateBlockers: z.number().optional(),
   blocking: z.number(),
   run: z.union([runSummaryV, z.null()]),
   completedAt: z.union([z.number(), z.null()]),

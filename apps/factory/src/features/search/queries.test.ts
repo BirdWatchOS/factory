@@ -26,6 +26,16 @@ describe("asYouType", () => {
     expect(asYouType(text)).toBe(sent);
   });
 
+  it.each([
+    ["e2e-dm link B", "e2e-dm link B"],
+    ["deploy f", "deploy f"],
+    ["deploy fa", "deploy fa*"],
+    ["deploy -f", "deploy*"],
+    ["deploy -", "deploy*"],
+  ])("for the link picker, %j becomes %j", (text, sent) => {
+    expect(asYouType(text, { keepShortWord: true })).toBe(sent);
+  });
+
   it("never sends more than the server's 200 characters", () => {
     const long = `${"a".repeat(150)} ${"b".repeat(60)}`;
     expect(asYouType(long)).toBe(long.slice(0, 200));

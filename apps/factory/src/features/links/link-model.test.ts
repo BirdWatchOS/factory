@@ -10,11 +10,12 @@ import {
   focusIndexAfterRemove,
   linkedCount,
   linkedGroups,
+  holdsEnter,
+  rankByTitle,
   mergeCandidates,
   mergeGroups,
   pickedLink,
   pickedRef,
-  pickerExclude,
   relatedIds,
   rootNumber,
   searchCandidates,
@@ -143,6 +144,57 @@ describe("a task's Linked groups", () => {
     ]);
   });
 
+  it("counts private blockers and blocked tasks as rows of their groups, last", () => {
+    const groups = linkedGroups([], {
+      blockedBy: [],
+      blocking: [ref("12")],
+      privateBlockedBy: [{ status: "in_progress" }],
+      privateBlocking: [{ status: "todo" }, { status: "done" }],
+    });
+    expect(groups.map((group) => [group.label, group.rows.length])).toEqual([
+      ["Blocked by", 1],
+      ["Blocking", 3],
+    ]);
+    expect(linkedCount(groups)).toBe(4);
+    expect(groups[0]?.rows[0]).toEqual({
+      relation: "blockedBy",
+      private: true,
+      index: 0,
+      status: "in_progress",
+    });
+    expect(groups[1]?.rows.map((row) => ("private" in row ? "private" : "ref"))).toEqual([
+      "ref",
+      "private",
+      "private",
+    ]);
+  });
+
+  it("ranks the title that matches every typed word first, so Enter picks it", () => {
+    const titled = (id: string, title: string): PickedRoot => ({ ...pick(id, "task"), title });
+    const hits = [
+      titled("71", "[e2e] e2e-dm link C"),
+      titled("70", "[e2e] e2e-dm link B"),
+      titled("69", "[e2e] e2e-dm link A"),
+    ];
+    expect(rankByTitle(hits, "e2e-dm link B").map((root) => root.id)).toEqual(["70", "71", "69"]);
+    expect(rankByTitle(hits, "link").map((root) => root.id)).toEqual(["71", "70", "69"]);
+    expect(rankByTitle([titled("1", "Deploy notes"), titled("2", "Deploy")], "deploy")[0]?.id).toBe(
+      "2",
+    );
+    expect(rankByTitle(hits, "").map((root) => root.id)).toEqual(["71", "70", "69"]);
+  });
+
+  it("waits on Enter while the rows on screen are an older search's, which may lack the match", () => {
+    const titled = (id: string, title: string): PickedRoot => ({ ...pick(id, "task"), title });
+    // The results kept up from "e2e-dm link" (or cut at the search's limit) have no "link B".
+    const stale = [titled("71", "[e2e] e2e-dm link C"), titled("72", "[e2e] e2e-dm link D")];
+    expect(rankByTitle(stale, "e2e-dm link B")[0]?.id).toBe("71");
+    // So Enter does nothing until the search for "e2e-dm link B" answers.
+    expect(holdsEnter("Enter", true)).toBe(true);
+    expect(holdsEnter("ArrowDown", true)).toBe(false);
+    expect(holdsEnter("Enter", false)).toBe(false);
+  });
+
   it("keeps a thread's links as one group with no heading, in the server's order", () => {
     const groups = linkedGroups([link("21", "task"), link("30", "thread")], null);
     expect(groups).toHaveLength(1);
@@ -166,12 +218,12 @@ describe("a task's Linked groups", () => {
     expect(addRelations(false, "canceled")).toEqual(["thread", "task"]);
   });
 
-  it("leaves the root and the opposite relation's tasks out of a blocker picker", () => {
+  it("lists the opposite relation's tasks in a blocker picker as a loop, with the reason", () => {
     // #9 blocks the root, which blocks #12 and #13: each opposite pick would be a cycle.
-    expect(pickerExclude("blockedBy", "14", relations)).toEqual(["14", "12", "13"]);
-    expect(pickerExclude("blocking", "14", relations)).toEqual(["14", "9"]);
-    expect(pickerExclude("task", "14", relations)).toEqual(["14"]);
-    expect(pickerExclude("thread", "5", null)).toEqual(["5"]);
+    expect(unavailableReason("blockedBy", pick("12", "task"), relations)).toBe("Would make a loop");
+    expect(unavailableReason("blocking", pick("9", "task"), relations)).toBe("Would make a loop");
+    expect(unavailableReason("blockedBy", pick("9", "task"), relations)).toBeNull();
+    expect(unavailableReason("task", pick("12", "task"), relations)).toBeNull();
   });
 
   it("disables a Canceled task as a new blocker, and nothing else", () => {

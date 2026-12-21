@@ -136,6 +136,18 @@ describe("starting and finding", () => {
     void bo;
   });
 
+  test("a conversation with nothing sent yet is listed only for the person who started it", async () => {
+    const { maya, bo } = await setup();
+    // Adding a file on New message starts the conversation before anything is sent.
+    const conv = await maya.mutation(api.direct.start, { people: ["bo"] });
+    const keysOf = async (who: TestClient) =>
+      (await who.query(api.direct.list, {})).conversations.map((c) => c.key);
+    expect(await keysOf(maya)).toEqual([conv.key]);
+    expect(await keysOf(bo)).toEqual([]);
+    await maya.mutation(api.board.post, { board: conv.key, re: conv.root, text: "the file" });
+    expect(await keysOf(bo)).toEqual([conv.key]);
+  });
+
   test("adding people makes a new conversation; the old one stays", async () => {
     const { maya } = await setup();
     const { key } = await mayaAndBo(maya);

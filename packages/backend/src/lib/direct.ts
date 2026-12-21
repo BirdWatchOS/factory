@@ -429,18 +429,24 @@ export async function startDirect(
   return view;
 }
 
-/** The caller's conversations, newest activity first, a page at a time. */
+/**
+ * The caller's conversations, newest activity first, a page at a time. A conversation with no
+ * live message is listed only for the person who started it, as in Slack: adding a file on New
+ * message starts it before anything is sent, and the others see it once a message arrives.
+ */
 export async function directList(
   ctx: Ctx,
   a: { cursor?: string | undefined },
 ): Promise<z.infer<typeof directListV>> {
-  let where = sql`true`;
+  const principal = ctx.caller.principal;
+  let where = sql`(r.reply_count > 0 or split_part(dc.created_by, '+', 1) = ${principal}::text)`;
   if (a.cursor !== undefined && a.cursor !== "") {
     const match = /^(\d{1,16})\.([0-9a-f-]{36})$/.exec(a.cursor);
     if (!match) fail("invalid_cursor", "The cursor is not one we issued.");
-    where = sql`(dc.last_message_at, dm.board_id) < (${Number(match[1])}::bigint, ${match[2]!}::uuid)`;
+    where = sql`${where}
+      and (dc.last_message_at, dm.board_id) < (${Number(match[1])}::bigint, ${match[2]!}::uuid)`;
   }
-  const rows = await conversationRows(ctx.db, ctx.caller.principal, where);
+  const rows = await conversationRows(ctx.db, principal, where);
   const page = rows.slice(0, DIRECT_PAGE);
   const last = page.at(-1);
   return {

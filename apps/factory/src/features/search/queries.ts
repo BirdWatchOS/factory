@@ -26,12 +26,19 @@ const wordChars = (word: string) => word.match(/[\p{L}\p{N}]/gu)?.length ?? 0;
  * left out until it has two, so "deploy f" still shows what "deploy" found. Then `*` goes on the
  * last word when no phrase is open, the word is not excluded (-word) or already a prefix, it ends
  * in at least 2 letters or digits, and the `*` fits in the 200 characters.
+ *
+ * With `keepShortWord`, a last word of one letter or digit is sent as a whole word instead
+ * (the link picker: "link B" must find "link B", not every "link").
  */
-export function asYouType(text: string): string {
+export function asYouType(
+  text: string,
+  { keepShortWord = false }: { keepShortWord?: boolean } = {},
+): string {
   let query = text.trim().slice(0, SEARCH_MAX_LENGTH).trimEnd();
   if ((query.match(/"/g)?.length ?? 0) % 2 === 1) return query;
   let last = query.split(/\s/).at(-1) ?? "";
-  if (last !== query && !last.endsWith("*") && wordChars(last) < 2) {
+  const kept = keepShortWord && !last.startsWith("-") && wordChars(last) === 1;
+  if (last !== query && !last.endsWith("*") && wordChars(last) < 2 && !kept) {
     query = query.slice(0, query.length - last.length).trimEnd();
     last = query.split(/\s/).at(-1) ?? "";
   }
@@ -51,9 +58,14 @@ export interface MessageSearch {
 /**
  * Searches messages as you type: waits 250ms after the last key, keeps the previous results on
  * screen while the next ones load, and sends nothing for queries under 2 characters. The last
- * word is a prefix (asYouType).
+ * word is a prefix (asYouType, with its options). `pending` stays true while the results on
+ * screen answer an older query.
  */
-export function useMessageSearch(board: string, query: string): MessageSearch {
+export function useMessageSearch(
+  board: string,
+  query: string,
+  options: { keepShortWord?: boolean } = {},
+): MessageSearch {
   const text = query.trim();
   const [debounced] = useDebouncedValue(text, { wait: DEBOUNCE_MS });
   const settled = useDeferredValue(debounced);
@@ -61,7 +73,7 @@ export function useMessageSearch(board: string, query: string): MessageSearch {
   const result = useQuery({
     ...boardQuery(
       api.board.search,
-      active ? { board, q: asYouType(settled), limit: SEARCH_LIMIT } : "skip",
+      active ? { board, q: asYouType(settled, options), limit: SEARCH_LIMIT } : "skip",
     ),
     // Each query typed is a full-text search on the server; drop the ones left behind soon.
     // keepPreviousData already keeps the last results on screen while the next load.

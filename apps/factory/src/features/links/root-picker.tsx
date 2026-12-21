@@ -4,6 +4,7 @@
 // After t3code@cba2f06 apps/web/src/components/ThreadLinkPicker.tsx (Command rows and states).
 import {
   Command,
+  CommandCollection,
   CommandGroup,
   CommandGroupLabel,
   CommandInput,
@@ -13,7 +14,7 @@ import {
 import { PickerRowContent } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/picker-row-content";
 import { useQuery } from "@tanstack/react-query";
 import { CheckIcon, MessagesSquareIcon, ListTodoIcon } from "lucide-react";
-import { useState } from "react";
+import { type KeyboardEvent, useState } from "react";
 
 import { TaskStatusGlyph, taskStatusLabel } from "~/components/task-status";
 import { q } from "~/data/queries";
@@ -24,9 +25,11 @@ import { titleOf } from "~/lib/board";
 import {
   type CandidateGroup,
   finishedLast as finishedLastOf,
+  holdsEnter,
   mergeGroups,
   pickedThread,
   type PickedRoot,
+  rankByTitle,
   rootNumber,
   searchCandidates,
 } from "./link-model";
@@ -54,6 +57,8 @@ export interface RootPickerProps {
   linkedLabel?: string;
   /** Why a root cannot be picked (shown beside it, disabled), or null when it can. */
   unavailable?: (root: PickedRoot) => string | null;
+  /** A line under the search box, such as why the server refused the last pick. */
+  notice?: string | null;
 }
 
 export function RootPicker({
@@ -68,12 +73,14 @@ export function RootPicker({
   label = "Choose a thread or task",
   linkedLabel = "Linked",
   unavailable,
+  notice = null,
 }: RootPickerProps) {
   const [query, setQuery] = useState("");
   const text = query.trim();
   const number = rootNumber(text);
   const exact = useQuery({ ...q.thread(board, number ?? "0"), enabled: number !== null });
-  const search = useMessageSearch(board, number === null ? text : "");
+  // A last word of one letter is searched too, so "link B" finds "link B" (asYouType).
+  const search = useMessageSearch(board, number === null ? text : "", { keepShortWord: true });
   const tasks = useQuery({ ...taskQueries.open(board), enabled: kinds.includes("task") });
   const recent = useQuery({
     ...linkQueries.recentThreads(board, suggestions.channel ?? ""),
@@ -120,12 +127,15 @@ export function RootPicker({
       : [
           {
             label: "",
-            roots: order([
-              ...(number !== null && exact.data && !exact.data.root.deleted
-                ? [pickedThread(exact.data)]
-                : []),
-              ...(text.length >= 2 && number === null ? searchCandidates(search.results) : []),
-            ]),
+            roots: rankByTitle(
+              order([
+                ...(number !== null && exact.data && !exact.data.root.deleted
+                  ? [pickedThread(exact.data)]
+                  : []),
+                ...(text.length >= 2 && number === null ? searchCandidates(search.results) : []),
+              ]),
+              number === null ? text : "",
+            ),
           },
         ],
     kinds,
@@ -152,7 +162,7 @@ export function RootPicker({
     return (
       <CommandItem
         key={candidate.id}
-        value={candidate.id}
+        value={candidate}
         disabled={pending || linked || reason !== null}
         onClick={() => onSelect(candidate)}
       >
@@ -189,14 +199,42 @@ export function RootPicker({
       </CommandItem>
     );
   };
+  // The list's items, so the first row is highlighted as the results change and Enter picks it.
+  const items = groups.map((group) => ({ value: group.label || "results", items: group.roots }));
   return (
-    <Command aria-label={label} mode="none" value={query} onValueChange={setQuery}>
-      <CommandInput disabled={pending} placeholder="Search by title or #number" />
+    <Command
+      aria-label={label}
+      itemToStringValue={(candidate) => (candidate as PickedRoot).id}
+      items={items}
+      mode="none"
+      value={query}
+      onValueChange={(next, details) => {
+        // Picking a row closes the picker; it never fills the search box.
+        if (details.reason !== "item-press") setQuery(next);
+      }}
+    >
+      <CommandInput
+        disabled={pending}
+        placeholder="Search by title or #number"
+        onKeyDown={(
+          event: KeyboardEvent<HTMLInputElement> & { preventBaseUIHandler?: () => void },
+        ) => {
+          // The rows on screen answer an older query while a title search runs.
+          if (!holdsEnter(event.key, number === null && text !== "" && search.pending)) return;
+          event.preventDefault();
+          event.preventBaseUIHandler?.();
+        }}
+      />
+      {notice ? (
+        <p className="px-4 pb-2 text-destructive-foreground text-xs" role="alert">
+          {notice}
+        </p>
+      ) : null}
       <CommandList scrollAreaClassName="max-h-80">
         {groups.map((group: CandidateGroup) => (
-          <CommandGroup key={group.label || "results"}>
+          <CommandGroup items={group.roots} key={group.label || "results"}>
             {group.label ? <CommandGroupLabel>{group.label}</CommandGroupLabel> : null}
-            {group.roots.map(row)}
+            <CommandCollection>{(candidate: PickedRoot) => row(candidate)}</CommandCollection>
           </CommandGroup>
         ))}
         {empty ? (

@@ -26,6 +26,7 @@ import { useRemoveMutation } from "~/features/chat/mutations";
 import type { MessageView } from "~/lib/board";
 
 import { openDescriptionHistory } from "./description/history-store";
+import { taskRowReason } from "./task-list-model";
 import { AssigneeMenu, LabelsMenu, PriorityMenu, StatusMenu, useTaskMenus } from "./task-menus";
 import { taskHeading } from "./task-title";
 
@@ -51,11 +52,12 @@ export async function copyWithToast(text: string, done: string, anchor?: Element
   }
 }
 
-/** Open blockers as "#9, #11", or null when nothing open blocks the task. */
+/**
+ * Open blockers as "Blocked by #9, #11" (a private one as "a private task"), or null when
+ * nothing open blocks the task.
+ */
 export function blockedLabel(root: MessageView): string | null {
-  const open =
-    root.task?.blockedBy.filter((b) => b.status !== "done" && b.status !== "canceled") ?? [];
-  return open.length > 0 ? `Blocked by ${open.map((b) => `#${b.id}`).join(", ")}` : null;
+  return taskRowReason(root);
 }
 
 export function TaskHeaderControls({
