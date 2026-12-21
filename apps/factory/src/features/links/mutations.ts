@@ -1,9 +1,21 @@
-// Keep the chosen root's display facts until the server confirms (or refuses) the link.
-import { useBoardMutation } from "~/data/mutations";
+// Link writes, shown at once. A link keeps the chosen root's display facts until the server
+// confirms (or refuses) it. A blocker change shows on both tasks: the blocked task's Blocked by
+// and Blocked flag, and the blocker's Blocking list and count.
+import { useQueryClient } from "@tanstack/react-query";
+
+import type { OptimisticLocalStore } from "~/data/local-store";
+import { sendMutation, useBoardMutation } from "~/data/mutations";
+import {
+  findMessage,
+  patchMessageEverywhere,
+  patchTaskEverywhere,
+  withTask,
+} from "~/data/optimistic";
 import { type ReadableLink, type ThreadData, useMe } from "~/data/queries";
 import { api, type FunctionArgs } from "~/lib/api";
+import { titleOf } from "~/lib/board";
 
-import { pickedThread, type PickedRoot, sortLinks } from "./link-model";
+import { pickedThread, type PickedRoot, sortLinks, type TaskRef } from "./link-model";
 
 type LinkArgs = FunctionArgs<typeof api.board.link>;
 const pendingViews = new Map<string, ReadableLink>();
@@ -73,4 +85,104 @@ export function useLinkRoot() {
       mutation.mutate(args);
     },
   };
+}
+
+/** A task reference for a thread's needs or dependents, from the newest loaded copy if any. */
+function refOf(store: OptimisticLocalStore, board: string, root: PickedRoot): TaskRef {
+  const loaded = findMessage(store, board, root.id);
+  return {
+    id: root.id,
+    title: loaded ? (loaded.title ?? (titleOf(loaded.text) || `#${root.id}`)) : root.title,
+    status: loaded?.task?.status ?? root.status ?? "todo",
+    channel: root.channel,
+  };
+}
+
+/**
+ * The optimistic change of one blocker edge: `blocker` blocks `task` (add) or no longer does.
+ * Moves the task's blockedBy (and its Blocked flag in every list), the task thread's needs, the
+ * blocker thread's dependents and the blocker's blocking count.
+ */
+export function applyBlocker(
+  store: OptimisticLocalStore,
+  board: string,
+  edge: { task: PickedRoot; blocker: PickedRoot; add: boolean },
+  me: { actor: string; principal: string },
+  now: number,
+): void {
+  const { task, blocker, add } = edge;
+  const current = findMessage(store, board, task.id)?.task;
+  if (current) {
+    const ids = current.blockedBy.map((b) => b.id);
+    const next = add
+      ? ids.includes(blocker.id)
+        ? ids
+        : [...ids, blocker.id]
+      : ids.filter((id) => id !== blocker.id);
+    patchTaskEverywhere(store, board, task.id, { blockedBy: next }, me, now);
+    const status = refOf(store, board, blocker).status;
+    patchMessageEverywhere(store, board, task.id, (m) =>
+      m.task && m.task.blockedBy.some((b) => b.id === blocker.id && b.status !== status)
+        ? withTask(m, {
+            ...m.task,
+            blockedBy: m.task.blockedBy.map((b) => (b.id === blocker.id ? { ...b, status } : b)),
+          })
+        : m,
+    );
+  }
+  const blockerRef = refOf(store, board, blocker);
+  const taskRef = refOf(store, board, task);
+  for (const { args, value } of store.getAllQueries(api.board.thread)) {
+    if (!value || args.board !== board) continue;
+    const id = String(args.id).replace(/^#/, "");
+    if (id === task.id) {
+      const has = value.needs.some((ref) => ref.id === blocker.id);
+      if (add === has) continue;
+      store.setQuery(api.board.thread, args, {
+        ...value,
+        needs: add
+          ? [...value.needs, blockerRef]
+          : value.needs.filter((ref) => ref.id !== blocker.id),
+      });
+    } else if (id === blocker.id) {
+      const has = value.dependents.some((ref) => ref.id === task.id);
+      if (add === has) continue;
+      store.setQuery(api.board.thread, args, {
+        ...value,
+        dependents: add
+          ? [...value.dependents, taskRef]
+          : value.dependents.filter((ref) => ref.id !== task.id),
+      });
+    }
+  }
+  if (current && current.blockedBy.some((b) => b.id === blocker.id) === add) return;
+  patchMessageEverywhere(store, board, blocker.id, (m) =>
+    m.task
+      ? withTask(m, { ...m.task, blocking: Math.max(0, m.task.blocking + (add ? 1 : -1)) })
+      : m,
+  );
+}
+
+/**
+ * Adds or removes one blocker: `blocker` blocks `task`. Shown at once on both tasks; the promise
+ * fails when the server refuses (a cycle, more than 20, a finished blocker), and the change rolls
+ * back.
+ */
+export function useSetBlocker(): (
+  board: string,
+  edge: { task: PickedRoot; blocker: PickedRoot; add: boolean },
+) => Promise<unknown> {
+  const queryClient = useQueryClient();
+  const me = useMe();
+  return (board, edge) =>
+    sendMutation(
+      queryClient,
+      api.board.setBlockers,
+      {
+        board,
+        id: edge.task.id,
+        ...(edge.add ? { add: [edge.blocker.id] } : { remove: [edge.blocker.id] }),
+      },
+      (store) => applyBlocker(store, board, edge, me, Date.now()),
+    );
 }

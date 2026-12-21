@@ -170,6 +170,14 @@ export const linkViewV = z.union([
   }),
   z.strictObject({ kind: z.literal("thread"), private: z.literal(true) }),
 ]);
+/** A root the link picker suggests (board.linkSuggestions): a thread, or a task with its status. */
+export const linkCandidateV = z.strictObject({
+  id: z.string(),
+  kind: z.union([z.literal("thread"), z.literal("task")]),
+  title: z.string(),
+  channel: nullableString,
+  status: taskStatusV.optional(),
+});
 export const linkedV = z.strictObject({
   tasks: z.array(z.strictObject({ id: z.string(), title: z.string(), status: taskStatusV })),
   threads: z.array(z.strictObject({ id: z.string(), title: z.string(), channel: nullableString })),

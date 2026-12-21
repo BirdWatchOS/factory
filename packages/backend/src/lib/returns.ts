@@ -4,6 +4,7 @@ import * as z from "zod";
 import {
   activityRowV,
   linkViewV,
+  linkCandidateV,
   addMembersResultV,
   browseChannelV,
   channelInfoV,
@@ -55,6 +56,10 @@ export const returns = {
   message: messageViewV,
   link: z.strictObject({ link: linkViewV }),
   unlink: z.strictObject({ removed: z.boolean() }),
+  linkSuggestions: z.strictObject({
+    recent: z.array(linkCandidateV),
+    related: z.array(linkCandidateV),
+  }),
   createTask: taskResultV,
   createBatch: z.strictObject({
     tasks: z.array(messageViewV),

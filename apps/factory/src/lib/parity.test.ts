@@ -34,6 +34,8 @@ const VIEWER_ONLY: Record<string, string> = {
   markChannelRead: "read marks are the viewer's today",
   markThreadRead: "read marks are the viewer's today",
   markInboxRead: "read marks are the viewer's today",
+  linkSuggestions:
+    "the link picker's suggestions from the roots this browser opened; agents find roots with search and read links with read_thread",
 };
 
 /** HTTP routes (boardApi.ts) with no MCP tool today, and why. */

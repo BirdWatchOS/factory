@@ -1,55 +1,38 @@
-// The task panel's body above its links and chat, in named slots: the description with its
-// files, the files shared in the chat, the run card (the agent working on the task), and the
-// collapsible Details (blockers, what it blocks, the creator and when it was made). Status,
-// priority, assignee and labels live in the panel header (task-header-controls.tsx). Every
-// change shows at once (optimistic).
+// The task panel's body above its chat, in named slots: the description with its files, the
+// files shared in the chat, the Linked section (blockers, the tasks it blocks, related tasks and
+// threads; features/links), the run card (the agent working on the task), and the collapsible
+// Details (the creator and when it was made). Status, priority, assignee and labels live in the
+// panel header (task-header-controls.tsx). Every change shows at once (optimistic).
 // After t3code@cba2f06 apps/web/src/components/issue/IssueDetailPanel.tsx (meta rows) and
 // apps/web/src/components/pullRequest/PullRequestSummaryTab.tsx (meta rows).
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
 import { Button, InlineButton } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/button";
-import { useQuery } from "@tanstack/react-query";
-import {
-  CalendarIcon,
-  ChevronRightIcon,
-  CornerDownRightIcon,
-  CornerUpLeftIcon,
-  type LucideIcon,
-  UserRoundIcon,
-} from "lucide-react";
+import { CalendarIcon, ChevronRightIcon, type LucideIcon, UserRoundIcon } from "lucide-react";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 
 import { authorDisplay } from "~/components/actor-name";
 import { Avatar } from "~/components/avatar";
-import { type TaskOption, TaskCombobox } from "~/components/pickers/task-combobox";
 import { appOrigin, MessageText } from "~/components/message-text";
-import { TaskStatusGlyph } from "~/components/task-status";
 import { ClockTime } from "~/components/time";
-import { boardQuery } from "~/data/board-query";
-import { q, useMe } from "~/data/queries";
+import { useMe } from "~/data/queries";
 import { useActorNames } from "~/features/chat/queries";
 import { useHoldScrollPosition } from "~/features/chat/message/hold-scroll-position";
 import { AttachmentList } from "~/features/files/attachment-list";
 import { TaskChatFiles } from "~/features/files/task-files";
-import { api } from "~/lib/api";
-import { type MessageView, type TaskView, type Thread } from "~/lib/board";
-import { messageAddress, taskSearch } from "~/lib/navigation";
-import { Link } from "~/lib/router";
+import { type MessageView, type TaskView } from "~/lib/board";
+import { messageAddress } from "~/lib/navigation";
 import { PANEL_INSET_CLASS } from "~/shell/panel-width";
 
-import { useSetBlockers } from "./mutations";
-import { taskQueries } from "./queries";
 import { useTaskDetailsStore } from "./task-details-store";
-import { taskHeading, taskTitle } from "./task-title";
-
-type TaskRef = Thread["needs"][number];
+import { taskHeading } from "./task-title";
 
 export function TaskDetails({
   board,
   root,
   task,
-  canEdit,
   className,
   description,
+  linked = null,
   runCard = null,
 }: {
   board: string;
@@ -57,11 +40,13 @@ export function TaskDetails({
   root: MessageView;
   /** root.task, passed apart so the caller has already checked it is a task. */
   task: TaskView;
-  /** You may change the task (post in it). */
+  /** You may change the task (post in it); the slots' contents use it. */
   canEdit: boolean;
   className?: string;
   /** The description slot; by default the description as read-only Markdown. */
   description?: ReactNode;
+  /** The Linked section's slot: blockers, the tasks it blocks, related tasks and threads. */
+  linked?: ReactNode;
   /** The run card slot: the agent working on the task. */
   runCard?: ReactNode;
 }) {
@@ -75,18 +60,8 @@ export function TaskDetails({
   }, []);
   const me = useMe();
   const names = useActorNames();
-  const thread = useQuery(q.thread(board, root.id)).data ?? null;
-  const needsRefs = thread?.needs ?? [];
-  const dependents = thread?.dependents ?? [];
-  const taskRoot = root.task === task ? root : { ...root, task };
-  const editable = canEdit && !root.deleted;
   const { brief } = taskHeading(root);
   const briefFiles = !root.deleted && (root.attachments?.length ?? 0) > 0;
-  // While an open blocker holds the task, its blockers stay in sight, out of Details.
-  const needsShown = task.blockedBy.some((b) => b.status !== "done" && b.status !== "canceled");
-  const needsRow = (
-    <NeedsRow board={board} editable={editable} needsRefs={needsRefs} root={taskRoot} task={task} />
-  );
 
   return (
     <section
@@ -113,7 +88,7 @@ export function TaskDetails({
       {/* The chat's files, not the description's (they show just above). */}
       <TaskChatFiles board={board} root={root} />
 
-      {needsShown ? <dl className="flex flex-col gap-2">{needsRow}</dl> : null}
+      {linked}
 
       {runCard}
 
@@ -137,12 +112,6 @@ export function TaskDetails({
           Details
         </Button>
         <dl hidden={!detailsOpen} id={detailsId} className="mt-2 flex flex-col gap-2">
-          {needsShown ? null : needsRow}
-          {dependents.length > 0 ? (
-            <MetaRow icon={CornerDownRightIcon} label="Blocking">
-              <TaskRefLinks refs={dependents} />
-            </MetaRow>
-          ) : null}
           <MetaRow icon={UserRoundIcon} label="Creator">
             <AssigneeIdentity actor={task.createdBy} names={names} showVia />
           </MetaRow>
@@ -247,89 +216,5 @@ function AssigneeIdentity({
         <span className="text-xs text-muted-foreground">via {author.via}</span>
       ) : null}
     </span>
-  );
-}
-
-function TaskRefLinks({ refs }: { refs: readonly TaskRef[] }) {
-  return (
-    <span className="flex min-w-0 flex-col gap-1">
-      {refs.map((ref) => (
-        <Link
-          className="-ml-2 inline-flex min-h-7 min-w-0 max-w-full items-baseline gap-1.5 rounded-md px-2 py-1 text-sm font-normal leading-4.5 hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
-          key={ref.id}
-          search={taskSearch(ref.id)}
-          to="."
-        >
-          <TaskStatusGlyph
-            className="mt-[3px] size-3.5 self-start"
-            status={ref.status}
-            tooltip={false}
-          />
-          <span className="shrink-0 font-mono text-muted-foreground tabular-nums">#{ref.id}</span>
-          <span className="min-w-0 line-clamp-2">{ref.title}</span>
-        </Link>
-      ))}
-    </span>
-  );
-}
-
-function NeedsRow({
-  board,
-  root,
-  task,
-  needsRefs,
-  editable,
-}: {
-  board: string;
-  root: MessageView;
-  task: TaskView;
-  needsRefs: readonly TaskRef[];
-  editable: boolean;
-}) {
-  const setBlockers = useSetBlockers();
-  const open = useQuery(
-    editable ? taskQueries.open(board) : boardQuery(api.board.tasks, "skip"),
-  ).data;
-  if (!editable) {
-    if (task.blockedBy.length === 0) return null;
-    return (
-      <MetaRow icon={CornerUpLeftIcon} label="Blocked by">
-        <TaskRefLinks refs={needsRefs} />
-      </MetaRow>
-    );
-  }
-  const options = new Map<string, TaskOption>();
-  for (const ref of needsRefs) options.set(ref.id, ref);
-  for (const summary of open?.tasks ?? []) {
-    const status = summary.root.task?.status;
-    if (!status || options.has(summary.root.id)) continue;
-    options.set(summary.root.id, {
-      id: summary.root.id,
-      title: taskTitle(summary.root, summary.title),
-      status,
-    });
-  }
-  return (
-    <MetaRow icon={CornerUpLeftIcon} label="Blocked by">
-      <span
-        className={cn(
-          "flex min-w-0 flex-1 items-start",
-          needsRefs.length > 0 ? "flex-col gap-0.5" : "gap-1",
-        )}
-      >
-        {needsRefs.length > 0 ? <TaskRefLinks refs={needsRefs} /> : null}
-        <TaskCombobox
-          className={needsRefs.length > 0 ? "-ml-2 w-auto shrink-0" : "max-w-full"}
-          property
-          exclude={[root.id]}
-          label="Blocked by"
-          onChange={(ids) => setBlockers(root, ids)}
-          placeholder="Nothing"
-          tasks={[...options.values()]}
-          value={task.blockedBy.map((b) => b.id)}
-          variant="ghost"
-        />
-      </span>
-    </MetaRow>
   );
 }

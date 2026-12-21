@@ -1,5 +1,6 @@
 // New standalone tasks, as in Linear: a title, a Markdown description, files, a status (Todo
-// unless the caller picks one), a priority, an assignee, blockers, labels and optional links.
+// unless the caller picks one), a priority, an assignee, blockers, labels and optional links to
+// threads and tasks. New linked task (a thread's or a task's Linked section) locks its root in.
 // Failed drafts survive closing. Files pasted anywhere in the dialog or dropped on it go to the description's tray; Create
 // waits for uploads still running, then creates the task.
 import { ButtonKbd } from "~/components/button-kbd";
@@ -33,6 +34,8 @@ import { useNavigate } from "~/lib/router";
 import {
   ChevronDownIcon,
   CircleAlertIcon,
+  LinkIcon,
+  ListTodoIcon,
   MessagesSquareIcon,
   LockIcon,
   TagIcon,
@@ -56,6 +59,7 @@ import { LabelsEditor } from "~/components/pickers/labels-editor";
 import { TaskCombobox, type TaskOption } from "~/components/pickers/task-combobox";
 import { errorText, newKey, type TaskPriority, type TaskStatus } from "~/lib/board";
 import { taskSearch } from "~/lib/navigation";
+import { TaskStatusGlyph } from "~/components/task-status";
 import { Chip } from "~/components/chip";
 import { SharedTooltipTrigger } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/shared-tooltip";
 import { RootPicker, type PickedRoot } from "~/features/links/root-picker";
@@ -79,6 +83,31 @@ import { AssigneeMenu, PriorityMenu, StatusMenu } from "./task-menus";
 import { taskTitle } from "./task-title";
 
 const MAX_TEXT = 10_000;
+
+/** The Link button's words: "Link", or what is linked ("2 threads", "1 thread, 1 task"). */
+export function linksLabel(links: readonly PickedRoot[]): string {
+  const threads = links.filter((link) => link.kind === "thread").length;
+  const tasks = links.length - threads;
+  const parts = [
+    threads ? `${threads} ${threads === 1 ? "thread" : "threads"}` : null,
+    tasks ? `${tasks} ${tasks === 1 ? "task" : "tasks"}` : null,
+  ].filter(Boolean);
+  return parts.length ? parts.join(", ") : "Link";
+}
+
+/** A linked root's chip text: a task with its number, a thread by its title. */
+export function linkChipText(link: PickedRoot): string {
+  return link.kind === "task" ? `#${link.id} ${link.title}` : link.title;
+}
+
+function LinkKindIcon({ link }: { link: PickedRoot }) {
+  if (link.kind === "thread") return <MessagesSquareIcon aria-hidden />;
+  return link.status ? (
+    <TaskStatusGlyph status={link.status} tooltip={false} />
+  ) : (
+    <ListTodoIcon aria-hidden />
+  );
+}
 
 interface Draft {
   title: string;
@@ -475,11 +504,9 @@ function NewTaskForm({
                     />
                   }
                 >
-                  <MessagesSquareIcon aria-hidden="true" className="opacity-60" />
+                  <LinkIcon aria-hidden="true" className="opacity-60" />
                   <span className={cn(allLinks.length === 0 && "text-muted-foreground")}>
-                    {allLinks.length
-                      ? `${allLinks.length} ${allLinks.length === 1 ? "thread" : "threads"}`
-                      : "Link to threads"}
+                    {linksLabel(allLinks)}
                   </span>
                   <ChevronDownIcon aria-hidden="true" className="opacity-60" />
                 </PopoverTrigger>
@@ -488,13 +515,16 @@ function NewTaskForm({
                   className="w-96 max-w-[calc(100vw-2rem)]"
                   padding="none"
                 >
-                  <PopoverTitle className="sr-only">Link to threads</PopoverTitle>
+                  <PopoverTitle className="sr-only">Link threads and tasks</PopoverTitle>
                   <RootPicker
                     board={board}
-                    kinds={["thread"]}
+                    kinds={["thread", "task"]}
                     exclude={[]}
+                    label="Link a thread or task"
                     linkedIds={allLinks.map((link) => link.id)}
-                    suggestions={{ channel: locked[0]?.channel ?? null }}
+                    suggestions={{
+                      channel: locked.find((link) => link.kind === "thread")?.channel ?? null,
+                    }}
                     onSelect={(picked) => {
                       if (allLinks.length >= 10 || allLinks.some((link) => link.id === picked.id))
                         return;
@@ -510,18 +540,18 @@ function NewTaskForm({
                 {locked.map((link) => (
                   <SharedTooltipTrigger
                     key={link.id}
-                    label="Linked to the thread you came from"
+                    label={`Linked to the ${link.kind} you came from`}
                     render={<Chip size="sm" className="max-w-full" />}
                   >
-                    <MessagesSquareIcon aria-hidden />
-                    <span className="truncate">{link.title}</span>
+                    <LinkKindIcon link={link} />
+                    <span className="truncate">{linkChipText(link)}</span>
                     <LockIcon aria-hidden />
                   </SharedTooltipTrigger>
                 ))}
                 {draft.picked.map((link) => (
                   <Chip size="sm" className="max-w-full" key={link.id}>
-                    <MessagesSquareIcon aria-hidden />
-                    <span className="truncate">{link.title}</span>
+                    <LinkKindIcon link={link} />
+                    <span className="truncate">{linkChipText(link)}</span>
                     <SharedTooltipTrigger
                       label={`Remove link to ${link.title}`}
                       render={
@@ -546,7 +576,7 @@ function NewTaskForm({
             ) : null}
             {allLinks.length >= 10 ? (
               <p className="text-xs text-muted-foreground">
-                A task can link to at most 10 threads when created.
+                A task can link to at most 10 threads and tasks when created.
               </p>
             ) : null}
             {labelCount > 0 ? <LabelChips labels={draft.labels} /> : null}

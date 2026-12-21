@@ -76,7 +76,9 @@ import {
 } from "~/features/chat/timeline/timeline-model";
 import { UnreadDivider } from "~/features/chat/timeline/unread-divider";
 import { useDocumentActive } from "~/features/chat/use-document-active";
+import { pickedThread } from "~/features/links/link-model";
 import { LinkedSection } from "~/features/links/linked-section";
+import { useRememberOpened } from "~/features/links/recent-roots";
 import { TaskDetails } from "~/features/tasks/task-details";
 import { mergeTaskHistory } from "~/features/tasks/task-history";
 import { TaskHistoryRow } from "~/features/tasks/task-history-row";
@@ -404,6 +406,22 @@ function ThreadBody({
   const [linkedLabelVisible, setLinkedLabelVisible] = useState(false);
   const rootN = messageNumber(root);
   const rights = thread.rights;
+  // The link picker suggests the threads and tasks opened last (features/links/recent-roots.ts).
+  useRememberOpened(board, root.deleted || isPendingId(root.id) ? null : root.id);
+  const taskOpening = Boolean(root.task) && !root.deleted;
+  const linkedTotal = thread.links.length + thread.needs.length + thread.dependents.length;
+  // A task's Linked section holds its blockers too, and sits in the task's body (TaskDetails).
+  const linked = (
+    <LinkedSection
+      board={board}
+      root={pickedThread(thread)}
+      links={thread.links}
+      relations={root.task ? { blockedBy: thread.needs, blocking: thread.dependents } : null}
+      canLink={rights.post && !root.deleted}
+      canCreateTask
+      hotkey
+    />
+  );
 
   const replies = pages.replies;
   const newest = Math.max(rootN ?? 0, newestNumber(replies) ?? 0) || null;
@@ -835,7 +853,7 @@ function ThreadBody({
   }, [openingKey, showOpening]);
 
   useEffect(() => {
-    if (!showOpening || thread.links.length === 0) return;
+    if (!showOpening || linkedTotal === 0) return;
     const port = viewport.current;
     const label = content.current?.querySelector<HTMLElement>(
       '[data-panel-section-label="linked"]',
@@ -858,16 +876,18 @@ function ThreadBody({
       observer.disconnect();
       port.removeEventListener("scroll", update);
     };
-  }, [thread.links.length, showOpening]);
+  }, [linkedTotal, showOpening]);
 
   const jumpToLinked = () => {
     const port = viewport.current;
     const list = content.current;
     const label = list?.querySelector<HTMLElement>('[data-panel-section-label="linked"]');
     const item = label?.closest<HTMLElement>("[data-message-id]");
-    if (!port || !list || !label || !item) return;
+    // A task's Linked section sits in its body (the "task" item), a thread's in its own item.
+    const itemId = item?.getAttribute("data-message-id");
+    if (!port || !list || !label || !item || !itemId) return;
     const padding = Number.parseFloat(getComputedStyle(list).paddingTop) || 0;
-    scrollToMessage("linked", {
+    scrollToMessage(itemId, {
       align: "start",
       scrollMargin:
         CONTEXT_STRIP_PX +
@@ -941,7 +961,13 @@ function ThreadBody({
                   messageId="task"
                   role="article"
                 >
-                  <TaskDetails board={board} canEdit={rights.post} root={root} task={root.task} />
+                  <TaskDetails
+                    board={board}
+                    canEdit={rights.post}
+                    linked={linked}
+                    root={root}
+                    task={root.task}
+                  />
                   <div className={cn(PANEL_INSET_CLASS)}>
                     <MessageRow hideBody message={root} tabStop={lastKey === undefined} />
                   </div>
@@ -956,29 +982,14 @@ function ThreadBody({
                   />
                 </MessageScrollerItem>
               )}
-              {showOpening ? (
+              {showOpening && !taskOpening ? (
                 <MessageScrollerItem
                   aria-label="Linked items"
-                  className={cn(
-                    "min-w-0",
-                    PANEL_INSET_CLASS,
-                    root.task && !root.deleted ? "pt-2" : "pt-3",
-                  )}
+                  className={cn("min-w-0 pt-3", PANEL_INSET_CLASS)}
                   messageId="linked"
                   role="article"
                 >
-                  <LinkedSection
-                    board={board}
-                    root={root.id}
-                    links={thread.links}
-                    canLink={rights.post && !root.deleted}
-                    createTask={
-                      root.task
-                        ? undefined
-                        : { title: root.title ?? (titleOf(root.text) || "Untitled thread") }
-                    }
-                    channel={root.channel}
-                  />
+                  {linked}
                 </MessageScrollerItem>
               ) : null}
               {showOpening && count > 0 ? (
@@ -1100,8 +1111,8 @@ function ThreadBody({
                     preview: titleOf(root.text),
                   }
             }
-            linkCount={thread.links.length}
-            showLinked={thread.links.length > 0 && !linkedLabelVisible}
+            linkCount={linkedTotal}
+            showLinked={linkedTotal > 0 && !linkedLabelVisible}
             onOpening={() => {
               if (showOpening) scrollToStart();
               else pages.jumpToStart();

@@ -628,6 +628,16 @@ describe("a private channel leaks nothing", () => {
       labels: (x) => v(x).mutation(api.board.labels, { board, id: x.root.id, set: { a: "b" } }),
       link: (x) => v(x).mutation(api.board.link, { board, from: x.open.id, to: x.root.id }),
       unlink: (x) => v(x).mutation(api.board.unlink, { board, from: x.open.id, to: x.root.id }),
+      // Through the private thread linked to a public task, and the private roots as recent.
+      linkSuggestions: async (x) => {
+        const out = await v(x).query(api.board.linkSuggestions, {
+          board,
+          root: x.open.id,
+          recent: [x.root.id, x.reply.id, x.task.id],
+        });
+        expect(out).toEqual({ recent: [], related: [] });
+        return out;
+      },
       createTask: (x) =>
         v(x).mutation(api.board.createTask, { board, title: "x", links: [x.root.id] }),
       updateTask: (x) =>
