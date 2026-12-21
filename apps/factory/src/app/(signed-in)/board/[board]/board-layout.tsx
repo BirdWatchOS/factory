@@ -20,7 +20,7 @@ export function BoardLayout({ children }: { children: ReactNode }) {
   if (!me) return <NoProfile />;
   return (
     <>
-      <LiveUpdates board={board} />
+      <LiveUpdates board={board} person={me.handle} />
       <AppShell board={board} me={me}>
         {children}
       </AppShell>

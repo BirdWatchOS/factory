@@ -4,8 +4,11 @@ import { createContext, use } from "react";
 
 import type { Me, Sidebar } from "~/data/queries";
 
-/** The kind of page in the board, from the route. "other" is a page the shell does not name. */
-export type Section = "activity" | "inbox" | "tasks" | "channel" | "other";
+/**
+ * The kind of page in the board, from the route. "direct" is a direct message page (the list,
+ * New message or a conversation). "other" is a page the shell does not name.
+ */
+export type Section = "activity" | "inbox" | "tasks" | "channel" | "direct" | "other";
 
 /**
  * Which files the Files list shows (features/files/files-list.tsx): one channel's, one task's
@@ -47,6 +50,8 @@ export interface Shell {
   section: Section;
   /** The open channel's path on a channel page, else null. */
   channel: string | null;
+  /** The open conversation's key on a direct message page, else null. */
+  direct: string | null;
   /** The right panel's content, or null when it is closed. */
   panel: PanelContent | null;
   /** A thread was open on this board and can be shown again. */

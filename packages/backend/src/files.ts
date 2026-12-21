@@ -17,7 +17,7 @@ import {
   runAction,
   runMutation,
 } from "./functions";
-import { findBoard } from "./lib/board";
+import { type BoardReach, findBoard } from "./lib/board";
 import { type Caller, withAccess } from "./lib/caller";
 import { fail } from "./lib/errors";
 import { checkFile, CHECK_BYTES } from "./lib/fileCheck";
@@ -82,7 +82,8 @@ export const startArgs = {
 export const startUploadRow = internalViewerMutation({
   args: startArgs,
   isolation: "read committed",
-  handler: async (ctx, a) => await startAttachment(ctx, a),
+  // Files in direct messages stay on their direct board (lib/direct.ts DIRECT_FUNCTIONS).
+  handler: async (ctx, a) => await startAttachment(ctx, a, { direct: true }),
 });
 
 /**
@@ -92,8 +93,9 @@ export const startUploadRow = internalViewerMutation({
 export async function startAttachment(
   ctx: Pick<MutationCtx, "db"> & { caller: Caller },
   a: z.output<z.ZodObject<typeof startArgs>>,
+  reach: BoardReach = {},
 ): Promise<{ file: FileRow; replayed: boolean }> {
-  const board = await findBoard(ctx.db, a.board);
+  const board = await findBoard(ctx.db, a.board, reach);
   const caller = await withAccess(ctx.db, board, ctx.caller);
   if (!mayPostOnBoard(caller)) fail("forbidden", `You can't post on ${board.name}.`);
   const limits = fileLimits(board);
@@ -502,7 +504,8 @@ export const listFiles = viewerQuery({
   args: listFilesArgs,
   returns: fileListV,
   handler: async (ctx, a) => {
-    const board = await findBoard(ctx.db, a.board);
+    // A direct message conversation's Files button lists its files, for its members only.
+    const board = await findBoard(ctx.db, a.board, { direct: true });
     const caller = await withAccess(ctx.db, board, ctx.caller);
     const { board: _board, ...filters } = a;
     return await listBoardFiles(ctx.db, board, caller, filters);

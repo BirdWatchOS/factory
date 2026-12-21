@@ -21,6 +21,7 @@ import {
   runQuery,
 } from "../functions";
 import { type Bucket, LIMITS, type Limiter, type Limits } from "../lib/limiter";
+import type { LiveHint } from "../realtime-channels";
 import { setRuntime } from "../runtime";
 import { type MemoryFiles, memoryFiles } from "./memoryFiles";
 
@@ -92,6 +93,8 @@ export interface Test extends TestClient {
   withIdentity(identity: { subject: string; name?: string }): TestClient;
   /** Every live update published so far, one entry per write. */
   published: Array<{ channels: string[]; origin: string | null }>;
+  /** Every light hint published so far (runtime.publishHint). */
+  hints: Array<{ channel: string; hint: LiveHint }>;
   /** Waits until the work queued with ctx.after (emails and the like) has finished. */
   finishAfterWork(): Promise<void>;
   /** The database itself. */
@@ -172,6 +175,7 @@ export async function newTest(
   const pglite = (await (await migratedTemplate()).clone()) as PGlite;
   const database = pgliteDatabase(pglite);
   const published: Test["published"] = [];
+  const hints: Test["hints"] = [];
   const pending = new Set<Promise<unknown>>();
   const limiter = memoryLimiter(options.limits);
   const files = options.files ?? memoryFiles();
@@ -185,6 +189,9 @@ export async function newTest(
     publish: async (channels, origin) => {
       published.push({ channels, origin });
     },
+    publishHint: async (channel, hint) => {
+      hints.push({ channel, hint });
+    },
     waitUntil: (work) => {
       const tracked = work.finally(() => pending.delete(tracked));
       pending.add(tracked);
@@ -197,6 +204,7 @@ export async function newTest(
     run: (fn) => database.write(fn),
     withIdentity: (identity) => clientFor({ subject: identity.subject }),
     published,
+    hints,
     finishAfterWork: async () => {
       while (pending.size > 0) await Promise.allSettled(pending);
     },

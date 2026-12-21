@@ -39,6 +39,8 @@ import { NotFound } from "~/components/not-found";
 import { Page, type PageCrumb } from "~/components/page";
 import { RelativeTime } from "~/components/time";
 import { boardQuery } from "~/data/board-query";
+import { DIRECT_MESSAGE_PARAM, DIRECT_ROUTE, isDirectKey } from "~/features/direct/paths";
+import { readLastChannel } from "~/shell/last-channel";
 import { LiveUpdates } from "~/data/live-updates";
 import { q } from "~/data/queries";
 import { api, type FunctionReturnType } from "~/lib/api";
@@ -66,8 +68,23 @@ export function isFileNotFound(error: unknown): boolean {
   return errorCode(error) === "file_not_found";
 }
 
-/** Where Open in thread goes: the thread (or task) with the message highlighted. */
-export function messageTarget(board: string, message: FileMessage): Target {
+/** The working board a direct message's file page opens its conversation on: the last one. */
+function homeBoard(): string {
+  return readLastChannel()?.board ?? "main";
+}
+
+/**
+ * Where Open in thread goes: the thread (or task) with the message highlighted, or for a file in
+ * a direct message, its conversation (on the board you were last on).
+ */
+export function messageTarget(board: string, message: FileMessage, home = homeBoard()): Target {
+  if (isDirectKey(board)) {
+    return {
+      to: DIRECT_ROUTE,
+      params: { board: home, key: board },
+      search: { [DIRECT_MESSAGE_PARAM]: Number(message.id) },
+    };
+  }
   const search = { message: Number(message.id) };
   return message.channel === null
     ? {
@@ -82,8 +99,9 @@ export function messageTarget(board: string, message: FileMessage): Target {
       };
 }
 
-/** "in #general", or "in Tasks" for the task scope. */
-export function placeText(channel: string | null): string {
+/** "in #general", "in Tasks" for the task scope, or "in a direct message". */
+export function placeText(channel: string | null, direct = false): string {
+  if (direct) return "in a direct message";
   return channel === null ? "in Tasks" : `in #${channel}`;
 }
 
@@ -149,7 +167,15 @@ function DescribedFile({ id }: { id: string }) {
 function crumbsOf(data: FileDescription): PageCrumb[] {
   const crumbs: PageCrumb[] = [];
   const { board, message, file } = data;
-  if (board !== null) {
+  if (board !== null && isDirectKey(board)) {
+    // A direct message's file: only its conversation, never a working board.
+    if (message)
+      crumbs.push({
+        key: "direct",
+        label: "Direct message",
+        link: <Link {...messageTarget(board, message)} />,
+      });
+  } else if (board !== null) {
     crumbs.push({
       key: "board",
       label: board,
@@ -193,7 +219,8 @@ function ShownFile({ data }: { data: FileDescription }) {
 
 function useNames(board: string | null): ReadonlyMap<string, string> {
   const { data } = useQuery({
-    ...q.mentionables(board ?? undefined),
+    // Everyone, for a direct message's file: its board has no people list of its own.
+    ...q.mentionables(board === null || isDirectKey(board) ? undefined : board),
     select: (list) => new Map(list.map((m) => [m.actor, m.name])),
   });
   return data ?? EMPTY_NAMES;
@@ -223,8 +250,9 @@ function FileHeader({
         </span>
         {message ? (
           <span className="text-xs text-muted-foreground" data-file-shared="">
-            Shared by {authorDisplay(message.author.actor, names).name} {placeText(message.channel)}{" "}
-            · <RelativeTime at={message.createdAt} />
+            Shared by {authorDisplay(message.author.actor, names).name}{" "}
+            {placeText(message.channel, board !== null && isDirectKey(board))} ·{" "}
+            <RelativeTime at={message.createdAt} />
           </span>
         ) : null}
       </div>
@@ -232,7 +260,7 @@ function FileHeader({
         {board !== null && message ? (
           <Button render={<Link {...messageTarget(board, message)} />} size="sm" variant="outline">
             <MessageSquareTextIcon aria-hidden="true" />
-            Open in thread
+            {isDirectKey(board) ? "Open in conversation" : "Open in thread"}
           </Button>
         ) : null}
         <Button

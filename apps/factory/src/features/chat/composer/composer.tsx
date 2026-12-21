@@ -201,7 +201,8 @@ function ComposerPlaceholder({ placeholder, reply }: { placeholder: string; repl
   );
 }
 
-function ReadOnlyComposer({ text }: { text: string }) {
+/** A locked bar in the composer's place, with why you can't write here. */
+export function ReadOnlyComposer({ text }: { text: string }) {
   return (
     <ComposerSurface.Shell>
       <ComposerSurface.Host>

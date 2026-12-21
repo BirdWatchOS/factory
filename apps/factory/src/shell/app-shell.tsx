@@ -38,6 +38,9 @@ import { PageChromeProvider } from "~/components/page";
 import { type Me, q } from "~/data/queries";
 import { useMarkChannelRead } from "~/data/read-state";
 import { useChannelDialogs } from "~/features/channels/channel-dialogs-store";
+import { directUnreadCount, sidebarConversations } from "~/features/direct/direct-model";
+import { DIRECT_LIST_ROUTE, DIRECT_ROUTE } from "~/features/direct/paths";
+import { useDirectConversations } from "~/features/direct/queries";
 import { useWindowFileDropGuard } from "~/features/files/drop-target";
 import { resetFilesScroll, resetFilesView } from "~/features/files/files-list-store";
 import { useMediaViewer } from "~/features/files/media-viewer-store";
@@ -129,23 +132,32 @@ const SECTIONS: Partial<Record<string, Section>> = {
   inbox: "inbox",
   tasks: "tasks",
   c: "channel",
+  dm: "direct",
 };
 
 /**
- * The kind of page from the address below /board/<board>/, and the channel's path on a channel
- * page: /board/main/c/eng/db is the channel "eng/db".
+ * The kind of page from the address below /board/<board>/, the channel's path on a channel
+ * page (/board/main/c/eng/db is the channel "eng/db"), and the conversation's key on a direct
+ * message page (/board/main/dm/dm-abc is "dm-abc"; the list and New message have none).
  */
-export function routeSection(pathname: string): { section: Section; channel: string | null } {
+export function routeSection(pathname: string): {
+  section: Section;
+  channel: string | null;
+  direct: string | null;
+} {
   const [, , , page = "", ...rest] = pathname.split("/");
   const section: Section = SECTIONS[page] ?? "other";
   const path = rest.filter(Boolean).map(decodeURIComponent).join("/");
   const channel = section === "channel" ? path || null : null;
-  return { section, channel };
+  const direct = section === "direct" && path !== "" && path !== "new" ? path : null;
+  return { section, channel, direct };
 }
 
 function ShellProvider({ board, me, children }: { board: string; me: Me; children: ReactNode }) {
   const { data: sidebar } = useSuspenseQuery(q.sidebar(board));
-  const { section, channel } = routeSection(usePathname());
+  const { section, channel, direct } = routeSection(usePathname());
+  const conversations = useDirectConversations();
+  const directUnread = directUnreadCount(conversations);
   const search = useSearch(validateBoardSearch);
   const navigate = useNavigate();
   const { toggleSidebar, setOpenMobile } = useSidebar();
@@ -248,12 +260,22 @@ function ShellProvider({ board, me, children }: { board: string; me: Me; childre
     setSwitcher((current) => ({ open: !current.open, query: "" }));
   };
 
-  const order = channelOrder(sidebar.channels);
+  // Alt+Up/Down walks through the channels, then the direct messages in the sidebar's order.
+  const order = [
+    ...channelOrder(sidebar.channels).map((path) => ({ channel: path })),
+    ...sidebarConversations(conversations, direct).map((c) => ({ direct: c.key })),
+  ];
   const moveChannel = (step: 1 | -1) => {
-    const at = channel === null ? -1 : order.indexOf(channel);
+    const at = order.findIndex((each) =>
+      "channel" in each ? each.channel === channel : each.direct === direct,
+    );
     const next = at === -1 ? (step === 1 ? order[0] : order.at(-1)) : order[at + step];
-    if (next !== undefined)
-      void navigate({ to: "/board/$board/c/$", params: { board, _splat: next } });
+    if (next === undefined) return;
+    if ("channel" in next) {
+      void navigate({ to: "/board/$board/c/$", params: { board, _splat: next.channel } });
+    } else {
+      void navigate({ to: DIRECT_ROUTE, params: { board, key: next.direct } });
+    }
   };
   // Esc: close the panel; with none open, mark the channel read up to its newest thread. It is
   // explicit, so the open timeline drops its New line too.
@@ -277,13 +299,14 @@ function ShellProvider({ board, me, children }: { board: string; me: Me; childre
     escape,
     moveChannel,
     openShortcuts: () => setShortcutsOpen(true),
+    openDirectMessages: () => void navigate({ to: DIRECT_LIST_ROUTE, params: { board } }),
   });
   // S, P, A, L and I on a focused task row or the open task panel; C in the task panel.
   useTaskHotkeys({
     newTask: () => setNewTaskOpen(true),
     newTaskKeyFree: section !== "tasks",
   });
-  useTabTitle({ board, section, channel, thread, sidebar });
+  useTabTitle({ board, section, channel, thread, sidebar, directUnread });
   useEffect(() => {
     if (channel !== null) rememberLastChannel(board, channel);
   }, [board, channel]);
@@ -296,6 +319,7 @@ function ShellProvider({ board, me, children }: { board: string; me: Me; childre
     sidebar,
     section,
     channel,
+    direct,
     panel,
     canReopenThread: reopenable !== null,
     switcherOpen: switcher.open,

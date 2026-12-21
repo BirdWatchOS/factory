@@ -25,6 +25,12 @@ export const SHORTCUTS = {
   },
   previousChannel: { hotkey: "alt+up", keys: ["alt", "up"], label: "Previous channel" },
   nextChannel: { hotkey: "alt+down", keys: ["alt", "down"], label: "Next channel" },
+  directMessages: {
+    hotkey: "mod+shift+k",
+    keys: ["mod", "shift", "k"],
+    label: "All direct messages",
+    detail: "Alt+Up and Alt+Down move through channels, then direct messages.",
+  },
   shortcuts: { hotkey: "shift+?", keys: ["?"], label: "Keyboard shortcuts" },
 } as const satisfies Record<string, Shortcut>;
 
@@ -125,6 +131,7 @@ export interface ShellKeyHandlers {
   escape: () => void;
   moveChannel: (step: 1 | -1) => void;
   openShortcuts: () => void;
+  openDirectMessages: () => void;
 }
 
 /**
@@ -166,6 +173,15 @@ export function useShellHotkeys(handlers: ShellKeyHandlers): void {
     event.preventDefault();
     handlers.moveChannel(1);
   });
+  useHotkeys(
+    SHORTCUTS.directMessages.hotkey,
+    (event) => {
+      if (isOverlayOpen({ ignorePanels: true })) return;
+      event.preventDefault();
+      handlers.openDirectMessages();
+    },
+    { enableOnFormTags: true, enableOnContentEditable: true },
+  );
   useHotkeys(
     SHORTCUTS.shortcuts.hotkey,
     (event) => {

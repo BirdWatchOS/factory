@@ -28,6 +28,8 @@ export function MemberPicker({
   onChange,
   me,
   label = "Add people",
+  searchLabel = "Search people and services",
+  max,
   disabled = false,
   className,
   "aria-labelledby": labelledBy,
@@ -42,6 +44,10 @@ export function MemberPicker({
   me?: { actor: string; name: string } | undefined;
   /** The button's words. */
   label?: string;
+  /** The search box's words. */
+  searchLabel?: string;
+  /** The most that can be picked; picking past it keeps the first ones. */
+  max?: number;
   disabled?: boolean;
   className?: string;
   "aria-labelledby"?: string;
@@ -109,7 +115,9 @@ export function MemberPicker({
         onOpenChange={(open) => {
           if (!open) setQuery("");
         }}
-        onValueChange={(next: MemberOption[]) => onChange(next.map((option) => option.actor))}
+        onValueChange={(next: MemberOption[]) =>
+          onChange(next.map((option) => option.actor).slice(0, max))
+        }
         value={selected}
       >
         <ComboboxTrigger
@@ -120,13 +128,17 @@ export function MemberPicker({
         </ComboboxTrigger>
         <ComboboxPopup align="start" anchor={anchorRef} className="w-72">
           <ComboboxSearchInput
-            aria-label="Search people and services"
+            aria-label={searchLabel}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="Search people and services"
+            placeholder={searchLabel}
             value={query}
           />
           <ComboboxEmpty>
-            {options.length === 0 ? "There is no one else to add." : "No one matches."}
+            {options.length === 0
+              ? "There is no one else to add."
+              : query.trim()
+                ? `No one matches "${query.trim()}".`
+                : "No one matches."}
           </ComboboxEmpty>
           <ComboboxList scrollAreaClassName="max-h-72">
             {(option: MemberOption) => (

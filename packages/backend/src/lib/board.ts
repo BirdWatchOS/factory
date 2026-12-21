@@ -5,7 +5,7 @@ import type * as z from "zod";
 import type { Board, FileRow, IdempotencyKey, Message, Task, TaskStatus } from "../db/rows";
 import { type Db, sql } from "../db/sql";
 import type { MutationCtx } from "../functions";
-import { boardTopic } from "../realtime";
+import { boardTopic, personTopic } from "../realtime";
 import { isTaskScope, viewChannel } from "./scope";
 import { titleOf } from "./text";
 import { loadPaths, readableSql, systemAccess } from "./access";
@@ -24,10 +24,25 @@ export interface Author {
   profile: string | null;
 }
 
-export async function findBoard(db: Reader, name: string): Promise<Board> {
+/**
+ * How a function reaches a board. `direct: true` lets it reach a direct board (a direct message
+ * conversation, D152): only the functions on the direct board allowlist pass it (lib/direct.ts
+ * DIRECT_FUNCTIONS). Every other function answers board_not_found for a direct board, as if it
+ * did not exist. Membership is checked where the caller is built for the board (lib/caller.ts
+ * withAccess, directGate).
+ */
+export interface BoardReach {
+  direct?: boolean;
+}
+
+function reachable(board: Board | null, reach: BoardReach): board is Board {
+  return board !== null && (board.kind !== "direct" || reach.direct === true);
+}
+
+export async function findBoard(db: Reader, name: string, reach: BoardReach = {}): Promise<Board> {
   const key = name.toLowerCase();
   const board = await db.maybe<Board>(sql`select * from boards where key = ${key}`);
-  if (!board) fail("board_not_found", `No board named ${name}.`);
+  if (!reachable(board, reach)) fail("board_not_found", `No board named ${name}.`);
   return board;
 }
 
@@ -36,10 +51,10 @@ export async function findBoard(db: Reader, name: string): Promise<Board> {
  * it reads anything else of the board, so writes to one board run one after the other: the next
  * waits here, then (read committed, lib/functions.ts) reads the board as the last one left it.
  */
-export async function lockBoard(db: Db, name: string): Promise<Board> {
+export async function lockBoard(db: Db, name: string, reach: BoardReach = {}): Promise<Board> {
   const key = name.toLowerCase();
   const board = await db.maybe<Board>(sql`select * from boards where key = ${key} for update`);
-  if (!board) fail("board_not_found", `No board named ${name}.`);
+  if (!reachable(board, reach)) fail("board_not_found", `No board named ${name}.`);
   return board;
 }
 
@@ -49,12 +64,31 @@ export async function lockBoardById(db: Db, id: string): Promise<Board | null> {
 }
 
 /** A board's ID by its name, for writes that only need the ID (read marks). */
-export async function boardIdFor(db: Reader, name: string): Promise<string> {
-  const row = await db.maybe<{ id: string }>(
-    sql`select id from boards where key = ${name.toLowerCase()}`,
+export async function boardIdFor(
+  db: Reader,
+  name: string,
+  reach: BoardReach = {},
+): Promise<string> {
+  return (await boardRefFor(db, name, reach)).id;
+}
+
+/**
+ * boardIdFor with the board's kind. A direct board only with `direct: true`; its kind comes back
+ * so the caller can check membership (lib/caller.ts directGate).
+ */
+export async function boardRefFor(
+  db: Reader,
+  name: string,
+  reach: BoardReach = {},
+): Promise<{ id: string; kind: "board" | "direct" }> {
+  const row = await db.maybe<{ id: string; kind: "board" | "direct" | null }>(
+    sql`select id, kind from boards where key = ${name.toLowerCase()}`,
   );
-  if (!row) fail("board_not_found", `No board named ${name}.`);
-  return row.id;
+  const kind = row?.kind ?? "board";
+  if (!row || (kind === "direct" && reach.direct !== true)) {
+    fail("board_not_found", `No board named ${name}.`);
+  }
+  return { id: row.id, kind };
 }
 
 export async function findMessage(db: Reader, board: Board, n: number): Promise<Message> {
@@ -155,7 +189,25 @@ export class BoardWrite {
         nextMessage: this.nextMessage,
       });
       this.ctx.changed(boardTopic(this.board.key));
+      // A direct message conversation tells each member's own channel too, so the Direct
+      // messages section of whatever board they are on learns of it (D152). Nothing is
+      // published on any working board.
+      if (this.board.kind === "direct") await tellDirectMembers(this.ctx, this.board.id);
     }
+  }
+}
+
+/** Publishes the own channel (realtime.ts personTopic) of each member of a direct board. */
+export async function tellDirectMembers(
+  ctx: Pick<MutationCtx, "db" | "changed">,
+  boardId: string,
+): Promise<void> {
+  const members = await ctx.db.many<{ principal: string }>(
+    sql`select principal from direct_members where board_id = ${boardId}::uuid
+        order by principal limit 20`,
+  );
+  for (const { principal } of members) {
+    ctx.changed(personTopic(principal.slice(principal.indexOf(":") + 1)));
   }
 }
 
@@ -305,7 +357,8 @@ export function messageView(
   };
   if (m.re === null) {
     view.title = m.deleted ? "" : (m.title ?? (titleOf(m.text) || `#${m.n}`));
-    view.kind = m.isTask || isTaskScope(m.channel) ? "task" : "thread";
+    view.kind =
+      board.kind === "direct" ? "direct" : m.isTask || isTaskScope(m.channel) ? "task" : "thread";
   }
   if (m.clientKey !== null) view.clientKey = m.clientKey;
   if (m.reactions.length > 0) view.reactionGlyphs = reactionGlyphs(m.reactions.map((r) => r.emoji));

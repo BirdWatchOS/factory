@@ -71,6 +71,12 @@ describe("the file page", () => {
     expect(hrefOf(messageTarget("main", brief), from)).toBe("/board/main/tasks?task=21&message=21");
     expect(placeText("general")).toBe("in #general");
     expect(placeText(null)).toBe("in Tasks");
+    // A direct message's file opens its conversation, on the board you were last on.
+    const direct = { id: "4", root: "1", channel: "dm", author: AUTHOR, createdAt: 1 };
+    expect(hrefOf(messageTarget("dm-abcdefghij", direct, "main"), from)).toBe(
+      "/board/main/dm/dm-abcdefghij?m=4",
+    );
+    expect(placeText("dm", true)).toBe("in a direct message");
     expect(filePageAddress("https://factory.example", "att_x")).toBe(
       "https://factory.example/files/att_x",
     );

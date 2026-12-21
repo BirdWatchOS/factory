@@ -27,6 +27,7 @@ const BOARD_SHORTCUTS: readonly Pick<Shortcut, "keys" | "label" | "detail">[] = 
   SHORTCUTS.escape,
   SHORTCUTS.previousChannel,
   SHORTCUTS.nextChannel,
+  SHORTCUTS.directMessages,
   SHORTCUTS.shortcuts,
 ];
 

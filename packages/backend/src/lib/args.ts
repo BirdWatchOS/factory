@@ -279,4 +279,6 @@ export const args = {
   directClose: { key: z.string() },
   directMute: { key: z.string(), muted: z.boolean() },
   directMarkUnread: { key: z.string(), from: n },
+  /** "Maya is typing…": a light hint to the conversation's other members, at most every 3 s. */
+  directTyping: { key: z.string() },
 };

@@ -178,6 +178,8 @@ describe("buildSwitcherGroups", () => {
       "action:browse-channels",
       "action:new-task",
       "action:files",
+      "action:new-message",
+      "action:direct-messages",
       "action:change-theme",
       "action:shortcuts",
     ]);
@@ -185,6 +187,34 @@ describe("buildSwitcherGroups", () => {
     expect(typed.find((group) => group.value === "actions")?.items[0]?.value).toBe(
       "action:browse-channels",
     );
+  });
+
+  it("offers Message <name> for people, never agents, and your direct message hits", () => {
+    const direct: SearchResult = {
+      ...result,
+      kind: "direct",
+      id: "4",
+      root: "1",
+      channel: null,
+      board: "dm-abcdefghij",
+      excerpt: "deploy later",
+    };
+    const groups = buildSwitcherGroups({
+      query: "toan",
+      channels,
+      people,
+      messages: [direct, result],
+    });
+    const group = groups.find((each) => each.value === "direct");
+    expect(group?.label).toBe("Direct messages");
+    expect(group?.items.map((item) => item.value)).toEqual([
+      "message:user:toan",
+      "direct:dm-abcdefghij:4",
+    ]);
+    // A direct message is never listed as a thread.
+    expect(
+      groups.find((each) => each.value === "threads")?.items.map((item) => item.value),
+    ).toEqual(["root:12"]);
   });
 
   it("offers Files, every file you can read, as an action", () => {

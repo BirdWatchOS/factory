@@ -1,14 +1,18 @@
 // Live updates. After a write commits, the server publishes a small "changed" event on each
 // channel it touched (packages/backend/src/realtime-channels.ts): a board's channel for its
 // content, channels, members and read marks, and the people channel for people, invitations,
-// tokens, the list of boards and chats. Each signed-in page listens to its board's channel and
-// the people channel over one stream (/api/realtime), and fetches its backend queries again when
-// something changed. Events say only that something changed, never what.
+// tokens, the list of boards and chats, and a person's own channel for their direct message
+// conversations (D152). Each signed-in page listens to its board's channel, the people channel
+// and, on a board, your own channel over one stream (/api/realtime), and fetches its backend
+// queries again when something changed. Events say only that something changed, never what.
+// An open conversation also listens to its own channel, with its typing hints
+// (features/direct/use-direct-live.ts).
 import type { realtimeSchema } from "@birdwatch/factory-backend/realtime";
 import {
   boardChannel,
   CHANGED_EVENT,
   peopleChannel,
+  personChannel,
 } from "@birdwatch/factory-backend/realtime-channels";
 import { useQueryClient } from "@tanstack/react-query";
 import { RealtimeProvider, useRealtime } from "@upstash/realtime/client";
@@ -48,31 +52,13 @@ export function LiveUpdatesProvider({ children }: { children: ReactNode }) {
 }
 
 /**
- * Keeps the backend queries live: listens to `board`'s channel (none for null) and the people
- * channel. Another tab's change fetches the active queries again, once per burst. While a write
- * of this tab is on its way, nothing is fetched: its answer fetches everything anyway
+ * Fetches the active queries again after another tab's change, once per burst. While a write of
+ * this tab is on its way, nothing is fetched: its answer fetches everything anyway
  * (data/writes.ts). This tab's own changes are not fetched twice.
  */
-export function useLiveUpdates(board: string | null): void {
+export function useRefreshOnChange(): (origin: string | null) => void {
   const queryClient = useQueryClient();
-  const namespace = useSession().realtimeNamespace;
   const batch = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const channels =
-    board === null
-      ? [peopleChannel(namespace)]
-      : [boardChannel(namespace, board), peopleChannel(namespace)];
-  const { status } = useRealtime<typeof realtimeSchema, typeof CHANGED_EVENT>({
-    channels,
-    events: [CHANGED_EVENT],
-    onData: ({ data }) => {
-      if (data.origin !== null && data.origin === tabOrigin) return;
-      if (batch.current !== null) return;
-      batch.current = setTimeout(() => {
-        batch.current = null;
-        if (!writesRunning(queryClient)) void refreshBoardQueries(queryClient);
-      }, BATCH_MS);
-    },
-  });
   useEffect(
     () => () => {
       if (batch.current !== null) clearTimeout(batch.current);
@@ -80,6 +66,35 @@ export function useLiveUpdates(board: string | null): void {
     },
     [],
   );
+  return (origin) => {
+    if (origin !== null && origin === tabOrigin) return;
+    if (batch.current !== null) return;
+    batch.current = setTimeout(() => {
+      batch.current = null;
+      if (!writesRunning(queryClient)) void refreshBoardQueries(queryClient);
+    }, BATCH_MS);
+  };
+}
+
+/**
+ * Keeps the backend queries live: listens to `board`'s channel (none for null), the people
+ * channel and `person`'s own channel (the signed-in person's handle, on a board), and fetches
+ * again on a change (useRefreshOnChange).
+ */
+export function useLiveUpdates(board: string | null, person: string | null = null): void {
+  const queryClient = useQueryClient();
+  const namespace = useSession().realtimeNamespace;
+  const refresh = useRefreshOnChange();
+  const channels = [
+    ...(board === null ? [] : [boardChannel(namespace, board)]),
+    peopleChannel(namespace),
+    ...(person === null ? [] : [personChannel(namespace, person)]),
+  ];
+  const { status } = useRealtime<typeof realtimeSchema, typeof CHANGED_EVENT>({
+    channels,
+    events: [CHANGED_EVENT],
+    onData: ({ data }) => refresh(data.origin),
+  });
 
   // When the stream went down and since when. The first connection always fetches once: a change
   // made between the page's first fetch and the stream opening has no event to replay.
@@ -118,7 +133,14 @@ export function useLiveUpdates(board: string | null): void {
 }
 
 /** useLiveUpdates as a component, for layouts that render it beside their content. */
-export function LiveUpdates({ board }: { board: string | null }): null {
-  useLiveUpdates(board);
+export function LiveUpdates({
+  board,
+  person = null,
+}: {
+  board: string | null;
+  /** The signed-in person's handle, for their direct message conversations. */
+  person?: string | null;
+}): null {
+  useLiveUpdates(board, person);
   return null;
 }
