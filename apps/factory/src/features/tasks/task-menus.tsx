@@ -132,6 +132,7 @@ export function OptionMenu({
   align = "start",
   empty = "Nothing matches.",
   finalFocus,
+  create,
 }: {
   /** What is picked, for screen readers: "Status". */
   label: string;
@@ -148,6 +149,8 @@ export function OptionMenu({
   empty?: string;
   /** Where focus goes when it closes; its trigger by default. */
   finalFocus?: MenuFinalFocus | undefined;
+  /** An option made from what is typed, listed last when no option has that value. */
+  create?: ((query: string) => MenuOption | null) | undefined;
 }) {
   const [query, setQuery] = useState("");
   const [innerOpen, setInnerOpen] = useState(false);
@@ -158,9 +161,13 @@ export function OptionMenu({
     onOpenChange?.(next);
   };
   const selected = options.find((option) => option.value === value) ?? null;
-  const filtered = query.trim()
+  const matched = query.trim()
     ? matchSorter([...options], query.trim(), { keys: ["label", "keywords"] })
     : [...options];
+  const made = create && query.trim() ? create(query.trim()) : null;
+  const extra = made && !options.some((option) => option.value === made.value) ? made : null;
+  const items = extra ? [...options, extra] : options;
+  const filtered = extra ? [...matched, extra] : matched;
   const pick = (option: MenuOption | null) => {
     if (option && option.value !== value) onPick(option.value);
   };
@@ -170,7 +177,7 @@ export function OptionMenu({
       filteredItems={filtered}
       isItemEqualToValue={(a, b) => a.value === b.value}
       itemToStringLabel={(option) => option.label}
-      items={options}
+      items={items}
       onOpenChange={setOpen}
       onValueChange={pick}
       open={shown}

@@ -100,6 +100,34 @@ describe("buildSwitcherGroups", () => {
     ).toBe(false);
   });
 
+  it("puts the selected tasks' actions first while tasks are selected", () => {
+    const groups = buildSwitcherGroups({
+      query: "",
+      channels,
+      people,
+      messages: [],
+      task: "12",
+      selected: 3,
+    });
+    expect(groups.map((group) => group.label).slice(0, 2)).toEqual(["3 selected", "Task #12"]);
+    expect(
+      groups[0]?.items.map((item) => (item.kind === "selection-action" ? item.label : "")),
+    ).toEqual([
+      "Change status of 3 tasks…",
+      "Set priority of 3 tasks…",
+      "Assign 3 tasks to…",
+      "Add or remove a label on 3 tasks…",
+    ]);
+    const typed = buildSwitcherGroups({
+      query: "priority",
+      channels,
+      people,
+      messages: [],
+      selected: 2,
+    });
+    expect(typed[0]?.items.map((item) => item.value)).toEqual(["selection-action:priority"]);
+  });
+
   it("lists only mentions first and keeps other channels in sidebar order", () => {
     const groups = buildSwitcherGroups({ query: "", channels, people, messages: [] });
     expect(groups.map((group) => group.value)).toEqual([

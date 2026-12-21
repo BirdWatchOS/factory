@@ -39,7 +39,17 @@ export const MESSAGE_BOX_SHORTCUTS: readonly Pick<Shortcut, "keys" | "label">[] 
 export const NEW_THREAD_SHORTCUT = { hotkey: "c", keys: ["c"], label: "New thread" } as const;
 export const CHANNEL_SHORTCUTS = [NEW_THREAD_SHORTCUT];
 
-/** On the Tasks page, and on a focused task row or the open task panel (features/tasks/task-keys.ts). */
+/** Opens the add menu of the open thread's or task's Linked section (features/links). */
+export const LINK_SHORTCUT = {
+  hotkey: "mod+shift+l",
+  keys: ["mod", "shift", "l"],
+  label: "Link a thread or task, or add a blocker, in the open panel",
+} as const satisfies Shortcut;
+
+/**
+ * On the Tasks page, and on a focused task row or the open task panel (features/tasks/task-keys.ts).
+ * With tasks selected, S, A, P and L act on every selected task (features/tasks/selection).
+ */
 export const TASK_SHORTCUTS: readonly Pick<Shortcut, "keys" | "label">[] = [
   { keys: ["/"], label: "Find tasks" },
   { keys: ["c"], label: "New task" },
@@ -50,6 +60,15 @@ export const TASK_SHORTCUTS: readonly Pick<Shortcut, "keys" | "label">[] = [
   { keys: ["l"], label: "Add label, in the open task" },
   { keys: ["1–6"], label: "Pick a status, in the status menu" },
   { keys: ["0–4"], label: "Pick a priority, in the priority menu" },
+  { keys: ["x"], label: "Select or unselect the focused task" },
+  { keys: ["shift", "up"], label: "Select the task above too (or Shift+K)" },
+  { keys: ["shift", "down"], label: "Select the task below too (or Shift+J)" },
+  { keys: ["mod", "a"], label: "Select every loaded task" },
+  { keys: ["esc"], label: "Clear the selection" },
+  { keys: ["mod", "z"], label: "Undo a change to many tasks, while its toast shows" },
+  { keys: LINK_SHORTCUT.keys, label: LINK_SHORTCUT.label },
+  { keys: ["up", "down"], label: "Move between linked items, in the Linked section" },
+  { keys: ["backspace"], label: "Unlink the focused linked item" },
 ];
 
 const MAC_KEYS: Record<string, string> = {
@@ -60,6 +79,7 @@ const MAC_KEYS: Record<string, string> = {
   down: "↓",
   esc: "Esc",
   enter: "Enter",
+  backspace: "⌫",
 };
 const OTHER_KEYS: Record<string, string> = {
   mod: "Ctrl",
@@ -69,6 +89,7 @@ const OTHER_KEYS: Record<string, string> = {
   down: "↓",
   esc: "Esc",
   enter: "Enter",
+  backspace: "Backspace",
 };
 
 /** One key as printed on the keyboard of this platform. */

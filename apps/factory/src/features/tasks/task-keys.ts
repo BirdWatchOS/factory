@@ -1,7 +1,9 @@
 // The task keys, as in Linear: S opens the status menu, P the priority menu, A the assignee
 // menu, L the labels menu, and I assigns the task to you (or clears it when it is yours). They
 // act on the task row that has focus (the Tasks page and the Inbox, moved with j and k), else on
-// the open task panel. In the task panel, C makes a new task instead of a new thread.
+// the open task panel; while rows are selected, S, P, A and L open the selection bar's menus
+// instead (selection/selection.tsx), and I acts on the focused row only. In the task panel, C
+// makes a new task instead of a new thread.
 //
 // Each place that shows a task's menus (a row, the panel header) registers itself here under its
 // target key; the keys find the target from the DOM: the focused element's closest
@@ -20,6 +22,8 @@ import { useEffect } from "react";
 import { useHotkeys } from "react-hotkeys-hook";
 
 import { isOverlayOpen } from "~/shell/shortcuts";
+
+import { selectionMenus } from "./selection/selection";
 
 export type TaskMenu = "status" | "priority" | "assignee" | "labels";
 
@@ -150,6 +154,13 @@ export function useTaskHotkeys({
 }): void {
   const options = { ignoreEventWhen: taskKeysBusy };
   const menu = (which: TaskMenu) => (event: KeyboardEvent) => {
+    // With rows selected, the keys open the bar's menus for the whole selection.
+    const bulk = selectionMenus();
+    if (bulk) {
+      event.preventDefault();
+      bulk(which);
+      return;
+    }
     const target = currentTaskTarget(which);
     if (!target) return;
     event.preventDefault();

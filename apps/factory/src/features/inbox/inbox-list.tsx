@@ -1,5 +1,6 @@
 // The Inbox list: All, Unread, Mentions and Assigned as tabs (kept in the URL), "Mark all
-// read", and the items. j and k move between items, o or Enter opens one, e marks it read.
+// read", and the items. j and k move between items, o or Enter opens one, e marks it read. On
+// the Assigned tab, tasks can be selected to change many at once (features/tasks/selection).
 // After t3code@cba2f06 apps/web/src/components/workflows/WorkflowInbox.tsx.
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
 import { Button } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/button";
@@ -31,6 +32,8 @@ import { q, useMe } from "~/data/queries";
 import { useMarkInboxRead, useMarkThreadRead } from "~/data/read-state";
 
 import { keyboardBusy, useListKeys } from "../tasks/list-keys";
+import { SelectionBar } from "../tasks/selection/selection-bar";
+import { useKeepListed, useSelectionKeys, useSelectionScope } from "../tasks/selection/selection";
 import { InboxRow } from "./inbox-row";
 import {
   type InboxItem,
@@ -86,6 +89,11 @@ export function InboxList({
   const markThread = useMarkThreadRead();
   const listRef = useRef<HTMLDivElement>(null);
   useListKeys(listRef, "a[data-inbox-row]");
+  const selectable = tab === "assigned";
+  useSelectionScope(selectable ? `inbox:${board}:assigned` : null);
+  useSelectionKeys(listRef, board, { enabled: selectable });
+  // A selected task that leaves the Assigned tab (assigned to someone else) leaves the selection.
+  useKeepListed(listRef, board);
 
   const items = inbox.data ? inboxItems(inbox.data, tab) : [];
   const markRead = (item: InboxItem) =>
@@ -157,6 +165,7 @@ export function InboxList({
         <div
           aria-busy={inbox.isPlaceholderData || undefined}
           className={cn("transition-opacity", inbox.isPlaceholderData && "opacity-60")}
+          data-select-list=""
           ref={listRef}
         >
           <ul aria-label={TAB_LABELS[view]} className="flex flex-col gap-0.5">
@@ -167,11 +176,13 @@ export function InboxList({
                   item={item}
                   me={me}
                   onMarkRead={markRead}
+                  selectable={selectable}
                   selected={item.root === selectedThread}
                 />
               </li>
             ))}
           </ul>
+          {selectable ? <SelectionBar board={board} /> : null}
         </div>
       )}
     </div>

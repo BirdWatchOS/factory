@@ -298,14 +298,16 @@ selection.
 ```
 
 - `POST /tasks/bulk` (MCP `bulk_update_tasks`): 1–100 updates, each with the fields of `update`
-  (`status`, `assignee`, `priority`, the expect fields) and `labels: { add, remove }`.
+  (`status`, `assignee`, `priority`, the expect fields) and `labels: { add, remove, if }`, where
+  `if` holds the labels' expected values (`label_conflict` when one no longer holds).
 - Each task is checked and changed **on its own**, under one board lock, so some can fail while the
   others change. The answer lists one result per task in input order: `{ id, ok: true, task }` or
   `{ id, ok: false, error }`. Only a bad request (no updates, more than 100, the same id twice, an
   unknown field) fails the whole call, with nothing changed.
 - Each changed task gets its own events, carrying the call's `bulk` id; the board publishes once.
-- The web app's Undo is one more call with each task's previous values and, as expect values, what
-  the change set, so a task someone changed since stays as it is and is named in the toast.
+- The web app's Undo is one more call with each task's previous values and, as expect values (or
+  label `if` values), what the change set, so a task someone changed since stays as it is and is
+  named in the toast.
 - A run token may not call it.
 
 ## Edits and deletes
@@ -330,7 +332,8 @@ selection.
 | `task.run_ended`          | `run`, `outcome`, `costUsd?`, `error?`, `stoppedBy?` | the run's end                               |
 | `task.canceled`           | cause `deleted`                                      | deleting the root                           |
 
-Status, assignee and priority events written by `POST /tasks/bulk` also carry its `bulk` id.
+Status, assignee, priority and label events written by `POST /tasks/bulk` also carry its `bulk`
+id.
 Events with cause `converted` (the switch from claims) never count as unread, stay out of
 Activity's default view and never wake an event wait. The task panel shows each task's events as
 quiet history rows in its chat.

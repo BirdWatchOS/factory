@@ -11,6 +11,7 @@ import {
   deletedMessage,
   editedMessage,
   findMessage,
+  findMessages,
   type InboxData,
   addPendingThread,
   isPendingId,
@@ -25,6 +26,7 @@ import {
   pendingMessage,
   removeMessageEverywhere,
   rowKey,
+  setTasksEverywhere,
   type SidebarData,
   sidebarWithChannelMark,
   sidebarWithMentionsRead,
@@ -1184,5 +1186,69 @@ describe("task scope optimistic changes", () => {
       get<{ tasks: TopicThread[] }>(api.board.tasks, { board: "main", status: "all" }).tasks[0]
         ?.title,
     ).toBe("");
+  });
+});
+
+describe("changing many tasks at once", () => {
+  function lists() {
+    const { store, set, get } = fakeStore();
+    const roots = ["7", "8", "9"].map((id) => taskMessage(id, task()));
+    set(
+      api.board.tasks,
+      { board: "main", status: "todo" },
+      {
+        tasks: roots.map((root) => summary(root)),
+        cursor: "c",
+        next: null,
+        priorityCounts: { ...emptyPriorities, none: 3 },
+        counts: { ...emptyCounts, active: 3, todo: 3, all: 3 },
+      },
+    );
+    set(
+      api.board.tasks,
+      { board: "main", status: "done" },
+      {
+        tasks: [],
+        cursor: "c",
+        next: null,
+        priorityCounts: { ...emptyPriorities, none: 3 },
+        counts: { ...emptyCounts, active: 3, todo: 3, all: 3 },
+      },
+    );
+    type Page = { tasks: { root: MessageView }[]; counts: typeof emptyCounts };
+    const ids = (status: string) =>
+      get<Page>(api.board.tasks, { board: "main", status }).tasks.map((s) => s.root.id);
+    const counts = (status: string) => get<Page>(api.board.tasks, { board: "main", status }).counts;
+    return { store, roots, ids, counts };
+  }
+
+  it("finds the newest copy of each selected task in one pass", () => {
+    const { store } = lists();
+    const found = findMessages(store, "main", new Set(["7", "9", "404"]));
+    expect([...found.keys()].toSorted()).toEqual(["7", "9"]);
+  });
+
+  it("moves every task at once, then rolls back only the tasks that failed", () => {
+    const { store, roots, ids, counts } = lists();
+    const done = roots.map((root) => ({
+      ...root,
+      labels: { ...root.labels, area: "db" },
+      task: { ...root.task!, status: "done" as const },
+    }));
+    setTasksEverywhere(store, "main", done, me, NOW);
+    expect(ids("todo")).toEqual([]);
+    expect(ids("done").toSorted()).toEqual(["7", "8", "9"]);
+    expect(counts("done")).toMatchObject({ todo: 0, done: 3, active: 0 });
+    expect(findMessage(store, "main", "8")?.labels).toMatchObject({
+      area: "db",
+      "board.task": "done",
+    });
+    // The server refused #8: it goes back to what it was, labels and all.
+    setTasksEverywhere(store, "main", [roots[1]!], me, NOW);
+    expect(ids("todo")).toEqual(["8"]);
+    expect(ids("done").toSorted()).toEqual(["7", "9"]);
+    expect(counts("done")).toMatchObject({ todo: 1, done: 2, active: 1 });
+    expect(findMessage(store, "main", "8")?.labels).toEqual({ "board.task": "todo" });
+    expect(findMessage(store, "main", "7")?.labels.area).toBe("db");
   });
 });

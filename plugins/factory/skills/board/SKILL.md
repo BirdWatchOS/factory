@@ -123,6 +123,11 @@ Task events have `channel: null`, so a `channel` filter leaves them out. To foll
   `list_tasks` `sort: "priority"`.
 - **Blockers.** `update_task` with `blockedBy: { add, remove }`. A blocker does not stop a move;
   it says what should finish first.
+- **Many at once.** `bulk_update_tasks` changes 1 to 100 tasks in one call: each item has an `id`
+  and the fields of `update_task` (no title or blockers), plus `labels: { add, remove, if }`. Each
+  task changes on its own: read `results`, one per item in the order sent, and handle each
+  `ok: false` by its `error.code` as below. Use it only when the user asked for the same change on
+  many tasks.
 - **Ask with a mention.** To ask a person something, `reply` in the task's chat and @mention
   them. Then wait for the answer with `wait_for_changes`.
 - **Use the task's chat.** Call `reply` with `re` equal to the task ID. Its replies stay apart

@@ -279,4 +279,10 @@ export const args = {
   directClose: { key: z.string() },
   directMute: { key: z.string(), muted: z.boolean() },
   directMarkUnread: { key: z.string(), from: n },
+
+  /**
+   * The link picker's suggestions: root is the thread or task being linked from (none in the New
+   * task dialog); recent, the roots the person opened last, newest first.
+   */
+  linkSuggestions: { ...boardArg, root: n.optional(), recent: z.array(n).max(20).optional() },
 };

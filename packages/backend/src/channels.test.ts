@@ -628,6 +628,34 @@ describe("a private channel leaks nothing", () => {
       labels: (x) => v(x).mutation(api.board.labels, { board, id: x.root.id, set: { a: "b" } }),
       link: (x) => v(x).mutation(api.board.link, { board, from: x.open.id, to: x.root.id }),
       unlink: (x) => v(x).mutation(api.board.unlink, { board, from: x.open.id, to: x.root.id }),
+      // Through the private thread linked to a public task, and the private roots as recent.
+      // Then from the private thread itself, which links to a public thread with a public task.
+      linkSuggestions: async (x) => {
+        const out = await v(x).query(api.board.linkSuggestions, {
+          board,
+          root: x.open.id,
+          recent: [x.root.id, x.reply.id, x.task.id],
+        });
+        expect(out).toEqual({ recent: [], related: [] });
+        const middle = (
+          await x.ana.mutation(api.board.post, { board, channel: "general", text: "Middle" })
+        ).message;
+        await x.ana.mutation(api.board.link, { board, from: x.root.id, to: middle.id });
+        await x.ana.mutation(api.board.createTask, {
+          board,
+          title: "Linked to the middle",
+          links: [middle.id],
+        });
+        expect(
+          (await x.ana.query(api.board.linkSuggestions, { board, root: x.root.id })).related,
+        ).toHaveLength(1);
+        const fromPrivate = await v(x).query(api.board.linkSuggestions, {
+          board,
+          root: x.root.id,
+        });
+        expect(fromPrivate).toEqual({ recent: [], related: [] });
+        return fromPrivate;
+      },
       createTask: (x) =>
         v(x).mutation(api.board.createTask, { board, title: "x", links: [x.root.id] }),
       updateTask: (x) =>
@@ -811,7 +839,6 @@ describe("a private channel leaks nothing", () => {
     createTask: "message_not_found",
     createBatch: "message_not_found",
     updateTask: "message_not_found",
-    updateTasks: "not_implemented",
   };
 
   /** The HTTP API's contract stubs, which answer not_implemented until they are built. */
