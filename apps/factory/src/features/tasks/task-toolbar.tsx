@@ -62,7 +62,7 @@ import {
   taskPriorityLabel,
 } from "~/components/task-priority";
 import { TaskStatusGlyph, taskStatusLabel } from "~/components/task-status";
-import { actorName, TASK_STATES, type TaskPriority, type TaskState } from "~/lib/board";
+import { actorName, TASK_STATUS_IDS, type TaskPriority, type TaskStatus } from "~/lib/board";
 
 import { taskQueries } from "./queries";
 import {
@@ -102,16 +102,16 @@ export interface TaskToolbarProps {
 const ANY = "__any__";
 
 const STATUS_ICONS = Object.fromEntries(
-  TASK_STATES.map((status) => [
+  TASK_STATUS_IDS.map((status) => [
     status,
-    <TaskStatusGlyph key={status} status={status} tooltip={false} />,
+    <TaskStatusGlyph decorative key={status} status={status} />,
   ]),
-) as Record<TaskState, ReactNode>;
+) as Record<TaskStatus, ReactNode>;
 
 const PRIORITY_ICONS = Object.fromEntries(
   PRIORITY_LIST_ORDER.map((priority) => [
     priority,
-    <TaskPriorityIcon key={priority} priority={priority} tooltip={false} />,
+    <TaskPriorityIcon decorative key={priority} priority={priority} />,
   ]),
 ) as Record<TaskPriority, ReactNode>;
 
@@ -395,7 +395,7 @@ export function TaskToolbar({
                   onValueChange={(status) => onChange({ status })}
                   optionIcons={STATUS_ICONS}
                   optionLabel={taskStatusLabel}
-                  options={TASK_STATES}
+                  options={TASK_STATUS_IDS}
                   value={search.status}
                 />
                 <SomeOfSub

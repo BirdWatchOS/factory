@@ -1,7 +1,8 @@
 // One Inbox item: a mention of you, or a task assigned to you. Unread items have a semibold title
 // and a dot. The row opens its thread in the side panel; buttons inside it act without opening
-// anything. An assigned task's status glyph is its status menu, and S, P, A and I change it while
-// the row has focus (features/tasks/task-keys.ts).
+// anything. An assigned task's status glyph is its status menu, its row actions hold its priority
+// and assignee menus, and S, P, A and I change it while the row has focus
+// (features/tasks/task-keys.ts).
 // After t3code@cba2f06 apps/web/src/components/workflows/WorkflowInbox.tsx (one decision per
 // item, acted on in place).
 import { Button } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/button";
@@ -26,7 +27,7 @@ import { taskSearch, threadSearch } from "~/lib/navigation";
 import { STORY_LINK, StoryActor, StoryRow } from "../activity/story-row";
 import { restorePreviewMentions } from "../activity/story-text";
 import { taskTargetKey } from "../tasks/task-keys";
-import { StatusMenu, useTaskMenus } from "../tasks/task-menus";
+import { AssigneeMenu, PriorityMenu, StatusMenu, useTaskMenus } from "../tasks/task-menus";
 import { newestInThread, type InboxItem } from "./queries";
 import { RootLink, rootOpenLabel, rootTitle } from "../search/root-link";
 
@@ -104,6 +105,23 @@ export function InboxRow({
     <StoryRow
       actions={
         <>
+          {task && editable ? (
+            <>
+              <PriorityMenu
+                onPick={(priority) => change({ priority })}
+                place="row"
+                priority={task.priority}
+                {...control("priority")}
+              />
+              <AssigneeMenu
+                assignee={task.assignee}
+                board={root.board}
+                onPick={(assignee) => change({ assignee })}
+                place="row"
+                {...control("assignee")}
+              />
+            </>
+          ) : null}
           <SharedTooltipTrigger
             label={item.unread ? "Mark read (E)" : "Mark unread"}
             render={

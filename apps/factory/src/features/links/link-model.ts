@@ -1,14 +1,14 @@
 // Shared ordering and candidate rules for linking roots. Keep the order equal to the server.
 import { isPrivateLink, type LinkView, type ThreadData } from "~/data/queries";
 import type { SearchResult } from "~/features/search/queries";
-import { titleOf, type TaskState } from "~/lib/board";
+import { titleOf, type TaskStatus } from "~/lib/board";
 
 export interface PickedRoot {
   id: string;
   kind: "thread" | "task";
   title: string;
   channel: string | null;
-  status?: TaskState;
+  status?: TaskStatus;
 }
 
 const OPEN = new Set(["backlog", "todo", "in_progress", "in_review"]);

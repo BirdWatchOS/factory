@@ -7,11 +7,11 @@ import { ChevronUpIcon } from "lucide-react";
 
 import { Avatar } from "~/components/avatar";
 import { TaskStatusGlyph } from "~/components/task-status";
-import type { TaskState } from "~/lib/board";
+import type { TaskStatus } from "~/lib/board";
 
 type OpeningContext =
   | { kind: "thread"; actor: string; author: string; preview: string }
-  | { kind: "task"; title: string; state: TaskState };
+  | { kind: "task"; title: string; state: TaskStatus };
 
 export function ContextStrip({
   opening,

@@ -5,9 +5,9 @@ import { taskStatusLabel } from "~/components/task-status";
 import {
   actorName,
   type ActivityRow,
-  TASK_STATES,
+  TASK_STATUS_IDS,
   type TaskPriority,
-  type TaskState,
+  type TaskStatus,
 } from "~/lib/board";
 
 export interface EventWords {
@@ -31,8 +31,8 @@ function list(value: unknown): string[] {
     : [];
 }
 
-function taskStatusOf(value: unknown): TaskState | null {
-  return TASK_STATES.find((status) => status === value) ?? null;
+function taskStatusOf(value: unknown): TaskStatus | null {
+  return TASK_STATUS_IDS.find((status) => status === value) ?? null;
 }
 
 function priorityOf(value: unknown): TaskPriority | null {

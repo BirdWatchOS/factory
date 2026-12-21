@@ -111,29 +111,33 @@ function shape(status: TaskStatus): ReactNode {
   }
 }
 
-/** The status glyph (14px), named for screen readers, with the name in a tooltip. */
+/**
+ * The status glyph (14px), named for screen readers, with the name in a tooltip. `decorative`
+ * hides it from screen readers and drops the tooltip, for places that show the name beside it.
+ */
 export function TaskStatusGlyph({
   status,
   tooltip = true,
+  decorative = false,
   className,
 }: {
   status: TaskStatus;
   tooltip?: boolean;
+  decorative?: boolean;
   className?: string;
 }) {
   const label = taskStatusLabel(status);
   const glyph = (
     <svg
-      aria-label={label}
+      {...(decorative ? { "aria-hidden": true } : { "aria-label": label, role: "img" })}
       className={cn("size-3.5 shrink-0", BY_ID.get(status)?.tone, className)}
       data-status={status}
-      role="img"
       viewBox="0 0 14 14"
     >
       {shape(status)}
     </svg>
   );
-  if (!tooltip) return glyph;
+  if (!tooltip || decorative) return glyph;
   return <SharedTooltipTrigger label={label} render={glyph} />;
 }
 

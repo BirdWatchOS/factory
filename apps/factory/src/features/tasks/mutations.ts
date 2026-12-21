@@ -6,6 +6,7 @@
 import { toastManager } from "@birdwatch/factory-ui/src/components/toast";
 import { useQueryClient } from "@tanstack/react-query";
 
+import { cacheStore } from "~/data/local-store";
 import { sendMutation, useBoardMutation } from "~/data/mutations";
 import {
   type Actor,
@@ -20,14 +21,14 @@ import {
 import { useMe } from "~/data/queries";
 import { useActorNames } from "~/features/chat/queries";
 import { localFileViews } from "~/features/files/local-previews";
-import { api, type FunctionArgs } from "~/lib/api";
+import { api, type FunctionArgs, type FunctionReturnType } from "~/lib/api";
 import {
   actorName,
   errorCode,
   errorText,
   type MessageView,
   type TaskPriority,
-  type TaskState,
+  type TaskStatus,
   type TaskView,
 } from "~/lib/board";
 import { taskPriorityLabel } from "~/components/task-priority";
@@ -35,7 +36,7 @@ import { taskStatusLabel } from "~/components/task-status";
 
 /** What a person changes on one task from a menu or a key. */
 export interface TaskFields {
-  status?: TaskState;
+  status?: TaskStatus;
   assignee?: string | null;
   priority?: TaskPriority;
 }
@@ -135,6 +136,33 @@ export function changeToastTitle(
   return title;
 }
 
+/** One task event, as a task's history lists it (getThread's taskEvents). */
+type TaskEvent = NonNullable<FunctionReturnType<typeof api.board.thread>>["taskEvents"] extends
+  | (infer E)[]
+  | undefined
+  ? E
+  : never;
+
+/**
+ * Who changed a task after `since`, from its history: the newest task event someone else wrote
+ * at or after that time, or null when the history does not say.
+ */
+export function changedSinceBy(
+  events: readonly TaskEvent[],
+  since: number,
+  me: Actor,
+): string | null {
+  const event = events.find(
+    (each) => each.at >= since && each.by !== null && each.by.principal !== me.principal,
+  );
+  return event?.by?.actor ?? null;
+}
+
+/** The toast when Undo is refused because the task changed since: "Maya changed #12 since". */
+export function undoRefusedTitle(id: string, who: string | null): string {
+  return `${who ?? "Someone"} changed #${id} since; not undone.`;
+}
+
 /**
  * Changes one task's status, assignee or priority at once, everywhere, with a 5 second Undo
  * toast. `change(root, fields)` does nothing when the fields already hold.
@@ -150,7 +178,7 @@ export function useUpdateTask(): (
   const nameOf = (actor: string) => names.get(actor) ?? actorName(actor);
   const optimistic = (store: Parameters<typeof patchTaskEverywhere>[0], args: UpdateArgs) => {
     const change: TaskChange = {};
-    if (args.status !== undefined) change.status = args.status as TaskState;
+    if (args.status !== undefined) change.status = args.status as TaskStatus;
     if (args.assignee !== undefined) change.assignee = args.assignee;
     if (args.priority !== undefined) change.priority = args.priority as TaskPriority;
     patchTaskEverywhere(store, args.board, args.id, change, me, Date.now());
@@ -168,6 +196,17 @@ export function useUpdateTask(): (
     // fields the person picked go, as they picked them.
     if (fields.assignee === undefined) delete args.assignee;
     const undo = options.undo === false ? null : undoArgs(root.board, root.id, before, after);
+    const changedAt = Date.now();
+    // Who changed the task since, from its history in any loaded copy of its thread.
+    const whoChanged = () => {
+      for (const { args, value } of cacheStore(queryClient).getAllQueries(api.board.thread)) {
+        if (args.board !== root.board || String(args.id) !== root.id || !value?.taskEvents)
+          continue;
+        const who = changedSinceBy(value.taskEvents, changedAt, me);
+        if (who) return nameOf(who);
+      }
+      return null;
+    };
     let toast: string | null = null;
     if (undo) {
       toast = toastManager.add({
@@ -183,7 +222,7 @@ export function useUpdateTask(): (
                 type: errorCode(error) === "task_changed" ? "info" : "error",
                 title:
                   errorCode(error) === "task_changed"
-                    ? `#${root.id} changed since; not undone.`
+                    ? undoRefusedTitle(root.id, whoChanged())
                     : errorText(error),
               });
             });
@@ -249,7 +288,7 @@ export function useCreateTask() {
           task: {
             ...(args.blockedBy ? { blockedBy: args.blockedBy } : {}),
             ...(args.assignee !== undefined ? { assignee: args.assignee } : {}),
-            ...(args.status ? { status: args.status as TaskState } : {}),
+            ...(args.status ? { status: args.status as TaskStatus } : {}),
             ...(args.priority ? { priority: args.priority as TaskPriority } : {}),
           },
         },

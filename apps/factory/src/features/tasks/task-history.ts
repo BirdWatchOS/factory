@@ -1,0 +1,212 @@
+// A task's history in its chat, as in Linear: quiet one-line rows between the replies, in time
+// order ("Maya changed status from Todo to In Progress", "Maya assigned Toan", "Maya set
+// priority to High"). getThread returns the task's last 200 task events (taskEvents) beside the
+// replies; the panel merges them by time here. More than 3 status changes in a row by one person
+// within 5 minutes collapse to one row ("Maya changed status 4 times") that opens to show them.
+import { PRIORITY_LIST_ORDER, taskPriorityLabel } from "~/components/task-priority";
+import { taskStatusLabel } from "~/components/task-status";
+import type { ThreadData } from "~/data/optimistic";
+import { TASK_STATUS_IDS, type TaskPriority, type TaskStatus } from "~/lib/board";
+
+import { eventWords, numberList } from "../activity/verbs";
+
+export type TaskEvent = NonNullable<ThreadData["taskEvents"]>[number];
+
+/** One history row: one event, or a run of status changes by one person. */
+export interface HistoryEntry {
+  key: string;
+  at: number;
+  /** Who made the change; null for a change nobody made by hand (a deleted blocker). */
+  by: string | null;
+  /** Oldest first. More than one only for a collapsed run of status changes. */
+  events: TaskEvent[];
+}
+
+export type TaskChatItem<R> =
+  | { kind: "message"; row: R }
+  | { kind: "history"; entry: HistoryEntry };
+
+/** How many status changes in a row stay as rows of their own. */
+const COLLAPSE_AFTER = 3;
+/** The time a collapsed run of status changes may span. */
+const COLLAPSE_MS = 5 * 60_000;
+
+function statusOf(value: unknown): TaskStatus | null {
+  return TASK_STATUS_IDS.find((status) => status === value) ?? null;
+}
+
+function priorityOf(value: unknown): TaskPriority | null {
+  return PRIORITY_LIST_ORDER.find((priority) => priority === value) ?? null;
+}
+
+function text(value: unknown): string | null {
+  return typeof value === "string" && value.trim() ? value.trim() : null;
+}
+
+function list(value: unknown): string[] {
+  return Array.isArray(value)
+    ? value.filter((item): item is string => typeof item === "string")
+    : [];
+}
+
+/** What a history row says: after the person's name, or a whole line when `system`. */
+export interface HistoryWords {
+  sentence: string;
+  system: boolean;
+}
+
+/**
+ * The words of one task event in the task's own chat, or null for events the chat leaves out
+ * (the task's creation, which the opening post shows, and repeats such as a renewed claim).
+ */
+export function historyWords(
+  event: TaskEvent,
+  nameOf: (actor: string) => string,
+): HistoryWords | null {
+  const payload = (event.payload ?? {}) as Record<string, unknown>;
+  const system = event.by === null;
+  switch (event.type) {
+    case "task.created":
+      return null;
+    case "task.status_changed": {
+      const from = statusOf(payload.from);
+      const to = statusOf(payload.to);
+      if (!to) return { sentence: system ? "Status changed" : "changed status", system };
+      if (event.cause === "converted") {
+        return {
+          sentence: `Status set to ${taskStatusLabel(to)} when tasks got statuses`,
+          system: true,
+        };
+      }
+      const change = from
+        ? `from ${taskStatusLabel(from)} to ${taskStatusLabel(to)}`
+        : `to ${taskStatusLabel(to)}`;
+      return { sentence: system ? `Status changed ${change}` : `changed status ${change}`, system };
+    }
+    case "task.assigned": {
+      const to = text(payload.to) ?? text(payload.for);
+      if (!to)
+        return { sentence: system ? "The assignee was removed" : "removed the assignee", system };
+      if (system) return { sentence: `Assigned to ${nameOf(to)}`, system };
+      if (event.by && (event.by.actor === to || event.by.principal === to)) {
+        return { sentence: "assigned themselves", system };
+      }
+      return { sentence: `assigned ${nameOf(to)}`, system };
+    }
+    case "task.priority_changed": {
+      const to = priorityOf(payload.to);
+      return !to || to === "none"
+        ? { sentence: system ? "The priority was removed" : "removed the priority", system }
+        : {
+            sentence: `${system ? "Priority set" : "set priority"} to ${taskPriorityLabel(to)}`,
+            system,
+          };
+    }
+    case "task.blockers_changed": {
+      const added = list(payload.added);
+      const removed = list(payload.removed);
+      if (event.cause === "deleted" && removed.length > 0) {
+        return {
+          sentence: `${numberList(removed)} no longer blocks this task: it was deleted`,
+          system: true,
+        };
+      }
+      if (added.length > 0 && removed.length === 0) {
+        return { sentence: `marked it as blocked by ${numberList(added)}`, system };
+      }
+      if (removed.length > 0 && added.length === 0) {
+        return { sentence: `removed ${numberList(removed)} from the blockers`, system };
+      }
+      return { sentence: "changed the blockers", system };
+    }
+    case "task.description_edited":
+      return { sentence: "edited the description", system };
+    default: {
+      // Everything else in the Activity feed's words, about "the task".
+      const words = eventWords({ event: { ...event, subject: null }, message: null });
+      return words.quiet ? null : { sentence: words.sentence, system: words.system };
+    }
+  }
+}
+
+function actorOf(event: TaskEvent): string | null {
+  return event.by?.actor ?? null;
+}
+
+/**
+ * The replies and the task's history in time order. `events` come newest first, as getThread
+ * returns them. Only events inside the loaded replies' span show: from the first loaded reply
+ * (or the start, with the opening post loaded) to the last (or now, at the live end). A history
+ * event at the same time as a reply goes first.
+ */
+export function mergeTaskHistory<R extends { message: { createdAt: number } }>(
+  rows: readonly R[],
+  events: readonly TaskEvent[],
+  span: { from: number | null; to: number | null },
+): TaskChatItem<R>[] {
+  const inSpan = events
+    .filter(
+      (event) =>
+        (span.from === null || event.at >= span.from) &&
+        (span.to === null || event.at <= span.to) &&
+        historyWords(event, String) !== null,
+    )
+    .sort((a, b) => a.at - b.at || a.seq - b.seq);
+  const items: TaskChatItem<R>[] = [];
+  let next = 0;
+  for (const row of rows) {
+    while (next < inSpan.length && inSpan[next]!.at <= row.message.createdAt) {
+      items.push(historyItem(inSpan[next]!));
+      next += 1;
+    }
+    items.push({ kind: "message", row });
+  }
+  for (; next < inSpan.length; next += 1) items.push(historyItem(inSpan[next]!));
+  return collapseStatusRuns(items);
+}
+
+function historyItem<R>(event: TaskEvent): TaskChatItem<R> {
+  return {
+    kind: "history",
+    entry: { key: `event:${event.seq}`, at: event.at, by: actorOf(event), events: [event] },
+  };
+}
+
+/** Runs of more than 3 status changes in a row by one person within 5 minutes become one row. */
+function collapseStatusRuns<R>(items: readonly TaskChatItem<R>[]): TaskChatItem<R>[] {
+  const out: TaskChatItem<R>[] = [];
+  let run: HistoryEntry[] = [];
+  const flush = () => {
+    if (run.length > COLLAPSE_AFTER) {
+      const first = run[0]!;
+      const events = run.flatMap((entry) => entry.events);
+      out.push({
+        kind: "history",
+        entry: { key: `${first.key}+${run.length}`, at: run.at(-1)!.at, by: first.by, events },
+      });
+    } else {
+      for (const entry of run) out.push({ kind: "history", entry });
+    }
+    run = [];
+  };
+  for (const item of items) {
+    const entry = item.kind === "history" ? item.entry : null;
+    const event = entry?.events[0];
+    const status = entry && event?.type === "task.status_changed" && entry.by !== null;
+    if (status) {
+      const head = run[0];
+      if (head && (head.by !== entry.by || entry.at - head.at > COLLAPSE_MS)) flush();
+      run.push(entry);
+      continue;
+    }
+    flush();
+    out.push(item);
+  }
+  flush();
+  return out;
+}
+
+/** "changed status 4 times": the words of a collapsed run. */
+export function collapsedWords(entry: HistoryEntry): string {
+  return `changed status ${entry.events.length} times`;
+}

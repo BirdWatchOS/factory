@@ -3,7 +3,7 @@
 import { matchSorter } from "match-sorter";
 
 import type { Mentionable, SidebarChannel } from "~/data/queries";
-import type { ActivityRow, TaskState } from "~/lib/board";
+import type { ActivityRow, TaskStatus } from "~/lib/board";
 import { activityRoots } from "~/features/activity/story-links";
 import { rootTitle } from "~/features/search/root-target";
 
@@ -31,7 +31,7 @@ export interface RecentRoot {
   id: string;
   channel: string | null;
   title: string | null;
-  status?: TaskState;
+  status?: TaskStatus;
 }
 
 /** Most recent visible activity per root; replies update the root, without adding duplicates. */

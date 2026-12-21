@@ -4,6 +4,7 @@ import {
   type InboxData,
   type InboxMention,
   type InboxThread,
+  inboxBadgeCount,
   inboxCounts,
   inboxItems,
   newestInThread,
@@ -100,4 +101,10 @@ it("filters the deduplicated All list to unread items and accepts its URL tab", 
   expect(inboxItems({ ...inbox, runs: [], assigned: [], mentions: [] }, "unread")).toEqual([]);
   expect(validateInboxSearch({ tab: "unread" })).toEqual({ tab: "unread" });
   expect(validateInboxSearch({ tab: "unknown" })).toEqual({});
+});
+
+describe("inboxBadgeCount", () => {
+  it("counts unread mentions, assigned tasks and run ends, as every badge shows it", () => {
+    expect(inboxBadgeCount({ unreadMentions: 2, unreadAssigned: 1, unreadRuns: 3 })).toBe(6);
+  });
 });

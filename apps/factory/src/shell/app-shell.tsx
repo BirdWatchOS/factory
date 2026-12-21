@@ -41,6 +41,7 @@ import { useChannelDialogs } from "~/features/channels/channel-dialogs-store";
 import { useWindowFileDropGuard } from "~/features/files/drop-target";
 import { resetFilesScroll, resetFilesView } from "~/features/files/files-list-store";
 import { useMediaViewer } from "~/features/files/media-viewer-store";
+import { inboxBadgeCount } from "~/features/inbox/queries";
 import { validateBoardSearch } from "~/lib/board-search";
 import { closeThreadSearch, taskSearch, threadSearch } from "~/lib/navigation";
 import { useNavigate, usePathEffect, useSearch } from "~/lib/router";
@@ -429,9 +430,7 @@ function FloatingSidebarTrigger() {
   const visible = useSidebarVisibility();
   const sheetMounted = useMobileSidebarSheetMounted();
   if (sheetMounted) return null;
-  const unread =
-    sidebar.unreadMentions + sidebar.unreadAssigned > 0 ||
-    sidebar.channels.some((each) => each.unread);
+  const unread = inboxBadgeCount(sidebar) > 0 || sidebar.channels.some((each) => each.unread);
   return (
     <div className="pointer-events-none fixed top-[var(--workspace-controls-top)] left-[var(--workspace-controls-left)] z-50 ms-px flex h-[var(--workspace-topbar-height)] items-center">
       <SharedTooltipTrigger

@@ -3,7 +3,13 @@ import { describe, expect, it } from "vitest";
 import { newTaskView } from "~/data/optimistic";
 import type { TaskView } from "~/lib/board";
 
-import { changedFields, changeToastTitle, undoArgs } from "./mutations";
+import {
+  changedFields,
+  changedSinceBy,
+  changeToastTitle,
+  undoArgs,
+  undoRefusedTitle,
+} from "./mutations";
 
 const me = { actor: "user:avery", principal: "user:avery" };
 const NOW = 1_765_000_000_000;
@@ -81,5 +87,31 @@ describe("undo", () => {
   it("has nothing to undo when nothing changed", () => {
     const before = task();
     expect(undoArgs("main", "12", before, { ...before, updatedAt: NOW + 1 })).toBeNull();
+  });
+});
+
+describe("a refused Undo", () => {
+  const event = (at: number, principal: string | null) => ({
+    seq: at,
+    type: "task.status_changed",
+    at,
+    by: principal ? { actor: principal, principal, profile: null } : null,
+    subject: "12",
+    channel: null,
+    payload: { from: "todo", to: "done" },
+    cause: null,
+  });
+
+  it("names whoever else changed the task since, newest first", () => {
+    const events = [event(NOW + 20, "user:maya"), event(NOW + 10, me.principal)];
+    expect(changedSinceBy(events, NOW, me)).toBe("user:maya");
+    expect(undoRefusedTitle("12", nameOf("user:maya"))).toBe("Maya changed #12 since; not undone.");
+  });
+
+  it("says someone when the history does not name them", () => {
+    expect(
+      changedSinceBy([event(NOW - 10, "user:maya"), event(NOW + 5, null)], NOW, me),
+    ).toBeNull();
+    expect(undoRefusedTitle("12", null)).toBe("Someone changed #12 since; not undone.");
   });
 });

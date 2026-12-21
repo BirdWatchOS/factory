@@ -7,11 +7,11 @@ import type { api, FunctionReturnType } from "~/lib/api";
 export type Thread = NonNullable<FunctionReturnType<typeof api.board.thread>>;
 export type MessageView = Thread["root"];
 export type TaskView = NonNullable<MessageView["task"]>;
-export type TaskState = TaskView["status"];
+export type TaskStatus = TaskView["status"];
 export type TaskPriority = TaskView["priority"];
 export type ActivityRow = FunctionReturnType<typeof api.board.activity>["rows"][number];
 
-export const TASK_STATES: TaskState[] = [
+export const TASK_STATUS_IDS: TaskStatus[] = [
   "backlog",
   "todo",
   "in_progress",

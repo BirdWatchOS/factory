@@ -54,7 +54,7 @@ import { ConfirmDialog } from "~/components/confirm-dialog";
 import { LabelChips, visibleLabels } from "~/components/label-chips";
 import { LabelsEditor } from "~/components/pickers/labels-editor";
 import { TaskCombobox, type TaskOption } from "~/components/pickers/task-combobox";
-import { errorText, newKey, type TaskPriority, type TaskState } from "~/lib/board";
+import { errorText, newKey, type TaskPriority, type TaskStatus } from "~/lib/board";
 import { taskSearch } from "~/lib/navigation";
 import { Chip } from "~/components/chip";
 import { SharedTooltipTrigger } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/shared-tooltip";
@@ -84,7 +84,7 @@ interface Draft {
   title: string;
   description: string;
   picked: PickedRoot[];
-  status: TaskState;
+  status: TaskStatus;
   priority: TaskPriority;
   assignee: string | null;
   blockedBy: string[];
@@ -104,7 +104,7 @@ const EMPTY: Draft = {
 
 /** What the new task starts with: a Tasks group's + sets its status or priority. */
 export interface NewTaskPreset {
-  status?: TaskState;
+  status?: TaskStatus;
   priority?: TaskPriority;
 }
 
@@ -423,11 +423,13 @@ function NewTaskForm({
             </Suspense>
             <div className="flex flex-wrap items-center gap-1.5">
               <StatusMenu
+                keyHint={false}
                 onPick={(status) => update({ status })}
                 place="header"
                 status={draft.status}
               />
               <PriorityMenu
+                keyHint={false}
                 onPick={(priority) => update({ priority })}
                 place="header"
                 priority={draft.priority}
@@ -435,6 +437,7 @@ function NewTaskForm({
               <AssigneeMenu
                 assignee={draft.assignee}
                 board={board}
+                keyHint={false}
                 onPick={(assignee) => update({ assignee })}
                 place="header"
               />

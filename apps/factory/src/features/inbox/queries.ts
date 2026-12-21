@@ -1,10 +1,22 @@
-// The existing Inbox displays mentions and assignments, newest first.
+// The Inbox: mentions of you and tasks assigned to you, newest first, and the count the
+// sidebar badge, the tab title and the floating sidebar button show.
 import { boardQuery } from "~/data/board-query";
+import type { Sidebar } from "~/data/queries";
 import { api, type FunctionReturnType } from "~/lib/api";
 
 export type InboxData = FunctionReturnType<typeof api.board.inbox>;
 export type InboxThread = InboxData["assigned"][number];
 export type InboxMention = InboxData["mentions"][number];
+
+/**
+ * What needs you in the Inbox: unread mentions, unread assigned tasks, and unread run ends and
+ * runs waiting for you. One count for every place that shows it.
+ */
+export function inboxBadgeCount(
+  sidebar: Pick<Sidebar, "unreadMentions" | "unreadAssigned" | "unreadRuns">,
+): number {
+  return sidebar.unreadMentions + sidebar.unreadAssigned + sidebar.unreadRuns;
+}
 
 export function inboxQuery(board: string) {
   return boardQuery(api.board.inbox, { board });

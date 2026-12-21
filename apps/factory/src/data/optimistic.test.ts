@@ -30,6 +30,7 @@ import {
   sidebarWithMentionsRead,
   inboxWithRead,
   taskMatchesArgs,
+  taskPagesAfterUpdate,
   tasksListAfterUpdate,
   type ThreadData,
   threadMarkChanges,
@@ -579,6 +580,41 @@ describe("task counts and lists", () => {
     const bumped = taskMessage("2", applyTaskUpdate(b.task!, { priority: "low" }, me, NOW + 10));
     const sorted = tasksListAfterUpdate(list([a, b]), { board: "main" }, b, summary(bumped), me);
     expect(sorted.tasks.map((s) => s.root.id)).toEqual(["2", "1"]);
+  });
+
+  it("shows a changed task on one page of a paged list only", () => {
+    const rows = (ids: number[], newest: number) =>
+      ids.map((n, i) => taskMessage(String(n), task({ updatedAt: newest - i })));
+    const page1 = { ...list(rows([1, 2, 3], NOW - 100)), next: "p2" };
+    const page2 = list(rows([4, 5, 6], NOW - 200));
+    const held = page2.tasks[1]!.root;
+    const pages = [
+      { args: { board: "main", status: "todo" }, value: page1 },
+      { args: { board: "main", status: "todo", next: "p2" }, value: page2 },
+    ];
+    // Under the Updated sort the change makes #5 the newest: it moves to the top of page 1.
+    const bumped = taskMessage("5", applyTaskUpdate(held.task!, { priority: "high" }, me, NOW));
+    const [first, second] = taskPagesAfterUpdate(pages, held, summary(bumped), me);
+    expect(first!.tasks.map((s) => s.root.id)).toEqual(["5", "1", "2", "3"]);
+    expect(second!.tasks.map((s) => s.root.id)).toEqual(["4", "6"]);
+    // Sorted by creation, the same change keeps #5 where it was, on page 2.
+    const byCreated = pages.map((page) => ({
+      ...page,
+      args: { ...page.args, sort: "created_asc" },
+    }));
+    const created = rows([1, 2, 3, 4, 5, 6], NOW).map((r, i) => ({
+      ...r,
+      createdAt: NOW - 1000 + i,
+    }));
+    byCreated[0]!.value = { ...page1, tasks: created.slice(0, 3).map((r) => summary(r)) };
+    byCreated[1]!.value = { ...page2, tasks: created.slice(3).map((r) => summary(r)) };
+    const kept = {
+      ...created[4]!,
+      task: applyTaskUpdate(created[4]!.task!, { priority: "high" }, me, NOW),
+    };
+    const [c1, c2] = taskPagesAfterUpdate(byCreated, created[4]!, summary(kept), me);
+    expect(c1!.tasks.map((s) => s.root.id)).toEqual(["1", "2", "3"]);
+    expect(c2!.tasks.map((s) => s.root.id)).toEqual(["4", "5", "6"]);
   });
 
   it("adds a new task in its sorted place to lists it fits, counting it in the rest", () => {

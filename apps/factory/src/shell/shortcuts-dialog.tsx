@@ -96,7 +96,7 @@ export function ShortcutsDialog({
                 items={TASK_SHORTCUTS}
                 mac={mac}
                 title="Tasks"
-                note="Single-letter keys work outside text fields. S, P, A, I and L change the focused task row or the open task."
+                note="Single-letter keys work outside text fields. S, P, A and I change the focused task row or the open task. L changes the labels of the open task."
               />
               <ShortcutList items={MESSAGE_BOX_SHORTCUTS} mac={mac} title="Message box" />
             </div>

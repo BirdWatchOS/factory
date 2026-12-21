@@ -65,6 +65,12 @@ vi.mock("../tasks/task-menus", () => ({
       onClick={() => props.onPick("done")}
     />
   ),
+  PriorityMenu: (props: { priority: string }) => (
+    <button aria-label={`Priority: ${props.priority}`} data-priority-menu="" />
+  ),
+  AssigneeMenu: (props: { assignee: string | null }) => (
+    <button aria-label={`Assignee: ${props.assignee ?? "none"}`} data-assignee-menu="" />
+  ),
   useTaskMenus: (_root: unknown, surface: string, enabled: boolean) => ({
     change,
     control: () => ({ surface, enabled }),
@@ -149,11 +155,14 @@ describe("Inbox row task status", () => {
     },
   } as unknown as InboxItem;
 
-  it("gives an assigned task a status menu and makes the row a task key target", () => {
+  it("gives an assigned task its status, priority and assignee menus and makes the row a task key target", () => {
     const html = renderToStaticMarkup(
       <InboxRow item={assigned} me={me} selected={false} onMarkRead={vi.fn()} mentionActors={[]} />,
     );
     expect(html).toContain('aria-label="Status: todo"');
+    // P and A on the focused row open these, so they must be there.
+    expect(html).toContain("data-priority-menu");
+    expect(html).toContain("data-assignee-menu");
     expect(html).toContain('data-task-target="row:main:10"');
   });
 
@@ -169,6 +178,7 @@ describe("Inbox row task status", () => {
       <InboxRow item={mention} me={me} selected={false} onMarkRead={vi.fn()} mentionActors={[]} />,
     );
     expect(html).not.toContain("data-status-menu");
+    expect(html).not.toContain("data-priority-menu");
     expect(html).not.toContain("data-task-target");
   });
 });

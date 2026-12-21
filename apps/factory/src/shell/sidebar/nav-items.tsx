@@ -13,6 +13,7 @@ import {
 import { fillPath, Link, usePendingPath } from "~/lib/router";
 import { ActivityIcon, InboxIcon, ListTodoIcon } from "lucide-react";
 
+import { inboxBadgeCount } from "~/features/inbox/queries";
 import { useShell } from "../shell-context";
 import { BadgeTooltip } from "./badge-tooltip";
 
@@ -31,7 +32,7 @@ function usePendingRoute(): (
 export function NavItems() {
   const { board, section, sidebar } = useShell();
   const pendingRoute = usePendingRoute();
-  const inbox = sidebar.unreadAssigned + sidebar.unreadMentions + sidebar.unreadRuns;
+  const inbox = inboxBadgeCount(sidebar);
   const openTasks = sidebar.openTasks.active;
   const activityActive = pendingRoute("/board/$board", board) ?? section === "activity";
   const inboxActive = pendingRoute("/board/$board/inbox", board) ?? section === "inbox";

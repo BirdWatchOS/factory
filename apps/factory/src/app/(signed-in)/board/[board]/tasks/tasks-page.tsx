@@ -37,6 +37,7 @@ import {
   listGroups,
   NO_FILTERS,
   taskSummary,
+  viewCounts,
   type TaskListGroup,
   type TasksSearch,
   urlPatch,
@@ -174,15 +175,7 @@ export function TasksPage() {
       <TaskToolbar
         actors={actors}
         board={board}
-        counts={
-          counts.data
-            ? {
-                active: counts.data.counts.active,
-                backlog: counts.data.counts.backlog,
-                all: counts.data.counts.all,
-              }
-            : null
-        }
+        counts={counts.data ? viewCounts(search, counts.data.counts) : null}
         fetching={counts.isPlaceholderData}
         onChange={change}
         resultCount={counts.isPending || counts.isError ? null : shownCount}

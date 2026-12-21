@@ -17,6 +17,7 @@ import {
   taskSummary,
   urlPatch,
   validateTasksSearch,
+  viewCounts,
 } from "./task-list-model";
 
 const counts: Pick<TasksPage, "counts" | "priorityCounts"> = {
@@ -247,5 +248,24 @@ describe("words", () => {
     expect(emptyText("all")).toBe("No tasks yet. Press C to create the first one.");
     expect(emptyText("filters")).toBe("No tasks match these filters.");
     expect(emptyText("mine")).toBe("Nothing is assigned to you.");
+  });
+});
+
+describe("viewCounts", () => {
+  it("uses the server's view counts with no Status filter", () => {
+    expect(viewCounts({}, counts.counts)).toEqual({ active: 12, backlog: 4, all: 23 });
+  });
+
+  it("counts only the picked statuses each view shows, as the groups do", () => {
+    expect(viewCounts({ status: ["todo"] }, counts.counts)).toEqual({
+      active: 5,
+      backlog: 0,
+      all: 5,
+    });
+    expect(viewCounts({ status: ["backlog", "done"] }, counts.counts)).toEqual({
+      active: 0,
+      backlog: 4,
+      all: 11,
+    });
   });
 });

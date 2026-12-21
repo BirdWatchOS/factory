@@ -91,32 +91,36 @@ function shape(priority: TaskPriority): ReactNode {
   }
 }
 
-/** The priority icon (14px), named for screen readers, with the name in a tooltip. */
+/**
+ * The priority icon (14px), named for screen readers, with the name in a tooltip. `decorative`
+ * hides it from screen readers and drops the tooltip, for places that show the name beside it.
+ */
 export function TaskPriorityIcon({
   priority,
   tooltip = true,
+  decorative = false,
   className,
 }: {
   priority: TaskPriority;
   tooltip?: boolean;
+  decorative?: boolean;
   className?: string;
 }) {
   const label = taskPriorityLabel(priority);
   const icon = (
     <svg
-      aria-label={label}
+      {...(decorative ? { "aria-hidden": true } : { "aria-label": label, role: "img" })}
       className={cn(
         "size-3.5 shrink-0",
         priority === "urgent" ? "text-destructive" : "text-muted-foreground",
         className,
       )}
       data-priority={priority}
-      role="img"
       viewBox="0 0 14 14"
     >
       {shape(priority)}
     </svg>
   );
-  if (!tooltip) return icon;
+  if (!tooltip || decorative) return icon;
   return <SharedTooltipTrigger label={`Priority: ${label}`} render={icon} />;
 }

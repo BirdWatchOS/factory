@@ -5,7 +5,7 @@
 // pullRequest/pullRequestList.logic.ts (groups).
 import { PRIORITY_LIST_ORDER, taskPriorityLabel } from "~/components/task-priority";
 import { taskStatusLabel } from "~/components/task-status";
-import { TASK_STATES, type MessageView, type TaskPriority, type TaskState } from "~/lib/board";
+import { TASK_STATUS_IDS, type MessageView, type TaskPriority, type TaskStatus } from "~/lib/board";
 
 import type { TasksArgs, TasksPage } from "./queries";
 
@@ -19,10 +19,10 @@ export const VIEW_LABELS: Record<TaskListView, string> = {
 };
 
 /** The statuses each view shows. */
-export const VIEW_STATUSES: Record<TaskListView, readonly TaskState[]> = {
+export const VIEW_STATUSES: Record<TaskListView, readonly TaskStatus[]> = {
   active: ["todo", "in_progress", "in_review"],
   backlog: ["backlog"],
-  all: TASK_STATES,
+  all: TASK_STATUS_IDS,
 };
 
 export const TASK_SORTS = [
@@ -55,7 +55,7 @@ export interface TasksSearch {
   /** Assigned to me. */
   mine?: true;
   /** Only these statuses (the Filter menu), within the view. */
-  status?: TaskState[];
+  status?: TaskStatus[];
   /** Only these priorities. */
   priority?: TaskPriority[];
   /** Assigned to this person (a principal), "me" or "none". */
@@ -104,7 +104,7 @@ export function validateTasksSearch(raw: Record<string, unknown>): TasksSearch {
   const view = oneOf(raw.view, TASK_VIEWS);
   if (view && view !== "active") out.view = view;
   if (flag(raw.mine)) out.mine = true;
-  const status = someOf(raw.status, TASK_STATES);
+  const status = someOf(raw.status, TASK_STATUS_IDS);
   if (status) out.status = status;
   const priority = someOf(raw.priority, PRIORITY_LIST_ORDER);
   if (priority) out.priority = priority;
@@ -169,7 +169,7 @@ export const NO_FILTERS: Partial<TasksSearch> = {
 };
 
 /** The statuses the page shows: the view's, narrowed by the Status filter. */
-export function shownStatuses(search: TasksSearch): TaskState[] {
+export function shownStatuses(search: TasksSearch): TaskStatus[] {
   const view = VIEW_STATUSES[search.view ?? "active"];
   return search.status ? view.filter((status) => search.status!.includes(status)) : [...view];
 }
@@ -198,8 +198,8 @@ function filterArgs(search: TasksSearch): TasksArgs {
 }
 
 /** A status list as the server reads it; a status list that is every status is "all". */
-function statusArg(statuses: readonly TaskState[]): string {
-  return statuses.length === TASK_STATES.length ? "all" : statuses.join(",");
+function statusArg(statuses: readonly TaskStatus[]): string {
+  return statuses.length === TASK_STATUS_IDS.length ? "all" : statuses.join(",");
 }
 
 /**
@@ -236,7 +236,7 @@ export function groupArgs(search: TasksSearch, group: TaskListGroup): TasksArgs 
 }
 
 /** Linear puts started work first: In Review, In Progress, Todo, Backlog, Done, Canceled. */
-export const STATUS_GROUP_ORDER: readonly TaskState[] = [
+export const STATUS_GROUP_ORDER: readonly TaskStatus[] = [
   "in_review",
   "in_progress",
   "todo",
@@ -246,7 +246,7 @@ export const STATUS_GROUP_ORDER: readonly TaskState[] = [
 ];
 
 export type TaskListGroup =
-  | { kind: "status"; key: TaskState; label: string; count: number; collapsedAtFirst: boolean }
+  | { kind: "status"; key: TaskStatus; label: string; count: number; collapsedAtFirst: boolean }
   | {
       kind: "priority";
       key: TaskPriority;
@@ -285,6 +285,23 @@ export function listGroups(
       collapsedAtFirst: search.view === "all" && (key === "done" || key === "canceled"),
     }))
     .filter((group) => group.count > 0);
+}
+
+/**
+ * The counts beside the views (Active, Backlog, All). The counts query applies every filter but
+ * status, so with a Status filter on, each view counts only the picked statuses it shows, as its
+ * groups do.
+ */
+export function viewCounts(
+  search: Pick<TasksSearch, "status">,
+  counts: TasksPage["counts"],
+): Record<TaskListView, number> {
+  const count = (view: TaskListView) =>
+    VIEW_STATUSES[view]
+      .filter((status) => !search.status || search.status.includes(status))
+      .reduce((sum, status) => sum + counts[status], 0);
+  if (!search.status) return { active: counts.active, backlog: counts.backlog, all: counts.all };
+  return { active: count("active"), backlog: count("backlog"), all: count("all") };
 }
 
 /** The header line: "12 active · 3 in review · 4 backlog", from the board's counts. */

@@ -1,4 +1,4 @@
-import type { TaskState } from "~/lib/board";
+import type { TaskStatus } from "~/lib/board";
 import type { ActivityStory } from "./group-events";
 
 export type ActivityFilter = "blocked";
@@ -10,7 +10,7 @@ export const ACTIVITY_FILTER_LABELS: Record<ActivityFilter, string> = {
 export function filterActivityStories(
   stories: readonly ActivityStory[],
   filter: ActivityFilter | undefined,
-  tasks: readonly { root: { id: string; task?: { blockedBy: { status: TaskState }[] } | null } }[],
+  tasks: readonly { root: { id: string; task?: { blockedBy: { status: TaskStatus }[] } | null } }[],
 ): readonly ActivityStory[] {
   if (!filter) return stories;
   const matching = new Set(

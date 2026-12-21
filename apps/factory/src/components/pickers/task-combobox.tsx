@@ -20,13 +20,13 @@ import { matchSorter } from "match-sorter";
 import { useRef, useState } from "react";
 
 import { TaskStatusGlyph } from "~/components/task-status";
-import type { TaskState } from "~/lib/board";
+import type { TaskStatus } from "~/lib/board";
 
 /** One task. The board's task references (needs, dependents) have this shape. */
 export interface TaskOption {
   id: string;
   title: string;
-  status: TaskState;
+  status: TaskStatus;
 }
 
 const MAX_RESULTS = 50;

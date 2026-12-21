@@ -49,8 +49,8 @@ describe("New task form controls", () => {
         preset={{ status: "backlog", priority: "high" }}
       />,
     );
-    expect(html).toContain('aria-label="Status: Backlog. Change status (S)"');
-    expect(html).toContain('aria-label="Priority: High. Set priority (P)"');
+    expect(html).toContain('aria-label="Status: Backlog. Change status"');
+    expect(html).toContain('aria-label="Priority: High. Set priority"');
   });
 
   it("labels Create another as a switch", () => {
@@ -93,9 +93,9 @@ describe("New task form controls", () => {
     expect(blockers).toContain("h-8");
     expect(blockers).toContain("sm:h-7");
     // Status, priority and assignee start as Todo, No priority and nobody.
-    expect(html).toContain('aria-label="Status: Todo. Change status (S)"');
-    expect(html).toContain('aria-label="Priority: No priority. Set priority (P)"');
-    expect(html).toContain('aria-label="Assign (A)"');
+    expect(html).toContain('aria-label="Status: Todo. Change status"');
+    expect(html).toContain('aria-label="Priority: No priority. Set priority"');
+    expect(html).toContain('aria-label="Assign"');
     expect(html).toContain("lucide-messages-square");
     expect(html).not.toContain("lucide-hash");
     expect(html).toContain("lucide-corner-up-left");

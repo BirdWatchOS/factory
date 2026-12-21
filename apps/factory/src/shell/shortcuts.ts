@@ -47,7 +47,7 @@ export const TASK_SHORTCUTS: readonly Pick<Shortcut, "keys" | "label">[] = [
   { keys: ["p"], label: "Set priority" },
   { keys: ["a"], label: "Assign to…" },
   { keys: ["i"], label: "Assign to me" },
-  { keys: ["l"], label: "Add label" },
+  { keys: ["l"], label: "Add label, in the open task" },
   { keys: ["1–6"], label: "Pick a status, in the status menu" },
   { keys: ["0–4"], label: "Pick a priority, in the priority menu" },
 ];

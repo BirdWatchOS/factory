@@ -118,7 +118,7 @@ export function TaskGroupHeader({
   onToggle,
   onNewTask,
 }: {
-  /** The heading's id, for the group's aria-labelledby. */
+  /** The id of the group's name, for the group's aria-labelledby. */
   id: string;
   listId: string;
   group: TaskListGroup;
@@ -130,29 +130,32 @@ export function TaskGroupHeader({
     // Sticks just below the page's top scroll fade, so a stuck header is never faded out.
     <div className="sticky top-[var(--workspace-titlebar-scroll-fade-height)] z-20 h-8 border-b border-border/60 bg-card">
       <div className="flex h-full items-center gap-1 bg-muted px-1.5 text-xs font-semibold leading-4 text-muted-foreground dark:bg-accent/40">
-        <Button
-          aria-controls={collapsed ? undefined : listId}
-          aria-expanded={!collapsed}
-          className="min-w-0 flex-1 justify-start"
-          onClick={onToggle}
-          size="xs"
-          type="button"
-          variant="ghost"
-        >
-          <ChevronRightIcon
-            aria-hidden="true"
-            className={cn("size-3 transition-transform", !collapsed && "rotate-90")}
-          />
-          {group.kind === "status" ? (
-            <TaskStatusGlyph status={group.key} tooltip={false} />
-          ) : (
-            <TaskPriorityIcon priority={group.key} tooltip={false} />
-          )}
-          <h2 className="shrink-0 font-semibold text-foreground" id={id}>
-            {group.label}
-          </h2>
-          <CountTotal className="shrink-0 text-muted-foreground" count={group.count} />
-        </Button>
+        {/* The heading holds the button (a heading inside a button is not valid HTML). */}
+        <h2 className="flex min-w-0 flex-1">
+          <Button
+            aria-controls={collapsed ? undefined : listId}
+            aria-expanded={!collapsed}
+            className="min-w-0 flex-1 justify-start"
+            onClick={onToggle}
+            size="xs"
+            type="button"
+            variant="ghost"
+          >
+            <ChevronRightIcon
+              aria-hidden="true"
+              className={cn("size-3 transition-transform", !collapsed && "rotate-90")}
+            />
+            {group.kind === "status" ? (
+              <TaskStatusGlyph decorative status={group.key} />
+            ) : (
+              <TaskPriorityIcon decorative priority={group.key} />
+            )}
+            <span className="shrink-0 font-semibold text-foreground" id={id}>
+              {group.label}
+            </span>
+            <CountTotal className="shrink-0 text-muted-foreground" count={group.count} />
+          </Button>
+        </h2>
         <SharedTooltipTrigger
           label={`New task in ${group.label}`}
           render={

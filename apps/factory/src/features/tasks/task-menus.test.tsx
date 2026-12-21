@@ -24,9 +24,15 @@ vi.mock("./mutations", () => ({
 }));
 vi.mock("~/features/chat/mutations", () => ({ useRemoveMutation: () => ({ mutate: vi.fn() }) }));
 
-import { TASK_PANEL_KEYS, taskTargetKey } from "./task-keys";
+import { rowFocusAfterPick, TASK_PANEL_KEYS, taskKeyTarget, taskTargetKey } from "./task-keys";
 import { blockedLabel, TaskHeaderControls, taskLink } from "./task-header-controls";
-import { optionForKey, PRIORITY_OPTIONS, STATUS_OPTIONS } from "./task-menus";
+import {
+  assigneeMenuOptions,
+  optionForFilterKey,
+  optionForKey,
+  PRIORITY_OPTIONS,
+  STATUS_OPTIONS,
+} from "./task-menus";
 
 const task: TaskView = {
   status: "in_progress",
@@ -75,6 +81,48 @@ describe("menu keys", () => {
     expect(optionForKey(STATUS_OPTIONS, "5")?.value).toBe("done");
     expect(optionForKey(PRIORITY_OPTIONS, "1")?.value).toBe("urgent");
     expect(optionForKey(STATUS_OPTIONS, "x")).toBeNull();
+  });
+
+  it("lets letters filter the assignee menu: typing i finds Ian, it never assigns you", () => {
+    const options = assigneeMenuOptions({
+      me: { principal: "user:avery", name: "Avery", handle: "avery" },
+      people: [{ actor: "user:ian", name: "Ian", handle: "ian" }],
+      assignee: null,
+      nameOf: (actor) => actor,
+    });
+    const key = (k: string, query = "") =>
+      optionForFilterKey(options, query, { key: k, metaKey: false, ctrlKey: false, altKey: false });
+    expect(key("i")).toBeNull();
+    expect(key("I")).toBeNull();
+    // The I beside Assign to me is a hint for the key outside the menu.
+    expect(options[0]).toMatchObject({ label: "Assign to me", hint: "I" });
+    expect(options[0]?.shortcut).toBeUndefined();
+    // Number keys still pick in the status menu, but only while the box is empty.
+    const pick = (k: string, query = "") =>
+      optionForFilterKey(STATUS_OPTIONS, query, {
+        key: k,
+        metaKey: false,
+        ctrlKey: false,
+        altKey: false,
+      });
+    expect(pick("5")?.value).toBe("done");
+    expect(pick("5", "do")).toBeNull();
+  });
+
+  it("sends L on a row to the open panel only when it shows that row's task", () => {
+    expect(taskKeyTarget("row:main:12", "panel:main:12", "labels")).toBe("panel:main:12");
+    expect(taskKeyTarget("row:main:12", "panel:main:7", "labels")).toBeNull();
+    expect(taskKeyTarget("row:main:12", "panel:main:7", "status")).toBe("row:main:12");
+    expect(taskKeyTarget(null, "panel:main:7", "status")).toBe("panel:main:7");
+  });
+
+  it("puts focus back on the row, or on the row that took its place", () => {
+    const links = ["a", "b", "c"].map((id) => ({ id }) as unknown as HTMLElement);
+    expect(rowFocusAfterPick(links, links[0]!, 0)).toBe(links[0]);
+    // The row left (moved to Done): the row now at its place, or the last row.
+    expect(rowFocusAfterPick(links, null, 1)).toBe(links[1]);
+    expect(rowFocusAfterPick(links, null, 5)).toBe(links[2]);
+    expect(rowFocusAfterPick([], null, 0)).toBeNull();
   });
 
   it("names key targets per surface, board and task", () => {

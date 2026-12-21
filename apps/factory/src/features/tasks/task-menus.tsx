@@ -2,7 +2,11 @@
 // (Assign to me, No assignee, then people ranked by match-sorter), each a combobox with a
 // filter box where Enter picks, and Labels, the labels editor in a popover. The task panel's
 // header, the Tasks page rows and the Inbox show them; S, P, A and L open them (task-keys.ts).
-// Each change shows at once and offers Undo (mutations.ts useUpdateTask).
+// Inside a menu only the number keys pick; every letter goes to the filter box, so typing "Ian"
+// finds Ian (the I beside Assign to me is a hint for the key outside the menu). Each change shows
+// at once and offers Undo (mutations.ts useUpdateTask). After a pick on a row, focus goes back to
+// the row (task-keys.ts keepRowFocus). On a touch screen a menu opens without the cursor in its
+// filter box, so the on-screen keyboard stays down until you tap the box.
 // After t3code@cba2f06 apps/web/src/components/chat/ComposerCodeBlockLanguagePicker.tsx (a
 // combobox with a search box over a short list).
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
@@ -37,11 +41,11 @@ import { TASK_PRIORITIES, TaskPriorityIcon, taskPriorityLabel } from "~/componen
 import { TASK_STATUSES, TaskStatusGlyph, taskStatusLabel } from "~/components/task-status";
 import { q, useMe } from "~/data/queries";
 import { useActorNames } from "~/features/chat/queries";
-import { actorName, type MessageView, type TaskPriority, type TaskState } from "~/lib/board";
+import { actorName, type MessageView, type TaskPriority, type TaskStatus } from "~/lib/board";
 
 import { type TaskFields, useSetLabels, useUpdateTask } from "./mutations";
 import { taskQueries } from "./queries";
-import { type TaskMenu, taskTargetKey, useTaskKeyTarget } from "./task-keys";
+import { keepRowFocus, rowLink, type TaskMenu, taskTargetKey, useTaskKeyTarget } from "./task-keys";
 
 /** Where the menus sit: the panel header (named buttons), a list row or an Inbox row (icons). */
 export type TaskMenuPlace = "header" | "row";
@@ -50,18 +54,41 @@ export interface MenuOption {
   value: string;
   label: string;
   icon: ReactNode;
-  /** The key that picks it while the filter box is empty ("1"), shown at the row's end. */
+  /** The number key that picks it while the filter box is empty ("1"), shown at the row's end. */
   shortcut?: string;
+  /** A key shown at the row's end that works outside the menu only ("I" for Assign to me). */
+  hint?: string;
   /** More words the filter box matches. */
   keywords?: string;
 }
 
-// At phone width the menus open almost full width under their button (section 13).
+// At phone width the menus open almost full width under their button.
 const POPUP_CLASS = "w-64 max-sm:w-[calc(100vw-1rem)]";
 
 /** The option a shortcut key picks ("3" is In Progress in the status menu), or null. */
 export function optionForKey(options: readonly MenuOption[], key: string): MenuOption | null {
-  return options.find((option) => option.shortcut?.toLowerCase() === key.toLowerCase()) ?? null;
+  return options.find((option) => option.shortcut === key) ?? null;
+}
+
+/**
+ * The option a key pressed in the filter box picks at once: a number key while the box is
+ * empty and no modifier is held. Anything else types into the box.
+ */
+export function optionForFilterKey(
+  options: readonly MenuOption[],
+  query: string,
+  event: Pick<KeyboardEvent, "key" | "metaKey" | "ctrlKey" | "altKey">,
+): MenuOption | null {
+  if (query || event.metaKey || event.ctrlKey || event.altKey) return null;
+  return optionForKey(options, event.key);
+}
+
+/** Where focus goes when a menu closes: an element, or true for its trigger. */
+export type MenuFinalFocus = () => HTMLElement | boolean;
+
+/** A touch opens the menu without the cursor in its filter box, so the keyboard stays down. */
+function menuInitialFocus(openType: string): boolean {
+  return openType !== "touch";
 }
 
 /**
@@ -80,6 +107,7 @@ export function OptionMenu({
   placeholder,
   align = "start",
   empty = "Nothing matches.",
+  finalFocus,
 }: {
   /** What is picked, for screen readers: "Status". */
   label: string;
@@ -94,6 +122,8 @@ export function OptionMenu({
   placeholder: string;
   align?: "start" | "center" | "end";
   empty?: string;
+  /** Where focus goes when it closes; its trigger by default. */
+  finalFocus?: MenuFinalFocus | undefined;
 }) {
   const [query, setQuery] = useState("");
   const [innerOpen, setInnerOpen] = useState(false);
@@ -123,13 +153,17 @@ export function OptionMenu({
       value={selected}
     >
       <ComboboxTrigger render={trigger}>{children}</ComboboxTrigger>
-      <ComboboxPopup align={align} className={POPUP_CLASS}>
+      <ComboboxPopup
+        align={align}
+        className={POPUP_CLASS}
+        initialFocus={menuInitialFocus}
+        {...(finalFocus ? { finalFocus } : {})}
+      >
         <ComboboxSearchInput
           aria-label={`Filter ${label.toLowerCase()}`}
           onChange={(event) => setQuery(event.target.value)}
           onKeyDown={(event) => {
-            if (query || event.metaKey || event.ctrlKey || event.altKey) return;
-            const hit = optionForKey(options, event.key);
+            const hit = optionForFilterKey(options, query, event);
             if (!hit) return;
             event.preventDefault();
             pick(hit);
@@ -149,7 +183,9 @@ export function OptionMenu({
               {option.value === value ? (
                 <CheckIcon aria-hidden="true" className="size-3.5" />
               ) : null}
-              {option.shortcut ? <Kbd className="ms-1">{option.shortcut}</Kbd> : null}
+              {(option.shortcut ?? option.hint) ? (
+                <Kbd className="ms-1">{option.shortcut ?? option.hint}</Kbd>
+              ) : null}
             </ComboboxItem>
           )}
         </ComboboxList>
@@ -161,14 +197,14 @@ export function OptionMenu({
 export const STATUS_OPTIONS: MenuOption[] = TASK_STATUSES.map((status) => ({
   value: status.id,
   label: status.label,
-  icon: <TaskStatusGlyph status={status.id} tooltip={false} />,
+  icon: <TaskStatusGlyph decorative status={status.id} />,
   shortcut: status.key,
 }));
 
 export const PRIORITY_OPTIONS: MenuOption[] = TASK_PRIORITIES.map((priority) => ({
   value: priority.id,
   label: priority.label,
-  icon: <TaskPriorityIcon priority={priority.id} tooltip={false} />,
+  icon: <TaskPriorityIcon decorative priority={priority.id} />,
   shortcut: priority.key,
 }));
 
@@ -198,35 +234,61 @@ function triggerButton(place: TaskMenuPlace, label: string, disabled: boolean, c
   );
 }
 
-/** The status menu. In a row the trigger is the glyph alone. */
-export function StatusMenu({
-  status,
-  onPick,
-  place,
-  disabled = false,
-  open,
-  onOpenChange,
-}: {
-  status: TaskState;
-  onPick: (status: TaskState) => void;
+/** What every task menu takes besides its value. */
+interface TaskMenuProps {
   place: TaskMenuPlace;
   disabled?: boolean;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
+  /** Where focus goes when the menu closes (a row's link); its trigger by default. */
+  finalFocus?: MenuFinalFocus | undefined;
+  /**
+   * Names the task key in the trigger's label ("Change status (S)"). Off where the keys do not
+   * work, such as the New task dialog.
+   */
+  keyHint?: boolean;
+}
+
+/** The trigger's name for screen readers, with its task key when the key works there. */
+function withKey(label: string, key: string, keyHint: boolean): string {
+  return keyHint ? `${label} (${key})` : label;
+}
+
+/** Open state and focus props passed on to OptionMenu, without undefined values. */
+function menuState({ open, onOpenChange, finalFocus }: TaskMenuProps) {
+  return {
+    ...(open !== undefined ? { open } : {}),
+    ...(onOpenChange ? { onOpenChange } : {}),
+    ...(finalFocus ? { finalFocus } : {}),
+  };
+}
+
+/** The status menu. In a row the trigger is the glyph alone. */
+export function StatusMenu({
+  status,
+  onPick,
+  ...props
+}: TaskMenuProps & {
+  status: TaskStatus;
+  onPick: (status: TaskStatus) => void;
 }) {
+  const { place, disabled = false, keyHint = true } = props;
   const label = taskStatusLabel(status);
   return (
     <OptionMenu
       label="Status"
-      onPick={(value) => onPick(value as TaskState)}
+      onPick={(value) => onPick(value as TaskStatus)}
       options={STATUS_OPTIONS}
       placeholder="Change status…"
-      trigger={triggerButton(place, `Status: ${label}. Change status (S)`, disabled)}
+      trigger={triggerButton(
+        place,
+        withKey(`Status: ${label}. Change status`, "S", keyHint),
+        disabled,
+      )}
       value={status}
-      {...(open !== undefined ? { open } : {})}
-      {...(onOpenChange ? { onOpenChange } : {})}
+      {...menuState(props)}
     >
-      <TaskStatusGlyph status={status} tooltip={false} />
+      <TaskStatusGlyph decorative status={status} />
       {place === "header" ? <span className="truncate">{label}</span> : null}
     </OptionMenu>
   );
@@ -236,18 +298,12 @@ export function StatusMenu({
 export function PriorityMenu({
   priority,
   onPick,
-  place,
-  disabled = false,
-  open,
-  onOpenChange,
-}: {
+  ...props
+}: TaskMenuProps & {
   priority: TaskPriority;
   onPick: (priority: TaskPriority) => void;
-  place: TaskMenuPlace;
-  disabled?: boolean;
-  open?: boolean;
-  onOpenChange?: (open: boolean) => void;
 }) {
+  const { place, disabled = false, keyHint = true } = props;
   const label = taskPriorityLabel(priority);
   return (
     <OptionMenu
@@ -257,15 +313,14 @@ export function PriorityMenu({
       placeholder="Set priority…"
       trigger={triggerButton(
         place,
-        `Priority: ${label}. Set priority (P)`,
+        withKey(`Priority: ${label}. Set priority`, "P", keyHint),
         disabled,
         place === "header" && priority === "none" ? "px-1.5" : undefined,
       )}
       value={priority}
-      {...(open !== undefined ? { open } : {})}
-      {...(onOpenChange ? { onOpenChange } : {})}
+      {...menuState(props)}
     >
-      <TaskPriorityIcon priority={priority} tooltip={false} />
+      <TaskPriorityIcon decorative priority={priority} />
       {place === "header" && priority !== "none" ? <span className="truncate">{label}</span> : null}
     </OptionMenu>
   );
@@ -286,38 +341,34 @@ function NoAssignee({ className }: { className?: string }) {
   );
 }
 
+/** The people an assignee menu lists after Assign to me and No assignee. */
+export interface AssigneePerson {
+  actor: string;
+  name: string;
+  handle: string;
+}
+
 /**
- * The assignee menu: Assign to me, No assignee, then the board's people (never agents or
- * services), ranked by match-sorter as you type.
+ * The assignee menu's options: Assign to me (its I key works outside the menu only, so typing
+ * "i" filters), No assignee, the people, and the current assignee when nobody else lists them.
  */
-export function AssigneeMenu({
-  board,
+export function assigneeMenuOptions({
+  me,
+  people,
   assignee,
-  onPick,
-  place,
-  disabled = false,
-  open,
-  onOpenChange,
+  nameOf,
 }: {
-  board: string;
+  me: { principal: string; name: string; handle: string };
+  people: readonly AssigneePerson[];
   assignee: string | null;
-  onPick: (assignee: string | null) => void;
-  place: TaskMenuPlace;
-  disabled?: boolean;
-  open?: boolean;
-  onOpenChange?: (open: boolean) => void;
-}) {
-  const me = useMe();
-  const names = useActorNames();
-  const people = (useQuery(q.mentionables(board)).data ?? [])
-    .filter((option) => option.kind === "person" && !option.actor.includes("+"))
-    .filter((option) => option.actor !== me.principal);
+  nameOf: (actor: string) => string;
+}): MenuOption[] {
   const options: MenuOption[] = [
     {
       value: ME,
       label: "Assign to me",
       icon: <Avatar actor={me.principal} size="2xs" />,
-      shortcut: "I",
+      hint: "I",
       keywords: `${me.name} ${me.handle} me`,
     },
     { value: NONE, label: "No assignee", icon: <UserRoundXIcon className="size-4" /> },
@@ -331,23 +382,55 @@ export function AssigneeMenu({
   if (assignee && assignee !== me.principal && !people.some((p) => p.actor === assignee)) {
     options.push({
       value: assignee,
-      label: names.get(assignee) ?? actorName(assignee),
+      label: nameOf(assignee),
       icon: <Avatar actor={assignee} size="2xs" />,
     });
   }
+  return options;
+}
+
+/**
+ * The assignee menu: Assign to me, No assignee, then the board's people (never agents or
+ * services), ranked by match-sorter as you type.
+ */
+export function AssigneeMenu({
+  board,
+  assignee,
+  onPick,
+  ...props
+}: TaskMenuProps & {
+  board: string;
+  assignee: string | null;
+  onPick: (assignee: string | null) => void;
+}) {
+  const { place, disabled = false, keyHint = true } = props;
+  const me = useMe();
+  const names = useActorNames();
+  const people = (useQuery(q.mentionables(board)).data ?? [])
+    .filter((option) => option.kind === "person" && !option.actor.includes("+"))
+    .filter((option) => option.actor !== me.principal);
+  const options = assigneeMenuOptions({
+    me,
+    people,
+    assignee,
+    nameOf: (actor) => names.get(actor) ?? actorName(actor),
+  });
   const author = assignee ? authorDisplay(assignee, names) : null;
-  const label = author ? `Assignee: ${author.name}. Change assignee (A)` : "Assign (A)";
+  const label = withKey(
+    author ? `Assignee: ${author.name}. Change assignee` : "Assign",
+    "A",
+    keyHint,
+  );
   return (
     <OptionMenu
       empty="No one matches."
       label="Assignee"
-      {...(onOpenChange ? { onOpenChange } : {})}
       onPick={(value) => onPick(value === NONE ? null : value === ME ? me.principal : value)}
       options={options}
       placeholder="Assign to…"
       trigger={triggerButton(place, label, disabled)}
       value={assignee === null ? NONE : assignee === me.principal ? ME : assignee}
-      {...(open !== undefined ? { open } : {})}
+      {...menuState(props)}
     >
       {assignee ? (
         <Avatar actor={assignee} size={place === "header" ? "2xs" : "xs"} />
@@ -446,22 +529,31 @@ export function LabelsMenu({
 
 /**
  * A task's menus with their open state and their keys: registers the task under `surface` so S,
- * P, A, L and I reach it (task-keys.ts), and returns what the menus need.
+ * P, A, L and I reach it (task-keys.ts), and returns what the menus need. On a row, a change
+ * keeps focus on the row, or on the row that took its place when the change moved it away.
  */
 export function useTaskMenus(root: MessageView, surface: "row" | "panel", enabled: boolean) {
   const me = useMe();
   const update = useUpdateTask();
   const [menu, setMenu] = useState<TaskMenu | null>(null);
   const task = root.task;
-  const change = (fields: TaskFields) => update(root, fields);
-  useTaskKeyTarget(enabled && task ? taskTargetKey(surface, root.board, root.id) : null, {
-    // Rows have no labels menu; L on a row opens the task's panel menus only.
+  const key = enabled && task ? taskTargetKey(surface, root.board, root.id) : null;
+  const change = (fields: TaskFields) => {
+    update(root, fields);
+    if (surface === "row" && key) keepRowFocus(key);
+  };
+  useTaskKeyTarget(key, {
+    // Rows have no labels menu: L on a row reaches the panel (task-keys.ts taskKeyTarget).
     openMenu: (which) => setMenu(surface === "row" && which === "labels" ? null : which),
     assignToMe: () => change({ assignee: task?.assignee === me.principal ? null : me.principal }),
   });
+  // A row's menu gives focus back to the row's link, where j, k and the task keys go on.
+  const finalFocus: MenuFinalFocus | undefined =
+    surface === "row" && key ? () => rowLink(key) ?? true : undefined;
   const control = (which: TaskMenu) => ({
     open: menu === which,
     onOpenChange: (open: boolean) => setMenu(open ? which : null),
+    finalFocus,
   });
   return { change, control, menu, setMenu };
 }
