@@ -61,14 +61,23 @@ before you break it.
   settings, font, thread, task and link details. **Open (O45).** Should
   direct messages have threads, and people an online dot?
 - **Decided (D149–D154).** Tasks have Linear's status and assignee, with no
-  claims (D149). Send to agent starts Claude Code on a task, on a sandbox or
-  the sender's machine (D150). The board's sidebar has no Chat item; `/chat`
-  is for testing (D151). Direct messages are for people only: one to one,
+  claims (D149). Send to agent starts Claude Code on a task, on the sender's
+  machine (D150; whether a sandbox stays is Open, O80). The board's sidebar
+  has no Chat item; `/chat` is for testing (D151). Direct messages are for people only: one to one,
   groups of up to 9 people, and notes to yourself (D152). The task description
   is a rich editor with autosave and history, one person at a time (D153). A
   task manages its linked items like a thread, with blocked by, blocking and
   related in one section (D154). **Proposed (P151, P147, P160–P164)** covers
   how; the build order is in [board 04](docs/plans/board/04-tasks.md#build-order).
+- **Decided (D155–D161).** Every board member who has a machine set up may
+  send a task to an agent (D155). Task runs have no spend limits for now
+  (D156). Task priority (D157) and changing many tasks at once (D158) are in
+  the task status work; email and desktop notifications are not (D159).
+  Checks that need two people use a second test person made in the dev
+  database, and nobody looks at the production database (D160). The task
+  status work goes to production in one release, the reload for old tabs
+  included (D161). **Open (O80).** Does the sandbox stay in the Send to agent
+  menu, or do task runs use only the sender's own machines?
 - **Decided (D77).** Coding agents reach the board through a hosted MCP server
   at <https://factory.birdwatch.com/mcp>. The Factory plugin for Claude Code
   and Codex bundles the MCP server configuration with the board skill.

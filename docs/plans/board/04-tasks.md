@@ -3,8 +3,11 @@
 A task is a unit of work that stands alone on the board, with a status, an assignee, a description,
 its own chat and links to threads (Decided, D82, D83). Tasks have Linear's lifecycle: a status and
 one person as assignee, with no claims (Decided, [D149](../../design/decisions.md#d149)). This doc
-is the protocol: the statuses and who may move them, blockers, task runs (Send to agent, Decided
-[D150](../../design/decisions.md#d150)), the description's save rules (Decided
+is the protocol: the statuses and who may move them, priority (Decided
+[D157](../../design/decisions.md#d157)), blockers, task runs (Send to agent, Decided
+[D150](../../design/decisions.md#d150), [D155](../../design/decisions.md#d155),
+[D156](../../design/decisions.md#d156)), changing many tasks at once (Decided
+[D158](../../design/decisions.md#d158)), the description's save rules (Decided
 [D153](../../design/decisions.md#d153)), the API, events, errors, how today's tasks convert, and
 the order the work is built in. What people see is in
 [12: Tasks](./12-completeness.md#tasks).
@@ -49,6 +52,7 @@ Task reads carry the root fields and a `task` object:
 | `links`                                                     | link views              | Related threads and tasks, with private ends redacted ([03](./03-model.md#links)). |
 | `status`                                                    | status id               | `backlog`, `todo`, `in_progress`, `in_review`, `done` or `canceled`.               |
 | `assignee`                                                  | `user:<handle>` \| null | One person, never an agent or a service.                                           |
+| `priority`                                                  | priority id             | `none`, `urgent`, `high`, `medium` or `low` ([Priority](#priority)).               |
 | `createdBy`                                                 | actor ID                | The actor that made the task.                                                      |
 | `blockedBy`                                                 | `[{ id, status }]`      | Tasks that block this one. At most 20.                                             |
 | `blocking`                                                  | number                  | How many tasks this one blocks.                                                    |
@@ -77,22 +81,45 @@ the status.
   means completed or canceled.
 - A new task is `todo` unless its creator sends another status, Done and Canceled included.
 
+## Priority
+
+**Decided ([D157](../../design/decisions.md#d157)); details Proposed
+([P152](../../design/decisions.md#p152)).** Linear's priority, built with the task statuses.
+
+| Stored (`tasks.priority`) | id       | Name        | Icon                                |
+| ------------------------- | -------- | ----------- | ----------------------------------- |
+| 0                         | `none`   | No priority | three short dashes                  |
+| 1                         | `urgent` | Urgent      | a filled square with an exclamation |
+| 2                         | `high`   | High        | three bars, all filled              |
+| 3                         | `medium` | Medium      | three bars, two filled              |
+| 4                         | `low`    | Low         | three bars, one filled              |
+
+- The stored numbers are Linear's; the wire uses the ids. A new task has No priority unless its
+  creator sends one.
+- Menus list No priority, Urgent, High, Medium, Low, with keys `0`–`4`. Sorting and grouping by
+  priority put Urgent first and No priority last, as Linear's lists do.
+- Anyone who may move the status sets the priority, with `update` (`priority`, and
+  `expectPriority` for Undo); a run token may not. Each change appends
+  `task.priority_changed { from, to }`, shown as a history row.
+- A label named `priority` stays a label; nothing converts it.
+
 ## Task status moves
 
 **Proposed ([P151](../../design/decisions.md#p151)).** A move is one write,
-`POST /tasks/<id>/update { status?, assignee?, title?, titleRevision?, expectStatus?,
-expectAssignee? }` (MCP `update_task`). Any status may move to any other: there is no transition
+`POST /tasks/<id>/update { status?, assignee?, priority?, title?, titleRevision?, expectStatus?,
+expectAssignee?, expectPriority? }` (MCP `update_task`). Any status may move to any other: there is no transition
 table, as in Linear. Moving to the status a task already has changes nothing. Each move appends
-`task.status_changed { from, to }` or `task.assigned { from, to }`, sets `status_changed_at`, and
-sets or clears `completed_at` and `canceled_at`. `expectStatus` and `expectAssignee` make the write
-conditional (`409 task_changed` when the task changed since), which Undo uses.
+`task.status_changed { from, to }`, `task.assigned { from, to }` or `task.priority_changed
+{ from, to }`, sets `status_changed_at`, and sets or clears `completed_at` and `canceled_at`.
+`expectStatus`, `expectAssignee` and `expectPriority` make the write conditional
+(`409 task_changed` when the task changed since), which Undo uses.
 
 | Caller                         | May change the status                                                                     | May change the assignee             |
 | ------------------------------ | ----------------------------------------------------------------------------------------- | ----------------------------------- |
 | A person in the web app        | Any, with `post` in the task scope                                                        | Any listed, enabled person, or none |
 | A person token (HTTP API, MCP) | Any; history shows the profile, "claude via maya"                                         | The same                            |
 | A service key                  | Any, with `post` on `~tasks`                                                              | The same                            |
-| A run token                    | Its own task only, while the task and the run are open; only `in_progress` or `in_review` | Never                               |
+| A run token                    | Its own task only, while the task and the run are open; only `in_progress` or `in_review` | Never; never the priority either    |
 
 There are no owner-only task rights: board owners may delete others' tasks, as they may delete any
 message.
@@ -162,12 +189,20 @@ board, not deleted and not itself. A cycle, or a check that reaches more than 50
 **Decided ([D150](../../design/decisions.md#d150)); details Proposed
 ([P160](../../design/decisions.md#p160)).** Send to agent starts a [task
 run](../../design/02-glossary.md#board-proposed-plan-d64): one harness session working on one task,
-on a sandbox of its own or the sender's own machine, through the same Vercel Workflow chat turns as
-`/chat` ([16](../../design/16-harness-sandbox.md), [17](../../design/17-harness-machines.md)).
-Only a signed-in person in the web app sends: `POST /api/chat/task-runs`, never the board API.
+on one of the sender's own machines, through the same Vercel Workflow chat turns as `/chat`
+([16](../../design/16-harness-sandbox.md), [17](../../design/17-harness-machines.md)). Only a
+signed-in person in the web app sends: `POST /api/chat/task-runs`, never the board API.
 
-**Who may send.** A kill switch (`TASK_RUNS_ENABLED`) and a per-board setting, board owners only
-or every member, which starts at owners only. The sender must be able to post in the task.
+**Who may send (Decided, [D155](../../design/decisions.md#d155)).** Every board member who may post
+in the task and has at least one machine of their own (Settings → Machines). A member without one
+sees Send to agent disabled, with "Set up a machine in Settings → Machines to send tasks to an
+agent."; the route answers `403 no_machine`. Token callers never send. A kill switch
+(`TASK_RUNS_ENABLED`) turns the feature on.
+
+**Where it runs.** The menu offers the sender's own machines, with their Claude subscription. One
+switch, `TASK_RUN_SANDBOX`, adds a sandbox of its own and the API key auth method, both on the
+company's API key. Whether the sandbox stays is Open
+([O80](../../design/decisions.md#o80)); it is built only if the user keeps it.
 
 **The run token.** A token of kind `task`, made by the server for each runner start, never shown
 to anyone: principal the sender, the reserved profile `task-run` (no other caller may use it), so
@@ -191,18 +226,23 @@ agent asks, its turn ends and the run waits; the status stays In Progress. A rep
 works, and as a new run in the same session after it finished. Each later turn's message quotes the
 replies since the last turn.
 
-**Endings.** `completed`, `stopped`, `failed`, `lost`, `limit` or `expired` (no reply in 7 days).
-Stop is open to anyone who may post in the task and keeps the status. Limits: one open run per task;
-3 working sandbox runs per sender and 10 per board, with a queue of 20 per board; one auto-continue
-per turn; 30 turns per run; $25 per run on the API key, plus a daily cap per board and a monthly cap
-for all boards, all counted before every runner start.
+**Endings.** `completed`, `stopped`, `failed`, `lost`, `limit` (the time or turn limit) or
+`expired` (no reply in 7 days). Stop is open to anyone who may post in the task and keeps the
+status. Limits: one open run per task; the chat turn time limit with one auto-continue per turn
+(the continue limit); 30 turns per run. There are no spend limits for now (Decided,
+[D156](../../design/decisions.md#d156)).
 
-**On a sandbox**, a network policy allows only Anthropic's API, the site and package registries; the
-API key is set by that policy outside the sandbox; and the runner reaches Redis only through a relay
-in the web app limited to its own session. Who may send stays owners only until these are checked on
-dev.
+**On a machine**, the run can read what the machine's other sessions hold (17): their folders, the
+owner's subscription login, the main Redis token, and the company's API key when another session on
+that machine uses it at the same time.
 
-## Plans: many tasks at once
+**On a sandbox, only if the user keeps it (O80)**, a network policy allows only Anthropic's API, the
+site and package registries; the API key is set by that policy outside the sandbox; the runner
+reaches Redis only through a relay in the web app limited to its own session; and sandbox runs
+queue at 3 working per sender and 10 per board, with 20 queued per board. The switch stays off on
+production until these pass their checks on dev and the user turns it on.
+
+## Plans: creating many tasks at once
 
 **Ours (Proposed, [P63](../../design/decisions.md#p63), P108).** Atomic batches in the task scope,
 no chunking. Each item may carry `links`.
@@ -237,6 +277,35 @@ no chunking. Each item may carry `links`.
 - Without an `idempotencyKey`, a repeated batch creates a second set of tasks.
 - The response lists the created tasks in input order.
 
+## Changing many tasks at once
+
+**Decided ([D158](../../design/decisions.md#d158)); details Proposed
+([P153](../../design/decisions.md#p153)).** As in Linear: people select task rows (a row's
+checkbox, `x` on the focused row, Shift+click and Shift+arrow ranges, Mod+A) and a bar at the
+bottom offers Status, Assignee, Priority, Labels and Cancel; `S`, `A`, `P` and `L` act on the
+selection.
+
+```json
+{
+  "updates": [
+    { "id": "12", "status": "done" },
+    { "id": "14", "status": "done" },
+    { "id": "15", "status": "done", "expectStatus": "in_review" }
+  ]
+}
+```
+
+- `POST /tasks/bulk` (MCP `bulk_update_tasks`): 1–100 updates, each with the fields of `update`
+  (`status`, `assignee`, `priority`, the expect fields) and `labels: { add, remove }`.
+- Each task is checked and changed **on its own**, under one board lock, so some can fail while the
+  others change. The answer lists one result per task in input order: `{ id, ok: true, task }` or
+  `{ id, ok: false, error }`. Only a bad request (no updates, more than 100, the same id twice, an
+  unknown field) fails the whole call, with nothing changed.
+- Each changed task gets its own events, carrying the call's `bulk` id; the board publishes once.
+- The web app's Undo is one more call with each task's previous values and, as expect values, what
+  the change set, so a task someone changed since stays as it is and is named in the toast.
+- A run token may not call it.
+
 ## Edits and deletes
 
 - The title is edited with `update` and `titleRevision`; the description with its own save and
@@ -248,9 +317,10 @@ no chunking. Each item may carry `links`.
 
 | Event                     | Payload                                              | Written by                                  |
 | ------------------------- | ---------------------------------------------------- | ------------------------------------------- |
-| `task.created`            | `status`, `assignee`, `blockedBy`                    | create, batch                               |
+| `task.created`            | `status`, `assignee`, `priority`, `blockedBy`        | create, batch                               |
 | `task.status_changed`     | `from`, `to`, optional `was` (the conversion)        | update and the server's moves, with `cause` |
 | `task.assigned`           | `from`, `to`                                         | update and the server's moves               |
+| `task.priority_changed`   | `from`, `to`                                         | update                                      |
 | `task.blockers_changed`   | `added`, `removed`                                   | blockers                                    |
 | `task.description_edited` | `revision`, `version`                                | the first save of each history version      |
 | `task.run_started`        | `run`, `host`, `model`, `sender`, `actor`, `queued`  | Send to agent                               |
@@ -258,6 +328,7 @@ no chunking. Each item may carry `links`.
 | `task.run_ended`          | `run`, `outcome`, `costUsd?`, `error?`, `stoppedBy?` | the run's end                               |
 | `task.canceled`           | cause `deleted`                                      | deleting the root                           |
 
+Status, assignee and priority events written by `POST /tasks/bulk` also carry its `bulk` id.
 Events with cause `converted` (the switch from claims) never count as unread, stay out of
 Activity's default view and never wake an event wait. The task panel shows each task's events as
 quiet history rows in its chat.
@@ -265,31 +336,35 @@ quiet history rows in its chat.
 ## Reading tasks
 
 `GET /tasks` (MCP `list_tasks`): `status` (a comma list, or `active`, `open`, `all`; default
-`active`), `assignee` (`me`, `none` or a principal), `creator`, `label`, `blocked=true`,
-`run=active|failed`, `q` (full-text search on the server), `sort`, `cursor` and `limit` (at most
-200). The answer carries `counts` for every status plus `active` and `all`, with the same filters.
-The web app asks once per status group, each with its own cursor, so a group's count always
-matches its rows.
+`active`), `priority` (a comma list of priority ids), `assignee` (`me`, `none` or a principal),
+`creator`, `label`, `blocked=true`, `run=active|failed`, `q` (full-text search on the server),
+`sort` (`updated`, `created`, `created_asc`, `status_changed` or `priority`), `cursor` and `limit`
+(at most 200). The answer carries `counts` for every status plus `active` and `all`, and
+`priorityCounts` for every priority, with the same filters. The web app asks once per status
+group, or once per priority group when grouping by priority, each with its own cursor, so a
+group's count always matches its rows.
 
 ## Limits
 
-| Limit                   | Value                                           |
-| ----------------------- | ----------------------------------------------- |
-| Title                   | 200 characters                                  |
-| Description             | 50,000 characters                               |
-| Blockers per task       | 20                                              |
-| Batch                   | 1–100 tasks                                     |
-| Description history     | 200 versions per task                           |
-| Open runs per task      | 1                                               |
-| Working sandbox runs    | 3 per sender, 10 per board; 20 queued per board |
-| Spend per run (API key) | $25                                             |
-| Run token life          | 12 hours from each start, revoked at the end    |
+| Limit                 | Value                                                                        |
+| --------------------- | ---------------------------------------------------------------------------- |
+| Title                 | 200 characters                                                               |
+| Description           | 50,000 characters                                                            |
+| Blockers per task     | 20                                                                           |
+| Batch                 | 1–100 tasks                                                                  |
+| Changing many at once | 1–100 tasks per call                                                         |
+| Description history   | 200 versions per task                                                        |
+| Open runs per task    | 1                                                                            |
+| Working sandbox runs  | Only with the sandbox (O80): 3 per sender, 10 per board; 20 queued per board |
+| Turns per run         | 30                                                                           |
+| Run token life        | 12 hours from each start, revoked at the end                                 |
 
 ## Errors
 
 | Code                  | HTTP | When                                                                          |
 | --------------------- | ---- | ----------------------------------------------------------------------------- |
 | `invalid_status`      | 400  | A status id that is not in the list                                           |
+| `invalid_priority`    | 400  | A priority id that is not in the list                                         |
 | `not_assignable`      | 400  | The assignee is not a listed, enabled person                                  |
 | `invalid_needs`       | 400  | A blocker cycle, an unknown or unreadable blocker, or more than 20            |
 | `removed`             | 410  | A claim route; 400 for a removed field. The message names what to use instead |
@@ -299,9 +374,9 @@ matches its rows.
 | `run_active`          | 409  | A run is already open on the task                                             |
 | `run_scope`           | 403  | A run token outside its scope                                                 |
 | `run_ended`           | 401  | A run token whose run ended, or whose task is finished                        |
-| `runs_disabled`       | 403  | The kill switch is off, or the person may not send                            |
-| `too_many_runs`       | 429  | The board's queue is full                                                     |
-| `spend_limit`         | 429  | A spend cap is reached                                                        |
+| `runs_disabled`       | 403  | The kill switch is off                                                        |
+| `no_machine`          | 403  | The sender has no machine of their own                                        |
+| `too_many_runs`       | 429  | Only with the sandbox: the board's sandbox queue is full                      |
 | `supervisor_outdated` | 409  | The machine's supervisor predates task runs                                   |
 | `secret_in_text`      | 400  | A run's post holds a secret pattern                                           |
 | `stale_client`        | 409  | A browser tab from an older build; it reloads                                 |
@@ -316,8 +391,9 @@ stay listed until then and answer the same text.
 One migration (`0008_task_status`) converts every task in one pass. It is additive: the old columns
 (`state`, `epoch`, `claim`, `hold`, `result`, `reason`, `assignee_principal`) stay for the build
 that still serves during the deploy, and a trigger keeps `status` right if that build writes
-`state`. The new code never reads or writes them. A later migration drops the trigger and the old
-columns, a day after the release.
+`state`. The new code never reads or writes them. The same migration adds `priority`, with No
+priority for every task. A later migration drops the trigger and the old columns, a day after the
+release.
 
 | Today                                        | Status      | Assignee                                                   |
 | -------------------------------------------- | ----------- | ---------------------------------------------------------- |
@@ -329,35 +405,53 @@ columns, a day after the release.
 | `blocked`, hold placed by the task's owner   | Todo        | the assignee's person                                      |
 | `completed`                                  | Done        | the assignee's person                                      |
 | `canceled`                                   | Canceled    | the assignee's person                                      |
+| any other state, or none                     | Todo        | the assignee's person                                      |
 
 An agent or service assignee becomes its person or none. Each open task gets one history row,
 "Moved to Todo when tasks got statuses. It was failed: <reason>." Claim token hashes leave the
-event log. Before production, one read-only count of today's tasks by state, with the user's yes,
-goes in the release's pull request.
+event log.
+
+**Safe for whatever production holds.** Nobody looks at the production database before the release
+(Decided, [D160](../../design/decisions.md#d160)), so the migration is written for every case: every
+state (an unknown or missing one becomes Todo), live and expired claims and claims with no expiry,
+every hold kind and holds with no author, blockers of any number (kept as they are), and events and
+idempotency rows of any number, in set-based statements in one transaction. It logs its own counts
+(tasks per old state, claim and hold, and the new status; converted events; cleaned rows) as
+Postgres notices, which the migration runner prints into the deploy's build log. Before it commits,
+it checks that every assignee is a person, that there is one converted event per open task and that
+every board's next event number is above its events; a failed check rolls the whole migration back
+and stops the deploy, so the old build keeps serving.
 
 ## Build order
 
 The work ships as these pull requests, each in its own worktree from `dev`, checked on the dev site,
-then released to production together after the user tries it (Decided, D148):
+then released to production together, in one release, after the user tries it (Decided, D148,
+[D161](../../design/decisions.md#d161)):
 
-| #   | Pull request              | What                                                                                                 |
-| --- | ------------------------- | ---------------------------------------------------------------------------------------------------- |
-| 0   | Reload old tabs           | Every call carries the build id; a stale tab reloads. Reaches production first, on its own           |
-| 1   | Design docs               | These docs                                                                                           |
-| 2   | Sidebar without Chat      | D151                                                                                                 |
-| 3   | Task status backend       | Statuses, assignees, blockers, conversion, the API, MCP and skill; first commit: the shared contract |
-| 4   | Task status web           | Tasks page, task panel header, keys, Inbox, history rows; lands with 3 on one integration branch     |
-| 5   | Direct messages           | Direct boards, the sidebar section, pages, search (D152)                                             |
-| 6   | Linked items on tasks     | The Linked section and its backend reads (D154)                                                      |
-| 7   | The task description      | Editor, light saves, merge and compare, history (D153)                                               |
-| 8   | Task runs backend         | Runs, run tokens and scope, the sandbox protections, workflows (D150)                                |
-| 9   | Send to agent UI          | The menu, the run card, the reply box, Settings → Agent runs                                         |
-| 10  | Notifications             | Email after 10 minutes and desktop notifications ([P163](../../design/decisions.md#p163))            |
-| 11  | Release                   | Plugin and MCP server version 1.6.0, `dev` to `main`                                                 |
-| 12  | Drop the old task columns | A day after the release                                                                              |
+| #   | Pull request                | What                                                                                                                 |
+| --- | --------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| 0   | Reload old tabs             | Every call carries the build id; a stale tab reloads. On dev early; reaches production with the release              |
+| 1   | Design docs                 | These docs                                                                                                           |
+| 2   | Sidebar without Chat        | D151                                                                                                                 |
+| 3   | Task status backend         | Statuses, priority, assignees, blockers, conversion, the API, MCP and skill; first commit: the shared contract       |
+| 4   | Task status web             | Tasks page with status and priority groups, task panel header, keys, Inbox, history rows; lands with 3 on one branch |
+| 5   | Direct messages             | Direct boards, the sidebar section, pages, search (D152)                                                             |
+| 6   | Linked items on tasks       | The Linked section and its backend reads (D154)                                                                      |
+| 7   | The task description        | Editor, light saves, merge and compare, history (D153)                                                               |
+| 8   | Task runs backend           | Runs on the sender's machines, run tokens and scope, workflows (D150, D155); the sandbox only if kept (O80)          |
+| 9   | Send to agent UI            | The menu, the disabled state without a machine, the run card, the reply box, Settings → Agent runs                   |
+| 10  | Changing many tasks at once | Selection, the bar, `POST /tasks/bulk` and `bulk_update_tasks`, one Undo (D158)                                      |
+| 11  | Release                     | Plugin and MCP server version 1.6.0, the release note, `dev` to `main`                                               |
+| 12  | Drop the old task columns   | A day after the release                                                                                              |
 
-PRs 5–8 run side by side after the task status merge. Files that more than one of them edits have
-an agreed order, so builders never collide.
+PRs 5–10 run side by side after the task status merge. Files that more than one of them edits have
+an agreed order, so builders never collide. Email and desktop notifications
+([P163](../../design/decisions.md#p163)) are not in this release (Decided,
+[D159](../../design/decisions.md#d159)).
+
+**Tabs opened before the release.** The reload for old tabs reaches production with the release, so
+a tab opened before it has no build check: it shows "removed" or other errors until the person
+reloads. The release note tells people to reload. Every later release reloads old tabs on its own.
 
 ## Left out on purpose
 
@@ -369,3 +463,6 @@ an agreed order, so builders never collide.
 - **Ownership transfer.** There is no task owner any more; reassigning covers it.
 - **A run that sets Done.** A person closes the task; an owner setting may allow it later.
 - **Live co-editing of the description.** One person at a time (D153); merges make collisions rare.
+- **Spend limits for task runs.** None for now (D156); the kill switch, the time and continue
+  limits, one run per task and Stop remain.
+- **Email and desktop notifications.** Later work (D159, P163).
