@@ -11,7 +11,7 @@ import {
   SidebarMenuItem,
 } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/sidebar";
 import { fillPath, Link, usePendingPath } from "~/lib/router";
-import { ActivityIcon, InboxIcon, ListTodoIcon, MessagesSquareIcon } from "lucide-react";
+import { ActivityIcon, InboxIcon, ListTodoIcon } from "lucide-react";
 
 import { useShell } from "../shell-context";
 import { BadgeTooltip } from "./badge-tooltip";
@@ -36,9 +36,6 @@ export function NavItems() {
   const activityActive = pendingRoute("/board/$board", board) ?? section === "activity";
   const inboxActive = pendingRoute("/board/$board/inbox", board) ?? section === "inbox";
   const tasksActive = pendingRoute("/board/$board/tasks", board) ?? section === "tasks";
-  // The chat has its own frame, so its row is active only while its page loads.
-  const pending = usePendingPath();
-  const chatActive = pending === "/chat" || Boolean(pending?.startsWith("/chat/"));
   return (
     <SidebarGroup>
       <SidebarMenu>
@@ -94,19 +91,6 @@ export function NavItems() {
               label={`${openTasks} open ${openTasks === 1 ? "task" : "tasks"}`}
               total
             />
-          </SidebarMenuButton>
-        </SidebarMenuItem>
-        <SidebarMenuItem>
-          <SidebarMenuButton isActive={chatActive} render={<Link to="/chat" />}>
-            <MessagesSquareIcon />
-            <span
-              className={cn(
-                "min-w-0 flex-1 truncate text-sidebar-foreground",
-                chatActive ? "font-medium" : "font-normal",
-              )}
-            >
-              Chat
-            </span>
           </SidebarMenuButton>
         </SidebarMenuItem>
       </SidebarMenu>
