@@ -7,7 +7,6 @@ import { sql } from "./db/sql";
 import { internalMutation, query } from "./functions";
 import { args } from "./lib/args";
 import { actorId, viewerPerson } from "./lib/caller";
-import { notImplemented } from "./lib/errors";
 import { boardMutation, viewerQuery } from "./lib/functions";
 import * as ops from "./lib/ops";
 import { actorListedOn } from "./lib/people";
@@ -183,11 +182,14 @@ export const setBlockers = boardMutation({
   handler: async (ctx, a) => await ops.setBlockers(ctx, a),
 });
 
-/** Changes many tasks at once (D158): one result per task. The bulk edit pull request fills it. */
+/**
+ * Changes many tasks at once (D158): 1 to 100 changes, each run like updateTask on its own task,
+ * with one result per change. Some may fail while the others change.
+ */
 export const updateTasks = boardMutation({
   args: args.updateTasks,
   returns: returns.updateTasks,
-  handler: async () => notImplemented("board.updateTasks"),
+  handler: async (ctx, a) => await ops.updateTasks(ctx, a),
 });
 
 export const threads = viewerQuery({

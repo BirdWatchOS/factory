@@ -1,8 +1,9 @@
-// One row of the Tasks page, as in Linear: priority, number, status, title, the Blocked flag,
-// linked threads, labels, the assignee and when it last changed. The priority icon, the status
-// glyph and the assignee avatar are buttons that open their menus; the rest of the row opens
-// the task. S, P, A and I act on the focused row (task-keys.ts). At phone width the row keeps
-// the priority, the status, the title and the assignee.
+// One row of the Tasks page, as in Linear: a selection checkbox, priority, number, status, title,
+// the Blocked flag, linked threads, labels, the assignee and when it last changed. The priority
+// icon, the status glyph and the assignee avatar are buttons that open their menus; the rest of
+// the row opens the task. S, P, A and I act on the focused row (task-keys.ts), or on every
+// selected row while any is selected (selection/selection.tsx). At phone width the row keeps the
+// priority, the status, the title and the assignee.
 // After t3code@cba2f06 apps/web/src/components/issue/IssueRow.tsx and
 // apps/web/src/components/pullRequest/PullRequestListRow.tsx (title, metadata, trailing signals).
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
@@ -22,6 +23,7 @@ import type { TaskSummary } from "./queries";
 import { taskTargetKey } from "./task-keys";
 import { taskRowReason } from "./task-list-model";
 import { AssigneeMenu, PriorityMenu, StatusMenu, useTaskMenus } from "./task-menus";
+import { SelectionCheckbox, useRowSelection } from "./selection/selection";
 import { taskTitle } from "./task-title";
 
 const ROW_LINK_CLASS =
@@ -51,6 +53,7 @@ export function TaskRow({ summary, selected }: { summary: TaskSummary; selected:
   const pending = isPendingId(root.id);
   const editable = Boolean(task) && !pending && !root.deleted;
   const { change, control } = useTaskMenus(root, "row", editable);
+  const selection = useRowSelection(root, editable);
   if (!task) return null;
   const assignee = task.assignee;
   const assigneeName = assignee ? authorDisplay(assignee, names).name : null;
@@ -73,15 +76,30 @@ export function TaskRow({ summary, selected }: { summary: TaskSummary; selected:
   return (
     <div
       className={cn(
-        "group/task relative flex h-10 items-center gap-1.5 px-2 sm:gap-2 sm:px-3",
+        "group/task group/select relative flex h-10 items-center gap-1.5 ps-1 pe-2 sm:gap-2 sm:pe-3",
         selected
           ? "bg-selection-surface ring-1 ring-inset ring-primary/25 dark:ring-primary/35 [overflow-anchor:none]"
-          : "hover:bg-accent/60",
+          : selection.selected
+            ? "bg-accent/70"
+            : "hover:bg-accent/60",
         pending && "opacity-60",
       )}
+      data-checked={selection.selected || undefined}
+      data-select-id={editable ? root.id : undefined}
       data-selected={selected || undefined}
       data-task-target={editable ? taskTargetKey("row", root.board, root.id) : undefined}
+      {...(editable ? selection.row : {})}
     >
+      {editable ? (
+        <SelectionCheckbox
+          any={selection.any}
+          label={`Select #${root.id} (X)`}
+          onClick={selection.checkbox.onClick}
+          selected={selection.selected}
+        />
+      ) : (
+        <span aria-hidden="true" className="size-5 shrink-0" />
+      )}
       <PriorityMenu
         disabled={!editable}
         onPick={(priority) => change({ priority })}

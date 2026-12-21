@@ -144,7 +144,8 @@ agents shares one budget. The numbers past the plan's per-token ones are Propose
 | An upload | `POST files` (an upload start), also a write | 30        | 60            |
 
 - A long poll (`GET events?wait=`) counts once, however long it waits.
-- `POST tasks/batch` counts as one write per 10 tasks: a batch of 100 counts as 10.
+- `POST tasks/batch` and `POST tasks/bulk` count as one write per 10 tasks: a batch of 100
+  counts as 10.
 - The MCP `search` tool counts as a read and a search. The MCP `upload_file` and `start_upload`
   tools count as a write and an upload: their upload start counts toward the upload limit even
   inside the tool call.
@@ -446,7 +447,7 @@ Rules:
 | `tasks/batch`         | `{ tasks: [{ key?, title?, description? (or text?, brief?), labels?, status?, assignee?, priority?, blockedBy?, links? }], idempotencyKey? }` | `201 { tasks: [Message], replayed? }` |
 | `tasks/<id>/update`   | `{ status?, assignee?, priority?, title?, titleRevision?, expectStatus?, expectAssignee?, expectPriority? }`                                  | `{ task }`                            |
 | `tasks/<id>/blockers` | `{ add?, remove? }`                                                                                                                           | `{ task }`                            |
-| `tasks/bulk`          | `{ updates: [{ id, status?, assignee?, priority?, labels?, expect… }] }`                                                                      | Not built yet: `501 not_implemented`  |
+| `tasks/bulk`          | `{ updates: [{ id, status?, assignee?, priority?, labels?: { add?, remove? }, expectStatus?, expectAssignee?, expectPriority? }] }`           | `{ results }`, one per change         |
 
 - A task stands alone. Making one needs `post` on tasks; labels also need `label` there. `title`
   follows the title rules above. `description` is the task's description, at most 10,000
@@ -485,6 +486,20 @@ Rules:
   one, the answer is `409 task_changed` with the current task in `error.current`.
 - `tasks/<id>/blockers` adds and removes blockers; it never takes a full list. The rules of
   `blockedBy` apply.
+- `tasks/bulk` changes many tasks at once: 1 to 100 changes, each with the fields of
+  `tasks/<id>/update` (no title) and `labels`: `add` sets `{ "key": "value" }` labels and
+  `remove` takes label keys off. Labels also need `label` on tasks. Each change runs on its own
+  task with the rules of `tasks/<id>/update`, and the answer is `200` with one result per
+  change, in the order sent: `{ "id", "ok": true, "task": Message }` or
+  `{ "id", "ok": false, "error": { "code", "message" } }`. Some can fail while the others
+  change: a missing or unreadable task (`message_not_found`), a deleted one
+  (`message_deleted`), a refused right (`forbidden`), a bad assignee (`not_assignable`), or an
+  expect value that no longer holds (`task_changed`). A failed change leaves its task as it
+  was. Only a bad request fails the whole call, with nothing changed: no changes, more than
+  100, the same task twice, a bad label key, or an unknown field (`400 invalid_request`).
+- The events of one `tasks/bulk` call (`task.status_changed`, `task.assigned`,
+  `task.priority_changed`) carry the call's id in `payload.bulk`. The board sends one live
+  update for the whole call.
 - Deleting a task's root moves it to `canceled` (`cause: "deleted"`) and removes its blockers both
   ways.
 
@@ -867,7 +882,7 @@ path, the message contains only the Zod message.
 | 415    | `unsupported_type`  | A profile photo that is not a PNG, JPEG, WebP or GIF. (Profile photos are the web app's only.)                                                                                                                                                                                                                         |
 | 429    | `rate_limited`      | Too many requests from this token or principal, or too many uploads in progress or started this hour ([Rate limits](#rate-limits)). The body's `retryAfter` and the `Retry-After` header say how many seconds to wait.                                                                                                 |
 | 500    | `internal`          | A bug on our side. Retry later, and tell us.                                                                                                                                                                                                                                                                           |
-| 501    | `not_implemented`   | A route that is named but not built yet (`tasks/bulk`, a task's description and its history, `tasks/<id>/ask`).                                                                                                                                                                                                        |
+| 501    | `not_implemented`   | A route that is named but not built yet (a task's description and its history, `tasks/<id>/ask`).                                                                                                                                                                                                                      |
 | 503    | `files_not_set_up`  | This server has no file storage set up, so file routes don't work here.                                                                                                                                                                                                                                                |
 
 ## Cursors and long-poll
@@ -1019,6 +1034,30 @@ curl -s -X POST "$API/boards/main/tasks/batch" \
       "title": "Fix the race",
       "text": "Use the regression test.",
       "task": { "status": "todo", "blockedBy": [{ "id": "45", "status": "todo" }] }
+    }
+  ]
+}
+```
+
+### Change many tasks at once
+
+Each change runs on its own task: here #46 changed since it was read, so it is left alone while
+#45 moves.
+
+```bash
+curl -s -X POST "$API/boards/main/tasks/bulk" \
+  -H "Authorization: Bearer $FACTORY_TOKEN" -H "Content-Type: application/json" \
+  -d '{"updates":[{"id":"45","status":"done"},{"id":"46","status":"done","expectStatus":"todo"}]}'
+```
+
+```json
+{
+  "results": [
+    { "id": "45", "ok": true, "task": { "id": "45", "task": { "status": "done" } } },
+    {
+      "id": "46",
+      "ok": false,
+      "error": { "code": "task_changed", "message": "#46 changed since." }
     }
   ]
 }

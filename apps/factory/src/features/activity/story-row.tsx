@@ -4,7 +4,7 @@ import {
   PopoverTrigger,
   PopoverPopup,
 } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/popover";
-import type { ReactNode } from "react";
+import type { HTMLAttributes, ReactNode } from "react";
 
 import { ActorName } from "~/components/actor-name";
 import { MessageTitle } from "~/components/message-text";
@@ -64,6 +64,7 @@ export function StoryRow({
   children,
   className,
   taskTarget,
+  rowProps,
 }: {
   avatar: ReactNode;
   headline: ReactNode;
@@ -84,6 +85,8 @@ export function StoryRow({
   className?: string;
   /** Makes the row a task key target (features/tasks/task-keys.ts): S, P, A and I act on it. */
   taskTarget?: string | undefined;
+  /** The row's handlers and data attributes for selecting it (features/tasks/selection). */
+  rowProps?: (HTMLAttributes<HTMLElement> & Record<`data-${string}`, unknown>) | undefined;
 }) {
   const summary =
     preview && !previewRepeatsSubject(preview, title) ? previewSummary(preview) : null;
@@ -120,6 +123,7 @@ export function StoryRow({
       )}
       data-inbox-root={inboxRoot}
       data-task-target={taskTarget}
+      {...rowProps}
     >
       {/* -mt-0.5 centers the 24px avatar on the 20px title line. */}
       <div

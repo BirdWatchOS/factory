@@ -315,6 +315,11 @@ export async function updateTask(ctx: WCtx, a: A<"updateTask">) {
   return await inBoard(ctx, a.board, (w) => tasks.updateTask(w, num(id), input));
 }
 
+/** Changes many tasks at once (D158): one result per change, in input order. */
+export async function updateTasks(ctx: WCtx, a: A<"updateTasks">) {
+  return await inBoard(ctx, a.board, (w) => tasks.updateTasks(w, a.updates));
+}
+
 export async function setBlockers(ctx: WCtx, a: A<"setBlockers">) {
   return await inBoard(ctx, a.board, (w) =>
     tasks.setBlockers(w, num(a.id), {

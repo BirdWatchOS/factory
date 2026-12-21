@@ -168,6 +168,35 @@ export function findMessage(
   );
 }
 
+/**
+ * The newest loaded copy of each of these messages, in one pass over the cache: the bar of a
+ * change to many tasks at once reads its tasks this way (features/tasks/selection).
+ */
+export function findMessages(
+  store: OptimisticLocalStore,
+  board: string,
+  ids: ReadonlySet<string>,
+): Map<string, MessageView> {
+  const found = new Map<string, MessageView>();
+  if (ids.size === 0) return found;
+  eachBoardQuery(store, MESSAGE_QUERIES, board, (value) => {
+    deepMap(value, (node) => {
+      if (!isMessageView(node) || !ids.has(node.id)) return undefined;
+      const best = found.get(node.id);
+      if (
+        !best ||
+        node.version > best.version ||
+        (node.version === best.version && node.revision > best.revision)
+      ) {
+        found.set(node.id, node);
+      }
+      return node;
+    });
+    return value;
+  });
+  return found;
+}
+
 // ---------- messages ----------
 
 /** What a post or createTask sends, as far as the pending row needs it. */
@@ -964,6 +993,44 @@ export function patchTaskEverywhere(
       const updated = threadWithTaskStatus(value, id, next.status);
       if (updated !== value) store.setQuery(api.board.thread, args, updated);
     }
+  }
+}
+
+/**
+ * Shows tasks as they are in `views` (a task's status, assignee, priority and labels): a change
+ * to many tasks at once, or its rollback for the tasks the server refused. Each task moves
+ * between groups and counts as one change by hand would.
+ */
+export function setTasksEverywhere(
+  store: OptimisticLocalStore,
+  board: string,
+  views: readonly MessageView[],
+  me: Actor,
+  now: number,
+): void {
+  for (const view of views) {
+    const task = view.task;
+    if (!task) continue;
+    patchMessageEverywhere(store, board, view.id, (m) => {
+      const labels = Object.fromEntries(
+        Object.entries(view.labels).filter(([key]) => !key.startsWith("board.")),
+      );
+      for (const [key, value] of Object.entries(m.labels)) {
+        if (key.startsWith("board.")) labels[key] = value;
+      }
+      const same =
+        Object.keys(labels).length === Object.keys(m.labels).length &&
+        Object.entries(labels).every(([key, value]) => m.labels[key] === value);
+      return same ? m : { ...m, labels };
+    });
+    patchTaskEverywhere(
+      store,
+      board,
+      view.id,
+      { status: task.status, assignee: task.assignee, priority: task.priority },
+      me,
+      now,
+    );
   }
 }
 

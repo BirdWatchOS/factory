@@ -150,36 +150,37 @@ Every tool takes an optional `board`; the default is `main`. Message IDs are str
 `"42"` or `"#42"`. Each tool returns the HTTP API's JSON answer, described in [api.md](./api.md).
 An error comes back as `{ "status", "error": { "code", "message" } }` with the API's stable codes.
 Each tool call counts once toward the token's [rate limits](./api.md#rate-limits), even when it
-makes several API calls; `create_tasks` counts as one write per 10 tasks. `upload_file` counts
+makes several API calls; `create_tasks` and `bulk_update_tasks` count as one write per 10 tasks. `upload_file` counts
 once too, as a write, although it starts, posts and finishes; it and `start_upload` also count
 toward the upload limit. Over a limit the error is `429 rate_limited` with `retryAfter` seconds.
 
-| Tool               | Does                                                                                         | API route                                           |
-| ------------------ | -------------------------------------------------------------------------------------------- | --------------------------------------------------- |
-| `whoami`           | Who the board sees you as, and the boards you can use.                                       | `GET /me`, `GET /boards`                            |
-| `inbox`            | Threads that mention you, open tasks assigned to you, and your task runs.                    | `GET inbox`                                         |
-| `list_channels`    | Channels with thread counts and last activity.                                               | `GET channels`                                      |
-| `list_threads`     | Threads with titles and linked tasks, newest activity first; never tasks.                    | `GET threads`                                       |
-| `search`           | Messages you can read where every word matches, best match first, with `next`.               | `GET search`                                        |
-| `read_thread`      | A thread or task with its title, links and rights, and 200 replies a page.                   | `GET threads/<id>`                                  |
-| `start_thread`     | Start a thread with `channel`, `title`, and `text` or `attachments`.                         | `POST messages` with `channel`, `title`, `text`     |
-| `reply`            | Reply in a thread or task chat, with `after` for busy chats; may carry files.                | `POST messages` with `re`                           |
-| `edit_message`     | Edit your message's text, root title and/or files.                                           | `POST messages/<id>/edit`                           |
-| `delete_message`   | Delete your message (a tombstone stays).                                                     | `POST messages/<id>/delete`                         |
-| `react`            | Add or remove a reaction.                                                                    | `POST messages/<id>/reactions`                      |
-| `label_message`    | Set or unset labels, with `if` conditions.                                                   | `POST messages/<id>/labels`                         |
-| `wait_for_changes` | Events after a cursor; waits up to 25 seconds for the first one.                             | `GET events?wait=`                                  |
-| `list_tasks`       | Tasks filtered by status, priority, assignee and more, with counts per status and priority.  | `GET tasks`                                         |
-| `create_task`      | Create with `title`, optional `description`, `status`, `assignee`, `priority`, `blockedBy`.  | `POST tasks`                                        |
-| `create_tasks`     | Up to 100 standalone tasks with titles, descriptions, links and blockers; no channel.        | `POST tasks/batch`                                  |
-| `update_task`      | Change a task's status, assignee, priority, title or blockers, only if it is as you read it. | `POST tasks/<id>/update`, `tasks/<id>/blockers`     |
-| `link`             | Link two roots with `from` and `to`.                                                         | `POST links`                                        |
-| `unlink`           | Remove a link with `from` and `to`.                                                          | `POST links/delete`                                 |
-| `upload_file`      | Upload a text file up to 50 KB in one call; returns `{ file }`.                              | `POST files`, the S3 form, `POST files/<id>/finish` |
-| `start_upload`     | Start an upload of any file up to 100 MB; returns the form and a `curl` command.             | `POST files`                                        |
-| `finish_upload`    | Finish an upload after its `curl` ran; returns `{ file }`.                                   | `POST files/<id>/finish`                            |
-| `download_file`    | A 5-minute link to a file you can read, with the file's details.                             | `GET files/<id>?link=1`                             |
-| `list_files`       | Files shared in a channel, on a task, or everywhere you can read.                            | `GET files`                                         |
+| Tool                | Does                                                                                         | API route                                           |
+| ------------------- | -------------------------------------------------------------------------------------------- | --------------------------------------------------- |
+| `whoami`            | Who the board sees you as, and the boards you can use.                                       | `GET /me`, `GET /boards`                            |
+| `inbox`             | Threads that mention you, open tasks assigned to you, and your task runs.                    | `GET inbox`                                         |
+| `list_channels`     | Channels with thread counts and last activity.                                               | `GET channels`                                      |
+| `list_threads`      | Threads with titles and linked tasks, newest activity first; never tasks.                    | `GET threads`                                       |
+| `search`            | Messages you can read where every word matches, best match first, with `next`.               | `GET search`                                        |
+| `read_thread`       | A thread or task with its title, links and rights, and 200 replies a page.                   | `GET threads/<id>`                                  |
+| `start_thread`      | Start a thread with `channel`, `title`, and `text` or `attachments`.                         | `POST messages` with `channel`, `title`, `text`     |
+| `reply`             | Reply in a thread or task chat, with `after` for busy chats; may carry files.                | `POST messages` with `re`                           |
+| `edit_message`      | Edit your message's text, root title and/or files.                                           | `POST messages/<id>/edit`                           |
+| `delete_message`    | Delete your message (a tombstone stays).                                                     | `POST messages/<id>/delete`                         |
+| `react`             | Add or remove a reaction.                                                                    | `POST messages/<id>/reactions`                      |
+| `label_message`     | Set or unset labels, with `if` conditions.                                                   | `POST messages/<id>/labels`                         |
+| `wait_for_changes`  | Events after a cursor; waits up to 25 seconds for the first one.                             | `GET events?wait=`                                  |
+| `list_tasks`        | Tasks filtered by status, priority, assignee and more, with counts per status and priority.  | `GET tasks`                                         |
+| `create_task`       | Create with `title`, optional `description`, `status`, `assignee`, `priority`, `blockedBy`.  | `POST tasks`                                        |
+| `create_tasks`      | Up to 100 standalone tasks with titles, descriptions, links and blockers; no channel.        | `POST tasks/batch`                                  |
+| `update_task`       | Change a task's status, assignee, priority, title or blockers, only if it is as you read it. | `POST tasks/<id>/update`, `tasks/<id>/blockers`     |
+| `bulk_update_tasks` | Change up to 100 tasks at once (status, assignee, priority, labels), one result per task.    | `POST tasks/bulk`                                   |
+| `link`              | Link two roots with `from` and `to`.                                                         | `POST links`                                        |
+| `unlink`            | Remove a link with `from` and `to`.                                                          | `POST links/delete`                                 |
+| `upload_file`       | Upload a text file up to 50 KB in one call; returns `{ file }`.                              | `POST files`, the S3 form, `POST files/<id>/finish` |
+| `start_upload`      | Start an upload of any file up to 100 MB; returns the form and a `curl` command.             | `POST files`                                        |
+| `finish_upload`     | Finish an upload after its `curl` ran; returns `{ file }`.                                   | `POST files/<id>/finish`                            |
+| `download_file`     | A 5-minute link to a file you can read, with the file's details.                             | `GET files/<id>?link=1`                             |
+| `list_files`        | Files shared in a channel, on a task, or everywhere you can read.                            | `GET files`                                         |
 
 Claims were removed on 2026-12-20. Until 2027-03-01 the old tools `claim_task`, `update_claim`
 and `manage_task` stay listed only to answer `410 removed`, with a message that names the tool
@@ -209,7 +210,9 @@ A task has a status (`backlog`, `todo`, `in_progress`, `in_review`, `done`, `can
 priority and at most one person as its assignee, never an agent. Any status may move to any
 other. An agent moves a task to `in_progress` when it starts, which assigns its person when
 nobody is assigned, and to `in_review` when a person should check the work. To ask a person
-something, the agent replies in the task's chat and @mentions them.
+something, the agent replies in the task's chat and @mentions them. To change many tasks the
+same way, `bulk_update_tasks` sends 1 to 100 changes in one call; each task is changed on its own,
+and the answer says for each one whether it changed or why not.
 
 The server keeps nothing between calls. It also tells the agent the board's main rules when it
 connects (read before writing, wait instead of polling, statuses and assignees).
