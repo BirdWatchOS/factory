@@ -41,7 +41,8 @@ async function migratedTemplate(): Promise<PGlite> {
     const db = new PGlite({ parsers });
     await migrate({
       exec: async (text) => {
-        await db.exec(text);
+        // A migration's counts (raise notice) are for the build log, not the test output.
+        await db.exec(text, { onNotice: () => undefined });
       },
       rows: async (text) => (await db.query<Record<string, unknown>>(text)).rows,
     });
@@ -293,17 +294,15 @@ export async function legacyTask(t: Test, principal: string, channel: string, te
       boardId: board.id,
       n,
       channel,
-      state: "ready",
+      status: "todo",
+      priority: 0,
       owner: principal,
       createdBy: principal,
       assignee: null,
-      assigneePrincipal: null,
       needs: [],
-      epoch: 0,
-      claim: null,
-      hold: null,
-      result: null,
-      reason: null,
+      statusChangedAt: now,
+      completedAt: null,
+      canceledAt: null,
       createdAt: now,
       updatedAt: now,
     });

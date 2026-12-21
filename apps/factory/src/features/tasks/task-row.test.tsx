@@ -49,24 +49,12 @@ vi.mock("~/features/chat/queries", () => ({
 vi.mock("~/components/task-state", () => ({
   TaskStateGlyph: () => null,
   AssigneeChip: () => null,
-  LeaseText: () => <span className="sr-only">Claim expires in 55 minutes</span>,
-  LeaseChip: ({ variant, length }: { variant?: string; length?: string }) => (
-    <span data-lease={variant} data-length={length}>
-      55m<span className="sr-only">Claim expires in 55 minutes</span>
-    </span>
-  ),
 }));
 vi.mock("~/components/time", () => ({ RelativeTime: () => <span>now</span> }));
 vi.mock("./task-action-buttons", () => ({
-  TaskPrimaryAction: ({
-    rights,
-    claimHint,
-  }: {
-    rights: { label: boolean; manage: boolean };
-    claimHint?: string;
-  }) => (
-    <button data-manage={rights.manage} data-tooltip={claimHint} disabled={!rights.label}>
-      Claim
+  TaskPrimaryAction: ({ rights }: { rights: { label: boolean; manage: boolean } }) => (
+    <button data-manage={rights.manage} disabled={!rights.label}>
+      Start
     </button>
   ),
 }));
@@ -91,17 +79,17 @@ function summary(): TaskSummary {
       revision: 1,
       version: 1,
       task: {
-        state: "ready",
+        status: "todo",
+        assignee: null,
+        blockedBy: [],
+        priority: "none",
+        blocking: 0,
+        run: null,
+        statusChangedAt: null,
+        completedAt: null,
+        canceledAt: null,
         updatedAt: 1,
-        owner: "user:avery",
         createdBy: "user:avery",
-        for: null,
-        needs: [],
-        epoch: 0,
-        claim: null,
-        hold: null,
-        result: null,
-        reason: null,
       },
     },
     title: "Old title",
@@ -125,7 +113,7 @@ describe("standalone task rows", () => {
     expect(html).toContain("#17 · 2 replies · 3 linked threads");
     expect(html).not.toContain("#null");
     expect(html).not.toContain("Brief");
-    expect(html).toContain("Claim");
+    expect(html).toContain("Start");
     expect(channelInfo).not.toHaveBeenCalled();
     expect(query).toHaveBeenCalledWith(
       expect.objectContaining({ queryKey: ["board-query", "board.channelInfo", "skip"] }),
@@ -152,7 +140,7 @@ describe("standalone task rows", () => {
     row.root.channel = "eng/web";
     const html = renderToStaticMarkup(<TaskRow summary={row} selected={false} />);
     expect(channelInfo).toHaveBeenCalledWith("main", "eng/web");
-    expect(html).not.toContain("Claim");
+    expect(html).not.toContain("Start");
   });
 });
 
@@ -176,18 +164,13 @@ describe("task scope rights", () => {
 describe("task row layout", () => {
   it("truncates metadata to one line and exposes the complete blocked reason in a tooltip", () => {
     const row = summary();
-    row.root.task!.state = "blocked";
-    row.root.task!.hold = {
-      kind: "needs_input",
-      reason: "Needs the CI clock skew logs from last week.",
-      by: "user:avery",
-      at: 1,
-    };
+    row.root.task!.status = "in_progress";
+    row.root.task!.blockedBy = [{ id: "21", status: "todo" }];
     const html = renderToStaticMarkup(<TaskRow summary={row} selected />);
     expect(html).toContain(
       'class="relative z-10 min-w-0 truncate text-xs leading-4 font-normal text-muted-foreground"',
     );
-    expect(html).toContain('data-tooltip="Needs the CI clock skew logs from last week."');
+    expect(html).toContain('data-tooltip="Blocked by #21"');
     expect(html).not.toContain("line-clamp-2");
     expect(html).not.toContain(" title=");
     expect(html).toContain("text-destructive-foreground");
@@ -198,11 +181,10 @@ describe("task row layout", () => {
     expect(html).toContain('aria-current="true"');
     expect(html).toContain('data-task-row=""');
   });
-  it("keeps Claim outside the navigation link and reserves its space before the fixed time column", () => {
+  it("keeps Start outside the navigation link and reserves its space before the fixed time column", () => {
     const html = renderToStaticMarkup(<TaskRow summary={summary()} selected={false} />);
     expect(html.indexOf("</a>")).toBeLessThan(html.indexOf("data-manage="));
     expect(html).not.toContain("end-[calc(");
-    expect(html).toContain("Claim as Avery Chen: take this task and start on it.");
     expect(html).toContain("w-20");
     expect(html).toContain("w-9 shrink-0 text-right");
     expect(html).toContain("@md:w-12");
@@ -211,15 +193,15 @@ describe("task row layout", () => {
 });
 
 describe("fixed task row slots", () => {
-  it.each(["ready", "claimed", "waiting", "blocked"] as const)(
+  it.each(["todo", "in_progress", "backlog", "in_review"] as const)(
     "reserves all three slots on a %s row",
     (state) => {
       const row = summary();
-      row.root.task!.state = state;
-      if (state !== "waiting") row.root.task!.for = "user:avery";
+      row.root.task!.status = state;
+      if (state !== "backlog") row.root.task!.assignee = "user:avery";
       const html = renderToStaticMarkup(<TaskRow summary={row} selected={false} />);
       expect(html).toContain('flex w-20 shrink-0 items-center justify-end" data-task-slot="state"');
-      if (state === "waiting") {
+      if (state === "backlog") {
         expect(html).toContain(
           '<span class="w-5 shrink-0 @md:w-28" data-task-slot="assignee"></span>',
         );
@@ -235,40 +217,17 @@ describe("fixed task row slots", () => {
       expect(html).not.toContain("@max-[640px]:hidden");
     },
   );
-
-  it("shows the holder's avatar and name with full attribution", () => {
-    const row = summary();
-    row.root.task!.state = "claimed";
-    row.root.task!.claim = { actor: "user:jonas+codex", epoch: 1, until: 3300000 };
-    row.root.task!.for = "user:avery";
-    const html = renderToStaticMarkup(<TaskRow summary={row} selected />);
-    expect(html).toContain('data-tooltip="Claimed by codex via Jonas Weber"');
-    expect(html).toContain('class="sr-only"> · Claimed by codex via Jonas Weber');
-    expect(html).toContain(
-      'class="hidden min-w-0 truncate text-xs leading-4 text-muted-foreground @md:block">codex</span>',
-    );
-    expect(html).toContain('data-slot="avatar"');
-    expect(html).toContain("55m");
-    expect(html).toContain('data-length="short"');
-    expect(html).toContain("Claim expires in 55 minutes");
-    expect(html).toContain('data-lease="text"');
-    expect(html).not.toContain("data-[tone=neutral]:bg-background");
-    row.root.task!.claim = null;
-    expect(renderToStaticMarkup(<TaskRow summary={row} selected={false} />)).toContain(
-      'data-tooltip="Assigned to Avery Chen"',
-    );
-  });
 });
 
 describe("waiting row reason", () => {
   it("uses a third muted line and a 64px row", () => {
     const row = summary();
-    row.root.task!.state = "waiting";
-    row.root.task!.needs = ["21"];
+    row.root.task!.status = "todo";
+    row.root.task!.blockedBy = [{ id: "21", status: "todo" }];
     const html = renderToStaticMarkup(<TaskRow summary={row} selected={false} />);
     expect(html).toContain("h-16");
-    expect(html).toContain('data-tooltip="Waiting for #21"');
-    expect(html).toContain("min-w-0 truncate text-xs leading-4 text-muted-foreground");
+    expect(html).toContain('data-tooltip="Blocked by #21"');
+    expect(html).toContain("min-w-0 truncate text-xs leading-4");
     expect(html).not.toContain("threads · Waiting");
   });
 });

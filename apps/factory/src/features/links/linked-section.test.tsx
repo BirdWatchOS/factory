@@ -83,13 +83,15 @@ vi.mock("~/components/avatar", () => ({
 }));
 vi.mock("~/components/task-state", () => ({
   TaskStateGlyph: () => null,
-  taskStateLabel: (state: string) =>
+  taskStateLabel: (status: string) =>
     ({
-      claimed: "In progress",
-      blocked: "Needs attention",
-      waiting: "Waiting",
-      completed: "Completed",
-    })[state],
+      backlog: "Backlog",
+      todo: "Todo",
+      in_progress: "In Progress",
+      in_review: "In Review",
+      done: "Done",
+      canceled: "Canceled",
+    })[status],
 }));
 
 const task: ReadableLink = {
@@ -97,7 +99,7 @@ const task: ReadableLink = {
   kind: "task",
   title: "Move the channel timeline to Legend List",
   channel: null,
-  state: "claimed",
+  status: "in_progress",
   at: 0,
   by: "user:jonas",
   replyCount: 4,
@@ -116,7 +118,7 @@ describe("linked panel rows", () => {
     expect(html).toContain("#21 </span>Move the channel timeline to Legend List");
     expect(html).toContain('href="/linked-root"');
     expect(html).not.toContain("data-tooltip=");
-    expect(html).toContain("In progress");
+    expect(html).toContain("In Progress");
   });
 
   it("keeps thread links named by title and channel without a task number", () => {
@@ -157,17 +159,17 @@ describe("linked panel rows", () => {
   });
 
   it("shows an assignee name beside the 16px avatar without a state chip", () => {
-    const html = render([{ ...task, assignee: "user:jonas+codex" }]);
+    const html = render([{ ...task, assignee: "user:jonas" }]);
     expect(html).toContain('data-avatar-size="2xs"');
-    expect(html).toContain(">codex</span>");
+    expect(html).toContain(">jonas</span>");
     expect(html).toContain("text-warning-foreground");
     expect(html).not.toContain('data-slot="chip"');
   });
 
-  it("only colors In progress and Needs attention in the meta", () => {
-    expect(render([{ ...task, state: "blocked" }])).toContain("text-destructive-foreground");
-    const html = render([{ ...task, state: "completed" }]);
-    expect(html).toContain("Completed");
+  it("colors In Progress and In Review in the meta", () => {
+    expect(render([{ ...task, status: "in_review" }])).toContain("text-success-foreground");
+    const html = render([{ ...task, status: "done" }]);
+    expect(html).toContain("Done");
     expect(html).not.toContain("text-success-foreground");
     expect(html).not.toContain("text-warning-foreground");
   });

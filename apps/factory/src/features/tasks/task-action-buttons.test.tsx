@@ -31,37 +31,37 @@ function action(id: TaskAction["id"], label: string): TaskAction {
 }
 
 describe("task overflow actions", () => {
-  function heldActions(withCancel = true) {
-    const hold = { ...action("hold", "Put on hold"), destructive: false };
+  function openActions(withCancel = true) {
+    const complete = { ...action("complete", "Mark done"), destructive: false };
     const cancel = action("cancel", "Cancel task");
     return {
       primary: null,
       secondary: null,
-      more: [hold],
+      more: [complete],
       destructive: withCancel ? [cancel] : [],
-      all: withCancel ? [hold, cancel] : [hold],
+      all: withCancel ? [complete, cancel] : [complete],
       canAnswer: false,
       pending: false,
     } as unknown as TaskActions;
   }
 
-  it("shows Put on hold once as a button and keeps Cancel in overflow", () => {
-    const html = renderToStaticMarkup(<TaskActionBar actions={heldActions()} />);
-    expect(html).toContain("Put on hold</button>");
-    expect(html).not.toContain("Put on hold</div>");
+  it("shows Mark done once as a button and keeps Cancel in overflow", () => {
+    const html = renderToStaticMarkup(<TaskActionBar actions={openActions()} />);
+    expect(html).toContain("Mark done</button>");
+    expect(html).not.toContain("Mark done</div>");
     expect(html.match(/role="menuitem"/g)).toHaveLength(1);
     expect(html).toContain("Cancel task</div>");
   });
 
   it("omits overflow when every action is already visible", () => {
-    const html = renderToStaticMarkup(<TaskActionBar actions={heldActions(false)} />);
-    expect(html).toContain("Put on hold</button>");
+    const html = renderToStaticMarkup(<TaskActionBar actions={openActions(false)} />);
+    expect(html).toContain("Mark done</button>");
     expect(html).not.toContain("More task actions");
     expect(html).not.toContain('role="menu"');
   });
 
   it("also skips visible buttons in the panel header's separate overflow menu", () => {
-    const actions = heldActions();
+    const actions = openActions();
     vi.mocked(useTaskActions).mockReturnValue(actions);
     const html = renderToStaticMarkup(
       <>
@@ -73,13 +73,13 @@ describe("task overflow actions", () => {
         />
       </>,
     );
-    expect(html.match(/Put on hold/g)).toHaveLength(1);
-    expect(html).toContain("Put on hold</button>");
+    expect(html.match(/Mark done/g)).toHaveLength(1);
+    expect(html).toContain("Mark done</button>");
     expect(html).toContain("Cancel task</div>");
   });
 
   it("preserves actions in the standalone header and state menus", () => {
-    const actions = heldActions();
+    const actions = openActions();
     vi.mocked(useTaskActions).mockReturnValue(actions);
     for (const element of [
       <TaskOverflowMenu
@@ -87,33 +87,11 @@ describe("task overflow actions", () => {
         root={{} as MessageView}
         rights={{ post: true, label: false, manage: false }}
       />,
-      <TaskStateMenu key="state" actions={actions} state="ready" />,
+      <TaskStateMenu key="state" actions={actions} state="todo" />,
     ]) {
       const html = renderToStaticMarkup(element);
-      expect(html).toContain("Put on hold</div>");
+      expect(html).toContain("Mark done</div>");
       expect(html).toContain("Cancel task</div>");
     }
-  });
-  it("retains Cancel, Fail and a destructive secondary Reject exactly once in overflow", () => {
-    const cancel = action("cancel", "Cancel task");
-    const fail = action("fail", "Fail");
-    const reject = action("reject", "Reject");
-    const actions = {
-      primary: null,
-      secondary: reject,
-      more: [],
-      destructive: [cancel, fail],
-      all: [reject, cancel, fail],
-      canAnswer: false,
-      pending: false,
-    } as unknown as TaskActions;
-    const html = renderToStaticMarkup(<TaskActionBar actions={actions} />);
-    expect(html).toContain('aria-label="More task actions"');
-    expect(html.match(/role="menuitem" data-variant="destructive"/g)).toHaveLength(3);
-    for (const label of ["Cancel task", "Fail", "Reject"]) {
-      expect(html.match(new RegExp(`${label}</div>`, "g"))).toHaveLength(1);
-      expect(html).not.toContain(`${label}</button>`);
-    }
-    expect(renderToStaticMarkup(<TaskActionBar actions={actions} showOverflow={false} />)).toBe("");
   });
 });

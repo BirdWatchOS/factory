@@ -7,6 +7,7 @@ import { sql } from "./db/sql";
 import { internalMutation, query } from "./functions";
 import { args } from "./lib/args";
 import { actorId, viewerPerson } from "./lib/caller";
+import { notImplemented } from "./lib/errors";
 import { boardMutation, viewerQuery } from "./lib/functions";
 import * as ops from "./lib/ops";
 import { actorListedOn } from "./lib/people";
@@ -164,76 +165,29 @@ export const createTask = boardMutation({
   handler: async (ctx, a) => await ops.createTask(ctx, a, true),
 });
 
-export const claim = boardMutation({
-  args: args.claim,
-  returns: returns.claim,
-  handler: async (ctx, a) => await ops.claim(ctx, a),
+/**
+ * Moves a task's status, sets or clears its assignee (a person) and priority, and renames it, in
+ * one write. Any status may move to any other (Linear). With expectStatus, expectAssignee or
+ * expectPriority it answers 409 task_changed when the task no longer has that value.
+ */
+export const updateTask = boardMutation({
+  args: args.updateTask,
+  returns: returns.updateTask,
+  handler: async (ctx, a) => await ops.updateTask(ctx, a),
 });
 
-export const claimNext = boardMutation({
-  args: args.claimNext,
-  returns: returns.claimNext,
-  handler: async (ctx, a) => await ops.claimNext(ctx, a),
+/** Adds and removes blockers ("blocked by"). */
+export const setBlockers = boardMutation({
+  args: args.setBlockers,
+  returns: returns.setBlockers,
+  handler: async (ctx, a) => await ops.setBlockers(ctx, a),
 });
 
-export const renew = boardMutation({
-  args: args.renew,
-  returns: returns.claim,
-  handler: async (ctx, a) => await ops.renew(ctx, a),
-});
-
-export const release = boardMutation({
-  args: args.release,
-  returns: returns.message,
-  handler: async (ctx, a) => await ops.release(ctx, a),
-});
-
-export const complete = boardMutation({
-  args: args.complete,
-  returns: returns.message,
-  handler: async (ctx, a) => await ops.complete(ctx, a),
-});
-
-export const fail = boardMutation({
-  args: args.fail,
-  returns: returns.message,
-  handler: async (ctx, a) => await ops.failTask(ctx, a),
-});
-
-export const block = boardMutation({
-  args: args.block,
-  returns: returns.message,
-  handler: async (ctx, a) => await ops.block(ctx, a),
-});
-
-export const unblock = boardMutation({
-  args: args.unblock,
-  returns: returns.message,
-  handler: async (ctx, a) => await ops.unblock(ctx, a),
-});
-
-export const reopen = boardMutation({
-  args: args.reopen,
-  returns: returns.message,
-  handler: async (ctx, a) => await ops.reopen(ctx, a),
-});
-
-export const assign = boardMutation({
-  args: args.assign,
-  returns: returns.message,
-  handler: async (ctx, a) => await ops.assign(ctx, a),
-});
-
-export const needs = boardMutation({
-  args: args.needs,
-  returns: returns.message,
-  handler: async (ctx, a) => await ops.needs(ctx, a),
-});
-
-export const cancel = boardMutation({
-  args: args.cancel,
-  returns: returns.message,
-  handler: async (ctx, a) => await ops.cancel(ctx, a),
+/** Changes many tasks at once (D158): one result per task. The bulk edit pull request fills it. */
+export const updateTasks = boardMutation({
+  args: args.updateTasks,
+  returns: returns.updateTasks,
+  handler: async () => notImplemented("board.updateTasks"),
 });
 
 export const threads = viewerQuery({

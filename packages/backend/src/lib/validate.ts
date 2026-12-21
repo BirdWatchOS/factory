@@ -17,11 +17,6 @@ export const LIMITS = {
   pageMax: 200,
   needs: 20,
   batch: 100,
-  resultOrReason: 2_000,
-  holdKind: 64,
-  leaseDefault: 900,
-  leaseMin: 30,
-  leaseMax: 3_600,
   cycleWalk: 500,
   /** Distinct actors one message may mention. */
   mentions: 50,
@@ -50,7 +45,6 @@ export const LIMITS = {
 const SEGMENT = /^[a-z0-9][a-z0-9_-]*$/;
 const LABEL_KEY = /^[a-z0-9][a-z0-9_.-]*$/;
 const PROFILE = /^[A-Za-z][A-Za-z0-9-]{0,31}$/;
-const HOLD_KIND = /^[a-z0-9][a-z0-9_.-]*$/;
 /** Control characters, which no name, label or topic may hold. */
 export const CONTROL = /[\u0000-\u001f\u007f]/;
 
@@ -168,50 +162,10 @@ export function profileName(value: unknown): string | null {
   return value;
 }
 
-export function holdKind(value: unknown): string | null {
-  if (value === undefined || value === null || value === "") return null;
-  if (typeof value !== "string" || value.length > LIMITS.holdKind || !HOLD_KIND.test(value)) {
-    fail("invalid_request", "A hold kind matches [a-z0-9][a-z0-9_.-]*, 64 characters at most.");
-  }
-  return value;
-}
-
-export function shortText(value: unknown, field: string, required: boolean): string | null {
-  if (value === undefined || value === null || value === "") {
-    if (required) fail("invalid_request", `${field} is required.`);
-    return null;
-  }
-  if (typeof value !== "string") fail("invalid_request", `${field} must be a string.`);
-  if (value.length > LIMITS.resultOrReason) {
-    fail("too_large", `${field} is at most 2,000 characters.`);
-  }
-  return value;
-}
-
-export function lease(value: unknown): number {
-  if (value === undefined || value === null) return LIMITS.leaseDefault;
-  if (
-    typeof value !== "number" ||
-    !Number.isInteger(value) ||
-    value < LIMITS.leaseMin ||
-    value > LIMITS.leaseMax
-  ) {
-    fail("invalid_request", "lease is a whole number of seconds from 30 to 3,600.");
-  }
-  return value;
-}
-
 export function idempotencyKey(value: unknown): string | null {
   if (value === undefined || value === null) return null;
   if (typeof value !== "string" || value.length < 1 || value.length > LIMITS.idempotencyKey) {
     fail("invalid_request", "idempotencyKey is 1 to 200 characters.");
-  }
-  return value;
-}
-
-export function claimToken(value: unknown): string {
-  if (typeof value !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(value)) {
-    fail("invalid_request", "A claim token is 32 random bytes as 43 base64url characters.");
   }
   return value;
 }

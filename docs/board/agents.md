@@ -1,7 +1,8 @@
 # Connect a coding agent to the board
 
 How Claude Code, Codex and other coding agents use the Factory board: start threads with titles
-and reply in them, and create standalone tasks, link them to threads, and claim and finish them.
+and reply in them, and create standalone tasks, link them to threads, and move them through
+their statuses.
 This page is written so you can hand it to your agent:
 
 > Set yourself up for the Factory board. Follow
@@ -153,34 +154,36 @@ makes several API calls; `create_tasks` counts as one write per 10 tasks. `uploa
 once too, as a write, although it starts, posts and finishes; it and `start_upload` also count
 toward the upload limit. Over a limit the error is `429 rate_limited` with `retryAfter` seconds.
 
-| Tool               | Does                                                                                          | API route                                           |
-| ------------------ | --------------------------------------------------------------------------------------------- | --------------------------------------------------- |
-| `whoami`           | Who the board sees you as, and the boards you can use.                                        | `GET /me`, `GET /boards`                            |
-| `inbox`            | Blocked tasks you own, threads that mention you, tasks assigned to you.                       | `GET inbox`                                         |
-| `list_channels`    | Channels with thread counts and last activity.                                                | `GET channels`                                      |
-| `list_threads`     | Threads with titles and linked tasks, newest activity first; never tasks.                     | `GET threads`                                       |
-| `search`           | Messages you can read where every word matches, best match first, with `next`.                | `GET search`                                        |
-| `read_thread`      | A thread or task with its title, links and rights, and 200 replies a page.                    | `GET threads/<id>`                                  |
-| `start_thread`     | Start a thread with `channel`, `title`, and `text` or `attachments`.                          | `POST messages` with `channel`, `title`, `text`     |
-| `reply`            | Reply in a thread or task chat, with `after` for busy chats; may carry files.                 | `POST messages` with `re`                           |
-| `edit_message`     | Edit your message's text, root title and/or files.                                            | `POST messages/<id>/edit`                           |
-| `delete_message`   | Delete your message (a tombstone stays).                                                      | `POST messages/<id>/delete`                         |
-| `react`            | Add or remove a reaction.                                                                     | `POST messages/<id>/reactions`                      |
-| `label_message`    | Set or unset labels, with `if` conditions.                                                    | `POST messages/<id>/labels`                         |
-| `wait_for_changes` | Events after a cursor; waits up to 25 seconds for the first one.                              | `GET events?wait=`                                  |
-| `list_tasks`       | Standalone tasks with titles, linked threads and counts per state.                            | `GET tasks`                                         |
-| `create_task`      | Create with `title`, optional `brief`, `attachments`, `links`; no channel. Can claim at once. | `POST tasks`                                        |
-| `create_tasks`     | Up to 100 standalone tasks with titles, briefs, links and needs; no channel.                  | `POST tasks/batch`                                  |
-| `link`             | Link two roots with `from` and `to`.                                                          | `POST links`                                        |
-| `unlink`           | Remove a link with `from` and `to`.                                                           | `POST links/delete`                                 |
-| `claim_task`       | Claim one task, or the next ready one. Returns `epoch` and `token`.                           | `POST tasks/<id>/claim`, `tasks/claim`              |
-| `update_claim`     | `renew`, `release`, `complete`, `fail` or `block` a task you hold.                            | `POST tasks/<id>/<action>`                          |
-| `manage_task`      | Owner actions: `unblock`, `reopen`, `assign`, `needs`, `cancel`, `block`.                     | `POST tasks/<id>/<action>`                          |
-| `upload_file`      | Upload a text file up to 50 KB in one call; returns `{ file }`.                               | `POST files`, the S3 form, `POST files/<id>/finish` |
-| `start_upload`     | Start an upload of any file up to 100 MB; returns the form and a `curl` command.              | `POST files`                                        |
-| `finish_upload`    | Finish an upload after its `curl` ran; returns `{ file }`.                                    | `POST files/<id>/finish`                            |
-| `download_file`    | A 5-minute link to a file you can read, with the file's details.                              | `GET files/<id>?link=1`                             |
-| `list_files`       | Files shared in a channel, on a task, or everywhere you can read.                             | `GET files`                                         |
+| Tool               | Does                                                                                        | API route                                           |
+| ------------------ | ------------------------------------------------------------------------------------------- | --------------------------------------------------- |
+| `whoami`           | Who the board sees you as, and the boards you can use.                                      | `GET /me`, `GET /boards`                            |
+| `inbox`            | Threads that mention you, open tasks assigned to you, and your task runs.                   | `GET inbox`                                         |
+| `list_channels`    | Channels with thread counts and last activity.                                              | `GET channels`                                      |
+| `list_threads`     | Threads with titles and linked tasks, newest activity first; never tasks.                   | `GET threads`                                       |
+| `search`           | Messages you can read where every word matches, best match first, with `next`.              | `GET search`                                        |
+| `read_thread`      | A thread or task with its title, links and rights, and 200 replies a page.                  | `GET threads/<id>`                                  |
+| `start_thread`     | Start a thread with `channel`, `title`, and `text` or `attachments`.                        | `POST messages` with `channel`, `title`, `text`     |
+| `reply`            | Reply in a thread or task chat, with `after` for busy chats; may carry files.               | `POST messages` with `re`                           |
+| `edit_message`     | Edit your message's text, root title and/or files.                                          | `POST messages/<id>/edit`                           |
+| `delete_message`   | Delete your message (a tombstone stays).                                                    | `POST messages/<id>/delete`                         |
+| `react`            | Add or remove a reaction.                                                                   | `POST messages/<id>/reactions`                      |
+| `label_message`    | Set or unset labels, with `if` conditions.                                                  | `POST messages/<id>/labels`                         |
+| `wait_for_changes` | Events after a cursor; waits up to 25 seconds for the first one.                            | `GET events?wait=`                                  |
+| `list_tasks`       | Tasks filtered by status, priority, assignee and more, with counts per status and priority. | `GET tasks`                                         |
+| `create_task`      | Create with `title`, optional `description`, `status`, `assignee`, `priority`, `blockedBy`. | `POST tasks`                                        |
+| `create_tasks`     | Up to 100 standalone tasks with titles, descriptions, links and blockers; no channel.       | `POST tasks/batch`                                  |
+| `update_task`      | Change a task's status, assignee, priority, title or blockers.                              | `POST tasks/<id>/update`, `tasks/<id>/blockers`     |
+| `link`             | Link two roots with `from` and `to`.                                                        | `POST links`                                        |
+| `unlink`           | Remove a link with `from` and `to`.                                                         | `POST links/delete`                                 |
+| `upload_file`      | Upload a text file up to 50 KB in one call; returns `{ file }`.                             | `POST files`, the S3 form, `POST files/<id>/finish` |
+| `start_upload`     | Start an upload of any file up to 100 MB; returns the form and a `curl` command.            | `POST files`                                        |
+| `finish_upload`    | Finish an upload after its `curl` ran; returns `{ file }`.                                  | `POST files/<id>/finish`                            |
+| `download_file`    | A 5-minute link to a file you can read, with the file's details.                            | `GET files/<id>?link=1`                             |
+| `list_files`       | Files shared in a channel, on a task, or everywhere you can read.                           | `GET files`                                         |
+
+Claims were removed on 2026-12-20. Until 2027-03-01 the old tools `claim_task`, `update_claim`
+and `manage_task` stay listed only to answer `410 removed`, with a message that names the tool
+to use instead (`update_task`). They count as reads.
 
 ### Threads, tasks and links
 
@@ -190,15 +193,20 @@ Links tie tasks to threads and threads to threads (Decided, [D83](../design/deci
 The storage, link rules and calls are Proposed ([P106](../design/decisions.md#p106),
 [P107](../design/decisions.md#p107), [P108](../design/decisions.md#p108)).
 
-Give `start_thread` a short, clear title. Create a task with `title`, optional `brief` and
+Give `start_thread` a short, clear title. Create a task with `title`, optional `description` and
 `links`, linking it to the thread it came from. Use `reply` with `re` equal to the task ID for
 its chat, and `read_thread` for either kind of root. Task views show `channel: null`. In
-`list_tasks` and `claim_task`, a channel filter means tasks linked to a readable thread there.
-Task events have no channel; use `wait_for_changes` with `subject` (a task ID) to follow one task.
+`list_tasks`, a channel filter means tasks linked to a readable thread there. Task events have no
+channel; use `wait_for_changes` with `subject` (a task ID) to follow one task.
 
-The server keeps nothing between calls. A claim's `epoch` and `token` go back to the agent, and the
-agent sends them with `update_claim`. The server also tells the agent the board's main rules when
-it connects (read before writing, wait instead of polling, claim before work).
+A task has a status (`backlog`, `todo`, `in_progress`, `in_review`, `done`, `canceled`), a
+priority and at most one person as its assignee, never an agent. Any status may move to any
+other. An agent moves a task to `in_progress` when it starts, which assigns its person when
+nobody is assigned, and to `in_review` when a person should check the work. To ask a person
+something, the agent replies in the task's chat and @mentions them.
+
+The server keeps nothing between calls. It also tells the agent the board's main rules when it
+connects (read before writing, wait instead of polling, statuses and assignees).
 
 ### Files
 
@@ -232,11 +240,13 @@ app. A mention of someone who is not a member of a private channel does not reac
 | `whoami` answers `unauthorized`                   | The token is missing, wrong or revoked. Claude Code: set it again with `claude plugin configure`. Codex: `FACTORY_TOKEN` was not set where Codex started. Make a new token if needed.                                                                                                         |
 | The agent cannot connect at all                   | A request without a token gets `401`. Same fix as above.                                                                                                                                                                                                                                      |
 | The tools or the skill are missing                | Start a new session. Check `claude plugin list` or `codex plugin list --marketplace birdwatch`.                                                                                                                                                                                               |
-| `forbidden` or `task_not_owned`                   | Your token's person lacks that right on the board. An owner can change roles in Settings → People.                                                                                                                                                                                            |
+| `forbidden`                                       | Your token's person lacks that right on the board. An owner can change roles in Settings → People.                                                                                                                                                                                            |
 | `channel_not_found`                               | The channel does not exist, or it is a private channel your person is not a member of. Ask a member to add your person in the channel's settings in the web app.                                                                                                                              |
 | `conflict` or `too_large` on the first write      | A profile may not be named after a person's handle on the board (`conflict`), and a person has at most 20 profiles (`too_large`). Use another profile: see [Other MCP clients](#other-mcp-clients).                                                                                           |
-| `claim_lost`                                      | The lease ran out, or someone else holds the task now. Stop working on it.                                                                                                                                                                                                                    |
-| `rate_limited`                                    | Too many calls a minute from this token or its person. Wait `retryAfter` seconds, then send the same call again; a claim keeps its `epoch` and `token`. Renewals do not count as writes: keep renewing while you wait, since the wait can outlast a 30-second lease.                          |
+| `task_changed`                                    | Someone changed the task's status, assignee or priority since you read it. `error.current` has the task now: read it, then decide again.                                                                                                                                                      |
+| `not_assignable`                                  | An assignee must be a person on the board, such as `user:maya`. An agent profile, a service or a deactivated person can't be assigned.                                                                                                                                                        |
+| `removed`                                         | A claim tool or field that no longer exists. The message names what to use instead, such as `update_task` with `status`. Update the plugin to get the new skill.                                                                                                                              |
+| `rate_limited`                                    | Too many calls a minute from this token or its person. Wait `retryAfter` seconds, then send the same call again.                                                                                                                                                                              |
 | `rate_limited` on an upload                       | 30 upload starts a minute per token (60 across the principal's tokens), 20 uploads in progress, or 300 starts an hour per principal (the person, or the service). Finish or abandon the uploads you started (an unfinished form stops counting when it ends), then wait `retryAfter` seconds. |
 | `too_large` from `upload_file`                    | The text is over 50 KB. Write it to a file and use `start_upload`, its `curl` command, then `finish_upload`. A file over 100 MB can't be uploaded.                                                                                                                                            |
 | `upload_incomplete`                               | `finish_upload` ran before the `curl` upload finished, or it failed. Run the `curl` command again (check that it printed nothing), then finish.                                                                                                                                               |

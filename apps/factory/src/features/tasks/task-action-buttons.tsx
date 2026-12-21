@@ -16,7 +16,7 @@ import {
 } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/menu";
 import { SharedTooltipTrigger } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/shared-tooltip";
 import { Spinner } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/spinner";
-import { ChevronDownIcon, EllipsisIcon, PencilIcon, ZapIcon } from "lucide-react";
+import { ChevronDownIcon, EllipsisIcon, PencilIcon } from "lucide-react";
 
 import type { ComponentProps, ReactNode } from "react";
 
@@ -25,42 +25,6 @@ import type { MessageView, TaskState } from "~/lib/board";
 
 import { taskActionBarVisible } from "./task-action-note";
 import { type TaskAction, type TaskActions, type TaskRights, useTaskActions } from "./task-actions";
-
-// After t3code@cba2f06 apps/web/src/components/ui/button.tsx (compact control spacing).
-export function ClaimButton({
-  action,
-  pending,
-  panel = false,
-  compact = false,
-  variant = "outline",
-  className,
-}: {
-  action: Pick<TaskAction, "run"> & { hint: ReactNode; label: ReactNode };
-  pending: boolean;
-  panel?: boolean;
-  compact?: boolean;
-  variant?: "outline" | "primary";
-  className?: string;
-}) {
-  return (
-    <SharedTooltipTrigger
-      label={action.hint}
-      render={
-        <Button
-          className={cn(panel && "w-full", className)}
-          disabled={pending}
-          onClick={action.run}
-          size={compact ? "xs" : "compact"}
-          type="button"
-          variant={variant === "primary" ? "default" : "outline"}
-        />
-      }
-    >
-      {pending ? <Spinner /> : <ZapIcon aria-hidden="true" />}
-      {panel ? "Claim task" : action.label}
-    </SharedTooltipTrigger>
-  );
-}
 
 function ActionButton({
   action,
@@ -93,7 +57,7 @@ function ActionButton({
   );
 }
 
-// Reject can be the secondary action; keep every destructive action reachable in overflow.
+// Keep destructive actions reachable in overflow.
 function destructiveActions(actions: TaskActions) {
   return [
     ...new Map(
@@ -109,9 +73,7 @@ function overflowActions(actions: TaskActions, visibleIds: readonly TaskAction["
 }
 
 function barActions(actions: TaskActions) {
-  return actions.all.filter(
-    (action) => !action.destructive && (action.id !== "answer" || !actions.canAnswer),
-  );
+  return actions.all.filter((action) => !action.destructive);
 }
 
 function MenuItems({
@@ -167,7 +129,7 @@ export function TaskActionBar({
     <div className={cn("flex flex-wrap items-center gap-2", className)} data-task-actions="">
       {visible.map((action) => (
         <ActionButton
-          action={action.id === "claim" ? { ...action, label: "Claim task" } : action}
+          action={action}
           key={action.id}
           pending={actions.pending}
           size="sm"
@@ -350,7 +312,7 @@ export function TaskStateMenu({ actions, state }: { actions: TaskActions; state:
 }
 
 /**
- * The one main change for a task row (Claim, Complete, Approve, Answer or
+ * The one main change for a task row (Start, Complete or
  * Reopen), with the dialog it may open. Renders nothing when there is none.
  */
 export function TaskPrimaryAction({
@@ -360,7 +322,6 @@ export function TaskPrimaryAction({
   className,
   variant = "outline",
   compact = false,
-  claimHint,
 }: {
   /** The task's root message. */
   root: MessageView;
@@ -370,29 +331,17 @@ export function TaskPrimaryAction({
   className?: string;
   variant?: "outline" | "ghost";
   compact?: boolean;
-  claimHint?: string;
 }) {
   const actions = useTaskActions(root, rights);
   if (!actions.primary) return actions.dialog;
   return (
-    <span
-      className={cn("inline-flex", className)}
-      data-claim-action={actions.primary.id === "claim" ? "" : undefined}
-    >
-      {actions.primary.id === "claim" ? (
-        <ClaimButton
-          action={claimHint ? { ...actions.primary, hint: claimHint } : actions.primary}
-          compact={compact}
-          pending={actions.pending}
-        />
-      ) : (
-        <ActionButton
-          action={actions.primary}
-          pending={actions.pending}
-          size={compact ? "xs" : size}
-          variant={variant}
-        />
-      )}
+    <span className={cn("inline-flex", className)}>
+      <ActionButton
+        action={actions.primary}
+        pending={actions.pending}
+        size={compact ? "xs" : size}
+        variant={variant}
+      />
       {actions.dialog}
     </span>
   );

@@ -36,7 +36,7 @@ export function tabTitle({
     : channel !== null
       ? `#${channel}`
       : (PAGE_TITLES[section] ?? null);
-  const needsYou = sidebar.unreadMentions + sidebar.needsYou;
+  const needsYou = sidebar.unreadMentions + sidebar.unreadAssigned;
   const prefix =
     needsYou > 0 ? `(${needsYou}) ` : sidebar.channels.some((each) => each.unread) ? "* " : "";
   return prefix + [page, board, "Factory"].filter(Boolean).join(" · ");

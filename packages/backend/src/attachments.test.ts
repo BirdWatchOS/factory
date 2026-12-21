@@ -386,10 +386,10 @@ describe("views", () => {
       text: "brief",
       attachments: [b],
     });
-    const assigned = await ada.mutation(boardFns.assign, {
+    const assigned = await ada.mutation(boardFns.updateTask, {
       board: "main",
       id: task.task.id,
-      for: "user:ada",
+      assignee: "user:ada",
     });
     expect(ids(assigned)).toEqual([b]);
 

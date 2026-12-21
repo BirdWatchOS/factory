@@ -26,7 +26,7 @@ import type { TaskState } from "~/lib/board";
 export interface TaskOption {
   id: string;
   title: string;
-  state: TaskState;
+  status: TaskState;
 }
 
 const MAX_RESULTS = 50;
@@ -84,7 +84,7 @@ export function TaskCombobox({
   const byId = new Map(tasks.map((task) => [task.id, task]));
   // A picked task the list does not know (an old or closed one) still shows as picked.
   const selected = value.map(
-    (id): TaskOption => byId.get(id) ?? { id, title: `#${id}`, state: "waiting" },
+    (id): TaskOption => byId.get(id) ?? { id, title: `#${id}`, status: "backlog" },
   );
   const filteredItems = rankTasks(pickable, query);
 
@@ -163,7 +163,7 @@ export function TaskCombobox({
         <ComboboxList scrollAreaClassName="max-h-72">
           {(task: TaskOption) => (
             <ComboboxItem key={task.id} selectedFill={false} value={task}>
-              <TaskStateGlyph state={task.state} tooltip={false} />
+              <TaskStateGlyph state={task.status} tooltip={false} />
               <span className="shrink-0 text-muted-foreground text-xs tabular-nums">
                 #{task.id}
               </span>

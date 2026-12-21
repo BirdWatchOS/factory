@@ -3,7 +3,7 @@ import { SharedTooltipTrigger } from "@birdwatch/factory-ui/src/vendor/t3code/co
 import { Toggle } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/toggle";
 import type { ActivityFilter } from "./activity-filter";
 
-import { TaskStateGlyph } from "~/components/task-state";
+import { CircleAlertIcon } from "lucide-react";
 import { taskQueries } from "~/features/tasks/queries";
 
 /** Reuses the Tasks page's open-task subscription and its board-wide state counts. */
@@ -16,9 +16,9 @@ export function ActivitySummary({
   filter?: ActivityFilter;
   onFilterChange: (filter: ActivityFilter | undefined) => void;
 }) {
-  const { data } = useQuery(taskQueries.open(board));
-  const states = (["blocked", "failed"] as const).filter(
-    (state) => state === filter || (data?.counts[state] ?? 0) > 0,
+  const { data } = useQuery(taskQueries.list(board, { status: "all", blocked: true, limit: 1 }));
+  const states = (["blocked"] as const).filter(
+    (state) => state === filter || (data?.counts.all ?? 0) > 0,
   );
   if (states.length === 0) return null;
   return (
@@ -44,10 +44,10 @@ export function ActivitySummary({
           }
         >
           <span aria-hidden="true" className="inline-flex">
-            <TaskStateGlyph state={state} tooltip={false} className="size-3.5" />
+            <CircleAlertIcon className="size-3.5 text-destructive-foreground" />
           </span>
           <span>
-            <span className="tabular-nums">{data?.counts[state] ?? 0}</span>{" "}
+            <span className="tabular-nums">{data?.counts.all ?? 0}</span>{" "}
             {state === "blocked" ? "needs attention" : "failed"}
           </span>
         </SharedTooltipTrigger>

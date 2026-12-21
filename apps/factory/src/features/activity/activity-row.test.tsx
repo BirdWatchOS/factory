@@ -34,15 +34,15 @@ vi.mock("./activity-time", () => ({ ActivityTime: () => <time>now</time> }));
 vi.mock("~/components/task-state", () => ({
   TaskStateGlyph: () => <span>state-glyph</span>,
   AssigneeChip: () => <span>assignee-chip</span>,
-  LeaseChip: () => <span>lease-chip</span>,
 }));
 
 import { ActivityStoryRow } from "./activity-row";
+import type { ActivityRow } from "~/lib/board";
 import type { ActivityStory } from "./group-events";
 import { StoryLinkChip } from "./story-link-chip";
 
 function taskStory(type: string): ActivityStory {
-  const headline = {
+  const headline: ActivityRow = {
     event: {
       seq: 1,
       type,
@@ -61,16 +61,16 @@ function taskStory(type: string): ActivityStory {
       excerpt: "Security checklist",
       deleted: false,
       task: {
-        state: "ready" as const,
-        owner: "user:kenji",
+        status: "todo" as const,
+        assignee: "user:avery",
+        blockedBy: ["4", "5"].map((id) => ({ id, status: "todo" as const })),
+        priority: "none",
+        blocking: 0,
+        run: null,
+        statusChangedAt: null,
+        completedAt: null,
+        canceledAt: null,
         createdBy: "user:kenji",
-        for: "user:avery",
-        needs: ["5"],
-        epoch: 1,
-        claim: { actor: "user:avery", until: 10, epoch: 1 },
-        hold: null,
-        result: null,
-        reason: null,
         updatedAt: 1,
       },
     },
@@ -100,22 +100,6 @@ function renderStory(story: ActivityStory) {
 }
 
 describe("Activity story presentation", () => {
-  it("gives an expired claim the agent's avatar and headline without a filled actor chip", () => {
-    const story = taskStory("task.expired");
-    story.headline.event.by = null;
-    story.headline.message!.task!.claim = null;
-    story.headline.message!.task!.for = "user:jonas+codex";
-    story.headline.message!.task!.needs = [];
-    const html = renderStory(story);
-    expect(html).toContain('data-avatar="user:jonas+codex" class="size-6"');
-    expect(html).toContain("user:jonas+codex</span>");
-    expect(html).toContain("· claim expired");
-    expect(html).toContain("Security checklist");
-    expect(html).not.toContain("assignee-chip");
-    expect(html).not.toContain("lease-chip");
-    expect(html).not.toContain("lucide-timer-off");
-    expect(html).not.toContain("The claim expired for");
-  });
   it("visibly distinguishes removed links from added links to the same task", () => {
     const known = taskStory("task.created").headline.message!;
     const renderLink = (removed: boolean) =>
@@ -140,8 +124,8 @@ describe("Activity story presentation", () => {
     expect(html).toContain("Security checklist");
     expect(html).toContain("state-glyph");
     expect(html).toContain("assignee-chip");
-    expect(html).toContain("lease-chip");
-    expect(html).not.toContain(">Needs");
+    expect(html).not.toContain("lease-chip");
+    expect(html).toContain(">Needs ");
     expect(html).toContain("+1");
   });
   it("names the hidden chips on the overflow button", () => {

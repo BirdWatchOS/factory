@@ -54,8 +54,8 @@ import { LabelChips, visibleLabels } from "~/components/label-chips";
 import { ActorCombobox, type ActorOption } from "~/components/pickers/actor-combobox";
 import { LabelsEditor } from "~/components/pickers/labels-editor";
 import { TaskCombobox, type TaskOption } from "~/components/pickers/task-combobox";
-import { q, useMe } from "~/data/queries";
-import { errorText, newClaimToken, newKey } from "~/lib/board";
+import { q } from "~/data/queries";
+import { errorText, newKey } from "~/lib/board";
 import { taskSearch } from "~/lib/navigation";
 import { Chip } from "~/components/chip";
 import { SharedTooltipTrigger } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/shared-tooltip";
@@ -76,7 +76,6 @@ import { oneLineTitle } from "~/lib/title";
 import { modKeyLabel } from "./mod-key";
 import { useCreateTask } from "./mutations";
 import { taskQueries } from "./queries";
-import { isOwnActor } from "./task-list-model";
 import { taskTitle } from "./task-title";
 
 const MAX_TEXT = 10_000;
@@ -88,7 +87,6 @@ interface Draft {
   assignee: string | null;
   needs: string[];
   labels: Record<string, string>;
-  claim: boolean;
 }
 
 const EMPTY: Draft = {
@@ -98,7 +96,6 @@ const EMPTY: Draft = {
   assignee: null,
   needs: [],
   labels: {},
-  claim: false,
 };
 
 const MarkdownField = lazy(() =>
@@ -168,7 +165,6 @@ function NewTaskForm({
   const draftKey = JSON.stringify([board, ...locked.map((link) => link.id).sort()]);
   const baseId = useId();
   const titleRef = useRef<HTMLInputElement>(null);
-  const me = useMe();
   const navigate = useNavigate();
   const create = useCreateTask();
   // Whether this form is still on screen when a create answers.
@@ -203,9 +199,9 @@ function NewTaskForm({
   const mentionables = useQuery(q.mentionables(board)).data ?? [];
   const openTasks = useQuery(taskQueries.open(board)).data?.tasks ?? [];
 
-  // The server lets you assign only your own actors: you, or one of your agents.
-  const assignees: ActorOption[] = mentionables.filter((option) =>
-    isOwnActor(option.actor, me.principal),
+  // Assignees are people on the board.
+  const assignees: ActorOption[] = mentionables.filter(
+    (option) => option.kind === "person" && !option.actor.includes("+"),
   );
   const needOptions: TaskOption[] = openTasks.flatMap((summary) =>
     summary.root.task
@@ -213,7 +209,7 @@ function NewTaskForm({
           {
             id: summary.root.id,
             title: taskTitle(summary.root, summary.title),
-            state: summary.root.task.state,
+            status: summary.root.task.status,
           },
         ]
       : [],
@@ -251,7 +247,6 @@ function NewTaskForm({
     const taken = uploads.take(tray);
     const attachments = taken.map((item) => item.fileId!);
     const sent = draft;
-    const token = draft.claim ? newClaimToken() : null;
     // mutateAsync, not mutate with callbacks: the form unmounts as the dialog closes, and the
     // outcome must still open the new task, or bring the dialog back on failure.
     create
@@ -261,10 +256,9 @@ function NewTaskForm({
         ...(description ? { text: description } : {}),
         ...(allLinks.length ? { links: allLinks.map((link) => link.id) } : {}),
         idempotencyKey: newKey(),
-        ...(draft.needs.length > 0 ? { needs: draft.needs } : {}),
+        ...(draft.needs.length > 0 ? { blockedBy: draft.needs } : {}),
         ...(visibleLabels(draft.labels).length > 0 ? { labels: draft.labels } : {}),
-        ...(draft.assignee ? { for: draft.assignee } : {}),
-        ...(token ? { claim: true, token } : {}),
+        ...(draft.assignee ? { assignee: draft.assignee } : {}),
         ...(attachments.length > 0 ? { attachments } : {}),
       })
       .then((result) => {
@@ -414,7 +408,7 @@ function NewTaskForm({
               <ActorCombobox
                 size="sm"
                 actors={assignees}
-                clearLabel="Anyone allowed"
+                clearLabel="Unassigned"
                 label="Assignee"
                 onChange={(actor) => update({ assignee: actor })}
                 placeholder="Assignee"
@@ -564,14 +558,6 @@ function NewTaskForm({
         </DialogPanel>
         <DialogFooter className="items-center sm:justify-start">
           <div className="flex flex-wrap items-center gap-4">
-            <Label>
-              <Switch
-                checked={draft.claim}
-                onCheckedChange={(checked) => update({ claim: checked })}
-                size="sm"
-              />
-              Claim it now
-            </Label>
             <Label>
               <Switch
                 checked={another}

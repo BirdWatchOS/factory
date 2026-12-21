@@ -274,7 +274,7 @@ function DeleteMessageDialog({
   const author = isOwn(target, me)
     ? null
     : (names.get(target.author.actor) ?? actorParts(target.author.actor).name);
-  const openTask = target.task && !["completed", "failed", "canceled"].includes(target.task.state);
+  const openTask = target.task && !["completed", "failed", "canceled"].includes(target.task.status);
   const hasReplies =
     (queryClient.getQueryData<ThreadData>(q.thread(target.board, target.id).queryKey)?.replies
       .length ?? 0) > 0;

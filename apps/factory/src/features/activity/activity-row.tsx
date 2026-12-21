@@ -23,7 +23,7 @@ import { Chip } from "~/components/chip";
 import { MessageTitle, ThreadLink } from "~/components/message-text";
 import { ActivityTime } from "./activity-time";
 import { Avatar } from "~/components/avatar";
-import { AssigneeChip, LeaseChip, TaskStateGlyph } from "~/components/task-state";
+import { AssigneeChip, TaskStateGlyph } from "~/components/task-state";
 import { previewText } from "~/lib/preview-text";
 import { taskSearch, threadSearch } from "~/lib/navigation";
 import { RootLink, rootOpenLabel, rootTitle } from "../search/root-link";
@@ -64,7 +64,7 @@ export function ActivityStoryRow({
   const words = eventWords(headline, glyph);
   const message = headline.message;
   const task = story.rows.find((row) => row.message?.task && !row.message.re)?.message?.task;
-  const assignee = task?.claim?.actor ?? task?.for;
+  const assignee = task?.assignee;
   const expired = headline.event.type === "task.expired";
   const actor = expired
     ? (assignee ?? headline.event.by?.actor ?? null)
@@ -110,7 +110,7 @@ export function ActivityStoryRow({
     >
       {isTask ? (
         task ? (
-          <TaskStateGlyph state={task.state} className="size-3.5" />
+          <TaskStateGlyph state={task.status} className="size-3.5" />
         ) : (
           <ListTodoIcon aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
         )
@@ -142,10 +142,7 @@ export function ActivityStoryRow({
       <StoryLinkChip key={link.id} board={board} link={link} known={knownRoots.get(link.id)} />
     )),
     ...(assignee && !expired ? [<AssigneeChip key="assignee" actor={assignee} />] : []),
-    ...(task?.claim && !expired
-      ? [<LeaseChip key="lease" actor={task.claim.actor} until={task.claim.until} variant="text" />]
-      : []),
-    ...(task?.needs.map((need) => (
+    ...(task?.blockedBy.map(({ id: need }) => (
       <Chip size="sm" key={`needs-${need}`}>
         <Link2Icon aria-hidden="true" className="size-3" />
         <span className="truncate">
@@ -160,8 +157,7 @@ export function ActivityStoryRow({
   const chipLabels = [
     ...links.map((link) => `${link.removed ? "Unlinked from" : "Linked to"} #${link.id}`),
     ...(assignee && !expired ? ["Assignee"] : []),
-    ...(task?.claim && !expired ? ["Claimed"] : []),
-    ...(task?.needs.map((need) => `Needs #${need}`) ?? []),
+    ...(task?.blockedBy.map(({ id: need }) => `Needs #${need}`) ?? []),
   ];
   const disclosure =
     earlier.length > 0 ? (

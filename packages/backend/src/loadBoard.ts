@@ -34,12 +34,9 @@ export const NEEDLE = "quasar";
 export const NEEDLE_TOPIC = "Load test: search hits that only members can read.";
 /** Titles that find the planted cases again (loadFacts). */
 export const LONG_TITLE = "Load test: the thread with the most replies";
-export const MANY_NEED_TITLE = "Load test: the task many others need";
-export const TAKABLE_TITLE = "Load test: the one ready task ltbot-01 may take";
+export const MANY_NEED_TITLE = "Load test: the task many others are blocked by";
 /** Where the long thread lives. */
 export const LONG_CHANNEL = "area-01/c-01";
-/** The agent that may take exactly one ready task. */
-export const TAKER = { principal: "user:lt-0001", profile: "ltbot-01" } as const;
 
 const DAY = 86_400_000;
 /** Seeded messages spread over the last 120 days. */
@@ -73,14 +70,13 @@ export interface LoadSizes {
   longReplies: number;
   longUnread: number;
   taskReplies: number;
-  completed: number;
+  done: number;
   canceled: number;
-  failed: number;
-  blocked: number;
-  waitingOnMany: number;
-  waitingOther: number;
-  readyUntakable: number;
-  readyRest: number;
+  inReview: number;
+  inProgress: number;
+  blockedByMany: number;
+  blockedOther: number;
+  todo: number;
 }
 
 /** Needle hits: 10 strong ones in each needle channel, and readable ones in two channels. */
@@ -122,30 +118,26 @@ export function loadSizes(scale = 1, privateChannels?: number): LoadSizes {
     longReplies,
     longUnread: Math.max(2, Math.round(longReplies * 0.06)),
     taskReplies: at(20_000, 20),
-    completed: at(12_000, 10),
+    done: at(12_000, 10),
     canceled: at(1_500, 3),
-    failed: at(300, 2),
-    blocked: at(200, 3),
-    waitingOnMany: at(1_200, 5),
-    waitingOther: at(300, 2),
-    readyUntakable: at(1_500, 5),
-    readyRest: at(2_998, 5),
+    inReview: at(300, 2),
+    inProgress: at(200, 3),
+    blockedByMany: at(1_200, 5),
+    blockedOther: at(300, 2),
+    todo: at(4_498, 10),
   };
 }
 
-/** Tasks in all: every state's count, the task many others need and the one ltbot-01 may take. */
+/** Tasks in all: every status's count, the task many others are blocked by and the newest. */
 export function taskCount(s: LoadSizes): number {
   return (
-    s.completed +
-    s.canceled +
-    s.failed +
-    s.blocked +
-    s.waitingOnMany +
-    s.waitingOther +
-    s.readyUntakable +
-    s.readyRest +
-    2
+    s.done + s.canceled + s.inReview + s.inProgress + s.blockedByMany + s.blockedOther + s.todo + 2
   );
+}
+
+/** Tasks that moved past To Do after they were made: each has a task.status_changed event. */
+export function movedTasks(s: LoadSizes): number {
+  return s.done + s.canceled + s.inReview + s.inProgress;
 }
 
 /** Rows the seed makes, before any viewer: the tests compare these with the tables. */
@@ -163,10 +155,10 @@ export function expectedCounts(s: LoadSizes) {
     privateChannels: s.privateChannels,
     messages,
     tasks,
-    taskNeeds: s.waitingOnMany + s.waitingOther,
-    // One message.posted per message, task.created per task, and a last event for every task
-    // that is not waiting.
-    events: messages + tasks + (tasks - s.waitingOnMany - s.waitingOther),
+    taskNeeds: s.blockedByMany + s.blockedOther,
+    // One message.posted per message, task.created per task, and task.status_changed for every
+    // task that moved past To Do.
+    events: messages + tasks + movedTasks(s),
   };
 }
 
@@ -192,7 +184,6 @@ export interface LoadFacts {
   messages: number;
   longThread: { n: number; channel: string; replies: number };
   manyNeed: { n: number; dependents: number };
-  takable: { n: number; actor: string };
   needle: { word: string; privateHits: number; readableHits: number };
   /** Handles of the real people given the viewer state. */
   viewers: string[];
@@ -691,9 +682,8 @@ export async function seedLoadBoard(
     );
   });
 
-  // 5a. The task plan: states by slot in a fixed shuffle, so every list mixes old and new.
-  // The newest task is the one ltbot-01 may take; every other ready task is owned by someone
-  // else, so it may not, and none is assigned to it.
+  // 5a. The task plan: statuses by slot in a fixed shuffle, so every list mixes old and new,
+  // with every priority spread across them. Assignees are people only (D157).
   await step(phase, "tasks: plan", async (db) => {
     await db.exec(sql`select setseed(0.5)`);
     await db.exec(sql`
@@ -703,7 +693,8 @@ export async function seedLoadBoard(
         created_at bigint not null,
         slot bigint not null default 0,
         role text,
-        state text,
+        status text,
+        priority smallint,
         owner text,
         assignee text,
         need_n bigint,
@@ -719,13 +710,13 @@ export async function seedLoadBoard(
     const ends: number[] = [];
     let total = 0;
     for (const size of [
-      s.completed,
+      s.done,
       s.canceled,
-      s.failed,
-      s.blocked,
-      s.waitingOnMany,
-      s.waitingOther,
-      s.readyUntakable,
+      s.inReview,
+      s.inProgress,
+      s.blockedByMany,
+      s.blockedOther,
+      s.todo,
     ]) {
       total += size;
       ends.push(total);
@@ -741,54 +732,46 @@ export async function seedLoadBoard(
     ];
     await db.exec(sql`
       update lt_task set role = case
-        when slot = 0 then 'takable'
-        when slot <= ${c1}::int then 'completed'
+        when slot = 0 then 'todo'
+        when slot <= ${c1}::int then 'done'
         when slot <= ${c2}::int then 'canceled'
-        when slot <= ${c3}::int then 'failed'
-        when slot <= ${c4}::int then 'blocked'
-        when slot <= ${c5}::int then 'waiting-on-many'
-        when slot <= ${c6}::int then 'waiting'
-        when slot <= ${c7}::int then 'untakable'
+        when slot <= ${c3}::int then 'in_review'
+        when slot <= ${c4}::int then 'in_progress'
+        when slot <= ${c5}::int then 'blocked-by-many'
+        when slot <= ${c6}::int then 'blocked'
+        when slot <= ${c7}::int then 'todo'
         when slot = ${c7 + 1}::int then 'many-need'
-        else 'ready' end`);
-    // About 30 % of open tasks are assigned to an agent of their owner (never ltbot-01).
-    const agentHandle = (width: number) =>
-      sql`lpad((2 + slot % ${s.agents - 1}::int)::text, ${width}::int, '0')`;
+        else 'todo' end`);
+    // Started and finished tasks are assigned to their owner; about 30 % of the others too.
     await db.exec(sql`
       update lt_task set
-        state = case
-          when role in ('completed', 'canceled', 'failed', 'blocked') then role
-          when role in ('waiting-on-many', 'waiting') then 'waiting'
-          else 'ready' end,
+        status = case
+          when role in ('done', 'canceled', 'in_review', 'in_progress') then role
+          else 'todo' end,
+        priority = (slot % 5)::smallint,
         owner = case
-          when role = 'takable' then ${TAKER.principal}
           when role = 'many-need' then 'user:lt-0003'
-          when role in ('blocked', 'waiting-on-many', 'waiting', 'ready') and slot % 10 < 3
-            then 'user:lt-' || ${agentHandle(4)}
-          when role = 'untakable' then 'user:lt-' || ${agentHandle(4)}
-          when role in ('completed', 'canceled', 'failed')
+          when role in ('done', 'canceled', 'in_review')
             then 'user:lt-' || lpad((1 + slot % ${s.people}::int)::text, 4, '0')
-          else 'user:lt-' || lpad((${s.agents + 1}::int + slot % ${s.people - s.agents}::int)::text, 4, '0')
-          end,
-        assignee = case
-          when role in ('blocked', 'waiting-on-many', 'waiting', 'ready') and slot % 10 < 3
-            then 'user:lt-' || ${agentHandle(4)} || '+ltbot-' || ${agentHandle(2)}
+          else 'user:lt-' || lpad((2 + slot % ${s.people - 1}::int)::text, 4, '0')
           end,
         updated_at = case
-          when role in ('completed', 'canceled', 'failed', 'blocked')
+          when role in ('done', 'canceled', 'in_review', 'in_progress')
             then greatest(created_at, ${now}::bigint - 1 - floor(random() * ${90 * DAY}::float8)::bigint)
           else created_at end`);
     await db.exec(sql`
-      update lt_task set need_n = (select n from lt_task where role = 'many-need')
-      where role = 'waiting-on-many'`);
+      update lt_task set assignee = owner
+      where role in ('done', 'in_review', 'in_progress') or (role <> 'canceled' and slot % 10 < 3)`);
     await db.exec(sql`
-      update lt_task set need_n = (select n from lt_task where role = 'ready' order by slot limit 1)
-      where role = 'waiting'`);
+      update lt_task set need_n = (select n from lt_task where role = 'many-need')
+      where role = 'blocked-by-many'`);
+    await db.exec(sql`
+      update lt_task set need_n = (select n from lt_task where role = 'todo' order by slot limit 1)
+      where role = 'blocked'`);
     // A task's root is written by its owner.
     await db.exec(sql`
       update lt_msg m set author = substr(t.owner, 6), bot = null,
-        title = case t.role when 'many-need' then ${MANY_NEED_TITLE}
-          when 'takable' then ${TAKABLE_TITLE} else m.title end
+        title = case t.role when 'many-need' then ${MANY_NEED_TITLE} else m.title end
       from lt_task t where t.k = m.k`);
     // Root counters: reply count, newest reply and up to 5 reply authors, newest first.
     await db.exec(sql`
@@ -845,20 +828,17 @@ export async function seedLoadBoard(
     });
   }
 
-  // 5b. Tasks, their needs and events: task.created, then each finished, blocked or ready
-  // task's last event, numbered after every message.
+  // 5b. Tasks, their blockers and events: task.created, then task.status_changed for each task
+  // that moved past To Do, numbered after every message.
   await step(phase, "tasks", async (db) => {
     await db.exec(sql`
-      insert into tasks (board_id, n, channel, state, owner, created_by, assignee,
-        assignee_principal, needs, epoch, claim, hold, result, reason, created_at, updated_at)
-      select ${boardId}::uuid, n, '~tasks', state, owner, owner, assignee,
-        split_part(assignee, '+', 1),
+      insert into tasks (board_id, n, channel, status, priority, owner, created_by, assignee,
+        needs, status_changed_at, completed_at, canceled_at, created_at, updated_at)
+      select ${boardId}::uuid, n, '~tasks', status, priority, owner, owner, assignee,
         case when need_n is null then '[]'::jsonb else jsonb_build_array(need_n) end,
-        case when state in ('completed', 'failed') then 1 else 0 end, null,
-        case when state = 'blocked' then jsonb_build_object('kind', 'question',
-          'reason', 'Which environment should this run in?', 'by', owner, 'at', updated_at) end,
-        case when state = 'completed' then 'Done. The change is merged.' end,
-        case state when 'failed' then 'The build failed.' when 'canceled' then 'No longer needed.' end,
+        updated_at,
+        case when status = 'done' then updated_at end,
+        case when status = 'canceled' then updated_at end,
         created_at, updated_at
       from lt_task`);
     await db.exec(sql`
@@ -871,22 +851,16 @@ export async function seedLoadBoard(
         e.type, e.at, e.by, e.n, '~tasks', e.payload, e.cause
       from (
         select n, 0 as ord, 'task.created' as type, created_at as at, ${by} as by,
-          jsonb_build_object('needs', case when need_n is null then '[]'::jsonb
-            else jsonb_build_array(need_n::text) end, 'for', assignee) as payload,
+          jsonb_build_object('status', 'todo', 'assignee', assignee,
+            'priority', (array['none', 'urgent', 'high', 'medium', 'low'])[priority + 1],
+            'blockedBy', case when need_n is null then '[]'::jsonb
+              else jsonb_build_array(need_n::text) end) as payload,
           null as cause
         from lt_task
         union all
-        select n, 1, 'task.' || state, updated_at,
-          case when state = 'ready' then null else ${by} end,
-          case state
-            when 'completed' then jsonb_build_object('epoch', 1, 'result', 'Done. The change is merged.')
-            when 'failed' then jsonb_build_object('epoch', 1, 'reason', 'The build failed.')
-            when 'canceled' then jsonb_build_object('reason', 'No longer needed.')
-            when 'blocked' then jsonb_build_object('kind', 'question',
-              'reason', 'Which environment should this run in?')
-            else '{}'::jsonb end,
-          case when state = 'ready' then 'created' end
-        from lt_task where state <> 'waiting'
+        select n, 1, 'task.status_changed', updated_at, ${by},
+          jsonb_build_object('from', 'todo', 'to', status), null
+        from lt_task where status <> 'todo'
       ) e`);
     // A task root's version is the seq of its newest event.
     await db.exec(sql`
@@ -1079,7 +1053,6 @@ export async function loadFacts(db: Db): Promise<LoadFacts | null> {
     longReplies: number | null;
     manyN: number | null;
     dependents: number;
-    takableN: number | null;
     privateHits: number;
     readableHits: number;
   }>(sql`
@@ -1093,7 +1066,6 @@ export async function loadFacts(db: Db): Promise<LoadFacts | null> {
       (select n from messages where board_id = ${b}::uuid and is_task and title = ${MANY_NEED_TITLE}) as many_n,
       (select count(*)::int from task_needs where board_id = ${b}::uuid and need = (
          select n from messages where board_id = ${b}::uuid and is_task and title = ${MANY_NEED_TITLE})) as dependents,
-      (select n from messages where board_id = ${b}::uuid and is_task and title = ${TAKABLE_TITLE}) as takable_n,
       (select count(*)::int from messages m join channels c on c.board_id = m.board_id and c.path = m.channel
          where m.board_id = ${b}::uuid and c.topic = ${NEEDLE_TOPIC}
            and m.text like ${`%${NEEDLE}%`}) as private_hits,
@@ -1110,7 +1082,6 @@ export async function loadFacts(db: Db): Promise<LoadFacts | null> {
     messages: row.messages,
     longThread: { n: row.longN ?? 0, channel: LONG_CHANNEL, replies: row.longReplies ?? 0 },
     manyNeed: { n: row.manyN ?? 0, dependents: row.dependents },
-    takable: { n: row.takableN ?? 0, actor: `${TAKER.principal}+${TAKER.profile}` },
     needle: { word: NEEDLE, privateHits: row.privateHits, readableHits: row.readableHits },
     viewers: viewers.map((v) => v.handle),
   };

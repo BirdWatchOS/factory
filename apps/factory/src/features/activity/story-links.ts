@@ -1,6 +1,6 @@
 import type { ActivityRow, TaskState } from "~/lib/board";
 
-export type ActivityRoot = NonNullable<ActivityRow["message"]> & { state?: TaskState };
+export type ActivityRoot = NonNullable<ActivityRow["message"]> & { status?: TaskState };
 export interface StoryLink {
   id: string;
   removed: boolean;

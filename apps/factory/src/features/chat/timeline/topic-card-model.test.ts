@@ -143,7 +143,7 @@ describe("titles and previews", () => {
 describe("linked metadata", () => {
   const linked: Linked = {
     ...EMPTY_LINKED,
-    tasks: [1, 2, 3].map((n) => ({ id: String(n), title: `Task ${n}`, state: "ready" })),
+    tasks: [1, 2, 3].map((n) => ({ id: String(n), title: `Task ${n}`, status: "todo" })),
     taskCount: 5,
     threadCount: 2,
     privateCount: 1,
@@ -361,8 +361,8 @@ describe("preview cuts", () => {
 it("lists hidden links by kind, then accounts for unlisted and private links", () => {
   const linked: Linked = {
     tasks: [
-      { id: "21", title: "Shown", state: "ready" },
-      { id: "22", title: "Title", state: "ready" },
+      { id: "21", title: "Shown", status: "todo" },
+      { id: "22", title: "Title", status: "todo" },
     ],
     threads: [{ id: "12", title: "Other", channel: "eng" }],
     taskCount: 3,

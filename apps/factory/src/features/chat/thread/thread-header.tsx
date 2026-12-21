@@ -211,7 +211,7 @@ export function ThreadHeader({
           <div className="flex min-w-0 items-center gap-1.5 text-xs leading-4 text-muted-foreground tabular-nums">
             {taskActions && task?.root.task ? (
               <>
-                <TaskStateMenu actions={taskActions} state={task.root.task.state} />
+                <TaskStateMenu actions={taskActions} state={task.root.task.status} />
                 <span aria-hidden="true">·</span>
               </>
             ) : null}

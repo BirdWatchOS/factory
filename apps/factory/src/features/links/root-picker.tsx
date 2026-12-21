@@ -65,7 +65,7 @@ export function RootPicker({
               kind: "task",
               title: item.title ?? titleOf(item.root.text),
               channel: item.root.channel,
-              state: item.root.task.state,
+              status: item.root.task.status,
             },
           ]
         : [],
@@ -120,8 +120,8 @@ export function RootPicker({
                 icon={
                   root.kind === "thread" ? (
                     <MessagesSquareIcon aria-hidden className="size-4 text-muted-foreground" />
-                  ) : root.state ? (
-                    <TaskStateGlyph state={root.state} tooltip={false} />
+                  ) : root.status ? (
+                    <TaskStateGlyph state={root.status} tooltip={false} />
                   ) : (
                     <ListTodoIcon aria-hidden className="size-4 text-muted-foreground" />
                   )
@@ -131,8 +131,8 @@ export function RootPicker({
                   <span className="truncate text-xs text-muted-foreground">
                     {root.kind === "thread"
                       ? `#${root.channel ?? ""}`
-                      : root.state
-                        ? `Task · ${taskStateLabel(root.state)}`
+                      : root.status
+                        ? `Task · ${taskStateLabel(root.status)}`
                         : "Task"}
                   </span>
                 }

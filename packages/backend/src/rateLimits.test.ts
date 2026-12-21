@@ -301,45 +301,12 @@ describe("the HTTP API's rate limits", () => {
     expect(logged).toHaveBeenCalledTimes(1);
   });
 
-  test("a claim outlives a 429 when it is renewed while the call waits, and only then", async () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(new Date("2026-12-01T00:00:00Z"));
-    const { t, ada } = await setup({ tokenWrite: 2 });
-    const claimed = async (title: string) => {
-      const created = await post("/boards/main/tasks", ada, { title, claim: true, lease: 30 });
-      expect(created.status).toBe(201);
-      const { task, claim } = (await created.json()) as {
-        task: { id: string };
-        claim: { epoch: number; token: string };
-      };
-      return { id: task.id, proof: { epoch: claim.epoch, token: claim.token } };
-    };
-    const renewed = await claimed("Renewed while waiting");
-    const idle = await claimed("Not renewed");
-    const complete = (task: typeof renewed) =>
-      post(`/boards/main/tasks/${task.id}/complete`, ada, { ...task.proof, result: "Done" });
-    const refused = await complete(renewed);
-    expect(refused.status).toBe(429);
-    const retryAfter = Number(refused.headers.get("Retry-After"));
-    // The wait is longer than the shortest lease.
-    expect(retryAfter).toBeGreaterThan(30);
-    for (let waited = 0; waited < retryAfter; waited += 10) {
-      const step = Math.min(10, retryAfter - waited) * 1000;
-      vi.setSystemTime(Date.now() + step);
-      t.limiter.advance(step);
-      // Renewals have their own limit, so they pass while writes wait.
-      const renewal = await post(`/boards/main/tasks/${renewed.id}/renew`, ada, {
-        ...renewed.proof,
-        lease: 30,
-      });
-      expect(renewal.status).toBe(200);
-    }
-    const retried = await complete(renewed);
-    expect(retried.status).toBe(200);
-    expect(await retried.json()).toMatchObject({ task: { state: "completed" } });
-    const lost = await complete(idle);
-    expect(lost.status).toBe(409);
-    expect(((await lost.json()) as { error: { code: string } }).error.code).toBe("claim_lost");
+  test("a removed claim route is still charged as a write", async () => {
+    const { t, ada } = await setup({ tokenWrite: 1 });
+    const removed = await post("/boards/main/tasks/1/renew", ada, {});
+    expect(removed.status).toBe(410);
+    expect(t.limiter.taken("tokenWrite", sha256Hex(ada))).toBe(1);
+    expect((await post("/boards/main/tasks/1/renew", ada, {})).status).toBe(429);
   });
 });
 
@@ -405,7 +372,8 @@ describe("the limits", () => {
       principalSearch: 120,
     });
     expect(LIMITS).toMatchObject({ personRead: 3000, personWrite: 600, personSearch: 240 });
-    expect(LIMITS).toMatchObject({ tokenRenew: 120, principalRenew: 240 });
+    expect(LIMITS).not.toHaveProperty("tokenRenew");
+    expect(LIMITS).not.toHaveProperty("principalRenew");
     expect(LIMITS.anonymous).toBe(300);
   });
 

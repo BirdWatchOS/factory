@@ -1048,7 +1048,7 @@ function ThreadBody({
                 ? {
                     kind: "task",
                     title: taskTitle(root),
-                    state: root.task.state,
+                    state: root.task.status,
                   }
                 : {
                     kind: "thread",

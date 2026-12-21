@@ -1,13 +1,9 @@
-// Task details above its links and chat: title, brief, state, people, needs and labels.
+// Task details above its links and chat: title, description, status, people, blockers and labels.
 // Every change shows at once (optimistic).
 // After t3code@cba2f06 apps/web/src/components/issue/IssueDetailPanel.tsx (title row, h2, meta
 // line, meta rows) and apps/web/src/components/pullRequest/PullRequestSummaryTab.tsx (meta rows).
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
-import {
-  Alert,
-  AlertDescription,
-  AlertTitle,
-} from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/alert";
+import { Alert, AlertTitle } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/alert";
 import { Button, InlineButton } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/button";
 import {
   Popover,
@@ -16,40 +12,34 @@ import {
   PopoverTrigger,
 } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/popover";
 import { SharedTooltipTrigger } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/shared-tooltip";
-import { Spinner } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/spinner";
-import { Textarea } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/textarea";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "~/lib/router";
 import {
   CircleCheckIcon,
-  CircleAlertIcon,
   CalendarIcon,
   CircleDotIcon,
   CircleSlashIcon,
-  CircleXIcon,
   CornerDownRightIcon,
   CornerUpLeftIcon,
-  LockIcon,
   type LucideIcon,
   ChevronDownIcon,
   TagIcon,
   PencilIcon,
-  BotIcon,
   ChevronRightIcon,
   UserRoundCheckIcon,
   UserRoundIcon,
 } from "lucide-react";
-import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 
 import { ActorName, authorDisplay } from "~/components/actor-name";
-import { Avatar, actorKind } from "~/components/avatar";
+import { Avatar } from "~/components/avatar";
 import { LabelChips, visibleLabels } from "~/components/label-chips";
 import { LabelsEditor } from "~/components/pickers/labels-editor";
 import { type ActorOption, ActorCombobox } from "~/components/pickers/actor-combobox";
 import { type TaskOption, TaskCombobox } from "~/components/pickers/task-combobox";
 import { appOrigin, MessageText } from "~/components/message-text";
-import { LeaseChip, TaskStateGlyph } from "~/components/task-state";
-import { ClockTime, RelativeTime } from "~/components/time";
+import { TaskStateGlyph } from "~/components/task-state";
+import { ClockTime } from "~/components/time";
 import { useActorNames } from "~/features/chat/queries";
 import { useEditMutation } from "~/features/chat/mutations";
 import { useHoldScrollPosition } from "~/features/chat/message/hold-scroll-position";
@@ -65,25 +55,12 @@ import { PANEL_INSET_CLASS } from "~/shell/panel-width";
 
 import { useSetLabels } from "./mutations";
 import { taskQueries } from "./queries";
-import { isOwnActor } from "./task-list-model";
 import { TaskActionBar, TaskStateMenu } from "./task-action-buttons";
-import { taskClaimNote } from "./task-action-note";
 import { type TaskActions, type TaskRights, useTaskActions } from "./task-actions";
 import { taskHeading, taskTitle } from "./task-title";
 import { useTaskDetailsStore } from "./task-details-store";
 
 type TaskRef = Thread["needs"][number];
-
-/** Are all of these tasks completed? Undefined when one of them is unknown. */
-function allCompleted(ids: readonly string[], states: ReadonlyMap<string, TaskView["state"]>) {
-  let unknown = false;
-  for (const id of ids) {
-    const state = states.get(id);
-    if (state === undefined) unknown = true;
-    else if (state !== "completed") return false;
-  }
-  return unknown ? undefined : true;
-}
 
 export function TaskDetails({
   board,
@@ -117,15 +94,12 @@ export function TaskDetails({
   const thread = useQuery(q.thread(board, root.id)).data ?? null;
   const needsRefs = thread?.needs ?? [];
   const dependents = thread?.dependents ?? [];
-  const states = new Map(needsRefs.map((ref) => [ref.id, ref.state]));
-  const needsMet = thread ? allCompleted(task.needs, states) : undefined;
   const taskRoot = root.task === task ? root : { ...root, task };
-  const actions = useTaskActions(taskRoot, rights, needsMet === undefined ? {} : { needsMet });
-  const note = taskClaimNote(actions, names);
+  const actions = useTaskActions(taskRoot, rights);
   const { brief } = taskHeading(root);
   const briefFiles = !root.deleted && (root.attachments?.length ?? 0) > 0;
   // A waiting task's blockers are why it waits: keep them beside its state, out of Details.
-  const needsShown = task.state === "waiting" && task.needs.length > 0;
+  const needsShown = task.blockedBy.some((b) => b.status !== "done" && b.status !== "canceled");
   const needsRow = (
     <NeedsRow actions={actions} board={board} needsRefs={needsRefs} rootId={root.id} task={task} />
   );
@@ -178,17 +152,10 @@ export function TaskDetails({
       <dl className="flex flex-col gap-2">
         {!embedded ? (
           <MetaRow icon={CircleDotIcon} label="Status">
-            <TaskStateMenu actions={actions} state={task.state} />
+            <TaskStateMenu actions={actions} state={task.status} />
           </MetaRow>
         ) : null}
-        <AssigneeRow
-          actions={actions}
-          board={board}
-          me={me}
-          names={names}
-          note={note}
-          task={task}
-        />
+        <AssigneeRow actions={actions} board={board} me={me} names={names} task={task} />
         {needsShown ? needsRow : null}
       </dl>
 
@@ -215,8 +182,8 @@ export function TaskDetails({
         </Button>
         <dl hidden={!detailsOpen} id={detailsId} className="mt-2 flex flex-col gap-2">
           <LabelsRow board={board} canEdit={rights.label && !root.deleted} root={root} />
-          <MetaRow icon={UserRoundIcon} label="Owner">
-            <AssigneeIdentity actor={task.owner} names={names} showVia />
+          <MetaRow icon={UserRoundIcon} label="Creator">
+            <AssigneeIdentity actor={task.createdBy} names={names} showVia />
           </MetaRow>
           {needsShown ? null : needsRow}
           {dependents.length > 0 ? (
@@ -244,7 +211,7 @@ export function TaskDetails({
         </dl>
       </div>
 
-      <StatusCallout actions={actions} me={me.actor} task={task} />
+      <StatusCallout task={task} />
 
       {actions.dialog}
     </section>
@@ -442,109 +409,47 @@ function AssigneeRow({
   actions,
   board,
   task,
-  me,
   names,
-  note,
 }: {
   actions: TaskActions;
   board: string;
   task: TaskView;
   me: { principal: string };
   names: ReadonlyMap<string, string>;
-  note: string | null;
 }) {
-  // A skipped query when you cannot assign: one shared cache entry that fetches nothing.
   const mentionables = useQuery(
     actions.canAssign ? q.mentionables(board) : boardQuery(api.board.mentionables, "skip"),
   ).data;
-  // The server lets you assign only your own actors: you, or one of your agents.
-  const options: ActorOption[] = (mentionables ?? []).filter((option) =>
-    isOwnActor(option.actor, me.principal),
+  const options: ActorOption[] = (mentionables ?? []).filter(
+    (option) => option.kind === "person" && !option.actor.includes("+"),
   );
-  if (task.for && !options.some((option) => option.actor === task.for)) {
-    options.unshift({
-      actor: task.for,
-      name: names.get(task.for) ?? actorName(task.for),
-      kind: actorKind(task.for),
-    });
+  const actor = task.assignee;
+  if (actor && !options.some((option) => option.actor === actor)) {
+    options.unshift({ actor, name: names.get(actor) ?? actorName(actor), kind: "person" });
   }
-  const actor = task.claim?.actor ?? task.for;
-  const author = actor ? authorDisplay(actor, names) : null;
-  const assignedElsewhere = Boolean(task.claim && task.for && task.for !== task.claim.actor);
   return (
-    <MetaRow
-      icon={actor && actorKind(actor) === "agent" ? BotIcon : UserRoundCheckIcon}
-      label="Assignee"
-    >
+    <MetaRow icon={UserRoundCheckIcon} label="Assignee">
       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1.5 gap-y-1">
         {actions.canAssign ? (
           <ActorCombobox
             actors={options}
             className="max-w-full"
             property
-            clearLabel="Anyone allowed"
+            clearLabel="Unassigned"
             disabled={actions.pending}
-            displayActor={actor}
             showChevron
             label="Assignee"
             onChange={actions.assign}
-            placeholder="Anyone allowed"
-            value={task.for}
+            placeholder="Unassigned"
+            value={actor}
           />
         ) : actor ? (
           <AssigneeIdentity actor={actor} names={names} />
         ) : (
           <span className="-ml-2 inline-flex h-7 items-center rounded-md px-2 text-muted-foreground">
-            Anyone allowed
+            Unassigned
           </span>
         )}
-        {author?.via ? (
-          <span className="min-w-0 truncate text-xs leading-4 text-muted-foreground">
-            via {author.via}
-          </span>
-        ) : null}
-        {note ? (
-          <SharedTooltipTrigger
-            label={note}
-            render={
-              <span
-                role="img"
-                aria-label={note}
-                tabIndex={0}
-                className="ms-1 inline-flex size-3.5 shrink-0 rounded-sm text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              />
-            }
-          >
-            <LockIcon aria-hidden="true" className="size-3.5" />
-          </SharedTooltipTrigger>
-        ) : null}
-        {task.claim ? (
-          <>
-            <span aria-hidden="true" className="text-muted-foreground">
-              ·
-            </span>
-            <LeaseChip
-              actor={task.claim.actor}
-              until={task.claim.until}
-              variant="text"
-              length="long"
-            />
-          </>
-        ) : null}
-        {actions.claimedElsewhere ? (
-          <>
-            <span aria-hidden="true">·</span>
-            <span className="text-xs leading-4 text-muted-foreground">in another tab</span>
-          </>
-        ) : null}
-        {assignedElsewhere && task.for ? (
-          <>
-            <span aria-hidden="true">·</span>
-            <span className="text-xs leading-4 text-muted-foreground">
-              Assigned to {authorDisplay(task.for, names).name}
-            </span>
-          </>
-        ) : null}
       </div>
     </MetaRow>
   );
@@ -583,7 +488,7 @@ function TaskRefLinks({ refs }: { refs: readonly TaskRef[] }) {
         >
           <TaskStateGlyph
             className="mt-[3px] size-3.5 self-start"
-            state={ref.state}
+            state={ref.status}
             tooltip={false}
           />
           <span className="shrink-0 font-mono text-muted-foreground tabular-nums">#{ref.id}</span>
@@ -611,7 +516,7 @@ function NeedsRow({
     actions.canChangeNeeds ? taskQueries.open(board) : boardQuery(api.board.tasks, "skip"),
   ).data;
   if (!actions.canChangeNeeds) {
-    if (task.needs.length === 0) return null;
+    if (task.blockedBy.length === 0) return null;
     return (
       <MetaRow icon={CornerUpLeftIcon} label="Blocked by">
         <TaskRefLinks refs={needsRefs} />
@@ -621,15 +526,14 @@ function NeedsRow({
   const options = new Map<string, TaskOption>();
   for (const ref of needsRefs) options.set(ref.id, ref);
   for (const summary of open?.tasks ?? []) {
-    const state = summary.root.task?.state;
-    if (!state || options.has(summary.root.id)) continue;
+    const status = summary.root.task?.status;
+    if (!status || options.has(summary.root.id)) continue;
     options.set(summary.root.id, {
       id: summary.root.id,
       title: taskTitle(summary.root, summary.title),
-      state,
+      status,
     });
   }
-  const states = new Map([...options.values()].map((option) => [option.id, option.state]));
   return (
     <MetaRow icon={CornerUpLeftIcon} label="Blocked by">
       <span
@@ -645,10 +549,10 @@ function NeedsRow({
           disabled={actions.pending}
           exclude={[rootId]}
           label="Needs"
-          onChange={(ids) => actions.setNeeds(ids, allCompleted(ids, states))}
+          onChange={actions.setNeeds}
           placeholder="Nothing"
           tasks={[...options.values()]}
-          value={task.needs}
+          value={task.blockedBy.map((b) => b.id)}
           variant="ghost"
         />
       </span>
@@ -735,142 +639,20 @@ function LabelsRow({
   );
 }
 
-const HOLD_TITLES: Record<string, string> = {
-  needs_input: "Waiting for an answer",
-  awaiting_approval: "Waiting for approval",
-  edited: "On hold: the brief changed",
-};
-
-function StatusCallout({
-  task,
-  actions,
-  me,
-}: {
-  task: TaskView;
-  actions: TaskActions;
-  me: string;
-}) {
-  if (task.state === "blocked" && task.hold) {
+function StatusCallout({ task }: { task: TaskView }) {
+  if (task.status === "done")
     return (
-      <div className="flex flex-col gap-2">
-        <Alert role="status" size="compact" variant="error">
-          <CircleAlertIcon />
-          <AlertTitle>{HOLD_TITLES[task.hold.kind ?? ""] ?? "On hold"}</AlertTitle>
-          <AlertDescription>
-            <MessageText className="text-current text-xs" me={me} text={task.hold.reason} />
-            <span className="text-current/80">
-              <ActorName actor={task.hold.by} className="font-normal text-current" /> ·{" "}
-              <RelativeTime at={task.hold.at} />
-            </span>
-          </AlertDescription>
-        </Alert>
-        {actions.canAnswer ? <InlineAnswer actions={actions} /> : null}
-      </div>
+      <Alert role="status" size="compact" variant="success">
+        <CircleCheckIcon />
+        <AlertTitle>Done</AlertTitle>
+      </Alert>
     );
-  }
-  if (task.state === "failed") {
+  if (task.status === "canceled")
     return (
-      <div>
-        <Alert role="status" size="compact" variant="error">
-          <CircleXIcon />
-          <AlertTitle>Failed</AlertTitle>
-          {task.reason ? (
-            <AlertDescription>
-              <MessageText className="text-current text-xs" me={me} text={task.reason} />
-            </AlertDescription>
-          ) : null}
-        </Alert>
-      </div>
+      <Alert role="status" size="compact">
+        <CircleSlashIcon />
+        <AlertTitle>Canceled</AlertTitle>
+      </Alert>
     );
-  }
-  if (task.state === "completed") {
-    return (
-      <div>
-        <Alert role="status" size="compact" variant="success">
-          <CircleCheckIcon />
-          <AlertTitle>Completed</AlertTitle>
-          {task.result ? (
-            <AlertDescription>
-              <MessageText className="text-xs" me={me} text={task.result} />
-            </AlertDescription>
-          ) : null}
-        </Alert>
-      </div>
-    );
-  }
-  if (task.state === "canceled") {
-    return (
-      <div>
-        <Alert role="status" size="compact">
-          <CircleSlashIcon />
-          <AlertTitle>Canceled</AlertTitle>
-          {task.reason ? (
-            <AlertDescription>
-              <MessageText className="text-xs" me={me} text={task.reason} />
-            </AlertDescription>
-          ) : null}
-        </Alert>
-      </div>
-    );
-  }
   return null;
-}
-
-/** Answer a needs_input hold here: the answer is posted in the task's chat, then unblocks. */
-export function InlineAnswer({
-  actions,
-  className,
-  autoFocus = false,
-}: {
-  actions: TaskActions;
-  className?: string;
-  autoFocus?: boolean;
-}) {
-  const fieldId = useId();
-  const [text, setText] = useState("");
-  const ready = text.trim().length > 0 && text.length <= 10_000 && !actions.pending;
-  const send = () => {
-    if (!ready) return;
-    actions.answer(text);
-    setText("");
-  };
-  const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (
-      event.key === "Enter" &&
-      (event.metaKey || event.ctrlKey) &&
-      !event.nativeEvent.isComposing
-    ) {
-      event.preventDefault();
-      send();
-    }
-  };
-  return (
-    <form
-      className={cn("flex flex-col gap-2", className)}
-      onSubmit={(event) => {
-        event.preventDefault();
-        send();
-      }}
-    >
-      <label className="sr-only" htmlFor={fieldId}>
-        Your answer
-      </label>
-      <Textarea
-        autoFocus={autoFocus}
-        id={fieldId}
-        onChange={(event) => setText(event.target.value)}
-        onKeyDown={onKeyDown}
-        placeholder="Write your answer"
-        rows={2}
-        size="sm"
-        value={text}
-      />
-      <div className="flex items-center justify-end gap-2">
-        <Button disabled={!ready} size="xs" type="submit">
-          {actions.pending ? <Spinner className="size-3.5" /> : null}
-          Answer and unblock
-        </Button>
-      </div>
-    </form>
-  );
 }

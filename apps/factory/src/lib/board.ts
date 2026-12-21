@@ -1,25 +1,21 @@
 // Types and small helpers for the board viewer.
-import { randomBytes } from "@noble/hashes/utils.js";
-import { base64urlnopad } from "@scure/base";
 import { isBoardError } from "@birdwatch/factory-backend/lib/errors";
 import { MarkdownManager } from "@tiptap/markdown";
-import { useSyncExternalStore } from "react";
 
 import type { api, FunctionReturnType } from "~/lib/api";
 
 export type Thread = NonNullable<FunctionReturnType<typeof api.board.thread>>;
 export type MessageView = Thread["root"];
 export type TaskView = NonNullable<MessageView["task"]>;
-export type TaskState = TaskView["state"];
+export type TaskState = TaskView["status"];
 export type ActivityRow = FunctionReturnType<typeof api.board.activity>["rows"][number];
 
 export const TASK_STATES: TaskState[] = [
-  "waiting",
-  "ready",
-  "claimed",
-  "blocked",
-  "completed",
-  "failed",
+  "backlog",
+  "todo",
+  "in_progress",
+  "in_review",
+  "done",
   "canceled",
 ];
 
@@ -159,18 +155,13 @@ export function errorDetails(error: unknown): string {
   return String(error ?? "No details.");
 }
 
-/** A BoardError's code ("not_found", "claim_lost"), or null for any other error. */
+/** A BoardError's code ("not_found", "task_changed"), or null for any other error. */
 export function errorCode(error: unknown): string | null {
   return isBoardError(error) && error.data.code !== INTERNAL ? error.data.code : null;
 }
 
 export function newKey(): string {
   return crypto.randomUUID();
-}
-
-/** A claim token: 32 random bytes as 43 base64url characters, made in this tab. */
-export function newClaimToken(): string {
-  return base64urlnopad.encode(randomBytes(32));
 }
 
 /** "kind=bug, area=db" -> { kind: "bug", area: "db" }. */
@@ -184,44 +175,4 @@ export function parseLabels(input: string): Record<string, string> {
     out[trimmed.slice(0, at).trim()] = trimmed.slice(at + 1).trim();
   }
   return out;
-}
-
-// The tab's claim tokens live in session storage: a reload keeps them, closing the tab drops them.
-// Screens watch them through useHeldClaim, so a new claim shows its actions at once.
-const claimKey = (board: string, id: string) => `factory.claim.${board}.${id}`;
-const claimListeners = new Set<() => void>();
-const notifyClaims = () => {
-  for (const listener of claimListeners) listener();
-};
-const subscribeClaims = (listener: () => void) => {
-  claimListeners.add(listener);
-  return () => {
-    claimListeners.delete(listener);
-  };
-};
-
-export interface HeldClaim {
-  token: string;
-  epoch: number;
-}
-
-export const claims = {
-  set(board: string, id: string, value: HeldClaim) {
-    sessionStorage.setItem(claimKey(board, id), JSON.stringify(value));
-    notifyClaims();
-  },
-  clear(board: string, id: string) {
-    sessionStorage.removeItem(claimKey(board, id));
-    notifyClaims();
-  },
-};
-
-/** The claim this tab holds on a task, if any. */
-export function useHeldClaim(board: string, id: string): HeldClaim | null {
-  const raw = useSyncExternalStore(
-    subscribeClaims,
-    () => sessionStorage.getItem(claimKey(board, id)),
-    () => null,
-  );
-  return raw ? (JSON.parse(raw) as HeldClaim) : null;
 }

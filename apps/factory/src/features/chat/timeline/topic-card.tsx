@@ -244,7 +244,11 @@ export const TopicCard = memo(function TopicCard({
               }
             >
               {chip.kind === "task" ? (
-                <TaskStateGlyph state={chip.state} className="size-3.5 sm:size-3" tooltip={false} />
+                <TaskStateGlyph
+                  state={chip.status}
+                  className="size-3.5 sm:size-3"
+                  tooltip={false}
+                />
               ) : (
                 <MessagesSquareIcon aria-hidden className="text-muted-foreground" />
               )}

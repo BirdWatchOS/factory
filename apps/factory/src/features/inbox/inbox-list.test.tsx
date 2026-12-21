@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
-  data: { needsYou: [], mentions: [], assigned: [], unreadCount: 0 },
+  data: { runs: [], mentions: [], assigned: [], unreadCount: 0 },
   markAll: vi.fn(),
   buttons: new Map<string, ButtonHTMLAttributes<HTMLButtonElement>>(),
 }));
@@ -49,13 +49,14 @@ beforeEach(() => {
 });
 
 describe("Inbox controls", () => {
-  it("keeps all five tabs and hides zero counts", () => {
+  it("keeps the remaining tabs and hides zero counts", () => {
     const html = renderToStaticMarkup(
       <InboxList board="main" tab={undefined} onTabChange={vi.fn()} selectedThread={null} />,
     );
-    for (const label of ["All", "Unread", "Needs you", "Mentions", "Assigned"]) {
+    for (const label of ["All", "Unread", "Mentions", "Assigned"]) {
       expect(html).toContain(label);
     }
+    expect(html).not.toContain("Needs you");
     expect(html).not.toMatch(/<span[^>]*>0<\/span>/);
   });
 

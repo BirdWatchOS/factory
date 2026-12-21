@@ -14,7 +14,11 @@ export const TASKS_LIMIT = 200;
  * Every open task, unfiltered. The Tasks page's default view, the "Mine" count and the needs
  * pickers all read this one subscription. Keys in this order, as tasksArgs builds them.
  */
-export const OPEN_TASKS_ARGS: TasksArgs = { state: "open", limit: TASKS_LIMIT };
+export const OPEN_TASKS_ARGS: TasksArgs = {
+  status: "open",
+  sort: "created_asc",
+  limit: TASKS_LIMIT,
+};
 
 export const taskQueries = {
   /** One list of task threads, by number, with the board's task counts. */

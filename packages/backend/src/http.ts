@@ -11,9 +11,6 @@
 // GET /boards/<b>/files/<id> (the token file route) answers a redirect to a short-lived S3 link,
 // the link as JSON (?link=1) or the preview image (?preview=1), not the usual JSON.
 // Every write gets the request's IP address and browser, and the token's ID, for the audit log.
-import { randomBytes } from "@noble/hashes/utils.js";
-import { base64urlnopad } from "@scure/base";
-
 import * as b from "./boardApi";
 import { type CallOptions, type FunctionDef, runAction, runMutation, runQuery } from "./functions";
 import { isBoardError } from "./lib/errors";
@@ -71,18 +68,15 @@ function errorResponse(error: unknown): Response {
   if (error instanceof HttpError)
     return json(error.status, { error: { code: error.code, message: error.message } });
   if (isBoardError(error)) {
-    const { code, message, status, retryAfter } = error.data;
-    if (retryAfter === undefined) return json(status, { error: { code, message } });
-    const response = json(status, { error: { code, message, retryAfter } });
+    const { code, message, status, retryAfter, current } = error.data;
+    const body = { code, message, ...(current !== undefined ? { current } : {}) };
+    if (retryAfter === undefined) return json(status, { error: body });
+    const response = json(status, { error: { ...body, retryAfter } });
     response.headers.set("Retry-After", String(retryAfter));
     return response;
   }
   console.error(error);
   return json(500, { error: { code: "internal", message: "Something went wrong on the board." } });
-}
-
-function newToken(): string {
-  return base64urlnopad.encode(randomBytes(32));
 }
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -166,7 +160,7 @@ async function get(auth: Auth, board: string, parts: string[], q: URLSearchParam
         board,
         channel: str(q, "channel"),
         labels: labelsFromQuery(q),
-        state: str(q, "state"),
+        status: str(q, "status"),
         by: str(q, "by"),
         text: str(q, "text"),
         before: str(q, "before"),
@@ -191,17 +185,29 @@ async function get(auth: Auth, board: string, parts: string[], q: URLSearchParam
     return thread;
   }
   if (head === "tasks" && !id) {
+    for (const [old, now] of Object.entries(REMOVED_TASK_PARAMS)) {
+      if (q.has(old)) {
+        throw new HttpError(400, "invalid_request", `${old} was removed: use ${now}.`);
+      }
+    }
+    const blocked = str(q, "blocked");
+    const run = str(q, "run");
     return await runQuery(
       b.tasks,
       defined({
         auth,
         board,
-        state: str(q, "state"),
+        status: str(q, "status"),
+        priority: str(q, "priority"),
         channel: str(q, "channel"),
         labels: labelsFromQuery(q),
-        for: str(q, "for"),
-        owner: str(q, "owner"),
-        claimedBy: str(q, "claimedBy"),
+        assignee: str(q, "assignee"),
+        creator: str(q, "creator"),
+        blocked: blocked === undefined ? undefined : blocked === "true",
+        run: run as "active" | "failed" | undefined,
+        q: str(q, "q"),
+        sort: str(q, "sort"),
+        cursor: str(q, "cursor"),
         limit: num(q, "limit"),
       }),
     );
@@ -341,19 +347,40 @@ async function fileAnswer(
   });
 }
 
-const TASK_ACTIONS = new Set([
-  "claim",
-  "renew",
-  "release",
-  "complete",
-  "fail",
-  "block",
-  "unblock",
-  "reopen",
-  "assign",
-  "needs",
-  "cancel",
-]);
+/** Query parameters GET tasks no longer takes, and what to send instead. */
+const REMOVED_TASK_PARAMS: Record<string, string> = {
+  state: "status (backlog, todo, in_progress, in_review, done, canceled, or active, open, all)",
+  claimedBy: "assignee",
+  for: "assignee",
+  owner: "creator",
+};
+
+const CLAIMS_REMOVED = "Claims were removed on 2026-12-20: tasks have statuses now.";
+const START_INSTEAD =
+  'To start work, POST tasks/<id>/update {"status":"in_progress"}; to finish, {"status":"done"} or {"status":"in_review"}.';
+
+/**
+ * The claim protocol's routes answer 410 removed until 2027-03-01, each naming what to use
+ * instead (docs/board/api.md#removed-routes); then they answer 404 like any unknown route.
+ */
+const REMOVED_TASK_ROUTES: Record<string, string> = {
+  claim: `${CLAIMS_REMOVED} ${START_INSTEAD}`,
+  renew: `${CLAIMS_REMOVED} Claims and leases are gone; nothing to renew or release.`,
+  release: `${CLAIMS_REMOVED} Claims and leases are gone; nothing to renew or release.`,
+  complete: `${CLAIMS_REMOVED} To finish, POST tasks/<id>/update {"status":"done"}, or {"status":"in_review"} when a person should check the work.`,
+  fail: `${CLAIMS_REMOVED} Post why in the task's chat with POST messages, then POST tasks/<id>/update {"status":"todo"}.`,
+  block: `${CLAIMS_REMOVED} Ask in the task's chat and @mention the person; use {"status":"in_review"} to hand over.`,
+  unblock: `${CLAIMS_REMOVED} Ask in the task's chat and @mention the person; use {"status":"in_review"} to hand over.`,
+  reopen: `${CLAIMS_REMOVED} Use POST tasks/<id>/update {"status":"todo"}.`,
+  cancel: `${CLAIMS_REMOVED} Use POST tasks/<id>/update {"status":"canceled"}.`,
+  assign: `${CLAIMS_REMOVED} Use POST tasks/<id>/update {"assignee":"user:<handle>"}; null clears it.`,
+  needs: 'needs was removed: use POST tasks/<id>/blockers {"add":[...],"remove":[...]}.',
+};
+
+/** A removed route's 410 answer. */
+function removedRoute(verb: string): never {
+  throw new HttpError(410, "removed", REMOVED_TASK_ROUTES[verb]!);
+}
 
 async function post(
   auth: Auth,
@@ -413,65 +440,24 @@ async function post(
     return ok(await call(fn, { id: id.replace(/^#/, "") }));
   }
   if (head === "tasks" && id === "batch" && !verb) return created(await call(b.createBatch));
-  if (head === "tasks" && id === "claim" && !verb) {
-    const { wait: rawWait, ...claimArgs } = rest;
-    const wait = Math.min(typeof rawWait === "number" ? rawWait : 0, WAIT_MAX_SECONDS);
-    const token = typeof claimArgs.token === "string" ? claimArgs.token : newToken();
-    const deadline = Date.now() + wait * 1000;
-    for (;;) {
-      const result = await runMutation(
-        b.claimNext,
-        defined({ ...claimArgs, ...(labels ? { labels } : {}), token, auth, board }) as never,
-        opts,
-      );
-      if (result || Date.now() >= deadline)
-        return ok(result ?? { task: null, reason: "nothing_ready" });
-      await sleep(1000);
-    }
-  }
+  if (head === "tasks" && id === "claim" && !verb) removedRoute("claim");
+  if (head === "tasks" && id === "bulk" && !verb) return ok(await call(b.updateTasks));
   if (head === "tasks" && !id) {
-    const needsOwnToken = body.claim === true && body.idempotencyKey !== undefined;
-    const token =
-      body.claim === true && body.token === undefined && !needsOwnToken ? newToken() : body.token;
-    const { brief, ...taskBody } = rest;
     return created(
       await runMutation(
         b.createTask,
-        defined({
-          ...taskBody,
-          ...(labels ? { labels } : {}),
-          ...(taskBody.text === undefined && brief !== undefined ? { text: brief } : {}),
-          token,
-          auth,
-          board,
-        }) as never,
+        defined({ ...rest, ...(labels ? { labels } : {}), auth, board }) as never,
         opts,
       ),
     );
   }
-  if (head === "tasks" && id && verb && TASK_ACTIONS.has(verb)) {
-    const taskId = id.replace(/^#/, "");
-    if (verb === "claim") {
-      return ok(
-        await call(b.claim, {
-          id: taskId,
-          token: typeof body.token === "string" ? body.token : newToken(),
-        }),
-      );
-    }
-    const fn = {
-      renew: b.renew,
-      release: b.release,
-      complete: b.complete,
-      fail: b.fail,
-      block: b.block,
-      unblock: b.unblock,
-      reopen: b.reopen,
-      assign: b.assign,
-      needs: b.needs,
-      cancel: b.cancel,
-    }[verb]!;
-    return ok(await call(fn, { id: taskId }));
+  if (head === "tasks" && id && verb && Object.hasOwn(REMOVED_TASK_ROUTES, verb))
+    removedRoute(verb);
+  if (head === "tasks" && id && verb === "update") {
+    return ok({ task: await call(b.updateTask, { id: id.replace(/^#/, "") }) });
+  }
+  if (head === "tasks" && id && verb === "blockers") {
+    return ok({ task: await call(b.setBlockers, { id: id.replace(/^#/, "") }) });
   }
   return undefined;
 }
@@ -504,8 +490,7 @@ export async function handleBoardApi(
 
 /**
  * What a request counts as: a GET is a read and a search also a search; a POST or DELETE is a
- * write, except a claim renewal (POST .../tasks/<id>/renew), which counts only toward its own
- * limit; an upload start (POST .../files) is also an upload. A preCharged request skips
+ * write; an upload start (POST .../files) is also an upload. A preCharged request skips
  * everything but the search and upload counts.
  */
 function chargesFor(method: string, parts: string[], preCharged: boolean): Charge[] {
@@ -518,13 +503,7 @@ function chargesFor(method: string, parts: string[], preCharged: boolean): Charg
     if (!preCharged) charges.push("write");
     charges.push("upload");
   } else if (!preCharged) {
-    const renew =
-      method === "POST" &&
-      onBoard &&
-      parts[2] === "tasks" &&
-      parts[4] === "renew" &&
-      parts.length === 5;
-    charges.push(renew ? "renew" : "write");
+    charges.push("write");
   }
   return charges;
 }

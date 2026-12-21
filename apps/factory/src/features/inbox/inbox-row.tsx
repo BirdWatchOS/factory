@@ -1,25 +1,21 @@
-// One Inbox item: a task that waits on you (with Approve, Reject or Answer right here), a
-// mention of you, or a task assigned to you. Unread items have a semibold title and a dot. The row opens
+// One Inbox item: a mention of you, or a task assigned to you. Unread items have a semibold title and a dot. The row opens
 // its thread in the side panel; buttons inside it act without opening anything.
 // After t3code@cba2f06 apps/web/src/components/workflows/WorkflowInbox.tsx (one decision per
 // item, acted on in place).
 import { Button } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/button";
 import { SharedTooltipTrigger } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/shared-tooltip";
-import { Spinner } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/spinner";
 import { Link } from "~/lib/router";
 import {
   CornerUpRightIcon,
   MessagesSquareIcon,
   CheckIcon,
   MailIcon,
-  MessageSquareReplyIcon,
   PanelRightOpenIcon,
 } from "lucide-react";
-import { useState } from "react";
 
 import { MessageTitle } from "~/components/message-text";
 import { Avatar } from "~/components/avatar";
-import { AssigneeChip, LeaseChip, TaskStateGlyph } from "~/components/task-state";
+import { TaskStateGlyph } from "~/components/task-state";
 import { useMarkChannelRead, useMarkThreadRead } from "~/data/read-state";
 import type { Me } from "~/data/queries";
 import type { MessageView } from "~/lib/board";
@@ -27,8 +23,6 @@ import { taskSearch, threadSearch } from "~/lib/navigation";
 
 import { STORY_LINK, StoryActor, StoryRow } from "../activity/story-row";
 import { restorePreviewMentions } from "../activity/story-text";
-import { InlineAnswer } from "../tasks/task-details";
-import { type TaskRights, useTaskActions } from "../tasks/task-actions";
 import { newestInThread, type InboxItem } from "./queries";
 import { RootLink, rootOpenLabel, rootTitle } from "../search/root-link";
 
@@ -59,96 +53,15 @@ function Headline({ item }: { item: InboxItem }) {
     );
   }
   const task = item.thread.root.task;
-  if (item.kind === "needs" && task?.hold) {
-    const words =
-      task.hold.kind === "needs_input"
-        ? "asked you a question"
-        : task.hold.kind === "awaiting_approval"
-          ? "asks for your approval"
-          : task.hold.kind === "edited"
-            ? "changed the brief, so it is on hold"
-            : "put it on hold";
-    return (
-      <>
-        <StoryActor actor={task.hold.by} weight={weight} />
-        {" · "}
-        <span className="text-muted-foreground">
-          {words}
-          {where(item.thread.root)}
-        </span>
-      </>
-    );
-  }
-  if (item.kind === "assigned" && task?.for) {
+  if (item.kind === "assigned" && task?.assignee) {
     return (
       <span className="text-muted-foreground">
-        Assigned to <StoryActor actor={task.for} weight={weight} />
+        Assigned to <StoryActor actor={task.assignee} weight={weight} />
         {where(item.thread.root)}
       </span>
     );
   }
-  return <span className="text-muted-foreground">Waiting on you</span>;
-}
-
-/** Approve, Reject, Answer or Unblock, right in the row. */
-function NeedsYouActions({ root, me }: { root: MessageView; me: Me }) {
-  const rights: TaskRights = { post: true, label: true, manage: me.role === "owner", owner: true };
-  const actions = useTaskActions(root, rights);
-  const [answering, setAnswering] = useState(false);
-  const { primary, secondary } = actions;
-  if (!primary) return null;
-  const answerFirst = primary.id === "answer";
-  return (
-    <div className="relative z-10 flex flex-col gap-2 pt-1">
-      {answering && actions.canAnswer ? (
-        <InlineAnswer actions={actions} autoFocus className="max-w-xl" />
-      ) : (
-        <div className="flex flex-wrap items-center gap-1.5">
-          <Button
-            disabled={actions.pending}
-            onClick={answerFirst ? () => setAnswering(true) : primary.run}
-            size="xs"
-            variant="default"
-          >
-            {actions.pending && !answerFirst ? (
-              <Spinner />
-            ) : answerFirst ? (
-              <MessageSquareReplyIcon aria-hidden="true" />
-            ) : primary.id === "approve" ? (
-              <CheckIcon aria-hidden="true" />
-            ) : (
-              <primary.icon aria-hidden="true" />
-            )}
-            {primary.label}
-          </Button>
-          {secondary ? (
-            <SharedTooltipTrigger
-              label={secondary.hint}
-              render={
-                <Button
-                  disabled={actions.pending}
-                  onClick={secondary.run}
-                  size="xs"
-                  variant={secondary.destructive ? "destructive-outline" : "outline"}
-                />
-              }
-            >
-              <secondary.icon aria-hidden="true" />
-              {secondary.label}
-            </SharedTooltipTrigger>
-          ) : null}
-        </div>
-      )}
-      {answering && actions.canAnswer ? (
-        <div>
-          <Button onClick={() => setAnswering(false)} size="xs" variant="ghost">
-            Not now
-          </Button>
-        </div>
-      ) : null}
-      {actions.dialog}
-    </div>
-  );
+  return <span className="text-muted-foreground">Assigned to you</span>;
 }
 
 export function InboxRow({
@@ -178,11 +91,8 @@ export function InboxRow({
         : item.mention.thread.last?.id === item.mention.message
           ? item.mention.thread.last.text
           : restorePreviewMentions(item.mention.excerpt ?? "", mentionActors)
-      : item.kind === "needs"
-        ? (task?.hold?.reason ?? null)
-        : null;
-  const who =
-    item.kind === "mention" ? item.mention.by : item.kind === "needs" ? task?.hold?.by : null;
+      : null;
+  const who = item.kind === "mention" ? item.mention.by : null;
 
   return (
     <StoryRow
@@ -269,7 +179,7 @@ export function InboxRow({
           <Avatar actor={who} className="size-6" size="sm" />
         ) : task ? (
           <span className="grid size-6 shrink-0 place-items-center">
-            <TaskStateGlyph state={task.state} />
+            <TaskStateGlyph state={task.status} />
           </span>
         ) : (
           <span aria-hidden="true" className="size-6 shrink-0" />
@@ -283,7 +193,7 @@ export function InboxRow({
       subject={
         <>
           {task ? (
-            <TaskStateGlyph className="size-3.5" state={task.state} />
+            <TaskStateGlyph className="size-3.5" state={task.status} />
           ) : (
             <MessagesSquareIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
           )}
@@ -306,17 +216,6 @@ export function InboxRow({
       }
       title={title}
       unread={item.unread}
-    >
-      {/* The state already shows as the named glyph before the title; only the claim adds chips. */}
-      {item.kind === "assigned" && task?.claim ? (
-        <div className="flex flex-wrap items-center gap-1.5">
-          <AssigneeChip actor={task.claim.actor} />
-          <LeaseChip actor={task.claim.actor} until={task.claim.until} variant="text" />
-        </div>
-      ) : null}
-      {item.kind === "needs" && task?.state === "blocked" ? (
-        <NeedsYouActions me={me} root={root} />
-      ) : null}
-    </StoryRow>
+    ></StoryRow>
   );
 }

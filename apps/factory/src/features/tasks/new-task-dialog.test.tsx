@@ -36,11 +36,10 @@ function form(title?: string) {
 }
 
 describe("New task form controls", () => {
-  it("labels both footer booleans as switches", () => {
+  it("labels Create another as a switch", () => {
     const html = form();
-    expect(html.match(/role="switch"/g)).toHaveLength(2);
+    expect(html.match(/role="switch"/g)).toHaveLength(1);
     expect(html).not.toContain('role="checkbox"');
-    expect(html).toMatch(/<label[^>]*>.*?role="switch".*?Claim it now<\/label>/);
     expect(html).toMatch(/<label[^>]*>.*?role="switch".*?Create another<\/label>/);
   });
   it("keeps Create task filled with the stock default size and preserves submit-time title validation", () => {

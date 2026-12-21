@@ -424,7 +424,8 @@ function FloatingSidebarTrigger() {
   const sheetMounted = useMobileSidebarSheetMounted();
   if (sheetMounted) return null;
   const unread =
-    sidebar.unreadMentions + sidebar.needsYou > 0 || sidebar.channels.some((each) => each.unread);
+    sidebar.unreadMentions + sidebar.unreadAssigned > 0 ||
+    sidebar.channels.some((each) => each.unread);
   return (
     <div className="pointer-events-none fixed top-[var(--workspace-controls-top)] left-[var(--workspace-controls-left)] z-50 ms-px flex h-[var(--workspace-topbar-height)] items-center">
       <SharedTooltipTrigger

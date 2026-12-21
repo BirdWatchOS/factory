@@ -1,24 +1,19 @@
-// How a task's state looks everywhere: one icon and tone per state, the assignee and lease chips,
-// and the lease timer.
+// A shared icon and tone for each task status, and the assignee chip.
 // After t3code@cba2f06 apps/web/src/components/issue/issuePresentation.tsx and
 // apps/web/src/components/pullRequest/pullRequestIcons.tsx (shared state glyphs and tones).
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
 import { SharedTooltipTrigger } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/shared-tooltip";
-import { useNowSecond } from "@birdwatch/factory-ui/src/vendor/t3code/hooks/useNowSecond";
 import {
   CircleCheckIcon,
   CircleDashedIcon,
   createLucideIcon,
   CircleIcon,
-  CircleAlertIcon,
   CircleSlashIcon,
-  CircleXIcon,
   type LucideIcon,
-  TimerIcon,
 } from "lucide-react";
 
 import { authorDisplay } from "~/components/actor-name";
-import { actorKind, Avatar } from "~/components/avatar";
+import { Avatar } from "~/components/avatar";
 import { Chip } from "~/components/chip";
 import { useActorNames } from "~/features/chat/queries";
 import type { TaskState } from "~/lib/board";
@@ -37,35 +32,30 @@ const InProgressIcon = createLucideIcon("InProgress", [
 
 // Written out in full so Tailwind sees every class.
 export const TASK_STATE_STYLES: Record<TaskState, TaskStateStyle> = {
-  waiting: {
-    label: "Waiting",
+  backlog: {
+    label: "Backlog",
     icon: CircleDashedIcon,
     tone: "text-muted-foreground",
   },
-  ready: {
-    label: "Ready",
+  todo: {
+    label: "Todo",
     icon: CircleIcon,
     tone: "text-primary",
   },
-  claimed: {
-    label: "In progress",
+  in_progress: {
+    label: "In Progress",
     icon: InProgressIcon,
     tone: "text-warning-foreground",
   },
-  blocked: {
-    label: "Needs attention",
-    icon: CircleAlertIcon,
-    tone: "text-destructive-foreground",
+  in_review: {
+    label: "In Review",
+    icon: InProgressIcon,
+    tone: "text-success-foreground",
   },
-  completed: {
-    label: "Completed",
+  done: {
+    label: "Done",
     icon: CircleCheckIcon,
     tone: "text-success-foreground fill-current [&_path]:stroke-background",
-  },
-  failed: {
-    label: "Failed",
-    icon: CircleXIcon,
-    tone: "text-destructive-foreground",
   },
   canceled: {
     label: "Canceled",
@@ -74,7 +64,7 @@ export const TASK_STATE_STYLES: Record<TaskState, TaskStateStyle> = {
   },
 };
 
-/** "Waiting", "Ready", …: the state as people read it. */
+/** The task status as people read it. */
 export function taskStateLabel(state: TaskState): string {
   return TASK_STATE_STYLES[state].label;
 }
@@ -117,126 +107,4 @@ export function AssigneeChip({
       <span className="min-w-0 truncate">{author.name}</span>
     </SharedTooltipTrigger>
   );
-}
-
-function useLease(until: number) {
-  const now = useNowSecond();
-  const left = Math.max(0, Math.ceil((until - now) / 1000));
-  return { left, ended: left === 0 };
-}
-
-type LeaseLength = "default" | "short" | "long";
-
-function leaseWording(left: number, length: LeaseLength, expired: string): string {
-  if (left === 0) return expired;
-  const duration = leaseLeft(left);
-  return length === "long"
-    ? `Claim expires in ${duration}`
-    : length === "short"
-      ? duration
-      : `${duration} left`;
-}
-
-export function LeaseText({ until, length = "default" }: { until: number; length?: LeaseLength }) {
-  const { left, ended } = useLease(until);
-  return (
-    <span
-      className={cn(
-        "inline-flex items-center text-xs leading-4 text-muted-foreground tabular-nums",
-        ended ? "text-destructive-foreground" : left < 600 && "text-warning-foreground",
-      )}
-    >
-      <span aria-hidden="true" suppressHydrationWarning>
-        {leaseWording(left, length, "Claim expired")}
-      </span>
-      <span className="sr-only" suppressHydrationWarning>
-        {ended ? "Claim expired" : `Claim expires in ${leftSpoken(left)}`}
-      </span>
-    </span>
-  );
-}
-
-export function LeaseChip({
-  until,
-  actor,
-  className,
-  variant = "chip",
-  length = "default",
-}: {
-  until: number;
-  actor?: string;
-  className?: string;
-  variant?: "chip" | "text";
-  length?: LeaseLength;
-}) {
-  const { left } = useLease(until);
-  const ended = left === 0;
-  return (
-    <SharedTooltipTrigger
-      label={
-        ended
-          ? "Claim expired. The task returns to Ready."
-          : `Claim expires in ${leftSpoken(left)}. ${renewal(actor)}`
-      }
-      render={
-        variant === "text" ? (
-          <span
-            className={cn(
-              "inline-flex items-center gap-1 text-xs leading-4 text-muted-foreground tabular-nums",
-              ended ? "text-destructive-foreground" : left < 600 && "text-warning-foreground",
-              className,
-            )}
-          />
-        ) : (
-          <Chip
-            className={className}
-            size="sm"
-            tone={ended ? "error" : left < 600 ? "warning" : "neutral"}
-          />
-        )
-      }
-    >
-      <TimerIcon aria-hidden="true" className="size-3" />
-      <span aria-hidden="true" suppressHydrationWarning>
-        {leaseWording(left, length, "Expired")}
-      </span>
-      <span className="sr-only" suppressHydrationWarning>
-        {ended ? "Claim expired" : `Claim expires in ${leftSpoken(left)}`}
-      </span>
-    </SharedTooltipTrigger>
-  );
-}
-
-/** Who must renew the claim, when the caller knows the holder. */
-function renewal(actor: string | undefined): string {
-  if (actor === undefined) return "It must be renewed or the task returns to Ready.";
-  return `${actorKind(actor) === "agent" ? "The agent" : "They"} must renew it or the task returns to Ready.`;
-}
-
-/** Compact time remaining: whole minutes except during the final five minutes. */
-export function leaseLeft(seconds: number): string {
-  const remaining = Math.max(0, Math.floor(seconds));
-  if (remaining >= 3600) {
-    const hours = Math.floor(remaining / 3600);
-    const minutes = Math.floor((remaining % 3600) / 60);
-    return minutes > 0 ? `${hours}h ${minutes}m` : `${hours}h`;
-  }
-  if (remaining >= 300) return `${Math.floor(remaining / 60)}m`;
-  const minutes = Math.floor(remaining / 60);
-  const tail = String(remaining % 60).padStart(2, "0");
-  return `${minutes}:${tail}`;
-}
-
-function leftSpoken(seconds: number): string {
-  if (seconds >= 3600) {
-    const hours = Math.floor(seconds / 3600);
-    const minutes = Math.floor((seconds % 3600) / 60);
-    return `${hours} ${hours === 1 ? "hour" : "hours"}${minutes ? ` ${minutes} ${minutes === 1 ? "minute" : "minutes"}` : ""}`;
-  }
-  if (seconds >= 120) return `${Math.floor(seconds / 60)} minutes`;
-  if (seconds >= 60) {
-    const tail = seconds % 60;
-    return `1 minute${tail ? ` ${tail} ${tail === 1 ? "second" : "seconds"}` : ""}`;
-  }
-  return `${seconds} ${seconds === 1 ? "second" : "seconds"}`;
 }

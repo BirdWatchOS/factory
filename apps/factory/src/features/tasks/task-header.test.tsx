@@ -24,7 +24,7 @@ const taskRoot = {
   channel: null,
   deleted: false,
   author: { actor: "user:jonas", principal: "user:jonas" },
-  task: { state: "claimed" },
+  task: { status: "in_progress" },
 } as MessageView;
 const rights = { post: true, label: true, manage: true };
 
@@ -61,7 +61,7 @@ describe("task header state control", () => {
   it("shows the state and number together with one actions instance and one dialog", () => {
     vi.mocked(useTaskActions).mockReturnValue(actions());
     const html = header();
-    expect(html).toContain("In progress");
+    expect(html).toContain("In Progress");
     expect(html).toContain("<span>#21</span>");
     expect(html).toContain(
       "flex min-w-0 items-center gap-1.5 text-xs leading-4 text-muted-foreground tabular-nums",
@@ -87,7 +87,7 @@ describe("task header state control", () => {
     value.pending = true;
     vi.mocked(useTaskActions).mockReturnValue(value);
     const html = header();
-    const button = /<button[^>]*aria-label="State: In progress. Change it"[^>]*>/.exec(html)![0];
+    const button = /<button[^>]*aria-label="State: In Progress. Change it"[^>]*>/.exec(html)![0];
     expect(button).toContain("disabled");
     expect(button).toContain("sm:h-6");
     expect(button).toContain("border-input");

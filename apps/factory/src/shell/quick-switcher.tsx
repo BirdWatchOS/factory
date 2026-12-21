@@ -402,7 +402,7 @@ function ThreadRow({ board, number }: { board: string; number: number }) {
     <>
       {data?.root.channel === null ? (
         data.root.task ? (
-          <TaskStateGlyph state={data.root.task.state} className="size-4" />
+          <TaskStateGlyph state={data.root.task.status} className="size-4" />
         ) : (
           <ListTodoIcon aria-hidden className="size-4 text-muted-foreground" />
         )
@@ -433,9 +433,9 @@ function ThreadRow({ board, number }: { board: string; number: number }) {
 
 function RecentRow({ board, root }: { board: string; root: RecentRoot }) {
   const { data } = useQuery(
-    activityTitleQuery(board, root.id, root.channel === null && !root.state ? null : root.title),
+    activityTitleQuery(board, root.id, root.channel === null && !root.status ? null : root.title),
   );
-  const state = data?.root.task?.state ?? root.state;
+  const state = data?.root.task?.status ?? root.status;
   const channel = data ? data.root.channel : root.channel;
   const meta = itemMeta({ id: root.id, channel, kind: channel === null ? "task" : "thread" });
   const title = data

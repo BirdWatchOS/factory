@@ -48,16 +48,16 @@ function row(
             ...(options.task
               ? {
                   task: {
-                    state: "completed" as const,
-                    owner: "user:toan",
+                    status: "done" as const,
+                    assignee: null,
+                    blockedBy: [],
+                    priority: "none",
+                    blocking: 0,
+                    run: null,
+                    statusChangedAt: null,
+                    completedAt: null,
+                    canceledAt: null,
                     createdBy: "user:toan",
-                    for: null,
-                    needs: [],
-                    epoch: 1,
-                    claim: null,
-                    hold: null,
-                    result: null,
-                    reason: null,
                     updatedAt: T0,
                   },
                 }

@@ -74,12 +74,12 @@ it("uses activity other ends to skip per-chip subscriptions, including finished 
   const roots = activityRoots([
     {
       ...row(3, "link.added", "12", "5"),
-      other: { id: "5", kind: "task", title: "Finished task", channel: null, state: "completed" },
+      other: { id: "5", kind: "task", title: "Finished task", channel: null, status: "done" },
     },
   ]);
   expect(roots.get("5")).toMatchObject({
     title: "Finished task",
     kind: "task",
-    state: "completed",
+    status: "done",
   });
 });

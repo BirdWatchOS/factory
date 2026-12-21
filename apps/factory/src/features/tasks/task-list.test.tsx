@@ -11,13 +11,13 @@ vi.mock("./task-row", () => ({
 
 const groups: TaskGroup[] = [
   {
-    key: "blocked",
-    label: "Needs attention",
+    key: "in_review",
+    label: "In Review",
     entries: [{ root: { id: "1" }, title: "First task" } as TaskSummary],
   },
   {
-    key: "ready",
-    label: "Ready",
+    key: "todo",
+    label: "Todo",
     entries: [{ root: { id: "2" }, title: "Second task" } as TaskSummary],
   },
 ];

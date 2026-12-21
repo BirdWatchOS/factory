@@ -22,10 +22,10 @@ export interface Actor {
 }
 
 /** The states that count as open, as in the server's `open` filter. */
-export const OPEN_STATES: readonly TaskState[] = ["waiting", "ready", "claimed", "blocked"];
+export const OPEN_STATES: readonly TaskState[] = ["backlog", "todo", "in_progress", "in_review"];
 
-/** The default claim lease, in seconds (the server's LIMITS.leaseDefault). */
-export const DEFAULT_LEASE_SECONDS = 900;
+/** Active task statuses, as in the default task query. */
+const ACTIVE_STATES: readonly TaskState[] = ["todo", "in_progress", "in_review"];
 
 const PENDING_PREFIX = "pending:";
 
@@ -177,7 +177,7 @@ export interface PendingPost {
   labels?: Record<string, string>;
   idempotencyKey: string;
   /** createTask: the new root is a task. */
-  task?: { needs?: string[]; for?: string | null };
+  task?: { blockedBy?: string[]; assignee?: string | null };
   /** The files it carries, as this tab uploaded them (features/files/local-previews.ts). */
   attachments?: NonNullable<MessageView["attachments"]>;
 }
@@ -189,24 +189,23 @@ export function mentionsIn(text: string): string[] {
   return [...new Set(Array.from(text.matchAll(MENTION), (m) => m[1]!))];
 }
 
-/** The task a new create makes: waiting when it needs other tasks, otherwise ready. */
+/** A newly created task starts in Todo; blockers do not change its status. */
 export function newTaskView(
   me: Actor,
   now: number,
-  input: { needs?: string[]; for?: string | null } = {},
+  input: { blockedBy?: string[]; assignee?: string | null } = {},
 ): TaskView {
-  const needs = input.needs ?? [];
   return {
-    state: needs.length > 0 ? "waiting" : "ready",
-    owner: me.principal,
+    status: "todo",
+    statusChangedAt: now,
+    assignee: input.assignee ?? null,
+    priority: "none",
     createdBy: me.actor,
-    for: input.for ?? null,
-    needs,
-    epoch: 0,
-    claim: null,
-    hold: null,
-    result: null,
-    reason: null,
+    blockedBy: (input.blockedBy ?? []).map((id) => ({ id, status: "todo" })),
+    blocking: 0,
+    run: null,
+    completedAt: null,
+    canceledAt: null,
     updatedAt: now,
   };
 }
@@ -240,7 +239,7 @@ export function pendingMessage(post: PendingPost, me: Actor, now: number): Messa
   if (post.task) {
     const task = newTaskView(me, now, post.task);
     message.task = task;
-    labels["board.task"] = task.state;
+    labels["board.task"] = task.status;
   }
   return message;
 }
@@ -273,7 +272,7 @@ export function addPendingThread(
   for (const { args, value } of store.getAllQueries(api.board.threads)) {
     if (!value || args.board !== post.board || args.channel !== post.channel) continue;
     const filters = args as Record<string, unknown>;
-    if (["before", "labels", "state", "by", "text"].some((key) => filters[key] !== undefined))
+    if (["before", "labels", "status", "by", "text"].some((key) => filters[key] !== undefined))
       continue;
     if (value.threads.some((row) => rowKey(row.root) === rowKey(item.root))) continue;
     store.setQuery(api.board.threads, args, { ...value, threads: [item, ...value.threads] });
@@ -354,10 +353,10 @@ export function deletedMessage(message: MessageView, me: Actor, now: number): Me
     revision: message.revision + 1,
   };
   delete next.reactionGlyphs;
-  if (next.task && next.task.state !== "completed" && next.task.state !== "canceled") {
+  if (next.task && next.task.status !== "done" && next.task.status !== "canceled") {
     next = withTask(
       next,
-      applyTaskTransition(next.task, { kind: "cancel", reason: "deleted" }, me, now),
+      applyTaskTransition(next.task, { kind: "status", status: "canceled" }, me, now),
     );
   }
   return next;
@@ -501,75 +500,44 @@ export function addPendingPost(
 // ---------- tasks ----------
 
 export type TaskTransition =
-  | { kind: "claim"; lease?: number }
-  | { kind: "renew"; lease?: number }
-  | { kind: "release" }
-  | { kind: "complete"; result?: string | null }
-  | { kind: "fail"; reason: string }
-  | { kind: "cancel"; reason: string }
-  | { kind: "block"; reason: string; holdKind?: string | null }
-  | { kind: "unblock"; needsMet?: boolean }
-  | { kind: "reopen"; needsMet?: boolean }
-  | { kind: "assign"; for: string | null }
-  | { kind: "needs"; needs: string[]; needsMet?: boolean };
+  | { kind: "status"; status: TaskState }
+  | { kind: "assign"; assignee: string | null }
+  | { kind: "needs"; needs: string[]; blockedBy?: TaskView["blockedBy"] };
 
-/** Open again after a hold or a failure: ready when its needs are met, else waiting. */
-function openState(needs: string[], needsMet: boolean | undefined): TaskState {
-  return (needsMet ?? needs.length === 0) ? "ready" : "waiting";
-}
-
-/**
- * The task after a change, as the server will make it (lib/tasks.ts). Claim moves the epoch
- * on by one with a lease of `lease` seconds (900 by default). The server stays the judge: if
- * it refuses, the write puts back the earlier results (data/writes.ts).
- */
+/** Mirrors backend task updates. The server remains the judge on write completion. */
 export function applyTaskTransition(
   task: TaskView,
   change: TaskTransition,
-  me: Pick<Actor, "actor">,
+  me: Actor,
   now: number,
 ): TaskView {
-  const base = { ...task, updatedAt: now };
   switch (change.kind) {
-    case "claim": {
-      const epoch = task.epoch + 1;
-      const until = now + (change.lease ?? DEFAULT_LEASE_SECONDS) * 1000;
-      return { ...base, state: "claimed", epoch, claim: { actor: me.actor, until, epoch } };
-    }
-    case "renew":
-      if (!task.claim) return task;
+    case "status":
+      if (task.status === change.status) return task;
       return {
-        ...base,
-        claim: { ...task.claim, until: now + (change.lease ?? DEFAULT_LEASE_SECONDS) * 1000 },
+        ...task,
+        status: change.status,
+        statusChangedAt: now,
+        updatedAt: now,
+        completedAt: change.status === "done" ? now : null,
+        canceledAt: change.status === "canceled" ? now : null,
+        assignee:
+          task.assignee ??
+          (["in_progress", "in_review"].includes(change.status) ? me.principal : null),
       };
-    case "release":
-      return { ...base, state: "ready", claim: null };
-    case "complete":
-      return { ...base, state: "completed", claim: null, result: change.result ?? null };
-    case "fail":
-      return { ...base, state: "failed", claim: null, reason: change.reason };
-    case "cancel":
-      return { ...base, state: "canceled", claim: null, hold: null, reason: change.reason };
-    case "block":
-      return {
-        ...base,
-        state: "blocked",
-        claim: null,
-        hold: { kind: change.holdKind ?? null, reason: change.reason, by: me.actor, at: now },
-      };
-    case "unblock":
-      if (task.state !== "blocked") return task;
-      return { ...base, state: openState(task.needs, change.needsMet), hold: null };
-    case "reopen":
-      if (task.state !== "failed") return task;
-      return { ...base, state: openState(task.needs, change.needsMet), reason: null };
     case "assign":
-      return { ...base, for: change.for };
+      return task.assignee === change.assignee
+        ? task
+        : { ...task, assignee: change.assignee, updatedAt: now };
     case "needs":
       return {
-        ...base,
-        needs: change.needs,
-        state: task.state === "blocked" ? "blocked" : openState(change.needs, change.needsMet),
+        ...task,
+        updatedAt: now,
+        blockedBy: change.needs.map(
+          (id) =>
+            task.blockedBy.find((b) => b.id === id) ??
+            change.blockedBy?.find((b) => b.id === id) ?? { id, status: "todo" },
+        ),
       };
   }
 }
@@ -577,14 +545,15 @@ export function applyTaskTransition(
 /** A message with its task replaced, keeping the board.task label in step. */
 export function withTask(message: MessageView, task: TaskView): MessageView {
   if (message.task === task) return message;
-  return { ...message, task, labels: { ...message.labels, "board.task": task.state } };
+  return { ...message, task, labels: { ...message.labels, "board.task": task.status } };
 }
 
-/** Which states a `tasks` query lists, from its `state` argument. */
-export function statesListed(state: unknown): readonly TaskState[] | null {
-  if (state === undefined || state === "open") return OPEN_STATES;
-  if (state === "all") return null;
-  return [state as TaskState];
+/** Statuses selected by a task list query. */
+export function statesListed(status: unknown): readonly TaskState[] | null {
+  if (status === undefined || status === "active") return ACTIVE_STATES;
+  if (status === "open") return OPEN_STATES;
+  if (status === "all") return null;
+  return typeof status === "string" ? (status.split(",") as TaskState[]) : [];
 }
 
 /** Task counts after one task moves from one state to another. */
@@ -600,9 +569,9 @@ export function moveCount<C extends Record<string, number>>(
   };
   bump(from, -1);
   bump(to, 1);
-  const wasOpen = OPEN_STATES.includes(from);
-  const isOpen = OPEN_STATES.includes(to);
-  if (wasOpen !== isOpen) bump("open", isOpen ? 1 : -1);
+  const wasOpen = ACTIVE_STATES.includes(from);
+  const isOpen = ACTIVE_STATES.includes(to);
+  if (wasOpen !== isOpen) bump("active", isOpen ? 1 : -1);
   return next as C;
 }
 
@@ -614,7 +583,7 @@ export function addCount<C extends Record<string, number>>(counts: C, state: Tas
   };
   bump(state);
   bump("all");
-  if (OPEN_STATES.includes(state)) bump("open");
+  if (ACTIVE_STATES.includes(state)) bump("active");
   return next as C;
 }
 
@@ -624,12 +593,12 @@ type Summary = TasksData["tasks"][number];
 /** A `tasks` list after a task changed: it leaves lists that no longer show its state. */
 export function tasksListAfterChange(
   list: TasksData,
-  args: { state?: string },
+  args: { status?: string },
   id: string,
   from: TaskState,
   to: TaskState,
 ): TasksData {
-  const listed = statesListed(args.state);
+  const listed = statesListed(args.status);
   const index = list.tasks.findIndex((s) => s.root.id === id);
   let tasks = list.tasks;
   if (index >= 0 && listed && !listed.includes(to)) {
@@ -645,13 +614,20 @@ export function tasksListWithTask(
   args: Record<string, unknown>,
   summary: Summary,
 ): TasksData {
-  const state = summary.root.task?.state;
+  const state = summary.root.task?.status;
   if (!state) return list;
   const counts = addCount(list.counts, state);
-  const listed = statesListed(args.state);
-  const filtered = ["channel", "labels", "for", "owner", "claimedBy"].some(
-    (k) => args[k] !== undefined,
-  );
+  const listed = statesListed(args.status);
+  const filtered = [
+    "channel",
+    "labels",
+    "assignee",
+    "creator",
+    "priority",
+    "blocked",
+    "q",
+    "run",
+  ].some((k) => args[k] !== undefined);
   if (
     (listed && !listed.includes(state)) ||
     filtered ||
@@ -677,27 +653,54 @@ export function patchTaskEverywhere(
   board: string,
   id: string,
   change: TaskTransition,
-  me: Pick<Actor, "actor">,
+  me: Actor,
   now: number,
 ): void {
   const current = findMessage(store, board, id)?.task;
   if (!current) return;
-  const next = applyTaskTransition(current, change, me, now);
+  const resolved: TaskTransition =
+    change.kind === "needs"
+      ? {
+          ...change,
+          blockedBy: change.needs.map((id) => ({
+            id,
+            status:
+              findMessage(store, board, id)?.task?.status ??
+              current.blockedBy.find((b) => b.id === id)?.status ??
+              "todo",
+          })),
+        }
+      : change;
+  const next = applyTaskTransition(current, resolved, me, now);
   if (next === current) return;
-  patchMessageEverywhere(store, board, id, (m) =>
-    withTask(m, m.task ? applyTaskTransition(m.task, change, me, now) : next),
-  );
-  if (current.state === next.state) return;
+  patchMessageEverywhere(store, board, id, (m) => withTask(m, next));
   for (const { args, value } of store.getAllQueries(api.board.tasks)) {
     if (!value || args.board !== board) continue;
-    const updated = tasksListAfterChange(value, args, id, current.state, next.state);
+    let updated = tasksListAfterChange(value, args, id, current.status, next.status);
+    if (args.assignee && value.tasks.some((s) => s.root.id === id)) {
+      const assignee =
+        args.assignee === "me" ? me.principal : args.assignee === "none" ? null : args.assignee;
+      if (next.assignee !== assignee)
+        updated = { ...updated, tasks: updated.tasks.filter((s) => s.root.id !== id) };
+    }
     if (updated !== value) store.setQuery(api.board.tasks, args, updated);
   }
   for (const { args, value } of store.getAllQueries(api.board.sidebar)) {
     if (!value || args.board !== board) continue;
-    const openTasks = moveCount(value.openTasks, current.state, next.state);
-    if (openTasks !== value.openTasks)
-      store.setQuery(api.board.sidebar, args, { ...value, openTasks });
+    const wasActive = ACTIVE_STATES.includes(current.status);
+    const isActive = ACTIVE_STATES.includes(next.status);
+    const assignedBefore = wasActive && current.assignee === me.principal;
+    const assignedAfter = isActive && next.assignee === me.principal;
+    store.setQuery(api.board.sidebar, args, {
+      ...value,
+      openTasks: {
+        active: Math.max(0, value.openTasks.active + Number(isActive) - Number(wasActive)),
+        assignedToMe: Math.max(
+          0,
+          value.openTasks.assignedToMe + Number(assignedAfter) - Number(assignedBefore),
+        ),
+      },
+    });
   }
 }
 
@@ -707,7 +710,7 @@ export function addTaskEverywhere(
   board: string,
   root: MessageView,
 ): void {
-  const state = root.task?.state;
+  const state = root.task?.status;
   if (!state) return;
   const summary: Summary = {
     root,
@@ -725,7 +728,12 @@ export function addTaskEverywhere(
     if (!value || args.board !== board) continue;
     store.setQuery(api.board.sidebar, args, {
       ...value,
-      openTasks: addCount(value.openTasks, state),
+      openTasks: {
+        active: value.openTasks.active + Number(ACTIVE_STATES.includes(state)),
+        assignedToMe:
+          value.openTasks.assignedToMe +
+          Number(ACTIVE_STATES.includes(state) && root.task?.assignee === root.author.principal),
+      },
     });
   }
 }
@@ -742,8 +750,8 @@ export function removeMessageEverywhere(
   now: number,
 ): void {
   const found = findMessage(store, board, id);
-  if (found?.task && found.task.state !== "completed" && found.task.state !== "canceled") {
-    patchTaskEverywhere(store, board, id, { kind: "cancel", reason: "deleted" }, me, now);
+  if (found?.task && found.task.status !== "done" && found.task.status !== "canceled") {
+    patchTaskEverywhere(store, board, id, { kind: "status", status: "canceled" }, me, now);
   }
   patchMessageEverywhere(store, board, id, (m) => (m.deleted ? m : deletedMessage(m, me, now)));
   if (found?.re === null) {
@@ -865,17 +873,18 @@ export function inboxWithRead(
     if (next !== m) mentionsCleared++;
     return next;
   });
-  const needsYou = inbox.needsYou.map((s) => readItem(s, (x) => wanted(x.root.id)));
+  const runs = inbox.runs.map((s) => readItem(s, (x) => wanted(x.thread.root.id)));
   const assigned = inbox.assigned.map((s) => readItem(s, (x) => wanted(x.root.id)));
   const changed =
     mentionsCleared > 0 ||
-    needsYou.some((s, i) => s !== inbox.needsYou[i]) ||
+    runs.some((s, i) => s !== inbox.runs[i]) ||
     assigned.some((s, i) => s !== inbox.assigned[i]);
   if (!changed) return { inbox, mentionsCleared: 0 };
   const unreadRoots = new Set<string>();
   for (const m of mentions) if (m.unread) unreadRoots.add(m.thread.root.id);
-  for (const s of [...needsYou, ...assigned]) if (s.unread) unreadRoots.add(s.root.id);
-  const next: InboxData = { ...inbox, mentions, needsYou, assigned };
+  for (const s of assigned) if (s.unread) unreadRoots.add(s.root.id);
+  for (const run of runs) if (run.unread) unreadRoots.add(run.thread.root.id);
+  const next: InboxData = { ...inbox, mentions, runs, assigned };
   if (inbox.unreadCount !== undefined) next.unreadCount = unreadRoots.size;
   return { inbox: next, mentionsCleared };
 }

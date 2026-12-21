@@ -225,9 +225,9 @@ on Neon in AWS `us-east-2` (Ohio).
   `packages/backend/migrations/NNNN_name.sql` files in name order and records
   them in `schema_migrations`. Each file runs in its own transaction under
   an advisory lock.
-- **Proposed (P129).** Vercel Schedules runs `expire-claims` every minute.
-  `GET /api/cron/minute` ends lapsed task claims with `lease_ended`. Reads
-  already show lapsed claims as ready. The `daily-cleanup` job calls
+- **Proposed (P129).** Vercel Schedules runs `minute-jobs` every minute.
+  `GET /api/cron/minute` removes the stored files of deleted files, retries
+  file previews and runs the machines' backstop job. The `daily-cleanup` job calls
   `GET /api/cron/daily` at 04:00 UTC to delete idempotency keys older than 7
   days, per-email sign-in and reset limits untouched for a day, and audit log
   rows older than 365 days. Both

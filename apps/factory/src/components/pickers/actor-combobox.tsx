@@ -78,9 +78,9 @@ export function ActorCombobox({
   align?: "start" | "center" | "end";
   className?: string;
   property?: boolean;
-  /** A compact assignment-edit trigger when the claim holder is already shown beside it. */
+  /** A compact assignment-edit trigger when the assignee is already shown beside it. */
   triggerLabel?: string;
-  /** Show the claim holder while the picked value remains the task's assignment. */
+  /** Show this actor in the trigger while the picked value remains the task's assignment. */
   displayActor?: string | null;
   showChevron?: boolean;
 }) {

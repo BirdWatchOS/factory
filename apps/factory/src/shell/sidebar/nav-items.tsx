@@ -31,8 +31,8 @@ function usePendingRoute(): (
 export function NavItems() {
   const { board, section, sidebar } = useShell();
   const pendingRoute = usePendingRoute();
-  const inbox = sidebar.needsYou + sidebar.unreadMentions;
-  const openTasks = sidebar.openTasks.open;
+  const inbox = sidebar.unreadAssigned + sidebar.unreadMentions;
+  const openTasks = sidebar.openTasks.active;
   const activityActive = pendingRoute("/board/$board", board) ?? section === "activity";
   const inboxActive = pendingRoute("/board/$board/inbox", board) ?? section === "inbox";
   const tasksActive = pendingRoute("/board/$board/tasks", board) ?? section === "tasks";

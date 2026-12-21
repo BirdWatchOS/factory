@@ -53,8 +53,6 @@ The scheduler of `local()` keeps its timers in the process, so a restart drops t
 (`packages/board/src/scheduler/local.ts:12-16`). Its schedules code arms each pending send again
 when the server starts (`packages/board/src/server/schedules.ts:378-389`), so only other pending
 timers, such as watcher retries, are lost (`packages/board/docs/01-board/06-watchers.md:186-191`).
-The board's minute job ends lapsed leases ([P129](../../design/decisions.md#p129),
-[Lease expiry](#lease-expiry)).
 
 ## Our choice
 
@@ -148,13 +146,13 @@ case-insensitive substring match on title or text ([P88](../../design/decisions.
 | `tasks`      | `board_id`, `n` (root number), `channel`, `state`, `owner`, `created_by`, `assignee`, `assignee_principal`, `needs`, `epoch`, `claim`, `hold`, `result`, `reason`, `created_at`, `updated_at` | Unique `(board_id, n)`. Indexes below.                | One row per task. Standalone tasks use `~tasks` (P106). `claim` is `{ actor, principal, until, tokenSha256 }` or `null`. |
 | `task_needs` | `board_id`, `task`, `need`                                                                                                                                                                    | Indexes on `(board_id, task)` and `(board_id, need)`. | One row per need. The indexes find a task's needs and its dependents.                                                    |
 
-`tasks_board_state` (`board_id`, `state`, `n`) serves claim-next and task lists, oldest first.
-`tasks_board_owner_state` serves the inbox's blocked tasks, and `tasks_board_assignee`
-(`board_id`, `assignee_principal`, `state`) its assigned tasks. The minute job uses
-`tasks_claim_until`, an index on the lease end for claimed tasks ([Lease expiry](#lease-expiry)).
-
-The stored `task.claimed` payload includes `tokenSha256`. Every public event view strips the
-hash. Task views show neither the token nor its hash ([04](./04-tasks.md#left-out-on-purpose)).
+`0008_task_status.sql` adds `status`, `priority` and the person `assignee` to `tasks`, with
+`tasks_board_status` (`board_id`, `status`, `n`), `tasks_board_status_updated` and
+`tasks_board_priority` for the task lists and their sorts, and `tasks_board_assignee_status`
+(`board_id`, `assignee`, `status`) for the inbox's assigned tasks. `events_board_subject` serves a
+task's history. The same migration removed the stored claim token hashes from the log. Until
+`0012` drops them, the old `state`, claim and hold columns stay, and the trigger
+`tasks_status_from_state` keeps `status` right when an older build writes `state`.
 
 ### Writes and access
 
@@ -246,19 +244,6 @@ The client may send one; if it does not, the HTTP API makes one. The task keeps 
 SHA-256, in `claim.tokenSha256` and in the `task.claimed` event. Renew, release, complete,
 fail and block compare the SHA-256 of the token they are sent, together with the epoch. API
 tokens work the same way: the `tokens` table keeps their SHA-256, and each request looks it up.
-
-## Lease expiry
-
-**Today (code, [P129](../../design/decisions.md#p129)).** The minute job at
-`/api/cron/minute` finds lapsed claims in `packages/backend/src/timers.ts` and runs one
-transaction per affected board. It checks that each claim still has the same epoch and that
-the lease has ended. It sets the task to `ready`, clears the claim and appends a
-`task.expired` event with `by: null` and `cause: "lease_ended"`. The expiry rules are in
-`packages/backend/src/lib/tasks.ts`.
-
-Readers already show a lapsed claim as `ready`, so the minute job's delay does not affect
-what a fresh read shows. The task actions that handle lapsed claims, such as a new claim, can
-record the expiry in their own transaction.
 
 ## Reading
 

@@ -438,7 +438,7 @@ records (schedules, grants, reading state) live in separate logs.
 - An event is `{ seq, type, at, by, subject, channel, payload, cause }`. `by` is the actor whose
   request caused the event. When an edit holds a task, `by` is the editor. When a delete cancels a task,
   it is the deleter. A scheduled post names the schedule's creator.
-- Board-caused events have `by: null`: `task.ready`, `task.expired`, membership recovery, stored `task.moved` and board-caused `link.added` events (P106). `cause` is the event's own field, not part of `payload`. For `task.ready` it is a completed need, `created`, `unblocked` or `needs_changed`; for `task.expired`, `lease_ended`; for membership recovery, `recovery`. It is null for all other events.
+- Board-caused events have `by: null`: assigning the mover when a task starts, cancelling a deleted task, the history written when tasks got statuses, membership recovery, stored `task.moved` and board-caused `link.added` events (P106). `cause` is the event's own field, not part of `payload`: `started`, `deleted`, `converted` or `recovery`. It is null for all other events.
 - The log rebuilds the board-content tables. In v1 the Postgres tables are `channels`, `messages`,
   `tasks`, `task_needs` and `links` (P106), in `packages/backend/migrations/0001_init.sql`, and
   `message_files` (which files each message carries) in `0007_files.sql`. If we change one of their

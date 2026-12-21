@@ -8,7 +8,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import { authorDisplay } from "~/components/actor-name";
 import { Avatar } from "~/components/avatar";
-import { LeaseChip, LeaseText, TaskStateGlyph } from "~/components/task-state";
+import { TaskStateGlyph } from "~/components/task-state";
 import { RelativeTime } from "~/components/time";
 import { useActorNames } from "~/features/chat/queries";
 import { boardQuery } from "~/data/board-query";
@@ -63,10 +63,10 @@ function RowLines({
   const names = useActorNames();
   const { root } = summary;
   const task = root.task;
-  const assignee = task?.claim?.actor ?? task?.for;
+  const assignee = task?.assignee;
   const author = assignee ? authorDisplay(assignee, names) : null;
   const assigneeLabel = author
-    ? `${task?.claim ? "Claimed by" : "Assigned to"} ${author.name}${author.via ? ` via ${author.via}` : ""}`
+    ? `Assigned to ${author.name}${author.via ? ` via ${author.via}` : ""}`
     : null;
   const reason = taskRowReason(root);
   const updatedAt = Math.max(task?.updatedAt ?? 0, summary.lastActivityAt);
@@ -87,7 +87,7 @@ function RowLines({
   const title = (
     <>
       <span className="flex w-5 shrink-0 items-center">
-        <TaskStateGlyph state={task?.state ?? "waiting"} tooltip={!pending} />
+        <TaskStateGlyph state={task?.status ?? "backlog"} tooltip={!pending} />
       </span>
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="truncate text-sm leading-5 font-medium">
@@ -113,9 +113,7 @@ function RowLines({
               <span
                 className={cn(
                   "relative z-10 min-w-0 truncate text-xs leading-4",
-                  task?.state === "blocked"
-                    ? "text-destructive-foreground"
-                    : "text-muted-foreground",
+                  reason ? "text-destructive-foreground" : "text-muted-foreground",
                 )}
                 ref={reasonRef}
               />
@@ -127,20 +125,13 @@ function RowLines({
       </span>
     </>
   );
-  const ready = task?.state === "ready" && !pending && !root.deleted;
+  const ready =
+    (task?.status === "todo" || task?.status === "backlog") && !pending && !root.deleted;
   const accessibleMeta = (
-    <span className="sr-only">
-      {assigneeLabel ? ` · ${assigneeLabel}` : ""}
-      {task?.claim ? (
-        <>
-          {" "}
-          · <LeaseText until={task.claim.until} />
-        </>
-      ) : null}
-    </span>
+    <span className="sr-only">{assigneeLabel ? ` · ${assigneeLabel}` : ""}</span>
   );
   // Supplementary links keep mouse navigation working over tooltip targets. Only the main
-  // link is in the tab order, and it includes the assignee and expiry in its accessible name.
+  // link is in the tab order, and it includes the assignee in its accessible name.
   const cell = (className: string, slot?: string, children?: ReactNode) =>
     pending ? (
       <span className={className} data-task-slot={slot}>
@@ -178,20 +169,7 @@ function RowLines({
       )}
       <span className="flex shrink-0 items-center gap-2">
         <span className="flex w-20 shrink-0 items-center justify-end" data-task-slot="state">
-          {task?.claim ? (
-            cell(
-              "relative z-10",
-              undefined,
-              <LeaseChip
-                actor={task.claim.actor}
-                until={task.claim.until}
-                variant="text"
-                length="short"
-              />,
-            )
-          ) : ready ? (
-            <ReadyClaim root={root} />
-          ) : null}
+          {ready ? <ReadyStart root={root} /> : null}
         </span>
         {assignee && author && assigneeLabel ? (
           <SharedTooltipTrigger
@@ -223,10 +201,8 @@ function RowLines({
   );
 }
 
-function ReadyClaim({ root }: { root: MessageView }) {
+function ReadyStart({ root }: { root: MessageView }) {
   const me = useMe();
-  const names = useActorNames();
-  const myName = me.actor && names.get(me.actor) ? authorDisplay(me.actor, names).name : null;
   const { data: info } = useQuery(
     root.channel === null
       ? boardQuery(api.board.channelInfo, "skip")
@@ -236,18 +212,12 @@ function ReadyClaim({ root }: { root: MessageView }) {
   if (!rights?.label) return null;
   return (
     <span className="relative z-10 inline-flex">
-      <TaskPrimaryAction
-        compact
-        root={root}
-        rights={rights}
-        variant="outline"
-        claimHint={myName ? `Claim as ${myName}: take this task and start on it.` : undefined}
-      />
+      <TaskPrimaryAction compact root={root} rights={rights} variant="outline" />
     </span>
   );
 }
 
-/** Opens the task panel; the sibling Claim button keeps actions out of the row link. */
+/** Opens the task panel; the sibling Start button keeps actions out of the row link. */
 export function TaskRow({ summary, selected }: { summary: TaskSummary; selected: boolean }) {
   const { root } = summary;
   const pending = isPendingId(root.id);

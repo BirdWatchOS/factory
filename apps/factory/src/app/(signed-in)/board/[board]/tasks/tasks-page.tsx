@@ -1,11 +1,10 @@
 "use client";
 // Tasks: every task on the board you can read, grouped by state, with find, views, filters
 // and sort kept in the URL. A row opens the task panel. Keys: / finds, j and k
-// move, o or Enter opens, c makes a new task, n claims the next ready one (a toast offers Undo).
-// The title bar holds "Claim next" and "New task"; the body toolbar holds search and filters.
+// move, o or Enter opens, c makes a new task.
+// The title bar holds "New task"; the body toolbar holds search and filters.
 // After t3code@cba2f06 apps/web/src/components/pullRequest/PullRequestsPage.tsx and
 // apps/web/src/components/issue/IssuesPage.tsx (list page, toolbar, grouped rows).
-import { toastManager } from "@birdwatch/factory-ui/src/components/toast";
 import { Button } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/button";
 import {
   Empty,
@@ -28,11 +27,9 @@ import { PageHeading } from "~/components/page-heading";
 import { taskSummary } from "~/features/tasks/task-summary";
 import { RowSkeleton } from "~/components/row-skeleton";
 import { q, useMe } from "~/data/queries";
-import { useClaimNext, useTaskCommand } from "~/features/tasks/mutations";
 import { NewTaskDialog } from "~/features/tasks/new-task-dialog";
 import { taskQueries } from "~/features/tasks/queries";
 import { keyboardBusy } from "~/features/tasks/list-keys";
-import { ClaimButton } from "~/features/tasks/task-action-buttons";
 import { TaskList } from "~/features/tasks/task-list";
 import {
   activeFilters,
@@ -45,9 +42,6 @@ import {
   validateTasksSearch,
 } from "~/features/tasks/task-list-model";
 import { type FilterActor, TaskToolbar } from "~/features/tasks/task-toolbar";
-import { claims, newClaimToken } from "~/lib/board";
-import { taskTitle } from "~/features/tasks/task-title";
-import { taskSearch } from "~/lib/navigation";
 import { validateBoardSearch } from "~/lib/board-search";
 import { Link, useNavigate, useParams, type Search, useSearch } from "~/lib/router";
 
@@ -82,7 +76,7 @@ export function TasksPage() {
   const groups = groupTasks(shown);
   const openTasks = openList.data?.tasks;
   const counts = {
-    open: openList.data?.counts.open ?? openTasks?.length ?? null,
+    open: openList.data ? openList.data.counts.backlog + openList.data.counts.active : null,
     mine: openTasks ? openTasks.filter((summary) => isMine(summary.root, me)).length : null,
   };
   const selectedId =
@@ -98,53 +92,15 @@ export function TasksPage() {
     });
   const clearAll = () =>
     change({
-      state: undefined,
+      status: undefined,
       assignee: undefined,
-      owner: undefined,
-      claimedBy: undefined,
+      creator: undefined,
       q: undefined,
     });
-
-  const claimNext = useClaimNext();
-  const command = useTaskCommand();
-  const takeNext = () => {
-    if (claimNext.isPending) return;
-    const token = newClaimToken();
-    claimNext.mutate(
-      { board, token },
-      {
-        onSuccess: (result) => {
-          if (!result) {
-            toastManager.add({ type: "info", title: "Nothing is ready for you right now." });
-            return;
-          }
-          const id = result.task.id;
-          const epoch = result.claim.epoch;
-          claims.set(board, id, { token, epoch });
-          void navigate({ search: taskSearch(id) });
-          // Claim next takes a task without asking (the bare N key too), so the claim is said out
-          // loud and can be undone.
-          const toastId = toastManager.add({
-            type: "success",
-            title: `Claimed #${id}`,
-            description: taskTitle(result.task),
-            actionProps: {
-              children: "Undo",
-              onClick: () => {
-                toastManager.close(toastId);
-                command.mutate({ kind: "release", board, id, epoch, token });
-              },
-            },
-          });
-        },
-      },
-    );
-  };
 
   const keys = { preventDefault: true, enabled: !creating, ignoreEventWhen: keyboardBusy };
   useHotkeys("slash", () => searchRef.current?.focus(), keys);
   useHotkeys("c", () => setCreating(true), keys);
-  useHotkeys("n", takeNext, keys);
 
   const empty = narrowed ? (
     <Empty size="compact">
@@ -171,15 +127,15 @@ export function TasksPage() {
           {view === "mine"
             ? "Nothing open is yours"
             : view === "done"
-              ? "No completed tasks yet"
+              ? "No done tasks yet"
               : view === "all"
                 ? "No tasks yet"
                 : "No open tasks"}
         </EmptyTitle>
         <EmptyDescription>
           {view === "mine"
-            ? "Tasks you own, or that are assigned to or claimed by you or your agents, show up here."
-            : "A task is work with a state and its own discussion. People and agents claim it, work on it and finish it."}
+            ? "Tasks assigned to you show up here."
+            : "A task is work with a status, an assignee and its own discussion."}
         </EmptyDescription>
       </EmptyHeader>
       <EmptyContent>
@@ -193,20 +149,6 @@ export function TasksPage() {
 
   const actions = (
     <>
-      <ClaimButton
-        action={{
-          hint: (
-            <span className="flex items-center gap-2">
-              Claim the oldest ready task you may take <Kbd>N</Kbd>
-            </span>
-          ),
-          run: takeNext,
-          label: <span className="max-sm:sr-only">Claim next</span>,
-        }}
-        className="min-w-7"
-        pending={claimNext.isPending}
-        variant="primary"
-      />
       <SharedTooltipTrigger
         label={
           <span className="flex items-center gap-2">
@@ -269,7 +211,7 @@ export function TasksPage() {
           footer={
             cut ? (
               <p className="text-center text-muted-foreground text-xs">
-                Showing the first {loaded.length} tasks. Filter by state or person to see the rest.
+                Showing the first {loaded.length} tasks. Filter by status or person to see the rest.
               </p>
             ) : null
           }

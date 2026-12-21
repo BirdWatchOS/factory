@@ -25,7 +25,7 @@ function useLinkedRoot(board: string, id: string, known: ActivityRoot | undefine
     task: known
       ? known.kind === "task" || (known.kind === undefined && Boolean(known.task))
       : data?.root.channel === null,
-    state: known?.state ?? known?.task?.state ?? data?.root.task?.state,
+    status: known?.status ?? known?.task?.status ?? data?.root.task?.status,
   };
 }
 
@@ -54,8 +54,8 @@ export function StoryLinkChip({
         <span className="sr-only">Linked to</span>
       )}
       {root.task ? (
-        root.state ? (
-          <TaskStateGlyph state={root.state} tooltip={false} className="size-3" />
+        root.status ? (
+          <TaskStateGlyph state={root.status} tooltip={false} className="size-3" />
         ) : (
           <ListTodoIcon aria-hidden="true" className="size-3 shrink-0 text-muted-foreground" />
         )

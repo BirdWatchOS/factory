@@ -1,4 +1,4 @@
-// The Inbox list: All, Unread, Needs you, Mentions and Assigned as tabs (kept in the URL), "Mark all
+// The Inbox list: All, Unread, Mentions and Assigned as tabs (kept in the URL), "Mark all
 // read", and the items. j and k move between items, o or Enter opens one, e marks it read.
 // After t3code@cba2f06 apps/web/src/components/workflows/WorkflowInbox.tsx.
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
@@ -43,7 +43,6 @@ import {
 const TAB_LABELS: Record<InboxTab | "all", string> = {
   all: "All",
   unread: "Unread",
-  needs: "Needs you",
   mentions: "Mentions",
   assigned: "Assigned",
 };
@@ -56,10 +55,6 @@ const EMPTY_TEXT: Record<InboxTab | "all", { title: string; description: string 
   unread: {
     title: "No unread items",
     description: "You’re all caught up.",
-  },
-  needs: {
-    title: "Nothing is waiting on you.",
-    description: "Your tasks that ask a question or wait for approval show up here.",
   },
   mentions: {
     title: "No mentions yet.",
@@ -121,7 +116,7 @@ export function InboxList({
           value={[view]}
           variant="segmented"
         >
-          {(["all", "unread", "needs", "mentions", "assigned"] as const).map((option) => {
+          {(["all", "unread", "mentions", "assigned"] as const).map((option) => {
             const count = inbox.data
               ? inboxItems(inbox.data, option === "all" ? undefined : option).length
               : 0;

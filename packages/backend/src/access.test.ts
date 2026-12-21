@@ -25,11 +25,9 @@ import { searchMessages } from "./lib/search";
 import { BoardError } from "./lib/errors";
 import { sha256Hex } from "./lib/hash";
 import { READS_EPOCH_MS } from "./lib/readState";
-import { expireLapsedClaims } from "./timers";
 import { addBoard, addPerson, legacyTask, newTest, type Test } from "./test/setup";
 
 const board = "main";
-const CLAIM = "c".repeat(43);
 const PERMS: Perm[] = ["read", "post", "react", "label", "manage"];
 
 beforeEach(() => {
@@ -519,32 +517,28 @@ describe("hidden rows never use up a page", () => {
     const forBo = await legacyTask(t, "user:bo", "vault", "bo's hidden task");
     await t.run(async (db) => {
       await db.exec(
-        sql`update tasks set state = 'blocked', assignee = owner, assignee_principal = owner
+        sql`update tasks set status = 'in_progress', assignee = owner
             where n = any(${[Number(forAna.id), Number(forBo.id)]}::bigint[])`,
       );
     });
 
-    const anaTasks = await ana.query(api.board.tasks, { board, state: "all" });
+    const anaTasks = await ana.query(api.board.tasks, { board, status: "all" });
     expect(anaTasks.tasks.map((x) => x.root.id)).toEqual([mine.task.id]);
     expect(anaTasks.counts.all).toBe(1);
     const anaSidebar = await ana.query(api.board.sidebar, { board });
-    expect(anaSidebar.openTasks.open).toBe(1);
-    expect(anaSidebar.needsYou).toBe(0);
+    expect(anaSidebar.openTasks).toEqual({ assignedToMe: 0, active: 1 });
     const anaInbox = await ana.query(api.board.inbox, { board });
-    expect(anaInbox.needsYou).toEqual([]);
     expect(anaInbox.assigned).toEqual([]);
 
-    const boTasks = await bo.query(api.board.tasks, { board, state: "all" });
+    const boTasks = await bo.query(api.board.tasks, { board, status: "all" });
     expect(boTasks.tasks.map((x) => x.root.id).sort()).toEqual(
       [mine.task.id, forAna.id, forBo.id].sort(),
     );
     expect(boTasks.counts.all).toBe(3);
-    expect(boTasks.counts.blocked).toBe(2);
+    expect(boTasks.counts.in_progress).toBe(2);
     const boSidebar = await bo.query(api.board.sidebar, { board });
-    expect(boSidebar.openTasks.open).toBe(3);
-    expect(boSidebar.needsYou).toBe(1);
+    expect(boSidebar.openTasks).toEqual({ assignedToMe: 1, active: 3 });
     const boInbox = await bo.query(api.board.inbox, { board });
-    expect(boInbox.needsYou.map((x) => x.root.id)).toEqual([forBo.id]);
     expect(boInbox.assigned.map((x) => x.root.id)).toEqual([forBo.id]);
 
     // A service key reaches tasks only with a grant on * or ~tasks.
@@ -552,7 +546,7 @@ describe("hidden rows never use up a page", () => {
     const narrowTasks = await t.query(boardApi.tasks, {
       auth: { token: narrow, profile: null },
       board,
-      state: "all",
+      status: "all",
     });
     expect(narrowTasks.tasks).toEqual([]);
     expect(narrowTasks.counts.all).toBe(0);
@@ -560,7 +554,7 @@ describe("hidden rows never use up a page", () => {
     const taskerTasks = await t.query(boardApi.tasks, {
       auth: { token: tasker, profile: null },
       board,
-      state: "all",
+      status: "all",
     });
     expect(taskerTasks.tasks.map((x) => x.root.id)).toEqual([mine.task.id]);
   });
@@ -791,7 +785,7 @@ describe("hidden rows never use up a page", () => {
     const dependent = await ana.mutation(api.board.createTask, {
       board,
       title: "readable dependent",
-      needs: [target.task.id],
+      blockedBy: [target.task.id],
     });
     const thread = await ana.query(api.board.thread, { board, id: target.task.id });
     expect(thread?.dependents.map((d) => d.id)).toEqual([dependent.task.id]);
@@ -799,15 +793,22 @@ describe("hidden rows never use up a page", () => {
       (await bo.query(api.board.thread, { board, id: target.task.id }))?.dependents,
     ).toHaveLength(100);
 
-    // bo gives the target a hidden need; ana's view leaves it out, in one query.
+    // The target blocks 101 tasks; ana's count leaves the 100 hidden ones out.
+    expect(
+      (await ana.query(api.board.thread, { board, id: target.task.id }))?.root.task?.blocking,
+    ).toBe(1);
+    expect(
+      (await bo.query(api.board.thread, { board, id: target.task.id }))?.root.task?.blocking,
+    ).toBe(101);
+    // bo gives a task a hidden blocker; ana's view leaves it out, in one query.
     const both = await bo.mutation(api.board.createTask, {
       board,
-      title: "needs both",
-      needs: [target.task.id, hiddenNeed.id],
+      title: "blocked by both",
+      blockedBy: [target.task.id, hiddenNeed.id],
     });
     expect(
-      (await ana.query(api.board.thread, { board, id: both.task.id }))?.root.task?.needs,
-    ).toEqual([target.task.id]);
+      (await ana.query(api.board.thread, { board, id: both.task.id }))?.root.task?.blockedBy,
+    ).toEqual([{ id: target.task.id, status: "todo" }]);
     await t.run(async (db) => {
       const b = await boardOf(db);
       const caller = await withAccess(db, b, person("ana"));
@@ -928,13 +929,11 @@ describe("point reads", () => {
     const open = await toan.mutation(api.board.post, { board, channel: "general", text: "open" });
     const task = await legacyTask(t, "user:bo", "vault", "hidden task");
     expect(await toan.query(api.board.thread, { board, id: secret.message.id })).toBeNull();
-    expect(await codeOf(toan.mutation(api.board.claim, { board, id: task.id, token: CLAIM }))).toBe(
-      "message_not_found",
-    );
     expect(
-      await codeOf(
-        toan.mutation(api.board.complete, { board, id: task.id, epoch: 1, token: CLAIM }),
-      ),
+      await codeOf(toan.mutation(api.board.updateTask, { board, id: task.id, status: "done" })),
+    ).toBe("message_not_found");
+    expect(
+      await codeOf(toan.mutation(api.board.setBlockers, { board, id: task.id, add: ["1"] })),
     ).toBe("message_not_found");
     expect(
       await codeOf(
@@ -1021,13 +1020,18 @@ describe("the access cache inside one write", () => {
     expect((await bo.query(api.board.sidebar, { board })).channels).toHaveLength(2);
   });
 
-  test("lease expiry and other system writes still run", async () => {
+  test("a deleted task in a private channel still cancels its dependents' blockers", async () => {
     const { t, bo } = await vaultBoard();
     const task = await legacyTask(t, "user:bo", "vault", "in a hurry, in private");
-    await bo.mutation(api.board.claim, { board, id: task.id, token: CLAIM, lease: 30 });
-    vi.setSystemTime(Date.now() + 60_000);
-    expect(await expireLapsedClaims()).toBe(1);
-    const thread = await bo.query(api.board.thread, { board, id: task.id });
-    expect(thread?.root.task?.state).toBe("ready");
+    const dependent = await bo.mutation(api.board.createTask, {
+      board,
+      title: "after it",
+      blockedBy: [task.id],
+    });
+    await bo.mutation(api.board.remove, { board, id: task.id });
+    const thread = await bo.query(api.board.thread, { board, id: dependent.task.id });
+    expect(thread?.root.task?.blockedBy).toEqual([]);
+    const gone = await bo.query(api.board.thread, { board, id: task.id });
+    expect(gone?.root.task?.status).toBe("canceled");
   });
 });

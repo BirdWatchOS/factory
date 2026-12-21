@@ -22,7 +22,7 @@ export interface RecentRoot {
   id: string;
   channel: string | null;
   title: string | null;
-  state?: TaskState;
+  status?: TaskState;
 }
 
 /** Most recent visible activity per root; replies update the root, without adding duplicates. */
@@ -39,9 +39,9 @@ export function pickRecentRoots(rows: readonly ActivityRow[]): RecentRoot[] {
     const root = roots.get(id);
     recent.push({
       id,
-      channel: root?.kind === "task" || root?.task || root?.state ? null : row.event.channel,
+      channel: root?.kind === "task" || root?.task || root?.status ? null : row.event.channel,
       title: root ? rootTitle({ title: root.title, text: root.excerpt, kind: root.kind }) : null,
-      state: root?.task?.state ?? root?.state,
+      status: root?.task?.status ?? root?.status,
     });
     if (recent.length === 5) break;
   }

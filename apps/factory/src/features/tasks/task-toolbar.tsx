@@ -37,7 +37,6 @@ import {
   CircleDotIcon,
   ListFilterIcon,
   SearchIcon,
-  UserCheckIcon,
   UserIcon,
   UserRoundIcon,
   XIcon,
@@ -160,7 +159,6 @@ export function TaskToolbar({
     oldest: "Sorted by oldest first",
     newest: "Sorted by newest first",
     updated: "Sorted by recent activity",
-    lease: "Sorted by lease ending soonest",
   };
   const sortLabel = sortLabels[search.sort ?? "oldest"];
   // The find box shows what you type, and follows the URL when it changes some other way (Back,
@@ -176,20 +174,19 @@ export function TaskToolbar({
     (value: string) => onChange({ q: value.trim() || undefined }),
     { wait: 250 },
   );
-  const people = actors.filter((actor) => actor.kind !== "agent");
+  const people = actors.filter((actor) => actor.kind === "person" && !actor.actor.includes("+"));
   const nameOf = (actor: string) =>
     actors.find((option) => option.actor === actor)?.name ?? actorName(actor);
-  const filterCount = [search.state, search.assignee, search.owner, search.claimedBy].filter(
+  const filterCount = [search.status, search.assignee, search.creator].filter(
     (value) => value !== undefined,
   ).length;
 
   const chips: { key: keyof TasksSearch; label: string }[] = [];
-  if (search.state) chips.push({ key: "state", label: `State: ${taskStateLabel(search.state)}` });
+  if (search.status)
+    chips.push({ key: "status", label: `Status: ${taskStateLabel(search.status)}` });
   if (search.assignee)
     chips.push({ key: "assignee", label: `Assignee: ${nameOf(search.assignee)}` });
-  if (search.owner) chips.push({ key: "owner", label: `Owner: ${nameOf(search.owner)}` });
-  if (search.claimedBy)
-    chips.push({ key: "claimedBy", label: `Claimed by: ${nameOf(search.claimedBy)}` });
+  if (search.creator) chips.push({ key: "creator", label: `Creator: ${nameOf(search.creator)}` });
 
   return (
     <div className="flex flex-col gap-2">
@@ -232,9 +229,9 @@ export function TaskToolbar({
           onValueChange={(value) => {
             const next = value[0] as TaskListView | undefined;
             if (!next) return;
-            onChange({ view: next === "open" ? undefined : next, state: undefined });
+            onChange({ view: next === "open" ? undefined : next, status: undefined });
           }}
-          value={search.state ? [] : [view]}
+          value={search.status ? [] : [view]}
           variant="segmented"
         >
           {(["open", "mine", "done", "all"] as const).map((option) => {
@@ -254,7 +251,7 @@ export function TaskToolbar({
         <div className="flex shrink-0 items-center gap-2">
           <Menu>
             <SharedTooltipTrigger
-              label="Filter by state, assignee, owner or claim holder"
+              label="Filter by status, assignee or creator"
               render={
                 <MenuTrigger render={<Button size="compact" type="button" variant="outline" />} />
               }
@@ -268,10 +265,10 @@ export function TaskToolbar({
                 <MenuGroupLabel>Filter by</MenuGroupLabel>
                 <FilterSub
                   icon={CircleDotIcon}
-                  label="State"
-                  onValueChange={(state) => onChange({ state: state as TaskState | undefined })}
-                  value={search.state}
-                  valueLabel={search.state ? taskStateLabel(search.state) : undefined}
+                  label="Status"
+                  onValueChange={(status) => onChange({ status: status as TaskState | undefined })}
+                  value={search.status}
+                  valueLabel={search.status ? taskStateLabel(search.status) : undefined}
                 >
                   {TASK_STATES.map((state) => (
                     <RadioRow key={state} value={state}>
@@ -289,25 +286,16 @@ export function TaskToolbar({
                   value={search.assignee}
                   valueLabel={search.assignee ? nameOf(search.assignee) : undefined}
                 >
-                  <ActorRows actors={actors} />
-                </FilterSub>
-                <FilterSub
-                  icon={UserRoundIcon}
-                  label="Owner"
-                  onValueChange={(owner) => onChange({ owner })}
-                  value={search.owner}
-                  valueLabel={search.owner ? nameOf(search.owner) : undefined}
-                >
                   <ActorRows actors={people} />
                 </FilterSub>
                 <FilterSub
-                  icon={UserCheckIcon}
-                  label="Claimed by"
-                  onValueChange={(claimedBy) => onChange({ claimedBy })}
-                  value={search.claimedBy}
-                  valueLabel={search.claimedBy ? nameOf(search.claimedBy) : undefined}
+                  icon={UserRoundIcon}
+                  label="Creator"
+                  onValueChange={(creator) => onChange({ creator })}
+                  value={search.creator}
+                  valueLabel={search.creator ? nameOf(search.creator) : undefined}
                 >
-                  <ActorRows actors={actors} />
+                  <ActorRows actors={people} />
                 </FilterSub>
               </MenuGroup>
               {filterCount > 0 ? (
@@ -316,10 +304,9 @@ export function TaskToolbar({
                   <MenuItem
                     onClick={() =>
                       onChange({
-                        state: undefined,
+                        status: undefined,
                         assignee: undefined,
-                        owner: undefined,
-                        claimedBy: undefined,
+                        creator: undefined,
                       })
                     }
                   >

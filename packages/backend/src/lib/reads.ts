@@ -6,6 +6,7 @@
 //
 // A read that shows many threads or events reads the rows they need a page at a time, with
 // "= any(...)" (BoardRows), not one round trip per row.
+import { base64urlnopad } from "@scure/base";
 import type * as z from "zod";
 
 import type {
@@ -28,16 +29,16 @@ import { loadPaths, openTo, readableSql, readRoot } from "./access";
 import {
   cursorFor,
   findTask,
-  liveClaim,
+  loadBlocking,
   messageView,
   type MessageView,
   type NeedCache,
+  needCache,
   parseCursor,
   readableNeeds,
   recentReplyActors,
-  redactNeeds,
-  type TaskState,
   taskView,
+  withRelations,
 } from "./board";
 import { can, type Caller, type Perm } from "./caller";
 import { channelRow } from "./channels";
@@ -47,12 +48,23 @@ import { channelReadsFor, isUnread, keepsReads, threadRead, unreadSince } from "
 import { fail } from "./errors";
 import { filesExcerpt, loadMessageFiles, messageFiles } from "./files";
 import { actorListedOn, listedOn } from "./people";
+import { messageMatchSql } from "./search";
+import {
+  ACTIVE_STATUSES,
+  isTaskPriority,
+  isTaskStatus,
+  OPEN_STATUSES,
+  PRIORITY_IDS,
+  priorityNumber,
+  STATUS_IDS,
+  type TaskStatus,
+} from "./taskStatus";
 import * as check from "./validate";
 
 type Reader = Db;
 
-const OPEN: TaskState[] = ["waiting", "ready", "claimed", "blocked"];
-const ALL: TaskState[] = [...OPEN, "completed", "failed", "canceled"];
+/** Events a person's unread and wake-up rules skip: the history 0008 wrote when tasks got statuses. */
+const CONVERTED = "converted";
 
 /** Message numbers are Postgres integers: a number outside them names no message. */
 const MAX_N = 2_147_483_647;
@@ -91,7 +103,7 @@ export class BoardRows {
   readonly board: Board;
   readonly caller: Caller;
   /** Readable needs, shared by every view in the read. */
-  readonly needs: NeedCache = new Map();
+  readonly needs: NeedCache = needCache();
   private readonly messages = new Map<number, Message | null>();
   private readonly tasks = new Map<number, Task | null>();
   /** Whether a root has any stored link. */
@@ -202,6 +214,7 @@ export class BoardRows {
     // Every need of these tasks in one query, so each view's needs come from the cache.
     const needs = taskNs.flatMap((n) => this.tasks.get(n)?.needs.map(String) ?? []);
     await readableNeeds(this.db, this.board, this.caller, needs, this.needs);
+    await loadBlocking(this.db, this.board, this.caller, taskNs, this.needs);
     await this.loadLinks(roots.map((r) => r.n));
     await this.loadFiles(
       [...roots, ...lasts].flatMap((m) => (m === null || m.deleted ? [] : [m.n])),
@@ -275,7 +288,7 @@ export async function viewOf(
       ? await rows.filesOf(m.n)
       : await messageFiles(db, board.id, m.n);
   const view = messageView(board, m, task, now, files);
-  return await redactNeeds(db, board, caller, view, cache ?? rows?.needs);
+  return await withRelations(db, board, caller, view, task, cache ?? rows?.needs);
 }
 
 export async function summaryOf(
@@ -298,23 +311,11 @@ export async function summaryOf(
   };
 }
 
-/** May this caller act as the task's owner? (docs/plans/board/04-tasks.md#who-may-act) */
-export function ownerOf(caller: Caller, task: Task): boolean {
-  if (can(caller, task.channel, "manage")) return true;
-  if (task.owner !== caller.principal) return false;
-  if (caller.profile !== null && caller.actor !== task.createdBy) return false;
-  return can(caller, task.channel, "post") || can(caller, task.channel, "label");
-}
-
 function labelsMatch(view: MessageView, labels: Record<string, string>): boolean {
   return Object.entries(labels).every(([key, value]) => {
     const actual = view.labels[key];
     return value.split("|").includes(actual ?? "\u0000");
   });
-}
-
-function effectiveState(task: Task, now: number): TaskState {
-  return task.state === "claimed" && !liveClaim(task, now) ? "ready" : task.state;
 }
 
 // ---------- channels ----------
@@ -334,7 +335,8 @@ export interface ThreadFilters {
   order?: "activity" | "posted";
   channel?: string;
   labels?: Record<string, string>;
-  state?: string;
+  /** Threads with a linked task in this status: a status id, or open. */
+  status?: string;
   by?: string;
   text?: string;
   before?: number | string;
@@ -363,7 +365,7 @@ function threadBefore(
  */
 export const THREAD_WINDOW = 5000;
 
-/** Most readable roots one thread list looks at for its text, label and state filters. */
+/** Most readable roots one thread list looks at for its text, label and status filters. */
 const THREAD_SCAN = 2000;
 
 export async function listThreads(
@@ -376,7 +378,12 @@ export async function listThreads(
   const scope = check.channelScope(f.channel);
   const limit = check.pageSize(f.limit);
   const labels = f.labels ?? {};
-  const states = f.state === "open" ? OPEN : f.state ? [f.state] : null;
+  const statuses: readonly TaskStatus[] | null =
+    f.status === undefined || f.status === ""
+      ? null
+      : f.status === "open"
+        ? OPEN_STATUSES
+        : statusList(f.status);
   const needle = f.text?.toLowerCase();
   const posted = f.order === "posted";
   if (f.from !== undefined && !posted)
@@ -471,9 +478,9 @@ export async function listThreads(
       const summary = await summaryOf(db, board, root, now, caller, rows);
       if (!labelsMatch(summary.root, labels)) continue;
       if (
-        states &&
+        statuses &&
         !(await rows.linkViewsOf(caller, root.n, now)).some(
-          (v) => "id" in v && v.kind === "task" && v.state && states.includes(v.state),
+          (v) => "id" in v && v.kind === "task" && v.status && statuses.includes(v.status),
         )
       )
         continue;
@@ -544,7 +551,7 @@ export async function getThread(
     limit,
   });
   const mark = await threadRead(db, board.id, caller.principal, root.n);
-  const cache: NeedCache = new Map();
+  const cache = rows.needs;
   const task = root.isTask ? await rows.task(root.n) : null;
   // The first 100 dependents the caller can read: hidden ones never use up the list.
   const dependentEdges = task
@@ -567,7 +574,7 @@ export async function getThread(
     return {
       id: String(k),
       title: m.deleted ? "" : (m.title ?? (titleOf(m.text) || `#${k}`)),
-      state: effectiveState(t, now),
+      status: t.status,
       channel: viewChannel(m.channel),
     };
   };
@@ -577,6 +584,17 @@ export async function getThread(
   );
   // The files of the root and the page, in one query.
   await rows.loadFiles([root, ...list].flatMap((m) => (m.deleted ? [] : [m.n])));
+  // A task's history: its last 200 task events, newest first, the 0008 conversion included.
+  const history = task
+    ? await db.many<BoardEvent>(
+        sql`select * from events e
+            where e.board_id = ${board.id} and e.subject = ${root.n}
+              and starts_with(e.type, 'task.')
+            order by e.seq desc limit 200`,
+      )
+    : [];
+  const taskEvents = [];
+  for (const e of history) taskEvents.push(await publicEvent(db, board, caller, e, cache));
   return {
     root: await viewOf(db, board, root, now, caller, cache, rows),
     replies: await Promise.all(list.map((r) => viewOf(db, board, r, now, caller, cache, rows))),
@@ -588,8 +606,8 @@ export async function getThread(
       react: can(caller, root.channel, "react"),
       label: can(caller, root.channel, "label"),
       manage: can(caller, root.channel, "manage"),
-      owner: task ? ownerOf(caller, task) : false,
     },
+    ...(task ? { taskEvents } : {}),
     cursor: cursorFor(board),
     /** Your thread mark: the newest message here you have read, or null when you have none. */
     readThrough: mark?.readThroughN ?? null,
@@ -735,55 +753,204 @@ async function unreadAround(
 // ---------- tasks ----------
 
 export interface TaskFilters {
-  state?: string;
+  /** A comma list of status ids, or active (the default), open or all. */
+  status?: string;
+  /** A comma list of priorities: none, urgent, high, medium, low. */
+  priority?: string;
+  /** Tasks linked to a readable thread in this channel (or subtree, with /*). */
   channel?: string;
   labels?: Record<string, string>;
-  for?: string;
-  owner?: string;
-  claimedBy?: string;
+  /** me, none, or a person's principal. */
+  assignee?: string;
+  /** me, or the creator's principal or actor. */
+  creator?: string;
+  /** Only tasks with an open blocker. */
+  blocked?: boolean;
+  /** Tasks with an open run, or whose latest run failed (task runs, D150). */
+  run?: "active" | "failed";
+  /** Full-text search on the task roots (lib/search.ts). */
+  q?: string;
+  sort?: string;
+  /** The next value of the page before. */
+  cursor?: string;
   limit?: number;
 }
 
-/**
- * Up to 1,000 tasks the caller can read in each of these states (by number), in one query. The
- * access rule runs before each state's limit.
- */
-async function tasksInStates(
-  db: Reader,
-  boardId: string,
-  caller: Caller,
-  states: readonly TaskState[],
-): Promise<Task[]> {
-  if (states.length === 0) return [];
-  return await db.many<Task>(
-    sql`select t.* from unnest(${[...states]}::text[]) with ordinality as s(state, i)
-        cross join lateral (
-          select * from tasks tk
-          where tk.board_id = ${boardId} and tk.state = s.state
-            and ${readable(caller, boardId, "tk.channel")}
-          order by tk.n limit 1000
-        ) t
-        order by s.i, t.n`,
-  );
+/** Statuses from a comma list of ids, or active, open or all. */
+export function statusList(raw: string | undefined): TaskStatus[] {
+  if (raw === undefined || raw === "" || raw === "active") return [...ACTIVE_STATUSES];
+  if (raw === "open") return [...OPEN_STATUSES];
+  if (raw === "all") return [...STATUS_IDS];
+  const ids = [...new Set(raw.split(",").map((x) => x.trim()))];
+  for (const id of ids) {
+    if (!isTaskStatus(id)) {
+      fail(
+        "invalid_status",
+        `status is a comma list of ${STATUS_IDS.join(", ")}, or active, open or all.`,
+      );
+    }
+  }
+  return ids as TaskStatus[];
+}
+
+/** Priority numbers from a comma list of ids; null for none given. */
+function priorityList(raw: string | undefined): number[] | null {
+  if (raw === undefined || raw === "") return null;
+  const ids = [...new Set(raw.split(",").map((x) => x.trim()))];
+  for (const id of ids) {
+    if (!isTaskPriority(id)) {
+      fail("invalid_priority", `priority is a comma list of ${PRIORITY_IDS.join(", ")}.`);
+    }
+  }
+  return ids.map((id) => priorityNumber(id as (typeof PRIORITY_IDS)[number]));
+}
+
+/** A principal from user:<handle>, @handle or a bare handle; any other text as it is. */
+function principalOf(raw: string): string {
+  if (raw.includes(":")) return raw;
+  return `user:${raw.replace(/^@/, "").toLowerCase()}`;
 }
 
 /**
- * Up to 100 open tasks the caller can read in each open state assigned to their principal, in
- * one query.
+ * The sorts of the task list: each a list of columns of the task row and their directions, the
+ * root's number last, so every order is total. Urgent sorts first and No priority last.
  */
-async function assignedTasks(db: Reader, boardId: string, caller: Caller): Promise<Task[]> {
-  return await db.many<Task>(
-    sql`select t.* from unnest(${OPEN}::text[]) with ordinality as s(state, i)
-        cross join lateral (
-          select * from tasks tk
-          where tk.board_id = ${boardId} and tk.assignee_principal = ${caller.principal}
-            and tk.state = s.state and ${readable(caller, boardId, "tk.channel")}
-          order by tk.created_at, tk.id limit 100
-        ) t
-        order by s.i, t.created_at, t.id`,
-  );
+const SORTS: Record<string, Array<{ expr: string; value: (t: Task) => number; desc: boolean }>> = {
+  updated: [
+    { expr: "t.updated_at", value: (t) => t.updatedAt, desc: true },
+    { expr: "t.n", value: (t) => t.n, desc: true },
+  ],
+  created: [
+    { expr: "t.created_at", value: (t) => t.createdAt, desc: true },
+    { expr: "t.n", value: (t) => t.n, desc: true },
+  ],
+  created_asc: [
+    { expr: "t.created_at", value: (t) => t.createdAt, desc: false },
+    { expr: "t.n", value: (t) => t.n, desc: false },
+  ],
+  status_changed: [
+    {
+      expr: "coalesce(t.status_changed_at, t.created_at)",
+      value: (t) => t.statusChangedAt ?? t.createdAt,
+      desc: true,
+    },
+    { expr: "t.n", value: (t) => t.n, desc: true },
+  ],
+  priority: [
+    {
+      expr: "(case when t.priority = 0 then 5 else t.priority end)",
+      value: (t) => (t.priority === 0 ? 5 : t.priority),
+      desc: false,
+    },
+    { expr: "t.updated_at", value: (t) => t.updatedAt, desc: true },
+    { expr: "t.n", value: (t) => t.n, desc: true },
+  ],
+};
+
+function sortOf(raw: string | undefined) {
+  const key = raw === undefined || raw === "" ? "updated" : raw;
+  const sort = SORTS[key];
+  if (!sort) {
+    fail("invalid_request", `sort is one of ${Object.keys(SORTS).join(", ")}.`);
+  }
+  return sort;
 }
 
+/** The rows after a cursor's values in this sort, lexicographically. */
+function afterSql(sort: (typeof SORTS)[string], values: number[], i = 0): SqlQuery {
+  const col = sort[i]!;
+  const v = values[i]!;
+  const past = col.desc
+    ? sql`${sql.raw(col.expr)} < ${v}::bigint`
+    : sql`${sql.raw(col.expr)} > ${v}::bigint`;
+  if (i === sort.length - 1) return past;
+  return sql`(${past} or (${sql.raw(col.expr)} = ${v}::bigint and ${afterSql(sort, values, i + 1)}))`;
+}
+
+function encodeTaskCursor(values: number[]): string {
+  return base64urlnopad.encode(new TextEncoder().encode(JSON.stringify(values)));
+}
+
+function decodeTaskCursor(raw: string, length: number): number[] {
+  try {
+    const values = JSON.parse(new TextDecoder().decode(base64urlnopad.decode(raw))) as unknown;
+    if (
+      Array.isArray(values) &&
+      values.length === length &&
+      values.every((v) => Number.isSafeInteger(v))
+    ) {
+      return values as number[];
+    }
+  } catch {
+    // Falls through to the refusal.
+  }
+  return fail("invalid_cursor", "The cursor is not one we issued.");
+}
+
+/**
+ * The task list's conditions on tasks `t` and their roots `m`, in SQL: every filter but status
+ * and priority, which the counts leave out one at a time.
+ */
+function taskFilterSql(board: Board, caller: Caller, f: TaskFilters): SqlQuery {
+  const where: SqlQuery[] = [
+    sql`t.board_id = ${board.id}`,
+    readable(caller, board.id, "t.channel"),
+  ];
+  if (f.assignee !== undefined && f.assignee !== "") {
+    if (f.assignee === "none") where.push(sql`t.assignee is null`);
+    else {
+      const who = f.assignee === "me" ? caller.principal : principalOf(f.assignee);
+      where.push(sql`t.assignee = ${who}::text`);
+    }
+  }
+  if (f.creator !== undefined && f.creator !== "") {
+    const who = f.creator === "me" ? caller.principal : principalOf(f.creator);
+    where.push(sql`(t.owner = ${who}::text or t.created_by = ${who}::text)`);
+  }
+  for (const [key, value] of Object.entries(f.labels ?? {})) {
+    const values = value.split("|");
+    // board.task is every task's status, as label filters and grants have always seen it.
+    if (key === "board.task") where.push(sql`t.status = any(${values}::text[])`);
+    else {
+      where.push(sql`exists (
+        select 1 from jsonb_array_elements(m.labels) l
+        where l ->> 'key' = ${key}::text and l ->> 'value' = any(${values}::text[]))`);
+    }
+  }
+  if (f.blocked) {
+    where.push(sql`exists (
+      select 1 from task_needs tn
+      join tasks bt on bt.board_id = tn.board_id and bt.n = tn.need
+      where tn.board_id = t.board_id and tn.task = t.n
+        and bt.status = any(${[...OPEN_STATUSES]}::text[])
+        and ${readable(caller, board.id, "bt.channel")})`);
+  }
+  // No task has a run until task runs land (migrations/0011_task_runs.sql).
+  if (f.run !== undefined) where.push(sql`false`);
+  if (f.q !== undefined && f.q.trim() !== "") {
+    where.push(messageMatchSql(f.q) ?? sql`false`);
+  }
+  const scope = check.channelScope(f.channel);
+  if (scope) {
+    const inScope = scope.subtree
+      ? sql`(lm.channel = ${scope.path}::text or starts_with(lm.channel, ${`${scope.path}/`}::text))`
+      : sql`lm.channel = ${scope.path}::text`;
+    where.push(sql`exists (
+      select 1 from links l
+      join messages lm on lm.board_id = l.board_id and lm.n = (case when l.a = t.n then l.b else l.a end)
+      where l.board_id = t.board_id and (l.a = t.n or l.b = t.n)
+        and not lm.deleted and not lm.is_task and lm.channel <> ${TASK_SCOPE}::text
+        and ${inScope} and ${readable(caller, board.id, "lm.channel")})`);
+  }
+  return sql.join(where, " and ");
+}
+
+/**
+ * One page of tasks the caller can read, in the sort's order, with every filter and the access
+ * rule in SQL before the limit; and the counts per status (every filter but status) and per
+ * priority (every filter but priority). Each status group of the Tasks page pages on its own
+ * with status=<id> and its own cursor.
+ */
 export async function listTasks(
   db: Reader,
   board: Board,
@@ -791,69 +958,120 @@ export async function listTasks(
   f: TaskFilters,
   now: number,
 ) {
-  const scope = check.channelScope(f.channel);
   const limit = check.pageSize(f.limit);
-  const wanted =
-    f.state === undefined || f.state === "open"
-      ? OPEN
-      : f.state === "all"
-        ? ALL
-        : [f.state as TaskState];
-  if (!wanted.every((s) => ALL.includes(s))) {
-    return { tasks: [], cursor: cursorFor(board) };
+  const statuses = statusList(f.status);
+  const priorities = priorityList(f.priority);
+  const sort = sortOf(f.sort);
+  const after = f.cursor ? decodeTaskCursor(f.cursor, sort.length) : null;
+  const base = taskFilterSql(board, caller, f);
+  const byStatus = sql`t.status = any(${statuses}::text[])`;
+  const byPriority = priorities === null ? sql`true` : sql`t.priority = any(${priorities}::int[])`;
+  const from = sql`from tasks t join messages m on m.board_id = t.board_id and m.n = t.n`;
+  const order = sql.join(sort.map((c) => sql.raw(`${c.expr} ${c.desc ? "desc" : "asc"}`)));
+  const page = await db.many<Task>(
+    sql`select t.* ${from}
+        where ${base} and ${byStatus} and ${byPriority}
+          ${after === null ? sql.empty : sql`and ${afterSql(sort, after)}`}
+        order by ${order} limit ${limit + 1}`,
+  );
+  const shown = page.slice(0, limit);
+  const last = shown.at(-1);
+  const next =
+    page.length > limit && last ? encodeTaskCursor(sort.map((c) => c.value(last))) : null;
+
+  const statusRows = await db.many<{ status: TaskStatus; count: number }>(
+    sql`select t.status, count(*)::int as count ${from}
+        where ${base} and ${byPriority} group by t.status`,
+  );
+  const priorityRows = await db.many<{ priority: number; count: number }>(
+    sql`select t.priority, count(*)::int as count ${from}
+        where ${base} and ${byStatus} group by t.priority`,
+  );
+  const counts = {
+    backlog: 0,
+    todo: 0,
+    in_progress: 0,
+    in_review: 0,
+    done: 0,
+    canceled: 0,
+    active: 0,
+    all: 0,
+  };
+  for (const r of statusRows) {
+    counts[r.status] += r.count;
+    counts.all += r.count;
+    if (ACTIVE_STATUSES.includes(r.status)) counts.active += r.count;
   }
-  const stored = new Set<TaskState>(wanted);
-  if (wanted.includes("ready")) stored.add("claimed");
-  const taskRows = await tasksInStates(db, board.id, caller, [...stored]);
-  const picked = taskRows
-    .filter((t) => wanted.includes(effectiveState(t, now)))
-    .filter((t) => (f.for ? t.assignee === f.for : true))
-    .filter((t) => (f.owner ? t.owner === f.owner : true))
-    .filter((t) => (f.claimedBy ? liveClaim(t, now) && t.claim?.actor === f.claimedBy : true))
-    .sort((a, b) => a.n - b.n);
+  const priorityCounts = { none: 0, urgent: 0, high: 0, medium: 0, low: 0 };
+  for (const r of priorityRows) {
+    const id = PRIORITY_IDS[r.priority];
+    if (id) priorityCounts[id] += r.count;
+  }
+
   const rows = new BoardRows(db, board, caller);
-  rows.addTasks(picked);
-  const tasks = [];
-  let i = 0;
-  while (i < picked.length && tasks.length < limit) {
-    // The roots of as many tasks as the page still needs, read together.
-    const slice = picked.slice(i, i + limit - tasks.length);
-    i += slice.length;
-    await rows.load(slice.map((t) => t.n));
-    const roots: Message[] = [];
-    for (const t of slice) {
-      const root = await rows.message(t.n);
-      if (root) roots.push(root);
-    }
-    await rows.prepare(roots);
-    for (const t of slice) {
-      if (tasks.length >= limit) break;
-      if (!(await rows.taskInScopeOf(caller, t.n, scope))) continue;
-      const root = await rows.message(t.n);
-      if (!root) continue;
-      const summary = await summaryOf(db, board, root, now, caller, rows);
-      if (f.labels && !labelsMatch(summary.root, f.labels)) continue;
-      tasks.push(summary);
-    }
+  rows.addTasks(shown);
+  await rows.load(shown.map((t) => t.n));
+  const roots: Message[] = [];
+  for (const t of shown) {
+    const root = await rows.message(t.n);
+    if (root) roots.push(root);
   }
-  return { tasks, cursor: cursorFor(board) };
+  await rows.prepare(roots);
+  const tasks = [];
+  for (const root of roots) tasks.push(await summaryOf(db, board, root, now, caller, rows));
+  return { tasks, cursor: cursorFor(board), next, counts, priorityCounts };
 }
 
-export async function taskCounts(db: Reader, board: Board, caller: Caller, now: number) {
-  const counts: Record<string, number> = { open: 0, all: 0 };
-  for (const s of ALL) counts[s] = 0;
-  for (const t of await tasksInStates(db, board.id, caller, ALL)) {
-    const e = effectiveState(t, now);
-    counts[e] = (counts[e] ?? 0) + 1;
-    counts.all = (counts.all ?? 0) + 1;
-    if (OPEN.includes(e)) counts.open = (counts.open ?? 0) + 1;
-  }
-  return counts;
+/**
+ * Up to 100 open tasks the caller can read in each open status assigned to their principal, in
+ * one query.
+ */
+async function assignedTasks(db: Reader, boardId: string, caller: Caller): Promise<Task[]> {
+  return await db.many<Task>(
+    sql`select t.* from unnest(${[...OPEN_STATUSES]}::text[]) with ordinality as s(status, i)
+        cross join lateral (
+          select * from tasks tk
+          where tk.board_id = ${boardId} and tk.assignee = ${caller.principal}
+            and tk.status = s.status and ${readable(caller, boardId, "tk.channel")}
+          order by tk.created_at, tk.id limit 100
+        ) t
+        order by s.i, t.created_at, t.id`,
+  );
+}
+
+/**
+ * Which of these tasks someone else assigned or moved since the caller last read them: a
+ * task.assigned or task.status_changed event not by the caller, after their thread mark last
+ * moved or was touched (ops.ts touchMoved), or after they joined with no mark. The 0008
+ * conversion's events and "assign the mover" never count.
+ */
+export async function movedSinceRead(
+  db: Reader,
+  boardId: string,
+  caller: Caller,
+  ns: readonly number[],
+): Promise<Set<number>> {
+  if (ns.length === 0) return new Set();
+  const rows = await db.many<{ n: number }>(
+    sql`select distinct e.subject as n from events e
+        left join thread_reads r
+          on r.board_id = e.board_id and r.root = e.subject and r.principal = ${caller.principal}
+        where e.board_id = ${boardId} and e.subject = any(${[...ns]}::bigint[])
+          and e.type in ('task.assigned', 'task.status_changed')
+          and e.cause is distinct from ${CONVERTED}::text
+          and e.cause is distinct from 'started'
+          and (e.by is null or e.by ->> 'principal' <> ${caller.principal}::text)
+          and e.at > coalesce(r.updated_at, ${unreadSince(caller.since)}::bigint)`,
+  );
+  return new Set(rows.map((r) => r.n));
 }
 
 // ---------- events ----------
 
-/** An event as the caller may see it: no token hash, and no needs they cannot read. */
+/** Payload lists of task IDs that name blockers: each is cut to the tasks the caller can read. */
+const BLOCKER_LISTS = ["needs", "blockedBy", "added", "removed"];
+
+/** An event as the caller may see it: no blockers they cannot read. */
 async function publicEvent(
   db: Reader,
   board: Board,
@@ -861,9 +1079,14 @@ async function publicEvent(
   e: BoardEvent,
   cache: NeedCache,
 ) {
-  const { tokenSha256: _hidden, ...payload } = (e.payload ?? {}) as Record<string, unknown>;
-  if (Array.isArray(payload.needs)) {
-    payload.needs = await readableNeeds(db, board, caller, payload.needs.map(String), cache);
+  const payload = { ...e.payload } as Record<string, unknown>;
+  if (e.type.startsWith("task.")) {
+    for (const key of BLOCKER_LISTS) {
+      const list = payload[key];
+      if (Array.isArray(list)) {
+        payload[key] = await readableNeeds(db, board, caller, list.map(String), cache);
+      }
+    }
   }
   return {
     seq: e.seq,
@@ -897,7 +1120,8 @@ function eventEndSql(key: "from" | "to"): SqlQuery {
  * caller's filters: cheap, so they pick the events a page looks at. `access` is the access rule,
  * checked on those events before the page's limit, so hidden events never use up a page. An
  * event with no channel is board-wide: shown unless a channel filter is set. A link or move
- * event also needs both its ends readable. task.renewed shows only with all.
+ * event also needs both its ends readable. skipConverted leaves out the history 0008 wrote when
+ * tasks got statuses (cause converted).
  */
 function eventWhere(
   caller: Caller,
@@ -908,10 +1132,11 @@ function eventWhere(
     kind?: string;
     types?: string[];
     subject?: number;
+    skipConverted?: boolean;
   },
 ): { filters: SqlQuery; access: SqlQuery } {
   const where: SqlQuery[] = [sql`e.board_id = ${board.id}`];
-  if (!f.all) where.push(sql`e.type <> 'task.renewed'`);
+  if (f.skipConverted) where.push(sql`e.cause is distinct from ${CONVERTED}::text`);
   if (f.scope) {
     where.push(
       f.scope.subtree
@@ -977,17 +1202,22 @@ export async function activity(
   board: Board,
   caller: Caller,
   f: { before?: number; limit?: number; all?: boolean; kind?: string; channel?: string },
-  now: number,
 ) {
   const limit = check.pageSize(f.limit);
   const scope = check.channelScope(f.channel);
   const out = [];
   const rows = new BoardRows(db, board, caller);
-  const needCache: NeedCache = new Map();
+  const needCache = rows.needs;
   const below = f.before === undefined ? undefined : bound(f.before);
   // One page of the events the caller may see, newest first: every filter and the access rule
   // run in SQL, over at most the newest EVENT_SCAN events that match the filters.
-  const where = eventWhere(caller, board, { all: f.all, scope, kind: f.kind });
+  // The default view leaves out the 0008 conversion's events; all shows them.
+  const where = eventWhere(caller, board, {
+    all: f.all,
+    scope,
+    kind: f.kind,
+    skipConverted: !f.all,
+  });
   const matching = sql`${where.filters}
     ${below === undefined ? sql.empty : sql`and e.seq < ${below}::bigint`}`;
   const page = await db.many<BoardEvent>(
@@ -1015,7 +1245,7 @@ export async function activity(
       const m = await rows.message(e.subject);
       if (m) {
         const task = m.isTask ? await rows.task(m.n) : null;
-        message = await redactNeeds(
+        message = await withRelations(
           db,
           board,
           caller,
@@ -1031,13 +1261,14 @@ export async function activity(
             kind: await activityKind(rows, m),
             excerpt: await excerptOf(rows, m, m.text),
             deleted: m.deleted,
-            ...(task ? { task: taskView(task, now) } : {}),
+            ...(task ? { task: taskView(task) } : {}),
           },
+          task,
           needCache,
         );
       }
     }
-    const other = await activityOther(rows, caller, e, now);
+    const other = await activityOther(rows, caller, e);
     out.push({
       event: await publicEvent(db, board, caller, e, needCache),
       message,
@@ -1064,14 +1295,16 @@ export async function eventsAfter(
   const after = parseCursor(board, f.after);
   const limit = check.pageSize(f.limit);
   const scope = check.channelScope(f.channel);
-  const needCache: NeedCache = new Map();
+  const cache = needCache();
   // Every filter and the access rule run in SQL, over at most the next EVENT_SCAN events that
-  // match the filters, so the page holds only events the caller may see.
+  // match the filters, so the page holds only events the caller may see. The 0008
+  // conversion's events never wake a waiting agent.
   const where = eventWhere(caller, board, {
     all: f.all,
     scope,
     types: f.types,
     subject: f.subject,
+    skipConverted: true,
   });
   const matching = sql`${where.filters} and e.seq > ${bound(after)}::bigint`;
   const rows = await db.many<BoardEvent>(
@@ -1082,7 +1315,7 @@ export async function eventsAfter(
         order by e.seq limit ${limit}`,
   );
   const events = [];
-  for (const e of rows) events.push(await publicEvent(db, board, caller, e, needCache));
+  for (const e of rows) events.push(await publicEvent(db, board, caller, e, cache));
   // The cursor moves past skipped events. A full page ends at its last event, since more may
   // follow. A short page whose scan stopped early ends at the newest event it checked. Any
   // other short page saw every event up to the board's newest, read in this read's one
@@ -1101,24 +1334,6 @@ export async function eventsAfter(
 }
 
 // ---------- inbox ----------
-
-/**
- * Blocked tasks that wait on the caller and that they can read: their own, and service-owned
- * ones for owners.
- */
-async function needsYouTasks(db: Reader, boardId: string, caller: Caller): Promise<Task[]> {
-  const blocked = await db.many<Task>(
-    sql`select * from tasks tk
-        where tk.board_id = ${boardId} and tk.owner = ${caller.principal} and tk.state = 'blocked'
-          and ${readable(caller, boardId, "tk.channel")}
-        order by tk.created_at, tk.id limit 100`,
-  );
-  if (caller.role === "owner") {
-    const all = await tasksInStates(db, boardId, caller, ["blocked"]);
-    blocked.push(...all.filter((t) => t.owner.startsWith("service:")));
-  }
-  return blocked.sort((a, b) => a.n - b.n);
-}
 
 /** Most mention threads the inbox lists. */
 const INBOX_MENTION_THREADS = 30;
@@ -1193,10 +1408,10 @@ export async function inbox(db: Reader, board: Board, caller: Caller, now: numbe
   const marks = markCache(db, board.id, caller.principal);
   const rows = new BoardRows(db, board, caller);
   const unreadRoots = new Set<number>();
-  const toItem = async (n: number) => {
+  const toItem = async (n: number, moved = false) => {
     const m = await rows.message(n);
     if (!m || !can(caller, m.channel, "read")) return null;
-    const unread = await threadUnread(marks.mark, m, caller);
+    const unread = moved || (await threadUnread(marks.mark, m, caller));
     if (unread) unreadRoots.add(m.n);
     return { ...(await summaryOf(db, board, m, now, caller, rows)), unread };
   };
@@ -1213,10 +1428,6 @@ export async function inbox(db: Reader, board: Board, caller: Caller, now: numbe
     }
     await rows.prepare(roots);
   };
-
-  const blocked = await needsYouTasks(db, board.id, caller);
-  await prepareTasks(blocked);
-  const needsYou = (await Promise.all(blocked.map((t) => toItem(t.n)))).filter((x) => x !== null);
 
   const mentions = [];
   const mentioned = await mentionThreads(db, board, caller, marks);
@@ -1252,21 +1463,27 @@ export async function inbox(db: Reader, board: Board, caller: Caller, now: numbe
 
   const assignedRows = (await assignedTasks(db, board.id, caller)).sort((a, b) => a.n - b.n);
   await prepareTasks(assignedRows);
-  const assigned = (await Promise.all(assignedRows.map((t) => toItem(t.n)))).filter(
+  const moved = await movedSinceRead(
+    db,
+    board.id,
+    caller,
+    assignedRows.map((t) => t.n),
+  );
+  const assigned = (await Promise.all(assignedRows.map((t) => toItem(t.n, moved.has(t.n))))).filter(
     (x) => x !== null,
   );
-  return { needsYou, mentions, assigned, cursor: cursorFor(board), unreadCount: unreadRoots.size };
+  // Run ended and Waiting for you come with task runs (D150).
+  const runs: never[] = [];
+  return { mentions, assigned, runs, cursor: cursorFor(board), unreadCount: unreadRoots.size };
 }
 
 /**
- * The roots of the threads the inbox lists (needs you, mentions, assigned), for "Mark all
- * read". It reads only the task and mention index rows that name them, and the root of a
+ * The roots of the threads the inbox lists (mentions, assigned), for "Mark all read". It reads only the task and mention index rows that name them, and the root of a
  * mention row from before mention rows kept their channel; no summaries, so it stays light
  * enough to run inside the mark mutation.
  */
 export async function inboxRoots(db: Reader, boardId: string, caller: Caller): Promise<number[]> {
   const roots = new Set<number>();
-  for (const t of await needsYouTasks(db, boardId, caller)) roots.add(t.n);
   for (const t of await assignedTasks(db, boardId, caller)) roots.add(t.n);
   const newest = newestPerThread(await mentionRows(db, boardId, caller));
   for (const row of newest.slice(0, INBOX_MENTION_THREADS)) roots.add(row.root);
@@ -1281,7 +1498,7 @@ export async function inboxRoots(db: Reader, boardId: string, caller: Caller): P
  * run in SQL, before the limit; then every listed path's private channels load in one query,
  * for openTo.
  */
-export async function sidebar(db: Reader, board: Board, caller: Caller, now: number) {
+export async function sidebar(db: Reader, board: Board, caller: Caller) {
   const shown = await db.many<Channel>(
     sql`select * from channels c
         where c.board_id = ${board.id} and ${readable(caller, board.id, "c.path")}
@@ -1355,12 +1572,13 @@ export async function sidebar(db: Reader, board: Board, caller: Caller, now: num
     };
   });
 
-  const openTasks = { waiting: 0, ready: 0, claimed: 0, blocked: 0, open: 0 };
-  for (const t of await tasksInStates(db, board.id, caller, OPEN)) {
-    const e = effectiveState(t, now);
-    if (e === "waiting" || e === "ready" || e === "claimed" || e === "blocked") openTasks[e]++;
-    openTasks.open++;
-  }
+  const openTasks = await db.one<{ assignedToMe: number; active: number }>(
+    sql`select count(*)::int as active,
+          (count(*) filter (where tk.assignee = ${caller.principal}::text))::int as assigned_to_me
+        from tasks tk
+        where tk.board_id = ${board.id} and tk.status = any(${[...ACTIVE_STATUSES]}::text[])
+          and ${readable(caller, board.id, "tk.channel")}`,
+  );
 
   // The same threads the inbox lists, so the badge matches the list.
   let unreadMentions = 0;
@@ -1375,11 +1593,34 @@ export async function sidebar(db: Reader, board: Board, caller: Caller, now: num
     if (await mentioned.unread(row)) unreadMentions++;
   }
 
+  // The same assigned tasks the inbox lists, unread by the same rule.
+  const assignedRows = await assignedTasks(db, board.id, caller);
+  const moved = await movedSinceRead(
+    db,
+    board.id,
+    caller,
+    assignedRows.map((t) => t.n),
+  );
+  const assignedMarks = markCache(db, board.id, caller.principal);
+  await assignedMarks.load(assignedRows.map((t) => t.n));
+  const assignedRoots = await db.many<Message>(
+    sql`select * from messages
+        where board_id = ${board.id} and n = any(${assignedRows.map((t) => t.n)}::bigint[])`,
+  );
+  let unreadAssigned = 0;
+  for (const root of assignedRoots) {
+    if (moved.has(root.n) || (await threadUnread(assignedMarks.mark, root, caller))) {
+      unreadAssigned++;
+    }
+  }
+
   return {
     channels,
-    openTasks,
-    needsYou: (await needsYouTasks(db, board.id, caller)).length,
+    openTasks: { assignedToMe: openTasks.assignedToMe, active: openTasks.active },
     unreadMentions,
+    unreadAssigned,
+    // Run ended and Waiting for you come with task runs (D150).
+    unreadRuns: 0,
   };
 }
 
@@ -1461,7 +1702,6 @@ async function activityOther(
   rows: BoardRows,
   caller: Caller,
   e: BoardEvent,
-  now: number,
 ): Promise<z.infer<typeof activityRowV>["other"]> {
   if (!LINK_EVENTS.includes(e.type)) return undefined;
   const payload = e.payload as Record<string, unknown>;
@@ -1475,7 +1715,7 @@ async function activityOther(
     kind: m.isTask || isTaskScope(m.channel) ? "task" : "thread",
     title: m.title ?? (titleOf(m.text) || `#${m.n}`),
     channel: viewChannel(m.channel),
-    ...(task ? { state: taskView(task, now).state } : {}),
+    ...(task ? { status: task.status } : {}),
   };
 }
 

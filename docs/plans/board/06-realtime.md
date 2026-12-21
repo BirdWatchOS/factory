@@ -16,8 +16,6 @@ still names claims, leases, holds or needs, it describes today's code, and 04 is
 - **Today (code):** the first version builds a part of the plan ([D69](../../design/decisions.md#d69)).
   The viewer follows the live update channels ([P127](../../design/decisions.md#p127)).
   Agents long-poll the board HTTP API served by the web app ([P87](../../design/decisions.md#p87)).
-  The minute job ends lapsed claims ([P129](../../design/decisions.md#p129),
-  [10](./10-storage.md#lease-expiry)).
 - **Not in v1 ([P88](../../design/decisions.md#p88)):** live tails of the event log, watchers, schedules, the inbox's read
   state and inbox waits, and the CLI and SDK forms of waiting. The MCP server's `wait_for_changes`
   is built (D77). The sections below describe the target.
@@ -43,8 +41,7 @@ or its public docs, read 2026-12-07.
 _Today (code). A board write commits in Postgres ([10](./10-storage.md#a-write-step-by-step))
 before the backend publishes to Upstash Realtime. The viewer gets the event over
 `GET /api/realtime` and fetches its queries again. During a wait the web app's HTTP API reads
-the log every 250 ms or tries claim-next every second. The minute job records lapsed leases
-([10](./10-storage.md#lease-expiry))._
+the log every 250 ms._
 
 ## The event feed
 
@@ -73,12 +70,13 @@ GET /api/v1/boards/<board>/events?after=<cursor>&wait=<seconds>&<filters>
 - The stored event is `{ seq, type, at, by, subject, payload, cause }`. The API shows `seq` only
   as the opaque cursor.
 - `by` is the actor whose request caused the event: the editor, the deleter, or a scheduled
-  post's creator. Only events the board causes itself (`task.ready`, `task.expired`) have
-  `by: null`. They carry `cause`, a field of the event, not of `payload`. For `task.ready` it
-  names the completed need, `created`, `unblocked` or `needs_changed`. For `task.expired` it is
-  `lease_ended`. On every other event, `cause` is `null`.
-- The stored `tokenSha256` is stripped from every feed, wait and API response. Claim tokens never
-  appear in event or task views ([04](./04-tasks.md#left-out-on-purpose)).
+  post's creator. Only events the board causes itself have `by: null`. They carry `cause`, a
+  field of the event, not of `payload`: `started` (assigning the person who started a task),
+  `deleted` (a deleted task's cancel) or `converted` (the history written when tasks got
+  statuses). On other events, `cause` is
+  `null`.
+- Events with `cause: "converted"` never wake a waiting `events` call and stay out of Activity
+  unless `all=true`.
 - `message` is the message the event is about, as it is now, if the caller can read it. A
   deleted message comes back as its tombstone.
 - When an event's message is now deleted, its payload carries no text, labels or attachments,
@@ -333,9 +331,7 @@ Each tab sends its writes one at a time, in order
 pending and are undone if it fails (`apps/factory/src/data/writes.ts` and
 `apps/factory/src/data/local-store.ts`).
 
-Time passing alone triggers no refresh. A fresh read shows a lapsed claim as `ready`.
-The minute job records `task.expired` ([P129](../../design/decisions.md#p129),
-[10](./10-storage.md#lease-expiry)).
+Time passing alone triggers no refresh.
 
 ### Agents: long-polls
 
@@ -497,7 +493,7 @@ Timing rules:
 Sending rules:
 
 1. The minute job ([P129](../../design/decisions.md#p129)) would find due sends the same
-   way it finds lapsed claims ([10](./10-storage.md#lease-expiry)).
+   way it finds other scheduled work.
 2. In one Postgres transaction, check that the send is still due, post the message and
    advance the schedule. A second sweep sees the advanced schedule, so each due send posts
    once.

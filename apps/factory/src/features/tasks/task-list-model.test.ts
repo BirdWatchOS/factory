@@ -6,7 +6,6 @@ import {
   filterByText,
   groupTasks,
   isMine,
-  isOwnActor,
   sortTasks,
   tasksArgs,
   taskRowReason,
@@ -38,16 +37,16 @@ function summary(
       revision: 1,
       version: 1,
       task: {
-        state: "ready",
-        owner: "user:toan",
+        status: "todo",
+        assignee: null,
+        blockedBy: [],
+        priority: "none",
+        blocking: 0,
+        run: null,
+        statusChangedAt: null,
+        completedAt: null,
+        canceledAt: null,
         createdBy: "user:toan",
-        for: null,
-        needs: [],
-        epoch: 0,
-        claim: null,
-        hold: null,
-        result: null,
-        reason: null,
         updatedAt: Number(id) * 1000,
         ...task,
       },
@@ -63,18 +62,18 @@ describe("validateTasksSearch", () => {
   it("keeps good params and drops defaults and junk", () => {
     expect(
       validateTasksSearch({
+        status: "in_review",
+        creator: 4,
         view: "open",
-        state: "blocked",
         channel: "#eng",
         sort: "oldest",
         q: "  login ",
-        owner: 4,
         assignee: "",
       }),
-    ).toEqual({ state: "blocked", q: "login" });
-    expect(validateTasksSearch({ view: "mine", sort: "lease", state: "nope" })).toEqual({
+    ).toEqual({ status: "in_review", q: "login" });
+    expect(validateTasksSearch({ view: "mine", sort: "updated", status: "nope" })).toEqual({
       view: "mine",
-      sort: "lease",
+      sort: "updated",
     });
   });
 });
@@ -82,45 +81,35 @@ describe("validateTasksSearch", () => {
 describe("tasksArgs", () => {
   it("leaves panel search to the layout and counts only task filters", () => {
     expect(validateTasksSearch({ task: "#12", thread: 5, q: "login" })).toEqual({ q: "login" });
-    expect(activeFilters({ state: "ready", owner: "user:ada", q: "login" })).toBe(2);
+    expect(activeFilters({ status: "todo", creator: "user:ada", q: "login" })).toBe(2);
   });
   it("asks for the view's states in one key order", () => {
-    expect(tasksArgs({})).toEqual({ state: "open", limit: 200 });
-    expect(Object.keys(tasksArgs({ claimedBy: "a", owner: "b", assignee: "c" }))).toEqual([
-      "state",
-      "for",
-      "owner",
-      "claimedBy",
+    expect(tasksArgs({})).toEqual({ status: "open", sort: "created_asc", limit: 200 });
+    expect(Object.keys(tasksArgs({ creator: "b", assignee: "c" }))).toEqual([
+      "status",
+      "assignee",
+      "creator",
+      "sort",
       "limit",
     ]);
-    expect(tasksArgs({ view: "done" }).state).toBe("completed");
-    expect(tasksArgs({ view: "all" }).state).toBe("all");
-    expect(tasksArgs({ view: "done", state: "failed" }).state).toBe("failed");
+    expect(tasksArgs({ view: "done" }).status).toBe("done");
+    expect(tasksArgs({ view: "all" }).status).toBe("all");
+    expect(tasksArgs({ view: "done", status: "canceled" }).status).toBe("canceled");
   });
 });
 
 describe("isMine", () => {
   const me = { principal: "user:toan" };
-  it("counts tasks you own, or that you or your agents are assigned or claimed", () => {
-    expect(isOwnActor("user:toan+claude", "user:toan")).toBe(true);
-    expect(isOwnActor("user:toanx", "user:toan")).toBe(false);
-    expect(isMine(summary("1").root, me)).toBe(true);
-    expect(isMine(summary("2", { owner: "user:ann" }).root, me)).toBe(false);
-    expect(isMine(summary("3", { owner: "user:ann", for: "user:toan+claude" }).root, me)).toBe(
-      true,
-    );
-    expect(
-      isMine(
-        summary("4", { owner: "user:ann", claim: { actor: "user:toan", until: 1, epoch: 1 } }).root,
-        me,
-      ),
-    ).toBe(true);
+  it("counts only tasks assigned to the current person", () => {
+    expect(isMine(summary("1").root, me)).toBe(false);
+    expect(isMine(summary("2", { assignee: "user:toan" }).root, me)).toBe(true);
+    expect(isMine(summary("3", { assignee: "user:ann" }).root, me)).toBe(false);
   });
 });
 
 describe("filterByText", () => {
   it("matches every word against number, title, labels and people", () => {
-    const rows = [summary("1"), summary("22", { for: "user:ann" })];
+    const rows = [summary("1"), summary("22", { assignee: "user:ann" })];
     expect(filterByText(rows, "task 22").map((s) => s.root.id)).toEqual(["22"]);
     expect(filterByText(rows, "#1").map((s) => s.root.id)).toEqual(["1"]);
     expect(filterByText(rows, "ANN").map((s) => s.root.id)).toEqual(["22"]);
@@ -151,30 +140,29 @@ describe("filterByText", () => {
 });
 
 describe("sortTasks", () => {
-  it("sorts by number, update or lease", () => {
+  it("sorts by number or recent activity", () => {
     const rows = [
-      summary("2", { claim: { actor: "a", until: 500, epoch: 1 }, state: "claimed" }),
+      summary("2", { status: "in_progress" }),
       summary("1", { updatedAt: 9000 }),
-      summary("3", { claim: { actor: "a", until: 100, epoch: 1 }, state: "claimed" }),
+      summary("3", { status: "in_progress" }),
     ];
     const ids = (list: TaskSummary[]) => list.map((s) => s.root.id);
     expect(ids(sortTasks(rows, "oldest"))).toEqual(["1", "2", "3"]);
     expect(ids(sortTasks(rows, "newest"))).toEqual(["3", "2", "1"]);
     expect(ids(sortTasks(rows, "updated"))).toEqual(["1", "3", "2"]);
-    expect(ids(sortTasks(rows, "lease"))).toEqual(["3", "2", "1"]);
   });
 });
 
 describe("groupTasks", () => {
   it("puts what needs attention first and drops empty groups", () => {
     const groups = groupTasks([
-      summary("1", { state: "ready" }),
-      summary("2", { state: "blocked" }),
-      summary("3", { state: "ready" }),
+      summary("1", { status: "todo" }),
+      summary("2", { status: "in_review" }),
+      summary("3", { status: "todo" }),
     ]);
     expect(groups.map((g) => [g.label, g.entries.length])).toEqual([
-      ["Needs attention", 1],
-      ["Ready", 2],
+      ["Todo", 2],
+      ["In Review", 1],
     ]);
   });
 
@@ -186,24 +174,20 @@ describe("groupTasks", () => {
 });
 
 describe("taskRowReason", () => {
-  it("explains dependencies, holds and failures without stale reasons on active work", () => {
-    expect(taskRowReason(summary("22", { state: "waiting", needs: ["17", "18"] }).root)).toBe(
-      "Waiting for #17, #18",
-    );
+  it("shows only unfinished blockers, independently of the task's status", () => {
     expect(
       taskRowReason(
-        summary("20", {
-          state: "blocked",
-          hold: { reason: "Need the failing trace", kind: "needs_input", by: "user:toan", at: 1 },
+        summary("22", {
+          status: "in_progress",
+          blockedBy: [
+            { id: "17", status: "todo" },
+            { id: "18", status: "in_review" },
+            { id: "19", status: "done" },
+            { id: "20", status: "canceled" },
+          ],
         }).root,
       ),
-    ).toBe("Need the failing trace");
-    expect(taskRowReason(summary("21", { state: "failed", reason: "Build failed" }).root)).toBe(
-      "Build failed",
-    );
-    expect(
-      taskRowReason(summary("17", { state: "claimed", reason: "Old failure" }).root),
-    ).toBeNull();
+    ).toBe("Blocked by #17, #18");
     expect(taskRowReason(summary("16").root)).toBeNull();
   });
 });

@@ -39,10 +39,10 @@ describe("link order", () => {
     const privateRow: LinkView = { kind: "thread", private: true };
     const input = [
       privateRow,
-      link("1", "task", { state: "completed" }),
+      link("1", "task", { status: "done" }),
       link("9", "thread", { lastActivityAt: 5 }),
-      link("4", "task", { state: "blocked" }),
-      link("2", "task", { state: "waiting" }),
+      link("4", "task", { status: "in_review" }),
+      link("2", "task", { status: "backlog" }),
       link("8", "thread", { lastActivityAt: 10 }),
     ];
     expect(sortLinks(input).map((item) => ("id" in item ? item.id : "private"))).toEqual([
@@ -84,9 +84,18 @@ describe("picker candidates", () => {
       createdAt: 0,
       author: { actor: "user:a", principal: "user:a", profile: null },
     };
-    expect(mergeCandidates([searchCandidates([hit, { ...hit, id: "32" }])], ["thread"])).toEqual([
-      { id: "12", kind: "thread", title: "Root title", channel: "eng" },
-    ]);
+    expect(
+      mergeCandidates(
+        [
+          searchCandidates([
+            hit,
+            { ...hit, id: "32" },
+            { ...hit, kind: "direct", root: "40", channel: null },
+          ]),
+        ],
+        ["thread"],
+      ),
+    ).toEqual([{ id: "12", kind: "thread", title: "Root title", channel: "eng" }]);
   });
   it("accepts only safe positive message numbers", () => {
     expect(rootNumber(" #12 ")).toBe("12");

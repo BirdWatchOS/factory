@@ -42,7 +42,6 @@ export const CHANNEL_SHORTCUTS = [NEW_THREAD_SHORTCUT];
 export const TASK_SHORTCUTS: readonly Pick<Shortcut, "keys" | "label">[] = [
   { keys: ["/"], label: "Find tasks" },
   { keys: ["c"], label: "New task" },
-  { keys: ["n"], label: "Claim next task" },
 ];
 
 const MAC_KEYS: Record<string, string> = {
