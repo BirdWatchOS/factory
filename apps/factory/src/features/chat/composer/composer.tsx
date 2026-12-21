@@ -392,6 +392,7 @@ function LiveComposer({
     onFocus: noteComposerFocus,
     onFiles: takeFiles,
     onAttach: openPicker,
+    messageBox: true,
   });
   const isEmpty = useEditorState({ editor, selector: ({ editor: e }) => e?.isEmpty ?? true });
   const pickerTip = useSharedTooltip(ADD_EMOJI_TIP, !!editor);

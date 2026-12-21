@@ -21,7 +21,7 @@ import type { Editor } from "@tiptap/core";
 import type { Node as PMNode } from "@tiptap/pm/model";
 import { useEditorState } from "@tiptap/react";
 import { ALargeSmall, AtSignIcon, SmileIcon } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { EmojiPicker } from "~/components/emoji-picker";
 import { ComposerCard } from "~/features/chat/composer";
@@ -59,6 +59,11 @@ interface FirstMessageProps {
   placeholder: string;
   /** A send is on its way: the box waits. */
   pending: boolean;
+  /**
+   * Files started the conversation and the text moves to its message box: the box is read-only,
+   * so nothing typed meanwhile is left behind in this draft.
+   */
+  locked?: boolean;
   /** Sends the text with its key; resolves true once the conversation has it. */
   onSend: (text: string, idempotencyKey: string) => Promise<boolean>;
   /** Called once a send landed and the box is empty again. */
@@ -100,6 +105,7 @@ function LiveFirstMessage({
   people,
   placeholder,
   pending,
+  locked = false,
   onSend,
   onSent,
   onFiles,
@@ -167,7 +173,15 @@ function LiveFirstMessage({
     onChange,
     onFiles: (picked) => takeFiles(picked, true),
     onAttach: openPicker,
+    messageBox: true,
   });
+  // Tiptap's editable flag follows `locked`. The text typed so far is saved first, so it is in
+  // the draft when it moves; no update is sent, so the draft is not written again after.
+  useEffect(() => {
+    if (!editor || editor.isEditable === !locked) return;
+    if (locked) saveDraft.flush();
+    editor.setEditable(!locked, false);
+  }, [editor, locked, saveDraft]);
   const isEmpty = useEditorState({ editor, selector: ({ editor: e }) => e?.isEmpty ?? true });
   const pickerTip = useSharedTooltip(ADD_EMOJI_TIP, !!editor);
 

@@ -488,7 +488,8 @@ Rules:
   with an event by the board (`by: null`, `cause: "started"`). A service never gets assigned.
 - `blockedBy` lists up to 20 task IDs as strings: the tasks this one is blocked by. Each must
   exist, be readable, not be deleted or canceled, and not make a cycle; anything else is
-  `400 invalid_needs`. A blocker never stops a move: a blocked task can still move to any
+  `400 invalid_needs`. For a cycle, the message names the task that this one already blocks,
+  directly or through other tasks. A blocker never stops a move: a blocked task can still move to any
   status. In a batch, a blocker may also be `{ "key": "<key>" }` for a task in the same batch. A
   batch is 1 to 100 standalone tasks, all or nothing.
 - `tasks/<id>/update` needs `post` on tasks, as every board member has. Any member may move any

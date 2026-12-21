@@ -232,7 +232,7 @@ The opening post comes first: author, time, body and reactions. Below it is **Li
 | Private thread | Muted "a private thread", not clickable, without number or title.                                                                                                                                                                                              |
 | Private task   | On a task, a blocker or a blocked task in a channel you cannot read: muted "a private task" with its status, not clickable, without number or title. It counts in Linked and its group, and an open one shows the Blocked flag as "Blocked by a private task". |
 
-Allowed rows offer a remove × on hover; it takes the place of the row's meta, which hides meanwhile. **Link…** opens a picker that searches threads and tasks by title or number; Enter links the selection. **Create task** opens New task with this title prefilled and links the created task to this thread. With no links, only those two buttons show in one quiet row. Link access and private ends follow [03 · Links](./03-model.md#links) (Proposed, P107).
+Allowed rows offer a remove × on hover; it takes the place of the row's meta, which hides meanwhile. **Link…** opens a picker that searches threads and tasks by title or number; Enter links the selection, once the search for what is typed has answered. A blocker the server refuses, such as one that would make a loop through other tasks, stays in the picker with the server's reason. **Create task** opens New task with this title prefilled and links the created task to this thread. With no links, only those two buttons show in one quiet row. Link access and private ends follow [03 · Links](./03-model.md#links) (Proposed, P107).
 
 The discussion follows: replies as chat, with reactions, editing, pending and failed rows. The composer is pinned at the bottom with **Reply…**.
 
@@ -368,7 +368,8 @@ Vercel's inspector has neither; v1 has both (search is Decided, D74).
   (Proposed, P108)
 - **Mod+B** shows or hides the sidebar, **Mod+Alt+B** the right panel. **Esc** closes the panel,
   or with no panel open marks the channel read, as in Slack; the shortcuts list says so. **Alt+Up** and **Alt+Down** move between
-  channels. **?** lists every shortcut.
+  channels, from the page or from a message box; other fields keep those keys for the caret or
+  to open a list. **?** lists every shortcut.
 
 ## Settings
 

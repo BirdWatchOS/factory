@@ -42,6 +42,11 @@ export interface ComposerEditorConfig {
   onAttach?: () => boolean;
   /** Once, when the editor holds its first text (before anyone can type). */
   onCreate?: (editor: Editor) => void;
+  /**
+   * A box that sends messages (not a message being edited or a field). Alt+Up and Alt+Down move
+   * between channels from it, as in Slack (MESSAGE_BOX in shell/shortcuts.ts).
+   */
+  messageBox?: boolean;
 }
 
 /** Tiptap puts the editor on its view's DOM node. */
@@ -81,6 +86,7 @@ export function useComposerEditor(config: ComposerEditorConfig): Editor | null {
           "aria-label": config.ariaLabel,
           "aria-autocomplete": "list",
           "aria-haspopup": "listbox",
+          ...(config.messageBox ? { "data-message-box": "" } : {}),
         },
         handleKeyDown: (_view: EditorView, event: KeyboardEvent) => {
           if (

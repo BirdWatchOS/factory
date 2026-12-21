@@ -106,6 +106,15 @@ export function rankByTitle(roots: readonly PickedRoot[], query: string): Picked
     .map((each) => each.root);
 }
 
+/**
+ * Whether the picker's Enter waits instead of picking the highlighted row: while a title search
+ * runs, the rows on screen answer an older or shorter query (the last results stay up while the
+ * next load), so the root that matches what is typed may not be among them yet.
+ */
+export function holdsEnter(key: string, searching: boolean): boolean {
+  return key === "Enter" && searching;
+}
+
 /** Accept only a complete positive message number. */
 export function rootNumber(query: string): string | null {
   const match = /^#?([1-9]\d*)$/.exec(query.trim());
@@ -166,7 +175,9 @@ export function addRelations(isTask: boolean, status?: TaskStatus): Relation[] {
  * Why a candidate cannot be picked for this relation, or null when it can: a task already in
  * the opposite relation would make a loop (A blocking B and B blocking A, which the server
  * refuses), and a Canceled task cannot become a blocker. The picker lists it, disabled, with
- * the reason, so it never looks missing.
+ * the reason, so it never looks missing. A longer loop, through tasks this root's read does not
+ * list, is found by the server: the picker then shows its reason beside the task
+ * (linked-section.tsx).
  */
 export function unavailableReason(
   relation: Relation,

@@ -10,6 +10,7 @@ import {
   focusIndexAfterRemove,
   linkedCount,
   linkedGroups,
+  holdsEnter,
   rankByTitle,
   mergeCandidates,
   mergeGroups,
@@ -181,6 +182,17 @@ describe("a task's Linked groups", () => {
       "2",
     );
     expect(rankByTitle(hits, "").map((root) => root.id)).toEqual(["71", "70", "69"]);
+  });
+
+  it("waits on Enter while the rows on screen are an older search's, which may lack the match", () => {
+    const titled = (id: string, title: string): PickedRoot => ({ ...pick(id, "task"), title });
+    // The results kept up from "e2e-dm link" (or cut at the search's limit) have no "link B".
+    const stale = [titled("71", "[e2e] e2e-dm link C"), titled("72", "[e2e] e2e-dm link D")];
+    expect(rankByTitle(stale, "e2e-dm link B")[0]?.id).toBe("71");
+    // So Enter does nothing until the search for "e2e-dm link B" answers.
+    expect(holdsEnter("Enter", true)).toBe(true);
+    expect(holdsEnter("ArrowDown", true)).toBe(false);
+    expect(holdsEnter("Enter", false)).toBe(false);
   });
 
   it("keeps a thread's links as one group with no heading, in the server's order", () => {

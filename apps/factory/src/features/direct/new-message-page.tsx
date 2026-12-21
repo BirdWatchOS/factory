@@ -211,6 +211,8 @@ function StartConversation({
   const started = useRef<string | null>(null);
   const filesEnabled = useFilesEnabled();
   const attaching = useRef(false);
+  // From a file pick until the conversation's page opens, the first message box is read-only.
+  const [locked, setLocked] = useState(false);
   /**
    * Files need the conversation's own board: start it (without a message), put the files and
    * the text written so far into its message box, and open it. The files upload there.
@@ -218,6 +220,7 @@ function StartConversation({
   const attach = (picked: Picked, options: { pasted: boolean }) => {
     if (attaching.current) return;
     attaching.current = true;
+    setLocked(true);
     start.mutateAsync({ people }).then(
       (conversation) => {
         attaching.current = false;
@@ -233,6 +236,7 @@ function StartConversation({
       () => {
         // The error shows as a toast; the text stays here.
         attaching.current = false;
+        setLocked(false);
       },
     );
   };
@@ -271,6 +275,7 @@ function StartConversation({
           });
         }}
         onFiles={attach}
+        locked={locked}
         pending={start.isPending}
         people={people.map((handle) => `user:${handle}`)}
         placeholder={placeholder}

@@ -456,7 +456,13 @@ function ThreadBody({
   // The link picker suggests the threads and tasks opened last (features/links/recent-roots.ts).
   useRememberOpened(board, root.deleted || isPendingId(root.id) ? null : root.id);
   const taskOpening = Boolean(root.task) && !root.deleted;
-  const linkedTotal = thread.links.length + thread.needs.length + thread.dependents.length;
+  // Every row of the Linked section, the private blockers and blocked tasks included.
+  const linkedTotal =
+    thread.links.length +
+    thread.needs.length +
+    thread.dependents.length +
+    (thread.privateNeeds?.length ?? 0) +
+    (thread.privateDependents?.length ?? 0);
   const canLink = rights.post && !root.deleted;
 
   const replies = pages.replies;
