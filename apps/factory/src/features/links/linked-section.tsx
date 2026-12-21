@@ -20,7 +20,7 @@ import {
 import { Suspense, useEffect, useRef, useState } from "react";
 
 import { Avatar } from "~/components/avatar";
-import { TaskStateGlyph, taskStateLabel } from "~/components/task-state";
+import { TaskStatusGlyph, taskStatusLabel } from "~/components/task-status";
 import { isPrivateLink, type LinkView, type ReadableLink } from "~/data/queries";
 import { useUnlinkMutation } from "~/features/chat/mutations";
 import { NewTaskDialog } from "~/shell/lazy-dialogs";
@@ -109,7 +109,7 @@ export function LinkedSection({
         ) : null}
       </div>
       {links.map((item, index) => {
-        // oxlint-disable react/no-array-index-key -- private links have no identifiers and these rows hold no state
+        // oxlint-disable react/no-array-index-key -- private links have no identifiers and these rows hold no status
         if (isPrivateLink(item))
           return (
             <div
@@ -215,8 +215,8 @@ function LinkRow({
         <span className="flex shrink-0">
           {item.kind === "thread" ? (
             <MessagesSquareIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-          ) : item.state ? (
-            <TaskStateGlyph state={item.state} tooltip={false} />
+          ) : item.status ? (
+            <TaskStatusGlyph status={item.status} tooltip={false} />
           ) : (
             <ListTodoIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
           )}
@@ -236,19 +236,19 @@ function LinkRow({
         >
           {item.kind === "task" ? (
             <>
-              {item.state ? (
+              {item.status ? (
                 <span
                   className={cn(
-                    item.state === "claimed" && "text-warning-foreground",
-                    item.state === "blocked" && "text-destructive-foreground",
+                    item.status === "in_progress" && "text-warning-foreground",
+                    item.status === "in_review" && "text-success-foreground",
                   )}
                 >
-                  {taskStateLabel(item.state)}
+                  {taskStatusLabel(item.status)}
                 </span>
               ) : null}
               {actor ? (
                 <>
-                  {item.state ? <span aria-hidden="true">·</span> : null}
+                  {item.status ? <span aria-hidden="true">·</span> : null}
                   <Avatar actor={actor} size="2xs" />
                   <span className="min-w-0 truncate">{actorParts(actor).name}</span>
                 </>

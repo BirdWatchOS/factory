@@ -11,7 +11,7 @@ import { useQuery } from "@tanstack/react-query";
 import { CheckIcon, MessagesSquareIcon, ListTodoIcon } from "lucide-react";
 import { useState } from "react";
 
-import { TaskStateGlyph, taskStateLabel } from "~/components/task-state";
+import { TaskStatusGlyph, taskStatusLabel } from "~/components/task-status";
 import { q } from "~/data/queries";
 import { useMessageSearch } from "~/features/search/queries";
 import { taskQueries } from "~/features/tasks/queries";
@@ -65,7 +65,7 @@ export function RootPicker({
               kind: "task",
               title: item.title ?? titleOf(item.root.text),
               channel: item.root.channel,
-              state: item.root.task.state,
+              status: item.root.task.status,
             },
           ]
         : [],
@@ -120,8 +120,8 @@ export function RootPicker({
                 icon={
                   root.kind === "thread" ? (
                     <MessagesSquareIcon aria-hidden className="size-4 text-muted-foreground" />
-                  ) : root.state ? (
-                    <TaskStateGlyph state={root.state} tooltip={false} />
+                  ) : root.status ? (
+                    <TaskStatusGlyph status={root.status} tooltip={false} />
                   ) : (
                     <ListTodoIcon aria-hidden className="size-4 text-muted-foreground" />
                   )
@@ -131,8 +131,8 @@ export function RootPicker({
                   <span className="truncate text-xs text-muted-foreground">
                     {root.kind === "thread"
                       ? `#${root.channel ?? ""}`
-                      : root.state
-                        ? `Task · ${taskStateLabel(root.state)}`
+                      : root.status
+                        ? `Task · ${taskStatusLabel(root.status)}`
                         : "Task"}
                   </span>
                 }

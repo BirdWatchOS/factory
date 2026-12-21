@@ -267,8 +267,7 @@ packages/backend/            The backend workspace (@birdwatch/factory-backend, 
                              security and admin actions, each in its change's transaction,
                              with the IP address and browser from lib/request.ts; audit.ts
                              deletes rows older than 365 days. jobs.ts runs the
-                             scheduled jobs (P129). timers.ts handles lease expiry and old
-                             idempotency keys. seed.ts sets up the first owner and board.
+                             scheduled jobs (P129). timers.ts deletes old idempotency keys. seed.ts sets up the first owner and board.
                              loadBoard.ts seeds and removes the load-test board `load`
                              (P142).
                              realtime.ts publishes live updates and serves the stream.

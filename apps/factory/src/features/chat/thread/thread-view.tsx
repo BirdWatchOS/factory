@@ -7,6 +7,8 @@
 // lands, and a page that fails shows a Try again row. Once you settle, three pages stay rendered,
 // or four while the screen sits across two of them.
 // It follows new replies and marks the thread read up to the replies you have actually seen.
+// A task's chat also shows its history (status, assignee and priority changes) as quiet rows
+// between the replies, in time order (features/tasks/task-history.ts).
 // After t3code@cba2f06 apps/web/src/components/ChatView.tsx (scroller column with the composer
 // under it) and apps/web/src/components/chat/MessagesTimeline.tsx.
 import {
@@ -76,6 +78,9 @@ import { UnreadDivider } from "~/features/chat/timeline/unread-divider";
 import { useDocumentActive } from "~/features/chat/use-document-active";
 import { LinkedSection } from "~/features/links/linked-section";
 import { TaskDetails } from "~/features/tasks/task-details";
+import { mergeTaskHistory } from "~/features/tasks/task-history";
+import { TaskHistoryRow } from "~/features/tasks/task-history-row";
+import { TASK_PANEL_KEYS, taskTargetKey } from "~/features/tasks/task-keys";
 import { taskTitle } from "~/features/tasks/task-title";
 import { titleOf } from "~/lib/board";
 import { taskSearch, threadSearch } from "~/lib/navigation";
@@ -250,12 +255,23 @@ export function ThreadView({
     onClose();
   };
 
+  // An open task takes S, P, A, L and I (features/tasks/task-keys.ts), also with nothing
+  // focused: the letters stay out of the reply box.
+  const taskKeys =
+    data?.root.task && !data.root.deleted && !misaddressed
+      ? {
+          "data-task-target": taskTargetKey("panel", board, data.root.id),
+          ...(data.rights.post ? { "data-surface-launcher-keys": TASK_PANEL_KEYS } : {}),
+        }
+      : {};
+
   return (
     <section
       aria-labelledby={headingId}
       className="relative flex h-full min-h-0 w-full min-w-0 flex-col bg-background"
       onKeyDown={onKeyDown}
       ref={panel}
+      {...taskKeys}
       {...drop.dropProps}
     >
       {drop.overlay}
@@ -279,7 +295,7 @@ export function ThreadView({
         rights={data?.rights}
         task={
           data?.root.task && !data.root.deleted
-            ? { root: data.root, rights: data.rights }
+            ? { root: data.root, canEdit: data.rights.post }
             : undefined
         }
       />
@@ -402,6 +418,17 @@ function ThreadBody({
     () => buildTimeline(replies, { timeZone: zone, newAfter, me: me.actor }),
     [replies, zone, newAfter, me.actor],
   );
+  // The task's history between the loaded replies: from the first loaded reply (or the start,
+  // with the opening post loaded) to the last (or now, at the live end).
+  const taskEvents = root.task && !root.deleted ? thread.taskEvents : undefined;
+  const items = useMemo(
+    () =>
+      mergeTaskHistory(rows, taskEvents ?? [], {
+        from: showOpening ? null : (rows[0]?.message.createdAt ?? Number.POSITIVE_INFINITY),
+        to: atLiveEnd ? null : (rows.at(-1)?.message.createdAt ?? Number.NEGATIVE_INFINITY),
+      }),
+    [rows, taskEvents, showOpening, atLiveEnd],
+  );
   const byKey = useMemo(() => {
     const map = new Map<string, TimelineMessage>(rows.map((row) => [row.key, row.message]));
     map.set("root", root);
@@ -485,7 +512,9 @@ function ThreadBody({
     .filter((n) => n !== null);
   const onlyAbove =
     visibleNumbers.length === 0 &&
-    visibility.visibleMessageIds.some((key) => !key.startsWith("retry-"));
+    visibility.visibleMessageIds.some(
+      (key) => !key.startsWith("retry-") && !key.startsWith("event:"),
+    );
   if (onlyAbove && rootN !== null) visibleNumbers.push(rootN);
   const lowestShown = visibleNumbers.length > 0 ? Math.min(...visibleNumbers) : null;
   const highestShown = visibleNumbers.length > 0 ? Math.max(...visibleNumbers) : null;
@@ -912,13 +941,7 @@ function ThreadBody({
                   messageId="task"
                   role="article"
                 >
-                  <TaskDetails
-                    embedded
-                    board={board}
-                    rights={rights}
-                    root={root}
-                    task={root.task}
-                  />
+                  <TaskDetails board={board} canEdit={rights.post} root={root} task={root.task} />
                   <div className={cn(PANEL_INSET_CLASS)}>
                     <MessageRow hideBody message={root} tabStop={lastKey === undefined} />
                   </div>
@@ -971,32 +994,52 @@ function ThreadBody({
                 </MessageScrollerItem>
               ) : null}
               {[
-                ...rows.map((row, index) => (
-                  <MessageScrollerItem
-                    className={cn(
-                      ROW_ITEM,
-                      row.grouped
-                        ? row.unread || index === 0 || rows[index - 1]?.grouped
-                          ? "pt-1"
-                          : "pt-0.5"
-                        : !row.unread && index > 0 && "pt-3",
-                    )}
-                    key={row.key}
-                    messageId={row.key}
-                  >
-                    {row.unread ? (
-                      <div className="scroll-mt-11" data-panel-section-label="new">
-                        <UnreadDivider />
-                      </div>
-                    ) : null}
-                    <MessageRow
-                      flash={flashKey === row.key}
-                      grouped={row.grouped}
-                      message={row.message}
-                      tabStop={row.key === lastKey}
-                    />
-                  </MessageScrollerItem>
-                )),
+                ...items.map((item, index) => {
+                  const previous = items[index - 1];
+                  if (item.kind === "history") {
+                    return (
+                      <MessageScrollerItem
+                        className={cn(ROW_ITEM, previous?.kind === "history" ? "pt-0" : "pt-2")}
+                        key={item.entry.key}
+                        messageId={item.entry.key}
+                        role="article"
+                      >
+                        <TaskHistoryRow entry={item.entry} />
+                      </MessageScrollerItem>
+                    );
+                  }
+                  const { row } = item;
+                  // A history row breaks a group: the next reply shows its author again.
+                  const grouped = row.grouped && previous?.kind !== "history";
+                  return (
+                    <MessageScrollerItem
+                      className={cn(
+                        ROW_ITEM,
+                        grouped
+                          ? row.unread ||
+                            index === 0 ||
+                            (previous?.kind === "message" && previous.row.grouped)
+                            ? "pt-1"
+                            : "pt-0.5"
+                          : !row.unread && index > 0 && "pt-3",
+                      )}
+                      key={row.key}
+                      messageId={row.key}
+                    >
+                      {row.unread ? (
+                        <div className="scroll-mt-11" data-panel-section-label="new">
+                          <UnreadDivider />
+                        </div>
+                      ) : null}
+                      <MessageRow
+                        flash={flashKey === row.key}
+                        grouped={grouped}
+                        message={row.message}
+                        tabStop={row.key === lastKey}
+                      />
+                    </MessageScrollerItem>
+                  );
+                }),
                 // One list with the replies, so a waiting send's item stays mounted when its
                 // pending row takes its key.
                 ...waiting.map((send) => (
@@ -1048,7 +1091,7 @@ function ThreadBody({
                 ? {
                     kind: "task",
                     title: taskTitle(root),
-                    state: root.task.state,
+                    state: root.task.status,
                   }
                 : {
                     kind: "thread",
@@ -1078,7 +1121,9 @@ function ThreadBody({
         style={{ scrollbarGutter: "stable", paddingTop: COMPOSER_GAP_PX }}
       >
         <Composer
-          autoFocus
+          // A task opens without the cursor in its reply box, so S, P, A, L and I change it at
+          // once (features/tasks/task-keys.ts); a click, Tab or typing another letter starts a reply.
+          autoFocus={!root.task}
           // Esc in an empty reply box closes the thread, as the close button's tooltip says.
           onEscape={({ empty }) => {
             if (!empty) return false;

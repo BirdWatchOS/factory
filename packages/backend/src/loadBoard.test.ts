@@ -234,59 +234,52 @@ test("the cap cases are planted where the checks expect them", async () => {
   ).toBe(sizes.longUnread);
   expect(facts.viewers).toEqual(["viewer"]);
 
-  // The task many others need is ready and has exactly the planted dependents.
-  expect(facts.manyNeed.dependents).toBe(sizes.waitingOnMany);
-  const states = await t.run((db) =>
-    db.many<{ state: string; count: number }>(
-      sql`select state, count(*)::int as count from tasks where board_id = ${b} group by state`,
+  // The task many others are blocked by is To Do and has exactly the planted dependents.
+  expect(facts.manyNeed.dependents).toBe(sizes.blockedByMany);
+  const statuses = await t.run((db) =>
+    db.many<{ status: string; count: number }>(
+      sql`select status, count(*)::int as count from tasks where board_id = ${b} group by status`,
     ),
   );
-  const byState = Object.fromEntries(states.map((r) => [r.state, r.count]));
-  expect(byState).toEqual({
-    completed: sizes.completed,
+  const byStatus = Object.fromEntries(statuses.map((r) => [r.status, r.count]));
+  expect(byStatus).toEqual({
+    done: sizes.done,
     canceled: sizes.canceled,
-    failed: sizes.failed,
-    blocked: sizes.blocked,
-    waiting: sizes.waitingOnMany + sizes.waitingOther,
-    ready: sizes.readyUntakable + sizes.readyRest + 2,
+    in_review: sizes.inReview,
+    in_progress: sizes.inProgress,
+    todo: sizes.blockedByMany + sizes.blockedOther + sizes.todo + 2,
   });
-
-  // Every other ready task is older than the takable one, and none is lt-0001's to take.
+  // Every priority is spread across the tasks, and every assignee is a person.
+  const priorities = await t.run((db) =>
+    db.many<{ priority: number }>(
+      sql`select distinct priority from tasks where board_id = ${b} order by priority`,
+    ),
+  );
+  expect(priorities.map((r) => r.priority)).toEqual([0, 1, 2, 3, 4]);
   expect(
     await count(
       t,
       sql`select count(*)::int as count from tasks
-          where board_id = ${b} and state = 'ready' and n <> ${facts.takable.n}
-            and (n > ${facts.takable.n} or assignee = ${facts.takable.actor}
-              or (assignee is null and owner = 'user:lt-0001'))`,
+          where board_id = ${b} and assignee is not null
+            and (assignee like '%+%' or assignee not like 'user:%')`,
     ),
   ).toBe(0);
-  expect(
-    await count(
-      t,
-      sql`select count(*)::int as count from tasks
-          where board_id = ${b} and state = 'ready' and assignee is null
-            and owner in (select 'user:lt-' || lpad(g::text, 4, '0') from generate_series(2, 50) g)`,
-    ),
-  ).toBeGreaterThanOrEqual(sizes.readyUntakable);
-
-  // At this size claim-next sees every ready task, so lt-0001+ltbot-01 takes the one it may.
+  // An agent's token lists To Do tasks with the new filters.
   const lt1 = tokens.find((x) => x.handle === "lt-0001")!;
   expect(lt1.profile).toBe("ltbot-01");
   const response = await handleBoardApi(
-    new Request("https://factory.test/api/v1/boards/load/tasks/claim", {
-      method: "POST",
-      headers: {
-        authorization: `Bearer ${lt1.token}`,
-        "x-board-profile": "ltbot-01",
-        "content-type": "application/json",
-      },
-      body: "{}",
+    new Request("https://factory.test/api/v1/boards/load/tasks?status=todo&priority=urgent", {
+      headers: { authorization: `Bearer ${lt1.token}`, "x-board-profile": "ltbot-01" },
     }),
   );
   expect(response.status).toBe(200);
-  const claimed = (await response.json()) as { task: { id: string } | null };
-  expect(claimed.task?.id).toBe(String(facts.takable.n));
+  const listed = (await response.json()) as {
+    tasks: unknown[];
+    counts: { todo: number };
+    priorityCounts: { urgent: number };
+  };
+  expect(listed.tasks.length).toBe(listed.priorityCounts.urgent);
+  expect(listed.counts.todo).toBeGreaterThan(0);
 
   // The needle's strong hits sit only in channels neither lt-0001 nor the viewer is in, and the
   // readable hits in ci/build and area-02.

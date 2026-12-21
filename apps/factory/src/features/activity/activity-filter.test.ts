@@ -22,18 +22,22 @@ function event(thread: string | null): ActivityRow {
 describe("filterActivityStories", () => {
   const stories = groupEvents([event("21"), event("22"), event(null)], () => "today");
   const tasks = [
-    { root: { id: "21", task: { state: "blocked" as const } } },
-    { root: { id: "22", task: { state: "failed" as const } } },
+    { root: { id: "21", task: { blockedBy: [{ status: "todo" as const }] } } },
+    {
+      root: {
+        id: "22",
+        task: { blockedBy: [{ status: "done" as const }, { status: "canceled" as const }] },
+      },
+    },
   ];
   it("keeps all stories when clear and uses the current state when selected", () => {
     expect(filterActivityStories(stories, undefined, tasks)).toBe(stories);
     expect(filterActivityStories(stories, "blocked", tasks).map((s) => s.thread)).toEqual(["21"]);
-    expect(filterActivityStories(stories, "failed", tasks).map((s) => s.thread)).toEqual(["22"]);
   });
   it("excludes board events and tasks that have since changed state", () => {
     expect(
-      filterActivityStories(stories, "blocked", [{ root: { id: "21", task: { state: "ready" } } }]),
+      filterActivityStories(stories, "blocked", [{ root: { id: "21", task: { blockedBy: [] } } }]),
     ).toEqual([]);
-    expect(filterActivityStories(stories, "failed", [])).toEqual([]);
+    expect(filterActivityStories(stories, "blocked", [])).toEqual([]);
   });
 });

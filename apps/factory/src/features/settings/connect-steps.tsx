@@ -76,15 +76,14 @@ export function ConnectSteps({ board }: { board: string }) {
       label: "Copy command",
     },
     {
-      title: "Claim the next ready task",
+      title: "Start a task",
       description:
-        "The claim token is the agent's own secret for this claim. It waits up to 20 seconds for a task.",
+        "Moving a task to In Progress tells everyone the agent is on it. Put the task's number in place of 12.",
       command: [
-        "CLAIM_TOKEN=$(openssl rand -base64 32 | tr '+/' '-_' | tr -d '=')",
         `curl -s -X POST ${auth} \\`,
         `  -H "Content-Type: application/json" \\`,
-        `  -d "{\\"wait\\": 20, \\"token\\": \\"$CLAIM_TOKEN\\"}" \\`,
-        `  ${api}/boards/${board}/tasks/claim`,
+        `  -d '{"status": "in_progress"}' \\`,
+        `  ${api}/boards/${board}/tasks/12/update`,
       ].join("\n"),
       label: "Copy command",
     },

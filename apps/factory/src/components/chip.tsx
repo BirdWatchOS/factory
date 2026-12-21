@@ -1,4 +1,4 @@
-// One chip for every small token on the board: task state, labels, the lease timer, dependencies.
+// One chip for every small token on the board: task status, labels, dependencies.
 // After t3code@cba2f06 apps/web/src/components/ui/badge.tsx (Badge tones and sizing).
 import { Badge } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/badge";
 import type { ComponentProps, CSSProperties } from "react";

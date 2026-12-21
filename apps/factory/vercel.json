@@ -11,7 +11,7 @@
     }
   },
   "schedules": {
-    "expire-claims": {
+    "minute-jobs": {
       "schedule": "* * * * *",
       "path": "/api/cron/minute",
       "requestMethod": "GET"

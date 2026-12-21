@@ -3,7 +3,7 @@
 import { matchSorter } from "match-sorter";
 
 import type { Mentionable, SidebarChannel } from "~/data/queries";
-import type { ActivityRow, TaskState } from "~/lib/board";
+import type { ActivityRow, TaskStatus } from "~/lib/board";
 import { activityRoots } from "~/features/activity/story-links";
 import { rootTitle } from "~/features/search/root-target";
 
@@ -18,11 +18,20 @@ export type SwitcherAction =
   | "change-theme"
   | "shortcuts";
 
+/** Actions on the task open in the right panel (features/tasks/task-keys.ts). */
+export type SwitcherTaskAction =
+  | "task-status"
+  | "task-priority"
+  | "task-assign"
+  | "task-assign-me"
+  | "task-label"
+  | "task-copy-link";
+
 export interface RecentRoot {
   id: string;
   channel: string | null;
   title: string | null;
-  state?: TaskState;
+  status?: TaskStatus;
 }
 
 /** Most recent visible activity per root; replies update the root, without adding duplicates. */
@@ -39,9 +48,9 @@ export function pickRecentRoots(rows: readonly ActivityRow[]): RecentRoot[] {
     const root = roots.get(id);
     recent.push({
       id,
-      channel: root?.kind === "task" || root?.task || root?.state ? null : row.event.channel,
+      channel: root?.kind === "task" || root?.task || root?.status ? null : row.event.channel,
       title: root ? rootTitle({ title: root.title, text: root.excerpt, kind: root.kind }) : null,
-      state: root?.task?.state ?? root?.state,
+      status: root?.task?.status ?? root?.status,
     });
     if (recent.length === 5) break;
   }
@@ -55,7 +64,8 @@ export type SwitcherItem =
   | { kind: "page"; value: string; page: SwitcherPage; label: string }
   | { kind: "person"; value: string; person: Mentionable }
   | { kind: "root"; value: string; result: SearchResult }
-  | { kind: "action"; value: string; action: SwitcherAction; label: string };
+  | { kind: "action"; value: string; action: SwitcherAction; label: string }
+  | { kind: "task-action"; value: string; action: SwitcherTaskAction; label: string; key?: string };
 
 export interface SwitcherGroup {
   /** A stable id for the group. */
@@ -79,6 +89,20 @@ export const SWITCHER_ACTIONS: readonly { action: SwitcherAction; label: string 
   { action: "files", label: "Files" },
   { action: "change-theme", label: "Change theme" },
   { action: "shortcuts", label: "Keyboard shortcuts" },
+];
+
+/** Shown while a task you may change is open, with the key that does the same. */
+export const SWITCHER_TASK_ACTIONS: readonly {
+  action: SwitcherTaskAction;
+  label: string;
+  key?: string;
+}[] = [
+  { action: "task-status", label: "Change status…", key: "S" },
+  { action: "task-priority", label: "Set priority…", key: "P" },
+  { action: "task-assign", label: "Assign to…", key: "A" },
+  { action: "task-assign-me", label: "Assign to me", key: "I" },
+  { action: "task-label", label: "Add label…", key: "L" },
+  { action: "task-copy-link", label: "Copy task link" },
 ];
 
 const MAX_CHANNELS = 8;
@@ -109,6 +133,17 @@ const actionItem = ({ action, label }: (typeof SWITCHER_ACTIONS)[number]): Switc
   action,
   label,
 });
+const taskActionItem = ({
+  action,
+  label,
+  key,
+}: (typeof SWITCHER_TASK_ACTIONS)[number]): SwitcherItem => ({
+  kind: "task-action",
+  value: `task-action:${action}`,
+  action,
+  label,
+  ...(key ? { key } : {}),
+});
 const personItem = (person: Mentionable): SwitcherItem => ({
   kind: "person",
   value: `person:${person.actor}`,
@@ -125,7 +160,8 @@ const rootItem = (result: SearchResult): SwitcherItem => ({
  * pages and actions. Typed: the thread for "#12", then matching channels, people and agents, pages,
  * threads and tasks (from the server) and actions. A page or action named exactly what was typed
  * moves to the front, unless a channel path, a person's handle or an agent profile equals it too.
- * Empty groups are left out.
+ * While a task you may change is open, its actions come first ("Task #12"). Empty groups are
+ * left out.
  */
 export function buildSwitcherGroups({
   query,
@@ -133,12 +169,15 @@ export function buildSwitcherGroups({
   people,
   messages,
   recent = [],
+  task = null,
 }: {
   query: string;
   channels: readonly SidebarChannel[];
   people: readonly Mentionable[];
   messages: readonly SearchResult[];
   recent?: readonly RecentRoot[];
+  /** The open task's number, when you may change it. */
+  task?: string | null;
 }): SwitcherGroup[] {
   const text = query.trim();
   const groups: SwitcherGroup[] = [];
@@ -146,7 +185,9 @@ export function buildSwitcherGroups({
     if (items.length > 0) groups.push({ value, label, items });
   };
 
+  const taskLabel = task ? `Task #${task}` : "";
   if (!text) {
+    if (task) add("task", taskLabel, SWITCHER_TASK_ACTIONS.map(taskActionItem));
     add(
       "recent",
       "Recent",
@@ -160,6 +201,13 @@ export function buildSwitcherGroups({
     return groups;
   }
 
+  if (task) {
+    add(
+      "task",
+      taskLabel,
+      matchSorter([...SWITCHER_TASK_ACTIONS], text, { keys: ["label"] }).map(taskActionItem),
+    );
+  }
   const thread = threadNumber(text);
   if (thread !== null) {
     add("thread", "Jump to", [{ kind: "thread", value: `thread:${thread}`, number: thread }]);

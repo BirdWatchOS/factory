@@ -5,8 +5,7 @@
 //   its SHA-256 and never the raw token, and the token's principal across all its tokens. GET is
 //   a read; POST and DELETE are writes; a long poll counts once. GET .../search also counts as a
 //   search, and POST .../files (an upload start) as an upload, even when the MCP server already
-//   charged the tool call. Claim renewals count only toward their own limit. A task batch weighs
-//   one write per 10 tasks.
+//   charged the tool call. A task batch weighs one write per 10 tasks.
 // - The MCP server (apps/factory/src/lib/mcp.ts) charges each tool call once, when the tool
 //   starts, and marks its calls to the HTTP API as preCharged.
 // - The web app's /api/rpc (apps/factory/src/server/rpc.ts) charges the signed-in person, or the
@@ -29,11 +28,8 @@ import type { Token } from "./db/rows";
 import { sql } from "./db/sql";
 import { getRuntime } from "./runtime";
 
-/**
- * What a request counts as. A search also counts as a read, an upload start also as a write; a
- * renewal counts only as itself.
- */
-export type Charge = "read" | "write" | "search" | "renew" | "upload";
+/** What a request counts as. A search also counts as a read, an upload start also as a write. */
+export type Charge = "read" | "write" | "search" | "upload";
 
 /** Signed-in people are counted and logged but never refused, until targeted live updates land. */
 export const PEOPLE_IN_SHADOW_MODE = true;
@@ -47,28 +43,24 @@ const TOKEN_BUCKET = {
   read: "tokenRead",
   write: "tokenWrite",
   search: "tokenSearch",
-  renew: "tokenRenew",
   upload: "tokenUpload",
 } as const satisfies Record<Charge, Bucket>;
 const PRINCIPAL_BUCKET = {
   read: "principalRead",
   write: "principalWrite",
   search: "principalSearch",
-  renew: "principalRenew",
   upload: "principalUpload",
 } as const satisfies Record<Charge, Bucket>;
 const PERSON_BUCKET = {
   read: "personRead",
   write: "personWrite",
   search: "personSearch",
-  renew: "personWrite",
   upload: "personUpload",
 } as const satisfies Record<Charge, Bucket>;
 const NOUN: Record<Charge, string> = {
   read: "reads",
   write: "writes",
   search: "searches",
-  renew: "claim renewals",
   upload: "uploads",
 };
 

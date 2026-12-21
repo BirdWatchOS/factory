@@ -15,7 +15,7 @@ import {
   messageView,
   type MessageView,
   recentReplyActors,
-  redactNeeds,
+  withRelations,
 } from "./board";
 import { can, hidden, need, principalOf } from "./caller";
 import { emojiName } from "./emoji";
@@ -33,7 +33,7 @@ import {
 import { insertMember, type Visibility } from "./members";
 import { actorListedOn } from "./people";
 import { advanceOwnReads } from "./readState";
-import { onRootDeleted, onRootEdited } from "./tasks";
+import { onRootDeleted } from "./tasks";
 import * as check from "./validate";
 
 /** What a new channel starts with, beyond its path. */
@@ -446,8 +446,9 @@ async function readableMessage(w: BoardWrite, n: number): Promise<Message> {
 async function viewAfter(w: BoardWrite, m: Message, n: number): Promise<MessageView> {
   const fresh = (await w.db.get("messages", m.id))!;
   const files = fresh.deleted ? [] : await messageFiles(w.db, w.board.id, n);
-  const view = messageView(w.board, fresh, await findTask(w.db, w.board, n), w.now, files);
-  return await redactNeeds(w.db, w.board, w.caller, view);
+  const task = await findTask(w.db, w.board, n);
+  const view = messageView(w.board, fresh, task, w.now, files);
+  return await withRelations(w.db, w.board, w.caller, view, task);
 }
 
 function sameList(a: readonly string[], b: readonly string[]): boolean {
@@ -513,7 +514,6 @@ export async function editMessage(
   if (filesChanged) await markFilesDeleted(w.ctx, await replaceMessageFiles(w, m, after));
   if (resolved)
     await syncMentions(w, { n, root: m.re ?? n, channel: m.channel }, resolved.mentions);
-  if (m.re === null && m.isTask) await onRootEdited(w, n);
   return await viewAfter(w, m, n);
 }
 

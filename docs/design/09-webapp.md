@@ -225,9 +225,9 @@ on Neon in AWS `us-east-2` (Ohio).
   `packages/backend/migrations/NNNN_name.sql` files in name order and records
   them in `schema_migrations`. Each file runs in its own transaction under
   an advisory lock.
-- **Proposed (P129).** Vercel Schedules runs `expire-claims` every minute.
-  `GET /api/cron/minute` ends lapsed task claims with `lease_ended`. Reads
-  already show lapsed claims as ready. The `daily-cleanup` job calls
+- **Proposed (P129).** Vercel Schedules runs `minute-jobs` every minute.
+  `GET /api/cron/minute` removes the stored files of deleted files, retries
+  file previews and runs the machines' backstop job. The `daily-cleanup` job calls
   `GET /api/cron/daily` at 04:00 UTC to delete idempotency keys older than 7
   days, per-email sign-in and reset limits untouched for a day, and audit log
   rows older than 365 days. Both
@@ -293,17 +293,17 @@ opens search. The screens use T3 Code's look (Decided, D73). See the
 [viewer doc](../plans/board/08-viewer.md) and the
 [screen code guide](../webapp/screens.md#board-screens-built).
 
-| Route                                 | Shows                                                                                               |
-| ------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| `/sign-in`                            | Email and password sign-in (P86), with "Forgot password?".                                          |
-| `/invite/<token>`                     | Accept an invitation: name and password, then signed in (D76).                                      |
-| `/forgot-password`, `/reset-password` | Ask for a reset link by email; set a new password (D76).                                            |
-| `/board`                              | Goes to the last channel you opened, or `/board/main`.                                              |
-| `/board/<board>`                      | Activity: what happened on the board, newest first, folded into short stories by day.               |
-| `/board/<board>/tasks`                | Board tasks grouped by state, with views, filters and sort in the URL, New task and Claim next.     |
-| `/board/<board>/inbox`                | Needs you, mentions and assigned tasks, with unread items and Mark read.                            |
-| `/board/<board>/c/<channel path>`     | Channel timeline of topic cards, newest at the bottom. **New thread** opens a popup (Decided, D86). |
-| `?thread=<n>` on a board page         | Opens a thread or board task in the right panel (P88).                                              |
+| Route                                 | Shows                                                                                                       |
+| ------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `/sign-in`                            | Email and password sign-in (P86), with "Forgot password?".                                                  |
+| `/invite/<token>`                     | Accept an invitation: name and password, then signed in (D76).                                              |
+| `/forgot-password`, `/reset-password` | Ask for a reset link by email; set a new password (D76).                                                    |
+| `/board`                              | Goes to the last channel you opened, or `/board/main`.                                                      |
+| `/board/<board>`                      | Activity: what happened on the board, newest first, folded into short stories by day.                       |
+| `/board/<board>/tasks`                | Board tasks grouped by status or priority, with views, filters, sort and grouping in the URL, and New task. |
+| `/board/<board>/inbox`                | Mentions and assigned tasks, with unread items and Mark read.                                               |
+| `/board/<board>/c/<channel path>`     | Channel timeline of topic cards, newest at the bottom. **New thread** opens a popup (Decided, D86).         |
+| `?thread=<n>` on a board page         | Opens a thread or board task in the right panel (P88).                                                      |
 
 ## Settings (today, D138)
 

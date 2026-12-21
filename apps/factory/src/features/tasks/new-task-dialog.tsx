@@ -1,5 +1,6 @@
-// New standalone tasks: a title, Markdown brief, files and optional links. Failed drafts survive
-// closing. Files pasted anywhere in the dialog or dropped on it go to the brief's tray; Create
+// New standalone tasks, as in Linear: a title, a Markdown description, files, a status (Todo
+// unless the caller picks one), a priority, an assignee, blockers, labels and optional links.
+// Failed drafts survive closing. Files pasted anywhere in the dialog or dropped on it go to the description's tray; Create
 // waits for uploads still running, then creates the task.
 import { ButtonKbd } from "~/components/button-kbd";
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
@@ -51,11 +52,9 @@ import {
 
 import { ConfirmDialog } from "~/components/confirm-dialog";
 import { LabelChips, visibleLabels } from "~/components/label-chips";
-import { ActorCombobox, type ActorOption } from "~/components/pickers/actor-combobox";
 import { LabelsEditor } from "~/components/pickers/labels-editor";
 import { TaskCombobox, type TaskOption } from "~/components/pickers/task-combobox";
-import { q, useMe } from "~/data/queries";
-import { errorText, newClaimToken, newKey } from "~/lib/board";
+import { errorText, newKey, type TaskPriority, type TaskStatus } from "~/lib/board";
 import { taskSearch } from "~/lib/navigation";
 import { Chip } from "~/components/chip";
 import { SharedTooltipTrigger } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/shared-tooltip";
@@ -76,7 +75,7 @@ import { oneLineTitle } from "~/lib/title";
 import { modKeyLabel } from "./mod-key";
 import { useCreateTask } from "./mutations";
 import { taskQueries } from "./queries";
-import { isOwnActor } from "./task-list-model";
+import { AssigneeMenu, PriorityMenu, StatusMenu } from "./task-menus";
 import { taskTitle } from "./task-title";
 
 const MAX_TEXT = 10_000;
@@ -85,21 +84,29 @@ interface Draft {
   title: string;
   description: string;
   picked: PickedRoot[];
+  status: TaskStatus;
+  priority: TaskPriority;
   assignee: string | null;
-  needs: string[];
+  blockedBy: string[];
   labels: Record<string, string>;
-  claim: boolean;
 }
 
 const EMPTY: Draft = {
   title: "",
   description: "",
   picked: [],
+  status: "todo",
+  priority: "none",
   assignee: null,
-  needs: [],
+  blockedBy: [],
   labels: {},
-  claim: false,
 };
+
+/** What the new task starts with: a Tasks group's + sets its status or priority. */
+export interface NewTaskPreset {
+  status?: TaskStatus;
+  priority?: TaskPriority;
+}
 
 const MarkdownField = lazy(() =>
   import("~/features/chat/composer/markdown-field").then((module) => ({
@@ -114,6 +121,8 @@ export interface NewTaskDialogProps {
   onOpenChange: (open: boolean) => void;
   title?: string | undefined;
   links?: readonly PickedRoot[] | undefined;
+  /** The status and priority the form starts with. */
+  preset?: NewTaskPreset | undefined;
   onCreated?: ((taskId: string) => void) | undefined;
 }
 
@@ -126,6 +135,7 @@ export function NewTaskDialog({
   onOpenChange,
   title,
   links = NO_LINKS,
+  preset,
   onCreated,
 }: NewTaskDialogProps) {
   const closeGuardRef: CloseGuard = useRef(null);
@@ -142,6 +152,7 @@ export function NewTaskDialog({
           board={board}
           title={title}
           links={links}
+          preset={preset}
           onCreated={onCreated}
           onOpenChange={onOpenChange}
           closeGuardRef={closeGuardRef}
@@ -158,17 +169,17 @@ function NewTaskForm({
   board,
   title: prefill,
   links: locked,
+  preset,
   onCreated,
   onOpenChange,
   closeGuardRef,
-}: Pick<NewTaskDialogProps, "board" | "title" | "onCreated" | "onOpenChange"> & {
+}: Pick<NewTaskDialogProps, "board" | "title" | "preset" | "onCreated" | "onOpenChange"> & {
   links: readonly PickedRoot[];
   closeGuardRef: CloseGuard;
 }) {
   const draftKey = JSON.stringify([board, ...locked.map((link) => link.id).sort()]);
   const baseId = useId();
   const titleRef = useRef<HTMLInputElement>(null);
-  const me = useMe();
   const navigate = useNavigate();
   const create = useCreateTask();
   // Whether this form is still on screen when a create answers.
@@ -182,13 +193,13 @@ function NewTaskForm({
   const [draft, setDraft] = useState<Draft>(() => {
     const failed = keptDrafts.get(draftKey);
     keptDrafts.delete(draftKey);
-    return failed ?? { ...EMPTY, title: prefill ?? "" };
+    return failed ?? { ...EMPTY, ...preset, title: prefill ?? "" };
   });
   const [editorVersion, setEditorVersion] = useState(0);
   const [linkOpen, setLinkOpen] = useState(false);
   const [another, setAnother] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // The brief's files, kept in the tab's upload queue with this form's draft key.
+  // The description's files, kept in the tab's upload queue with this form's draft key.
   const tray = `new-task:${draftKey}`;
   const files = useComposerFiles(tray, board);
   /** Create was pressed while files upload: it creates the task when they finish. */
@@ -200,20 +211,14 @@ function NewTaskForm({
     onFiles: (picked) => files.attach(picked),
   });
 
-  const mentionables = useQuery(q.mentionables(board)).data ?? [];
   const openTasks = useQuery(taskQueries.open(board)).data?.tasks ?? [];
-
-  // The server lets you assign only your own actors: you, or one of your agents.
-  const assignees: ActorOption[] = mentionables.filter((option) =>
-    isOwnActor(option.actor, me.principal),
-  );
-  const needOptions: TaskOption[] = openTasks.flatMap((summary) =>
+  const blockerOptions: TaskOption[] = openTasks.flatMap((summary) =>
     summary.root.task
       ? [
           {
             id: summary.root.id,
             title: taskTitle(summary.root, summary.title),
-            state: summary.root.task.state,
+            status: summary.root.task.status,
           },
         ]
       : [],
@@ -251,20 +256,20 @@ function NewTaskForm({
     const taken = uploads.take(tray);
     const attachments = taken.map((item) => item.fileId!);
     const sent = draft;
-    const token = draft.claim ? newClaimToken() : null;
     // mutateAsync, not mutate with callbacks: the form unmounts as the dialog closes, and the
     // outcome must still open the new task, or bring the dialog back on failure.
     create
       .mutateAsync({
         board,
         title,
-        ...(description ? { text: description } : {}),
+        ...(description ? { description } : {}),
+        ...(draft.status !== "todo" ? { status: draft.status } : {}),
+        ...(draft.priority !== "none" ? { priority: draft.priority } : {}),
         ...(allLinks.length ? { links: allLinks.map((link) => link.id) } : {}),
         idempotencyKey: newKey(),
-        ...(draft.needs.length > 0 ? { needs: draft.needs } : {}),
+        ...(draft.blockedBy.length > 0 ? { blockedBy: draft.blockedBy } : {}),
         ...(visibleLabels(draft.labels).length > 0 ? { labels: draft.labels } : {}),
-        ...(draft.assignee ? { for: draft.assignee } : {}),
-        ...(token ? { claim: true, token } : {}),
+        ...(draft.assignee ? { assignee: draft.assignee } : {}),
         ...(attachments.length > 0 ? { attachments } : {}),
       })
       .then((result) => {
@@ -289,7 +294,13 @@ function NewTaskForm({
       });
     setError(null);
     if (another) {
-      setDraft({ ...EMPTY, assignee: draft.assignee, labels: draft.labels });
+      setDraft({
+        ...EMPTY,
+        status: draft.status,
+        priority: draft.priority,
+        assignee: draft.assignee,
+        labels: draft.labels,
+      });
       setEditorVersion((version) => version + 1);
       titleRef.current?.focus();
     } else {
@@ -343,7 +354,7 @@ function NewTaskForm({
       <form
         className="contents"
         onKeyDownCapture={onKeyDown}
-        // Files pasted anywhere in the dialog (the title too) go to the brief's tray; text still
+        // Files pasted anywhere in the dialog (the title too) go to the description's tray; text still
         // pastes into the field.
         onPaste={(event) => {
           if (event.defaultPrevented || !files.enabled) return;
@@ -404,29 +415,39 @@ function NewTaskForm({
                 key={editorVersion}
                 initialMarkdown={draft.description}
                 onChange={(description) => update({ description })}
-                placeholder="Add a brief (Markdown works)"
-                ariaLabel="Brief"
+                placeholder="Add a description (Markdown works)"
+                ariaLabel="Description"
                 onSubmit={() => submit()}
                 files={{ tray, state: files }}
               />
             </Suspense>
             <div className="flex flex-wrap items-center gap-1.5">
-              <ActorCombobox
-                size="sm"
-                actors={assignees}
-                clearLabel="Anyone allowed"
-                label="Assignee"
-                onChange={(actor) => update({ assignee: actor })}
-                placeholder="Assignee"
-                value={draft.assignee}
+              <StatusMenu
+                keyHint={false}
+                onPick={(status) => update({ status })}
+                place="header"
+                status={draft.status}
+              />
+              <PriorityMenu
+                keyHint={false}
+                onPick={(priority) => update({ priority })}
+                place="header"
+                priority={draft.priority}
+              />
+              <AssigneeMenu
+                assignee={draft.assignee}
+                board={board}
+                keyHint={false}
+                onPick={(assignee) => update({ assignee })}
+                place="header"
               />
               <TaskCombobox
                 size="sm"
-                label="Needs"
-                onChange={(ids) => update({ needs: ids })}
-                placeholder="Needs"
-                tasks={needOptions}
-                value={draft.needs}
+                label="Blocked by"
+                onChange={(ids) => update({ blockedBy: ids })}
+                placeholder="Blocked by"
+                tasks={blockerOptions}
+                value={draft.blockedBy}
               />
               <Popover>
                 <PopoverTrigger render={<Button size="sm" type="button" variant="outline" />}>
@@ -564,14 +585,6 @@ function NewTaskForm({
         </DialogPanel>
         <DialogFooter className="items-center sm:justify-start">
           <div className="flex flex-wrap items-center gap-4">
-            <Label>
-              <Switch
-                checked={draft.claim}
-                onCheckedChange={(checked) => update({ claim: checked })}
-                size="sm"
-              />
-              Claim it now
-            </Label>
             <Label>
               <Switch
                 checked={another}

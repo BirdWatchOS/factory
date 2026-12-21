@@ -81,8 +81,8 @@ describe("topic card navigation", () => {
       last: row.root,
       linked: {
         tasks: [
-          { id: "21", title: "Move the timeline", state: "ready" },
-          { id: "22", title: " topic ", state: "ready" },
+          { id: "21", title: "Move the timeline", status: "todo" },
+          { id: "22", title: " topic ", status: "todo" },
         ],
         threads: [],
         taskCount: 3,
@@ -157,7 +157,7 @@ describe("topic card navigation", () => {
     const html = render({
       ...row,
       linked: {
-        tasks: [{ id: "8", title: " topic ", state: "ready" }],
+        tasks: [{ id: "8", title: " topic ", status: "todo" }],
         threads: [],
         taskCount: 1,
         threadCount: 0,
@@ -310,9 +310,9 @@ it("names hidden titles and counts on the independently focusable more link", ()
   const row = thread();
   const linked: NonNullable<TopicThread["linked"]> = {
     tasks: [
-      { id: "21", title: "First", state: "ready" },
-      { id: "22", title: "Second", state: "ready" },
-      { id: "23", title: "Hidden task", state: "ready" },
+      { id: "21", title: "First", status: "todo" },
+      { id: "22", title: "Second", status: "todo" },
+      { id: "23", title: "Hidden task", status: "todo" },
     ],
     threads: [{ id: "12", title: "Hidden discussion", channel: "eng" }],
     taskCount: 4,

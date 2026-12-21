@@ -7,7 +7,12 @@ export interface RootPlace {
 
 /** Summaries and stored titles take precedence over a legacy root's body. */
 export function rootTitle(
-  root: { title?: string; text: string; channel?: string | null; kind?: "thread" | "task" },
+  root: {
+    title?: string;
+    text: string;
+    channel?: string | null;
+    kind?: "thread" | "task" | "direct";
+  },
   summaryTitle?: string,
 ): string {
   const title = summaryTitle ?? root.title ?? titleOf(root.text);

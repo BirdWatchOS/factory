@@ -11,6 +11,32 @@ export interface ChangedData {
   origin: string | null;
 }
 
+/**
+ * A light hint, published beside "factory.changed" when a full refetch would be too much (the
+ * shared contract of docs/plans/board/12-completeness.md; each kind's pull request publishes it):
+ * - description: a description autosave (D153); tabs with that task open refetch its description.
+ * - editing: someone types in a task's description ("Maya is editing...").
+ * - run: a task run changed state, or its current tool (D150).
+ * - typing: someone types in a direct message conversation (D152).
+ * - direct: a direct message conversation changed, on a member's personal channel (D152).
+ */
+export const HINT_EVENT = "factory.hint";
+
+export type LiveHint =
+  | { kind: "description"; task: string; revision: number; by: string }
+  | { kind: "editing"; task: string; by: string }
+  | {
+      kind: "run";
+      task: string;
+      run: string;
+      state: "queued" | "starting" | "working" | "waiting" | "ended";
+      tool: string | null;
+    }
+  | { kind: "typing"; board: string; by: string }
+  | { kind: "direct"; board: string };
+
+export type LiveHintKind = LiveHint["kind"];
+
 /** Board content, a board's channels and members, and read marks on that board. */
 export function boardChannel(namespace: string, boardKey: string): string {
   return `factory:${namespace}:board:${boardKey.toLowerCase()}`;

@@ -1,4 +1,4 @@
-// Hashing for claim tokens, API tokens and idempotency request hashes.
+// Hashing for API tokens and idempotency request hashes.
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
 import { stringify } from "safe-stable-stringify";

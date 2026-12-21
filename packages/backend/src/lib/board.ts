@@ -1,16 +1,20 @@
 // Shared board helpers: loading a board, appending to its log, and building the views
 // that the viewer and the HTTP API return.
-import type { Board, FileRow, IdempotencyKey, Message, Task } from "../db/rows";
+import type * as z from "zod";
+
+import type { Board, FileRow, IdempotencyKey, Message, Task, TaskStatus } from "../db/rows";
 import { type Db, sql } from "../db/sql";
 import type { MutationCtx } from "../functions";
 import { boardTopic } from "../realtime";
-import { viewChannel } from "./scope";
+import { isTaskScope, viewChannel } from "./scope";
 import { titleOf } from "./text";
 import { loadPaths, readableSql, systemAccess } from "./access";
 import type { Caller } from "./caller";
 import { reactionGlyphs } from "./emoji";
 import { fail } from "./errors";
 import { fileView, type FileView } from "./files";
+import { priorityId } from "./taskStatus";
+import type { taskViewV } from "./validators";
 
 type Reader = Db;
 
@@ -155,7 +159,7 @@ export class BoardWrite {
   }
 }
 
-/** A system write, such as lease expiry (timers.ts). Events it appends carry by: null. */
+/** A system write, such as a board recovery run by hand. Events it appends carry by: null. */
 export class SystemWrite extends BoardWrite {
   constructor(ctx: MutationCtx, board: Board) {
     super(ctx, board, {
@@ -210,44 +214,35 @@ export async function storeIdempotency(
 
 // ---------- views ----------
 
-export type TaskState = Task["state"];
+export type { TaskStatus };
 
-export interface TaskView {
-  state: TaskState;
-  owner: string;
-  createdBy: string;
-  for: string | null;
-  needs: string[];
-  epoch: number;
-  claim: { actor: string; until: number; epoch: number } | null;
-  hold: { kind: string | null; reason: string; by: string; at: number } | null;
-  result: string | null;
-  reason: string | null;
-  updatedAt: number;
+/** A task as readers see it (validators.ts taskViewV). */
+export type TaskView = z.infer<typeof taskViewV>;
+
+/** A task's blockers and the tasks it blocks, as one caller may see them. */
+export interface TaskRelations {
+  blockedBy: Array<{ id: string; status: TaskStatus }>;
+  blocking: number;
 }
 
-export function liveClaim(task: Task, now: number): boolean {
-  return task.state === "claimed" && task.claim !== null && task.claim.until > now;
-}
+const NO_RELATIONS: TaskRelations = { blockedBy: [], blocking: 0 };
 
-/** The task as readers see it. Time decides: a lapsed claim shows as ready. */
-export function taskView(task: Task, now: number): TaskView {
-  const live = liveClaim(task, now);
-  const lapsed = task.state === "claimed" && !live;
+/**
+ * The task as readers see it. relations are its readable blockers and how many readable tasks
+ * it blocks (withRelations fills them); without them, none.
+ */
+export function taskView(task: Task, relations: TaskRelations = NO_RELATIONS): TaskView {
   return {
-    state: lapsed ? "ready" : task.state,
-    owner: task.owner,
+    status: task.status,
+    statusChangedAt: task.statusChangedAt,
+    assignee: task.assignee,
+    priority: priorityId(task.priority),
     createdBy: task.createdBy,
-    for: task.assignee,
-    needs: task.needs.map(String),
-    epoch: task.epoch,
-    claim:
-      live && task.claim
-        ? { actor: task.claim.actor, until: task.claim.until, epoch: task.epoch }
-        : null,
-    hold: task.hold,
-    result: task.result,
-    reason: task.reason,
+    blockedBy: relations.blockedBy,
+    blocking: relations.blocking,
+    run: null,
+    completedAt: task.completedAt,
+    canceledAt: task.canceledAt,
     updatedAt: task.updatedAt,
   };
 }
@@ -269,6 +264,8 @@ export interface MessageView {
   deleted: boolean;
   revision: number;
   version: number;
+  /** Roots only: a task, a thread or a direct message. */
+  kind?: "task" | "thread" | "direct";
   task?: TaskView;
   /** The idempotency key the message was created with, when it had one. */
   clientKey?: string;
@@ -286,7 +283,7 @@ export function messageView(
   board: Board,
   m: Message,
   task: Task | null,
-  now: number,
+  _now: number,
   files: readonly FileRow[] = [],
 ): MessageView {
   const view: MessageView = {
@@ -306,66 +303,123 @@ export function messageView(
     revision: m.revision,
     version: m.version,
   };
-  if (m.re === null) view.title = m.deleted ? "" : (m.title ?? (titleOf(m.text) || `#${m.n}`));
+  if (m.re === null) {
+    view.title = m.deleted ? "" : (m.title ?? (titleOf(m.text) || `#${m.n}`));
+    view.kind = m.isTask || isTaskScope(m.channel) ? "task" : "thread";
+  }
   if (m.clientKey !== null) view.clientKey = m.clientKey;
   if (m.reactions.length > 0) view.reactionGlyphs = reactionGlyphs(m.reactions.map((r) => r.emoji));
   if (files.length > 0 && !m.deleted) view.attachments = files.map(fileView);
   if (task) {
-    const t = taskView(task, now);
-    view.task = t;
-    view.labels["board.task"] = t.state;
+    view.task = taskView(task);
+    view.labels["board.task"] = task.status;
   }
   return view;
 }
 
-/** Readable task numbers per call, so each need is looked up once. */
-export type NeedCache = Map<string, boolean>;
+/**
+ * What one read learned about blockers, so each is looked up once: a blocker's status, or null
+ * when the caller cannot read it; and how many readable tasks a task blocks.
+ */
+export interface NeedCache {
+  readonly status: Map<string, TaskStatus | null>;
+  readonly blocking: Map<number, number>;
+}
+
+export function needCache(): NeedCache {
+  return { status: new Map(), blocking: new Map() };
+}
 
 /**
- * The needs (task IDs) the caller may see: a task in a channel they cannot read is left out,
- * so a private channel's task numbers never show outside it. The needs not in the cache are
- * checked in one query, with the access rule in SQL (lib/access.ts readableSql).
+ * The needs (task IDs) the caller may see, with their statuses: a task in a channel they cannot
+ * read is left out, so a private channel's task numbers never show outside it. The needs not in
+ * the cache are checked in one query, with the access rule in SQL (lib/access.ts readableSql).
  */
+export async function readableBlockers(
+  db: Reader,
+  board: Board,
+  caller: Caller,
+  needs: string[],
+  cache: NeedCache = needCache(),
+): Promise<Array<{ id: string; status: TaskStatus }>> {
+  const unknown = [...new Set(needs.filter((id) => !cache.status.has(id)))];
+  if (unknown.length > 0) {
+    const ns = unknown.map(Number).filter((n) => Number.isSafeInteger(n) && n >= 1);
+    const found = new Map<number, TaskStatus>();
+    if (ns.length > 0) {
+      const rows = await db.many<{ n: number; status: TaskStatus }>(
+        caller.access?.system
+          ? sql`select t.n, t.status from tasks t
+                where t.board_id = ${board.id} and t.n = any(${ns}::bigint[])`
+          : sql`select t.n, t.status from tasks t
+                where t.board_id = ${board.id} and t.n = any(${ns}::bigint[])
+                  and ${readableSql(caller, board.id, sql.raw("t.channel"))}`,
+      );
+      for (const r of rows) found.set(r.n, r.status);
+    }
+    for (const id of unknown) {
+      const n = Number(id);
+      cache.status.set(id, (Number.isInteger(n) ? found.get(n) : undefined) ?? null);
+    }
+  }
+  return needs.flatMap((id) => {
+    const status = cache.status.get(id);
+    return status ? [{ id, status }] : [];
+  });
+}
+
+/** The needs the caller may see (readableBlockers without the statuses). */
 export async function readableNeeds(
   db: Reader,
   board: Board,
   caller: Caller,
   needs: string[],
-  cache: NeedCache = new Map(),
+  cache: NeedCache = needCache(),
 ): Promise<string[]> {
-  if (needs.length === 0 || caller.access?.system) return needs;
-  const unknown = [...new Set(needs.filter((id) => !cache.has(id)))];
-  if (unknown.length > 0) {
-    const ns = unknown.map(Number).filter((n) => Number.isSafeInteger(n) && n >= 1);
-    const readable = new Set<number>();
-    if (ns.length > 0) {
-      const rows = await db.many<{ n: number }>(
-        sql`select t.n from tasks t
-            where t.board_id = ${board.id} and t.n = any(${ns}::bigint[])
-              and ${readableSql(caller, board.id, sql.raw("t.channel"))}`,
-      );
-      for (const r of rows) readable.add(r.n);
-    }
-    for (const id of unknown) {
-      const n = Number(id);
-      cache.set(id, Number.isInteger(n) && readable.has(n));
-    }
-  }
-  return needs.filter((id) => cache.get(id) === true);
+  if (needs.length === 0) return needs;
+  return (await readableBlockers(db, board, caller, needs, cache)).map((b) => b.id);
 }
 
-/** The view with its task's needs limited to what the caller may see. */
-export async function redactNeeds<V extends { task?: TaskView }>(
+/**
+ * How many readable tasks each of these tasks blocks, in one query, into the cache. A deleted
+ * task's relations are removed with it (lib/tasks.ts onRootDeleted), so every edge counts.
+ */
+export async function loadBlocking(
+  db: Reader,
+  board: Board,
+  caller: Caller,
+  ns: readonly number[],
+  cache: NeedCache,
+): Promise<void> {
+  const missing = [...new Set(ns)].filter((n) => Number.isSafeInteger(n) && !cache.blocking.has(n));
+  if (missing.length === 0) return;
+  const rows = await db.many<{ need: number; count: number }>(
+    sql`select tn.need, count(*)::int as count from task_needs tn
+        join tasks dt on dt.board_id = tn.board_id and dt.n = tn.task
+        where tn.board_id = ${board.id} and tn.need = any(${missing}::bigint[])
+          and ${caller.access?.system ? sql`true` : readableSql(caller, board.id, sql.raw("dt.channel"))}
+        group by tn.need`,
+  );
+  for (const n of missing) cache.blocking.set(n, 0);
+  for (const r of rows) cache.blocking.set(r.need, r.count);
+}
+
+/**
+ * The view with its task's blockers (readable ones, with their statuses) and the number of
+ * readable tasks it blocks filled in.
+ */
+export async function withRelations<V extends { task?: TaskView }>(
   db: Reader,
   board: Board,
   caller: Caller,
   view: V,
-  cache?: NeedCache,
+  task: Task | null,
+  cache: NeedCache = needCache(),
 ): Promise<V> {
-  if (!view.task || view.task.needs.length === 0) return view;
-  const needs = await readableNeeds(db, board, caller, view.task.needs, cache);
-  if (needs.length === view.task.needs.length) return view;
-  return { ...view, task: { ...view.task, needs } };
+  if (!view.task || !task) return view;
+  const blockedBy = await readableBlockers(db, board, caller, task.needs.map(String), cache);
+  await loadBlocking(db, board, caller, [task.n], cache);
+  return { ...view, task: { ...view.task, blockedBy, blocking: cache.blocking.get(task.n) ?? 0 } };
 }
 
 /** Up to 5 distinct authors of a thread's live replies, newest first. Reads at most 50. */

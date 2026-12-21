@@ -1,5 +1,5 @@
-// Confirms a change that is hard to undo: delete, revoke, change a role, disable, release, fail,
-// cancel or reject. The title names the thing, the body says what happens, and Cancel has focus
+// Confirms a change that is hard to undo: delete, revoke, change a role, disable, cancel or
+// reject. The title names the thing, the body says what happens, and Cancel has focus
 // first so Enter never confirms by accident.
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
 import {

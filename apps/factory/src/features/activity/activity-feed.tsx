@@ -53,7 +53,7 @@ const EMPTY_TEXT: Record<ActivityKind | "all", { title: string; description: str
   },
   tasks: {
     title: "No task changes yet",
-    description: "Tasks that are created, claimed, finished or held show up here.",
+    description: "Tasks that are created, moved, assigned or finished show up here.",
   },
 };
 
@@ -100,7 +100,7 @@ export function ActivityFeed({
   // Read each filter's state directly: open() caps all open states at 200 and can omit counted tasks.
   const tasks = useQuery(
     filter
-      ? taskQueries.list(board, { state: filter, limit: TASKS_LIMIT })
+      ? taskQueries.list(board, { status: "all", blocked: true, limit: TASKS_LIMIT })
       : taskQueries.open(board),
   );
   const dayOf = (at: number) => dayKey(at, zone);

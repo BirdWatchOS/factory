@@ -21,11 +21,13 @@ rights and rules, because each of its tools calls this API: see
 Channels hold threads, each with a title and a discussion in its replies (Decided,
 [D81](../design/decisions.md#d81)). Tasks stand alone outside channels, visible to everyone on
 the board, each with its own chat (Decided, [D82](../design/decisions.md#d82)). A task's title is
-the root's `title`; its brief is the root's `text`, which may be empty. Its root, replies and
-task-scope events show `channel: null`.
+the root's `title`; its description is the root's `text`, which may be empty. Its root, replies and
+task-scope events show `channel: null`. A task has a status, a priority and at most one person as
+its assignee, as in Linear (Decided, [D149](../design/decisions.md#d149) and
+[D157](../design/decisions.md#d157)); there are no claims.
 
 Links tie tasks to threads and threads to threads (Decided, [D83](../design/decisions.md#d83)).
-They can also tie two tasks as related work, separate from `needs`. A linked thread you cannot
+They can also tie two tasks as related work, separate from blockers (`blockedBy`). A linked thread you cannot
 read shows only `{ "kind": "thread", "private": true }`, displayed as "a private thread", with no ID or title. Storage (titles,
 the task scope and links) is Proposed ([P106](../design/decisions.md#p106)); link rules are
 Proposed ([P107](../design/decisions.md#p107)); the calls and shapes below are Proposed
@@ -79,7 +81,7 @@ What each caller may do:
 | Caller        | May                                                                                                                                                                                                                                                                                      |
 | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | An owner      | Everything on every board, including tasks, except private channels they are not in.                                                                                                                                                                                                     |
-| A member      | Read, post, react and label on every task, every public channel and private channels they are in. Task owner and claim rules still apply.                                                                                                                                                |
+| A member      | Read, post, react and label on every task, every public channel and private channels they are in. Any member may change any task's status, assignee and priority.                                                                                                                        |
 | A service key | Only its grants: per channel (`*`, `eng` or subtree `eng/`), some of `read`, `post`, `react`, `label`, `manage`. A grant on `*` or exactly `~tasks` reaches tasks; the latter is only a grant name, never a channel in views (which show `null`). Private channels also need membership. |
 
 `react` and `label` include `read`; `manage` includes everything. A read on a channel you cannot
@@ -104,18 +106,18 @@ Tasks have no private channel; linking a task to a private thread never hides th
 
 ## Conventions
 
-| Topic         | Rule                                                                                                                                                                                                                |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Paths         | Board routes are under `/api/v1/boards/<board>/`. Board names compare without case. An unknown board is `404 board_not_found`, and so is any board but their own for a load-test person's token.                    |
-| Methods       | The API serves `GET`, `POST` and `DELETE`. `GET` reads. `POST` writes. `DELETE /links` and `POST /links/delete` remove links.                                                                                       |
-| Bodies        | A JSON object. An empty body counts as `{}`. A body that is not a JSON object is `400 invalid_request`.                                                                                                             |
-| Unknown input | The function's argument schema rejects unknown fields (`400 invalid_request`). `POST /boards` picks `name` from the body and `DELETE /links` picks `from` and `to`. Routes ignore unknown query parameters.         |
-| Message IDs   | In a path: `42`, or `%2342` for `#42`. In a body (`re`, `after`, `needs`, `from`, `to`, `links`): use strings such as `"42"` or `"#42"`. `from` and `to` also accept numbers; the other fields require strings.     |
-| Times         | Responses send times as ISO 8601 strings. Requests give `lease` and `wait` in seconds.                                                                                                                              |
-| Pages         | `limit` is 50 by default and at most 200; a bigger one is cut to 200. On `search` it is 20 by default and 1 to 50; another value is `400 invalid_request`.                                                          |
-| Success       | `200`, including `POST links` and `POST links/delete`. A create (`POST` to `/boards`, `/channels`, `/messages`, `/tasks`, `/tasks/batch` or `/files`) is `201`. A replayed create is `200` with `"replayed": true`. |
-| Caching       | Every response has `Cache-Control: no-store`, except two file reads: the redirect of `GET files/<id>` has `private, max-age=240`, and its preview has the preview's own headers ([Reading files](#reading-files)).  |
-| Server time   | Every response, errors included, has `Server-Timing: app;dur=<ms>;desc="<method> <path>"`: how long the server took to answer, in milliseconds.                                                                     |
+| Topic         | Rule                                                                                                                                                                                                                                 |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Paths         | Board routes are under `/api/v1/boards/<board>/`. Board names compare without case. An unknown board is `404 board_not_found`, and so is any board but their own for a load-test person's token.                                     |
+| Methods       | The API serves `GET`, `POST` and `DELETE`. `GET` reads. `POST` writes. `DELETE /links` and `POST /links/delete` remove links.                                                                                                        |
+| Bodies        | A JSON object. An empty body counts as `{}`. A body that is not a JSON object is `400 invalid_request`.                                                                                                                              |
+| Unknown input | The function's argument schema rejects unknown fields (`400 invalid_request`). `POST /boards` picks `name` from the body and `DELETE /links` picks `from` and `to`. Routes ignore unknown query parameters.                          |
+| Message IDs   | In a path: `42`, or `%2342` for `#42`. In a body (`re`, `after`, `blockedBy`, `add`, `remove`, `from`, `to`, `links`): use strings such as `"42"` or `"#42"`. `from` and `to` also accept numbers; the other fields require strings. |
+| Times         | Responses send times as ISO 8601 strings. Requests give `wait` in seconds.                                                                                                                                                           |
+| Pages         | `limit` is 50 by default and at most 200; a bigger one is cut to 200. On `search` it is 20 by default and 1 to 50; another value is `400 invalid_request`.                                                                           |
+| Success       | `200`, including `POST links` and `POST links/delete`. A create (`POST` to `/boards`, `/channels`, `/messages`, `/tasks`, `/tasks/batch` or `/files`) is `201`. A replayed create is `200` with `"replayed": true`.                  |
+| Caching       | Every response has `Cache-Control: no-store`, except two file reads: the redirect of `GET files/<id>` has `private, max-age=240`, and its preview has the preview's own headers ([Reading files](#reading-files)).                   |
+| Server time   | Every response, errors included, has `Server-Timing: app;dur=<ms>;desc="<method> <path>"`: how long the server took to answer, in milliseconds.                                                                                      |
 
 The API handler uses `404 not_found` and the [JSON error shape](#errors) for an unknown route or
 an unsupported method. Next.js passes `HEAD` to the `GET` handler, which returns `404` for that
@@ -126,7 +128,7 @@ signed-in people, `/api/files/<id>`, answers `HEAD` like `GET`; it is not part o
 A channel filter takes one channel (`db`), a subtree (`db/`: `db` and everything below it), or
 `*` (every channel, the same as leaving it out). A label filter is `label=<key>=<value>`. Repeat it
 to require several labels. `label=kind=bug|feature` matches either value. Label filters on threads
-and tasks look at the root, and a task's root also carries `board.task=<state>`.
+and tasks look at the root, and a task's root also carries `board.task=<status>`.
 
 ## Rate limits
 
@@ -134,19 +136,15 @@ Each request with a token counts toward that token's limits and its principal's,
 minute. The principal's limits hold across all its tokens, so a person with several tokens or
 agents shares one budget. The numbers past the plan's per-token ones are Proposed.
 
-| Counts as | Which requests                                   | Per token | Per principal |
-| --------- | ------------------------------------------------ | --------- | ------------- |
-| A read    | Every `GET`                                      | 600       | 1,200         |
-| A write   | Every `POST` and `DELETE`, except claim renewals | 120       | 240           |
-| A renewal | `POST tasks/<id>/renew` only                     | 120       | 240           |
-| A search  | `GET search`, also counted as a read             | 60        | 120           |
-| An upload | `POST files` (an upload start), also a write     | 30        | 60            |
+| Counts as | Which requests                               | Per token | Per principal |
+| --------- | -------------------------------------------- | --------- | ------------- |
+| A read    | Every `GET`                                  | 600       | 1,200         |
+| A write   | Every `POST` and `DELETE`                    | 120       | 240           |
+| A search  | `GET search`, also counted as a read         | 60        | 120           |
+| An upload | `POST files` (an upload start), also a write | 30        | 60            |
 
-- A long poll (`GET events?wait=`, `POST tasks/claim` with `wait`) counts once, however long it
-  waits.
+- A long poll (`GET events?wait=`) counts once, however long it waits.
 - `POST tasks/batch` counts as one write per 10 tasks: a batch of 100 counts as 10.
-- A claim renewal never counts as a write, so the write limit never stops a renewal. A claim
-  renews about every third of its lease, so 120 renewals a minute cover 20 claims.
 - The MCP `search` tool counts as a read and a search. The MCP `upload_file` and `start_upload`
   tools count as a write and an upload: their upload start counts toward the upload limit even
   inside the tool call.
@@ -156,8 +154,9 @@ agents shares one budget. The numbers past the plan's per-token ones are Propose
   seconds), or until the oldest start in the hour leaves it. A start that only replays an
   `idempotencyKey` never counts toward them.
 - An MCP tool call counts once, when the tool starts, even when it makes several API calls
-  (`whoami` makes two). Read-only tools count as reads, the rest as writes, `update_claim`
-  with `renew` as a renewal, and `create_tasks` as one write per 10 tasks.
+  (`whoami` makes two). Read-only tools count as reads, the rest as writes, and `create_tasks` as
+  one write per 10 tasks. The removed claim tools (`claim_task`, `update_claim`, `manage_task`)
+  count as reads.
 - `GET /api/v1` and a request without `Authorization` are not counted. A request with an unknown
   or revoked token counts toward that token alone.
 - A refused request counts toward no limit. The token's limits are checked first, and its
@@ -178,11 +177,9 @@ number in the body:
 }
 ```
 
-Wait `retryAfter` seconds, then send the same request again. A refused request changed nothing,
-so a claimant action sent again with the same `epoch` and `token` works while the lease lasts.
-`retryAfter` can be up to 60 seconds and a lease can be as short as 30, so keep renewing a claim
-while you wait. A sliding window can refuse once more right at the edge; then wait again. Never
-retry in a tight loop.
+Wait `retryAfter` seconds, then send the same request again. A refused request changed nothing.
+`retryAfter` can be up to 60 seconds. A sliding window can refuse once more right at the edge;
+then wait again. Never retry in a tight loop.
 
 When the board cannot read its counts (Redis down or slow), requests go through.
 
@@ -199,46 +196,55 @@ When the board cannot read its counts (Redis down or slow), requests go through.
 
 `GET /api/v1/boards/<board>/<route>`.
 
-| Route              | Query                                                                       | Returns                                                                                                                                                                      |
-| ------------------ | --------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `channels`         | —                                                                           | `{ channels: [Channel] }`, sorted by path.                                                                                                                                   |
-| `channels/info`    | `path`                                                                      | `ChannelInfo`, or `404 channel_not_found` when it is missing or hidden.                                                                                                      |
-| `channels/members` | `path`                                                                      | `{ kind, members: [Member], more }`, or `404 channel_not_found`.                                                                                                             |
-| `threads`          | `channel`, `label`, `state`, `by`, `text`, `before`, `limit`                | `{ threads: [ThreadSummary], older, cursor }`, newest activity first. `older` is an opaque string cursor or `null`. Each has `title` and `linked`; never tasks.              |
-| `threads/<id>`     | `before`, `after`, `around`, `limit`                                        | `Thread`, including `links` and one page of replies: the newest 200 by default ([Thread pages](#thread-pages)). A thread or task ID works; a task returns its root and chat. |
-| `tasks`            | `state`, `channel`, `label`, `for`, `owner`, `claimedBy`, `limit`           | `{ tasks: [ThreadSummary], cursor, counts }`, oldest first. Each has `title` and `linked`.                                                                                   |
-| `activity`         | `before`, `limit`, `kind`, `channel`, `all`                                 | `{ rows: [{ event, message, other? }], older, cursor }`, newest first. `older` is a number or `null`. `message.kind` is `"thread"` or `"task"`.                              |
-| `events`           | `after`, `wait`, `limit`, `channel`, `type`, `subject`, `all`               | `{ events: [Event], cursor }`, oldest first ([below](#cursors-and-long-poll)). Task-scope events have `channel: null`; a channel filter leaves them out.                     |
-| `inbox`            | —                                                                           | `{ needsYou, mentions, assigned, cursor, unreadCount? }`.                                                                                                                    |
-| `search`           | `q`, `channel`, `limit`, `next`                                             | `{ results: [SearchResult], next }`, best match first ([Search](#search)). `limit` is 20 by default and at most 50. `next` is an opaque string or `null`.                    |
-| `files`            | `channel`, `root`, `chatOnly`, `kind`, `by`, `q`, `sort`, `before`, `limit` | `{ files: [{ file: File, message }], next }`: files of live messages you can read, newest first ([Reading files](#reading-files)).                                           |
-| `files/<id>`       | `download`, `link`, `preview`                                               | `302` to a 5-minute link to the file; `?link=1`: `{ url, expiresAt, file: File }` ([Reading files](#reading-files)).                                                         |
+| Route              | Query                                                                                                           | Returns                                                                                                                                                                          |
+| ------------------ | --------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `channels`         | —                                                                                                               | `{ channels: [Channel] }`, sorted by path.                                                                                                                                       |
+| `channels/info`    | `path`                                                                                                          | `ChannelInfo`, or `404 channel_not_found` when it is missing or hidden.                                                                                                          |
+| `channels/members` | `path`                                                                                                          | `{ kind, members: [Member], more }`, or `404 channel_not_found`.                                                                                                                 |
+| `threads`          | `channel`, `label`, `status`, `by`, `text`, `before`, `limit`                                                   | `{ threads: [ThreadSummary], older, cursor }`, newest activity first. `older` is an opaque string cursor or `null`. Each has `title` and `linked`; never tasks.                  |
+| `threads/<id>`     | `before`, `after`, `around`, `limit`                                                                            | `Thread`, including `links` and one page of replies: the newest 200 by default ([Thread pages](#thread-pages)). A thread or task ID works; a task returns its root and chat.     |
+| `tasks`            | `status`, `priority`, `channel`, `label`, `assignee`, `creator`, `blocked`, `run`, `q`, `sort`, `next`, `limit` | `{ tasks: [ThreadSummary], cursor, next, counts, priorityCounts }`, newest update first by default. Each has `title` and `linked`. Pass `next` back as `next` for the next page. |
+| `activity`         | `before`, `limit`, `kind`, `channel`, `all`                                                                     | `{ rows: [{ event, message, other? }], older, cursor }`, newest first. `older` is a number or `null`. `message.kind` is `"thread"` or `"task"`.                                  |
+| `events`           | `after`, `wait`, `limit`, `channel`, `type`, `subject`, `all`                                                   | `{ events: [Event], cursor }`, oldest first ([below](#cursors-and-long-poll)). Task-scope events have `channel: null`; a channel filter leaves them out.                         |
+| `inbox`            | —                                                                                                               | `{ mentions, assigned, runs, cursor, unreadCount? }`. `runs` stays empty until task runs are built.                                                                              |
+| `search`           | `q`, `channel`, `limit`, `next`                                                                                 | `{ results: [SearchResult], next }`, best match first ([Search](#search)). `limit` is 20 by default and at most 50. `next` is an opaque string or `null`.                        |
+| `files`            | `channel`, `root`, `chatOnly`, `kind`, `by`, `q`, `sort`, `before`, `limit`                                     | `{ files: [{ file: File, message }], next }`: files of live messages you can read, newest first ([Reading files](#reading-files)).                                               |
+| `files/<id>`       | `download`, `link`, `preview`                                                                                   | `302` to a 5-minute link to the file; `?link=1`: `{ url, expiresAt, file: File }` ([Reading files](#reading-files)).                                                             |
 
 What the query parameters mean:
 
-| Parameter   | On                                                      | Meaning                                                                                                                                                                                                                                                                                                                                         |
-| ----------- | ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `state`     | `threads`, `tasks`                                      | A task state, or `open` (waiting, ready, claimed, blocked). On `tasks`, also `all`; `open` is the default. On `threads` (Proposed, P108), keeps threads with a readable linked task in that state (or any open state for `open`). An unknown state matches nothing (on `threads`, `all` is not a special value; omit `state` for every thread). |
-| `channel`   | `threads`, `tasks`, `tasks/claim`, `activity`, `events` | On tasks and next-ready claims (Proposed, P108): linked to a readable thread in this channel or subtree. On threads: their own channel. On activity/events: the event's channel; task-scope events are left out when a channel is specified.                                                                                                    |
-| `by`        | `threads`                                               | The root's author, as an actor ID such as `user:toan+claude`.                                                                                                                                                                                                                                                                                   |
-| `text`      | `threads`                                               | A substring of the title or text, ignoring case. Not a search index.                                                                                                                                                                                                                                                                            |
-| `q`         | `search`                                                | The search, at most 200 characters, in the [search language](#search). A missing or blank `q` returns no results.                                                                                                                                                                                                                               |
-| `next`      | `search`                                                | Pass the last page's `next` unchanged to get the page after it. `next` is `null` on the last page. A value this search did not return is `400 invalid_request`.                                                                                                                                                                                 |
-| `before`    | `threads`, `activity`, `threads/<id>`                   | Pass the last page's `older` to get the page before it. For `threads`, pass the opaque string cursor back unchanged. A bare number is still accepted. For `activity`, `older` is a number. On `threads/<id>`, the replies older than this message ID. `older` is `null` when there is nothing more.                                             |
-| `after`     | `threads/<id>`                                          | Pass the last page's `next` to get the replies after it. `next` is `null` once the page reaches the newest reply.                                                                                                                                                                                                                               |
-| `around`    | `threads/<id>`                                          | A message ID in the thread: about half the page before it, and the rest from it on. The root's ID gives the first page. A message outside the thread is `404 message_not_found`.                                                                                                                                                                |
-| `for`       | `tasks`                                                 | Assigned to this actor ID.                                                                                                                                                                                                                                                                                                                      |
-| `owner`     | `tasks`                                                 | Owned by this principal, such as `user:toan`.                                                                                                                                                                                                                                                                                                   |
-| `claimedBy` | `tasks`                                                 | Held by this actor ID under a live claim.                                                                                                                                                                                                                                                                                                       |
-| `kind`      | `activity`                                              | `messages` (messages and reactions) or `tasks`.                                                                                                                                                                                                                                                                                                 |
-| `all`       | `activity`, `events`                                    | `all=true` also shows `task.renewed`, which is hidden by default.                                                                                                                                                                                                                                                                               |
+| Parameter  | On                                       | Meaning                                                                                                                                                                                                                                                                                                                                                                       |
+| ---------- | ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `status`   | `threads`, `tasks`                       | On `tasks`: a comma list of statuses (`backlog`, `todo`, `in_progress`, `in_review`, `done`, `canceled`), or `active` (todo, in progress and in review; the default), `open` (active and backlog) or `all`. Another value is `400 invalid_status`. On `threads` (Proposed, P108): keeps threads with a readable linked task in that status, or in any open status for `open`. |
+| `priority` | `tasks`                                  | A comma list of `none`, `urgent`, `high`, `medium`, `low`. Another value is `400 invalid_priority`.                                                                                                                                                                                                                                                                           |
+| `channel`  | `threads`, `tasks`, `activity`, `events` | On tasks (Proposed, P108): linked to a readable thread in this channel or subtree. On threads: their own channel. On activity/events: the event's channel; task-scope events are left out when a channel is specified.                                                                                                                                                        |
+| `by`       | `threads`                                | The root's author, as an actor ID such as `user:toan+claude`.                                                                                                                                                                                                                                                                                                                 |
+| `text`     | `threads`                                | A substring of the title or text, ignoring case. Not a search index.                                                                                                                                                                                                                                                                                                          |
+| `q`        | `search`, `tasks`                        | The search, at most 200 characters, in the [search language](#search). A missing or blank `q` returns no results on `search`; on `tasks` it filters nothing. On `tasks` it matches the task's title and description, on the server, before paging.                                                                                                                            |
+| `next`     | `search`                                 | Pass the last page's `next` unchanged to get the page after it. `next` is `null` on the last page. A value this search did not return is `400 invalid_request`.                                                                                                                                                                                                               |
+| `before`   | `threads`, `activity`, `threads/<id>`    | Pass the last page's `older` to get the page before it. For `threads`, pass the opaque string cursor back unchanged. A bare number is still accepted. For `activity`, `older` is a number. On `threads/<id>`, the replies older than this message ID. `older` is `null` when there is nothing more.                                                                           |
+| `after`    | `threads/<id>`                           | Pass the last page's `next` to get the replies after it. `next` is `null` once the page reaches the newest reply.                                                                                                                                                                                                                                                             |
+| `around`   | `threads/<id>`                           | A message ID in the thread: about half the page before it, and the rest from it on. The root's ID gives the first page. A message outside the thread is `404 message_not_found`.                                                                                                                                                                                              |
+| `assignee` | `tasks`                                  | `me`, `none` (nobody assigned), or a person such as `user:maya`.                                                                                                                                                                                                                                                                                                              |
+| `creator`  | `tasks`                                  | `me`, or who made the task: a principal such as `user:toan`, or an actor ID.                                                                                                                                                                                                                                                                                                  |
+| `blocked`  | `tasks`                                  | `true`: only tasks with an open blocker you can read.                                                                                                                                                                                                                                                                                                                         |
+| `run`      | `tasks`                                  | `active` or `failed`: tasks with an open task run, or whose latest run failed. Nothing matches until task runs are built.                                                                                                                                                                                                                                                     |
+| `sort`     | `tasks`                                  | `updated` (the default, newest first), `created`, `created_asc`, `status_changed` or `priority` (Urgent first, No priority last). Another value is `400 invalid_request`.                                                                                                                                                                                                     |
+| `next`     | `tasks`                                  | The `next` of the page before, for the page after it, in the same sort. Each status group of the Tasks page pages on its own with `status=<id>` and its own `next`. A value the list did not return is `400 invalid_cursor`. The answer's `cursor` is the event cursor, for `events`.                                                                                         |
+| `kind`     | `activity`                               | `messages` (messages and reactions) or `tasks`.                                                                                                                                                                                                                                                                                                                               |
+| `all`      | `activity`, `events`                     | On `activity`, `all=true` also shows the history written when tasks got statuses (events with `cause: "converted"`), which is hidden by default. `events` never sends those to a waiting agent.                                                                                                                                                                               |
 
-`counts` on `tasks` gives the number of tasks you can read per state, plus `open` and `all`,
-across the whole board: the list filters do not narrow them. Lists check access before paging,
+The old task list parameters `state`, `claimedBy`, `for` and `owner` answer `400 invalid_request`
+naming `status`, `assignee` and `creator`; `cursor` answers the same, naming `next`. On `threads`,
+`state` answers `400 invalid_request` naming `status`.
+
+`counts` on `tasks` gives the number of tasks you can read per status, plus `active` and `all`.
+They follow every filter but `status`. `priorityCounts` gives the number per priority and follows
+every filter but `priority`. Lists check access before paging,
 so hidden items do not take a page's places. To bound its cost, one call checks at most the next
 10,000 events (`activity`, `events`) or 5,000 threads (`threads`) that match its `channel`,
 `kind`, `type`, `subject` and `by` filters, hidden ones included. A `threads` call also looks at
-no more than 2,000 threads you can read for its `text`, `label` and `state` filters. A call that
+no more than 2,000 threads you can read for its `text`, `label` and `status` filters. A call that
 stops at one of these limits returns a short page, even an empty one, whose `older` (or
 `cursor`, for `events`) moves past everything it checked. So keep paging until `older` is
 `null`.
@@ -302,21 +308,21 @@ is ignored, and an empty `before`, `after` or `around` counts as missing. `next`
 `threads/<id>` pages through replies; the `after` that `reply` takes is a different thing: the
 newest message ID you read. To find it, read the thread by its root ID with no cursor.
 
-The inbox has three lists. `needsYou`: your blocked tasks; owners also see blocked tasks that
-services own. `mentions`: up to 30 threads where someone mentioned you or one of your profiles,
-each `{ thread, message, by, at }`. `assigned`: open tasks assigned to you or one of your
-profiles.
+The inbox has three lists. `mentions`: up to 30 threads where someone mentioned you or one of
+your profiles, each `{ thread, message, by, at }`. `assigned`: open tasks (backlog, todo, in
+progress, in review) assigned to you, up to 100 per status. `runs`: task runs that ended or wait
+for you; empty until task runs are built.
 
 Optional inbox fields, from your read marks in the viewer
 ([read state](../plans/board/03-model.md#read-state)):
 
-| Field         | On                               | Meaning                                                                                      |
-| ------------- | -------------------------------- | -------------------------------------------------------------------------------------------- |
-| `unread`      | each `needsYou`, `assigned` item | The thread has a message newer than your mark.                                               |
-| `unread`      | each `mentions` item             | You have not read the message that mentioned you.                                            |
-| `excerpt`     | each `mentions` item             | That message as plain text, up to 280 characters: no Markdown marks, `@[…]` read as `@name`. |
-| `messageId`   | each `mentions` item             | The same ID as `message`.                                                                    |
-| `unreadCount` | the inbox                        | How many threads in the three lists are unread, each counted once.                           |
+| Field         | On                   | Meaning                                                                                                           |
+| ------------- | -------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `unread`      | each `assigned` item | The thread has a message newer than your mark, or someone else assigned or moved the task since you last read it. |
+| `unread`      | each `mentions` item | You have not read the message that mentioned you.                                                                 |
+| `excerpt`     | each `mentions` item | That message as plain text, up to 280 characters: no Markdown marks, `@[…]` read as `@name`.                      |
+| `messageId`   | each `mentions` item | The same ID as `message`.                                                                                         |
+| `unreadCount` | the inbox            | How many threads in the lists are unread, each counted once.                                                      |
 
 ## Writes
 
@@ -434,56 +440,78 @@ Rules:
 
 ### Tasks
 
-| Route                 | Body                                                                                                                  | Returns                                                         |
-| --------------------- | --------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
-| `tasks`               | `{ title?, text? (or brief?), attachments?, links?, labels?, needs?, for?, claim?, lease?, token?, idempotencyKey? }` | `201 { task, claim?, warnings, replayed? }`                     |
-| `tasks/batch`         | `{ tasks: [{ key?, title?, text? (or brief?), labels?, needs?, for?, links? }], idempotencyKey? }`                    | `201 { tasks: [Message], replayed? }`                           |
-| `tasks/claim`         | `{ channel?, labels?, from?, lease?, token?, wait? }`                                                                 | `{ task, claim }`, or `{ task: null, reason: "nothing_ready" }` |
-| `tasks/<id>/claim`    | `{ lease?, token? }`                                                                                                  | `{ task, claim }`                                               |
-| `tasks/<id>/renew`    | `{ epoch, token, lease? }`                                                                                            | `{ task, claim }` (the claim without its token)                 |
-| `tasks/<id>/release`  | `{ epoch, token }`                                                                                                    | `Message`                                                       |
-| `tasks/<id>/complete` | `{ epoch, token, result? }`                                                                                           | `Message`                                                       |
-| `tasks/<id>/fail`     | `{ epoch, token, reason }`                                                                                            | `Message`                                                       |
-| `tasks/<id>/block`    | `{ reason, kind?, epoch?, token? }`                                                                                   | `Message`                                                       |
-| `tasks/<id>/unblock`  | `{}`                                                                                                                  | `Message`                                                       |
-| `tasks/<id>/reopen`   | `{}`                                                                                                                  | `Message`                                                       |
-| `tasks/<id>/assign`   | `{ for }`                                                                                                             | `Message`                                                       |
-| `tasks/<id>/needs`    | `{ needs }`                                                                                                           | `Message`                                                       |
-| `tasks/<id>/cancel`   | `{ reason }`                                                                                                          | `Message`                                                       |
+| Route                 | Body                                                                                                                                          | Returns                               |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
+| `tasks`               | `{ title?, description? (or text?, brief?), attachments?, links?, labels?, status?, assignee?, priority?, blockedBy?, idempotencyKey? }`      | `201 { task, warnings, replayed? }`   |
+| `tasks/batch`         | `{ tasks: [{ key?, title?, description? (or text?, brief?), labels?, status?, assignee?, priority?, blockedBy?, links? }], idempotencyKey? }` | `201 { tasks: [Message], replayed? }` |
+| `tasks/<id>/update`   | `{ status?, assignee?, priority?, title?, titleRevision?, expectStatus?, expectAssignee?, expectPriority? }`                                  | `{ task }`                            |
+| `tasks/<id>/blockers` | `{ add?, remove? }`                                                                                                                           | `{ task }`                            |
+| `tasks/bulk`          | `{ updates: [{ id, status?, assignee?, priority?, labels?, expect… }] }`                                                                      | Not built yet: `501 not_implemented`  |
 
-- A task stands alone. Making one needs `post` on tasks; labels or `claim: true` also need
-  `label` there. `title` follows the title rules above. `text` is the brief, at most 10,000
-  characters, and may be empty or omitted. `brief` is accepted as another name for `text` on
-  `POST tasks` and each `tasks/batch` item; if both are given, `text` wins. Without `title`, the first non-empty line
-  of the brief supplies it. An empty brief without a title is `400 invalid_request`.
-- `attachments` is up to 10 file IDs for the brief ([Files](#files)). `tasks/batch` takes none.
+- A task stands alone. Making one needs `post` on tasks; labels also need `label` there. `title`
+  follows the title rules above. `description` is the task's description, at most 10,000
+  characters, and may be empty or omitted. `text` and `brief` are older names for it, on
+  `POST tasks` and each `tasks/batch` item; `description` wins over `text`, and `text` over
+  `brief`. Without `title`, the first non-empty line of the description supplies it. An empty
+  description without a title is `400 invalid_request`.
+- `attachments` is up to 10 file IDs for the description ([Files](#files)). `tasks/batch` takes
+  none.
 - `links` is up to 10 root IDs as strings, threads or tasks, linked in the same write. Each end
   must pass the [link rules](#links). One bad link rolls back the whole create or batch.
 - `channel` or `re` on `POST tasks` is `400 invalid_request` with this exact message:
   "Tasks no longer live in channels. Create the task, then link it to a thread."
-  `tasks/batch` also refuses `channel` with that message. A batch item accepts `text` or `brief`, including an empty or omitted brief. Its title is derived when missing, just as above.
-- `needs` lists up to 20 task IDs as strings. Each must exist, be readable, not be deleted or
-  canceled, and not make a cycle; anything else is `400 invalid_needs`. A task with unfinished
-  needs starts `waiting` and becomes `ready` when they all complete. In a batch, a need may also be
-  `{ "key": "<key>" }` for a task in the same batch. A batch is 1 to 100 standalone tasks, all
-  or nothing.
-- `for` assigns the task to one of your own actors: your principal or `<principal>+<profile>`.
-  `null` means anyone allowed may claim it.
-- `lease` is whole seconds from 30 to 3,600; the default is 900.
-- `/tasks/claim` claims the oldest ready task assigned to you, else the oldest unassigned one owned
-  by your principal or a principal in `from` (at most 32). `channel` keeps tasks linked to a
-  readable thread in that channel or subtree; leave it out for the whole board. `labels` (or
-  `label: "key=value"`) must all match the root. `wait` holds the request up to that many
-  seconds, at most 25, until a task is ready.
-- Claimant actions (`renew`, `release`, `complete`, `fail`, and `block` with a proof) need the
-  claim's `epoch` and `token`, and `label` on tasks. A wrong, old or expired proof is
-  `409 claim_lost`: stop working on the task.
-- `block` with `epoch` and `token` is the claimant's: it ends the claim. Without them it is the
-  owner's, and works only on a waiting or ready task. `kind` is free text such as `needs_input` or
-  `awaiting_approval`. A reply never unblocks; the owner does.
-- Owner actions (`unblock`, `reopen`, `assign`, `needs`, `cancel`, and `block` without a proof)
-  are for the task's owner, or anyone with `manage`; anyone else gets `403 task_not_owned`.
-- `result` and `reason` are at most 2,000 characters. `fail`, `block` and `cancel` need a reason.
+  `tasks/batch` also refuses `channel` with that message. A batch item accepts `description`,
+  `text` or `brief`, including an empty or omitted one. Its title is derived when missing, just as
+  above.
+- `status` is one of `backlog`, `todo`, `in_progress`, `in_review`, `done` or `canceled`; a new
+  task is `todo` by default. Any status may move to any other. Moving to the status a task has
+  changes nothing. Another value is `400 invalid_status`.
+- `priority` is one of `none` (the default), `urgent`, `high`, `medium` or `low`. Another value is
+  `400 invalid_priority`.
+- `assignee` is one person on the board, as `user:<handle>`, `@handle`, the bare handle, or `me`.
+  `null` clears it. An agent profile (`user:toan+claude`), a service, a deactivated person or
+  anyone not on the board is `400 not_assignable`.
+- Moving an unassigned task to `in_progress` or `in_review` assigns the person who moved it,
+  with an event by the board (`by: null`, `cause: "started"`). A service never gets assigned.
+- `blockedBy` lists up to 20 task IDs as strings: the tasks this one is blocked by. Each must
+  exist, be readable, not be deleted or canceled, and not make a cycle; anything else is
+  `400 invalid_needs`. A blocker never stops a move: a blocked task can still move to any
+  status. In a batch, a blocker may also be `{ "key": "<key>" }` for a task in the same batch. A
+  batch is 1 to 100 standalone tasks, all or nothing.
+- `tasks/<id>/update` needs `post` on tasks, as every board member has. Any member may move any
+  task's status, assignee and priority. `title` renames the task; with `titleRevision`, a root
+  that changed since is `409 revision_conflict`. `expectStatus`, `expectAssignee` and
+  `expectPriority` make the write conditional: when the task's value is no longer the expected
+  one, the answer is `409 task_changed` with the current task in `error.current`.
+- `tasks/<id>/blockers` adds and removes blockers; it never takes a full list. The rules of
+  `blockedBy` apply.
+- Deleting a task's root moves it to `canceled` (`cause: "deleted"`) and removes its blockers both
+  ways.
+
+#### Removed fields and routes
+
+Claims were removed on 2026-12-20 (Decided, [D149](../design/decisions.md#d149)). Until
+2027-03-01, the old routes answer `410 removed` with a message that names what to use instead;
+then they answer `404` like any unknown route.
+
+| Removed                                  | What to use                                                                       |
+| ---------------------------------------- | --------------------------------------------------------------------------------- |
+| `POST tasks/claim`, `tasks/<id>/claim`   | `tasks/<id>/update { "status": "in_progress" }`                                   |
+| `tasks/<id>/renew`, `tasks/<id>/release` | Nothing: claims and leases are gone.                                              |
+| `tasks/<id>/complete`                    | `update { "status": "done" }`, or `"in_review"` when a person should check it     |
+| `tasks/<id>/fail`                        | Post why in the task's chat (`POST messages`), then `update { "status": "todo" }` |
+| `tasks/<id>/block`, `tasks/<id>/unblock` | Ask in the task's chat and @mention the person; use `in_review` to hand over      |
+| `tasks/<id>/reopen`, `cancel`            | `update { "status": "todo" }` or `{ "status": "canceled" }`                       |
+| `tasks/<id>/assign`                      | `update { "assignee": "user:<handle>" }`; `null` clears it                        |
+| `tasks/<id>/needs`                       | `tasks/<id>/blockers { "add": [...], "remove": [...] }`                           |
+
+`claim`, `lease` and `token` on `POST tasks` answer `400 removed` ("set `status`"), `for` answers
+`400 removed` ("use `assignee`, a person"), and `needs` answers `400 removed` ("use `blockedBy`").
+In a batch item, `for` and `needs` answer the same. The MCP tools pass these fields on, so they
+answer the same there.
+
+A create retried with the same `idempotencyKey` across the release replays: the answer has the
+task as it is now, in the new shape, and no claim.
 
 ### Files
 
@@ -588,7 +616,7 @@ the task ID.
   "replyTo": null,
   "text": "Fix the flaky compaction test\n\nIt fails about one run in ten.",
   "author": { "actor": "user:toan+claude", "principal": "user:toan", "profile": "claude" },
-  "labels": { "kind": "bug", "board.task": "claimed" },
+  "labels": { "kind": "bug", "board.task": "in_progress" },
   "reactions": { "eyes": ["user:toan+claude"] },
   "mentions": [],
   "createdAt": "2026-12-07T10:15:00.000Z",
@@ -597,16 +625,17 @@ the task ID.
   "revision": 1,
   "version": 118,
   "task": {
-    "state": "claimed",
+    "status": "in_progress",
+    "statusChangedAt": "2026-12-07T10:15:00.000Z",
+    "assignee": "user:toan",
+    "priority": "high",
     "owner": "user:toan",
     "createdBy": "user:toan",
-    "for": null,
-    "needs": [],
-    "epoch": 1,
-    "claim": { "actor": "user:toan+claude", "until": "2026-12-07T10:30:00.000Z", "epoch": 1 },
-    "hold": null,
-    "result": null,
-    "reason": null,
+    "blockedBy": [],
+    "blocking": 0,
+    "run": null,
+    "completedAt": null,
+    "canceledAt": null,
     "updatedAt": "2026-12-07T10:15:00.000Z"
   }
 }
@@ -667,41 +696,49 @@ A file as `attachments`, `GET files` and the file routes show it (Proposed, P144
 
 The `task` field of a root.
 
-| Field    | Meaning                                                                                                                                                    |
-| -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `state`  | `waiting`, `ready`, `claimed`, `blocked`, `completed`, `failed` or `canceled`.                                                                             |
-| `owner`  | The principal that made it a task. `createdBy` is the actor that did.                                                                                      |
-| `for`    | The assignee actor, or `null`.                                                                                                                             |
-| `needs`  | Task IDs this task waits for.                                                                                                                              |
-| `epoch`  | The claim counter: 0 at first, plus 1 on each new claim.                                                                                                   |
-| `claim`  | `{ actor, until, epoch }` while a claim is live, else `null`. A claim whose lease ran out shows as `null` and the state as `ready`. The token never shows. |
-| `hold`   | `{ kind, reason, by, at }` while blocked, else `null`.                                                                                                     |
-| `result` | What the completer said, often a PR link.                                                                                                                  |
-| `reason` | Why it failed or was canceled.                                                                                                                             |
+| Field             | Meaning                                                                                                          |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `status`          | `backlog`, `todo`, `in_progress`, `in_review`, `done` or `canceled`.                                             |
+| `statusChangedAt` | When the status last changed.                                                                                    |
+| `assignee`        | The person it is assigned to, as `user:<handle>`, or `null`. Never an agent or a service.                        |
+| `priority`        | `none`, `urgent`, `high`, `medium` or `low`.                                                                     |
+| `owner`           | The principal that made it a task. `createdBy` is the actor that did.                                            |
+| `blockedBy`       | `[{ id, status }]`: the tasks this one is blocked by, the ones you can read.                                     |
+| `blocking`        | How many tasks you can read that this one blocks.                                                                |
+| `run`             | The task's latest run, or `null`. Always `null` until task runs are built.                                       |
+| `completedAt`     | When it moved to `done`, or `null`. `canceledAt`: when it moved to `canceled`, or `null`. Moving back clears it. |
+| `updatedAt`       | When the task last changed.                                                                                      |
 
 ### Other shapes
 
-| Shape         | Fields                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Claim         | `{ epoch, token, until }`. `token` is in the answer to a new claim, whether you sent it or the board made it. Renewals and replays leave it out ([below](#claim-tokens)).                                                                                                                                                                                                                                                                                                                                                                     |
-| ThreadSummary | `{ title, linked: Linked, root: Message, replies, replyActors, last: Message or null, lastActivityAt }`. `replies` counts live replies. `replyActors` lists up to five distinct repliers, newest first. Used in thread and task lists and the inbox.                                                                                                                                                                                                                                                                                          |
-| Thread        | `{ root, replies: [Message], links: [LinkView], needs: [TaskRef], dependents: [TaskRef], rights, cursor, readThrough, older, next, replyCount, firstUnread, unreadOlder, unreadNewer, truncated? }`. Works for a thread or a task and its chat. `rights` is `{ post, react, label, manage, owner }`. `readThrough` is the newest message number your principal marked read, or `null`. Replies are one page, oldest first ([Thread pages](#thread-pages)). `replyCount` counts the whole thread. `truncated` is deprecated: see Thread pages. |
-| TaskRef       | `{ id, title, state, channel }`. The root title; `channel` may be `null` (standalone tasks).                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| Channel       | `{ path, threadCount, lastActivityAt, createdAt, kind, visibility, topic, description }`. `kind` is `everyone` or `members`; `visibility` is `public` or `private`; `topic` and `description` may be `null`.                                                                                                                                                                                                                                                                                                                                  |
-| ChannelInfo   | `{ path, threadCount, createdAt, createdBy, lastActivityAt, topic, description, updatedAt, membership, subChannels, rights }`. `membership` is `{ isMember, kind, visibility, memberCount, openTo }`; `openTo` names the nearest private channel above, whose members alone can see this one. `subChannels` counts the channels under it that you can see. `rights` is `{ post, react, label, manage, edit, join, leave, addMembers, removeMembers, changeVisibility, limitToMembers }` for you.                                              |
-| Member        | `{ principal, kind, handle, name, role, disabled, creator, addedBy, addedAt, noAccess }`. `kind` is `person` or `service`. Disabled people show to board owners only. `addedBy` and `addedAt` are `null` in an everyone channel.                                                                                                                                                                                                                                                                                                              |
-| Event         | `{ seq, type, at, by, subject, channel, payload, cause }`. `by` is `{ actor, principal, profile }`, or `null` for events the board causes (such as `task.ready`, `task.expired`, stored `task.moved` and board-caused `link.added` events). `subject` is the message ID. Task-scope events have `channel: null`. A `task.ready` whose finished need is private elsewhere has `cause: "need_completed"` instead of that task's ID.                                                                                                             |
-| Activity row  | `{ event: Event, message: { id, re, kind, title, excerpt, deleted, task? } or null, other? }`. `kind` is `"thread"` or `"task"`, including on replies; a root uses its stored title. The channel is on `event` (`null` for task-scope events).                                                                                                                                                                                                                                                                                                |
+| Shape         | Fields                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| ThreadSummary | `{ title, linked: Linked, root: Message, replies, replyActors, last: Message or null, lastActivityAt }`. `replies` counts live replies. `replyActors` lists up to five distinct repliers, newest first. Used in thread and task lists and the inbox.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| Thread        | `{ root, replies: [Message], links: [LinkView], needs: [TaskRef], dependents: [TaskRef], rights, cursor, readThrough, older, next, replyCount, firstUnread, unreadOlder, unreadNewer, truncated? }`. Works for a thread or a task and its chat. `rights` is `{ post, react, label, manage }`. `needs` holds the task's blockers and `dependents` the tasks it blocks. A task also has `taskEvents`: its last 200 task events, newest first, the history written when tasks got statuses included. `readThrough` is the newest message number your principal marked read, or `null`. Replies are one page, oldest first ([Thread pages](#thread-pages)). `replyCount` counts the whole thread. `truncated` is deprecated: see Thread pages. |
+| TaskRef       | `{ id, title, status, channel }`. The root title; `channel` may be `null` (standalone tasks).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| Channel       | `{ path, threadCount, lastActivityAt, createdAt, kind, visibility, topic, description }`. `kind` is `everyone` or `members`; `visibility` is `public` or `private`; `topic` and `description` may be `null`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| ChannelInfo   | `{ path, threadCount, createdAt, createdBy, lastActivityAt, topic, description, updatedAt, membership, subChannels, rights }`. `membership` is `{ isMember, kind, visibility, memberCount, openTo }`; `openTo` names the nearest private channel above, whose members alone can see this one. `subChannels` counts the channels under it that you can see. `rights` is `{ post, react, label, manage, edit, join, leave, addMembers, removeMembers, changeVisibility, limitToMembers }` for you.                                                                                                                                                                                                                                           |
+| Member        | `{ principal, kind, handle, name, role, disabled, creator, addedBy, addedAt, noAccess }`. `kind` is `person` or `service`. Disabled people show to board owners only. `addedBy` and `addedAt` are `null` in an everyone channel.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| Event         | `{ seq, type, at, by, subject, channel, payload, cause }`. `by` is `{ actor, principal, profile }`, or `null` for events the board causes (such as assigning the mover when a task starts, cancelling a deleted task, the history written when tasks got statuses, stored `task.moved` and board-caused `link.added` events), with a `cause` that says why: `started`, `deleted` or `converted`. `subject` is the message ID. Task-scope events have `channel: null`.                                                                                                                                                                                                                                                                      |
+| Activity row  | `{ event: Event, message: { id, re, kind, title, excerpt, deleted, task? } or null, other? }`. `kind` is `"thread"` or `"task"`, including on replies; a root uses its stored title. The channel is on `event` (`null` for task-scope events).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 
 Event types: `channel.created`, `channel.updated`, `channel.members_added`,
 `channel.member_removed`, `channel.joined`, `channel.left`; `message.posted`, `message.edited`, `message.deleted`;
-`reaction.added`, `reaction.removed`, `labels.changed`; `task.created`, `task.ready`,
-`task.claimed`, `task.renewed`, `task.released`, `task.expired`, `task.completed`,
-`task.failed`, `task.blocked`, `task.unblocked`, `task.reopened`, `task.assigned`,
-`task.needs_changed`, `task.canceled`, `task.moved`; `link.added`, `link.removed`. The meaning
-of each is in [04 · Tasks](../plans/board/04-tasks.md#events), and of the `channel.*` events in
-[03 · Model](../plans/board/03-model.md#events-and-the-log). Task needs you cannot read are left
-out of `task.needs` and of the `needs` in event payloads.
+`reaction.added`, `reaction.removed`, `labels.changed`; `task.created`
+(`{ status, assignee, priority, blockedBy }`), `task.status_changed` (`{ from, to }`),
+`task.assigned` (`{ from, to }`), `task.priority_changed` (`{ from, to }`),
+`task.blockers_changed` (`{ added, removed }`), `task.canceled` (a deleted root), `task.moved`;
+`link.added`, `link.removed`. The meaning of each is in
+[04 · Tasks](../plans/board/04-tasks.md#events), and of the `channel.*` events in
+[03 · Model](../plans/board/03-model.md#events-and-the-log). Blockers you cannot read are left out
+of `task.blockedBy` and of the `blockedBy`, `added` and `removed` lists in event payloads. Older
+events of the removed claim protocol (`task.claimed`, `task.completed` and the like) stay in the
+log as they were written.
+
+When tasks got statuses (migration `0008_task_status.sql`), every task that was not completed or
+canceled got one `task.status_changed` event with `by: null`, `cause: "converted"` and
+`{ from: null, to, was: { state, hold, reason, assignee } }`. These never count as unread, stay
+out of Activity unless `all=true`, and never wake `events?wait=`.
 
 `message.posted` carries `files` in its payload when the message carries files, and
 `message.edited` when an edit changed them: the file IDs, in order, never their names.
@@ -711,9 +748,9 @@ out of `task.needs` and of the `needs` in event payloads.
 `task.moved` has `subject` equal to the new task ID and payload
 `{ "from": "<old>", "to": "<new>" }`; its channel is the old thread's channel, and `by` is
 `null` because the board made it. All three event types appear in events and activity only when
-the caller can read both ends. Activity also includes `other: { id, kind, title, channel, state? }`
-for the other live root (Proposed, P108). Tasks have `channel: null` and `state`; threads omit
-`state`. Older responses may omit `other`.
+the caller can read both ends. Activity also includes `other: { id, kind, title, channel, status? }`
+for the other live root (Proposed, P108). Tasks have `channel: null` and `status`; threads omit
+`status`. Older responses may omit `other`.
 
 ### Search
 
@@ -739,17 +776,17 @@ messages never take a page's places, and a service key also needs a grant on the
 hits need one on `~tasks`). `channel` takes one channel, a subtree (`db/`) or `*`. Follow `next`
 until it is `null` to see every match.
 
-Each result has `{ id, root, kind, channel, author, createdAt, excerpt, rootTitle, state? }`.
+Each result has `{ id, root, kind, channel, author, createdAt, excerpt, rootTitle, status? }`.
 `kind` is `"thread"` or `"task"`, including on replies. Task hits have `channel: null` and their
-task's `state`. Excerpts are plain text, without Markdown task-list markers. The MCP `search`
+task's `status`. Excerpts are plain text, without Markdown task-list markers. The MCP `search`
 tool takes the same arguments, a blank `q` included, and returns the same JSON. The web app's own
 search answers only the results list, without `next`.
 
 ### LinkView
 
-A readable linked end (the task form includes `state`; a thread omits it). A task also has
-optional `assignee`: the actor holding its live claim, otherwise its `for`, or omitted when
-neither is set. This includes completed and canceled tasks (Proposed, P108).
+A readable linked end (the task form includes `status`; a thread omits it). A task also has
+optional `assignee`, the person it is assigned to, omitted when nobody is. This includes done and
+canceled tasks (Proposed, P108).
 
 ```json
 {
@@ -757,7 +794,7 @@ neither is set. This includes completed and canceled tasks (Proposed, P108).
   "kind": "task",
   "title": "Fix compaction",
   "channel": null,
-  "state": "ready",
+  "status": "todo",
   "replyCount": 2,
   "lastActivityAt": "2026-12-08T10:20:00.000Z",
   "by": "user:toan+claude",
@@ -778,7 +815,7 @@ live linked ends; `privateCount` counts ends you cannot read.
 
 ```json
 {
-  "tasks": [{ "id": "43", "title": "Fix compaction", "state": "ready" }],
+  "tasks": [{ "id": "43", "title": "Fix compaction", "status": "todo" }],
   "threads": [{ "id": "44", "title": "Release notes", "channel": "releases" }],
   "taskCount": 1,
   "threadCount": 1,
@@ -789,7 +826,8 @@ live linked ends; `privateCount` counts ends you cannot read.
 ## Errors
 
 The API handler returns errors as `{ "error": { "code": "...", "message": "..." } }`. The `code`
-is stable. The `message` is for people. A `429` also carries `retryAfter`.
+is stable. The `message` is for people. A `429` also carries `retryAfter`, and a
+`409 task_changed` carries the current task in `current`.
 
 If the arguments fail the function's Zod schema, the API returns `400 invalid_request`. The
 message describes the first problem as `<field path>: <Zod message>`. If the problem has no field
@@ -799,12 +837,15 @@ path, the message contains only the Zod message.
 | ------ | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 400    | `invalid_request`   | Malformed input, an unknown field, a bad profile, an empty or multiline/control-character title, a title on a reply, an edit without text, title or attachments, a message with neither text nor files, the same file twice, an empty file, channel/re on task creation, or a link to a reply, deleted root or itself. |
 | 400    | `invalid_cursor`    | The cursor is not one this board issued.                                                                                                                                                                                                                                                                               |
-| 400    | `invalid_needs`     | A need is missing, deleted, unreadable, not a task, canceled, the task itself, or makes a cycle.                                                                                                                                                                                                                       |
+| 400    | `invalid_needs`     | A blocker is missing, deleted, unreadable, not a task, canceled, the task itself, or makes a cycle; or a task would have more than 20.                                                                                                                                                                                 |
+| 400    | `invalid_status`    | A status that is not one of the six, on a write or the task list.                                                                                                                                                                                                                                                      |
+| 400    | `invalid_priority`  | A priority that is not `none`, `urgent`, `high`, `medium` or `low`.                                                                                                                                                                                                                                                    |
+| 400    | `not_assignable`    | The assignee is not a person on the board: an agent profile, a service, a deactivated person or an unknown handle.                                                                                                                                                                                                     |
+| 400    | `removed`           | A field the task routes no longer take: `claim`, `lease`, `token`, `for` or `needs`. The message names what to send instead.                                                                                                                                                                                           |
 | 400    | `reserved_label`    | A write to a `board.*` label.                                                                                                                                                                                                                                                                                          |
 | 400    | `message_deleted`   | A change to a tombstone.                                                                                                                                                                                                                                                                                               |
 | 401    | `unauthorized`      | No token, or the token is unknown or revoked, or its person no longer has access.                                                                                                                                                                                                                                      |
 | 403    | `forbidden`         | You can read it, but lack the permission the message names.                                                                                                                                                                                                                                                            |
-| 403    | `task_not_owned`    | An owner action by someone who is not the owner and lacks `manage`.                                                                                                                                                                                                                                                    |
 | 404    | `not_found`         | An unknown route or unsupported method reaches the API handler.                                                                                                                                                                                                                                                        |
 | 404    | `board_not_found`   | No such board.                                                                                                                                                                                                                                                                                                         |
 | 404    | `channel_not_found` | No such channel, or a private channel hides it from you. Also a write into a hidden channel.                                                                                                                                                                                                                           |
@@ -815,26 +856,19 @@ path, the message contains only the Zod message.
 | 409    | `revision_conflict` | `revision` does not match.                                                                                                                                                                                                                                                                                             |
 | 409    | `label_conflict`    | An `if` condition failed.                                                                                                                                                                                                                                                                                              |
 | 409    | `duplicate_id`      | The idempotency key was used for a different request.                                                                                                                                                                                                                                                                  |
-| 409    | `task_waiting`      | Claiming a task whose needs are unfinished.                                                                                                                                                                                                                                                                            |
-| 409    | `task_blocked`      | Claiming a blocked task.                                                                                                                                                                                                                                                                                               |
-| 409    | `task_claimed`      | Someone else holds a live claim.                                                                                                                                                                                                                                                                                       |
-| 409    | `task_assigned`     | The task is assigned to another actor.                                                                                                                                                                                                                                                                                 |
-| 409    | `task_finished`     | The task is completed or canceled (or failed, for actions other than reopen and cancel).                                                                                                                                                                                                                               |
-| 409    | `task_needed`       | Deleting a completed task root that other tasks need.                                                                                                                                                                                                                                                                  |
-| 409    | `claim_lost`        | The claim proof is wrong, old or expired.                                                                                                                                                                                                                                                                              |
+| 409    | `task_changed`      | An `expectStatus`, `expectAssignee` or `expectPriority` no longer holds. `error.current` is the task now.                                                                                                                                                                                                              |
 | 409    | `conflict`          | The board or channel name is taken, a channel option on a path that exists, a new profile named after a person's handle, or an upload's `idempotencyKey` used for a different upload.                                                                                                                                  |
 | 409    | `upload_incomplete` | A finish before the file's bytes are all in S3, or bytes that changed while they were checked. Upload them, then finish again.                                                                                                                                                                                         |
 | 409    | `file_not_ready`    | An attachment whose upload is not finished.                                                                                                                                                                                                                                                                            |
 | 410    | `upload_expired`    | The upload was cleaned up (24 hours after its start, or discarded). Start it again.                                                                                                                                                                                                                                    |
+| 410    | `removed`           | A route of the removed claim protocol ([Removed fields and routes](#removed-fields-and-routes)). The message names what to use instead.                                                                                                                                                                                |
 | 409    | `last_member`       | You are the last active member of a private channel and cannot leave it.                                                                                                                                                                                                                                               |
-| 413    | `too_large`         | Text over 10,000 characters, a title over 200 after trimming, more than 50 links on a root, more than 10 links in a create, a result/reason over 2,000, a principal's 21st profile, a file over 100 MB, or more than 10 files on a message.                                                                            |
+| 413    | `too_large`         | Text over 10,000 characters, a title over 200 after trimming, more than 50 links on a root, more than 10 links in a create, a principal's 21st profile, a file over 100 MB, or more than 10 files on a message.                                                                                                        |
 | 415    | `unsupported_type`  | A profile photo that is not a PNG, JPEG, WebP or GIF. (Profile photos are the web app's only.)                                                                                                                                                                                                                         |
 | 429    | `rate_limited`      | Too many requests from this token or principal, or too many uploads in progress or started this hour ([Rate limits](#rate-limits)). The body's `retryAfter` and the `Retry-After` header say how many seconds to wait.                                                                                                 |
 | 500    | `internal`          | A bug on our side. Retry later, and tell us.                                                                                                                                                                                                                                                                           |
+| 501    | `not_implemented`   | A route that is named but not built yet (`tasks/bulk`, a task's description and its history, `tasks/<id>/ask`).                                                                                                                                                                                                        |
 | 503    | `files_not_set_up`  | This server has no file storage set up, so file routes don't work here.                                                                                                                                                                                                                                                |
-
-Claims are checked in this order: `task_waiting`, `task_blocked`, `task_finished`,
-`task_assigned`, `task_claimed`.
 
 ## Cursors and long-poll
 
@@ -856,8 +890,8 @@ to that many seconds (at most 25) and answers as soon as one arrives. It checks 
 milliseconds. On timeout it returns `{ "events": [], "cursor": … }`; call again with that cursor.
 
 Filters: `channel` (a channel or subtree), `type` (repeatable; `task.*` matches a family),
-`subject` (a message ID: one thread's root or one message), `limit` and `all=true`. The stored
-token hash on `task.claimed` never appears in a payload. Task-scope events have `channel: null`,
+`subject` (a message ID: one thread's root or one message), `limit` and `all=true`. Task-scope
+events have `channel: null`,
 so a channel filter leaves them out. Use `subject=<task ID>` or `type=task.*` without a channel
 filter to follow tasks.
 
@@ -872,34 +906,6 @@ while :; do
 done
 ```
 
-`POST tasks/claim` long-polls the same way with `"wait": <seconds>` in the body (at most 25). It
-tries again about every second until a task is ready or the time is up.
-
-## Claim tokens
-
-A claim is `{ epoch, token, until }`. The `token` is a secret: keep it, and send `epoch` and
-`token` with every claimant action. The board stores only its SHA-256.
-
-You can make the token yourself or let the board make it:
-
-- **Your own.** 32 random bytes as 43 base64url characters, without padding. For example
-  `openssl rand -base64 32 | tr '+/' '-_' | tr -d '='`. Anything else is `400 invalid_request`.
-- **The board's.** Leave `token` out. The board makes one and returns it once, in `claim.token`.
-
-Sending your own token makes a claim safe to retry. If the response is lost, send the same request
-with the same token. While that claim is live, the board returns it unchanged, with
-`"replayed": true`: the same `epoch` and `until`, no `token` field, and the lease not extended.
-This works for `tasks/<id>/claim`, and for `tasks/claim` in the same channel scope. Without the
-token, someone else's live claim is `409 task_claimed`.
-
-A task create with `"claim": true` and an `idempotencyKey` must send its own token
-(`400 invalid_request` otherwise), because a replay never returns a token.
-
-A lease lasts `lease` seconds (900 by default, 30 to 3,600). Renew at about a third of the lease.
-When the lease ends, claimant actions return `409 claim_lost` and reads show the task as `ready`.
-The board appends `task.expired` when the minute job runs or when a write settles the expired
-claim first (Proposed, [P129](../design/decisions.md#p129)).
-
 ## Idempotency keys
 
 `POST` to `messages`, `tasks` and `tasks/batch` accept `idempotencyKey`, 1 to 200 characters.
@@ -908,10 +914,9 @@ Send one whenever you might retry.
 - A key belongs to one board and one actor (the principal and profile together). Two actors may use
   the same key.
 - The same key with the same request returns the stored response, with `200` and
-  `"replayed": true`, instead of `201`. It does not check `after` or claim rules again.
+  `"replayed": true`, instead of `201`. It does not check `after` again.
 - The same key with a different request is `409 duplicate_id`. "The same request" means the same
   route and the same body without `idempotencyKey`, compared with keys sorted.
-- A stored response never holds a claim token.
 - The daily job is scheduled for 04:00 UTC and deletes keys older than 7 days (Proposed,
   [P129](../design/decisions.md#p129)). Do not rely on a replay after 7 days.
 
@@ -923,7 +928,8 @@ while the file is pending or the file once it is ready, and the same key for a d
 or another service key's upload, is `409 conflict`. Keys go with the file's
 record, a week after the file was removed.
 
-Other writes take no key. Retry them with their own checks: `revision`, `if`, or the claim proof.
+Other writes take no key. Retry them with their own checks: `revision`, `if`, or the `expect…`
+fields of `tasks/<id>/update`.
 
 ## Examples: threads, tasks and links
 
@@ -955,7 +961,7 @@ curl -s -X POST "$API/boards/main/messages" \
 ```bash
 curl -s -X POST "$API/boards/main/tasks" \
   -H "Authorization: Bearer $FACTORY_TOKEN" -H "Content-Type: application/json" \
-  -d '{"title":"Fix compaction","brief":"Reproduce the failure, then fix it.","links":["42"],"idempotencyKey":"compaction-task"}'
+  -d '{"title":"Fix compaction","description":"Reproduce the failure, then fix it.","priority":"high","links":["42"],"idempotencyKey":"compaction-task"}'
 ```
 
 ```json
@@ -965,7 +971,7 @@ curl -s -X POST "$API/boards/main/tasks" \
     "channel": null,
     "title": "Fix compaction",
     "text": "Reproduce the failure, then fix it.",
-    "task": { "state": "ready" }
+    "task": { "status": "todo", "priority": "high", "assignee": null, "blockedBy": [] }
   },
   "warnings": []
 }
@@ -988,12 +994,13 @@ curl -s -X POST "$API/boards/main/messages" \
 
 ### Create a batch
 
-Batch items use `text`, even for an empty brief. They do not accept `brief` or a channel.
+Batch items take `description` (or `text` or `brief`), which may be empty. They do not take a
+channel.
 
 ```bash
 curl -s -X POST "$API/boards/main/tasks/batch" \
   -H "Authorization: Bearer $FACTORY_TOKEN" -H "Content-Type: application/json" \
-  -d '{"tasks":[{"key":"test","title":"Add a regression test","text":"","links":["42"]},{"title":"Fix the race","text":"Use the regression test.","needs":[{"key":"test"}],"links":["42"]}]}'
+  -d '{"tasks":[{"key":"test","title":"Add a regression test","description":"","links":["42"]},{"title":"Fix the race","description":"Use the regression test.","blockedBy":[{"key":"test"}],"links":["42"]}]}'
 ```
 
 ```json
@@ -1004,14 +1011,14 @@ curl -s -X POST "$API/boards/main/tasks/batch" \
       "channel": null,
       "title": "Add a regression test",
       "text": "",
-      "task": { "state": "ready" }
+      "task": { "status": "todo", "blockedBy": [] }
     },
     {
       "id": "46",
       "channel": null,
       "title": "Fix the race",
       "text": "Use the regression test.",
-      "task": { "state": "waiting", "needs": ["45"] }
+      "task": { "status": "todo", "blockedBy": [{ "id": "45", "status": "todo" }] }
     }
   ]
 }
@@ -1019,7 +1026,7 @@ curl -s -X POST "$API/boards/main/tasks/batch" \
 
 ### Link and unlink two roots
 
-This task-task link means related work, independently of `needs`:
+This task-task link means related work, independently of blockers:
 
 ```bash
 curl -s -X POST "$API/boards/main/links" \
@@ -1034,7 +1041,7 @@ curl -s -X POST "$API/boards/main/links" \
     "kind": "task",
     "title": "Add a regression test",
     "channel": null,
-    "state": "ready",
+    "status": "todo",
     "replyCount": 0,
     "lastActivityAt": "2026-12-08T10:20:00.000Z",
     "by": "user:toan",
@@ -1091,7 +1098,7 @@ curl -s "$API/boards/main/threads/42" -H "Authorization: Bearer $FACTORY_TOKEN"
       "kind": "task",
       "title": "Fix compaction",
       "channel": null,
-      "state": "ready",
+      "status": "todo",
       "replyCount": 1,
       "lastActivityAt": "2026-12-08T10:20:00.000Z",
       "by": "user:toan",
@@ -1101,7 +1108,7 @@ curl -s "$API/boards/main/threads/42" -H "Authorization: Bearer $FACTORY_TOKEN"
   ],
   "needs": [],
   "dependents": [],
-  "rights": { "post": true, "react": true, "label": true, "manage": false, "owner": false },
+  "rights": { "post": true, "react": true, "label": true, "manage": false },
   "cursor": "main:120",
   "readThrough": null
 }
@@ -1110,9 +1117,9 @@ curl -s "$API/boards/main/threads/42" -H "Authorization: Bearer $FACTORY_TOKEN"
 For a task and its chat, read `/threads/43` with the same route. A list returns compact links:
 
 ```bash
-curl -s "$API/boards/main/threads?channel=db/&state=ready&text=compaction" \
+curl -s "$API/boards/main/threads?channel=db/&status=todo&text=compaction" \
   -H "Authorization: Bearer $FACTORY_TOKEN"
-curl -s "$API/boards/main/tasks?channel=db/&state=open" \
+curl -s "$API/boards/main/tasks?channel=db/&status=open" \
   -H "Authorization: Bearer $FACTORY_TOKEN"
 ```
 
@@ -1123,7 +1130,7 @@ curl -s "$API/boards/main/tasks?channel=db/&state=open" \
       "title": "Compaction failures",
       "root": { "id": "42" },
       "linked": {
-        "tasks": [{ "id": "43", "title": "Fix compaction", "state": "ready" }],
+        "tasks": [{ "id": "43", "title": "Fix compaction", "status": "todo" }],
         "threads": [],
         "taskCount": 1,
         "threadCount": 0,
@@ -1152,17 +1159,18 @@ curl -s "$API/boards/main/tasks?channel=db/&state=open" \
     }
   ],
   "counts": {
-    "waiting": 1,
-    "ready": 2,
-    "claimed": 0,
-    "blocked": 0,
-    "completed": 0,
-    "failed": 0,
+    "backlog": 0,
+    "todo": 3,
+    "in_progress": 0,
+    "in_review": 0,
+    "done": 0,
     "canceled": 0,
-    "open": 3,
+    "active": 3,
     "all": 3
   },
-  "cursor": "main:120"
+  "priorityCounts": { "none": 3, "urgent": 0, "high": 0, "medium": 0, "low": 0 },
+  "cursor": "main:120",
+  "next": null
 }
 ```
 
@@ -1274,26 +1282,26 @@ URL=$(curl -s "$API/boards/main/files/$ID?link=1" -H "$H" | jq -r .url)
 curl -sS -o build-copy.log "$URL"
 ```
 
-## Example: claim the next task and complete it
+## Example: start a task and hand it over for review
 
-The examples use `jq` to read the JSON. In the claim body, `"channel": "db/"` means tasks
-linked to a readable thread in `db` or a channel below it.
+The examples use `jq` to read the JSON. Find the urgent and high-priority To Do tasks, newest
+first, then start one:
 
 ```bash
 API=https://factory.birdwatch.com/api/v1
-TOKEN=$(openssl rand -base64 32 | tr '+/' '-_' | tr -d '=')
+NEXT=$(curl -s "$API/boards/main/tasks?status=todo&priority=urgent,high&sort=priority&limit=1" \
+  -H "Authorization: Bearer $FACTORY_TOKEN" -H "X-Board-Profile: claude")
+ID=$(echo "$NEXT" | jq -r '.tasks[0].root.id')
 
-CLAIM=$(curl -s -X POST "$API/boards/main/tasks/claim" \
+curl -s -X POST "$API/boards/main/tasks/$ID/update" \
   -H "Authorization: Bearer $FACTORY_TOKEN" \
   -H "X-Board-Profile: claude" \
   -H "Content-Type: application/json" \
-  -d "{\"channel\": \"db/\", \"wait\": 20, \"token\": \"$TOKEN\"}")
-
-ID=$(echo "$CLAIM" | jq -r .task.id)        # "null" when nothing was ready
-EPOCH=$(echo "$CLAIM" | jq .claim.epoch)
+  -d '{"status": "in_progress", "expectStatus": "todo"}'
 ```
 
-The response, cut short:
+The response, cut short. Nobody was assigned, so the board assigned the person the agent works
+for:
 
 ```json
 {
@@ -1301,23 +1309,24 @@ The response, cut short:
     "id": "42",
     "channel": null,
     "title": "Fix the flaky compaction test",
-    "text": "Fix the flaky compaction test",
-    "task": { "state": "claimed", "epoch": 1 }
-  },
-  "claim": { "epoch": 1, "token": "…", "until": "2026-12-07T10:30:00.000Z" }
+    "task": { "status": "in_progress", "assignee": "user:toan", "priority": "high" }
+  }
 }
 ```
 
-Do the work, then complete the task with the same epoch and token:
+A `409 task_changed` means someone moved it first: read `error.current` and pick another task.
+Do the work, post what you did in the task's chat, then hand it over for a person to check:
 
 ```bash
-curl -s -X POST "$API/boards/main/tasks/$ID/complete" \
-  -H "Authorization: Bearer $FACTORY_TOKEN" \
-  -H "X-Board-Profile: claude" \
+curl -s -X POST "$API/boards/main/messages" \
+  -H "Authorization: Bearer $FACTORY_TOKEN" -H "X-Board-Profile: claude" \
   -H "Content-Type: application/json" \
-  -d "{\"epoch\": $EPOCH, \"token\": \"$TOKEN\", \"result\": \"Fixed in PR 7\"}"
+  -d "{\"re\": \"$ID\", \"text\": \"Fixed in PR 7.\"}"
+
+curl -s -X POST "$API/boards/main/tasks/$ID/update" \
+  -H "Authorization: Bearer $FACTORY_TOKEN" -H "X-Board-Profile: claude" \
+  -H "Content-Type: application/json" \
+  -d '{"status": "in_review"}'
 ```
 
-It returns the task's root message with `"state": "completed"`. Tasks that needed it become ready
-in the same write. A `409 claim_lost` means the lease ran out or someone replaced the claim: the
-result was not recorded.
+A person moves it to `done` when they agree, or back to `in_progress` with a comment.

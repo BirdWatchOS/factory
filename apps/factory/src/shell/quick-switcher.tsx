@@ -21,16 +21,22 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "~/lib/router";
 import {
   ActivityIcon,
+  CircleDotIcon,
   FilesIcon,
   InboxIcon,
   KeyboardIcon,
   LayoutListIcon,
+  LinkIcon,
   ListTodoIcon,
   MessagesSquareIcon,
   PlusIcon,
   SettingsIcon,
+  SignalHighIcon,
   SquarePenIcon,
   SunMoonIcon,
+  TagIcon,
+  UserIcon,
+  UserRoundCheckIcon,
 } from "lucide-react";
 import { useState, useSyncExternalStore } from "react";
 
@@ -46,8 +52,10 @@ import { openBrowseChannels } from "~/features/channels/channel-dialogs-store";
 import { SearchResultRow } from "~/features/search/search-results";
 import { useMessageSearch } from "~/features/search/queries";
 import { SearchLanguageHint } from "~/features/search/search-hint";
-import { TaskStateGlyph } from "~/components/task-state";
+import { TaskStatusGlyph } from "~/components/task-status";
 import { rootTitle, useOpenRoot } from "~/features/search/root-link";
+import { copyWithToast, taskLink } from "~/features/tasks/task-header-controls";
+import { openTask, runOnOpenTask, type TaskMenu } from "~/features/tasks/task-keys";
 import { threadSearch } from "~/lib/navigation";
 import { useAppearance } from "~/lib/theme";
 
@@ -59,6 +67,7 @@ import {
   type SwitcherAction,
   type SwitcherItem,
   type SwitcherPage,
+  type SwitcherTaskAction,
 } from "./quick-switcher-model";
 import { useShell } from "./shell-context";
 import { nextTheme, themeLabel } from "./theme-choice";
@@ -73,14 +82,32 @@ export function QuickSwitcher({
   initialQuery: string;
   onOpenChange: (open: boolean) => void;
 }) {
+  // A task action that opens a menu waits until the switcher has finished closing, and the
+  // switcher then leaves focus alone, so its closing cannot take focus from the menu.
+  const [afterClose, setAfterClose] = useState<(() => void) | null>(null);
   return (
-    <CommandDialog onOpenChange={onOpenChange} open={open}>
+    <CommandDialog
+      onOpenChange={onOpenChange}
+      onOpenChangeComplete={(isOpen) => {
+        if (isOpen || !afterClose) return;
+        setAfterClose(null);
+        afterClose();
+      }}
+      open={open}
+    >
       {/* Offset T3's viewport padding to 160px at 900px; retain at least 16px on short screens. */}
       <CommandDialogPopup
         aria-label="Search"
         className="sm:mt-[calc(max(16px,min(160px,17.777778vh))-max(min(25vh,calc(90vh-26.25rem)),10vh))] max-h-[min(80dvh,564px)] max-w-[560px]"
+        {...(afterClose ? { finalFocus: false } : {})}
       >
-        <SwitcherContent initialQuery={initialQuery} onClose={() => onOpenChange(false)} />
+        <SwitcherContent
+          initialQuery={initialQuery}
+          onClose={(then) => {
+            if (then) setAfterClose(() => then);
+            onOpenChange(false);
+          }}
+        />
       </CommandDialogPopup>
     </CommandDialog>
   );
@@ -104,7 +131,14 @@ function useListMaxHeight(): number {
   return Math.max(0, Math.min(472, Math.floor(viewport * 0.8) - 92));
 }
 
-function SwitcherContent({ initialQuery, onClose }: { initialQuery: string; onClose: () => void }) {
+function SwitcherContent({
+  initialQuery,
+  onClose,
+}: {
+  initialQuery: string;
+  /** Closes the switcher, then runs `then` once it has finished closing. */
+  onClose: (then?: () => void) => void;
+}) {
   const shell = useShell();
   const { board } = shell;
   const navigate = useNavigate();
@@ -116,12 +150,15 @@ function SwitcherContent({ initialQuery, onClose }: { initialQuery: string; onCl
   const search = useMessageSearch(board, query);
   const { data: activity } = useQuery(activityQuery(board, undefined));
   const listMaxHeight = useListMaxHeight();
+  // The task open in the right panel when the switcher opened, if you may change it.
+  const [task] = useState(openTask);
   const groups = buildSwitcherGroups({
     query,
     channels: shell.sidebar.channels,
     people,
     messages: search.results,
     recent: pickRecentRoots(activity?.rows ?? []),
+    task: task?.id ?? null,
   });
 
   const openPage = (page: SwitcherPage) => {
@@ -138,7 +175,29 @@ function SwitcherContent({ initialQuery, onClose }: { initialQuery: string; onCl
     if (action === "change-theme") setTheme(nextTheme(theme));
     if (action === "shortcuts") shell.openShortcuts();
   };
+  // A menu opens once the switcher has finished closing (QuickSwitcher's afterClose).
+  const runTaskAction = (action: SwitcherTaskAction) => {
+    if (!task) {
+      onClose();
+      return;
+    }
+    if (action === "task-copy-link") {
+      onClose();
+      void copyWithToast(taskLink(task.board, task.id), `Copied the link to #${task.id}`);
+      return;
+    }
+    if (action === "task-assign-me") {
+      onClose();
+      runOnOpenTask((handlers) => handlers.assignToMe());
+      return;
+    }
+    onClose(() => runOnOpenTask((handlers) => handlers.openMenu(TASK_ACTION_MENUS[action])));
+  };
   const run = (item: SwitcherItem) => {
+    if (item.kind === "task-action") {
+      runTaskAction(item.action);
+      return;
+    }
     onClose();
     switch (item.kind) {
       case "recent": {
@@ -306,6 +365,25 @@ const ACTION_ICONS = {
   shortcuts: KeyboardIcon,
 } as const;
 
+const TASK_ACTION_MENUS = {
+  "task-status": "status",
+  "task-priority": "priority",
+  "task-assign": "assignee",
+  "task-label": "labels",
+} as const satisfies Record<
+  Exclude<SwitcherTaskAction, "task-assign-me" | "task-copy-link">,
+  TaskMenu
+>;
+
+const TASK_ACTION_ICONS = {
+  "task-status": CircleDotIcon,
+  "task-priority": SignalHighIcon,
+  "task-assign": UserIcon,
+  "task-assign-me": UserRoundCheckIcon,
+  "task-label": TagIcon,
+  "task-copy-link": LinkIcon,
+} as const;
+
 function SwitcherRow({ board, item, query }: { board: string; item: SwitcherItem; query: string }) {
   const { theme } = useAppearance();
   switch (item.kind) {
@@ -364,7 +442,9 @@ function SwitcherRow({ board, item, query }: { board: string; item: SwitcherItem
               Service
             </Chip>
           )}
-          <CommandShortcut>Assigned tasks</CommandShortcut>
+          <CommandShortcut>
+            {person.kind === "person" ? `Tasks assigned to ${person.name}` : "Assigned tasks"}
+          </CommandShortcut>
         </>
       );
     }
@@ -381,6 +461,16 @@ function SwitcherRow({ board, item, query }: { board: string; item: SwitcherItem
               {themeLabel(theme)} → {themeLabel(nextTheme(theme))}
             </CommandShortcut>
           ) : null}
+        </>
+      );
+    }
+    case "task-action": {
+      const Icon = TASK_ACTION_ICONS[item.action];
+      return (
+        <>
+          <Icon aria-hidden className="size-4" />
+          <span className="min-w-0 flex-1 truncate">{item.label}</span>
+          {item.key ? <CommandShortcut>{item.key}</CommandShortcut> : null}
         </>
       );
     }
@@ -402,7 +492,7 @@ function ThreadRow({ board, number }: { board: string; number: number }) {
     <>
       {data?.root.channel === null ? (
         data.root.task ? (
-          <TaskStateGlyph state={data.root.task.state} className="size-4" />
+          <TaskStatusGlyph status={data.root.task.status} className="size-4" />
         ) : (
           <ListTodoIcon aria-hidden className="size-4 text-muted-foreground" />
         )
@@ -433,9 +523,9 @@ function ThreadRow({ board, number }: { board: string; number: number }) {
 
 function RecentRow({ board, root }: { board: string; root: RecentRoot }) {
   const { data } = useQuery(
-    activityTitleQuery(board, root.id, root.channel === null && !root.state ? null : root.title),
+    activityTitleQuery(board, root.id, root.channel === null && !root.status ? null : root.title),
   );
-  const state = data?.root.task?.state ?? root.state;
+  const state = data?.root.task?.status ?? root.status;
   const channel = data ? data.root.channel : root.channel;
   const meta = itemMeta({ id: root.id, channel, kind: channel === null ? "task" : "thread" });
   const title = data
@@ -444,7 +534,7 @@ function RecentRow({ board, root }: { board: string; root: RecentRoot }) {
   return (
     <>
       {state ? (
-        <TaskStateGlyph state={state} className="size-4" />
+        <TaskStatusGlyph status={state} className="size-4" />
       ) : channel === null ? (
         <ListTodoIcon aria-hidden className="size-4 text-muted-foreground" />
       ) : (

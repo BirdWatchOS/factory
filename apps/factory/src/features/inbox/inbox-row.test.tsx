@@ -56,8 +56,26 @@ vi.mock("~/components/message-text", () => ({
 }));
 vi.mock("~/components/time", () => ({ RelativeTime: () => <time>now</time> }));
 vi.mock("../activity/activity-time", () => ({ ActivityTime: () => <time>now</time> }));
-vi.mock("../tasks/task-details", () => ({ InlineAnswer: () => null }));
-vi.mock("../tasks/task-actions", () => ({ useTaskActions: () => ({ primary: null }) }));
+const { change } = vi.hoisted(() => ({ change: vi.fn() }));
+vi.mock("../tasks/task-menus", () => ({
+  StatusMenu: (props: { status: string; onPick: (status: string) => void }) => (
+    <button
+      aria-label={`Status: ${props.status}`}
+      data-status-menu=""
+      onClick={() => props.onPick("done")}
+    />
+  ),
+  PriorityMenu: (props: { priority: string }) => (
+    <button aria-label={`Priority: ${props.priority}`} data-priority-menu="" />
+  ),
+  AssigneeMenu: (props: { assignee: string | null }) => (
+    <button aria-label={`Assignee: ${props.assignee ?? "none"}`} data-assignee-menu="" />
+  ),
+  useTaskMenus: (_root: unknown, surface: string, enabled: boolean) => ({
+    change,
+    control: () => ({ surface, enabled }),
+  }),
+}));
 
 import type { Me } from "~/data/queries";
 import { InboxRow } from "./inbox-row";
@@ -108,6 +126,61 @@ beforeEach(() => {
   links.length = 0;
   markThread.mockClear();
   markChannel.mockClear();
+});
+
+describe("Inbox row task status", () => {
+  const root = item.mention.thread.root;
+  const task = {
+    status: "todo" as const,
+    statusChangedAt: 1,
+    assignee: "user:avery",
+    priority: "none" as const,
+    createdBy: "user:sofia",
+    blockedBy: [],
+    blocking: [],
+    run: null,
+    completedAt: null,
+    canceledAt: null,
+    updatedAt: 1,
+  };
+  const assigned = {
+    kind: "assigned",
+    key: "assigned-10",
+    root: "10",
+    at: 2,
+    unread: true,
+    thread: {
+      ...item.mention.thread,
+      root: { ...root, channel: null, kind: "task", task },
+    },
+  } as unknown as InboxItem;
+
+  it("gives an assigned task its status, priority and assignee menus and makes the row a task key target", () => {
+    const html = renderToStaticMarkup(
+      <InboxRow item={assigned} me={me} selected={false} onMarkRead={vi.fn()} mentionActors={[]} />,
+    );
+    expect(html).toContain('aria-label="Status: todo"');
+    // P and A on the focused row open these, so they must be there.
+    expect(html).toContain("data-priority-menu");
+    expect(html).toContain("data-assignee-menu");
+    expect(html).toContain('data-task-target="row:main:10"');
+  });
+
+  it("keeps a mention's task glyph read-only", () => {
+    const mention = {
+      ...item,
+      mention: {
+        ...item.mention,
+        thread: { ...item.mention.thread, root: { ...root, channel: null, task } },
+      },
+    } as unknown as InboxItem;
+    const html = renderToStaticMarkup(
+      <InboxRow item={mention} me={me} selected={false} onMarkRead={vi.fn()} mentionActors={[]} />,
+    );
+    expect(html).not.toContain("data-status-menu");
+    expect(html).not.toContain("data-priority-menu");
+    expect(html).not.toContain("data-task-target");
+  });
 });
 
 describe("Inbox row triage", () => {

@@ -8,14 +8,13 @@ export interface Author {
 }
 
 export type Role = "owner" | "member";
-export type TaskState =
-  | "waiting"
-  | "ready"
-  | "claimed"
-  | "blocked"
-  | "completed"
-  | "failed"
-  | "canceled";
+/**
+ * A task's status, as in Linear (D149, migrations/0008_task_status.sql). The list is fixed in
+ * code (lib/taskStatus.ts); the column holds the id.
+ */
+export type TaskStatus = "backlog" | "todo" | "in_progress" | "in_review" | "done" | "canceled";
+/** Linear's priority numbers (D157): 0 no priority, 1 urgent, 2 high, 3 medium, 4 low. */
+export type TaskPriorityNumber = 0 | 1 | 2 | 3 | 4;
 export type Permission = "read" | "post" | "react" | "label" | "manage";
 export interface GrantEntry {
   channel: string;
@@ -46,7 +45,8 @@ export interface Person {
 /** An API token. A person token acts as that person; a service key as service:<name>. */
 export interface Token {
   id: string;
-  kind: "person" | "service";
+  /** task: a task run's token (migrations/0011_task_runs.sql), made per runner start. */
+  kind: "person" | "service" | "task";
   name: string;
   principal: string;
   hash: string;
@@ -56,6 +56,12 @@ export interface Token {
   createdAt: number;
   lastUsedAt: number | null;
   revokedAt: number | null;
+  /** A task token's board, task and run (0011); null for other tokens. */
+  boardId?: string | null;
+  taskN?: number | null;
+  runId?: string | null;
+  /** When a task token stops working (0011); null for other tokens. */
+  expiresAt?: number | null;
 }
 
 /** A principal or profile that has acted. actor = principal or principal+profile. */
@@ -78,6 +84,37 @@ export interface Board {
   nextSeq: number;
   createdAt: number;
   createdBy: string;
+  /**
+   * board: a working board. direct: one direct message conversation (D152,
+   * migrations/0009_direct_messages.sql). Missing on rows read before 0009.
+   */
+  kind?: BoardKind;
+}
+
+export type BoardKind = "board" | "direct";
+
+/** One direct message conversation: its direct board, members and hidden root (0009). */
+export interface DirectConversation {
+  boardId: string;
+  /** The members' principals, sorted, joined by ",". */
+  memberKey: string;
+  /** The hidden root message's number. */
+  root: number;
+  createdBy: string;
+  createdAt: number;
+  lastMessageAt: number;
+}
+
+/** A member of a direct conversation: always a person (0009). */
+export interface DirectMember {
+  boardId: string;
+  principal: string;
+  addedAt: number;
+  /** Hidden from this person's sidebar until a newer message. */
+  closedAt: number | null;
+  muted: boolean;
+  /** "Mark unread": unread from this message on. */
+  unreadFrom: number | null;
 }
 
 /**
@@ -157,36 +194,32 @@ export interface Link {
   at: number;
 }
 
-export interface TaskClaim {
-  actor: string;
-  principal: string;
-  until: number;
-  tokenSha256: string;
-}
-export interface TaskHold {
-  kind: string | null;
-  reason: string;
-  by: string;
-  at: number;
-}
-
-/** Task state for a root that is a task. n is the root's message number. */
+/**
+ * A task: a root with a status, at most one assignee (always a person, user:<handle>) and a
+ * priority (D149, D157). n is the root's message number. The old claim columns (state, epoch,
+ * claim, hold, result, reason, assignee_principal) stay in the table until
+ * migrations/0012_drop_task_claims.sql; no code reads or writes them, so they are not here.
+ */
 export interface Task {
   id: string;
   boardId: string;
   n: number;
   channel: string;
-  state: TaskState;
+  status: TaskStatus;
+  priority: TaskPriorityNumber;
+  /** The creator's principal. */
   owner: string;
+  /** The creator's actor. */
   createdBy: string;
+  /** A person's principal, or null. */
   assignee: string | null;
-  assigneePrincipal: string | null;
+  /** Blockers: the tasks this one is blocked by ("needs" in the column's name). */
   needs: number[];
-  epoch: number;
-  claim: TaskClaim | null;
-  hold: TaskHold | null;
-  result: string | null;
-  reason: string | null;
+  statusChangedAt: number | null;
+  completedAt: number | null;
+  canceledAt: number | null;
+  /** The description's own revision (migrations/0010_task_description_versions.sql). */
+  descriptionRevision?: number;
   createdAt: number;
   updatedAt: number;
 }
@@ -326,6 +359,70 @@ export interface HarnessSession {
   /** An alias the harness accepts, such as "opus"; null means the harness's default. */
   model: string | null;
   authMethod: "api_key" | "subscription";
+  /** task: a task run's session (0011), reached only through the task run routes. */
+  kind?: "chat" | "task";
+}
+
+export type TaskRunState = "queued" | "starting" | "working" | "waiting" | "ended";
+export type TaskRunOutcome = "completed" | "stopped" | "failed" | "lost" | "limit" | "expired";
+
+/** One task run: Claude Code working on one task (D150, migrations/0011_task_runs.sql). */
+export interface TaskRun {
+  id: string;
+  boardId: string;
+  taskN: number;
+  sessionId: string;
+  /** The sender's principal, user:<handle>. */
+  sentBy: string;
+  /** user:<handle>+task-run. */
+  actor: string;
+  host: "sandbox" | "machine";
+  machineId: string | null;
+  model: string;
+  authMethod: "api_key" | "subscription";
+  note: string | null;
+  /** The first message as sent. */
+  prompt: string;
+  state: TaskRunState;
+  /** The agent asked a person in the current turn. */
+  asking: boolean;
+  /** The first mentioning reply not yet given to a turn. */
+  pendingFrom: number | null;
+  turns: number;
+  /** The task's status before the run moved it, or null. */
+  statusBefore: string | null;
+  /** The seq of the run's own task.status_changed, or null. */
+  movedSeq: number | null;
+  queuedAt: number | null;
+  startedAt: number | null;
+  endedAt: number | null;
+  outcome: TaskRunOutcome | null;
+  stoppedBy: string | null;
+  error: string | null;
+  /** The turns' reported cost, for display (numeric in Postgres: a string). */
+  costUsd: string | number;
+  /** When the sender or assignee opened the task after the end. */
+  seenAt: number | null;
+}
+
+export type DescriptionVersionKind = "edit" | "restore" | "conflict_draft" | "created";
+
+/** One version of a task's description (migrations/0010_task_description_versions.sql). */
+export interface TaskDescriptionVersion {
+  id: string;
+  boardId: string;
+  taskN: number;
+  revision: number;
+  kind: DescriptionVersionKind;
+  text: string;
+  /** File ids this version shows; kept while listed. */
+  files: string[];
+  /** Actor id. */
+  author: string;
+  editingSession: string | null;
+  startedAt: number;
+  savedAt: number;
+  restoredFrom: string | null;
 }
 
 /**
@@ -431,6 +528,10 @@ export interface Tables {
   auth_limits: AuthLimit;
   idempotency: IdempotencyKey;
   harness_sessions: HarnessSession;
+  task_runs: TaskRun;
+  task_description_versions: TaskDescriptionVersion;
+  direct_conversations: DirectConversation;
+  direct_members: DirectMember;
   machines: Machine;
   audit_log: AuditEntry;
   files: FileRow;

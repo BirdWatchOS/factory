@@ -1,17 +1,17 @@
 // Shared ordering and candidate rules for linking roots. Keep the order equal to the server.
 import { isPrivateLink, type LinkView, type ThreadData } from "~/data/queries";
 import type { SearchResult } from "~/features/search/queries";
-import { titleOf, type TaskState } from "~/lib/board";
+import { titleOf, type TaskStatus } from "~/lib/board";
 
 export interface PickedRoot {
   id: string;
   kind: "thread" | "task";
   title: string;
   channel: string | null;
-  state?: TaskState;
+  status?: TaskStatus;
 }
 
-const OPEN = new Set(["waiting", "ready", "claimed", "blocked"]);
+const OPEN = new Set(["backlog", "todo", "in_progress", "in_review"]);
 
 /** Mirrors backend lib/links.ts: open tasks, other tasks, active threads, private rows. */
 export function sortLinks(links: readonly LinkView[]): LinkView[] {
@@ -21,7 +21,7 @@ export function sortLinks(links: readonly LinkView[]): LinkView[] {
     if (a.kind !== b.kind) return a.kind === "task" ? -1 : 1;
     if (a.kind === "task")
       return (
-        Number(OPEN.has(b.state ?? "")) - Number(OPEN.has(a.state ?? "")) ||
+        Number(OPEN.has(b.status ?? "")) - Number(OPEN.has(a.status ?? "")) ||
         Number(a.id) - Number(b.id)
       );
     return b.lastActivityAt - a.lastActivityAt || Number(a.id) - Number(b.id);
@@ -45,13 +45,19 @@ export function mergeCandidates(
 }
 
 export function searchCandidates(results: readonly SearchResult[]): PickedRoot[] {
-  return results.map((result) => ({
-    id: result.root,
-    kind: result.kind ?? (result.channel === null ? "task" : "thread"),
-    title: result.rootTitle,
-    channel: result.channel,
-    ...(result.state ? { state: result.state } : {}),
-  }));
+  return results.flatMap((result) =>
+    result.kind === "direct"
+      ? []
+      : [
+          {
+            id: result.root,
+            kind: result.kind ?? (result.channel === null ? "task" : "thread"),
+            title: result.rootTitle,
+            channel: result.channel,
+            ...(result.status ? { status: result.status } : {}),
+          },
+        ],
+  );
 }
 
 export function pickedThread(data: ThreadData): PickedRoot {
@@ -61,7 +67,7 @@ export function pickedThread(data: ThreadData): PickedRoot {
     kind: root.task ? "task" : "thread",
     title: root.title ?? titleOf(root.text),
     channel: root.channel,
-    ...(root.task ? { state: root.task.state } : {}),
+    ...(root.task ? { status: root.task.status } : {}),
   };
 }
 

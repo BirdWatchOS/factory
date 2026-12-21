@@ -6,7 +6,7 @@ import type * as z from "zod";
 import type { Board, Link, Message, Task } from "../db/rows";
 import { type Db, sql } from "../db/sql";
 import { loadPaths, readRoot } from "./access";
-import { type BoardWrite, taskView } from "./board";
+import type { BoardWrite } from "./board";
 import { can, type Caller } from "./caller";
 import { fail } from "./errors";
 import { viewChannel, isTaskScope } from "./scope";
@@ -16,7 +16,7 @@ import type { linkViewV } from "./validators";
 
 type Reader = Db;
 export type LinkView = z.infer<typeof linkViewV>;
-const OPEN = new Set(["waiting", "ready", "claimed", "blocked"]);
+import { isOpenStatus } from "./taskStatus";
 
 export async function storedLinks(db: Reader, board: Board, n: number): Promise<Link[]> {
   const [a, b] = await Promise.all([
@@ -111,7 +111,7 @@ export async function linkViews(
   board: Board,
   caller: Caller,
   n: number,
-  now: number,
+  _now: number,
 ): Promise<LinkView[]> {
   const source = await db.maybe<{ deleted: boolean }>(
     sql`select deleted from messages where board_id = ${board.id} and n = ${n}`,
@@ -139,15 +139,13 @@ export async function linkViews(
       continue;
     }
     const task = m.isTask ? (tasks.get(other) ?? null) : null;
-    const view = task ? taskView(task, now) : null;
-    const assignee = view?.claim?.actor ?? view?.for;
     rows.push({
       id: String(other),
       kind: m.isTask || isTaskScope(m.channel) ? "task" : "thread",
       title: m.title ?? (titleOf(m.text) || `#${other}`),
       channel: viewChannel(m.channel),
-      ...(view ? { state: view.state } : {}),
-      ...(assignee ? { assignee } : {}),
+      ...(task ? { status: task.status } : {}),
+      ...(task?.assignee ? { assignee: task.assignee } : {}),
       replyCount: m.replyCount,
       lastActivityAt: m.lastActivityAt,
       by: link.by,
@@ -160,8 +158,8 @@ export async function linkViews(
     if (a.kind !== b.kind) return a.kind === "task" ? -1 : 1;
     if (a.kind === "task")
       return (
-        Number(OPEN.has(b.state ?? "")) - Number(OPEN.has(a.state ?? "")) ||
-        Number(a.id) - Number(b.id)
+        Number(b.status !== undefined && isOpenStatus(b.status)) -
+          Number(a.status !== undefined && isOpenStatus(a.status)) || Number(a.id) - Number(b.id)
       );
     return b.lastActivityAt - a.lastActivityAt || Number(a.id) - Number(b.id);
   });
@@ -179,7 +177,9 @@ export async function linkedSummary(
   const threads = views.filter((v) => !("private" in v) && v.kind === "thread");
   return {
     tasks: tasks
-      .flatMap((v) => ("id" in v && v.state ? [{ id: v.id, title: v.title, state: v.state }] : []))
+      .flatMap((v) =>
+        "id" in v && v.status ? [{ id: v.id, title: v.title, status: v.status }] : [],
+      )
       .slice(0, 3),
     threads: threads
       .flatMap((v) => ("id" in v ? [{ id: v.id, title: v.title, channel: v.channel }] : []))

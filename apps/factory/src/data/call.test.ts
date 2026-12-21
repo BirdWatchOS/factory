@@ -125,7 +125,7 @@ describe("call", () => {
     await expect(sent).resolves.toBeNull();
     // The next write goes out while the upload start is still waiting.
     await expect(call("mutation", api.board.markInboxRead, { board: "x" })).resolves.toBe("later");
-    start.resolve({ ok: true, value: { id: "att_x", state: "pending" } });
+    start.resolve({ ok: true, value: { id: "att_x", status: "pending" } });
     await expect(started).resolves.toMatchObject({ id: "att_x" });
   });
 

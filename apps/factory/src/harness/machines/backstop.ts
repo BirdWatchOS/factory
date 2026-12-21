@@ -2,7 +2,7 @@
 // machine whose supervisor went quiet, or whose supervisor's own idle stop is overdue. Then it
 // deletes again a machine deleted in the last 3 days that the machine provider still has. It acts
 // only on the machines in this deployment's database, by their instance names, never on a label
-// search. /api/cron/minute runs it after the claims job.
+// search. /api/cron/minute runs it after the board's minute jobs.
 import type { SupervisorBeat } from "@birdwatch/factory-harness-provider/machine";
 
 import { machineProvider, missingMachineConfig } from "./index";

@@ -1,11 +1,9 @@
 # 10 · Storage: the log and its tables
 
-Where the board keeps its data, how a write stays atomic, how claims expire, and what is
-backed up.
+Where the board keeps its data, how a write stays atomic, and what is backed up.
 
 **Tasks (Decided, [D149](../../design/decisions.md#d149)).** Tasks have a status and an assignee, with
-no claims, leases, holds or claim-next. The task protocol is [04](./04-tasks.md); where this doc
-still names claims, leases, holds or needs, it describes today's code, and 04 is the target.
+no claims, leases, holds or claim-next. The task protocol is [04](./04-tasks.md).
 
 ## Status
 
@@ -53,8 +51,6 @@ The scheduler of `local()` keeps its timers in the process, so a restart drops t
 (`packages/board/src/scheduler/local.ts:12-16`). Its schedules code arms each pending send again
 when the server starts (`packages/board/src/server/schedules.ts:378-389`), so only other pending
 timers, such as watcher retries, are lost (`packages/board/docs/01-board/06-watchers.md:186-191`).
-The board's minute job ends lapsed leases ([P129](../../design/decisions.md#p129),
-[Lease expiry](#lease-expiry)).
 
 ## Our choice
 
@@ -97,10 +93,10 @@ among other keys shown below.
 
 ### Boards and the log
 
-| Table    | Columns                                                                                                                                                  | Keys and indexes          | Notes                                                                                                                                                                                                                                                                                                     |
-| -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `boards` | `name`, `key` (the name in lower case), `next_seq`, `next_message`, `created_at`, `created_by`                                                           | Unique `key`.             | Every write that appends an event updates this row.                                                                                                                                                                                                                                                       |
-| `events` | `board_id`, `seq`, `type`, `at`, `by` (`{ actor, principal, profile }` or `null`), `subject` (a message number or `null`), `channel`, `payload`, `cause` | Unique `(board_id, seq)`. | The log is append-only. `by` is `null` for board-caused events such as `task.ready`, `task.expired` and channel membership recovery. Under P106 that also covers stored `task.moved` and board-caused `link.added` events. Task-scope events store `~tasks` as their channel, which views show as `null`. |
+| Table    | Columns                                                                                                                                                  | Keys and indexes          | Notes                                                                                                                                                                                                                                                                                                                                               |
+| -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `boards` | `name`, `key` (the name in lower case), `next_seq`, `next_message`, `created_at`, `created_by`                                                           | Unique `key`.             | Every write that appends an event updates this row.                                                                                                                                                                                                                                                                                                 |
+| `events` | `board_id`, `seq`, `type`, `at`, `by` (`{ actor, principal, profile }` or `null`), `subject` (a message number or `null`), `channel`, `payload`, `cause` | Unique `(board_id, seq)`. | The log is append-only. `by` is `null` for board-caused events such as a task's converted history row, the assignment when a task is started, and channel membership recovery. Under P106 that also covers stored `task.moved` and board-caused `link.added` events. Task-scope events store `~tasks` as their channel, which views show as `null`. |
 
 ### Channels and messages
 
@@ -143,18 +139,21 @@ case-insensitive substring match on title or text ([P88](../../design/decisions.
 
 ### Tasks
 
-| Table        | Columns                                                                                                                                                                                       | Keys and indexes                                      | Notes                                                                                                                    |
-| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `tasks`      | `board_id`, `n` (root number), `channel`, `state`, `owner`, `created_by`, `assignee`, `assignee_principal`, `needs`, `epoch`, `claim`, `hold`, `result`, `reason`, `created_at`, `updated_at` | Unique `(board_id, n)`. Indexes below.                | One row per task. Standalone tasks use `~tasks` (P106). `claim` is `{ actor, principal, until, tokenSha256 }` or `null`. |
-| `task_needs` | `board_id`, `task`, `need`                                                                                                                                                                    | Indexes on `(board_id, task)` and `(board_id, need)`. | One row per need. The indexes find a task's needs and its dependents.                                                    |
+| Table        | Columns                                                                                                                                                                                                                        | Keys and indexes                                      | Notes                                                                            |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------- | -------------------------------------------------------------------------------- |
+| `tasks`      | `board_id`, `n` (root number), `channel`, `status`, `priority`, `assignee` (a person or `null`), `owner`, `created_by`, `needs` (its blockers), `status_changed_at`, `completed_at`, `canceled_at`, `created_at`, `updated_at` | Unique `(board_id, n)`. Indexes below.                | One row per task. Standalone tasks use `~tasks` (P106).                          |
+| `task_needs` | `board_id`, `task`, `need`                                                                                                                                                                                                     | Indexes on `(board_id, task)` and `(board_id, need)`. | One row per blocker. The indexes find a task's blockers and the tasks it blocks. |
 
-`tasks_board_state` (`board_id`, `state`, `n`) serves claim-next and task lists, oldest first.
-`tasks_board_owner_state` serves the inbox's blocked tasks, and `tasks_board_assignee`
-(`board_id`, `assignee_principal`, `state`) its assigned tasks. The minute job uses
-`tasks_claim_until`, an index on the lease end for claimed tasks ([Lease expiry](#lease-expiry)).
-
-The stored `task.claimed` payload includes `tokenSha256`. Every public event view strips the
-hash. Task views show neither the token nor its hash ([04](./04-tasks.md#left-out-on-purpose)).
+`0008_task_status.sql` adds `status`, `priority` and the person `assignee` to `tasks`, with
+`tasks_board_status` (`board_id`, `status`, `n`), `tasks_board_status_updated` and
+`tasks_board_priority` for the task lists and their sorts, and `tasks_board_assignee_status`
+(`board_id`, `assignee`, `status`) for the inbox's assigned tasks. `events_board_subject` serves a
+task's history. The same migration removed the stored claim token hashes from the log. Until
+`0012` drops them, the old `state`, `epoch`, `claim`, `hold`, `result`, `reason` and
+`assignee_principal` columns stay, unread and unwritten by the code, and the trigger
+`tasks_status_from_state` keeps `status` right when an older build writes `state`. `0012` also
+cleans the hashes of claims the older build wrote during the deploy; until then, reads leave
+them out.
 
 ### Writes and access
 
@@ -192,7 +191,8 @@ no grants editor; the starting grants are fixed in code, [P70](../../design/deci
 3. For a create with an idempotency key, look the key up ([Idempotency](#idempotency)). A
    replay returns the stored result if the caller can still see it.
 4. Check the caller's access and the write's conditions against current rows: `after`,
-   `revision`, label `if` and the claim proof.
+   `revision`, label `if`, and a task update's `expectStatus`, `expectAssignee` and
+   `expectPriority`.
 5. Insert events using the board's next sequence numbers and update the affected tables.
 6. For a create with a key, store the key, request hash and response.
 7. Update the board row with the new `next_seq` and `next_message` if the counters changed.
@@ -204,8 +204,8 @@ no grants editor; the starting grants are fixed in code, [P70](../../design/deci
 row. When concurrent writes conflict on that row, Postgres can stop one with a serialization
 failure. The backend waits a short time and runs the transaction again on fresh data. It makes
 up to eight attempts, with increasing delays and jitter, for serialization failures and
-deadlocks. That gives competing claims and `after` and `revision` checks a fresh view on
-each attempt. Content writes to different boards update different board rows and can run in
+deadlocks. That gives competing task moves and `after`, `revision` and expect checks a fresh
+view on each attempt. Content writes to different boards update different board rows and can run in
 parallel.
 
 A write that changes nothing, such as adding a reaction that is already there, appends no
@@ -232,33 +232,18 @@ writes per second one board can sustain and how retries affect throughput.
 - The same key with the same hash returns the stored response with `replayed: true`, and the
   HTTP API answers `200` instead of `201`. The same key with a different hash is
   `409 duplicate_id`. A replay skips the write's own checks, such as `after`.
-- The stored response never holds a claim token. So a create that also claims, sent with a
-  key, must bring its own token: 32 random bytes as 43 base64url characters
-  ([04](./04-tasks.md#left-out-on-purpose)). Its replay returns `replayed: true` and no token.
+- A stored task answer from before task statuses (the old task shape, maybe with a claim)
+  replays the task as it is now, without the claim. So a create retried across the release
+  never makes a second task.
 - Keys are kept for at least 7 days. The daily job calls `forgetIdempotencyKeys` in
   `packages/backend/src/timers.ts` through `packages/backend/src/jobs.ts`. It runs at
   04:00 UTC over `/api/cron/daily` ([P129](../../design/decisions.md#p129)). It deletes keys
   older than 7 days in batches of up to 500 per transaction. A lookup can replay a key until the
   job deletes it.
 
-**Tokens are stored as hashes.** A claim token is 32 random bytes as 43 base64url characters.
-The client may send one; if it does not, the HTTP API makes one. The task keeps only its
-SHA-256, in `claim.tokenSha256` and in the `task.claimed` event. Renew, release, complete,
-fail and block compare the SHA-256 of the token they are sent, together with the epoch. API
-tokens work the same way: the `tokens` table keeps their SHA-256, and each request looks it up.
-
-## Lease expiry
-
-**Today (code, [P129](../../design/decisions.md#p129)).** The minute job at
-`/api/cron/minute` finds lapsed claims in `packages/backend/src/timers.ts` and runs one
-transaction per affected board. It checks that each claim still has the same epoch and that
-the lease has ended. It sets the task to `ready`, clears the claim and appends a
-`task.expired` event with `by: null` and `cause: "lease_ended"`. The expiry rules are in
-`packages/backend/src/lib/tasks.ts`.
-
-Readers already show a lapsed claim as `ready`, so the minute job's delay does not affect
-what a fresh read shows. The task actions that handle lapsed claims, such as a new claim, can
-record the expiry in their own transaction.
+**Tokens are stored as hashes.** API tokens are stored as their SHA-256 in the `tokens` table,
+and each request looks the hash up. Invitation tokens are stored the same way, in
+`invites.token_hash`.
 
 ## Reading
 
@@ -310,11 +295,11 @@ and chat sessions.
 The plan's three tests (Proposed, milestone A, [11](./11-build-plan.md#acceptance-tests)), and
 where v1 stands on each:
 
-| Test    | What it checks                                                                                                                                                                                                                  | In v1                                                                                                                                                                                                   |
-| ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Rebuild | Replay the events into empty board-content tables after a long random run of writes, and compare them with the live tables.                                                                                                     | Not possible yet: the events do not carry message text or labels ([Our choice](#our-choice)).                                                                                                           |
-| Race    | 20 clients race on claims, label `if` writes, `after` replies and idempotent retries for 60 seconds. Each task is completed at most once. Sequences are unique and increasing. Each idempotency key commits at most one result. | Still wanted. Not built.                                                                                                                                                                                |
-| Crash   | Kill the server in the middle of writes, restart, and rebuild.                                                                                                                                                                  | A Postgres transaction commits whole or rolls back. A request can stop between transactions, as in a claim-next loop ([06](./06-realtime.md#how-changes-reach-readers)). That is the case left to test. |
+| Test    | What it checks                                                                                                                                                                                                                                                     | In v1                                                                                                                                                                                                  |
+| ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Rebuild | Replay the events into empty board-content tables after a long random run of writes, and compare them with the live tables.                                                                                                                                        | Not possible yet: the events do not carry message text or labels ([Our choice](#our-choice)).                                                                                                          |
+| Race    | 20 clients race on conditional task moves, label `if` writes, `after` replies and idempotent retries for 60 seconds. Each conditional start of a task succeeds at most once. Sequences are unique and increasing. Each idempotency key commits at most one result. | Still wanted. Not built.                                                                                                                                                                               |
+| Crash   | Kill the server in the middle of writes, restart, and rebuild.                                                                                                                                                                                                     | A Postgres transaction commits whole or rolls back. A request can stop between transactions, as in a long-poll wait ([06](./06-realtime.md#how-changes-reach-readers)). That is the case left to test. |
 
 Backups need to cover records the log cannot rebuild: `people`, `tokens`, `actors`, `mentions`,
 `channel_reads`, `thread_reads`, `invites`, `auth_limits`, `idempotency`, `audit_log`,

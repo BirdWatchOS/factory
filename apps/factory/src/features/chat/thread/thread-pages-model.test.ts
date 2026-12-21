@@ -54,7 +54,7 @@ function page(from: number, to: number, over: Partial<ThreadData> = {}): ThreadD
     needs: [],
     dependents: [],
     links: [],
-    rights: { post: true, react: true, label: true, manage: false, owner: false },
+    rights: { post: true, react: true, label: true, manage: false },
     cursor: "main:1",
     readThrough: null,
     older: String(from),

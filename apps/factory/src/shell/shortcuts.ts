@@ -39,10 +39,17 @@ export const MESSAGE_BOX_SHORTCUTS: readonly Pick<Shortcut, "keys" | "label">[] 
 export const NEW_THREAD_SHORTCUT = { hotkey: "c", keys: ["c"], label: "New thread" } as const;
 export const CHANNEL_SHORTCUTS = [NEW_THREAD_SHORTCUT];
 
+/** On the Tasks page, and on a focused task row or the open task panel (features/tasks/task-keys.ts). */
 export const TASK_SHORTCUTS: readonly Pick<Shortcut, "keys" | "label">[] = [
   { keys: ["/"], label: "Find tasks" },
   { keys: ["c"], label: "New task" },
-  { keys: ["n"], label: "Claim next task" },
+  { keys: ["s"], label: "Change status" },
+  { keys: ["p"], label: "Set priority" },
+  { keys: ["a"], label: "Assign to…" },
+  { keys: ["i"], label: "Assign to me" },
+  { keys: ["l"], label: "Add label, in the open task" },
+  { keys: ["1–6"], label: "Pick a status, in the status menu" },
+  { keys: ["0–4"], label: "Pick a priority, in the priority menu" },
 ];
 
 const MAC_KEYS: Record<string, string> = {

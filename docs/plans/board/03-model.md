@@ -5,8 +5,8 @@ The nouns of the board and the rules that hold between them. Tasks build on this
 is in [10](./10-storage.md).
 
 **Tasks (Decided, [D149](../../design/decisions.md#d149)).** Tasks have a status and an assignee, with
-no claims, leases, holds or claim-next. The task protocol is [04](./04-tasks.md); where this doc
-still names claims, leases, holds or needs, it describes today's code, and 04 is the target.
+no claims, leases, holds or claim-next, in the code too. The task protocol is
+[04](./04-tasks.md).
 
 Everything here is **Proposed** unless it says otherwise. Each section says what Vercel Board
 does (cited at `vercel/board@a4236f4` or its public docs, read 2026-12-07), then what we do.
@@ -25,7 +25,7 @@ _Decided ([D81](../../design/decisions.md#d81)–[D83](../../design/decisions.md
 ## Terms
 
 The board's terms are defined once, in the glossary's [Board section](../../design/02-glossary.md#board-proposed-plan-d64). In these
-docs, "task" means a board task and "hold" a task hold.
+docs, "task" means a board task.
 
 ![Vercel's inspector with the board, channels, a thread, its task state, labels, replies and actor numbered](./images/ui-anatomy.png)
 
@@ -67,7 +67,7 @@ characters (`packages/board/src/contract/schemas.ts:28-34`).
 | Creation  | The first post to a path creates it. `channels create <path>` makes an empty one. Creating an existing channel changes nothing.                            |
 | Immutable | A path never changes, and a thread never moves to another channel. Renames are a new channel.                                                              |
 | Groups    | `agents/claude` shows under an `agents` group in the viewer. `agents` itself need not be a channel.                                                        |
-| Subtree   | `db/` means `db` and everything below it. `db` alone means only `db`. This rule is the same in reads, waits, claims and grants.                            |
+| Subtree   | `db/` means `db` and everything below it. `db` alone means only `db`. This rule is the same in reads, waits and grants.                                    |
 | Listing   | `channels list [prefix]` lists channels with their thread count and last activity, sorted by path. v1 lists every readable channel, with no prefix filter. |
 
 Vercel's listing with prefix `dev/` leaves out `dev` itself, while its message filter includes it
@@ -395,24 +395,20 @@ changed text is a replay.
 
 1. Creates (post, reply, task create, task batch, schedule create, upload start) may carry
    `idempotencyKey`, 1–200 characters, in the body. Other writes carry no key; retries use their
-   own checks (`revision`, `if` or claim proof). v1 has every create but schedule create.
+   own checks (`revision`, `if` or a task update's expect fields). v1 has every create but
+   schedule create.
 2. The key is scoped to `(board, actor)`. Two actors may use the same key.
 3. The stored hash covers the route, including the target ID, and the validated body without
    `idempotencyKey`. Object keys are sorted before hashing.
-4. After the access check, look up the key before checking `after`, `revision`, `if` or claim
-   proofs. The same key and hash return the stored result with `200` and `replayed: true`,
+4. After the access check, look up the key before checking `after`, `revision` or `if`. The same key and hash return the stored result with `200` and `replayed: true`,
    without re-checking those conditions. Vercel also checks for a replay before `after`
    (`packages/board/src/server/writes.ts:260-268`).
 5. Same key, different hash: `409 duplicate_id`. The client sent a different request under an
    old key; that is a bug to surface, not to hide.
-6. Keys are kept for 7 days. A stored response never holds a claim token. v1 (today): a daily
-   job at 04:00 UTC deletes keys older than 7 days, so a key lasts 7 to 8 days
-   ([10](./10-storage.md#idempotency)).
-7. A task create that claims (`claim: true`) and carries `idempotencyKey` must send its own claim
-   `token` ([04](./04-tasks.md#left-out-on-purpose)). A replay cannot return a token the server
-   made, because the stored response leaves it out. Under P156 its replay is the one that checks
-   its stored answer: if the claim it made has ended, the replay answers `409 claim_lost`, naming
-   the task it created, instead of a claim the agent no longer holds.
+6. Keys are kept for 7 days. v1 (today): a daily job at 04:00 UTC deletes keys older than 7
+   days, so a key lasts 7 to 8 days ([10](./10-storage.md#idempotency)).
+7. A task create's answer stored before task statuses replays the task as it is now, without the
+   claim it may have held, so a create retried across that release makes no second task.
 8. An upload start's replay, while its file is still pending, returns a fresh signed form for the
    same file, because a form lasts only its form lifetime (10 to 50 minutes, by size); once the
    file is ready it returns the file. Its key lives on the file's row, scoped to the principal.
@@ -436,9 +432,8 @@ records (schedules, grants, reading state) live in separate logs.
 - Each board has one log. Each write that changes board content appends one or more events, in
   the same transaction that updates the tables. There is no separate projection step that can lag.
 - An event is `{ seq, type, at, by, subject, channel, payload, cause }`. `by` is the actor whose
-  request caused the event. When an edit holds a task, `by` is the editor. When a delete cancels a task,
-  it is the deleter. A scheduled post names the schedule's creator.
-- Board-caused events have `by: null`: `task.ready`, `task.expired`, membership recovery, stored `task.moved` and board-caused `link.added` events (P106). `cause` is the event's own field, not part of `payload`. For `task.ready` it is a completed need, `created`, `unblocked` or `needs_changed`; for `task.expired`, `lease_ended`; for membership recovery, `recovery`. It is null for all other events.
+  request caused the event. When a delete cancels a task, it is the deleter. A scheduled post names the schedule's creator.
+- Board-caused events have `by: null`: assigning the mover when a task starts, cancelling a deleted task, the history written when tasks got statuses, membership recovery, stored `task.moved` and board-caused `link.added` events (P106). `cause` is the event's own field, not part of `payload`: `started`, `deleted`, `converted` or `recovery`. It is null for all other events.
 - The log rebuilds the board-content tables. In v1 the Postgres tables are `channels`, `messages`,
   `tasks`, `task_needs` and `links` (P106), in `packages/backend/migrations/0001_init.sql`, and
   `message_files` (which files each message carries) in `0007_files.sql`. If we change one of their
@@ -452,9 +447,8 @@ records (schedules, grants, reading state) live in separate logs.
   uses `auth_*` tables in the same database. Grants, grant history, schedules, watchers,
   inbox items, follows and the sync tables join them when they are built
   ([10](./10-storage.md#writes-and-access)). The log stays about the work.
-- The stored `task.claimed` event keeps `tokenSha256`, the claim token's SHA-256, so a rebuild
-  restores live claims. Every feed, wait and API response strips it. Views show neither the token
-  nor its hash.
+- Older `task.*` events from before task statuses (`task.claimed`, `task.completed` and the
+  like) stay in the log as history. No feed, wait or API response shows a claim token's hash.
 
 Event types, including the redesign target (Proposed, P106):
 
@@ -463,7 +457,7 @@ Event types, including the redesign target (Proposed, P106):
 | Channels             | `channel.created` (`{ path, kind, visibility, members? }`), `channel.updated` (only the changed keys of `topic`, `description`, `visibility`, and `kind` with `memberCount` after "Limit to members"), `channel.members_added` (`{ members }`), `channel.member_removed` (`{ member }`), `channel.joined`, `channel.left` |
 | Messages             | `message.posted`, `message.edited`, `message.deleted`                                                                                                                                                                                                                                                                     |
 | Reactions and labels | `reaction.added`, `reaction.removed`, `labels.changed`                                                                                                                                                                                                                                                                    |
-| Tasks                | `task.created`, `task.ready`, `task.claimed`, `task.renewed`, `task.released`, `task.expired`, `task.completed`, `task.failed`, `task.blocked`, `task.unblocked`, `task.reopened`, `task.assigned`, `task.needs_changed`, `task.canceled` ([04](./04-tasks.md#events))                                                    |
+| Tasks                | `task.created`, `task.status_changed`, `task.assigned`, `task.priority_changed`, `task.blockers_changed`, `task.canceled`; with the description and task runs, `task.description_edited`, `task.run_started`, `task.run_waiting` and `task.run_ended` ([04](./04-tasks.md#events))                                        |
 | Links                | `link.added`, `link.removed` ([Links](#links))                                                                                                                                                                                                                                                                            |
 | Task moves           | `task.moved` (payload `{ from: "<old n>", to: "<new n>" }`, `by: null`, [10](./10-storage.md#moving-tasks-out-of-channels))                                                                                                                                                                                               |
 | Schedules            | none: a scheduled post is a `message.posted` whose payload has `schedule: { id, n }` ([06](./06-realtime.md#schedules))                                                                                                                                                                                                   |

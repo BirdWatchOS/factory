@@ -7,6 +7,7 @@ import { useEffect } from "react";
 
 import { boardQuery } from "~/data/board-query";
 import type { Sidebar } from "~/data/queries";
+import { inboxBadgeCount } from "~/features/inbox/queries";
 import { api } from "~/lib/api";
 import { titleOf } from "~/lib/board";
 
@@ -36,7 +37,7 @@ export function tabTitle({
     : channel !== null
       ? `#${channel}`
       : (PAGE_TITLES[section] ?? null);
-  const needsYou = sidebar.unreadMentions + sidebar.needsYou;
+  const needsYou = inboxBadgeCount(sidebar);
   const prefix =
     needsYou > 0 ? `(${needsYou}) ` : sidebar.channels.some((each) => each.unread) ? "* " : "";
   return prefix + [page, board, "Factory"].filter(Boolean).join(" · ");

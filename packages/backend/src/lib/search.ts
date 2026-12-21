@@ -7,9 +7,8 @@
 import { base64urlnopad } from "@scure/base";
 
 import type { Board, Message, Task } from "../db/rows";
-import { type Db, sql } from "../db/sql";
+import { type Db, sql, type SqlQuery } from "../db/sql";
 import { readableChannelsSql } from "./access";
-import { taskView } from "./board";
 import type { Caller } from "./caller";
 import { fail } from "./errors";
 import { isTaskScope, viewChannel } from "./scope";
@@ -116,6 +115,23 @@ export function parseSearch(q: string): {
     words,
     required: words.map(quote),
   };
+}
+
+/**
+ * The search's match on messages aliased `m`, for other lists that search (the task list's q):
+ * null when the query matches nothing (an empty query, or only exclusions).
+ */
+export function messageMatchSql(q: string): SqlQuery | null {
+  const text = q.trim();
+  if (text.length > check.LIMITS.searchQuery) {
+    fail("invalid_request", `A search is at most ${check.LIMITS.searchQuery} characters.`);
+  }
+  const { tsquery, required } = parseSearch(text);
+  if (tsquery === null) return null;
+  return sql`m.deleted = false
+    and ${SEARCH_VECTOR} @@ to_tsquery('simple', ${tsquery})
+    and (select bool_and(numnode(to_tsquery('simple', w)) > 0)
+         from unnest(${required}::text[]) as w)`;
 }
 
 /** Plain text around the first matching term, about 200 characters, with … where it cuts. */
@@ -246,13 +262,12 @@ export async function searchMessages(db: Reader, board: Board, caller: Caller, i
     for (const task of found) tasks.set(task.n, task);
   }
 
-  const now = Date.now();
   const results = shown.map((m) => {
     const rootN = m.re ?? m.n;
     const root = roots.get(rootN) ?? null;
     const task = root?.isTask ? (tasks.get(rootN) ?? null) : null;
     return {
-      ...(task ? { state: taskView(task, now).state } : {}),
+      ...(task ? { status: task.status } : {}),
       id: String(m.n),
       root: String(rootN),
       channel: viewChannel(m.channel),

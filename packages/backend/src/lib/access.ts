@@ -14,7 +14,7 @@
 //   channels on the paths in question (ChannelAccess). loadPaths fills the cache with one query;
 //   readRoot reads one root and loads its path. can(), need() and hidden() throw for a path that
 //   was not loaded, so a forgotten load fails loudly and never counts as public. The system
-//   caller (the board's own writes, such as lease expiry) sees everything and loads nothing.
+//   caller (the board's own writes, such as deleting a task root's relations) sees everything and loads nothing.
 //
 // Later clauses go into both forms, and into the equivalence test in access.test.ts:
 // direct messages and agent tokens (wave 3, "Never miss what needs you"), and guests and private
@@ -36,7 +36,7 @@ export interface ChannelAccess {
   prefixes: Map<string, boolean | null>;
 }
 
-/** No private channel hides anything: for the board's own writes, such as lease expiry. */
+/** No private channel hides anything: for the board's own writes, which no person makes. */
 export function systemAccess(): ChannelAccess {
   return { boardId: "", principal: "board", system: true, prefixes: new Map() };
 }

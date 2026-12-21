@@ -48,6 +48,23 @@ const HTTP_ONLY: Record<string, string> = {
   channelInfo: "agents list channels with list_channels",
   channelMembers: "channel members are managed by people",
   activity: "agents wait for news with wait_for_changes",
+  // Contract stubs that answer not_implemented until their pull requests build them; each gets
+  // its tool there.
+  updateTasks: "changing many tasks at once (bulk_update_tasks) is not built yet",
+  saveDescription: "the description editor (edit_task_description) is not built yet",
+  descriptionVersions: "the description history is not built yet",
+  descriptionVersion: "the description history is not built yet",
+  ask: "task runs (ask_for_input) are not built yet",
+};
+
+/**
+ * Tools that serve no route: the claim tools, kept listed until 2027-03-01 so an agent with a
+ * cached tool list learns what to call instead. Each answers 410 removed.
+ */
+const REMOVED_TOOLS: Record<string, string> = {
+  claim_task: "2027-03-01",
+  update_claim: "2027-03-01",
+  manage_task: "2027-03-01",
 };
 
 /** The MCP tools that serve each HTTP route. */
@@ -70,25 +87,15 @@ const TOOLS: Record<string, string[]> = {
   createBatch: ["create_tasks"],
   link: ["link"],
   unlink: ["unlink"],
-  claim: ["claim_task"],
-  claimNext: ["claim_task"],
-  renew: ["update_claim"],
-  release: ["update_claim"],
-  complete: ["update_claim"],
-  fail: ["update_claim"],
-  block: ["update_claim", "manage_task"],
-  unblock: ["manage_task"],
-  reopen: ["manage_task"],
-  assign: ["manage_task"],
-  needs: ["manage_task"],
-  cancel: ["manage_task"],
+  updateTask: ["update_task"],
+  setBlockers: ["update_task"],
   startUpload: ["start_upload", "upload_file"],
   finishUpload: ["finish_upload", "upload_file"],
   fileLink: ["download_file"],
   listFiles: ["list_files"],
 };
 
-type Args = Record<string, string | number | boolean>;
+type Args = Record<string, string | number | boolean | Record<string, string>>;
 type Answer = Record<string, unknown>;
 
 /**
@@ -97,7 +104,10 @@ type Answer = Record<string, unknown>;
  * function is read from the previous case's answer (a paging cursor).
  */
 interface Case {
-  args: Record<string, string | number | boolean | ((previous: Answer) => string)>;
+  args: Record<
+    string,
+    string | number | boolean | Record<string, string> | ((previous: Answer) => string)
+  >;
   versus: Args;
 }
 
@@ -121,7 +131,40 @@ const FILE = Object.fromEntries(
   ]),
 ) as Record<"alpha" | "beta" | "gamma" | "delta" | "vault" | "brief" | "chat" | "side", string>;
 
+/** Every status, for the task list cases that look past the default (active). */
+const ALL = { status: "all" };
+
 const COVERED: Record<string, Covered> = {
+  tasks: {
+    tool: "list_tasks",
+    route: ({ board: _board, labels, ...query }) => ({
+      path: "tasks",
+      query: {
+        ...query,
+        ...(labels && typeof labels === "object"
+          ? { label: Object.entries(labels).map(([k, v]) => `${k}=${v}`)[0]! }
+          : {}),
+      },
+    }),
+    cases: [
+      { args: ALL, versus: {} },
+      { args: { ...ALL, priority: "urgent" }, versus: ALL },
+      { args: { channel: "ops" }, versus: {} },
+      { args: { ...ALL, labels: { area: "db" } }, versus: ALL },
+      { args: { ...ALL, assignee: "user:ana" }, versus: ALL },
+      { args: { ...ALL, creator: "user:ana" }, versus: ALL },
+      { args: { ...ALL, blocked: true }, versus: ALL },
+      { args: { run: "active" }, versus: {} },
+      { args: { ...ALL, q: "review" }, versus: ALL },
+      { args: { sort: "created_asc" }, versus: {} },
+      { args: { board: "side" }, versus: {} },
+      { args: { limit: 1 }, versus: {} },
+      {
+        args: { limit: 1, next: (previous) => previous.next as string },
+        versus: { limit: 1 },
+      },
+    ],
+  },
   thread: {
     tool: "read_thread",
     route: ({ board: _board, id, ...query }) => ({ path: `threads/${id}`, query }),
@@ -271,6 +314,23 @@ async function fixture(t: Test) {
   });
   expect(task.id).toBe(TASK);
   await attach(toan, { re: TASK, text: "in the chat", attachments: [FILE.chat] });
+  // Tasks in other statuses, priorities and assignees, for list_tasks; the first task is linked
+  // to a thread in #ops.
+  const more = [
+    {
+      title: "Backlog idea",
+      status: "backlog",
+      priority: "urgent",
+      assignee: "user:ana",
+      labels: { area: "db" },
+      blockedBy: [TASK],
+    },
+    { title: "Waiting for review", status: "in_review", priority: "low" },
+    { title: "Shipped", status: "done" },
+  ] as const;
+  for (const args of more)
+    await toan.mutation(api.board.createTask, { board: "main", ...args } as never);
+  await toan.mutation(api.board.link, { board: "main", from: TASK, to: "2" });
   await toan.mutation(api.board.post, {
     board: "side",
     channel: "general",
@@ -389,7 +449,9 @@ describe("the parity rule", () => {
       expect(routes, `${route} is mapped to a tool but has no route`).toContain(route);
       for (const name of names) expect(listed, `${route}'s tool ${name}`).toContain(name);
     }
-    expect([...listed].filter((name) => !Object.values(TOOLS).flat().includes(name))).toEqual([]);
+    expect(
+      [...listed].filter((name) => !Object.values(TOOLS).flat().includes(name)).toSorted(),
+    ).toEqual(Object.keys(REMOVED_TOOLS).toSorted());
   });
 
   describe.each(Object.entries(COVERED))("%s", (operation, covered) => {

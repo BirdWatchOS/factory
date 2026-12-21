@@ -4,6 +4,7 @@ import {
   type InboxData,
   type InboxMention,
   type InboxThread,
+  inboxBadgeCount,
   inboxCounts,
   inboxItems,
   newestInThread,
@@ -52,7 +53,7 @@ const a = thread("10", true);
 const b = thread("20", false);
 const c = thread("30", true);
 const inbox: InboxData = {
-  needsYou: [a, b],
+  runs: [],
   assigned: [b, c],
   mentions: [mention(a, "11", true), mention(b, "21", false), mention(a, "12", true)],
   cursor: "cursor",
@@ -61,7 +62,7 @@ const inbox: InboxData = {
 
 describe("inboxCounts", () => {
   it("counts only unread items per tab and deduplicates threads in All", () => {
-    expect(inboxCounts(inbox)).toMatchObject({ needs: 1, mentions: 2, assigned: 1, unread: 2 });
+    expect(inboxCounts(inbox)).toMatchObject({ mentions: 2, assigned: 1, unread: 2 });
     expect(inboxItems(inbox, undefined).map((item) => item.root)).toEqual(["10", "20", "30"]);
     expect(inboxItems(inbox, "mentions")).toHaveLength(3);
   });
@@ -74,15 +75,15 @@ describe("inboxCounts", () => {
   it("returns zero for tabs with read items and for an empty inbox", () => {
     expect(
       inboxCounts({
-        needsYou: [b],
+        runs: [],
         assigned: [b],
         mentions: [mention(b, "21", false)],
         cursor: "cursor",
         unreadCount: 0,
       }),
-    ).toMatchObject({ needs: 0, mentions: 0, assigned: 0, unread: 0 });
+    ).toMatchObject({ mentions: 0, assigned: 0, unread: 0 });
     expect(
-      inboxCounts({ needsYou: [], assigned: [], mentions: [], cursor: "cursor", unreadCount: 0 })
+      inboxCounts({ runs: [], assigned: [], mentions: [], cursor: "cursor", unreadCount: 0 })
         .unread,
     ).toBe(0);
   });
@@ -97,7 +98,13 @@ it("marks through a mention newer than the thread's cached last reply", () => {
 
 it("filters the deduplicated All list to unread items and accepts its URL tab", () => {
   expect(inboxItems(inbox, "unread").map((item) => item.root)).toEqual(["10", "30"]);
-  expect(inboxItems({ ...inbox, needsYou: [b], assigned: [], mentions: [] }, "unread")).toEqual([]);
+  expect(inboxItems({ ...inbox, runs: [], assigned: [], mentions: [] }, "unread")).toEqual([]);
   expect(validateInboxSearch({ tab: "unread" })).toEqual({ tab: "unread" });
   expect(validateInboxSearch({ tab: "unknown" })).toEqual({});
+});
+
+describe("inboxBadgeCount", () => {
+  it("counts unread mentions, assigned tasks and run ends, as every badge shows it", () => {
+    expect(inboxBadgeCount({ unreadMentions: 2, unreadAssigned: 1, unreadRuns: 3 })).toBe(6);
+  });
 });

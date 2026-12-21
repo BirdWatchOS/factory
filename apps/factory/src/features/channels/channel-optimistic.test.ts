@@ -71,10 +71,11 @@ function row(path: string, extra: Record<string, unknown> = {}): SidebarChannel 
 function sidebar(paths: string[]): Sidebar {
   return {
     channels: paths.map((path) => row(path)),
-    openTasks: { waiting: 0, ready: 0, claimed: 0, blocked: 0, open: 0 },
-    needsYou: 0,
+    openTasks: { assignedToMe: 0, active: 0 },
+    unreadAssigned: 0,
+    unreadRuns: 0,
     unreadMentions: 0,
-  } as unknown as Sidebar;
+  } as Sidebar;
 }
 
 function browseRow(path: string, extra: Partial<BrowseChannel> = {}): BrowseChannel {

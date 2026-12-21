@@ -3,6 +3,8 @@
 // strict, and the nested objects here are strict too), so a typo never passes silently.
 import * as z from "zod";
 
+import { bulkUpdateV } from "./validators";
+
 const labels = z.record(z.string(), z.string());
 const id = z.string();
 /**
@@ -14,6 +16,18 @@ const attachments = z.array(z.string()).optional();
 const n = z.union([z.string(), z.number()]);
 
 export const boardArg = { board: z.string() };
+
+/**
+ * Fields a task create no longer takes. They stay in the arguments so a caller that sends one
+ * learns what to use instead (400 removed), not only that the field is unknown.
+ */
+const removedTaskFields = {
+  claim: z.unknown().optional(),
+  lease: z.unknown().optional(),
+  token: z.unknown().optional(),
+  for: z.unknown().optional(),
+  needs: z.unknown().optional(),
+};
 
 const visibility = z.union([z.literal("public"), z.literal("private")]);
 
@@ -76,21 +90,29 @@ export const args = {
   },
   link: { ...boardArg, from: n, to: n },
   unlink: { ...boardArg, from: n, to: n },
+  /**
+   * The description is the root's Markdown text: description, or text, or brief (both kept for
+   * older callers). claim, lease, token, for and needs were removed: each answers 400 removed
+   * naming what to use instead (lib/ops.ts createTask).
+   */
   createTask: {
     title: z.string().optional(),
     links: z.array(id).optional(),
     ...boardArg,
     channel: z.string().optional(),
     re: id.optional(),
+    description: z.string().optional(),
     text: z.string().optional(),
+    brief: z.string().optional(),
     labels: labels.optional(),
-    needs: z.array(id).optional(),
-    for: z.union([z.string(), z.null()]).optional(),
-    claim: z.boolean().optional(),
-    lease: z.number().optional(),
-    token: z.string().optional(),
+    status: z.string().optional(),
+    /** A person's principal (user:<handle>), or null for none. */
+    assignee: z.union([z.string(), z.null()]).optional(),
+    priority: z.string().optional(),
+    blockedBy: z.array(id).optional(),
     idempotencyKey: z.string().optional(),
     attachments,
+    ...removedTaskFields,
   },
   createBatch: {
     ...boardArg,
@@ -100,53 +122,46 @@ export const args = {
         title: z.string().optional(),
         links: z.array(id).optional(),
         key: z.string().optional(),
+        description: z.string().optional(),
         text: z.string().optional(),
         brief: z.string().optional(),
         labels: labels.optional(),
-        needs: z.array(z.union([id, z.strictObject({ key: z.string() })])).optional(),
-        for: z.union([z.string(), z.null()]).optional(),
+        status: z.string().optional(),
+        assignee: z.union([z.string(), z.null()]).optional(),
+        priority: z.string().optional(),
+        blockedBy: z.array(z.union([id, z.strictObject({ key: z.string() })])).optional(),
+        needs: z.unknown().optional(),
+        for: z.unknown().optional(),
       }),
     ),
     idempotencyKey: z.string().optional(),
   },
-  claim: { ...boardArg, id, lease: z.number().optional(), token: z.string() },
-  claimNext: {
-    ...boardArg,
-    channel: z.string().optional(),
-    labels: labels.optional(),
-    from: z.array(z.string()).optional(),
-    lease: z.number().optional(),
-    token: z.string(),
-  },
-  renew: {
+  /**
+   * One write: any of status, assignee (null clears) and priority, and the title with the
+   * revision it was edited from. The expect fields make it conditional: 409 task_changed when
+   * the task no longer has that value (Undo).
+   */
+  updateTask: {
     ...boardArg,
     id,
-    epoch: z.number(),
-    token: z.string(),
-    lease: z.number().optional(),
+    status: z.string().optional(),
+    assignee: z.union([z.string(), z.null()]).optional(),
+    priority: z.string().optional(),
+    title: z.string().optional(),
+    titleRevision: z.number().optional(),
+    expectStatus: z.string().optional(),
+    expectAssignee: z.union([z.string(), z.null()]).optional(),
+    expectPriority: z.string().optional(),
   },
-  release: { ...boardArg, id, epoch: z.number(), token: z.string() },
-  complete: {
+  /** Adds and removes blockers ("blocked by"). A blocker never stops a move. */
+  setBlockers: {
     ...boardArg,
     id,
-    epoch: z.number(),
-    token: z.string(),
-    result: z.string().optional(),
+    add: z.array(id).optional(),
+    remove: z.array(id).optional(),
   },
-  fail: { ...boardArg, id, epoch: z.number(), token: z.string(), reason: z.string() },
-  block: {
-    ...boardArg,
-    id,
-    epoch: z.number().optional(),
-    token: z.string().optional(),
-    reason: z.string(),
-    kind: z.string().optional(),
-  },
-  unblock: { ...boardArg, id },
-  reopen: { ...boardArg, id },
-  assign: { ...boardArg, id, for: z.union([z.string(), z.null()]) },
-  needs: { ...boardArg, id, needs: z.array(id) },
-  cancel: { ...boardArg, id, reason: z.string() },
+  /** Changing many tasks at once (D158): 1 to 100 changes, each like updateTask. */
+  updateTasks: { ...boardArg, updates: z.array(bulkUpdateV) },
 
   channels: { ...boardArg },
   threads: {
@@ -154,7 +169,8 @@ export const args = {
     order: z.union([z.literal("activity"), z.literal("posted")]).optional(),
     channel: z.string().optional(),
     labels: labels.optional(),
-    state: z.string().optional(),
+    /** Threads with a linked task in this status: a status id, or open. */
+    status: z.string().optional(),
     by: z.string().optional(),
     text: z.string().optional(),
     before: z.union([z.number(), z.string()]).optional(),
@@ -173,14 +189,26 @@ export const args = {
     around: n.optional(),
     limit: z.union([z.number(), z.string()]).optional(),
   },
+  /**
+   * One page of tasks. status: a comma list of ids, or active (the default), open or all.
+   * priority: a comma list of none, urgent, high, medium, low. assignee: me, none or a principal.
+   * creator: a principal or actor. blocked: only tasks with an open blocker. q: full-text search.
+   * sort: updated (default), created, created_asc, status_changed or priority. next: the next
+   * value of the page before.
+   */
   tasks: {
     ...boardArg,
-    state: z.string().optional(),
+    status: z.string().optional(),
+    priority: z.string().optional(),
     channel: z.string().optional(),
     labels: labels.optional(),
-    for: z.string().optional(),
-    owner: z.string().optional(),
-    claimedBy: z.string().optional(),
+    assignee: z.string().optional(),
+    creator: z.string().optional(),
+    blocked: z.boolean().optional(),
+    run: z.union([z.literal("active"), z.literal("failed")]).optional(),
+    q: z.string().optional(),
+    sort: z.string().optional(),
+    next: z.string().optional(),
     limit: z.number().optional(),
   },
   activity: {
@@ -223,4 +251,32 @@ export const args = {
   },
   markThreadRead: { ...boardArg, root: n, through: n, unread: z.boolean().optional() },
   markInboxRead: { ...boardArg },
+
+  // ---------- the shared contract: functions whose pull requests fill them ----------
+
+  /** The task description's save (D153): text, the description revision it started from. */
+  saveDescription: {
+    ...boardArg,
+    id,
+    text: z.string(),
+    revision: z.number().optional(),
+    /** The task root's files after the save, in order. */
+    attachments,
+    /** The editor's session, so a session's saves become one history version. */
+    session: z.string().optional(),
+  },
+  descriptionVersions: { ...boardArg, id, before: z.string().optional() },
+  descriptionVersion: { ...boardArg, id, version: z.string() },
+  deleteDescriptionVersion: { ...boardArg, id, version: z.string() },
+  /** A task run asks a person (D150): run tokens only. */
+  ask: { ...boardArg, id, question: z.string(), to: z.string().optional() },
+
+  /** Direct messages (D152): people, as principals or handles; the caller is always in it. */
+  directStart: { people: z.array(z.string()), text: z.string().optional() },
+  directFind: { people: z.array(z.string()) },
+  directList: { cursor: z.string().optional() },
+  directInfo: { key: z.string() },
+  directClose: { key: z.string() },
+  directMute: { key: z.string(), muted: z.boolean() },
+  directMarkUnread: { key: z.string(), from: n },
 };

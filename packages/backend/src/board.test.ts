@@ -242,9 +242,9 @@ test("the task list's counts match the sidebar's open tasks", async () => {
   const { toan } = await setup();
   await toan.mutation(api.board.createTask, { board, title: "Do the thing" });
   const list = await toan.query(api.board.tasks, { board });
-  expect(list.counts).toMatchObject({ open: 1, ready: 1, all: 1 });
+  expect(list.counts).toMatchObject({ active: 1, todo: 1, all: 1 });
   const side = await toan.query(api.board.sidebar, { board });
-  expect(side.openTasks).toEqual({ waiting: 0, ready: 1, claimed: 0, blocked: 0, open: 1 });
+  expect(side.openTasks).toEqual({ assignedToMe: 0, active: 1 });
 });
 
 test("search finds roots and replies, with the thread's title", async () => {

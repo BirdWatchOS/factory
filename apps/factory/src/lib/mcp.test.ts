@@ -124,6 +124,7 @@ describe.each([
         "start_upload",
         "unlink",
         "update_claim",
+        "update_task",
         "upload_file",
         "wait_for_changes",
         "whoami",
@@ -243,24 +244,201 @@ describe("tool requests", () => {
     });
   });
 
-  it("creates a standalone task and maps its brief to text", async () => {
+  it("creates a standalone task with its status, assignee, priority and blockers", async () => {
     const client = await connect(false);
     await client.callTool({
       name: "create_task",
       arguments: {
         title: "Fix compaction",
-        brief: "Reproduce the failure",
+        description: "Reproduce the failure",
         links: ["#42"],
-        lease: 60,
+        status: "backlog",
+        assignee: "user:maya",
+        priority: "high",
+        blockedBy: ["7"],
       },
     });
     expect(calls[0]!.method).toBe("POST");
     expect(calls[0]!.path).toBe("/api/v1/boards/main/tasks");
     expect(calls[0]!.body).toEqual({
       title: "Fix compaction",
-      text: "Reproduce the failure",
+      description: "Reproduce the failure",
       links: ["#42"],
+      status: "backlog",
+      assignee: "user:maya",
+      priority: "high",
+      blockedBy: ["7"],
     });
+  });
+
+  it("maps an old brief to the description", async () => {
+    const client = await connect(false);
+    await client.callTool({
+      name: "create_task",
+      arguments: { title: "Fix it", brief: "The brief", idempotencyKey: "k1" },
+    });
+    expect(calls[0]!.body).toEqual({
+      title: "Fix it",
+      description: "The brief",
+      idempotencyKey: "k1",
+    });
+  });
+
+  it("refuses a status or priority that is not one of the list, without calling the API", async () => {
+    const client = await connect(false);
+    for (const args of [
+      { title: "T", status: "ready" },
+      { title: "T", priority: "p1" },
+    ]) {
+      const result = await client.callTool({ name: "create_task", arguments: args });
+      expect(result.isError).toBe(true);
+    }
+    expect(calls).toEqual([]);
+  });
+
+  it("lists tasks with the new filters", async () => {
+    const client = await connect(false);
+    await client.callTool({
+      name: "list_tasks",
+      arguments: {
+        status: "todo,in_progress",
+        priority: "urgent",
+        assignee: "me",
+        creator: "user:toan",
+        blocked: true,
+        q: "compaction",
+        sort: "priority",
+        next: "c1",
+        labels: { area: "db" },
+      },
+    });
+    expect(calls[0]!.path).toBe("/api/v1/boards/main/tasks");
+    expect(Object.fromEntries(calls[0]!.query)).toEqual({
+      status: "todo,in_progress",
+      priority: "urgent",
+      assignee: "me",
+      creator: "user:toan",
+      blocked: "true",
+      q: "compaction",
+      sort: "priority",
+      next: "c1",
+      label: "area=db",
+    });
+  });
+
+  it("passes removed list parameters on, so the API refuses them by name", async () => {
+    const client = await connect(false);
+    await client.callTool({
+      name: "list_tasks",
+      arguments: { state: "ready", for: "user:ana+claude", owner: "user:ana", cursor: "c1" },
+    });
+    expect(Object.fromEntries(calls[0]!.query)).toEqual({
+      state: "ready",
+      for: "user:ana+claude",
+      owner: "user:ana",
+      cursor: "c1",
+    });
+    await client.callTool({ name: "list_threads", arguments: { state: "ready" } });
+    expect(Object.fromEntries(calls[1]!.query)).toEqual({ state: "ready" });
+  });
+
+  it("passes removed create fields on, so the API refuses them by name", async () => {
+    reply = () => ({
+      status: 400,
+      body: { error: { code: "removed", message: "needs was removed: use blockedBy." } },
+    });
+    const client = await connect(false);
+    const result = await client.callTool({
+      name: "create_task",
+      arguments: { title: "T", needs: ["9"], for: "user:ana+claude", claim: true, lease: 900 },
+    });
+    expect(calls[0]!.body).toEqual({
+      title: "T",
+      needs: ["9"],
+      for: "user:ana+claude",
+      claim: true,
+      lease: 900,
+    });
+    expect(result.isError).toBe(true);
+    await client.callTool({
+      name: "create_tasks",
+      arguments: { tasks: [{ title: "A", needs: ["9"] }] },
+    });
+    expect(calls[1]!.body).toEqual({ tasks: [{ title: "A", needs: ["9"] }] });
+  });
+
+  it("update_task starts a task only if it still has the status read", async () => {
+    reply = () => ({
+      status: 409,
+      body: {
+        error: {
+          code: "task_changed",
+          message: "#12 changed since.",
+          current: { id: "12", task: { status: "in_progress", assignee: "user:bo" } },
+        },
+      },
+    });
+    const client = await connect(false);
+    const result = await client.callTool({
+      name: "update_task",
+      arguments: { id: "12", status: "in_progress", expectStatus: "todo", expectAssignee: null },
+    });
+    expect(calls[0]!.path).toBe("/api/v1/boards/main/tasks/12/update");
+    expect(calls[0]!.body).toEqual({
+      status: "in_progress",
+      expectStatus: "todo",
+      expectAssignee: null,
+    });
+    expect(result.isError).toBe(true);
+    expect(text(result)).toMatchObject({
+      status: 409,
+      error: { code: "task_changed", current: { task: { assignee: "user:bo" } } },
+    });
+  });
+
+  it("update_task posts the changes, then the blockers, and answers the last task", async () => {
+    reply = (call) => ({
+      status: 200,
+      body: { task: { id: "7", step: call.path.endsWith("/blockers") ? "blockers" : "update" } },
+    });
+    const client = await connect(false);
+    const result = await client.callTool({
+      name: "update_task",
+      arguments: {
+        id: "#7",
+        status: "in_review",
+        assignee: null,
+        priority: "low",
+        blockedBy: { add: ["3"], remove: ["4"] },
+      },
+    });
+    expect(calls.map((c) => c.path)).toEqual([
+      "/api/v1/boards/main/tasks/7/update",
+      "/api/v1/boards/main/tasks/7/blockers",
+    ]);
+    expect(calls[0]!.body).toEqual({ status: "in_review", assignee: null, priority: "low" });
+    expect(calls[1]!.body).toEqual({ add: ["3"], remove: ["4"] });
+    expect(text(result)).toEqual({ task: { id: "7", step: "blockers" } });
+  });
+
+  it("update_task with only blockers makes one call, and stops at a refused update", async () => {
+    const client = await connect(false);
+    await client.callTool({
+      name: "update_task",
+      arguments: { id: "7", blockedBy: { add: ["3"] } },
+    });
+    expect(calls.map((c) => c.path)).toEqual(["/api/v1/boards/main/tasks/7/blockers"]);
+    calls = [];
+    reply = () => ({
+      status: 409,
+      body: { error: { code: "task_changed", message: "#7 changed since.", current: {} } },
+    });
+    const refused = await client.callTool({
+      name: "update_task",
+      arguments: { id: "7", status: "done", blockedBy: { add: ["3"] } },
+    });
+    expect(refused.isError).toBe(true);
+    expect(calls.map((c) => c.path)).toEqual(["/api/v1/boards/main/tasks/7/update"]);
   });
 
   it("forwards batch briefs to the HTTP API", async () => {
@@ -270,7 +448,7 @@ describe("tool requests", () => {
       arguments: {
         tasks: [
           { key: "first", title: "Reproduce", brief: "Run the failing case", links: ["42"] },
-          { title: "Fix", needs: [{ key: "first" }] },
+          { title: "Fix", blockedBy: [{ key: "first" }], status: "backlog", priority: "high" },
         ],
         idempotencyKey: "batch-1",
       },
@@ -280,7 +458,7 @@ describe("tool requests", () => {
     expect(calls[0]!.body).toEqual({
       tasks: [
         { key: "first", title: "Reproduce", brief: "Run the failing case", links: ["42"] },
-        { title: "Fix", needs: [{ key: "first" }] },
+        { title: "Fix", blockedBy: [{ key: "first" }], status: "backlog", priority: "high" },
       ],
       idempotencyKey: "batch-1",
     });
@@ -342,32 +520,6 @@ describe("tool requests", () => {
     expect(calls[0]!.body).toEqual({ re: "#42", text: "On it.", after: "42" });
   });
 
-  it("makes its own claim token when a new task is claimed at once", async () => {
-    reply = () => ({ status: 201, body: { task: { id: "7" }, claim: { epoch: 1 }, warnings: [] } });
-    const client = await connect(false);
-    await client.callTool({
-      name: "create_task",
-      arguments: {
-        title: "Fix it",
-        brief: "The brief",
-        links: ["4"],
-        claim: true,
-        idempotencyKey: "k1",
-      },
-    });
-    const body = calls[0]!.body as Record<string, unknown>;
-    expect(body).not.toHaveProperty("channel");
-    expect(body).not.toHaveProperty("brief");
-    expect(body.token).toMatch(/^[A-Za-z0-9_-]{43}$/);
-    expect(body).toMatchObject({
-      title: "Fix it",
-      text: "The brief",
-      links: ["4"],
-      claim: true,
-      idempotencyKey: "k1",
-    });
-  });
-
   it("refuses a task without a title, without calling the API", async () => {
     const client = await connect(false);
     const result = await client.callTool({
@@ -378,23 +530,24 @@ describe("tool requests", () => {
     expect(calls).toEqual([]);
   });
 
-  it("sends only the claim proof and result on complete, and passes API errors on", async () => {
-    reply = () => ({
-      status: 409,
-      body: { error: { code: "claim_lost", message: "The claim ended." } },
-    });
+  it.each([
+    ["claim_task", { id: "7" }, "To start work, call update_task"],
+    ["update_claim", { id: "7", action: "complete", epoch: 2, token: "t" }, "Nothing to renew"],
+    ["manage_task", { id: "7", action: "reopen" }, "Use update_task"],
+  ])("the removed tool %s answers what to call instead", async (name, args, words) => {
     const client = await connect(false);
-    const result = await client.callTool({
-      name: "update_claim",
-      arguments: { id: "7", action: "complete", epoch: 2, token: "t", result: "PR 9", lease: 60 },
-    });
-    expect(calls[0]!.path).toBe("/api/v1/boards/main/tasks/7/complete");
-    expect(calls[0]!.body).toEqual({ epoch: 2, token: "t", result: "PR 9" });
+    const { tools } = await client.listTools();
+    expect(tools.find((t) => t.name === name)?.description).toBe(
+      "Removed: tasks have no claims. Use update_task.",
+    );
+    const result = await client.callTool({ name, arguments: args });
     expect(result.isError).toBe(true);
-    expect(text(result)).toEqual({
-      status: 409,
-      error: { code: "claim_lost", message: "The claim ended." },
-    });
+    const body = text(result) as { status: number; error: { code: string; message: string } };
+    expect(body.status).toBe(410);
+    expect(body.error.code).toBe("removed");
+    expect(body.error.message).toContain("Claims were removed on 2026-12-20");
+    expect(body.error.message).toContain(words);
+    expect(calls).toEqual([]);
   });
 
   it("passes a private channel's 404 on, so the agent learns the channel is hidden", async () => {
@@ -448,6 +601,7 @@ const MINIMAL_ARGS: Record<string, Record<string, unknown>> = {
   create_tasks: { tasks: [{ title: "T" }] },
   link: { from: "1", to: "2" },
   unlink: { from: "1", to: "2" },
+  update_task: { id: "1", status: "todo" },
   claim_task: {},
   update_claim: { id: "1", action: "release", epoch: 1, token: "t" },
   manage_task: { id: "1", action: "reopen" },
@@ -469,6 +623,10 @@ const READ_TOOLS = [
   "list_tasks",
   "download_file",
   "list_files",
+  // The removed claim tools call nothing: each counts as a read.
+  "claim_task",
+  "update_claim",
+  "manage_task",
 ];
 
 describe("rate limits", () => {
@@ -485,14 +643,6 @@ describe("rate limits", () => {
     const client = await connect(false);
     await client.callTool({ name: "reply", arguments: { re: "1", text: "On it." } });
     expect(limits.charges).toEqual([{ token: "fpt_test", charges: ["write"] }]);
-  });
-
-  it("charges a claim renewal as a renewal, and other claim actions as writes", async () => {
-    const client = await connect(false);
-    const proof = { id: "7", epoch: 2, token: "t" };
-    await client.callTool({ name: "update_claim", arguments: { ...proof, action: "renew" } });
-    await client.callTool({ name: "update_claim", arguments: { ...proof, action: "release" } });
-    expect(limits.charges.map((c) => c.charges)).toEqual([["renew"], ["write"]]);
   });
 
   it("weighs create_tasks at one write per 10 tasks", async () => {

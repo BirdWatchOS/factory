@@ -16,6 +16,7 @@ import {
 import { args } from "./lib/args";
 import { findBoard } from "./lib/board";
 import { withAccess } from "./lib/caller";
+import { notImplemented } from "./lib/errors";
 import {
   fileNotFound,
   fileRow,
@@ -149,76 +150,53 @@ export const createBatch = boardApiMutation({
   handler: async (ctx, a) => await ops.createBatch(ctx, a),
 });
 
-export const claim = boardApiMutation({
-  args: args.claim,
-  returns: returns.claim,
-  handler: async (ctx, a) => await ops.claim(ctx, a),
+export const updateTask = boardApiMutation({
+  args: args.updateTask,
+  returns: returns.updateTask,
+  handler: async (ctx, a) => await ops.updateTask(ctx, a),
 });
 
-export const claimNext = boardApiMutation({
-  args: args.claimNext,
-  returns: returns.claimNext,
-  handler: async (ctx, a) => await ops.claimNext(ctx, a),
+export const setBlockers = boardApiMutation({
+  args: args.setBlockers,
+  returns: returns.setBlockers,
+  handler: async (ctx, a) => await ops.setBlockers(ctx, a),
 });
 
-export const renew = boardApiMutation({
-  args: args.renew,
-  returns: returns.claim,
-  handler: async (ctx, a) => await ops.renew(ctx, a),
+// ---------- the shared contract: their pull requests fill these ----------
+
+/** POST tasks/bulk: changing many tasks at once (D158). */
+export const updateTasks = boardApiMutation({
+  args: args.updateTasks,
+  returns: returns.updateTasks,
+  handler: async () => notImplemented("updateTasks"),
 });
 
-export const release = boardApiMutation({
-  args: args.release,
-  returns: returns.message,
-  handler: async (ctx, a) => await ops.release(ctx, a),
+/** POST tasks/<id>/description: the description's save, with its revision (D153). */
+export const saveDescription = boardApiMutation({
+  args: args.saveDescription,
+  returns: returns.saveDescription,
+  handler: async () => notImplemented("saveDescription"),
 });
 
-export const complete = boardApiMutation({
-  args: args.complete,
-  returns: returns.message,
-  handler: async (ctx, a) => await ops.complete(ctx, a),
+/** GET tasks/<id>/description/versions. */
+export const descriptionVersions = apiQuery({
+  args: args.descriptionVersions,
+  returns: returns.descriptionVersions,
+  handler: async () => notImplemented("descriptionVersions"),
 });
 
-export const fail = boardApiMutation({
-  args: args.fail,
-  returns: returns.message,
-  handler: async (ctx, a) => await ops.failTask(ctx, a),
+/** GET tasks/<id>/description/versions/<v>. */
+export const descriptionVersion = apiQuery({
+  args: args.descriptionVersion,
+  returns: returns.descriptionVersion,
+  handler: async () => notImplemented("descriptionVersion"),
 });
 
-export const block = boardApiMutation({
-  args: args.block,
-  returns: returns.message,
-  handler: async (ctx, a) => await ops.block(ctx, a),
-});
-
-export const unblock = boardApiMutation({
-  args: args.unblock,
-  returns: returns.message,
-  handler: async (ctx, a) => await ops.unblock(ctx, a),
-});
-
-export const reopen = boardApiMutation({
-  args: args.reopen,
-  returns: returns.message,
-  handler: async (ctx, a) => await ops.reopen(ctx, a),
-});
-
-export const assign = boardApiMutation({
-  args: args.assign,
-  returns: returns.message,
-  handler: async (ctx, a) => await ops.assign(ctx, a),
-});
-
-export const needs = boardApiMutation({
-  args: args.needs,
-  returns: returns.message,
-  handler: async (ctx, a) => await ops.needs(ctx, a),
-});
-
-export const cancel = boardApiMutation({
-  args: args.cancel,
-  returns: returns.message,
-  handler: async (ctx, a) => await ops.cancel(ctx, a),
+/** POST tasks/<id>/ask: a task run asks a person and waits (D150); run tokens only. */
+export const ask = boardApiMutation({
+  args: args.ask,
+  returns: returns.ask,
+  handler: async () => notImplemented("ask"),
 });
 
 export const channels = apiQuery({

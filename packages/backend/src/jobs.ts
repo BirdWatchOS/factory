@@ -9,7 +9,7 @@ import {
   purgeDeletedFiles,
   retryPreviews,
 } from "./fileJobs";
-import { expireLapsedClaims, forgetIdempotencyKeys } from "./timers";
+import { forgetIdempotencyKeys } from "./timers";
 
 async function run(name: string, job: () => Promise<number>): Promise<void> {
   try {
@@ -20,11 +20,10 @@ async function run(name: string, job: () => Promise<number>): Promise<void> {
 }
 
 /**
- * Claims whose lease has run out go back to ready (timers.ts). Deleted files lose their S3
- * objects, and previews that failed or never ran are tried again (fileJobs.ts).
+ * Deleted files lose their S3 objects, and previews that failed or never ran are tried again
+ * (fileJobs.ts). Task runs add their backstop here (D150).
  */
 export async function runMinuteJobs(): Promise<void> {
-  await run("expire lapsed claims", expireLapsedClaims);
   await run("purge deleted files", purgeDeletedFiles);
   await run("retry file previews", retryPreviews);
 }

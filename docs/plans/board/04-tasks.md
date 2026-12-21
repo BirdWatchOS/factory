@@ -403,14 +403,29 @@ release.
 | `claimed`, claim lapsed                      | Todo        | the assignee's person                                      |
 | `blocked`, approval hold                     | In Review   | the assignee's person, else the person who placed the hold |
 | `blocked`, other hold placed by the claimant | In Progress | the assignee's person, else the person who placed the hold |
-| `blocked`, hold placed by the task's owner   | Todo        | the assignee's person                                      |
+| `blocked`, any other hold                    | Todo        | the assignee's person                                      |
 | `completed`                                  | Done        | the assignee's person                                      |
 | `canceled`                                   | Canceled    | the assignee's person                                      |
 | any other state, or none                     | Todo        | the assignee's person                                      |
 
+A hold is the claimant's when the task's event log shows it was claimed (or the claim renewed)
+just before the hold, by the one who placed the hold. Any other hold is parked: one placed by the
+task's owner or by someone with manage, one from an edited brief, and one with no such events.
+The person who edited a brief is never made the assignee.
+
 An agent or service assignee becomes its person or none. Each open task gets one history row,
 "Moved to Todo when tasks got statuses. It was failed: <reason>." Claim token hashes leave the
-event log.
+event log; reads also leave them out, for claims the old build writes before the new build
+serves, and the later migration cleans those. Stored create answers stay: a create retried with
+the same idempotency key replays the task as it is now, so it never makes a second task.
+
+**The old build waits.** The migration first locks the boards and tasks tables. Every write of
+the old build locks its board first, so each one waits until the migration commits: none can
+take an event number or change a task while it runs. Reads go on. While the old build still
+serves after that, the trigger maps its state changes with the same rules and sets the status
+times. Rolling production back to the old build once the new one serves is not supported until
+the later migration: the new build never writes `state`, so the old build would read stale
+states. Fix forward instead.
 
 **Safe for whatever production holds.** Nobody looks at the production database before the release
 (Decided, [D160](../../design/decisions.md#d160)), so the migration is written for every case: every

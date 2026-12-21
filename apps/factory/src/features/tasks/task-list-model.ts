@@ -1,40 +1,79 @@
-// The Tasks page's view, filters and sort, kept in the URL, and the pure helpers that turn a
-// loaded list into what the page shows. After t3code@cba2f06 apps/web/src/components/issue/
-// IssuesPage.tsx (search params) and pullRequest/pullRequestList.logic.ts (groups).
-import { TASK_STATES, type MessageView, type TaskState } from "~/lib/board";
+// The Tasks page's view, filters, sort and grouping, kept in the URL, and the pure helpers that
+// turn them into the server's task queries: one per status (or priority) group, each paging on
+// its own, and one for the counts. Linear is the model (docs/plans/board/04-tasks.md).
+// After t3code@cba2f06 apps/web/src/components/issue/IssuesPage.tsx (search params) and
+// pullRequest/pullRequestList.logic.ts (groups).
+import { PRIORITY_LIST_ORDER, taskPriorityLabel } from "~/components/task-priority";
+import { taskStatusLabel } from "~/components/task-status";
+import { TASK_STATUS_IDS, type MessageView, type TaskPriority, type TaskStatus } from "~/lib/board";
 
-import { TASKS_LIMIT, type TaskSummary, type TasksArgs } from "./queries";
-import { taskTitle } from "./task-title";
+import type { TasksArgs, TasksPage } from "./queries";
 
-export const TASK_VIEWS = ["open", "mine", "done", "all"] as const;
+export const TASK_VIEWS = ["active", "backlog", "all"] as const;
 export type TaskListView = (typeof TASK_VIEWS)[number];
 
-export const TASK_SORTS = ["oldest", "newest", "updated", "lease"] as const;
+export const VIEW_LABELS: Record<TaskListView, string> = {
+  active: "Active",
+  backlog: "Backlog",
+  all: "All",
+};
+
+/** The statuses each view shows. */
+export const VIEW_STATUSES: Record<TaskListView, readonly TaskStatus[]> = {
+  active: ["todo", "in_progress", "in_review"],
+  backlog: ["backlog"],
+  all: TASK_STATUS_IDS,
+};
+
+export const TASK_SORTS = [
+  "updated",
+  "priority",
+  "created",
+  "created_asc",
+  "status_changed",
+] as const;
 export type TaskSort = (typeof TASK_SORTS)[number];
 
 export const TASK_SORT_LABELS: Record<TaskSort, string> = {
-  oldest: "Oldest first",
-  newest: "Newest first",
-  updated: "Recently updated",
-  lease: "Lease ending soon",
+  updated: "Updated",
+  priority: "Priority",
+  created: "Created, newest first",
+  created_asc: "Created, oldest first",
+  status_changed: "Status changed",
 };
+
+export const TASK_GROUPINGS = ["status", "priority"] as const;
+export type TaskGrouping = (typeof TASK_GROUPINGS)[number];
+
+/** Rows a group loads at a time; "Show 50 more" loads the next page. */
+export const GROUP_PAGE = 50;
 
 /** The Tasks page's own search params. Defaults are left out, so the URL stays short. */
 export interface TasksSearch {
-  /** Open (default), Mine, Done or All. */
-  view?: Exclude<TaskListView, "open">;
-  /** One exact state, from the Filter menu. Wins over the view's states. */
-  state?: TaskState;
-  /** Assigned to this actor. */
+  /** Active (default), Backlog or All. */
+  view?: Exclude<TaskListView, "active">;
+  /** Assigned to me. */
+  mine?: true;
+  /** Only these statuses (the Filter menu), within the view. */
+  status?: TaskStatus[];
+  /** Only these priorities. */
+  priority?: TaskPriority[];
+  /** Assigned to this person (a principal), "me" or "none". */
   assignee?: string;
-  /** Owned by this principal. */
-  owner?: string;
-  /** Claimed now by this actor. */
-  claimedBy?: string;
-  /** Text to find in the loaded rows. */
+  /** Created by this person. */
+  creator?: string;
+  /** One label, as key=value (or just key). */
+  label?: string;
+  /** Only tasks with an open blocker. */
+  blocked?: true;
+  /** Only tasks an agent is working on, or whose last agent run failed. */
+  run?: "active" | "failed";
+  /** Find: full-text search on the server. */
   q?: string;
-  /** Oldest first is the default. */
-  sort?: Exclude<TaskSort, "oldest">;
+  /** Updated is the default. */
+  sort?: Exclude<TaskSort, "updated">;
+  /** Status is the default. */
+  group?: Exclude<TaskGrouping, "status">;
 }
 
 function text(value: unknown, max: number): string | undefined {
@@ -49,165 +88,262 @@ function oneOf<T extends string>(value: unknown, options: readonly T[]): T | und
     : undefined;
 }
 
+/** A comma list of known values, in the options' order, without repeats; undefined when empty. */
+function someOf<T extends string>(value: unknown, options: readonly T[]): T[] | undefined {
+  if (typeof value !== "string" && !Array.isArray(value)) return undefined;
+  const raw = (Array.isArray(value) ? value.join(",") : value).split(",");
+  const picked = options.filter((option) => raw.includes(option));
+  return picked.length > 0 ? picked : undefined;
+}
+
+const flag = (value: unknown) => value === 1 || value === "1" || value === true;
+
 /** Reads the Tasks page's params from the URL, dropping anything malformed or default. */
 export function validateTasksSearch(raw: Record<string, unknown>): TasksSearch {
   const out: TasksSearch = {};
   const view = oneOf(raw.view, TASK_VIEWS);
-  if (view && view !== "open") out.view = view;
-  const state = oneOf(raw.state, TASK_STATES);
-  if (state) out.state = state;
+  if (view && view !== "active") out.view = view;
+  if (flag(raw.mine)) out.mine = true;
+  const status = someOf(raw.status, TASK_STATUS_IDS);
+  if (status) out.status = status;
+  const priority = someOf(raw.priority, PRIORITY_LIST_ORDER);
+  if (priority) out.priority = priority;
   const assignee = text(raw.assignee, 200);
   if (assignee) out.assignee = assignee;
-  const owner = text(raw.owner, 200);
-  if (owner) out.owner = owner;
-  const claimedBy = text(raw.claimedBy, 200);
-  if (claimedBy) out.claimedBy = claimedBy;
+  const creator = text(raw.creator, 200);
+  if (creator) out.creator = creator;
+  const label = text(raw.label, 200);
+  if (label) out.label = label;
+  if (flag(raw.blocked)) out.blocked = true;
+  const run = oneOf(raw.run, ["active", "failed"] as const);
+  if (run) out.run = run;
   const q = text(raw.q, 200);
   if (q) out.q = q;
   const sort = oneOf(raw.sort, TASK_SORTS);
-  if (sort && sort !== "oldest") out.sort = sort;
+  if (sort && sort !== "updated") out.sort = sort;
+  const group = oneOf(raw.group, TASK_GROUPINGS);
+  if (group && group !== "status") out.group = group;
   return out;
 }
 
-/** The server-side filters in use (not the view, the text or the sort). */
+/**
+ * A change to the params in the URL's form: comma lists for status and priority, 1 for a flag.
+ * Keys left out of `patch` stay out; undefined removes a param.
+ */
+export function urlPatch(patch: Partial<TasksSearch>): Record<string, string | number | undefined> {
+  const out: Record<string, string | number | undefined> = {};
+  for (const [key, value] of Object.entries(patch)) {
+    out[key] = Array.isArray(value)
+      ? value.length > 0
+        ? value.join(",")
+        : undefined
+      : value === true
+        ? 1
+        : value;
+  }
+  return out;
+}
+
+/** The filters in use (not the view, the Assigned to me toggle, the text, sort or grouping). */
 export function activeFilters(search: TasksSearch): number {
-  return [search.state, search.assignee, search.owner, search.claimedBy].filter(
-    (value) => value !== undefined,
-  ).length;
+  return [
+    search.status,
+    search.priority,
+    search.assignee,
+    search.creator,
+    search.label,
+    search.blocked,
+    search.run,
+  ].filter((value) => value !== undefined).length;
+}
+
+/** The filters cleared: what Clear filters writes. */
+export const NO_FILTERS: Partial<TasksSearch> = {
+  status: undefined,
+  priority: undefined,
+  assignee: undefined,
+  creator: undefined,
+  label: undefined,
+  blocked: undefined,
+  run: undefined,
+};
+
+/** The statuses the page shows: the view's, narrowed by the Status filter. */
+export function shownStatuses(search: TasksSearch): TaskStatus[] {
+  const view = VIEW_STATUSES[search.view ?? "active"];
+  return search.status ? view.filter((status) => search.status!.includes(status)) : [...view];
+}
+
+/** "area=db" -> { area: "db" }; "urgent" -> { urgent: "" }. */
+export function labelFilter(label: string): Record<string, string> {
+  const at = label.indexOf("=");
+  return at < 0 ? { [label]: "" } : { [label.slice(0, at)]: label.slice(at + 1) };
 }
 
 /**
- * The `tasks` query's arguments for a search, in a fixed key order. "Mine" asks for the open
- * list and the Tasks page filters it to your tasks.
+ * Every filter but status, priority and paging, in a fixed key order, so equal searches share one
+ * cache entry.
  */
-export function tasksArgs(search: TasksSearch): TasksArgs {
-  const view = search.view ?? "open";
-  const state = search.state ?? (view === "done" ? "completed" : view === "all" ? "all" : "open");
-  const args: TasksArgs = { state };
-  if (search.assignee) args.for = search.assignee;
-  if (search.owner) args.owner = search.owner;
-  if (search.claimedBy) args.claimedBy = search.claimedBy;
-  args.limit = TASKS_LIMIT;
+function filterArgs(search: TasksSearch): TasksArgs {
+  const args: TasksArgs = {};
+  const assignee = search.mine ? "me" : search.assignee;
+  if (assignee) args.assignee = assignee;
+  if (search.creator) args.creator = search.creator;
+  if (search.label) args.labels = labelFilter(search.label);
+  if (search.blocked) args.blocked = true;
+  if (search.run) args.run = search.run;
+  if (search.q) args.q = search.q;
+  if (search.sort) args.sort = search.sort;
   return args;
 }
 
-/** An actor or principal that belongs to this person: themselves or one of their agents. */
-export function isOwnActor(actor: string | null | undefined, principal: string): boolean {
-  return Boolean(actor && (actor === principal || actor.startsWith(`${principal}+`)));
+/** A status list as the server reads it; a status list that is every status is "all". */
+function statusArg(statuses: readonly TaskStatus[]): string {
+  return statuses.length === TASK_STATUS_IDS.length ? "all" : statuses.join(",");
 }
-
-/** A task that is yours: you own it, or it is assigned to or claimed by you or your agents. */
-export function isMine(root: MessageView, me: { principal: string }): boolean {
-  const task = root.task;
-  if (!task) return false;
-  return (
-    task.owner === me.principal ||
-    isOwnActor(task.for, me.principal) ||
-    isOwnActor(task.claim?.actor, me.principal)
-  );
-}
-
-/** Words a row can be found by: its number, title, linked thread titles, labels and people. */
-function haystack(summary: TaskSummary): string {
-  const { root } = summary;
-  const task = root.task;
-  const labels = Object.entries(root.labels)
-    .filter(([key]) => !key.startsWith("board."))
-    .map(([key, value]) => `${key}=${value}`);
-  return [
-    `#${root.id}`,
-    taskTitle(root, summary.title),
-    ...(summary.linked?.threads.map((thread) => thread.title) ?? []),
-    ...labels,
-    task?.owner ?? "",
-    task?.for ?? "",
-    task?.claim?.actor ?? "",
-  ]
-    .join("\n")
-    .toLowerCase();
-}
-
-/** Rows whose number, title, linked thread titles, labels or people contain every query word. */
-export function filterByText(
-  list: readonly TaskSummary[],
-  query: string | undefined,
-): TaskSummary[] {
-  const words = (query ?? "").toLowerCase().split(/\s+/).filter(Boolean);
-  if (words.length === 0) return [...list];
-  return list.filter((summary) => {
-    const hay = haystack(summary);
-    return words.every((word) => hay.includes(word));
-  });
-}
-
-function leaseEnd(summary: TaskSummary): number {
-  return summary.root.task?.claim?.until ?? Number.POSITIVE_INFINITY;
-}
-
-function updatedAt(summary: TaskSummary): number {
-  return Math.max(summary.root.task?.updatedAt ?? 0, summary.lastActivityAt);
-}
-
-function number(summary: TaskSummary): number {
-  const n = Number(summary.root.id);
-  // A task still on its way to the server has no number yet: it sorts as the newest.
-  return Number.isFinite(n) ? n : Number.MAX_SAFE_INTEGER;
-}
-
-/** Rows in the chosen order. The server sends them oldest first. */
-export function sortTasks(list: readonly TaskSummary[], sort: TaskSort): TaskSummary[] {
-  const rows = [...list];
-  switch (sort) {
-    case "oldest":
-      return rows.sort((a, b) => number(a) - number(b));
-    case "newest":
-      return rows.sort((a, b) => number(b) - number(a));
-    case "updated":
-      return rows.sort((a, b) => updatedAt(b) - updatedAt(a) || number(b) - number(a));
-    case "lease":
-      return rows.sort((a, b) => leaseEnd(a) - leaseEnd(b) || number(a) - number(b));
-  }
-}
-
-export interface TaskGroup {
-  key: TaskState;
-  label: string;
-  entries: TaskSummary[];
-}
-
-/** Open work first, the most urgent on top, then finished work. */
-export const GROUP_ORDER: readonly { state: TaskState; label: string }[] = [
-  { state: "blocked", label: "Needs attention" },
-  { state: "claimed", label: "In progress" },
-  { state: "ready", label: "Ready" },
-  { state: "waiting", label: "Waiting" },
-  { state: "completed", label: "Completed" },
-  { state: "failed", label: "Failed" },
-  { state: "canceled", label: "Canceled" },
-];
 
 /**
- * Rows grouped by state, in GROUP_ORDER, keeping each group's order. Empty groups are left
- * out. A list of one state is one group without a header (label "").
+ * The counts query: one row, every filter. Its status counts (every filter but status) count the
+ * status groups and the views; its priority counts (every filter but priority) count the
+ * priority groups.
  */
-export function groupTasks(list: readonly TaskSummary[]): TaskGroup[] {
-  const groups = GROUP_ORDER.map(({ state, label }) => ({
-    key: state,
-    label,
-    entries: list.filter((summary) => summary.root.task?.state === state),
-  })).filter((group) => group.entries.length > 0);
-  if (groups.length === 1) return [{ ...groups[0]!, label: "" }];
-  return groups;
+export function countsArgs(search: TasksSearch): TasksArgs {
+  const statuses = shownStatuses(search);
+  return {
+    status: statusArg(statuses.length > 0 ? statuses : VIEW_STATUSES[search.view ?? "active"]),
+    ...(search.priority ? { priority: search.priority.join(",") } : {}),
+    ...filterArgs(search),
+    limit: 1,
+  };
 }
 
-/** The state-specific context shown below a task's title. */
-export function taskRowReason(root: MessageView): string | null {
-  const task = root.task;
-  if (!task) return null;
-  if (task.state === "waiting" && task.needs.length > 0) {
-    return `Waiting for ${task.needs.map((id) => `#${id}`).join(", ")}`;
+/** One group's first page: that status (or priority) with every other filter. */
+export function groupArgs(search: TasksSearch, group: TaskListGroup): TasksArgs {
+  const statuses = shownStatuses(search);
+  return group.kind === "status"
+    ? {
+        status: group.key,
+        ...(search.priority ? { priority: search.priority.join(",") } : {}),
+        ...filterArgs(search),
+        limit: GROUP_PAGE,
+      }
+    : {
+        status: statusArg(statuses),
+        priority: group.key,
+        ...filterArgs(search),
+        limit: GROUP_PAGE,
+      };
+}
+
+/** Linear puts started work first: In Review, In Progress, Todo, Backlog, Done, Canceled. */
+export const STATUS_GROUP_ORDER: readonly TaskStatus[] = [
+  "in_review",
+  "in_progress",
+  "todo",
+  "backlog",
+  "done",
+  "canceled",
+];
+
+export type TaskListGroup =
+  | { kind: "status"; key: TaskStatus; label: string; count: number; collapsedAtFirst: boolean }
+  | {
+      kind: "priority";
+      key: TaskPriority;
+      label: string;
+      count: number;
+      collapsedAtFirst: boolean;
+    };
+
+/**
+ * The groups the page shows, in order, with the server's counts. Empty groups are left out. In
+ * All, Done and Canceled start collapsed.
+ */
+export function listGroups(
+  search: TasksSearch,
+  counts: Pick<TasksPage, "counts" | "priorityCounts">,
+): TaskListGroup[] {
+  const statuses = shownStatuses(search);
+  if (search.group === "priority") {
+    const priorities = search.priority ?? PRIORITY_LIST_ORDER;
+    return PRIORITY_LIST_ORDER.filter((p) => priorities.includes(p))
+      .map((key) => ({
+        kind: "priority" as const,
+        key,
+        label: taskPriorityLabel(key),
+        count: statuses.length === 0 ? 0 : counts.priorityCounts[key],
+        collapsedAtFirst: false,
+      }))
+      .filter((group) => group.count > 0);
   }
-  if (task.state === "blocked") return task.hold?.reason || null;
-  if (task.state === "failed") return task.reason || null;
-  return null;
+  return STATUS_GROUP_ORDER.filter((s) => statuses.includes(s))
+    .map((key) => ({
+      kind: "status" as const,
+      key,
+      label: taskStatusLabel(key),
+      count: counts.counts[key],
+      collapsedAtFirst: search.view === "all" && (key === "done" || key === "canceled"),
+    }))
+    .filter((group) => group.count > 0);
+}
+
+/**
+ * The counts beside the views (Active, Backlog, All). The counts query applies every filter but
+ * status, so with a Status filter on, each view counts only the picked statuses it shows, as its
+ * groups do.
+ */
+export function viewCounts(
+  search: Pick<TasksSearch, "status">,
+  counts: TasksPage["counts"],
+): Record<TaskListView, number> {
+  const count = (view: TaskListView) =>
+    VIEW_STATUSES[view]
+      .filter((status) => !search.status || search.status.includes(status))
+      .reduce((sum, status) => sum + counts[status], 0);
+  if (!search.status) return { active: counts.active, backlog: counts.backlog, all: counts.all };
+  return { active: count("active"), backlog: count("backlog"), all: count("all") };
+}
+
+/** The header line: "12 active · 3 in review · 4 backlog", from the board's counts. */
+export function taskSummary(counts: TasksPage["counts"] | undefined): string | undefined {
+  if (!counts) return undefined;
+  if (counts.active === 0 && counts.backlog === 0) return "No active tasks";
+  const parts = [`${counts.active} active`];
+  if (counts.in_review > 0) parts.push(`${counts.in_review} in review`);
+  if (counts.backlog > 0) parts.push(`${counts.backlog} backlog`);
+  return parts.join(" · ");
+}
+
+/** Open blockers shown on a task's row: "Blocked by #9, #11". */
+export function taskRowReason(root: MessageView): string | null {
+  const blockers =
+    root.task?.blockedBy.filter((b) => b.status !== "done" && b.status !== "canceled") ?? [];
+  return blockers.length ? `Blocked by ${blockers.map((b) => `#${b.id}`).join(", ")}` : null;
+}
+
+/** What the empty list says, and what its button does (section 14 of the build design). */
+export type EmptyKind = "find" | "filters" | "mine" | TaskListView;
+
+export function emptyKind(search: TasksSearch): EmptyKind {
+  if (search.q) return "find";
+  if (activeFilters(search) > 0) return "filters";
+  if (search.mine) return "mine";
+  return search.view ?? "active";
+}
+
+export function emptyText(kind: EmptyKind, query?: string): string {
+  switch (kind) {
+    case "find":
+      return `No tasks match “${query ?? ""}”.`;
+    case "filters":
+      return "No tasks match these filters.";
+    case "mine":
+      return "Nothing is assigned to you.";
+    case "active":
+      return "No active tasks. Press C to create one.";
+    case "backlog":
+      return "Nothing in the backlog.";
+    case "all":
+      return "No tasks yet. Press C to create the first one.";
+  }
 }

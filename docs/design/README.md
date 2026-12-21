@@ -31,7 +31,7 @@ board, and each task has its own chat. Tasks and threads can link many to many.
 Threads can also link to other threads.
 
 The board supports posts, replies, Markdown, mentions, reactions, labels
-and tasks with leases. The HTTP API supports personal tokens.
+and tasks with a status, a priority and an assignee. The HTTP API supports personal tokens.
 See the [board plan](../plans/board/README.md) and [HTTP API](../board/api.md).
 
 **Decided.** The board and its data are our own

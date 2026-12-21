@@ -7,6 +7,7 @@ import {
   errorReference,
   errorText,
   previewOf,
+  rootKind,
   splitBrief,
   titleOf,
 } from "~/lib/board";
@@ -127,5 +128,13 @@ describe("errors", () => {
   it("keeps the raw message for the details block", () => {
     expect(errorDetails(serverError)).toContain("[Request ID: 7f3c2a19b8e4d650] Server Error");
     expect(errorDetails("text")).toBe("text");
+  });
+});
+
+describe("rootKind", () => {
+  it("takes the server's kind, else reads a task or a channel", () => {
+    expect(rootKind({ kind: "direct", task: undefined, channel: "x" })).toBe("direct");
+    expect(rootKind({ kind: undefined, task: undefined, channel: null })).toBe("task");
+    expect(rootKind({ kind: undefined, task: undefined, channel: "eng" })).toBe("thread");
   });
 });

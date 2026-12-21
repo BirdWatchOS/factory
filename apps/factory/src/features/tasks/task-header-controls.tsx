@@ -1,0 +1,198 @@
+// The task panel's header, under the title, as in Linear: one row of controls (Status, Priority,
+// Assignee, Labels), the Blocked flag, the task's number (a click copies its link), and the
+// task's "..." menu (Edit title, Copy link, Copy ID, Delete task). The row wraps when the panel
+// is narrow; Status, Priority and Assignee come first, so at phone width they keep the first
+// line. S, P, A, L and I act here while the panel is open (task-keys.ts).
+import { anchoredToastManager, toastManager } from "@birdwatch/factory-ui/src/components/toast";
+import { Button } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/button";
+import {
+  Menu,
+  MenuItem,
+  MenuPopup,
+  MenuSeparator,
+  MenuTrigger,
+} from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/menu";
+import { SharedTooltipTrigger } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/shared-tooltip";
+import { EllipsisIcon, HashIcon, LinkIcon, PencilIcon, TrashIcon } from "lucide-react";
+import { type ComponentProps, type ReactNode, useState } from "react";
+
+import { ConfirmDialog } from "~/components/confirm-dialog";
+import { appOrigin } from "~/components/message-text";
+import { useMe } from "~/data/queries";
+import { useRemoveMutation } from "~/features/chat/mutations";
+import type { MessageView } from "~/lib/board";
+
+import { AssigneeMenu, LabelsMenu, PriorityMenu, StatusMenu, useTaskMenus } from "./task-menus";
+
+/** The task's address in the web app: the Tasks page with the task open. */
+export function taskLink(board: string, id: string): string {
+  return `${appOrigin()}/board/${encodeURIComponent(board)}/tasks?task=${encodeURIComponent(id)}`;
+}
+
+/** Copies text, then says so: beside `anchor`, or in a toast. */
+export async function copyWithToast(text: string, done: string, anchor?: Element | null) {
+  try {
+    await navigator.clipboard.writeText(text);
+    if (anchor) {
+      anchoredToastManager.add({
+        title: done,
+        timeout: 1000,
+        positionerProps: { anchor },
+        data: { tooltipStyle: true },
+      });
+    } else toastManager.add({ type: "success", title: done, timeout: 2000 });
+  } catch {
+    toastManager.add({ type: "error", title: "Couldn't copy" });
+  }
+}
+
+/** Open blockers as "#9, #11", or null when nothing open blocks the task. */
+export function blockedLabel(root: MessageView): string | null {
+  const open =
+    root.task?.blockedBy.filter((b) => b.status !== "done" && b.status !== "canceled") ?? [];
+  return open.length > 0 ? `Blocked by ${open.map((b) => `#${b.id}`).join(", ")}` : null;
+}
+
+export function TaskHeaderControls({
+  root,
+  canEdit,
+  sendToAgent = null,
+}: {
+  root: MessageView;
+  /** You may change the task: you can post in it and it is not deleted. */
+  canEdit: boolean;
+  /** The Send to agent button, beside Labels. */
+  sendToAgent?: ReactNode;
+}) {
+  const { change, control } = useTaskMenus(root, "panel", canEdit);
+  const task = root.task;
+  if (!task) return null;
+  const blocked = blockedLabel(root);
+  const disabled = !canEdit;
+  return (
+    <div className="flex min-w-0 flex-wrap items-center gap-1.5 pt-1" data-task-controls="">
+      <StatusMenu
+        disabled={disabled}
+        onPick={(status) => change({ status })}
+        place="header"
+        status={task.status}
+        {...control("status")}
+      />
+      <PriorityMenu
+        disabled={disabled}
+        onPick={(priority) => change({ priority })}
+        place="header"
+        priority={task.priority}
+        {...control("priority")}
+      />
+      <AssigneeMenu
+        assignee={task.assignee}
+        board={root.board}
+        disabled={disabled}
+        onPick={(assignee) => change({ assignee })}
+        place="header"
+        {...control("assignee")}
+      />
+      <LabelsMenu disabled={disabled} root={root} {...control("labels")} />
+      {sendToAgent}
+      {blocked ? (
+        <span className="rounded-md bg-warning/10 px-1.5 py-0.5 text-warning-foreground text-xs">
+          {blocked}
+        </span>
+      ) : null}
+      <SharedTooltipTrigger
+        label="Copy link"
+        render={
+          <Button
+            aria-label={`Copy the link to task #${root.id}`}
+            onClick={(event) =>
+              void copyWithToast(taskLink(root.board, root.id), "Copied", event.currentTarget)
+            }
+            size="xs"
+            type="button"
+            variant="ghost-muted"
+          />
+        }
+      >
+        <span className="font-mono tabular-nums">#{root.id}</span>
+      </SharedTooltipTrigger>
+    </div>
+  );
+}
+
+/** The task's "..." menu in the panel header, with its delete confirmation. */
+export function TaskMoreMenu({
+  root,
+  onEditTitle,
+  canDelete,
+  onDeleted,
+  finalFocus,
+}: {
+  root: MessageView;
+  onEditTitle?: (() => void) | undefined;
+  /** You wrote the task, or you own the board. */
+  canDelete: boolean;
+  /** Called after Delete, to close the panel. */
+  onDeleted: () => void;
+  finalFocus?: ComponentProps<typeof MenuPopup>["finalFocus"];
+}) {
+  const me = useMe();
+  const remove = useRemoveMutation(me);
+  const [deleting, setDeleting] = useState(false);
+  return (
+    <>
+      <Menu>
+        <SharedTooltipTrigger
+          label="Task actions"
+          render={
+            <MenuTrigger
+              render={
+                <Button aria-label="Task actions" size="icon-sm" type="button" variant="ghost" />
+              }
+            />
+          }
+        >
+          <EllipsisIcon aria-hidden="true" />
+        </SharedTooltipTrigger>
+        <MenuPopup align="end" finalFocus={finalFocus}>
+          {onEditTitle ? (
+            <MenuItem onClick={onEditTitle}>
+              <PencilIcon aria-hidden="true" />
+              Edit title
+            </MenuItem>
+          ) : null}
+          <MenuItem
+            onClick={() => void copyWithToast(taskLink(root.board, root.id), "Copied the link")}
+          >
+            <LinkIcon aria-hidden="true" />
+            Copy link
+          </MenuItem>
+          <MenuItem onClick={() => void copyWithToast(`#${root.id}`, `Copied #${root.id}`)}>
+            <HashIcon aria-hidden="true" />
+            Copy ID
+          </MenuItem>
+          {canDelete ? (
+            <>
+              <MenuSeparator />
+              <MenuItem onClick={() => setDeleting(true)} variant="destructive">
+                <TrashIcon aria-hidden="true" />
+                Delete task
+              </MenuItem>
+            </>
+          ) : null}
+        </MenuPopup>
+      </Menu>
+      <ConfirmDialog
+        confirmLabel="Delete task"
+        description="The task moves to Canceled and its description disappears for everyone. Replies stay."
+        onConfirm={() => {
+          remove.mutate({ board: root.board, id: root.id });
+          onDeleted();
+        }}
+        onOpenChange={setDeleting}
+        open={deleting}
+        title={`Delete task #${root.id}?`}
+      />
+    </>
+  );
+}
