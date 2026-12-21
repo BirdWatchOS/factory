@@ -96,7 +96,8 @@ function NewMessage({ to }: { to: string[] }) {
   const [picked, setPicked] = useState<string[]>(() => peopleFor(to, me.principal));
   // With nobody picked: a note to yourself, once asked for.
   const [notes, setNotes] = useState(() => to.length === 1 && to[0] === me.principal);
-  const { data: mentionables } = useQuery(q.mentionables(undefined));
+  const mentionablesQuery = useQuery(q.mentionables(undefined));
+  const mentionables = mentionablesQuery.data;
   const options = memberOptions(
     (mentionables ?? []).filter((m) => m.kind === "person"),
     new Set([me.principal]),
@@ -181,6 +182,10 @@ function NewMessage({ to }: { to: string[] }) {
           <RowSkeleton className="px-4 py-3" count={3} label="Looking up" variant="message" />
         ) : found.data ? (
           <FoundConversation board={board} conversation={found.data} me={me} />
+        ) : mentionablesQuery.isPending ? (
+          // The composer takes its words once ("Message Toan Nguyen"): wait for the names, so
+          // a ?to= handle never stands in for one.
+          <RowSkeleton className="px-4 py-3" count={3} label="Looking up" variant="message" />
         ) : (
           <StartConversation
             board={board}

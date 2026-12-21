@@ -319,6 +319,15 @@ export function buildSwitcherGroups({
     "Actions",
     matchSorter([...SWITCHER_ACTIONS], text, { keys: ["label"] }).map(actionItem),
   );
+  // "Message Q": a person's Message row that holds every typed word comes first, so Enter opens
+  // it, not a thread that only shares the word "message".
+  const messageRow = (group: SwitcherGroup) =>
+    group.items.some(
+      (item) => item.kind === "message" && isMessageCommand(text, `Message ${item.person.name}`),
+    );
+  if (groups.some(messageRow)) {
+    return [...groups.filter(messageRow), ...groups.filter((group) => !messageRow(group))];
+  }
   // A page or action named exactly what was typed ("files", "Tasks") comes first, so Enter
   // runs it; match-sorter already puts it first in its own group. A channel or person named just
   // as exactly keeps its place at the front: typing a channel's name still opens the channel.
@@ -335,6 +344,29 @@ export function buildSwitcherGroups({
       (item) => (item.kind === "page" || item.kind === "action") && same(item.label, text),
     );
   return [...groups.filter(named), ...groups.filter((group) => !named(group))];
+}
+
+/** Words in lower case, split at anything not a letter or a digit. */
+function words(text: string): string[] {
+  return text
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean);
+}
+
+/**
+ * Whether what is typed asks for this "Message <name>" row: it starts with the word "message",
+ * names more than that, and every word is one of the row's (the last may be a word's start), as
+ * "Message Q" is for "Message QA Tester".
+ */
+export function isMessageCommand(query: string, label: string): boolean {
+  const typed = words(query);
+  if (typed[0] !== "message" || typed.length < 2) return false;
+  const own = words(label);
+  const last = typed.length - 1;
+  return typed.every((word, i) =>
+    i === last ? own.some((each) => each.startsWith(word)) : own.includes(word),
+  );
 }
 
 /** Heights the switcher renders: a group heading and one result row (quick-switcher.tsx). */

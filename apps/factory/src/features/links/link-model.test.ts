@@ -10,6 +10,7 @@ import {
   focusIndexAfterRemove,
   linkedCount,
   linkedGroups,
+  heldEnterPick,
   holdsEnter,
   rankByTitle,
   mergeCandidates,
@@ -193,6 +194,22 @@ describe("a task's Linked groups", () => {
     expect(holdsEnter("Enter", true)).toBe(true);
     expect(holdsEnter("ArrowDown", true)).toBe(false);
     expect(holdsEnter("Enter", false)).toBe(false);
+  });
+
+  it("acts on a held Enter once the search answers, only for a root that matches the text", () => {
+    const titled = (id: string, title: string): PickedRoot => ({ ...pick(id, "task"), title });
+    const fresh = rankByTitle(
+      [titled("78", "[e2e] e2e-rdm link Bextra"), titled("77", "[e2e] e2e-rdm link B")],
+      "[e2e] e2e-rdm link B",
+    );
+    expect(heldEnterPick(fresh[0], "[e2e] e2e-rdm link B", null)?.id).toBe("77");
+    // Every typed word, the last as a start, as Enter on the shown rows would pick.
+    expect(heldEnterPick(titled("80", "Deploy notes"), "deploy no", null)?.id).toBe("80");
+    // A top row that only shares some words is left highlighted for another Enter.
+    expect(heldEnterPick(titled("71", "[e2e] e2e-rdm link C"), "e2e-rdm link B", null)).toBeNull();
+    expect(heldEnterPick(undefined, "link B", null)).toBeNull();
+    // A number typed: the root it names.
+    expect(heldEnterPick(titled("77", "anything"), "#77", "77")?.id).toBe("77");
   });
 
   it("keeps a thread's links as one group with no heading, in the server's order", () => {

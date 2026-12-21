@@ -14,7 +14,7 @@ import {
 import { PickerRowContent } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/picker-row-content";
 import { useQuery } from "@tanstack/react-query";
 import { CheckIcon, MessagesSquareIcon, ListTodoIcon } from "lucide-react";
-import { type KeyboardEvent, useState } from "react";
+import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 
 import { TaskStatusGlyph, taskStatusLabel } from "~/components/task-status";
 import { q } from "~/data/queries";
@@ -25,6 +25,7 @@ import { titleOf } from "~/lib/board";
 import {
   type CandidateGroup,
   finishedLast as finishedLastOf,
+  heldEnterPick,
   holdsEnter,
   mergeGroups,
   pickedThread,
@@ -76,6 +77,9 @@ export function RootPicker({
   notice = null,
 }: RootPickerProps) {
   const [query, setQuery] = useState("");
+  // The text an Enter was pressed for while its search ran; the Enter is acted on when the
+  // answer arrives, so typing fast and pressing Enter at once still links the match.
+  const heldEnter = useRef<string | null>(null);
   const text = query.trim();
   const number = rootNumber(text);
   const exact = useQuery({ ...q.thread(board, number ?? "0"), enabled: number !== null });
@@ -150,6 +154,20 @@ export function RootPicker({
           (kinds.includes("thread") && suggestions.channel !== null && recent.isPending) ||
           (suggesting && suggestedRoots.isPending)
         : search.pending;
+  // The rows on screen may answer an older query: an Enter now waits (holdsEnter).
+  const waiting = number !== null ? exact.isPending : text !== "" && search.pending;
+  const top = groups[0]?.roots[0];
+  const topOpen =
+    top !== undefined &&
+    !pending &&
+    !linkedIds.includes(top.id) &&
+    (unavailable?.(top) ?? null) === null;
+  useEffect(() => {
+    if (heldEnter.current === null || heldEnter.current !== text || waiting) return;
+    heldEnter.current = null;
+    const pick = topOpen ? heldEnterPick(top, text, number) : null;
+    if (pick) onSelect(pick);
+  }, [text, waiting, top, topOpen, number, onSelect]);
   const failed =
     number !== null
       ? exact.isError
@@ -210,7 +228,10 @@ export function RootPicker({
       value={query}
       onValueChange={(next, details) => {
         // Picking a row closes the picker; it never fills the search box.
-        if (details.reason !== "item-press") setQuery(next);
+        if (details.reason === "item-press") return;
+        // New text drops an Enter kept for the old one.
+        if (next.trim() !== heldEnter.current) heldEnter.current = null;
+        setQuery(next);
       }}
     >
       <CommandInput
@@ -219,8 +240,9 @@ export function RootPicker({
         onKeyDown={(
           event: KeyboardEvent<HTMLInputElement> & { preventBaseUIHandler?: () => void },
         ) => {
-          // The rows on screen answer an older query while a title search runs.
-          if (!holdsEnter(event.key, number === null && text !== "" && search.pending)) return;
+          // The rows on screen answer an older query while a search runs: keep the Enter.
+          if (!holdsEnter(event.key, waiting)) return;
+          heldEnter.current = text;
           event.preventDefault();
           event.preventBaseUIHandler?.();
         }}

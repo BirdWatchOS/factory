@@ -183,6 +183,8 @@ function isEditable(target: EventTarget): boolean {
  * as a flat chat, with no visible root, links, reply count or context strip.
  */
 export interface DirectMode {
+  /** The conversation's name for screen readers ("Maya and Toan"): it has no header to name it. */
+  label: string;
   /** The composer's placeholder: "Message Maya", or "Jot something down" for notes. */
   placeholder: string;
   /** Shown instead of the composer (a one-to-one with a deactivated person). */
@@ -309,7 +311,8 @@ export function ThreadView({
 
   return (
     <section
-      aria-labelledby={headingId}
+      // A conversation's page has no header, so its heading is not there to name the section.
+      {...(direct ? { "aria-label": direct.label } : { "aria-labelledby": headingId })}
       className="relative flex h-full min-h-0 w-full min-w-0 flex-col bg-background"
       onKeyDown={onKeyDown}
       ref={panel}
