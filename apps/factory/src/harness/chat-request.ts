@@ -17,12 +17,18 @@ export type ChatRoute =
   | { kind: "create" }
   | { kind: "send"; sessionId: string }
   | { kind: "stop"; sessionId: string }
-  | { kind: "events"; sessionId: string };
+  | { kind: "events"; sessionId: string }
+  | { kind: "taskRun" }
+  | { kind: "taskRunOptions" }
+  | { kind: "taskRunStop"; run: string }
+  | { kind: "taskRunEvents"; run: string };
 
 /** The endpoint a request is for, or null when there is none. Session IDs are lowercase UUIDs. */
 export function matchRoute(method: string, pathname: string): ChatRoute | null {
   const parts = pathname.replace(/\/+$/, "").split("/");
-  if (parts[1] !== "api" || parts[2] !== "chat" || parts[3] !== "sessions") return null;
+  if (parts[1] !== "api" || parts[2] !== "chat") return null;
+  if (parts[3] === "task-runs") return matchTaskRunRoute(method, parts.slice(4));
+  if (parts[3] !== "sessions") return null;
   const [sessionId, action, ...extra] = parts.slice(4);
   if (sessionId === undefined) return method === "POST" ? { kind: "create" } : null;
   if (!ID.test(sessionId) || extra.length > 0) return null;
@@ -30,6 +36,76 @@ export function matchRoute(method: string, pathname: string): ChatRoute | null {
   if (method === "POST" && action === "stop") return { kind: "stop", sessionId };
   if (method === "GET" && action === "events") return { kind: "events", sessionId };
   return null;
+}
+
+/**
+ * The task run routes (D150): POST /api/chat/task-runs starts a run, GET .../options is what the
+ * Send menu offers, POST .../<run>/stop stops one and GET .../<run>/events is Show work.
+ */
+function matchTaskRunRoute(method: string, rest: string[]): ChatRoute | null {
+  const [first, action, ...extra] = rest;
+  if (first === undefined) return method === "POST" ? { kind: "taskRun" } : null;
+  if (first === "options") {
+    return method === "GET" && action === undefined ? { kind: "taskRunOptions" } : null;
+  }
+  if (!ID.test(first) || extra.length > 0) return null;
+  if (method === "POST" && action === "stop") return { kind: "taskRunStop", run: first };
+  if (method === "GET" && action === "events") return { kind: "taskRunEvents", run: first };
+  return null;
+}
+
+/** The note for the agent: at most this many characters. */
+export const NOTE_MAX = 2000;
+
+/** A task run as POST /api/chat/task-runs asks for it, checked. Machines only (O80). */
+export interface TaskRunBody {
+  board: string;
+  task: string;
+  machineId: string | null;
+  model: string | null;
+  note: string | null;
+}
+
+/**
+ * Reads the body of POST /api/chat/task-runs: { board, task, host?, machineId?, model?,
+ * authMethod?, note? }. A task run runs on one of the sender's machines with their Claude
+ * subscription, so a sandbox host or the API key is refused. No free text but the note.
+ */
+export function parseTaskRunBody(body: unknown): TaskRunBody | { error: string } {
+  if (typeof body !== "object" || body === null || Array.isArray(body)) {
+    return { error: "Send a JSON object." };
+  }
+  const fields = body as Record<string, unknown>;
+  const board = fields.board;
+  const task = typeof fields.task === "number" ? String(fields.task) : fields.task;
+  if (typeof board !== "string" || board.length === 0 || board.length > 100) {
+    return { error: "Name the board." };
+  }
+  if (typeof task !== "string" || !/^#?[1-9][0-9]{0,15}$/.test(task)) {
+    return { error: "Name the task by its number." };
+  }
+  if (fields.host !== undefined && fields.host !== "machine") {
+    return { error: "Task runs run on one of your machines." };
+  }
+  if (fields.authMethod !== undefined && fields.authMethod !== "subscription") {
+    return { error: "Task runs use your Claude subscription." };
+  }
+  const machineId = fields.machineId ?? null;
+  if (machineId !== null && (typeof machineId !== "string" || !ID.test(machineId))) {
+    return { error: "Pick one of your machines." };
+  }
+  const model = fields.model ?? null;
+  if (model !== null && (typeof model !== "string" || !isKnownModel(CLAUDE_CODE.id, model))) {
+    const ids = CLAUDE_CODE.models.map((entry) => entry.id).join(" or ");
+    return { error: `Pick a model ${CLAUDE_CODE.label} offers: ${ids}.` };
+  }
+  const rawNote = fields.note ?? null;
+  if (rawNote !== null && typeof rawNote !== "string") return { error: "A note is text." };
+  const note = rawNote?.trim() ? rawNote.trim() : null;
+  if (note !== null && Array.from(note).length > NOTE_MAX) {
+    return { error: `A note is up to ${NOTE_MAX} characters.` };
+  }
+  return { board, task: task.replace(/^#/, ""), machineId, model, note };
 }
 
 /** The message text of a { text } body, trimmed, or null when it is missing, empty or too long. */

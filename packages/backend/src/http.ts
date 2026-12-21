@@ -18,6 +18,7 @@ import { FILE_LIMITS, INLINE_TYPES } from "./lib/fileRules";
 import { contentDisposition } from "./lib/fileStore";
 import { fileStore } from "./lib/files";
 import { requestInfo } from "./lib/request";
+import { isTaskToken } from "./lib/runScope";
 import { serverTiming } from "./lib/timing";
 import { type Charge, batchWrites, chargeToken } from "./rateLimits";
 
@@ -478,6 +479,9 @@ async function post(
   if (head === "tasks" && id && verb === "update") {
     return ok({ task: await call(b.updateTask, { id: id.replace(/^#/, "") }) });
   }
+  if (head === "tasks" && id && verb === "ask" && parts.length === 3) {
+    return ok({ message: await call(b.ask, { id: id.replace(/^#/, "") }) });
+  }
   if (head === "tasks" && id && verb === "blockers") {
     return ok({ task: await call(b.setBlockers, { id: id.replace(/^#/, "") }) });
   }
@@ -562,6 +566,30 @@ function taskCount(text: string, field: "tasks" | "updates"): number {
   }
 }
 
+/**
+ * The run scope's route allowlist (lib/runScope.ts): the only routes a task run's token may call.
+ * The functions and their handlers check the rest (the task, the roots, the fields).
+ */
+function runRouteAllowed(method: string, parts: readonly string[]): boolean {
+  if (method === "GET") {
+    if (parts.length === 1) return parts[0] === "me";
+    if (parts[0] !== "boards") return false;
+    if (parts[2] === "threads") return parts.length === 4;
+    if (parts[2] === "files") return parts.length === 3 || parts.length === 4;
+    return false;
+  }
+  if (method !== "POST" || parts[0] !== "boards") return false;
+  const [, , head, id, verb] = parts;
+  if (head === "files") return parts.length === 3 || (parts.length === 5 && verb === "finish");
+  if (head === "messages") {
+    return parts.length === 3 || (parts.length === 5 && (verb === "edit" || verb === "delete"));
+  }
+  if (head === "tasks" && id && id !== "bulk" && id !== "batch") {
+    return parts.length === 5 && (verb === "update" || verb === "ask");
+  }
+  return false;
+}
+
 async function answerBoardApi(request: Request, preCharged: boolean): Promise<Response> {
   try {
     const url = new URL(request.url);
@@ -585,6 +613,13 @@ async function answerBoardApi(request: Request, preCharged: boolean): Promise<Re
       token: match[1]!,
       profile: request.headers.get("X-Board-Profile") || null,
     };
+    if (isTaskToken(auth.token)) {
+      // A task run's profile is always task-run: the header is ignored (lib/caller.ts).
+      auth.profile = null;
+      if (!runRouteAllowed(request.method, parts)) {
+        throw new HttpError(403, "run_scope", "A task run may work only on its own task.");
+      }
+    }
     // A task batch weighs by its size, so its body is read before the charge.
     const text = request.method === "GET" ? "" : await request.text();
     const charges = chargesFor(request.method, parts, preCharged);

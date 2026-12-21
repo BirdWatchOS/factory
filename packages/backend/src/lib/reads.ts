@@ -20,6 +20,7 @@ import type {
   Person,
   Task,
   TaskNeed,
+  TaskRun,
 } from "../db/rows";
 import { type Db, sql, type SqlQuery } from "../db/sql";
 import { isTaskScope, TASK_SCOPE, viewChannel } from "./scope";
@@ -30,6 +31,7 @@ import {
   cursorFor,
   findTask,
   loadBlocking,
+  loadRuns,
   messageView,
   type MessageView,
   type NeedCache,
@@ -48,6 +50,8 @@ import { channelReadsFor, isUnread, keepsReads, threadRead, unreadSince } from "
 import { fail } from "./errors";
 import { filesExcerpt, loadMessageFiles, messageFiles } from "./files";
 import { actorListedOn, listedOn } from "./people";
+import { refuseRun, runMayRead } from "./runScope";
+import { runSummary } from "./taskRuns";
 import { messageMatchSql } from "./search";
 import {
   ACTIVE_STATUSES,
@@ -215,6 +219,7 @@ export class BoardRows {
     const needs = taskNs.flatMap((n) => this.tasks.get(n)?.needs.map(String) ?? []);
     await readableNeeds(this.db, this.board, this.caller, needs, this.needs);
     await loadBlocking(this.db, this.board, this.caller, taskNs, this.needs);
+    await loadRuns(this.db, this.board, taskNs, this.needs);
     await this.loadLinks(roots.map((r) => r.n));
     await this.loadFiles(
       [...roots, ...lasts].flatMap((m) => (m === null || m.deleted ? [] : [m.n])),
@@ -539,6 +544,8 @@ export async function getThread(
   if (!storable(n)) return null;
   const root = await readRoot(db, board, caller, n);
   if (!root) return null;
+  // A task run reads only its task and its open linked roots (lib/runScope.ts).
+  if (caller.onlyTask && !runMayRead(caller, root.n)) refuseRun(caller.onlyTask);
   const rows = new BoardRows(db, board, caller);
   rows.add([root]);
   const limit = Math.max(1, Math.min(page.limit, THREAD_PAGE));
@@ -597,12 +604,15 @@ export async function getThread(
     : [];
   const taskEvents = [];
   for (const e of history) taskEvents.push(await publicEvent(db, board, caller, e, cache));
-  return {
-    root: await viewOf(db, board, root, now, caller, cache, rows),
-    replies: await Promise.all(list.map((r) => viewOf(db, board, r, now, caller, cache, rows))),
+  const related = cutForRun(caller, {
     needs,
     dependents,
     links: await linkViews(db, board, caller, root.n, now),
+  });
+  return {
+    root: await viewOf(db, board, root, now, caller, cache, rows),
+    replies: await Promise.all(list.map((r) => viewOf(db, board, r, now, caller, cache, rows))),
+    ...related,
     rights: {
       post: can(caller, root.channel, "post"),
       react: can(caller, root.channel, "react"),
@@ -619,6 +629,48 @@ export async function getThread(
     ...(await unreadAround(db, board, caller, root.n, mark?.readThroughN ?? null, lo, hi)),
     /** Deprecated: the same as older !== null. Kept for clients from before paging. */
     ...(older !== null ? { truncated: true as const } : {}),
+  };
+}
+
+/**
+ * For a task run's caller, a thread's related roots cut to the ones it may read; the others are
+ * listed in hiddenLinks by ID and kind only, with no title, channel or status (lib/runScope.ts).
+ * Unchanged for everyone else.
+ */
+function cutForRun<
+  N extends { id: string },
+  L extends { kind: "thread" | "task" } & ({ id: string } | { private: true }),
+>(
+  caller: Caller,
+  related: { needs: N[]; dependents: N[]; links: L[] },
+): {
+  needs: N[];
+  dependents: N[];
+  links: L[];
+  hiddenLinks?: Array<{ id: string; kind: "thread" | "task" }>;
+} {
+  if (!caller.onlyTask) return related;
+  const hiddenLinks: Array<{ id: string; kind: "thread" | "task" }> = [];
+  const hide = (id: string, kind: "thread" | "task") => {
+    if (!hiddenLinks.some((h) => h.id === id)) hiddenLinks.push({ id, kind });
+  };
+  const keep = <T extends { id: string }>(list: T[], kind: "thread" | "task") =>
+    list.filter((x) => {
+      const ok = runMayRead(caller, Number(x.id));
+      if (!ok) hide(x.id, kind);
+      return ok;
+    });
+  const links = related.links.filter((l) => {
+    if (!("id" in l)) return false;
+    const ok = runMayRead(caller, Number(l.id));
+    if (!ok) hide(l.id, l.kind);
+    return ok;
+  });
+  return {
+    needs: keep(related.needs, "task"),
+    dependents: keep(related.dependents, "task"),
+    links,
+    hiddenLinks,
   };
 }
 
@@ -927,8 +979,21 @@ function taskFilterSql(board: Board, caller: Caller, f: TaskFilters): SqlQuery {
         and bt.status = any(${[...OPEN_STATUSES]}::text[])
         and ${readable(caller, board.id, "bt.channel")})`);
   }
-  // No task has a run until task runs land (migrations/0011_task_runs.sql).
-  if (f.run !== undefined) where.push(sql`false`);
+  // Agent running: an open run. Agent failed: the latest run ended failed, lost, at a limit or
+  // with no reply in 7 days. A stopped run is a person's choice, not a failure.
+  if (f.run === "active") {
+    where.push(sql`exists (select 1 from task_runs r
+      where r.board_id = t.board_id and r.task_n = t.n and r.ended_at is null)`);
+  } else if (f.run === "failed") {
+    where.push(sql`exists (select 1 from (
+        select r.outcome, r.seen_at from task_runs r
+        where r.board_id = t.board_id and r.task_n = t.n
+        order by r.started_at desc nulls last, r.id desc limit 1
+      ) last
+      where last.outcome in ('failed', 'lost', 'limit', 'expired'))`);
+  } else if (f.run !== undefined) {
+    fail("invalid_request", "run is active or failed.");
+  }
   if (f.q !== undefined && f.q.trim() !== "") {
     where.push(messageMatchSql(f.q) ?? sql`false`);
   }
@@ -1483,9 +1548,97 @@ export async function inbox(db: Reader, board: Board, caller: Caller, now: numbe
   const assigned = (await Promise.all(assignedRows.map((t) => toItem(t.n, moved.has(t.n))))).filter(
     (x) => x !== null,
   );
-  // Run ended and Waiting for you come with task runs (D150).
-  const runs: never[] = [];
+  const runItems = await inboxRunRows(db, board.id, caller);
+  await prepareTasks(
+    runItems.map((r) => r.task).filter((t, i, all) => all.findIndex((x) => x.n === t.n) === i),
+  );
+  const runs = [];
+  for (const item of runItems) {
+    const root = await rows.message(item.run.taskN);
+    if (!root || root.deleted || !can(caller, root.channel, "read")) continue;
+    unreadRoots.add(root.n);
+    runs.push({
+      thread: await summaryOf(db, board, root, now, caller, rows),
+      run: runSummary(item.run),
+      reason: item.reason,
+      unread: true,
+    });
+  }
   return { mentions, assigned, runs, cursor: cursorFor(board), unreadCount: unreadRoots.size };
+}
+
+/** Most run items the Inbox lists, of each reason. */
+export const INBOX_RUNS = 50;
+
+/**
+ * The Inbox's task run items (D150; docs/plans/board/04-tasks.md): **Run ended** for the sender
+ * and the task's assignee, from a task's latest run once it ended, until one of them opens the
+ * task (task_runs.seen_at); and **Waiting for you** while a run waits on a question it asked the
+ * caller (the latest task.run_asked) and the caller has not replied in the task since. Only
+ * people keep these, as they keep read state.
+ */
+async function inboxRunRows(
+  db: Reader,
+  boardId: string,
+  caller: Caller,
+): Promise<Array<{ run: TaskRun; task: Task; reason: "run_ended" | "waiting" }>> {
+  if (!keepsReads(caller)) return [];
+  const me = caller.principal;
+  const ended = await db.many<TaskRun>(
+    sql`select r.* from tasks t
+        cross join lateral (
+          select * from task_runs r where r.board_id = t.board_id and r.task_n = t.n
+          order by r.started_at desc nulls last, r.id desc limit 1
+        ) r
+        where t.board_id = ${boardId} and ${readable(caller, boardId, "t.channel")}
+          and r.ended_at is not null and r.seen_at is null
+          and (r.sent_by = ${me} or t.assignee = ${me})
+        order by r.ended_at desc limit ${INBOX_RUNS}`,
+  );
+  const waiting = await db.many<TaskRun>(
+    sql`select r.* from task_runs r
+        join tasks t on t.board_id = r.board_id and t.n = r.task_n
+        cross join lateral (
+          select e.payload from events e
+          where e.board_id = r.board_id and e.subject = r.task_n and e.type = 'task.run_asked'
+            and e.payload->>'run' = r.id::text
+          order by e.seq desc limit 1
+        ) w
+        where r.board_id = ${boardId} and r.state = 'waiting' and r.ended_at is null
+          and ${readable(caller, boardId, "t.channel")}
+          and w.payload->>'asked' = ${me}
+          and not exists (
+            select 1 from messages m
+            where m.board_id = r.board_id and m.re = r.task_n and not m.deleted
+              and m.author->>'principal' = ${me}
+              and m.n > coalesce((w.payload->>'message')::bigint, 0))
+        order by r.task_n desc limit ${INBOX_RUNS}`,
+  );
+  const ns = [...new Set([...waiting, ...ended].map((r) => r.taskN))];
+  if (ns.length === 0) return [];
+  const tasks = new Map(
+    (
+      await db.many<Task>(
+        sql`select * from tasks where board_id = ${boardId} and n = any(${ns}::bigint[])`,
+      )
+    ).map((t) => [t.n, t]),
+  );
+  const items: Array<{ run: TaskRun; task: Task; reason: "run_ended" | "waiting" }> = [];
+  for (const [list, reason] of [
+    [waiting, "waiting"],
+    [ended, "run_ended"],
+  ] as const) {
+    for (const run of list) {
+      const task = tasks.get(run.taskN);
+      if (task) items.push({ run, task, reason });
+    }
+  }
+  return items;
+}
+
+/** The tasks whose run items the Inbox lists, for "Mark all read" (inboxRoots). */
+async function inboxRunRoots(db: Reader, boardId: string, caller: Caller): Promise<number[]> {
+  return (await inboxRunRows(db, boardId, caller)).map((r) => r.run.taskN);
 }
 
 /**
@@ -1498,6 +1651,7 @@ export async function inboxRoots(db: Reader, boardId: string, caller: Caller): P
   for (const t of await assignedTasks(db, boardId, caller)) roots.add(t.n);
   const newest = newestPerThread(await mentionRows(db, boardId, caller));
   for (const row of newest.slice(0, INBOX_MENTION_THREADS)) roots.add(row.root);
+  for (const n of await inboxRunRoots(db, boardId, caller)) roots.add(n);
   return [...roots];
 }
 
@@ -1630,8 +1784,7 @@ export async function sidebar(db: Reader, board: Board, caller: Caller) {
     openTasks: { assignedToMe: openTasks.assignedToMe, active: openTasks.active },
     unreadMentions,
     unreadAssigned,
-    // Run ended and Waiting for you come with task runs (D150).
-    unreadRuns: 0,
+    unreadRuns: (await inboxRunRows(db, board.id, caller)).length,
   };
 }
 

@@ -53,9 +53,7 @@ const HTTP_ONLY: Record<string, string> = {
   description: "agents read the description and its revision with read_thread",
   descriptionVersions: "the description history is for people, in the task panel",
   descriptionVersion: "the description history is for people, in the task panel",
-  // Contract stubs that answer not_implemented until their pull requests build them; each gets
-  // its tool there.
-  ask: "task runs (ask_for_input) are not built yet",
+  ask: "only a task run's token lists its tool, ask_for_input; mcp.test.ts checks that list",
 };
 
 /**

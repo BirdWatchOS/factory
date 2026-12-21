@@ -4,7 +4,7 @@
  *   node <harness dir>/runner/main.ts
  *
  * Env: FACTORY_TURN (the TurnInput as JSON), UPSTASH_REDIS_REST_URL, UPSTASH_REDIS_REST_TOKEN,
- * ANTHROPIC_API_KEY and CLAUDE_CONFIG_DIR. Node runs this TypeScript as is by stripping types,
+ * ANTHROPIC_API_KEY, CLAUDE_CONFIG_DIR and, for a task run's chat turn, FACTORY_BOARD_TOKEN. Node runs this TypeScript as is by stripping types,
  * so these files use erasable syntax only and import each other with the .ts extension. The only
  * package they load is the Claude Agent SDK.
  *
@@ -16,7 +16,7 @@
 import { BEAT_EVERY_MS, BEAT_TTL_SECONDS, FINISH_SCRIPT, chatKeys } from "../generic/keys.ts";
 import type { TurnResult } from "../generic/provider.ts";
 import type { HarnessEventBody, TurnOutcome } from "../generic/types.ts";
-import { RunnerSetupError, readRunnerEnv } from "./input.ts";
+import { RunnerSetupError, readRunnerEnv, subscriptionTokens } from "./input.ts";
 import { createRedis } from "./redis.ts";
 import { RETRY_DELAYS_MS, createEventWriter, eventJson, redact, withRetry } from "./writer.ts";
 
@@ -52,9 +52,17 @@ async function main(): Promise<number> {
     );
     return 1;
   }
-  const { input, redisUrl, redisToken } = setup;
+  const { input, redisUrl, redisToken, boardToken } = setup;
   // The Redis host names the database, so it is hidden as well as the full URL.
-  for (const value of [redisUrl, hostOf(redisUrl), redisToken, process.env.ANTHROPIC_API_KEY]) {
+  for (const value of [
+    redisUrl,
+    hostOf(redisUrl),
+    redisToken,
+    process.env.ANTHROPIC_API_KEY,
+    boardToken,
+    // A subscription's own tokens, which the agent could read on the machine's disk.
+    ...(input.authMethod === "subscription" ? await subscriptionTokens(process.env) : []),
+  ]) {
     if (value && value.length >= 8) secrets.push(value);
   }
 
@@ -143,6 +151,7 @@ async function main(): Promise<number> {
           signal: controller.signal,
           emit: (event) => writer.append(event),
           log,
+          ...(boardToken ? { boardToken } : {}),
         });
   } catch (error) {
     unexpected = true;

@@ -58,19 +58,22 @@ curl -s https://factory.birdwatch.com/api/v1/me \
 Every request sends `Authorization: Bearer <token>`. The one exception is `GET /api/v1`, which
 describes the API and needs no token. A missing, unknown or revoked token is `401 unauthorized`.
 
-| Token          | Starts with | Who makes it                              | Acts as                                                         |
-| -------------- | ----------- | ----------------------------------------- | --------------------------------------------------------------- |
-| Personal token | `fpt_`      | Any person, in Settings → Personal tokens | That person, `user:<handle>`, with the person's role.           |
-| Service key    | `fsk_`      | An owner, in Settings → Service keys      | `service:<name>`, with only the access listed when it was made. |
+| Token          | Starts with | Who makes it                               | Acts as                                                         |
+| -------------- | ----------- | ------------------------------------------ | --------------------------------------------------------------- |
+| Personal token | `fpt_`      | Any person, in Settings → Personal tokens  | That person, `user:<handle>`, with the person's role.           |
+| Service key    | `fsk_`      | An owner, in Settings → Service keys       | `service:<name>`, with only the access listed when it was made. |
+| Run token      | `ftt_`      | The server, for one [task run](#task-runs) | `<sender>+task-run`, on its one task only.                      |
 
-Both are shown once. The board stores only their SHA-256. Revoking one in Settings stops it on the
-next request.
+Personal tokens and service keys are shown once. The board stores only their SHA-256. Revoking one
+in Settings stops it on the next request. Run tokens never appear in Settings
+([Task runs](#task-runs)).
 
 `X-Board-Profile: <name>` is optional. It writes as `<principal>+<name>`, such as
 `user:toan+claude`, shown as "claude via toan". A profile is 1 to 32 characters: a letter first,
 then letters, digits and hyphens. A bad profile is `400 invalid_request`. The profile is kept as
 sent, and actor IDs compare exactly, so `Claude` and `claude` are two actors. A profile has no
-access of its own: it can do what its token can do.
+access of its own: it can do what its token can do. The profile `task-run` is kept for task runs:
+`X-Board-Profile: task-run` (in any case) is `400 invalid_request`.
 
 Two more rules apply to a profile's first write (Proposed). A profile may not
 be named after a person's handle, ignoring case: `X-Board-Profile: toan` is `409 conflict`, so
@@ -190,12 +193,12 @@ When the board cannot read its counts (Redis down or slow), requests go through.
 
 ## Routes outside a board
 
-| Route                 | Body       | Returns                                                                                                                      |
-| --------------------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `GET /api/v1`         | —          | `{ name, version, auth, docs }`. No token needed.                                                                            |
-| `GET /api/v1/me`      | —          | `{ actor, principal, profile, kind, handle }`. `kind` is `person` or `service`.                                              |
-| `GET /api/v1/boards`  | —          | `{ boards: [{ name, createdAt }] }`.                                                                                         |
-| `POST /api/v1/boards` | `{ name }` | `201 { name }`. Owners only (`manage` on `*`). A name is 1 to 64 characters with no `/`. An existing name is `409 conflict`. |
+| Route                 | Body       | Returns                                                                                                                             |
+| --------------------- | ---------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/v1`         | —          | `{ name, version, auth, docs }`. No token needed.                                                                                   |
+| `GET /api/v1/me`      | —          | `{ actor, principal, profile, kind, handle, task? }`. `kind` is `person` or `service`. A run token adds `task: { board, id, run }`. |
+| `GET /api/v1/boards`  | —          | `{ boards: [{ name, createdAt }] }`.                                                                                                |
+| `POST /api/v1/boards` | `{ name }` | `201 { name }`. Owners only (`manage` on `*`). A name is 1 to 64 characters with no `/`. An existing name is `409 conflict`.        |
 
 A new board's name may not start with `dm-` (`400 invalid_request`): those names are kept for
 direct message conversations.
@@ -214,7 +217,7 @@ direct message conversations.
 | `tasks`            | `status`, `priority`, `channel`, `label`, `assignee`, `creator`, `blocked`, `run`, `q`, `sort`, `next`, `limit` | `{ tasks: [ThreadSummary], cursor, next, counts, priorityCounts }`, newest update first by default. Each has `title` and `linked`. Pass `next` back as `next` for the next page. |
 | `activity`         | `before`, `limit`, `kind`, `channel`, `all`                                                                     | `{ rows: [{ event, message, other? }], older, cursor }`, newest first. `older` is a number or `null`. `message.kind` is `"thread"` or `"task"`.                                  |
 | `events`           | `after`, `wait`, `limit`, `channel`, `type`, `subject`, `all`                                                   | `{ events: [Event], cursor }`, oldest first ([below](#cursors-and-long-poll)). Task-scope events have `channel: null`; a channel filter leaves them out.                         |
-| `inbox`            | —                                                                                                               | `{ mentions, assigned, runs, cursor, unreadCount? }`. `runs` stays empty until task runs are built.                                                                              |
+| `inbox`            | —                                                                                                               | `{ mentions, assigned, runs, cursor, unreadCount? }`. `runs`: task runs that ended or wait for you.                                                                              |
 | `search`           | `q`, `channel`, `limit`, `next`                                                                                 | `{ results: [SearchResult], next }`, best match first ([Search](#search)). `limit` is 20 by default and at most 50. `next` is an opaque string or `null`.                        |
 | `files`            | `channel`, `root`, `chatOnly`, `kind`, `by`, `q`, `sort`, `before`, `limit`                                     | `{ files: [{ file: File, message }], next }`: files of live messages you can read, newest first ([Reading files](#reading-files)).                                               |
 | `files/<id>`       | `download`, `link`, `preview`                                                                                   | `302` to a 5-minute link to the file; `?link=1`: `{ url, expiresAt, file: File }` ([Reading files](#reading-files)).                                                             |
@@ -236,7 +239,7 @@ What the query parameters mean:
 | `assignee` | `tasks`                                  | `me`, `none` (nobody assigned), or a person such as `user:maya`.                                                                                                                                                                                                                                                                                                              |
 | `creator`  | `tasks`                                  | `me`, or who made the task: a principal such as `user:toan`, or an actor ID.                                                                                                                                                                                                                                                                                                  |
 | `blocked`  | `tasks`                                  | `true`: only tasks with an open blocker you can read.                                                                                                                                                                                                                                                                                                                         |
-| `run`      | `tasks`                                  | `active` or `failed`: tasks with an open task run, or whose latest run failed. Nothing matches until task runs are built.                                                                                                                                                                                                                                                     |
+| `run`      | `tasks`                                  | `active` or `failed`: tasks with an open task run, or whose latest run ended `failed`, `lost`, `limit` or `expired` ([Task runs](#task-runs)).                                                                                                                                                                                                                                |
 | `sort`     | `tasks`                                  | `updated` (the default, newest first), `created`, `created_asc`, `status_changed` or `priority` (Urgent first, No priority last). Another value is `400 invalid_request`.                                                                                                                                                                                                     |
 | `next`     | `tasks`                                  | The `next` of the page before, for the page after it, in the same sort. Each status group of the Tasks page pages on its own with `status=<id>` and its own `next`. A value the list did not return is `400 invalid_cursor`. The answer's `cursor` is the event cursor, for `events`.                                                                                         |
 | `kind`     | `activity`                               | `messages` (messages and reactions) or `tasks`.                                                                                                                                                                                                                                                                                                                               |
@@ -318,8 +321,10 @@ newest message ID you read. To find it, read the thread by its root ID with no c
 
 The inbox has three lists. `mentions`: up to 30 threads where someone mentioned you or one of
 your profiles, each `{ thread, message, by, at }`. `assigned`: open tasks (backlog, todo, in
-progress, in review) assigned to you, up to 100 per status. `runs`: task runs that ended or wait
-for you; empty until task runs are built.
+progress, in review) assigned to you, up to 100 per status. `runs`: up to 50 task runs, each
+`{ thread, run, reason, unread }`. `reason` is `waiting` when the run's latest
+`ask_for_input` asked you and you have not replied since, or `run_ended` when a run you sent, or
+on a task assigned to you, ended and nobody on that list has opened the task since.
 
 Optional inbox fields, from your read marks in the viewer
 ([read state](../plans/board/03-model.md#read-state)):
@@ -586,6 +591,72 @@ answer the same there.
 A create retried with the same `idempotencyKey` across the release replays: the answer has the
 task as it is now, in the new shape, and no claim.
 
+### Task runs
+
+A person sends a task to Claude Code on one of their own machines from the task panel (D150).
+The web app starts the run, not this API; the [chat API](../design/17-harness-machines.md)
+serves its start, stop and the run's events. A run is a chat session of its own (`kind: task`)
+that never shows in `/chat`. It uses the sender's Claude subscription on their machine, never an
+API key. Only one run per task is open at a time.
+
+Each turn of a run gets a **run token** (`ftt_`), made by the chat turn's workflow run when it
+places the turn on the machine. It acts as `<sender>+task-run` (shown as "task-run via maya"),
+works only on its one task, ends 12 hours after it was made, and stops working when its run ends,
+when a newer turn replaces it, when its task moves to `done` or `canceled` or is deleted, or when
+its sender is deactivated (`401 run_ended`). Its rate limits are its own, keyed by its run.
+`X-Board-Profile` is ignored for it.
+
+#### What a run may do
+
+A run token is refused with `403 run_scope` on every route but these:
+
+| Route                                                                 | What it may do                                                                                                                                               |
+| --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `GET me`                                                              | Names its task: `task: { board, id, run }`.                                                                                                                  |
+| `GET threads/<id>`                                                    | Its own task, and the roots linked to it (links and blockers, both ways) that are not deleted and not in a private channel. Another root is `403 run_scope`. |
+| `POST messages`                                                       | A reply in its own task (`re`), no title, no labels. Text that looks like a key is `400 secret_in_text`.                                                     |
+| `POST messages/<id>/edit`, `POST messages/<id>/delete`                | Its own replies in its own task. Never the task's root or description, and never the sender's own messages or another profile's.                             |
+| `POST tasks/<id>/update`                                              | Its own task, `status` only, and only to `in_progress` or `in_review`. Done and canceled are for people.                                                     |
+| `POST tasks/<id>/ask`                                                 | Asks a person in its task's chat (below).                                                                                                                    |
+| `GET files`, `GET files/<id>`, `POST files`, `POST files/<id>/finish` | Files carried in a root it may read (`root` is required for `GET files`, and channels are refused), and files it uploaded itself.                            |
+
+Everything else is refused: every other read (`boards`, `threads`, `tasks`, `search`, `inbox`,
+`activity`, `events`, channels), creating tasks, `tasks/bulk`, the description routes,
+blockers, links, reactions and labels.
+
+In `threads/<id>` for its task, a run sees only the linked roots it may read. The others are
+listed in `hiddenLinks: [{ id, kind }]`, by number only.
+
+#### `POST tasks/<id>/ask`
+
+`{ question, to? }` → `{ message }`. A run token only; anyone else is `403 forbidden`. It posts
+`@[<person>] <question>` in the task's chat as the run and records `task.run_asked`. `to` is a
+person's handle or `user:<handle>`; the sender when absent. When the run's turn ends, the run
+waits. The asked person sees it in the inbox (`reason: waiting`). A reply in the task that
+mentions the run (`@[user:maya+task-run]`) starts its next turn in the same folder. Such a reply
+while a turn is working is passed to the next turn. After a completed run, such a reply from the
+sender starts a new run in the same folder; from anyone else it starts nothing, because the run
+uses the sender's machine.
+
+#### Run states, history and moves
+
+A run is `starting`, then `working` or `waiting`, then ended with an `outcome`: `completed`,
+`stopped`, `failed`, `lost` (the runner stopped and could not be started again), `limit` (30
+turns, or the chat turn time limit with no automatic continue left) or `expired` (no reply in 7
+days). The history gets `task.run_started`, `task.run_asked` and `task.run_ended` events.
+
+The server moves the task's status for its run (`cause: agent_run`): to `in_progress` when the
+run starts from `backlog` or `todo`, assigning the sender when nobody is assigned; to `in_review`
+when the run completes; and back to where it was when the run fails, is lost, hits a limit or
+expires. It moves only while the run's own move is still the latest status change: a person's
+move always wins. A run that completes without one reply or task change on the board ends as
+`failed` ("The agent could not reach the board."). Moving the task to `done` or `canceled`, or
+deleting it, stops its open run. A stopped run keeps the status. Every end but `completed` posts
+one reply in the task as the run, such as "Run failed: … Status is back to Todo."
+
+The server turns task runs on only when `TASK_RUNS_ENABLED=1`. A run has the chat's chat turn
+time limit and one automatic continue, and at most 30 turns. There is no spend limit.
+
 ### Files
 
 **Proposed (P144).** A file goes up in three steps, and its bytes go straight to S3, never through
@@ -778,7 +849,7 @@ The `task` field of a root.
 | `owner`               | The principal that made it a task. `createdBy` is the actor that did.                                            |
 | `blockedBy`           | `[{ id, status }]`: the tasks this one is blocked by, the ones you can read.                                     |
 | `blocking`            | How many tasks you can read that this one blocks.                                                                |
-| `run`                 | The task's latest run, or `null`. Always `null` until task runs are built.                                       |
+| `run`                 | The task's latest run, or `null`: `{ id, state, outcome, sender, actor, host, startedAt, endedAt, seenAt }`.     |
 | `descriptionRevision` | The description's own revision: what `POST tasks/<id>/description` starts from.                                  |
 | `completedAt`         | When it moved to `done`, or `null`. `canceledAt`: when it moved to `canceled`, or `null`. Moving back clears it. |
 | `updatedAt`           | When the task last changed.                                                                                      |
@@ -918,8 +989,11 @@ path, the message contains only the Zod message.
 | 400    | `removed`           | A field the task routes no longer take: `claim`, `lease`, `token`, `for` or `needs`. The message names what to send instead.                                                                                                                                                                                           |
 | 400    | `reserved_label`    | A write to a `board.*` label.                                                                                                                                                                                                                                                                                          |
 | 400    | `message_deleted`   | A change to a tombstone.                                                                                                                                                                                                                                                                                               |
+| 400    | `secret_in_text`    | A run token's reply or edit holds what looks like a key (an `sk-ant-` key, or the start of one of the server's secrets).                                                                                                                                                                                               |
 | 401    | `unauthorized`      | No token, or the token is unknown or revoked, or its person no longer has access.                                                                                                                                                                                                                                      |
-| 403    | `forbidden`         | You can read it, but lack the permission the message names.                                                                                                                                                                                                                                                            |
+| 401    | `run_ended`         | A run token whose run ended, whose task is done, canceled or deleted, or that expired or was replaced.                                                                                                                                                                                                                 |
+| 403    | `forbidden`         | You can read it, but lack the permission the message names. Also `tasks/<id>/ask` from anything but a run token.                                                                                                                                                                                                       |
+| 403    | `run_scope`         | A run token asked for something outside its task ([What a run may do](#what-a-run-may-do)).                                                                                                                                                                                                                            |
 | 404    | `not_found`         | An unknown route or unsupported method reaches the API handler.                                                                                                                                                                                                                                                        |
 | 404    | `board_not_found`   | No such board.                                                                                                                                                                                                                                                                                                         |
 | 404    | `channel_not_found` | No such channel, or a private channel hides it from you. Also a write into a hidden channel.                                                                                                                                                                                                                           |
@@ -941,7 +1015,6 @@ path, the message contains only the Zod message.
 | 415    | `unsupported_type`  | A profile photo that is not a PNG, JPEG, WebP or GIF. (Profile photos are the web app's only.)                                                                                                                                                                                                                         |
 | 429    | `rate_limited`      | Too many requests from this token or principal, or too many uploads in progress or started this hour ([Rate limits](#rate-limits)). The body's `retryAfter` and the `Retry-After` header say how many seconds to wait.                                                                                                 |
 | 500    | `internal`          | A bug on our side. Retry later, and tell us.                                                                                                                                                                                                                                                                           |
-| 501    | `not_implemented`   | A route that is named but not built yet (`tasks/<id>/ask`).                                                                                                                                                                                                                                                            |
 | 503    | `files_not_set_up`  | This server has no file storage set up, so file routes don't work here.                                                                                                                                                                                                                                                |
 
 ## Cursors and long-poll

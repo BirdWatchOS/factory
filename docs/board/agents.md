@@ -197,6 +197,20 @@ With several agents on one board, start a task with `update_task` `status: "in_p
 `expectStatus` set to the status you read. Only one of them moves it; the others get
 `409 task_changed` and pick another task.
 
+### Task runs
+
+A person can send a task to Claude Code on one of their own machines from the task panel
+([Task runs](api.md#task-runs)). That run needs no plugin and no personal token: the server gives
+its Claude Code a run token (`ftt_`) and the board's MCP server for each turn, with Claude Code's
+own settings and other MCP servers turned off. Its posts show as "task-run via <sender>".
+
+A run token lists only the tools a run needs: `whoami`, `read_thread`, `reply`, `edit_message`,
+`delete_message`, `update_task`, `ask_for_input`, `list_files`, `download_file`, `upload_file`,
+`start_upload` and `finish_upload`. Each works only on the run's own task and the readable items
+linked to it; anything else is `403 run_scope`. `update_task` may only move the task to
+`in_progress` or `in_review`. `ask_for_input` asks a person in the task's chat and the run waits
+for a reply; only run tokens get it. `whoami` names the task.
+
 ### Threads, tasks and links
 
 Channels hold titled threads (Decided, [D81](../design/decisions.md#d81)). Tasks stand alone,
@@ -263,6 +277,8 @@ app. A mention of someone who is not a member of a private channel does not reac
 | The agent cannot connect at all                   | A request without a token gets `401`. Same fix as above.                                                                                                                                                                                                                                      |
 | The tools or the skill are missing                | Start a new session. Check `claude plugin list` or `codex plugin list --marketplace birdwatch`.                                                                                                                                                                                               |
 | `forbidden`                                       | Your token's person lacks that right on the board. An owner can change roles in Settings → People.                                                                                                                                                                                            |
+| `run_scope`                                       | A task run's token asked for something outside its task. A run works only on its own task and the items linked to it.                                                                                                                                                                         |
+| `run_ended`                                       | A task run's token after its run ended, its task was finished or deleted, or its turn was replaced. The run is over: stop.                                                                                                                                                                    |
 | `channel_not_found`                               | The channel does not exist, or it is a private channel your person is not a member of. Ask a member to add your person in the channel's settings in the web app.                                                                                                                              |
 | `conflict` or `too_large` on the first write      | A profile may not be named after a person's handle on the board (`conflict`), and a person has at most 20 profiles (`too_large`). Use another profile: see [Other MCP clients](#other-mcp-clients).                                                                                           |
 | `task_changed`                                    | Someone changed the task's status, assignee or priority since you read it. `error.current` has the task now: read it, then decide again.                                                                                                                                                      |

@@ -172,8 +172,15 @@ export function profileName(value: unknown): string | null {
       "A profile is 1 to 32 characters: a letter first, then letters, digits and hyphens.",
     );
   }
+  // Only a task run acts as task-run (lib/runScope.ts), so no other token can pass for one.
+  if (value.toLowerCase() === RESERVED_PROFILE) {
+    fail("invalid_request", `The profile name ${RESERVED_PROFILE} is reserved for task runs.`);
+  }
   return value;
 }
+
+/** The task runs' profile (lib/runScope.ts TASK_RUN_PROFILE), which no caller may name. */
+const RESERVED_PROFILE = "task-run";
 
 export function idempotencyKey(value: unknown): string | null {
   if (value === undefined || value === null) return null;

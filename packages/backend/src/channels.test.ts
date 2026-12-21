@@ -800,9 +800,12 @@ describe("a private channel leaks nothing", () => {
     "file_not_found",
     "conflict",
     "invalid_needs",
-    // Contract stubs that are not built yet answer this before they read anything.
-    "not_implemented",
   ]);
+  /** Calls refused for every caller of their kind before they read anything. */
+  const REFUSED_BEFORE_READING: Record<string, string> = {
+    // Only a task run asks for input (ask_for_input, D150).
+    ask: "forbidden",
+  };
 
   /** Runs every call, checks nothing private came back, and returns each call's error code. */
   async function expectNoLeak(
@@ -813,7 +816,9 @@ describe("a private channel leaks nothing", () => {
     for (const [name, call] of Object.entries(calls)) {
       const out = await outcome(call(x));
       if ("code" in out) {
-        expect(HIDING, `${name} failed with ${out.code}`).toContain(out.code);
+        if (REFUSED_BEFORE_READING[name] !== out.code) {
+          expect(HIDING, `${name} failed with ${out.code}`).toContain(out.code);
+        }
         codes[name] = out.code;
         continue;
       }
@@ -848,9 +853,9 @@ describe("a private channel leaks nothing", () => {
     updateTask: "message_not_found",
   };
 
-  /** The HTTP API's contract stubs, which answer not_implemented until they are built. */
+  /** The HTTP API's calls only a task run may make (D150). */
   const API_STUBS = {
-    ask: "not_implemented",
+    ask: "forbidden",
   };
 
   /** The task description's routes (D153): a hidden task reads as missing. */

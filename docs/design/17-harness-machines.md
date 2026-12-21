@@ -281,16 +281,16 @@ runner uses them on both hosts.
 | `machine:{m}:signin-code`       | The sign-in's ID and the pasted code, signed, for at most 2 minutes                                                                            | The machines API                                                          | The supervisor, which deletes it as it reads it                                                                                                               |
 | `runner:files:<RUNNER_VERSION>` | The runner's files and its Agent SDK version, for 30 days                                                                                      | The chat turn's workflow run, the machines API                            | The supervisor, which checks them against the version hash                                                                                                    |
 
-| Message         | Sent by                                                       | Carries                                                                                                                                                                                                                 |
-| --------------- | ------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Run order       | The chat turn's workflow run                                  | The session, the chat turn, the attempt (1 to 3), the message, the conversation ID, the model, the auth method, the runner version and, for the API key, the sealed API key. Its order key is `<turnId>:<attempt>:run`. |
-| Stop order      | The chat turn's workflow run, when it ends a chat turn itself | The session and the chat turn. Its order key is `<turnId>:stop`.                                                                                                                                                        |
-| Launch report   | The supervisor                                                | The order key and one state: `installing`, `started`, `skipped`, `failed` (with the code `startup` or `auth`) or `stopped`.                                                                                             |
-| Heartbeat       | The supervisor, every 2 seconds                               | The boot's ID and time, the supervisor's version and protocol, the running runners, since when the machine is idle, whether a sign-in runs, whether the metadata guard is in place, and a short last error.             |
-| Sign-in request | The machines API                                              | The sign-in's ID, the harness and the runner version.                                                                                                                                                                   |
-| Sign-in code    | The machines API                                              | The sign-in's ID and the code the machine's owner pasted, `<code>#<state>`. The `signin-code` key holds `<sign-in ID> <signed code>`, so the supervisor's poll takes only the code for its own sign-in.                 |
-| Sign-in state   | The supervisor                                                | `starting`, `waiting_for_code` with Anthropic's sign-in link, `checking`, `done`, `failed` or `expired`.                                                                                                                |
-| Login status    | The supervisor                                                | Whether the harness is signed in, with which method, the plan, the email and when the login ends.                                                                                                                       |
+| Message         | Sent by                                                       | Carries                                                                                                                                                                                                                                                                                                                                                                |
+| --------------- | ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Run order       | The chat turn's workflow run                                  | The session, the chat turn, the attempt (1 to 3), the message, the conversation ID, the model, the auth method, the runner version and, for the API key, the sealed API key. For a [task run](#task-runs-on-a-machine), also the board's MCP address, the run's rules and the sealed run token, with the subscription only. Its order key is `<turnId>:<attempt>:run`. |
+| Stop order      | The chat turn's workflow run, when it ends a chat turn itself | The session and the chat turn. Its order key is `<turnId>:stop`.                                                                                                                                                                                                                                                                                                       |
+| Launch report   | The supervisor                                                | The order key and one state: `installing`, `started`, `skipped`, `failed` (with the code `startup` or `auth`) or `stopped`.                                                                                                                                                                                                                                            |
+| Heartbeat       | The supervisor, every 2 seconds                               | The boot's ID and time, the supervisor's version and protocol, the running runners, since when the machine is idle, whether a sign-in runs, whether the metadata guard is in place, and a short last error.                                                                                                                                                            |
+| Sign-in request | The machines API                                              | The sign-in's ID, the harness and the runner version.                                                                                                                                                                                                                                                                                                                  |
+| Sign-in code    | The machines API                                              | The sign-in's ID and the code the machine's owner pasted, `<code>#<state>`. The `signin-code` key holds `<sign-in ID> <signed code>`, so the supervisor's poll takes only the code for its own sign-in.                                                                                                                                                                |
+| Sign-in state   | The supervisor                                                | `starting`, `waiting_for_code` with Anthropic's sign-in link, `checking`, `done`, `failed` or `expired`.                                                                                                                                                                                                                                                               |
+| Login status    | The supervisor                                                | Whether the harness is signed in, with which method, the plan, the email and when the login ends.                                                                                                                                                                                                                                                                      |
 
 No message carries a subscription login's tokens. Each Redis script touches one machine's keys and
 parses no JSON.
@@ -502,6 +502,45 @@ again with `zoneOperations.get`:
   machines](#managing-machines)).
 
 An operation that cannot be read counts as nothing to wait for.
+
+## Task runs on a machine
+
+**Proposed ([P160](./decisions.md#p160)).** A person sends a board task to Claude Code on one of
+their own machines (D150). Whether a sandbox is offered too is **Open (O80)**: until it is decided,
+task runs use machines only and no sandbox code is built for them.
+
+- **A session of kind `task`.** The first run of a task by a person on a machine makes a session
+  with that machine, the subscription auth method and one automatic continue. A later run of the
+  same task by the same person on the same machine uses the same session, so it works in the same
+  folder and conversation. The `task_runs` table keeps each run: its task, sender, session, state,
+  outcome, turns and cost.
+- **The same chat turn path.** The web app's server takes the session's turn lock, writes
+  `turn.requested` and starts the `chatTurn` workflow run with the run's id, as the chat route
+  does. The heartbeat check, the 3 runner starts, the chat turn time limit and auto-continue work as
+  for a chat. When the chat turn ends, the workflow run's last step reports its end to the board
+  (`taskRuns.turnEnded`), which ends the run, makes it wait for a reply, or starts its next turn.
+- **The run token.** Each time the start step writes a new run order, it makes a run token for the
+  run (`taskRuns.mintToken`) and seals it in the order (`sealedBoardToken`) with the machine's
+  request key, as it seals the API key for a chat. A new token replaces the run's earlier one. The
+  supervisor writes it to the runner's root-only env file as `FACTORY_BOARD_TOKEN`, never to the
+  chat turn's input file. The runner gives it to Claude Code only as the `Authorization` header of
+  the board's MCP server, `<SITE_URL>/mcp`, with Claude Code's settings files and other MCP servers
+  turned off, and adds it to the strings it redacts from events.
+- **No company key.** A task run's order carries no API key, and the runner refuses a task run with
+  any auth method but the subscription. Claude Code's environment drops the run token, the Redis
+  token and every model provider key. The runner also redacts the subscription login's own tokens
+  from events.
+- **The supervisor's version.** An older supervisor drops the board fields it does not know, so the
+  Send menu offers a machine only when its fresh heartbeat names this build's supervisor ("Restart
+  <machine> to run tasks on it.").
+- **What a run's agent can reach on the machine.** The same as any session's agent ([What the
+  agent can reach](#what-the-agent-can-reach)): the owner's other sessions, the owner's
+  subscription login, the main Redis token and, while one of the owner's `/chat` sessions with the
+  API key runs on that machine, the company's API key. The Send menu warns when such a session runs
+  there. Only the machine's owner sends tasks to it.
+- **The backstop.** The minute job (`/api/cron/minute`) revokes ended tokens, ends runs that waited
+  7 days for a reply, and ends a run whose session has been quiet for 15 minutes with no turn lock
+  and no event, from the chat turn's own end event when it has one.
 
 ## Machine idle stop
 
@@ -907,7 +946,8 @@ A unique index allows one live machine for each owner.
 **New `harness_sessions` columns:** `host` (`sandbox` or `machine`), `machine_id`, `harness`
 (`claude-code`), `model_provider` (`anthropic`), `model` (an alias such as `opus`, or none for
 Claude Code's default model) and `auth_method` (`api_key` or `subscription`). `sandbox_name` is set
-only for a sandbox session.
+only for a sandbox session. The migration `0011_task_runs.sql` adds `kind`: `chat` for `/chat`, or
+`task` for a [task run's](#task-runs-on-a-machine) session, which `/chat` never lists or opens.
 
 **What the constraints guarantee:**
 
@@ -950,6 +990,9 @@ Claude Code run as the same user, `agent`. So one session's agent can:
 - stop the other sessions' runners, for example with `pkill node`. Each such chat turn loses its
   runner and uses up one of its 3 starts;
 - send any of this away, because outgoing traffic is open.
+
+A [task run](#task-runs-on-a-machine) follows a task's text, which other people on the board may
+have written, so it can be steered into doing the same.
 
 This is acceptable only because a machine has one owner (D136), and all of it belongs to that
 person.

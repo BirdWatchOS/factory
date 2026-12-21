@@ -16,6 +16,7 @@ import {
 } from "../functions";
 import type { Isolation } from "../db/database";
 import { type Caller, tokenCaller, touchActor, viewerCaller } from "./caller";
+import { refuseRun } from "./runScope";
 
 export const authArg = z.strictObject({ token: z.string(), profile: z.string().nullable() });
 
@@ -27,7 +28,18 @@ interface Def<C, S extends Shape, R> {
   args?: S;
   returns?: z.ZodType<R>;
   isolation?: Isolation;
+  /**
+   * API functions only: a task run's token may call it (lib/runScope.ts). Every other API
+   * function answers 403 run_scope to a task run before it runs, so a new function is closed to
+   * runs until it says otherwise. The handler still checks the run's roots.
+   */
+  runScope?: boolean;
   handler: (ctx: C, args: ArgsOut<S>) => Promise<R>;
+}
+
+/** The function allowlist of the run scope: refuses a task run's caller unless def allows runs. */
+function runAllowed(caller: Caller, def: { runScope?: boolean }): void {
+  if (caller.onlyTask && def.runScope !== true) refuseRun(caller.onlyTask);
 }
 
 /** A query for the signed-in person in the viewer. */
@@ -101,6 +113,7 @@ export function apiQuery<S extends Shape = {}, R = unknown>(def: Def<ViewerQuery
     handler: async (ctx, args) => {
       const { auth, ...rest } = args as unknown as AuthArgs;
       const { caller } = await tokenCaller(ctx.db, auth);
+      runAllowed(caller, def);
       return await def.handler({ ...ctx, caller }, rest as unknown as ArgsOut<S>);
     },
   });
@@ -118,6 +131,7 @@ export function apiMutation<S extends Shape = {}, R = unknown>(def: Def<ViewerMu
     handler: async (ctx, args) => {
       const { auth, ...rest } = args as unknown as AuthArgs;
       const { caller, token } = await tokenCaller(ctx.db, auth);
+      runAllowed(caller, def);
       const now = Date.now();
       await touchActor(ctx.db, caller, now);
       if (!token.lastUsedAt || now - token.lastUsedAt > 60_000) {

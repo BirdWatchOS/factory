@@ -349,7 +349,9 @@ keys.
 
 The functions `create`, `get`, `list`, `touch` and `setContinueLimit` in
 `packages/backend/src/harnessSessions.ts` act for the signed-in owner. To anyone else, a session
-looks missing. Auto-continue runs with no signed-in person, so the chat turn's workflow run uses two
+looks missing. A session's `kind` is `chat`, or `task` for a board task run
+([17: Task runs on a machine](./17-harness-machines.md#task-runs-on-a-machine)); these functions
+treat a task session as missing, so it never shows in `/chat`. Auto-continue runs with no signed-in person, so the chat turn's workflow run uses two
 internal functions: `continueSettings` reads the owner and the continue limit, and
 `touchFromWorkflow` records the chat turn time.
 
@@ -457,6 +459,8 @@ on the Pro plan, so one Vercel run can last as long as the longest chat turn.
 
 ## What v1 leaves out
 
+- **Task runs in a sandbox.** A board task run uses one of its sender's machines only. Whether a
+  sandbox is offered too is Open (O80).
 - **A machine in use.** A chat can run on a machine instead of a sandbox
   ([17](./17-harness-machines.md)), but no machine has run a chat yet: see
   [17: Tests still to run](./17-harness-machines.md#tests-still-to-run).

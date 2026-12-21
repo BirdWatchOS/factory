@@ -95,22 +95,41 @@ export function fileNotFound(id: string): never {
 // ---------- reading ----------
 
 /**
- * Whether the caller counts as a file's uploader: its principal started the upload. A service
+ * Whether the caller counts as a file's uploader: its principal started the upload, and for a
+ * token (never the signed-in person in the web app) its own actor did. A service
  * key counts only for files started since the key was made, so a later key of the same service
  * (made after the old one was revoked, perhaps with narrower grants) never inherits the old key's
  * uploads. A service caller with no key time (the system caller) uploads nothing.
  */
-export function isUploader(caller: Caller, f: Pick<FileRow, "principal" | "createdAt">): boolean {
+export function isUploader(
+  caller: Caller,
+  f: Pick<FileRow, "principal" | "createdAt" | "uploadedBy">,
+): boolean {
   if (f.principal !== caller.principal) return false;
+  // A token counts only for what its own actor uploaded (D150): a person's agent, or a task
+  // run, never for the person's files elsewhere.
+  if (caller.viewer !== true && f.uploadedBy !== caller.actor) return false;
   if (caller.kind !== "service") return true;
   return caller.keySince !== undefined && f.createdAt >= caller.keySince;
 }
 
 /** isUploader as one SQL condition on a files row `f`. */
 function uploaderSql(caller: Caller): SqlQuery {
-  if (caller.kind !== "service") return sql`f.principal = ${caller.principal}`;
+  const actor = caller.viewer === true ? sql`true` : sql`f.uploaded_by = ${caller.actor}::text`;
+  if (caller.kind !== "service") return sql`(f.principal = ${caller.principal} and ${actor})`;
   if (caller.keySince === undefined) return sql`false`;
-  return sql`(f.principal = ${caller.principal} and f.created_at >= ${caller.keySince}::bigint)`;
+  return sql`(f.principal = ${caller.principal} and ${actor}
+    and f.created_at >= ${caller.keySince}::bigint)`;
+}
+
+/**
+ * For a task run's caller, the roots whose messages' files it may read (lib/runScope.ts): a
+ * condition on the carrying message `m`. true for everyone else.
+ */
+function runRootsSql(caller: Caller): SqlQuery {
+  const roots = caller.onlyTask?.roots;
+  if (!caller.onlyTask) return sql`true`;
+  return sql`coalesce(m.re, m.n) = any(${[...(roots ?? [caller.onlyTask.n])]}::bigint[])`;
 }
 
 /**
@@ -139,7 +158,7 @@ export function fileReadableSql(caller: Caller, boardId: string | null): SqlQuer
       select 1 from message_files mf
       join messages m on m.board_id = mf.board_id and m.n = mf.n
       where mf.file_id = f.id and mf.board_id = ${boardId}::uuid and not m.deleted
-        and ${readableSql(caller, boardId, sql.raw("m.channel"))})))`;
+        and ${readableSql(caller, boardId, sql.raw("m.channel"))} and ${runRootsSql(caller)})))`;
 }
 
 // ---------- live hints ----------

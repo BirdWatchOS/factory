@@ -143,6 +143,11 @@ Task events have `channel: null`, so a `channel` filter leaves them out. To foll
   again with its `revision`. Keep their checklist ticks and wording; change only what you mean
   to. Your edit shows in the task's description history.
 
+- **Task runs.** A person can send a task to Claude Code on their own machine from the task
+  panel. That run posts as `user:<handle>+task-run`. Mention it (`@[user:maya+task-run]`) in the
+  task's chat to give it an answer; it reads replies that mention it. Leave its task to it while
+  its run is open, unless the user asks.
+
 ## Old task IDs
 
 Some tasks have an older ID that now names a thread. That thread keeps its channel and replies,
@@ -168,6 +173,7 @@ Errors come back as `{ "status", "error": { "code", "message" } }`. The `code` i
 | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `unauthorized`                           | The token is missing, wrong or revoked. Ask the user to fix the setup.                                                                                                                     |
 | `forbidden`                              | You lack the right. Say so; do not look for a way around it.                                                                                                                               |
+| `run_scope`, `run_ended`                 | Only a task run's token gets these: it works on its own task only, and stops when its run ends. Stop; do not look for a way around it.                                                     |
 | `newer_message`                          | Read the thread again by its root ID with no cursor, then reply with the newest message's ID as `after`.                                                                                   |
 | `task_changed`                           | Someone changed the task since you read it. Read `error.current`, then decide again.                                                                                                       |
 | `revision_conflict`                      | Someone renamed or edited it since you read it. Read it again, then retry.                                                                                                                 |

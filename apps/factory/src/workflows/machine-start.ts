@@ -10,11 +10,12 @@
 // The machine and backend modules are loaded inside the steps, so the workflow's own bundle never
 // loads them: they use Node APIs, which the workflow functions may not.
 // Design: docs/design/17-harness-machines.md.
-import type { AuthMethod } from "@birdwatch/factory-harness-provider";
+import type { AuthMethod, TurnBoard } from "@birdwatch/factory-harness-provider";
 import { FatalError, sleep } from "workflow";
 
 import type { BringUpResult } from "../harness/machines/bring-up";
 import { appendEvents, turnFacts } from "../harness/redis";
+import { boardMcpUrl } from "../harness/task-run";
 import type { ChatTurnInput } from "./chat-turn";
 import {
   type MachineNote,
@@ -66,6 +67,7 @@ export async function startOnMachine(
       text: input.text,
       model: input.model ?? null,
       authMethod: input.authMethod ?? "api_key",
+      taskRun: input.taskRun !== undefined,
       requestId: crypto.randomUUID(),
       startedAt,
       lastReason,
@@ -96,6 +98,8 @@ interface MachineStepArgs {
   text: string;
   model: string | null;
   authMethod: AuthMethod;
+  /** A task run's chat turn: the order carries a new run token, made in the step. */
+  taskRun: boolean;
   /** The machine provider's idempotency key for this pass's changing call. */
   requestId: string;
   /** When the first pass ran, or null for the first pass. */
@@ -185,9 +189,14 @@ async function machineStartStep(args: MachineStepArgs): Promise<MachineStepResul
   }
 
   const missing = config.missingMachineConfig();
+  // A task run's text steers the agent: it never runs on the company's API key (D150).
+  if (args.taskRun && args.authMethod !== "subscription") {
+    return failedPass("A task run uses the sender's Claude subscription only.");
+  }
   if (args.authMethod === "api_key" && !process.env.ANTHROPIC_API_KEY) {
     missing.push("ANTHROPIC_API_KEY");
   }
+  if (args.taskRun && !boardMcpUrl(process.env.SITE_URL)) missing.push("SITE_URL");
   if (missing.length > 0) {
     return failedPass(`The server is missing these settings: ${missing.join(", ")}.`);
   }
@@ -199,6 +208,13 @@ async function machineStartStep(args: MachineStepArgs): Promise<MachineStepResul
   if (brought.result === "ready") {
     await machineRedis.ensureRunnerFiles();
     if (!orderPlaced) {
+      // A task run's token is made for this order only, here inside the step, and sealed into it.
+      let taskRun: { board: TurnBoard; token: string } | null = null;
+      if (args.taskRun) {
+        const minted = await mintRunToken(args.sessionId);
+        if (typeof minted === "string") return failedPass(minted);
+        taskRun = minted;
+      }
       const { fence } = await machineRedis.placeRunOrder(
         machine,
         {
@@ -210,7 +226,10 @@ async function machineStartStep(args: MachineStepArgs): Promise<MachineStepResul
           model: args.model,
           authMethod: args.authMethod,
         },
-        args.authMethod === "api_key" ? (process.env.ANTHROPIC_API_KEY ?? null) : null,
+        args.authMethod === "api_key" && !args.taskRun
+          ? (process.env.ANTHROPIC_API_KEY ?? null)
+          : null,
+        taskRun,
       );
       orderPlaced = true;
       if (fence !== null) {
@@ -226,6 +245,31 @@ async function machineStartStep(args: MachineStepArgs): Promise<MachineStepResul
     { done: false, deleted: false, bringUp: brought, report, orderPlaced },
     brought.lastError,
   );
+}
+
+/**
+ * A new run token for the session's open task run, with the board field of its turn input, or
+ * why there is none (the run ended). Called only inside machineStartStep.
+ */
+async function mintRunToken(
+  sessionId: string,
+): Promise<{ board: TurnBoard; token: string } | string> {
+  const [{ runMutation }, taskRuns, { isBoardError }] = await Promise.all([
+    import("@birdwatch/factory-backend/functions"),
+    import("@birdwatch/factory-backend/taskRuns"),
+    import("@birdwatch/factory-backend/lib/errors"),
+  ]);
+  try {
+    const minted = await runMutation(taskRuns.mintToken, { sessionId });
+    const url = boardMcpUrl(process.env.SITE_URL)!;
+    return {
+      token: minted.token,
+      board: { url, profile: "task-run", rules: minted.rules, runId: minted.runId },
+    };
+  } catch (error) {
+    if (isBoardError(error)) return "This task run has ended.";
+    throw error;
+  }
 }
 
 /** A pass that ends the runner start as failed (startup) before bringing the machine up. */

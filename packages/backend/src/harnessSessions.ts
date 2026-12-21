@@ -152,7 +152,8 @@ export const get = viewerQuery({
     const row = await ctx.db.maybe<HarnessSession>(
       sql`select * from harness_sessions where session_id = ${a.sessionId}`,
     );
-    return row && row.owner === ctx.caller.principal ? view(row) : null;
+    // A task run's session is reached only through the task run routes (D150).
+    return row && row.owner === ctx.caller.principal && row.kind !== "task" ? view(row) : null;
   },
 });
 
@@ -162,7 +163,7 @@ export const list = viewerQuery({
   returns: z.array(sessionV),
   handler: async (ctx) => {
     const rows = await ctx.db.many<HarnessSession>(
-      sql`select * from harness_sessions where owner = ${ctx.caller.principal}
+      sql`select * from harness_sessions where owner = ${ctx.caller.principal} and kind = 'chat'
           order by last_turn_at desc, created_at desc, id desc limit ${LIST_MAX}`,
     );
     return rows.map(view);
@@ -177,7 +178,9 @@ export const touch = viewerMutation({
     const row = await ctx.db.maybe<HarnessSession>(
       sql`select * from harness_sessions where session_id = ${a.sessionId}`,
     );
-    if (!row || row.owner !== ctx.caller.principal) fail("not_found", "No such chat session.");
+    if (!row || row.owner !== ctx.caller.principal || row.kind === "task") {
+      fail("not_found", "No such chat session.");
+    }
     await ctx.db.patch("harness_sessions", row.id, { lastTurnAt: Date.now() });
     return null;
   },
@@ -195,7 +198,9 @@ export const setContinueLimit = viewerMutation({
     const row = await ctx.db.maybe<HarnessSession>(
       sql`select * from harness_sessions where session_id = ${a.sessionId}`,
     );
-    if (!row || row.owner !== ctx.caller.principal) fail("not_found", "No such chat session.");
+    if (!row || row.owner !== ctx.caller.principal || row.kind === "task") {
+      fail("not_found", "No such chat session.");
+    }
     await ctx.db.patch("harness_sessions", row.id, { continueLimit: a.limit });
     ctx.changed(peopleTopic());
     return null;

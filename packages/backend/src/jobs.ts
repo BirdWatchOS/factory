@@ -21,7 +21,8 @@ async function run(name: string, job: () => Promise<number>): Promise<void> {
 
 /**
  * Deleted files lose their S3 objects, and previews that failed or never ran are tried again
- * (fileJobs.ts). Task runs add their backstop here (D150).
+ * (fileJobs.ts). The task runs' backstop needs the chat's Redis, so the web app's minute job runs
+ * it (apps/factory/src/server/task-runs.ts runBackstop, with taskRuns.backstop).
  */
 export async function runMinuteJobs(): Promise<void> {
   await run("purge deleted files", purgeDeletedFiles);

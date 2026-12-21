@@ -215,7 +215,7 @@ async function startTurn(
 }
 
 async function dispatch(
-  route: ChatRoute,
+  route: Exclude<ChatRoute, TaskRunRoute>,
   request: Request,
   url: URL,
   identity: Identity,
@@ -310,6 +310,42 @@ function boardErrorCode(error: unknown): string | undefined {
   return isBoardError(error) ? error.data.code : undefined;
 }
 
+type TaskRunRoute = Extract<
+  ChatRoute,
+  { kind: "taskRun" | "taskRunOptions" | "taskRunStop" | "taskRunEvents" }
+>;
+
+function isTaskRunRoute(route: ChatRoute): route is TaskRunRoute {
+  return route.kind.startsWith("taskRun");
+}
+
+/**
+ * The task run routes (server/task-runs-api.ts), after the same checks. A refusal from the
+ * backend keeps its own status and code (runs_disabled, no_machine, task_finished, run_active...),
+ * so the browser can show its toast.
+ */
+async function answerTaskRun(
+  route: TaskRunRoute,
+  request: Request,
+  url: URL,
+  identity: Identity,
+): Promise<Response> {
+  try {
+    // Loaded on first use: the board's task run code stays out of the /chat routes' start-up.
+    const { dispatchTaskRun } = await import("./task-runs-api");
+    const answer = await dispatchTaskRun(route, url, () => readBody(request), identity);
+    return json(answer.body, answer.status);
+  } catch (error) {
+    if (isBoardError(error)) {
+      const { status, code, message } = error.data;
+      if (status >= 500) logError(route.kind, error);
+      return problem(status, code as ApiErrorCode, message);
+    }
+    logError(route.kind, error);
+    return problem(500, "internal", "Something went wrong. Try again.");
+  }
+}
+
 /** Serves one request to /api/chat/* (app/api/chat/[[...path]]/route.ts). */
 export async function handleChatApi(request: Request): Promise<Response> {
   if (isStaleBuild(request.headers.get(BUILD_HEADER))) {
@@ -327,6 +363,7 @@ export async function handleChatApi(request: Request): Promise<Response> {
   }
   const identity = await identityFromHeaders(request.headers);
   if (!identity) return problem(401, "unauthorized", "Sign in first.");
+  if (isTaskRunRoute(route)) return await answerTaskRun(route, request, url, identity);
   try {
     return await dispatch(route, request, url, identity);
   } catch (error) {

@@ -70,6 +70,23 @@ export interface TurnInput {
   model?: string;
   /** How the harness signs in to its model provider. Absent means "api_key". */
   authMethod?: AuthMethod;
+  /**
+   * A task run's chat turn only (D150): the board's MCP server the harness reaches, and the fixed
+   * rules for its system prompt. No secret: the run token travels as FACTORY_BOARD_TOKEN, which
+   * the harness's own env never has.
+   */
+  board?: TurnBoard;
+}
+
+/** The board a task run's chat turn works on (TurnInput.board). */
+export interface TurnBoard {
+  /** The board's MCP server, https://<site>/mcp. */
+  url: string;
+  /** The run's reserved profile. */
+  profile: "task-run";
+  /** The fixed rules, appended to the harness's system prompt. */
+  rules: string;
+  runId: string;
 }
 
 export interface HarnessError {

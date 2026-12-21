@@ -82,6 +82,14 @@ it does not know, such as ones in a project's files. Claude Code can still read 
 its own environment, and it runs as the same Linux user as the runner, so it could read the
 runner's environment too (P124).
 
+**A board task run.** When the chat turn's input has `board` (a task run, D150), the runner also
+needs `FACTORY_BOARD_TOKEN`, the run's token, and the subscription auth method; it refuses the API
+key. Claude Code then reaches only the board's MCP server at `board.url`, with the token as its
+`Authorization` header, loads no settings files or other MCP servers, and gets the run's rules in
+its system prompt (`taskRunOptions` in `claude-code/provider.ts`). Its environment drops the run
+token and every model provider key, and the runner redacts the run token and the subscription
+login's own tokens from events.
+
 **Rules for runner code.** Node 24 runs the runner's TypeScript as it is, by stripping the types.
 So the files under `src/generic/`, `src/claude-code/` and `src/runner/` use only syntax that can
 be erased, import each other with the `.ts` extension, and take only types from

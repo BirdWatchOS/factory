@@ -157,3 +157,33 @@ export async function turnFacts(
     .exec();
   return { done: Number(done) > 0, beat: beat ?? null, stop: stop ?? null };
 }
+
+/** How far back lastTurnEnded looks for the chat turn's turn.ended. */
+const LAST_ENDED_SCAN = 20;
+
+/**
+ * The chat turn's turn.ended (the newest one when turnId is absent), from the newest events of the
+ * session's stream: its outcome, its error's message and the cost it reported. Null when there is
+ * none among them.
+ */
+export async function lastTurnEnded(
+  sessionId: string,
+  turnId?: string,
+): Promise<{ outcome: TurnOutcome; message?: string; costUsd?: number } | null> {
+  const entries = await redisClient().xrevrange(
+    chatKeys.events(sessionId),
+    "+",
+    "-",
+    LAST_ENDED_SCAN,
+  );
+  for (const event of eventsFromEntries(entries).reverse()) {
+    if (event.type !== "turn.ended") continue;
+    if (turnId !== undefined && event.turnId !== turnId) continue;
+    return {
+      outcome: event.outcome,
+      ...(event.error ? { message: event.error.message } : {}),
+      ...(event.usage?.costUsd !== undefined ? { costUsd: event.usage.costUsd } : {}),
+    };
+  }
+  return null;
+}

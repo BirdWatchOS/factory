@@ -165,3 +165,38 @@ export function decideIdleStop(facts: IdleFacts): IdleDecision {
 export function checkDelayMs(index: number): number {
   return index < FAST_CHECKS ? FAST_CHECK_MS : SLOW_CHECK_MS;
 }
+
+/** A chat turn's turn.ended, as a task run's end step reads it (harness/redis.ts lastTurnEnded). */
+export interface TurnEndedFacts {
+  outcome: "completed" | "interrupted" | "failed" | "lost";
+  message?: string;
+  costUsd?: number;
+}
+
+/**
+ * What a task run's end step tells the backend (taskRuns.turnEnded) about the chat turn's end:
+ * its outcome, its error message, its cost, and whether it reached the chat turn time limit and
+ * an automatic continue carries the run on. No turn.ended at all: none.
+ */
+export function turnEndOf(
+  ended: TurnEndedFacts | null,
+  continued: boolean,
+): {
+  outcome: TurnEndedFacts["outcome"] | "none";
+  message?: string;
+  costUsd?: number;
+  continued?: boolean;
+  timeLimit?: boolean;
+} {
+  if (!ended) return { outcome: "none" };
+  const timeLimit = ended.outcome === "failed" && ended.message === TIME_LIMIT_MESSAGE;
+  return {
+    outcome: ended.outcome,
+    ...(ended.message !== undefined ? { message: ended.message } : {}),
+    ...(ended.costUsd !== undefined ? { costUsd: ended.costUsd } : {}),
+    ...(timeLimit ? { timeLimit, continued } : {}),
+  };
+}
+
+/** A task run's session counts as quiet after this long with no turn lock and no event. */
+export const QUIET_MS = 15 * 60_000;

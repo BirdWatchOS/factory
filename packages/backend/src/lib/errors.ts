@@ -31,6 +31,7 @@ const STATUS: Record<string, number> = {
   task_finished: 409,
   task_changed: 409,
   run_active: 409,
+  machine_deleted: 409,
   supervisor_outdated: 409,
   stale_client: 409,
   conflict: 409,

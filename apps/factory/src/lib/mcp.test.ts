@@ -2,7 +2,7 @@ import { BoardError } from "@birdwatch/factory-backend/lib/errors";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { serveMcp } from "~/lib/mcp";
+import { RUN_TOOLS, serveMcp } from "~/lib/mcp";
 
 // Drives the MCP server in process with the official client: no server is started, the board's
 // HTTP API is a stub that records each call, and the rate limit charge is a stub that records
@@ -64,10 +64,10 @@ beforeEach(() => {
   };
 });
 
-async function connect(legacy: boolean) {
+async function connect(legacy: boolean, token = "fpt_test") {
   const transport = new StreamableHTTPClientTransport(new URL("https://factory.test/mcp"), {
     fetch: (url, init) => Promise.resolve(serveMcp(new Request(url, init))),
-    requestInit: { headers: { authorization: "Bearer fpt_test", "x-board-profile": "claude" } },
+    requestInit: { headers: { authorization: `Bearer ${token}`, "x-board-profile": "claude" } },
   });
   const client = new Client({ name: "test", version: "1.0.0" });
   await client.connect(transport, legacy ? { prior: { kind: "legacy" } } : undefined);
@@ -152,6 +152,28 @@ describe.each([
       expect(call.headers.get("authorization")).toBe("Bearer fpt_test");
       expect(call.headers.get("x-board-profile")).toBe("claude");
     }
+  });
+});
+
+describe("a task run's token (D150)", () => {
+  it("lists only the run's tools, with ask_for_input, and no one else gets ask_for_input", async () => {
+    const run = await connect(false, "ftt_run");
+    expect((await run.listTools()).tools.map((t) => t.name).sort()).toEqual([...RUN_TOOLS].sort());
+    const person = await connect(false);
+    expect((await person.listTools()).tools.map((t) => t.name)).not.toContain("ask_for_input");
+  });
+
+  it("sends no profile, reads only me in whoami, and asks through tasks/<id>/ask", async () => {
+    reply = () => ({ status: 200, body: { actor: "user:maya+task-run" } });
+    const client = await connect(false, "ftt_run");
+    await client.callTool({ name: "whoami", arguments: {} });
+    expect(calls.map((c) => c.path)).toEqual(["/api/v1/me"]);
+    expect(calls[0]!.headers.get("x-board-profile")).toBe(null);
+    calls = [];
+    await client.callTool({ name: "ask_for_input", arguments: { id: "#12", question: "Tone?" } });
+    expect(calls.map((c) => [c.method, c.path, c.body])).toEqual([
+      ["POST", "/api/v1/boards/main/tasks/12/ask", { question: "Tone?" }],
+    ]);
   });
 });
 

@@ -1,0 +1,79 @@
+// Starting a task run's chat turn (D150): the run's first turn (the start route), a turn a reply
+// started (the reply hook) and the next turn the end step was told to start. Each takes the
+// session's turn lock, records the turn's message and starts the chatTurn workflow on the run's
+// machine, as /chat's startTurn does (server/chat-api.ts). When it cannot start, the run ends
+// failed with the reason, so nothing is left waiting.
+import { runMutation } from "@birdwatch/factory-backend/functions";
+import * as harnessSessions from "@birdwatch/factory-backend/harnessSessions";
+import * as taskRuns from "@birdwatch/factory-backend/taskRuns";
+import { start } from "workflow/api";
+
+import { appendEvents, finishTurn, lockTurn } from "~/harness/redis";
+import { chatTurn } from "~/workflows/chat-turn";
+
+/** A chat turn of a task run, as the backend answers it (taskRuns.start, afterReply, turnEnded). */
+export type RunTurn = taskRuns.RunTurn;
+
+const NOT_STARTED = "The chat turn could not be started.";
+const BUSY = "Another chat turn of this run is still running.";
+
+function logError(where: string, error: unknown): void {
+  console.error(`task runs, ${where}: ${error instanceof Error ? error.message : String(error)}`);
+}
+
+/** Ends the run failed with this reason; errors are logged (the backstop ends it otherwise). */
+async function failRun(run: string, error: string): Promise<void> {
+  await runMutation(taskRuns.finish, { run, outcome: "failed", error }).catch((e: unknown) =>
+    logError("end the run", e),
+  );
+}
+
+/**
+ * Starts the chat turn. Returns its turnId, or the reason it did not start (and the run ended
+ * failed with it).
+ */
+export async function startTaskTurn(
+  turn: RunTurn,
+): Promise<{ turnId: string } | { error: string }> {
+  const { sessionId } = turn;
+  const turnId = crypto.randomUUID();
+  try {
+    if (!(await lockTurn(sessionId, turnId))) {
+      await failRun(turn.run, BUSY);
+      return { error: BUSY };
+    }
+  } catch (error) {
+    logError("lock the turn", error);
+    await failRun(turn.run, NOT_STARTED);
+    return { error: NOT_STARTED };
+  }
+  try {
+    await appendEvents(sessionId, [
+      { type: "turn.requested", turnId, text: turn.text, by: turn.owner },
+    ]);
+    await start(chatTurn, [
+      {
+        sessionId,
+        turnId,
+        text: turn.text,
+        conversationId: turn.conversationId,
+        continues: 0,
+        host: { kind: "machine", machineId: turn.machineId },
+        model: turn.model,
+        authMethod: turn.authMethod,
+        taskRun: { run: turn.run },
+      },
+    ]);
+  } catch (error) {
+    logError("start the chat turn", error);
+    await finishTurn(sessionId, turnId, "failed", { code: "startup", message: NOT_STARTED }).catch(
+      (finishError: unknown) => logError("end the chat turn", finishError),
+    );
+    await failRun(turn.run, NOT_STARTED);
+    return { error: NOT_STARTED };
+  }
+  await runMutation(harnessSessions.touchFromWorkflow, { sessionId }).catch((error: unknown) =>
+    logError("touch", error),
+  );
+  return { turnId };
+}

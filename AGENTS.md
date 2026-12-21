@@ -226,10 +226,14 @@ apps/factory/            The web app (@birdwatch/factory-app, D67, D141): Next.j
                              answers /api/files/<id>; auth-route.ts wraps Better Auth's routes
                              and clears the browser's cache on sign-in and sign-out. chat-api.ts,
                              machines-api.ts and scheduled-job.ts handle their API requests.
+                             task-runs-api.ts serves board task runs under /api/chat/task-runs
+                             (D150, machines only, O80); task-run-turns.ts starts a run's chat
+                             turn; task-runs.ts stops and continues runs and runs their backstop.
                              src/lib/router.tsx wraps Next.js links and navigation.
                              src/lib/theme-script.ts sets the theme before the first paint.
                              src/styles/: T3 Code's look (D73). src/harness/: the chat's Redis
-                             and Vercel Sandbox helpers and its API types. src/harness/machines/:
+                             and Vercel Sandbox helpers and its API types; task-run.ts lists the
+                             hosts a task run may use. src/harness/machines/:
                              the machine provider calls (Google Cloud, through
                              @googleapis/compute, D139), bringing a machine up, the server's
                              side of the machine's Redis keys, the backstop job and the
@@ -259,7 +263,11 @@ packages/backend/            The backend workspace (@birdwatch/factory-backend, 
                              and counts them in Upstash Redis. emails.ts sends invitations
                              and password resets through SendGrid (D76). harnessSessions.ts
                              stores the chat's session records (D122). machines.ts stores the
-                             machine records (17). files.ts starts and finishes uploads to S3,
+                             machine records (17). taskRuns.ts runs board task runs (D150,
+                             migrations/0011): their records, starts, ends, replies, run tokens
+                             and backstop; lib/taskRuns.ts ends and stops runs and moves their
+                             tasks; lib/runScope.ts holds the run scope, what a run token may do;
+                             lib/taskRunText.ts writes the messages a run's turns start with. files.ts starts and finishes uploads to S3,
                              discards them, checks who may read a file, makes previews, and
                              serves the file page's data and the Files list (P144);
                              direct.ts and lib/direct.ts run direct messages between people
@@ -304,7 +312,8 @@ packages/harness-provider/   The harness provider (@birdwatch/factory-harness-pr
                              Code through the Claude Agent SDK. src/runner/: the runner, its
                              program that runs one chat turn on a host. src/machine/: the machine
                              protocol (Redis keys and scripts, signed messages, the sealed API
-                             key), on the server-only subpath /machine. src/supervisor/: the
+                             key and a task run's sealed run token), on the server-only subpath
+                             /machine. src/supervisor/: the
                              supervisor, the always-running program on a machine (17).
                              scripts/embed-runner.ts writes src/runner/files.generated.ts
                              (git-ignored), the runner files the web app copies into each sandbox.

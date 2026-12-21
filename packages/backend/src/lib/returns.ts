@@ -89,6 +89,18 @@ export const returns = {
        * merges them with the replies by time. Only on task roots.
        */
       taskEvents: z.array(taskEventV).optional(),
+      /**
+       * Task runs only (D150): the linked roots the run may not read, by ID and kind only. links,
+       * needs and dependents then list only the roots it may read.
+       */
+      hiddenLinks: z
+        .array(
+          z.strictObject({
+            id: z.string(),
+            kind: z.union([z.literal("thread"), z.literal("task")]),
+          }),
+        )
+        .optional(),
       cursor: z.string(),
       /** Your thread mark: the newest message in the thread you have read; null with no mark. */
       readThrough: z.union([z.number(), z.null()]).optional(),

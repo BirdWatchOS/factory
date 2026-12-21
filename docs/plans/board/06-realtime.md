@@ -537,11 +537,11 @@ happens.
 
 **Today (code).** v1 builds a smaller inbox, worked out when it is read (`lib/reads.ts`), rather than filled at write time. It supports read marks; done and snooze remain planned:
 
-| List     | What it lists                                                                                                          |
-| -------- | ---------------------------------------------------------------------------------------------------------------------- |
-| Mentions | The newest threads that mention the caller's principal or one of its profiles, up to 30, from the `mentions` table.    |
-| Assigned | Open tasks (Backlog, Todo, In Progress, In Review) assigned to the caller's person, up to 100 per status.              |
-| Runs     | Task runs that ended or wait for the caller. It stays empty until task runs are built ([04](./04-tasks.md#task-runs)). |
+| List     | What it lists                                                                                                       |
+| -------- | ------------------------------------------------------------------------------------------------------------------- |
+| Mentions | The newest threads that mention the caller's principal or one of its profiles, up to 30, from the `mentions` table. |
+| Assigned | Open tasks (Backlog, Todo, In Progress, In Review) assigned to the caller's person, up to 100 per status.           |
+| Runs     | Task runs that ended or wait for the caller, up to 50 ([04](./04-tasks.md#task-runs)).                              |
 
 The viewer shows them as the tabs All, Unread, Mentions and Assigned. There are no dedicated inbox item or follow rows, done, snooze or inbox waits. Per-person read marks supply `unread` and `unreadCount`; an assigned task is also unread when someone else assigned or moved it since the person last read it. `markInboxRead` marks the current items read (Proposed, P103). `GET /inbox` returns the three lists with read state and a cursor. The viewer subscribes to the
 same query, so it updates live. The rest of this section is the target.
