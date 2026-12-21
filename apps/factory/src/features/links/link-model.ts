@@ -130,8 +130,17 @@ export function heldEnterPick(
  * next load), so the root that matches what is typed may not be among them yet. The picker
  * keeps the Enter and acts on it when the answer arrives (heldEnterPick).
  */
-export function holdsEnter(key: string, searching: boolean): boolean {
-  return key === "Enter" && searching;
+export function holdsEnter(key: HeldKey, searching: boolean): boolean {
+  // The Enter that confirms an IME composition (Japanese, Chinese, Korean) only ends it.
+  if (key.isComposing || key.keyCode === 229) return false;
+  return key.key === "Enter" && searching;
+}
+
+/** The parts of a keydown that holdsEnter reads. */
+export interface HeldKey {
+  key: string;
+  isComposing?: boolean;
+  keyCode?: number;
 }
 
 /** Accept only a complete positive message number. */

@@ -5,7 +5,7 @@ import { cn } from "@birdwatch/factory-ui/src/lib/utils";
 import type { Editor } from "@tiptap/core";
 import type { EditorView } from "@tiptap/pm/view";
 import { EditorContent, useEditor } from "@tiptap/react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { type Picked, takePastedFiles } from "~/features/files/intake";
 
@@ -66,6 +66,8 @@ function insideCode(view: EditorView): boolean {
  * extensions are built once per editor.
  */
 export function useComposerEditor(config: ComposerEditorConfig): Editor | null {
+  // The label the editor's element shows; it follows config.ariaLabel (the effect below).
+  const label = useRef(config.ariaLabel);
   const [setup] = useState(() => {
     // Mod+Shift+V pastes as plain text, so remember it until the paste arrives.
     let plainPaste = false;
@@ -79,15 +81,16 @@ export function useComposerEditor(config: ComposerEditorConfig): Editor | null {
         onLink: config.onLink,
       }),
       editorProps: {
-        attributes: {
+        // Read again on every transaction, so a new label reaches the element.
+        attributes: (): Record<string, string> => ({
           class: cn(EDITOR_CLASS, config.className),
           role: "textbox",
           "aria-multiline": "true",
-          "aria-label": config.ariaLabel,
+          "aria-label": label.current,
           "aria-autocomplete": "list",
           "aria-haspopup": "listbox",
           ...(config.messageBox ? { "data-message-box": "" } : {}),
-        },
+        }),
         handleKeyDown: (_view: EditorView, event: KeyboardEvent) => {
           if (
             (event.metaKey || event.ctrlKey) &&
@@ -132,7 +135,7 @@ export function useComposerEditor(config: ComposerEditorConfig): Editor | null {
       },
     };
   });
-  return useEditor({
+  const editor = useEditor({
     immediatelyRender: false,
     shouldRerenderOnTransaction: false,
     content: setup.content,
@@ -154,6 +157,16 @@ export function useComposerEditor(config: ComposerEditorConfig): Editor | null {
     onUpdate: ({ editor }) => config.onChange(editor),
     onFocus: ({ editor }) => config.onFocus?.(editor),
   });
+  // A new label ("Message Toan Nguyen, Maya" becomes "Message Toan Nguyen") reaches the mounted
+  // editor: an empty transaction applies its attributes again and repaints the placeholder (the
+  // composers whose words change use the label's words for it too).
+  const ariaLabel = config.ariaLabel;
+  useEffect(() => {
+    if (!editor || editor.isDestroyed || label.current === ariaLabel) return;
+    label.current = ariaLabel;
+    editor.view.dispatch(editor.state.tr.setMeta("addToHistory", false));
+  }, [editor, ariaLabel]);
+  return editor;
 }
 
 /** True while `element` sits in the inert background of an open modal dialog. */

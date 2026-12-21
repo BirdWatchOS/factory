@@ -191,9 +191,17 @@ describe("a task's Linked groups", () => {
     const stale = [titled("71", "[e2e] e2e-dm link C"), titled("72", "[e2e] e2e-dm link D")];
     expect(rankByTitle(stale, "e2e-dm link B")[0]?.id).toBe("71");
     // So Enter does nothing until the search for "e2e-dm link B" answers.
-    expect(holdsEnter("Enter", true)).toBe(true);
-    expect(holdsEnter("ArrowDown", true)).toBe(false);
-    expect(holdsEnter("Enter", false)).toBe(false);
+    expect(holdsEnter({ key: "Enter" }, true)).toBe(true);
+    expect(holdsEnter({ key: "ArrowDown" }, true)).toBe(false);
+    expect(holdsEnter({ key: "Enter" }, false)).toBe(false);
+  });
+
+  it("leaves the Enter that confirms an IME composition alone, even while a search runs", () => {
+    // Chrome: isComposing is still true on the Enter that ends the composition.
+    expect(holdsEnter({ key: "Enter", isComposing: true, keyCode: 13 }, true)).toBe(false);
+    // Safari: compositionend has fired, but the Enter still has keyCode 229.
+    expect(holdsEnter({ key: "Enter", isComposing: false, keyCode: 229 }, true)).toBe(false);
+    expect(holdsEnter({ key: "Enter", isComposing: false, keyCode: 13 }, true)).toBe(true);
   });
 
   it("acts on a held Enter once the search answers, only for a root that matches the text", () => {
