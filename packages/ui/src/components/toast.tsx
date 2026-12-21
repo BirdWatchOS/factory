@@ -111,8 +111,9 @@ function Toasts({
       <Toast.Viewport
         className={cn(
           "fixed z-100 mx-auto flex w-[calc(100%-var(--toast-inset)*2)] max-w-90 [--toast-header-offset:var(--workspace-topbar-height)] [--toast-inset:--spacing(4)] sm:[--toast-inset:--spacing(8)]",
-          // Vertical positioning: top toasts sit below the page header
-          "data-[position*=top]:top-[calc(var(--toast-inset)+var(--toast-header-offset))]",
+          // Vertical positioning: top toasts sit below the page header, and below a page's
+          // toolbar when the page sets --toast-clear-top (the Tasks page's Filter and Display)
+          "data-[position*=top]:top-[max(calc(var(--toast-inset)+var(--toast-header-offset)),var(--toast-clear-top,0px))]",
           "data-[position*=bottom]:bottom-(--toast-inset)",
           // Horizontal positioning
           "data-[position*=left]:left-(--toast-inset)",

@@ -34,6 +34,7 @@ import {
   countsArgs,
   emptyKind,
   emptyText,
+  filteredCounts,
   listGroups,
   NO_FILTERS,
   taskSummary,
@@ -46,6 +47,7 @@ import {
 import { type FilterActor, TaskToolbar } from "~/features/tasks/task-toolbar";
 import { validateBoardSearch } from "~/lib/board-search";
 import { Link, useNavigate, useParams, type Search, useSearch } from "~/lib/router";
+import { useToastsBelow } from "~/lib/toast-place";
 import { useShell } from "~/shell/shell-context";
 
 /** The page's own search, and the board's (?task=, ?thread=, ?message=). */
@@ -59,13 +61,15 @@ export function TasksPage() {
   const navigate = useNavigate();
   const shell = useShell();
   const searchRef = useRef<HTMLInputElement>(null);
+  // Toasts sit below the heading and the toolbar, so Filter and Display stay clickable.
+  const headRef = useRef<HTMLDivElement>(null);
+  useToastsBelow(headRef);
   const [creating, setCreating] = useState<NewTaskPreset | null>(null);
 
   const counts = useQuery({
     ...taskQueries.list(board, countsArgs(search)),
     placeholderData: keepPreviousData,
   });
-  const boardCounts = useQuery(taskQueries.counts(board));
   const actors: FilterActor[] = (useQuery(q.mentionables(board)).data ?? []).map((option) => ({
     actor: option.actor,
     name: option.name,
@@ -167,21 +171,25 @@ export function TasksPage() {
       ]}
       width="readable"
     >
-      <PageHeading
-        title="Tasks"
-        description={taskSummary(boardCounts.data?.counts)}
-        className="mb-4"
-      />
-      <TaskToolbar
-        actors={actors}
-        board={board}
-        counts={counts.data ? viewCounts(search, counts.data.counts) : null}
-        fetching={counts.isPlaceholderData}
-        onChange={change}
-        resultCount={counts.isPending || counts.isError ? null : shownCount}
-        search={search}
-        searchRef={searchRef}
-      />
+      <div ref={headRef}>
+        <PageHeading
+          title="Tasks"
+          description={
+            counts.data ? taskSummary(filteredCounts(search, counts.data.counts)) : undefined
+          }
+          className="mb-4"
+        />
+        <TaskToolbar
+          actors={actors}
+          board={board}
+          counts={counts.data ? viewCounts(search, counts.data.counts) : null}
+          fetching={counts.isPlaceholderData}
+          onChange={change}
+          resultCount={counts.isPending || counts.isError ? null : shownCount}
+          search={search}
+          searchRef={searchRef}
+        />
+      </div>
       {counts.isPending ? (
         <RowSkeleton count={6} label="Loading tasks" />
       ) : counts.isError ? (

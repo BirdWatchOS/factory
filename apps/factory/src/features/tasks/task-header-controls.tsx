@@ -1,8 +1,10 @@
 // The task panel's header, under the title, as in Linear: one row of controls (Status, Priority,
 // Assignee, Labels), the Blocked flag, the task's number (a click copies its link), and the
 // task's "..." menu (Edit title, Copy link, Copy ID, Delete task). The row wraps when the panel
-// is narrow; Status, Priority and Assignee come first, so at phone width they keep the first
-// line. S, P, A, L and I act here while the panel is open (task-keys.ts).
+// is narrow. At phone width Priority and Assignee show their icon alone, so Status, Priority and
+// Assignee share the first line, and Labels, the Blocked flag and the number start a second one.
+// The menus open as dropdowns that fit the screen there, not as bottom sheets. S, P, A, L and I
+// act here while the panel is open (task-keys.ts).
 import { anchoredToastManager, toastManager } from "@birdwatch/factory-ui/src/components/toast";
 import { Button } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/button";
 import {
@@ -70,7 +72,11 @@ export function TaskHeaderControls({
   const blocked = blockedLabel(root);
   const disabled = !canEdit;
   return (
-    <div className="flex min-w-0 flex-wrap items-center gap-1.5 pt-1" data-task-controls="">
+    <div
+      // The line break below is a line of its own, between two gaps: half gaps at phone width.
+      className="flex min-w-0 flex-wrap items-center gap-1.5 pt-1 max-sm:gap-y-0.75"
+      data-task-controls=""
+    >
       <StatusMenu
         disabled={disabled}
         onPick={(status) => change({ status })}
@@ -93,6 +99,8 @@ export function TaskHeaderControls({
         place="header"
         {...control("assignee")}
       />
+      {/* At phone width the rest starts a second line. */}
+      <span aria-hidden="true" className="h-0 basis-full sm:hidden" />
       <LabelsMenu disabled={disabled} root={root} {...control("labels")} />
       {sendToAgent}
       {blocked ? (

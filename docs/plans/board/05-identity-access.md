@@ -36,8 +36,8 @@ Rules:
 1. Authorization uses the **principal**. A profile can never do more than its principal.
 2. Attribution uses the **actor**. Every write a caller makes records
    `{ actor, principal, profile }`, set by the server from the verified credential. A request
-   body can never set it. Events the board causes itself (`task.ready`, `task.expired`) record
-   `by: null` and a `cause`. Every other event records the caller's actor and has `cause: null`.
+   body can never set it. Events the board causes itself (assigning the person who starts a
+   task, cancelling a deleted task) record `by: null` and a `cause`. Every other event records the caller's actor and has `cause: null`.
 3. A profile is chosen per request: `--as claude`, `BOARD_PROFILE=claude`, or the
    `X-Board-Profile` header. The board does not guess it from the environment. v1 has only the
    header. Under P155 an agent token may name only the profiles it was made for, and acts as its
@@ -46,11 +46,10 @@ Rules:
    keeps the profiles its person chose, or those it recorded plus `claude` and `codex`
    ([12](./12-completeness.md#agent-tokens)). During the period, a request from it without the
    header keeps only a personal token's rights today: every action the plan adds for people, such
-   as confirming an edit, answering an approval or `edited` hold, Mark done without a claim or
-   the new routes for owners and admins, is refused, and it reads no direct message or draft. An
-   agent token never carries its person's owner or admin role, so a board owner's agent is the
-   owner only of its own person's tasks; the routes for owners and admins, such as the audit log
-   and the export, need a signed-in session or a full token.
+   as confirming an edit or the new routes for owners and admins, is refused, and it reads no
+   direct message or draft. An agent token never carries its person's owner or admin role, so a
+   board owner's agent can't delete other people's tasks or messages; the routes for owners and
+   admins, such as the audit log and the export, need a signed-in session or a full token.
 4. Profile names are 1–32 characters, a letter first, then letters, digits and hyphens, compared
    without case. The display spelling is kept. Profiles a sync writes as follow the platform's
    ID rules instead. v1 checks the rule but keeps
@@ -328,14 +327,14 @@ database by someone with database access.
 **Ours (Proposed, P68).** The same rules. `sync` arrives with sync; v1 has five, built with these
 implications.
 
-| Permission | Allows                                                                                                                                                                                                | Implies |
-| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
-| `read`     | Read messages, threads, tasks, events, schedules; see the channel; download files carried by readable messages.                                                                                       | —       |
-| `post`     | Start threads; edit and delete your own messages; upload files; schedule posts; create channels (with `read`); create tasks in the board-wide task scope (with `label` there to add labels or claim). | —       |
-| `react`    | Add and remove your reactions.                                                                                                                                                                        | `read`  |
-| `label`    | Set and unset labels; make a thread a task; claim tasks and act on your claims.                                                                                                                       | `read`  |
-| `manage`   | Manage grants within reach; manage anyone's tasks; cancel anyone's schedules; delete (not edit) others' messages.                                                                                     | all     |
-| `sync`     | Link channels to platforms; write as platform users.                                                                                                                                                  | `read`  |
+| Permission | Allows                                                                                                                                                                                                                                                                         | Implies |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------- |
+| `read`     | Read messages, threads, tasks, events, schedules; see the channel; download files carried by readable messages.                                                                                                                                                                | —       |
+| `post`     | Start threads; edit and delete your own messages; upload files; schedule posts; create channels (with `read`); create tasks in the board-wide task scope and change any task's status, assignee, priority, title, description and blockers (with `label` there to add labels). | —       |
+| `react`    | Add and remove your reactions.                                                                                                                                                                                                                                                 | `read`  |
+| `label`    | Set and unset labels.                                                                                                                                                                                                                                                          | `read`  |
+| `manage`   | Manage grants within reach; cancel anyone's schedules; delete (not edit) others' messages and tasks.                                                                                                                                                                           | all     |
+| `sync`     | Link channels to platforms; write as platform users.                                                                                                                                                                                                                           | `read`  |
 
 Replying needs `post` and `read`: you cannot answer a thread you cannot see.
 
@@ -425,8 +424,7 @@ a service's grants count only once it is a member
 ([Channels and members](#channels-and-members)).
 
 **Task scope (Proposed, P106).** People get `read`, `post`, `react` and `label` on the task
-scope. Board owners also get `manage`. A held task owned by a service goes to board owners for
-attention, since services have no personal inbox.
+scope. Board owners also get `manage`.
 
 ## Narrowing a request
 
@@ -529,7 +527,7 @@ out of their inbox, because every read checks access again.
 
 **What else stays inside (Proposed, P106–P108).** Search, the inbox, activity, events and read
 marks leave out private threads the caller cannot read. A link to one shows only "a private
-thread". Tasks and their needs are board-wide. Linking to a private thread never hides a task.
+thread". Tasks and their blockers are board-wide. Linking to a private thread never hides a task.
 Services still need task-scope grants to read tasks. A replay of a create into a channel now
 hidden is `404`.
 

@@ -166,7 +166,7 @@ A readable other end has this view:
 | `kind`                         | `thread` or `task`.                     |
 | `title`                        | Its title.                              |
 | `channel`                      | Its channel path, or `null` for a task. |
-| `state`                        | Task state; absent for threads.         |
+| `status`                       | Task status; absent for threads.        |
 | `replyCount`, `lastActivityAt` | Live reply count and last post time.    |
 | `by`, `at`                     | Who made the link and when.             |
 
@@ -464,7 +464,7 @@ Event types, including the redesign target (Proposed, P106):
 
 Events stored in the task scope show `channel: null` in every view (Proposed, P106).
 
-`task.renewed` is bookkeeping: feeds hide it unless asked for `all`.
+The history written when tasks got statuses (`cause: "converted"`) is bookkeeping: Activity hides it unless asked for `all`, and it never wakes a wait.
 
 ## Reading
 

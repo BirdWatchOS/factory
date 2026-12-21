@@ -12,9 +12,10 @@ is the protocol: the statuses and who may move them, priority (Decided
 the order the work is built in. What people see is in
 [12: Tasks](./12-completeness.md#tasks).
 
-Everything here is **Proposed** unless it says otherwise. Today's code still runs the claim
-protocol (`packages/backend/src/lib/tasks.ts`, [docs/board/api.md](../../board/api.md#tasks));
-this doc describes the target that replaces it.
+Everything here is **Proposed** unless it says otherwise. The code has the statuses, priority,
+assignees, blockers and the conversion (`packages/backend/src/lib/tasks.ts`,
+[docs/board/api.md](../../board/api.md#tasks)); task runs, the description's save and history,
+the Linked section and changing many tasks at once are still to build.
 
 ## What a task is
 
@@ -478,7 +479,7 @@ reloads. The release note tells people to reload. Every later release reloads ol
 - **Agents as assignees.** The assignee is always a person; the agent working shows as the run.
 - **Holds.** Questions are replies with a mention; review is In Review.
 - **Cross-board tasks and moving threads.** As before, out of scope.
-- **Ownership transfer.** There is no task owner any more; reassigning covers it.
+- **Ownership transfer.** Tasks have no owner; reassigning covers it.
 - **A run that sets Done.** A person closes the task; an owner setting may allow it later.
 - **Live co-editing of the description.** One person at a time (D153); merges make collisions rare.
 - **Spend limits for task runs.** None for now (D156); the kill switch, the time and continue
