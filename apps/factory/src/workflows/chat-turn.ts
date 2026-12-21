@@ -18,6 +18,7 @@ import { HookConflictError } from "workflow/errors";
 import { type HostRef, hostOf } from "../harness/hosts";
 import {
   appendEvents,
+  currentTool,
   finishTurn,
   idleFacts,
   lockTurn,
@@ -149,13 +150,15 @@ async function runTurn(input: ChatTurnInput): Promise<TurnEnding> {
     let seenAlive = false;
     // Checks in a row that could not read Redis.
     let unknowns = 0;
+    // A task run's current tool, as its last hint named it (design 2.10).
+    let tool: string | null = null;
     for (;;) {
       const delay = checkDelayMs(checks);
       checks += 1;
       sinceKeepAwake += delay;
       await sleep(delay);
       const wake = sinceKeepAwake >= KEEP_AWAKE_EVERY_MS;
-      const state = await checkTurn({
+      const checked = await checkTurn({
         sessionId,
         turnId,
         attempt,
@@ -163,7 +166,10 @@ async function runTurn(input: ChatTurnInput): Promise<TurnEnding> {
         startedAt,
         launchedAt: launched.launchedAt,
         keepAwake: wake && onSandbox,
+        ...(input.taskRun ? { taskRun: { run: input.taskRun.run, tool } } : {}),
       });
+      const state = checked.state;
+      tool = checked.tool;
       if (state === "unknown") {
         unknowns += 1;
         if (unknowns < MAX_UNKNOWN_CHECKS) continue;
@@ -293,14 +299,25 @@ interface CheckArgs {
   launchedAt: number;
   /** Also extend the sandbox's Vercel run when the runner is alive. */
   keepAwake: boolean;
+  /** A task run's chat turn: its run, and the tool its last hint named. */
+  taskRun?: { run: string; tool: string | null };
+}
+
+interface CheckResult {
+  state: CheckState;
+  /** A task run's current tool after this check (null otherwise). */
+  tool: string | null;
 }
 
 /**
  * Reads the chat turn's keys and decides what the chat turn is doing. A failed Redis read gives
- * unknown instead of failing the step, so a short Redis outage only costs a check.
+ * unknown instead of failing the step, so a short Redis outage only costs a check. While a task
+ * run's runner is alive, it also reads the run's current tool and, when that changed, publishes
+ * the run's tool hint (taskRuns.runTool): at most once a check, so at most every 10 s.
  */
-async function checkTurn(args: CheckArgs): Promise<CheckState> {
+async function checkTurn(args: CheckArgs): Promise<CheckResult> {
   "use step";
+  const tool = args.taskRun?.tool ?? null;
   let facts: Awaited<ReturnType<typeof turnFacts>>;
   try {
     facts = await turnFacts(args.sessionId, args.turnId);
@@ -308,7 +325,7 @@ async function checkTurn(args: CheckArgs): Promise<CheckState> {
     console.warn(
       `checkTurn ${args.sessionId}: ${error instanceof Error ? error.message : String(error)}`,
     );
-    return "unknown";
+    return { state: "unknown", tool };
   }
   const state = decideCheck({
     ...facts,
@@ -320,7 +337,34 @@ async function checkTurn(args: CheckArgs): Promise<CheckState> {
     startedAt: args.startedAt,
   });
   if (state === "alive" && args.keepAwake) await keepAwake(sandboxName(args.sessionId));
-  return state;
+  if (state !== "alive" || !args.taskRun) return { state, tool };
+  return { state, tool: await noteRunTool(args.taskRun.run, args.sessionId, args.turnId, tool) };
+}
+
+/**
+ * Publishes a task run's tool hint when its current tool changed, and returns the tool the
+ * run's last hint names. Errors are only logged: the run card then shows the older tool a
+ * little longer.
+ */
+async function noteRunTool(
+  run: string,
+  sessionId: string,
+  turnId: string,
+  last: string | null,
+): Promise<string | null> {
+  try {
+    const tool = await currentTool(sessionId, turnId);
+    if (tool === last) return last;
+    const [{ runMutation }, taskRuns] = await Promise.all([
+      import("@birdwatch/factory-backend/functions"),
+      import("@birdwatch/factory-backend/taskRuns"),
+    ]);
+    await runMutation(taskRuns.runTool, { run, turnId, tool: tool?.slice(0, 200) ?? null });
+    return tool;
+  } catch (error) {
+    console.warn(`noteRunTool ${run}: ${error instanceof Error ? error.message : String(error)}`);
+    return last;
+  }
 }
 
 /**

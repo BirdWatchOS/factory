@@ -525,6 +525,12 @@ task runs use machines only and no sandbox code is built for them.
   which ends the run, makes it wait for a reply, or starts its next turn. The board applies only
   the end of the run's current chat turn, once, so an older chat turn never changes a newer run
   in the same session. The step is skipped when an automatic continue took the run over.
+- **How the board follows the run.** Each state change (starting, working, waiting, working again
+  for the next turn, ended) sends the board's live update, so every open tab loads the task's run
+  summary again, and a light run hint on the board's channel. While the runner is alive, the
+  heartbeat check also reads the chat turn's newest unfinished tool call from the session's events
+  and, when it changed, publishes a run hint with its name (`taskRuns.runTool`): at most once a
+  check, so at most every 10 seconds. The run card shows that name; nothing stores it.
 - **One chat turn at a time in a session.** Send, or a reply that starts a new run after a
   completed one, reuses the session only while no chat turn runs in it. Otherwise it is refused:
   "The last run on this task is still stopping. Try again in a moment." A reply's new run is

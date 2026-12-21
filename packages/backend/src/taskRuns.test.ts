@@ -12,6 +12,7 @@ import { BoardError } from "./lib/errors";
 import { sha256Hex } from "./lib/hash";
 import { READS_EPOCH_MS } from "./lib/readState";
 import { setTaskRunHooks } from "./lib/taskRuns";
+import { boardTopic } from "./realtime";
 import { addBoard, addPerson, newTest, type Test, type TestClient } from "./test/setup";
 
 const board = "main";
@@ -721,6 +722,52 @@ describe("asking and replies", () => {
       (await s.t.mutation(api.taskRuns.afterReply, { board, task: Number(s.task.id), n: n3 }))
         .action,
     ).toBe("none");
+  });
+
+  test("each state change sends the board a changed event; the current tool only its hint", async () => {
+    const s = await setup();
+    const { run, turn, token } = await startedRun(s);
+    const topic = boardTopic(board);
+    const changedSince = async (mark: number) => {
+      await s.t.finishAfterWork();
+      return s.t.published.slice(mark).some((p) => p.channels.includes(topic));
+    };
+    // Starting → working (the runner started).
+    let mark = s.t.published.length;
+    await s.t.mutation(api.taskRuns.turnRunning, { run: turn.run, turnId: turn.turnId });
+    expect(await changedSince(mark)).toBe(true);
+    // The current tool: a hint with the tool, no changed event; another turn's tool is ignored.
+    await s.t.finishAfterWork();
+    mark = s.t.published.length;
+    const hints = s.t.hints.length;
+    await s.t.mutation(api.taskRuns.runTool, { run: turn.run, turnId: turn.turnId, tool: "Bash" });
+    await s.t.mutation(api.taskRuns.runTool, { run: turn.run, turnId: "other", tool: "Edit" });
+    expect(await changedSince(mark)).toBe(false);
+    expect(s.t.hints.slice(hints).map((h) => h.hint)).toEqual([
+      { kind: "run", task: s.task.id, run: run.id, state: "working", tool: "Bash" },
+    ]);
+    // Working → waiting (the turn that asked ended).
+    await fetchApi(`boards/${board}/tasks/${s.task.id}/ask`, token, {
+      method: "POST",
+      body: JSON.stringify({ question: "Which tone?" }),
+    });
+    await s.t.finishAfterWork();
+    mark = s.t.published.length;
+    await s.t.mutation(api.taskRuns.turnEnded, {
+      run: turn.run,
+      turnId: turn.turnId,
+      turn: { outcome: "completed" },
+    });
+    expect(await changedSince(mark)).toBe(true);
+    expect((await taskOf(s)).run?.state).toBe("waiting");
+    // Waiting → working (a reply started the next turn).
+    const n = await replyMentioning(s, s.maya);
+    await s.t.finishAfterWork();
+    mark = s.t.published.length;
+    const next = await s.t.mutation(api.taskRuns.afterReply, { board, task: Number(s.task.id), n });
+    expect(next.action).toBe("turn");
+    expect(await changedSince(mark)).toBe(true);
+    expect((await taskOf(s)).run?.state).toBe("working");
   });
 
   test("after a completed run: the machine's owner starts a new run in the same session", async () => {

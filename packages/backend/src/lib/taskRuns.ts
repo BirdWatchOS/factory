@@ -124,12 +124,39 @@ export async function latestRunOf(db: Db, boardId: string, n: number): Promise<T
   );
 }
 
-/** Publishes the light hint of a run's state (realtime-channels.ts LiveHint) after the commit. */
+/**
+ * A run's state changed: publishes its light hint (realtime-channels.ts LiveHint) and a board
+ * changed event after the commit. The task views carry the run's summary (task.run: the run chip,
+ * the run card and its Reply box, the Inbox's "Waiting for you"), and a changed event is what
+ * makes the browsers load those again; the hint alone reaches only the run card's own reads.
+ */
 export function hintRun(
+  ctx: Pick<BoardWrite["ctx"], "after" | "changed">,
+  board: Pick<Board, "key">,
+  run: Pick<TaskRun, "id" | "taskN" | "state">,
+): void {
+  ctx.changed(boardTopic(board.key));
+  publishRunHint(ctx, board, run, null);
+}
+
+/**
+ * The run's current tool changed (the chat turn's heartbeat check, at most once a check): the
+ * light hint alone, no changed event, so the board's lists are not loaded again.
+ */
+export function hintRunTool(
   ctx: Pick<BoardWrite["ctx"], "after">,
   board: Pick<Board, "key">,
   run: Pick<TaskRun, "id" | "taskN" | "state">,
-  tool: string | null = null,
+  tool: string | null,
+): void {
+  publishRunHint(ctx, board, run, tool);
+}
+
+function publishRunHint(
+  ctx: Pick<BoardWrite["ctx"], "after">,
+  board: Pick<Board, "key">,
+  run: Pick<TaskRun, "id" | "taskN" | "state">,
+  tool: string | null,
 ): void {
   const hint: LiveHint = {
     kind: "run",

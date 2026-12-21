@@ -1,6 +1,9 @@
 // The run hints on the board's channel (realtime-channels.ts LiveHint, kind "run"): a task run
-// changed state, or its current tool. The run card shows the tool from here, and a state change
-// fetches the task's run summary again; the board's lists follow the board's own changed events.
+// changed state, or its current tool (the chat turn's heartbeat check, at most every 10 s). The
+// run card shows the tool from here. A state change fetches the run card's details, the Agent runs
+// dialog and the Send menu's options again; the task views' run summary (the run chip, the run
+// card's state and Reply box, the Inbox) follows the board's changed event, which the server sends
+// with each state change.
 import type { QueryClient } from "@tanstack/react-query";
 import { useSyncExternalStore } from "react";
 
@@ -47,7 +50,7 @@ export function useRunTool(run: string | null): string | null {
   );
 }
 
-/** Fetches again every loaded copy of this task's run summary and its Send menu options. */
+/** Fetches again every loaded copy of this task's run details, its runs and its Send options. */
 export function refreshTaskRun(queryClient: QueryClient, task: string): void {
   void queryClient.invalidateQueries({
     predicate: (query) => {
@@ -59,7 +62,11 @@ export function refreshTaskRun(queryClient: QueryClient, task: string): void {
         return (parts.args as { task?: unknown }).task === task;
       }
       const [scope, kind, , id] = query.queryKey;
-      return scope === taskRunKeys.availability[0] && kind === "options" && id === task;
+      return (
+        scope === taskRunKeys.availability[0] &&
+        (kind === "options" || kind === "list") &&
+        id === task
+      );
     },
   });
 }

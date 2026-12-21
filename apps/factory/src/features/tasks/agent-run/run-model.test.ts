@@ -17,6 +17,7 @@ import {
   namesList,
   needsStopConfirm,
   pickMachine,
+  powerLine,
   readsLine,
   replyNote,
   runChip,
@@ -284,12 +285,28 @@ describe("the company's API key stays out of a task's reach (design 2.9)", () =>
 
 describe("refusals and replies", () => {
   it("turns the server's refusals into the design's words", () => {
-    const task = { id: "12", status: "done" as const };
+    const task = { id: "12" };
     expect(sendRefusalText("run_active", "", task)).toBe("A run is already working on this task.");
-    expect(sendRefusalText("task_finished", "", task)).toBe("#12 is Done. Move it to Todo first.");
+    // The server's message names the status; the tab's own copy of the task is stale.
+    expect(sendRefusalText("task_finished", "#12 is Done.", task)).toBe(
+      "#12 is Done. Move it to Todo first.",
+    );
+    expect(sendRefusalText("task_finished", "", task)).toBe(
+      "#12 is finished. Move it to Todo first.",
+    );
     expect(
       sendRefusalText("supervisor_outdated", "Restart maya-box to run tasks on it.", task),
     ).toBe("Restart maya-box to run tasks on it.");
+  });
+
+  it("says when the picked machine adds a wait", () => {
+    expect(powerLine("Maya's box", "stopped")).toBe(
+      "Maya's box is stopped: it starts when you send, and the run waits while it boots.",
+    );
+    expect(powerLine("Maya's box", "absent")).toContain("is stopped");
+    expect(powerLine("Maya's box", "stopping")).toContain("starts again when you send");
+    expect(powerLine("Maya's box", "running")).toBeNull();
+    expect(powerLine("Maya's box", "starting")).toBeNull();
   });
 
   it("says when a reply that mentions the agent will not reach it", () => {

@@ -36,11 +36,13 @@ import { SelectionBar } from "../tasks/selection/selection-bar";
 import { useKeepListed, useSelectionKeys, useSelectionScope } from "../tasks/selection/selection";
 import { InboxRow } from "./inbox-row";
 import {
+  clearsOnReply,
   type InboxItem,
   inboxCounts,
   inboxItems,
   inboxQuery,
   type InboxTab,
+  markableCount,
   newestInThread,
 } from "./queries";
 
@@ -106,7 +108,7 @@ export function InboxList({
       const active = document.activeElement;
       const root = active?.closest<HTMLElement>("[data-inbox-root]")?.dataset.inboxRoot;
       const item = root ? items.find((candidate) => candidate.root === root) : undefined;
-      if (item?.unread) markRead(item);
+      if (item?.unread && !clearsOnReply(item)) markRead(item);
     },
     { preventDefault: true, ignoreEventWhen: keyboardBusy },
   );
@@ -195,6 +197,8 @@ export function InboxHeaderActions({ board }: { board: string }) {
   const { data } = useQuery(inboxQuery(board));
   const markAll = useMarkInboxRead();
   const unread = data ? inboxCounts(data).unread : 0;
+  // "Waiting for you" items stay until you reply, so they leave nothing to mark read.
+  const markable = data ? markableCount(data, unread) : 0;
   return (
     <>
       <Tooltip>
@@ -203,13 +207,13 @@ export function InboxHeaderActions({ board }: { board: string }) {
           render={
             <span
               className="me-1 inline-flex rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              tabIndex={unread === 0 ? 0 : undefined}
+              tabIndex={markable === 0 ? 0 : undefined}
             />
           }
         >
           <Button
             aria-label="Mark all read"
-            disabled={unread === 0}
+            disabled={markable === 0}
             onClick={() => markAll(board)}
             size="compact"
             variant="outline"
@@ -218,7 +222,13 @@ export function InboxHeaderActions({ board }: { board: string }) {
             <span className="max-sm:hidden">Mark all read</span>
           </Button>
         </TooltipTrigger>
-        <TooltipPopup>{unread > 0 ? "Mark all read" : "Nothing unread"}</TooltipPopup>
+        <TooltipPopup>
+          {markable > 0
+            ? "Mark all read"
+            : unread > 0
+              ? "Waiting items clear when you reply"
+              : "Nothing unread"}
+        </TooltipPopup>
       </Tooltip>
     </>
   );

@@ -42,6 +42,8 @@ function isFinal(error: unknown): boolean {
 export const taskRunKeys = {
   availability: ["task-runs", "availability"] as const,
   options: (board: string, task: string) => ["task-runs", "options", board, task] as const,
+  /** A task's runs, paged (the Agent runs dialog, runs-list.tsx). */
+  list: (board: string, task: string) => ["task-runs", "list", board, task] as const,
   events: (run: string) => ["task-runs", "events", run] as const,
 };
 
@@ -71,15 +73,6 @@ export function optionsQuery(board: string, task: string) {
 /** A task's latest run, for the run card (null when it has none). */
 export function taskRunQuery(board: string, task: string) {
   return boardQuery(api.taskRuns.forTask, { board, task });
-}
-
-/** Every run of a task, newest first (the "..." menu's Agent runs). */
-export function taskRunsQuery(board: string, task: string, before?: string) {
-  return boardQuery(api.taskRuns.listForTask, {
-    board,
-    task,
-    ...(before !== undefined ? { before } : {}),
-  });
 }
 
 /** The board's runs for owners (Settings → Agent runs), newest first. */

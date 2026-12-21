@@ -15,7 +15,12 @@ import {
 } from "@birdwatch/factory-harness-provider";
 import { Redis } from "@upstash/redis";
 
-import { TURN_OUTCOMES, type TurnEndedFacts, turnEndIn } from "../workflows/turn-check";
+import {
+  currentToolIn,
+  TURN_OUTCOMES,
+  type TurnEndedFacts,
+  turnEndIn,
+} from "../workflows/turn-check";
 
 /** The most events one read returns. */
 export const READ_LIMIT = 500;
@@ -158,6 +163,15 @@ export async function turnFacts(
     .get<string>(chatKeys.stop(sessionId))
     .exec();
   return { done: Number(done) > 0, beat: beat ?? null, stop: stop ?? null };
+}
+
+/** How many of the newest events currentTool reads. */
+const TOOL_PAGE = 50;
+
+/** A task run's current tool, from the session's newest events (turn-check.ts currentToolIn). */
+export async function currentTool(sessionId: string, turnId: string): Promise<string | null> {
+  const entries = await redisClient().xrevrange(chatKeys.events(sessionId), "+", "-", TOOL_PAGE);
+  return currentToolIn(eventsFromEntries(entries), turnId);
 }
 
 /** How many events each read of turnEnding takes, newest first. */

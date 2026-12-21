@@ -5,7 +5,9 @@
 // "Failed" with the reason). Everyone who can read the task sees it. Reply (while the run waits
 // for an answer) posts a reply that mentions the agent, which starts its next turn. Stop, Show
 // instructions (the first message as the agent got it, and the sender's note), Show work (the
-// sender only) and Send again (after an end). It follows the run's live hints (run-hints.ts).
+// sender only) and Send again (after an end, while the header's Send menu can open). It follows
+// the run's live hints (run-hints.ts) for the current tool; the board's changed events bring each
+// new state in the task view's summary.
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
 import { Button } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/button";
 import { Textarea } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/textarea";
@@ -32,7 +34,7 @@ import {
   type RunSummary,
 } from "./run-model";
 import { RunWork } from "./run-work";
-import { openSendMenu } from "./send-to-agent";
+import { openSendMenuFor, useSendMenuAvailable } from "./send-menu";
 import { StopRunButton } from "./stop-run";
 
 type TaskEvents = ReadonlyArray<{ type: string; payload?: unknown }>;
@@ -97,6 +99,8 @@ function RunCardBody({
   );
   const isSender = summary.sender === me.principal;
   const finished = root.task?.status === "done" || root.task?.status === "canceled";
+  // Send again opens the header's Send menu, so it shows only while that menu can open.
+  const sendable = useSendMenuAvailable(root.board, root.id);
   const failed = !open && summary.outcome !== "completed";
 
   return (
@@ -107,6 +111,7 @@ function RunCardBody({
         failed && "border-destructive/30",
       )}
       data-run-card={open ? "open" : "ended"}
+      tabIndex={-1}
     >
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <BotIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
@@ -120,8 +125,13 @@ function RunCardBody({
         </span>
         <span className="ms-auto flex items-center gap-1">
           {open && canPost ? <StopRunButton root={root} run={summary} /> : null}
-          {!open && canPost && !finished ? (
-            <Button onClick={() => openSendMenu()} size="xs" type="button" variant="outline">
+          {!open && canPost && !finished && sendable ? (
+            <Button
+              onClick={() => openSendMenuFor(root.board, root.id)}
+              size="xs"
+              type="button"
+              variant="outline"
+            >
               <RotateCwIcon aria-hidden="true" />
               Send again
             </Button>

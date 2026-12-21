@@ -1038,9 +1038,10 @@ export function setTasksEverywhere(
 export type RunSummary = NonNullable<TaskView["run"]>;
 
 /**
- * Shows Send to agent at once: the task gets a "starting" run (the run chip says so), and a task
- * in Backlog or Todo moves to In Progress, assigned to the sender when nobody is, as the server's
- * start does (lib/tasks.ts, cause agent_run). A refused Send puts everything back (data/writes.ts).
+ * Shows Send to agent at once: the task gets a "starting" run (the run chip says so), a task in
+ * Backlog or Todo moves to In Progress, and a task nobody is assigned to is assigned to the
+ * sender, whatever its status, as the server's start does (taskRuns.ts, serverStatusMove and
+ * serverAssign, cause agent_run). A refused Send puts everything back (data/writes.ts).
  */
 export function startRunEverywhere(
   store: OptimisticLocalStore,
@@ -1052,8 +1053,14 @@ export function startRunEverywhere(
 ): void {
   const task = findMessage(store, board, id)?.task;
   if (!task) return;
-  if (task.status === "backlog" || task.status === "todo") {
-    patchTaskEverywhere(store, board, id, { status: "in_progress" }, me, now);
+  const change: TaskChange = {
+    ...(task.status === "backlog" || task.status === "todo"
+      ? { status: "in_progress" as const }
+      : {}),
+    ...(task.assignee === null ? { assignee: me.principal } : {}),
+  };
+  if (change.status !== undefined || change.assignee !== undefined) {
+    patchTaskEverywhere(store, board, id, change, me, now);
   }
   patchMessageEverywhere(store, board, id, (m) =>
     m.task ? { ...m, task: { ...m.task, run } } : m,

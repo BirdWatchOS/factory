@@ -10,6 +10,7 @@ import type {
   TaskRunMachine,
   TaskRunOptionsResponse,
 } from "~/harness/api-types";
+import type { MachineView } from "~/harness/machine-api-types";
 import type { api, FunctionReturnType } from "~/lib/api";
 import { TASK_STATUS_IDS, type TaskStatus, type TaskView } from "~/lib/board";
 
@@ -217,6 +218,24 @@ export function machineNote(machine: TaskRunMachine): string | null {
   return null;
 }
 
+/**
+ * The Send menu's line about the picked machine's power state (its word as host-menu.tsx says it
+ * in the menu), when sending adds a wait: null for a running or starting machine.
+ */
+export function powerLine(name: string, power: MachineView["power"]): string | null {
+  switch (power) {
+    case "stopped":
+    case "absent":
+      return `${name} is stopped: it starts when you send, and the run waits while it boots.`;
+    case "stopping":
+      return `${name} is stopping: it starts again when you send, and the run waits while it boots.`;
+    case "other":
+      return `${name} is unavailable right now.`;
+    default:
+      return null;
+  }
+}
+
 /** "Maya", "Maya and Toan", "Maya, Toan and Jonas", "Maya, Toan and 2 others". */
 export function namesList(names: readonly string[]): string {
   if (names.length <= 1) return names[0] ?? "";
@@ -308,18 +327,15 @@ export function startBody(input: {
 
 /**
  * The toast for a refused Send (design 14), from the server's error code and message. The
- * optimistic chip and status are undone before it shows.
+ * optimistic chip and status are undone before it shows. A finished task's status comes from the
+ * server's message ("#12 is Done."): the tab's own copy of the task was still open when it sent.
  */
-export function sendRefusalText(
-  code: string,
-  message: string,
-  task: { id: string; status: TaskStatus },
-): string {
+export function sendRefusalText(code: string, message: string, task: { id: string }): string {
   switch (code) {
     case "run_active":
       return "A run is already working on this task.";
     case "task_finished":
-      return `#${task.id} is ${taskStatusLabel(task.status)}. Move it to Todo first.`;
+      return `${message.trim() || `#${task.id} is finished.`} Move it to Todo first.`;
     case "runs_disabled":
       return "Sending tasks to an agent is turned off.";
     case "no_machine":

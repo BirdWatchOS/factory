@@ -99,6 +99,32 @@ function runItem(run: InboxRun): InboxItem {
 }
 
 /**
+ * A "Waiting for you" item: it stays until you reply to the agent, so it has no Mark read, E
+ * skips it and Mark all read leaves it.
+ */
+export function clearsOnReply(item: InboxItem): boolean {
+  return item.kind === "run" && item.run.reason === "waiting";
+}
+
+/**
+ * How many of the `unread` threads (inboxCounts) Mark all read clears: all but those whose only
+ * unread item is a "Waiting for you".
+ */
+export function markableCount(inbox: InboxData, unread: number): number {
+  const others = new Set([
+    ...inbox.mentions.filter((m) => m.unread).map((m) => m.thread.root.id),
+    ...inbox.assigned.filter((t) => t.unread).map((t) => t.root.id),
+    ...inbox.runs.filter((r) => r.unread && r.reason !== "waiting").map((r) => r.thread.root.id),
+  ]);
+  const waitingOnly = new Set(
+    inbox.runs
+      .filter((r) => r.unread && r.reason === "waiting" && !others.has(r.thread.root.id))
+      .map((r) => r.thread.root.id),
+  );
+  return Math.max(0, unread - waitingOnly.size);
+}
+
+/**
  * Mentions, assignments and runs, newest first. All and Unread show each thread once: a run item
  * stands for its task (it says the most), else the newest item. Runs show in All and Unread only.
  */

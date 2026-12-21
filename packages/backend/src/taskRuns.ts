@@ -41,6 +41,7 @@ import {
   endRun,
   ensureRunActor,
   hintRun,
+  hintRunTool,
   latestRunOf,
   MAX_TURNS,
   onRunBoard,
@@ -886,6 +887,26 @@ export const turnRunning = internalMutation({
           returning *`,
     );
     if (run) hintRun(ctx, await boardById(ctx.db, run.boardId), run);
+    return null;
+  },
+});
+
+/**
+ * The run's current tool, as the chat turn's heartbeat check read it from the session's events
+ * (the newest tool call of the chat turn that has not finished; null when none is running). Only
+ * a light hint: the run card shows the name, and nothing is stored. Nothing when the run has
+ * ended or this chat turn is not its current one.
+ */
+export const runTool = internalMutation({
+  args: { run: z.string(), turnId: z.string(), tool: z.string().max(200).nullable() },
+  returns: z.null(),
+  handler: async (ctx, a) => {
+    if (!/^[0-9a-f-]{36}$/i.test(a.run)) return null;
+    const run = await ctx.db.maybe<TaskRun>(
+      sql`select * from task_runs
+          where id = ${a.run}::uuid and ended_at is null and turn_id = ${a.turnId}`,
+    );
+    if (run) hintRunTool(ctx, await boardById(ctx.db, run.boardId), run, a.tool);
     return null;
   },
 });

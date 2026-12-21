@@ -207,6 +207,25 @@ export function turnEndIn(
 }
 
 /**
+ * A task run's current tool, for its run card (design 2.10): among a page of the session's
+ * events (any order), the newest tool call of this chat turn that has not finished, by the
+ * harness's own name. Null when none runs, or when the page reaches the chat turn's own
+ * turn.requested first.
+ */
+export function currentToolIn(events: readonly HarnessEvent[], turnId: string): string | null {
+  const newestFirst = [...events].sort((a, b) => b.seq - a.seq);
+  const finished = new Set<string>();
+  for (const event of newestFirst) {
+    if (event.type === "turn.requested" && event.turnId === turnId) return null;
+    if (event.type !== "item.started" && event.type !== "item.completed") continue;
+    if (event.turnId !== turnId || event.item.kind !== "tool") continue;
+    if (event.type === "item.completed") finished.add(event.item.id);
+    else if (!finished.has(event.item.id)) return event.item.name;
+  }
+  return null;
+}
+
+/**
  * What a task run's end step tells the backend (taskRuns.turnEnded) about the chat turn's end:
  * its outcome, its error message, its cost, and whether it reached the chat turn time limit and
  * an automatic continue carries the run on. No turn.ended at all: none.

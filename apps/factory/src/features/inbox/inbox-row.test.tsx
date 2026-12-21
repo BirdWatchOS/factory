@@ -297,6 +297,42 @@ describe("Inbox row triage", () => {
   });
 });
 
+describe("Inbox row runs", () => {
+  it("gives a Waiting for you item no Mark read: it clears when you reply", () => {
+    const root = { ...item.mention.thread.root, channel: null, kind: "task" };
+    const waiting = {
+      kind: "run",
+      key: "run-waiting-r1",
+      root: "10",
+      at: 2,
+      unread: true,
+      run: {
+        thread: { ...item.mention.thread, root },
+        run: {
+          id: "r1",
+          state: "waiting",
+          outcome: null,
+          sender: "user:maya",
+          actor: "user:maya+task-run",
+          host: "machine",
+          startedAt: 1,
+          endedAt: null,
+          seenAt: null,
+        },
+        reason: "waiting",
+        unread: true,
+      },
+    } as unknown as InboxItem;
+    const html = renderToStaticMarkup(
+      <InboxRow item={waiting} me={me} selected={false} onMarkRead={vi.fn()} mentionActors={[]} />,
+    );
+    expect(html).toContain("Waiting for you");
+    expect(html).toContain("It clears when you reply.");
+    expect(buttons.has("Mark #10 read")).toBe(false);
+    expect(buttons.has("Open in panel")).toBe(true);
+  });
+});
+
 it.each(["design", null])("opens %s items in the same panel target as the row", (channel) => {
   const next: InboxItem = {
     ...item,

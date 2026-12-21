@@ -4,9 +4,11 @@ import {
   type InboxData,
   type InboxMention,
   type InboxThread,
+  clearsOnReply,
   inboxBadgeCount,
   inboxCounts,
   inboxItems,
+  markableCount,
   newestInThread,
   validateInboxSearch,
 } from "./queries";
@@ -138,6 +140,13 @@ describe("run items", () => {
   it("stay out of the Mentions and Assigned tabs", () => {
     expect(inboxItems(withRuns, "mentions").every((item) => item.kind === "mention")).toBe(true);
     expect(inboxItems(withRuns, "assigned").every((item) => item.kind === "assigned")).toBe(true);
+  });
+
+  it("leave a Waiting for you item out of what marking read clears", () => {
+    const all = inboxItems(withRuns, undefined);
+    expect(all.filter(clearsOnReply).map((item) => item.root)).toEqual(["40"]);
+    expect(markableCount(withRuns, 3)).toBe(2);
+    expect(markableCount({ ...withRuns, runs: [waiting], mentions: [], assigned: [] }, 1)).toBe(0);
   });
 
   it("count once per thread when the server sends no total", () => {

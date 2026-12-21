@@ -24,8 +24,9 @@ import { api } from "~/lib/api";
 import { taskSearch } from "~/lib/navigation";
 import { Link } from "~/lib/router";
 
+import { taskRunKeys } from "./api";
 import { costText, elapsedText, isOpenRun, type TaskRunView } from "./run-model";
-import { openSendMenu } from "./send-to-agent";
+import { openSendMenuFor } from "./send-menu";
 
 /** How a run ended (or that it is still going), in one word or two. */
 export function outcomeLabel(run: Pick<TaskRunView, "state" | "outcome" | "endedAt">): {
@@ -126,7 +127,7 @@ export function AgentRunsDialog({
   canSend: boolean;
 }) {
   const list = useInfiniteQuery({
-    queryKey: ["task-runs", "list", board, task],
+    queryKey: taskRunKeys.list(board, task),
     queryFn: ({ pageParam }) =>
       call("query", api.taskRuns.listForTask, {
         board,
@@ -162,7 +163,7 @@ export function AgentRunsDialog({
                 <Button
                   onClick={() => {
                     onOpenChange(false);
-                    openSendMenu();
+                    openSendMenuFor(board, task);
                   }}
                   size="sm"
                   type="button"

@@ -1290,6 +1290,26 @@ describe("startRunEverywhere", () => {
     expect(after.run?.state).toBe("starting");
   });
 
+  it("assigns the sender on an unassigned task in review, and keeps someone else's", () => {
+    const { store, set, get } = fakeStore();
+    set(
+      api.board.thread,
+      { board: "main", id: "12" },
+      thread(taskMessage("12", task({ status: "in_review", assignee: null }))),
+    );
+    set(
+      api.board.thread,
+      { board: "main", id: "13" },
+      thread(taskMessage("13", task({ status: "todo", assignee: "user:maya" }))),
+    );
+    startRunEverywhere(store, "main", "12", run, me, NOW);
+    startRunEverywhere(store, "main", "13", run, me, NOW);
+    const twelve = get<ThreadData>(api.board.thread, { board: "main", id: "12" }).root.task!;
+    expect([twelve.status, twelve.assignee]).toEqual(["in_review", me.principal]);
+    const thirteen = get<ThreadData>(api.board.thread, { board: "main", id: "13" }).root.task!;
+    expect([thirteen.status, thirteen.assignee]).toEqual(["in_progress", "user:maya"]);
+  });
+
   it("is undone when the server refuses the Send", async () => {
     const queryClient = new QueryClient();
     const key = boardQueryKey(api.board.thread, { board: "main", id: "12" });
