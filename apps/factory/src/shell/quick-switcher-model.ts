@@ -16,7 +16,9 @@ export type SwitcherAction =
   | "new-task"
   | "files"
   | "change-theme"
-  | "shortcuts";
+  | "shortcuts"
+  | "new-message"
+  | "direct-messages";
 
 /** Actions on the task open in the right panel (features/tasks/task-keys.ts). */
 export type SwitcherTaskAction =
@@ -67,6 +69,8 @@ export type SwitcherItem =
   | { kind: "page"; value: string; page: SwitcherPage; label: string }
   | { kind: "person"; value: string; person: Mentionable }
   | { kind: "root"; value: string; result: SearchResult }
+  | { kind: "message"; value: string; person: Mentionable }
+  | { kind: "direct"; value: string; result: SearchResult }
   | { kind: "action"; value: string; action: SwitcherAction; label: string }
   | { kind: "task-action"; value: string; action: SwitcherTaskAction; label: string; key?: string }
   | {
@@ -97,6 +101,8 @@ export const SWITCHER_ACTIONS: readonly { action: SwitcherAction; label: string 
   { action: "new-task", label: "New task" },
   // Every file you can read on the board, in the Files list (the right panel).
   { action: "files", label: "Files" },
+  { action: "new-message", label: "New message" },
+  { action: "direct-messages", label: "All direct messages" },
   { action: "change-theme", label: "Change theme" },
   { action: "shortcuts", label: "Keyboard shortcuts" },
 ];
@@ -135,6 +141,8 @@ export function selectionActions(count: number): SwitcherItem[] {
 
 const MAX_CHANNELS = 8;
 const MAX_PEOPLE = 6;
+/** "Message <name>" rows for a typed name. */
+const MAX_MESSAGE_PEOPLE = 3;
 
 /** "12" or "#12" is a thread number; anything else is null. */
 export function threadNumber(query: string): number | null {
@@ -180,6 +188,18 @@ const personItem = (person: Mentionable): SwitcherItem => ({
 const rootItem = (result: SearchResult): SwitcherItem => ({
   kind: "root",
   value: `root:${result.root}`,
+  result,
+});
+/** "Message Maya": opens your conversation with Maya, or New message with her filled in. */
+const messageItem = (person: Mentionable): SwitcherItem => ({
+  kind: "message",
+  value: `message:${person.principal}`,
+  person,
+});
+/** A direct message hit: only yours, from your own conversations (lib/search.ts). */
+const directItem = (result: SearchResult): SwitcherItem => ({
+  kind: "direct",
+  value: `direct:${result.board ?? ""}:${result.id}`,
   result,
 });
 
@@ -275,12 +295,24 @@ export function buildSwitcherGroups({
   add("pages", "Go to", matchSorter([...SWITCHER_PAGES], text, { keys: ["label"] }).map(pageItem));
   const seen = new Set<string>();
   const roots = messages.filter((result) => {
+    if (result.kind === "direct") return false;
     if (seen.has(result.root)) return false;
     seen.add(result.root);
     return true;
   });
   add("threads", "Threads", roots.filter((result) => result.kind === "thread").map(rootItem));
   add("tasks", "Tasks", roots.filter((result) => result.kind === "task").map(rootItem));
+  // Direct messages: "Message <name>" for the people who match, then your messages that do.
+  add("direct", "Direct messages", [
+    ...matchSorter(
+      people.filter((person) => person.kind === "person"),
+      personQuery,
+      { keys: ["handle", "name"] },
+    )
+      .slice(0, MAX_MESSAGE_PEOPLE)
+      .map(messageItem),
+    ...messages.filter((result) => result.kind === "direct").map(directItem),
+  ]);
   add(
     "actions",
     "Actions",

@@ -197,7 +197,8 @@ export async function resolveMentions(
 }
 
 /**
- * Writes a mention row (an inbox item) for each mentioned actor who can see the channel.
+ * Writes a mention row (an inbox item) for each mentioned actor who can see the channel; none on
+ * a direct board.
  * In a private channel, actors whose principal is not a member get none; they are returned,
  * so the writer can be told. Checks are point reads, one per private channel on the path. The
  * writer has already loaded the path (BoardWrite.see).
@@ -207,6 +208,9 @@ async function recordMentions(
   where: { n: number; root: number; channel: string },
   mentions: string[],
 ): Promise<string[]> {
+  // A direct message writes no mention rows: the conversation's unread count is its signal, so
+  // nothing counts twice and the Inbox never lists direct messages (D152).
+  if (w.board.kind === "direct") return [];
   const notInChannel: string[] = [];
   const guarded = privateOnPath(w.caller.access!, where.channel).length > 0;
   const passes = new Map<string, boolean>();

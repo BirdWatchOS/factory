@@ -47,6 +47,11 @@ export interface Caller {
    */
   loadBoardId?: string | null;
   /**
+   * True only for the signed-in person in the web app (viewerCaller), never for a token. Direct
+   * messages are open to these callers only (withAccess).
+   */
+  viewer?: boolean;
+  /**
    * The per-call cache of the private channels on the paths this call checks, and the caller's
    * memberships in them (lib/access.ts). Made empty once the board is found (withAccess); can()
    * refuses to answer without it, or for a path not loaded into it.
@@ -65,9 +70,31 @@ export function onlyOwnBoard(caller: Caller, board: Pick<Board, "id" | "name">):
 }
 
 /**
+ * The gate of a direct board (a direct message conversation, D152): only a person in the web app
+ * (viewerCaller) who is one of its members passes. Everyone else, owners and every token
+ * included, gets board_not_found, as if the board did not exist. Nobody has owner rights there:
+ * the caller comes back as a member, so each person edits and deletes only their own messages.
+ */
+export async function directGate<C extends Caller>(
+  db: Reader,
+  board: Pick<Board, "id" | "name">,
+  caller: C,
+): Promise<C> {
+  const member =
+    caller.viewer === true && caller.kind === "person" && caller.profile === null
+      ? await db.maybe<{ principal: string }>(
+          sql`select principal from direct_members
+              where board_id = ${board.id}::uuid and principal = ${caller.principal}`,
+        )
+      : null;
+  if (!member) fail("board_not_found", `No board named ${board.name}.`);
+  return { ...caller, role: "member" };
+}
+
+/**
  * The caller with an empty channel access cache for this board, and these paths loaded into it.
  * It reads nothing else: no list of the board's private channels. Load-test people only on their
- * board.
+ * board, and a direct board only for its members (directGate).
  */
 export async function withAccess(
   db: Reader,
@@ -76,9 +103,10 @@ export async function withAccess(
   paths: readonly string[] = [],
 ): Promise<Caller & { access: ChannelAccess }> {
   onlyOwnBoard(caller, board);
+  const gated = board.kind === "direct" ? await directGate(db, board, caller) : caller;
   const access = emptyAccess(board.id, caller.principal);
   await loadPaths(db, access, paths);
-  return { ...caller, access };
+  return { ...gated, access };
 }
 
 /**
@@ -129,7 +157,7 @@ export async function viewerCaller(ctx: { db: Reader; identity: Identity }): Pro
   if (!person || person.disabledAt !== null) {
     fail("unauthorized", "This account has no access to Factory.");
   }
-  return personCaller(person, null);
+  return { ...personCaller(person, null), viewer: true };
 }
 
 export async function viewerPerson(ctx: {

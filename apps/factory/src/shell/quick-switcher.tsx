@@ -1,6 +1,7 @@
 // The quick switcher (Mod+K, or Search in the sidebar): jump to a channel, a thread by number, a
-// page or a person's tasks, search messages, or run an action (such as Browse channels). Rows
-// open on click or Enter. Loaded on first use (lazy-dialogs.ts).
+// page or a person's tasks, message someone, search messages (your direct messages too), or run
+// an action (such as Browse channels or New message). Rows open on click or Enter. Loaded on
+// first use (lazy-dialogs.ts).
 // After t3code@cba2f06 apps/web/src/components/CommandPalette.tsx and CommandPaletteResults.tsx
 // (grouped Autocomplete inside CommandPaletteContent; a row runs on click and on Enter).
 import { itemMeta } from "~/lib/item-label";
@@ -28,6 +29,7 @@ import {
   LayoutListIcon,
   LinkIcon,
   ListTodoIcon,
+  MessageCircleIcon,
   MessagesSquareIcon,
   PlusIcon,
   SettingsIcon,
@@ -48,9 +50,12 @@ import { activityQuery, activityTitleQuery } from "~/features/activity/queries";
 
 import { q, type ThreadData } from "~/data/queries";
 import { ChannelIcon } from "~/features/channels/channel-icon";
+import { conversationName } from "~/features/direct/direct-model";
+import { DIRECT_LIST_ROUTE, DIRECT_ROUTE, NEW_DIRECT_ROUTE } from "~/features/direct/paths";
+import { directQueries, useDirectConversations } from "~/features/direct/queries";
 import { openBrowseChannels } from "~/features/channels/channel-dialogs-store";
 import { SearchResultRow } from "~/features/search/search-results";
-import { useMessageSearch } from "~/features/search/queries";
+import { type SearchResult, useMessageSearch } from "~/features/search/queries";
 import { SearchLanguageHint } from "~/features/search/search-hint";
 import { TaskStatusGlyph } from "~/components/task-status";
 import { rootTitle, useOpenRoot } from "~/features/search/root-link";
@@ -178,6 +183,8 @@ function SwitcherContent({
     if (action === "browse-channels") openBrowseChannels();
     if (action === "new-task") shell.openNewTask();
     if (action === "files") shell.openFiles("all");
+    if (action === "new-message") void navigate({ to: NEW_DIRECT_ROUTE, params: { board } });
+    if (action === "direct-messages") void navigate({ to: DIRECT_LIST_ROUTE, params: { board } });
     if (action === "change-theme") setTheme(nextTheme(theme));
     if (action === "shortcuts") shell.openShortcuts();
   };
@@ -243,6 +250,28 @@ function SwitcherContent({
         openRoot(board, { id: root, channel }, id === root ? undefined : id);
         return;
       }
+      case "message": {
+        // Your conversation with them when there is one, else New message with them filled in.
+        const { person } = item;
+        const self = person.principal === shell.me.principal;
+        void queryClient
+          .fetchQuery(directQueries.find(self ? [] : [person.handle]))
+          .catch(() => null)
+          .then((found) =>
+            navigate(
+              found
+                ? { to: DIRECT_ROUTE, params: { board, key: found.key } }
+                : { to: NEW_DIRECT_ROUTE, params: { board }, search: { to: person.handle } },
+            ),
+          );
+        return;
+      }
+      case "direct": {
+        const { board: key, id } = item.result;
+        if (key)
+          void navigate({ to: DIRECT_ROUTE, params: { board, key }, search: { m: Number(id) } });
+        return;
+      }
       case "action":
         runAction(item.action);
         return;
@@ -251,7 +280,7 @@ function SwitcherContent({
 
   // The spinner sits on the first group the server's results fill.
   const searchGroup = groups.find(
-    (group) => group.value === "threads" || group.value === "tasks",
+    (group) => group.value === "threads" || group.value === "tasks" || group.value === "direct",
   )?.value;
   const typed = query.trim().length > 0;
   return (
@@ -372,6 +401,8 @@ const ACTION_ICONS = {
   "browse-channels": LayoutListIcon,
   "new-task": SquarePenIcon,
   files: FilesIcon,
+  "new-message": SquarePenIcon,
+  "direct-messages": MessagesSquareIcon,
   "change-theme": SunMoonIcon,
   shortcuts: KeyboardIcon,
 } as const;
@@ -468,6 +499,18 @@ function SwitcherRow({ board, item, query }: { board: string; item: SwitcherItem
     }
     case "root":
       return <SearchResultRow query={query} result={item.result} />;
+    case "message": {
+      const { person } = item;
+      return (
+        <>
+          <MessageCircleIcon aria-hidden className="size-4" />
+          <span className="min-w-0 truncate">Message {person.name}</span>
+          <span className="shrink-0 text-muted-foreground text-xs">@{person.handle}</span>
+        </>
+      );
+    }
+    case "direct":
+      return <DirectHitRow result={item.result} />;
     case "action": {
       const Icon = ACTION_ICONS[item.action];
       return (
@@ -575,6 +618,22 @@ function RecentRow({ board, root }: { board: string; root: RecentRoot }) {
       >
         {meta}
       </span>
+    </>
+  );
+}
+
+/** "Direct message · Maya, Toan" and the matching text. */
+function DirectHitRow({ result }: { result: SearchResult }) {
+  const shell = useShell();
+  const conversation = useDirectConversations().find((c) => c.key === result.board);
+  const names = conversation
+    ? conversationName(conversation, shell.me.principal)
+    : "Direct message";
+  return (
+    <>
+      <MessageCircleIcon aria-hidden className="size-4" />
+      <span className="min-w-0 flex-1 truncate">{result.excerpt}</span>
+      <CommandShortcut>Direct message · {names}</CommandShortcut>
     </>
   );
 }

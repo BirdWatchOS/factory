@@ -22,6 +22,8 @@ export interface UiState {
   sidebarWidth: number | null;
   threadWidth: number | null;
   channelsOpen: boolean;
+  /** The sidebar's Direct messages section is open. */
+  directOpen: boolean;
   theme: Theme;
 }
 
@@ -47,6 +49,7 @@ export const DEFAULT_UI: UiState = {
   sidebarWidth: null,
   threadWidth: null,
   channelsOpen: true,
+  directOpen: true,
   theme: "system",
 };
 
@@ -84,6 +87,7 @@ export function parseUi(cookies: Record<string, string | undefined>): UiState {
     sidebarWidth: parseWidth(read("sidebarWidth")),
     threadWidth: parseWidth(read("threadWidth")),
     channelsOpen: parseFlag(read("channelsOpen"), DEFAULT_UI.channelsOpen),
+    directOpen: parseFlag(read("directOpen"), DEFAULT_UI.directOpen),
     theme: parseTheme(read("theme")),
   };
 }

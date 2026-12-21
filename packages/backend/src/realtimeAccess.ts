@@ -2,14 +2,16 @@
 // (apps/factory/src/app/api/realtime/route.ts) asks here before it opens. A channel's events
 // say only that something changed, never what, and every read after one still goes through the
 // server functions, which check access. So a signed-in person who is not disabled may listen to
-// this deployment's people channel and to the channel of any board that exists.
+// this deployment's people channel, their own person channel, and the channel of any working
+// board that exists. A direct message conversation's channel is for its members only, so other
+// people's tabs learn nothing, not even that something changed (D152).
 import * as z from "zod";
 
 import { sql } from "./db/sql";
 import { type Identity, internalQuery, runQuery } from "./functions";
 import { viewerPerson } from "./lib/caller";
 import { realtimeNamespace } from "./realtime";
-import { boardKeyOf, peopleChannel } from "./realtime-channels";
+import { boardKeyOf, peopleChannel, personHandleOf } from "./realtime-channels";
 
 const answerV = z.enum(["ok", "unauthorized", "forbidden"]);
 
@@ -18,12 +20,18 @@ export const channelsAllowed = internalQuery({
   args: { channels: z.array(z.string()) },
   returns: answerV,
   handler: async (ctx, a): Promise<z.infer<typeof answerV>> => {
-    if (!(await viewerPerson(ctx))) return "unauthorized";
+    const person = await viewerPerson(ctx);
+    if (!person) return "unauthorized";
     const namespace = realtimeNamespace();
     const people = peopleChannel(namespace);
     const keys = new Set<string>();
     for (const channel of a.channels) {
       if (channel === people) continue;
+      const handle = personHandleOf(namespace, channel);
+      if (handle !== null) {
+        if (handle !== person.handle) return "forbidden";
+        continue;
+      }
       // Board keys are stored lowercase, and boardChannel names a board by its key, so a
       // channel whose key is not exactly a board's key matches nothing below.
       const key = boardKeyOf(namespace, channel);
@@ -33,7 +41,11 @@ export const channelsAllowed = internalQuery({
     if (keys.size === 0) return "ok";
     const wanted = [...keys];
     const found = await ctx.db.many<{ key: string }>(
-      sql`select key from boards where key = any(${wanted}::text[])`,
+      sql`select b.key from boards b
+          where b.key = any(${wanted}::text[])
+            and (b.kind = 'board' or exists (
+              select 1 from direct_members dm
+              where dm.board_id = b.id and dm.principal = ${`user:${person.handle}`}))`,
     );
     return found.length === wanted.length ? "ok" : "forbidden";
   },
@@ -48,8 +60,8 @@ function refuse(status: number, code: string, message: string): Response {
 
 /**
  * Answers a Response that refuses the stream (401 without a signed-in person who is not
- * disabled, 403 for a channel that is neither this deployment's people channel nor the channel
- * of a board that exists), or nothing to let it open.
+ * disabled, 403 for a channel that is not this deployment's people channel, the person's own
+ * channel, a working board that exists or a conversation they are in), or nothing to let it open.
  */
 export async function authorizeRealtime(
   identity: Identity,

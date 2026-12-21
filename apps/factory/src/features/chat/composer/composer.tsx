@@ -90,6 +90,8 @@ export interface ComposerProps {
    * it then does nothing else.
    */
   onEscape?: (state: { empty: boolean }) => boolean;
+  /** Who the @ menu puts first, when not the root's channel (a direct message's members). */
+  mentionScope?: MentionScope;
 }
 
 const EDITOR_HEIGHT = "max-h-[max(36px,calc(40vh-4rem))] min-h-7 text-sm leading-5";
@@ -201,7 +203,8 @@ function ComposerPlaceholder({ placeholder, reply }: { placeholder: string; repl
   );
 }
 
-function ReadOnlyComposer({ text }: { text: string }) {
+/** A locked bar in the composer's place, with why you can't write here. */
+export function ReadOnlyComposer({ text }: { text: string }) {
   return (
     <ComposerSurface.Shell>
       <ComposerSurface.Host>
@@ -228,6 +231,8 @@ interface ReadyProps {
   title?: string;
   /** The root is a task. */
   task?: boolean;
+  /** Overrides the @ menu's scope, which is otherwise the root's channel. */
+  mentionScope?: MentionScope | undefined;
 }
 
 /** The newer of two message ids (message numbers grow). */
@@ -245,6 +250,7 @@ function LiveComposer({
   channel = null,
   title = "a thread",
   task = false,
+  mentionScope,
 }: ReadyProps) {
   const me = useMe();
   const queryClient = useQueryClient();
@@ -260,7 +266,8 @@ function LiveComposer({
   const [anchor, setAnchor] = useState<HTMLDivElement | null>(null);
   const [linkDraft, setLinkDraft] = useState<LinkDraft | null>(null);
   const [emojiOpen, setEmojiOpen] = useState(false);
-  const scope: MentionScope | null = channel ? { board: target.board, channel } : null;
+  const scope: MentionScope | null =
+    mentionScope ?? (channel ? { board: target.board, channel } : null);
   const files = useComposerFiles(draftKey, target.board);
   const sendBanners = useComposerBanners({ draftKey });
   const banners = files.notice ? [files.notice, ...sendBanners] : sendBanners;
@@ -584,7 +591,13 @@ function ThreadComposer(props: ReadyProps & { board: string; root: string | numb
 /**
  * Reply composer for a thread or task. Remounts per root to keep its draft separate.
  */
-export function Composer({ target, placeholder, autoFocus = false, onEscape }: ComposerProps) {
+export function Composer({
+  target,
+  placeholder,
+  autoFocus = false,
+  onEscape,
+  mentionScope,
+}: ComposerProps) {
   const draftKey = draftKeyFor(target);
   const props: ReadyProps = {
     target,
@@ -593,6 +606,7 @@ export function Composer({ target, placeholder, autoFocus = false, onEscape }: C
     autoFocus,
     onEscape,
     channel: null,
+    mentionScope,
   };
   return <ThreadComposer key={draftKey} {...props} board={target.board} root={target.root} />;
 }

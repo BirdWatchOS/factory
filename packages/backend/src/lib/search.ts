@@ -158,9 +158,12 @@ export function excerptOf(text: string, words: string[]): string {
 interface Cursor {
   r: string;
   n: number;
+  /** The hit's board, when the search spans direct message conversations too. */
+  b?: string;
 }
 
 const RANK = /^\d+(\.\d+)?(e[+-]?\d+)?$/;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 /** The range of Postgres's real: a rank outside it fails the cast. */
 const REAL_MAX = 3.4e38;
 const REAL_MIN = 1.2e-38;
@@ -186,10 +189,11 @@ function decodeCursor(value: string): Cursor {
   } catch {
     bad();
   }
-  const { r, n } = (parsed ?? {}) as Partial<Cursor>;
+  const { r, n, b } = (parsed ?? {}) as Partial<Cursor>;
   if (typeof r !== "string" || !RANK.test(r) || !fitsReal(r) || !Number.isSafeInteger(n) || n! < 1)
     bad();
-  return { r: r!, n: n! };
+  if (b !== undefined && (typeof b !== "string" || !UUID.test(b))) bad();
+  return { r: r!, n: n!, ...(b !== undefined ? { b } : {}) };
 }
 
 export interface SearchInput {
@@ -197,10 +201,19 @@ export interface SearchInput {
   channel?: string;
   limit?: number;
   next?: string;
+  /**
+   * The caller's own direct message conversations (lib/direct.ts directBoardsOf), searched with
+   * the board; their hits carry kind "direct" and the conversation's key as `board`.
+   */
+  direct?: readonly Board[];
 }
 
-/** A page of hits, best match first, and the cursor for the next page (null at the end). */
+/**
+ * A page of hits, best match first, and the cursor for the next page (null at the end). On a
+ * direct board (a search in one conversation), every hit is a direct message.
+ */
 export async function searchMessages(db: Reader, board: Board, caller: Caller, input: SearchInput) {
+  const direct = input.direct ?? [];
   const q = input.q.trim();
   if (q.length > check.LIMITS.searchQuery) {
     fail("invalid_request", `A search is at most ${check.LIMITS.searchQuery} characters.`);
@@ -216,14 +229,16 @@ export async function searchMessages(db: Reader, board: Board, caller: Caller, i
 
   // One query: the matches in channels the caller may read, ranked, then one page. The readable
   // set (lib/access.ts) is checked before the limit, so hidden hits never take a page's places.
-  const hits = await db.many<Message & { rankKey: string }>(
-    sql`select hit.*, hit.rank::float8::text as rank_key from (
-          select m.*, ts_rank(${SEARCH_VECTOR}, to_tsquery('simple', ${tsquery}), 1) as rank
-          from messages m
-          where m.board_id = ${board.id} and m.deleted = false
+  // A direct message conversation is readable to its members, who are the only ones it is
+  // searched for; its hidden root is never a hit.
+  const directIds = direct.filter((b) => b.kind === "direct" && b.id !== board.id).map((b) => b.id);
+  const spans = directIds.length > 0;
+  const match = sql`m.deleted = false
             and ${SEARCH_VECTOR} @@ to_tsquery('simple', ${tsquery})
             and (select bool_and(numnode(to_tsquery('simple', w)) > 0)
-                 from unnest(${required}::text[]) as w)
+                 from unnest(${required}::text[]) as w)`;
+  const onBoard = sql`m.board_id = ${board.id} and ${match}
+            ${board.kind === "direct" ? sql`and m.re is not null` : sql.empty}
             and m.channel in (${readableChannelsSql(caller, board.id)})
             ${
               scope === null
@@ -231,21 +246,48 @@ export async function searchMessages(db: Reader, board: Board, caller: Caller, i
                 : scope.subtree
                   ? sql`and (m.channel = ${scope.path}::text or starts_with(m.channel, ${`${scope.path}/`}::text))`
                   : sql`and m.channel = ${scope.path}::text`
-            }
+            }`;
+  const ranked = sql`ts_rank(${SEARCH_VECTOR}, to_tsquery('simple', ${tsquery}), 1) as rank`;
+  const boardOrder = sql.raw(spans ? ", hit.board_id desc" : "");
+  const hits = await db.many<Message & { rankKey: string }>(
+    sql`select hit.*, hit.rank::float8::text as rank_key from (
+          select m.*, ${ranked} from messages m where ${onBoard}
+          ${
+            spans
+              ? sql`union all
+                    select m.*, ${ranked} from messages m
+                    where m.board_id = any(${directIds}::uuid[]) and m.re is not null and ${match}`
+              : sql.empty
+          }
         ) hit
-        ${after === null ? sql.empty : sql`where (hit.rank, hit.n) < (${after.r}::real, ${after.n}::bigint)`}
-        order by hit.rank desc, hit.n desc
+        ${
+          after === null
+            ? sql.empty
+            : spans
+              ? sql`where (hit.rank, hit.n, hit.board_id) < (${after.r}::real, ${after.n}::bigint, ${after.b ?? "ffffffff-ffff-ffff-ffff-ffffffffffff"}::uuid)`
+              : sql`where (hit.rank, hit.n) < (${after.r}::real, ${after.n}::bigint)`
+        }
+        order by hit.rank desc, hit.n desc${boardOrder}
         limit ${limit + 1}`,
   );
   const shown = hits.slice(0, limit);
   const last = shown.at(-1);
-  const next = hits.length > limit && last ? encodeCursor({ r: last.rankKey, n: last.n }) : null;
+  const next =
+    hits.length > limit && last
+      ? encodeCursor({ r: last.rankKey, n: last.n, ...(spans ? { b: last.boardId } : {}) })
+      : null;
+  const directKeys = new Map(direct.map((b) => [b.id, b.key]));
+  if (board.kind === "direct") directKeys.set(board.id, board.key);
 
   // The hits' roots and the roots' tasks, one read each.
   const roots = new Map<number, Message>();
-  for (const m of shown) if (m.re === null) roots.set(m.n, m);
+  for (const m of shown) if (m.re === null && m.boardId === board.id) roots.set(m.n, m);
   const missing = [
-    ...new Set(shown.flatMap((m) => (m.re !== null && !roots.has(m.re) ? [m.re] : []))),
+    ...new Set(
+      shown.flatMap((m) =>
+        m.boardId === board.id && m.re !== null && !roots.has(m.re) ? [m.re] : [],
+      ),
+    ),
   ];
   if (missing.length > 0) {
     const found = await db.many<Message>(
@@ -264,6 +306,21 @@ export async function searchMessages(db: Reader, board: Board, caller: Caller, i
 
   const results = shown.map((m) => {
     const rootN = m.re ?? m.n;
+    const conversation = directKeys.get(m.boardId);
+    if (conversation !== undefined) {
+      // A direct message: the web app names the conversation by its members.
+      return {
+        id: String(m.n),
+        root: String(rootN),
+        channel: null,
+        kind: "direct" as const,
+        board: conversation,
+        author: m.author,
+        createdAt: m.createdAt,
+        excerpt: excerptOf(m.text, words),
+        rootTitle: "Direct message",
+      };
+    }
     const root = roots.get(rootN) ?? null;
     const task = root?.isTask ? (tasks.get(rootN) ?? null) : null;
     return {

@@ -191,7 +191,8 @@ apps/factory/            The web app (@birdwatch/factory-app, D67, D141): Next.j
                              Cache Components and Partial Prefetching (port 3000 in dev).
                              src/app/: static pages for /board (D69), /chat (D123),
                              /settings/<section> (D138), /files/<id> (the file page, P144),
-                             /sign-in, /invite/<token>, /forgot-password and
+                             /board/<board>/dm (direct messages: the list, dm/new and
+                             dm/<key>, D152), /sign-in, /invite/<token>, /forgot-password and
                              /reset-password. layout.tsx sets
                              ensureStatic = "navigation" to keep page output static.
                              next.config.ts redirects / to /board, /settings to /settings/account and
@@ -213,10 +214,12 @@ apps/factory/            The web app (@birdwatch/factory-app, D67, D141): Next.j
                              auth, harness-chat (the /chat pages), machines (Settings →
                              Machines), files (the files a message carries: image rows, the
                              image viewer, video, audio, text and file cards; and the file
-                             page with its full text view and PDF frame). features/tasks/
-                             description/ is the task description: the read-only view, the
-                             TipTap editor that loads on first use, saving as you type, the
-                             three-way merge, Compare and History (D153, P161). src/data/:
+                             page with its full text view and PDF frame), direct (direct
+                             messages between people: the sidebar section, the pages and the
+                             conversation's live channel, D152). features/tasks/description/ is
+                             the task description: the read-only view, the TipTap editor that
+                             loads on first use, saving as you type, the three-way merge, Compare
+                             and History (D153, P161). src/data/:
                              the app's data layer for TanStack Query, optimistic updates (D72)
                              and live updates (D127). src/server/: rpc.ts runs public backend
                              functions (P126). session.ts checks the session. files-api.ts
@@ -259,6 +262,9 @@ packages/backend/            The backend workspace (@birdwatch/factory-backend, 
                              machine records (17). files.ts starts and finishes uploads to S3,
                              discards them, checks who may read a file, makes previews, and
                              serves the file page's data and the Files list (P144);
+                             direct.ts and lib/direct.ts run direct messages between people
+                             (D152): each conversation is a hidden direct board that only its
+                             members, in the web app, can reach;
                              fileJobs.ts purges deleted files' objects, retries
                              previews and expires unused uploads. lib/s3.ts is the file store
                              on S3 with Vercel's OIDC credentials (P145), behind

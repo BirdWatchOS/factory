@@ -278,13 +278,20 @@ export const args = {
   ask: { ...boardArg, id, question: z.string(), to: z.string().optional() },
 
   /** Direct messages (D152): people, as principals or handles; the caller is always in it. */
-  directStart: { people: z.array(z.string()), text: z.string().optional() },
+  directStart: {
+    people: z.array(z.string()),
+    text: z.string().optional(),
+    /** A retried first message with the same key posts once. */
+    idempotencyKey: z.string().optional(),
+  },
   directFind: { people: z.array(z.string()) },
   directList: { cursor: z.string().optional() },
   directInfo: { key: z.string() },
   directClose: { key: z.string() },
   directMute: { key: z.string(), muted: z.boolean() },
   directMarkUnread: { key: z.string(), from: n },
+  /** "Maya is typing…": a light hint to the conversation's other members, at most every 3 s. */
+  directTyping: { key: z.string() },
 
   /**
    * The link picker's suggestions: root is the thread or task being linked from (none in the New

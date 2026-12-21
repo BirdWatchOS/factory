@@ -11,16 +11,16 @@ import {
   type LiveHint,
   namespaceOf,
   peopleChannel,
+  personChannel,
 } from "./realtime-channels";
 
+/** A light hint (realtime-channels.ts LiveHint), checked loosely: each kind's reader checks it. */
+const hintV = z.custom<LiveHint>(
+  (value) => typeof value === "object" && value !== null && "kind" in value,
+);
+
 export const realtimeSchema = {
-  factory: {
-    changed: z.object({ origin: z.string().nullable() }),
-    // A light hint (realtime-channels.ts LiveHint): its kind says what it is about.
-    hint: z.custom<LiveHint>(
-      (value) => typeof value === "object" && value !== null && "kind" in value,
-    ),
-  },
+  factory: { changed: z.object({ origin: z.string().nullable() }), hint: hintV },
 };
 
 /** How long a publish may take before the write's answer stops waiting for it. */
@@ -65,6 +65,28 @@ export function peopleTopic(): string {
   return peopleChannel(realtimeNamespace());
 }
 
+/** One person's own live update channel (realtime-channels.ts personChannel). */
+export function personTopic(handle: string): string {
+  return personChannel(realtimeNamespace(), handle);
+}
+
+/** Publishes a light hint on one channel (realtime-channels.ts LiveHint). Never throws. */
+export async function publishHint(channel: string, hint: LiveHint): Promise<void> {
+  const client = realtime();
+  if (!client) return;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, PUBLISH_TIMEOUT_MS);
+  });
+  try {
+    await Promise.race([client.channel(channel).emit(HINT_EVENT, hint), timeout]);
+  } catch (error) {
+    console.error("realtime.hint failed", error);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** Tells every tab on these channels that something changed. Never throws. */
 export async function publishChanges(channels: string[], origin: string | null): Promise<void> {
   const client = realtime();
@@ -80,23 +102,6 @@ export async function publishChanges(channels: string[], origin: string | null):
     await Promise.race([send, timeout]);
   } catch (error) {
     console.error("realtime.publish failed", error);
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-/** Sends one light hint on a channel (realtime-channels.ts LiveHint). Never throws. */
-export async function publishHint(channel: string, hint: LiveHint): Promise<void> {
-  const client = realtime();
-  if (!client) return;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<void>((resolve) => {
-    timer = setTimeout(resolve, PUBLISH_TIMEOUT_MS);
-  });
-  try {
-    await Promise.race([client.channel(channel).emit(HINT_EVENT, hint), timeout]);
-  } catch (error) {
-    console.error("realtime.hint failed", error);
   } finally {
     clearTimeout(timer);
   }

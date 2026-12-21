@@ -334,6 +334,8 @@ export const sidebarV = z.strictObject({
 export const searchResultV = z.strictObject({
   status: taskStatusV.optional(),
   kind: rootKindV,
+  /** A direct message's conversation (its direct board's key); only on kind "direct". */
+  board: z.string().optional(),
   id: z.string(),
   root: z.string(),
   channel: nullableString,
@@ -635,6 +637,8 @@ export const directConversationV = z.strictObject({
   lastMessageAt: z.number(),
   /** The last message's text, up to 280 characters. */
   excerpt: z.string(),
+  /** The last live message's number, for Mark unread from the sidebar; null before any. */
+  lastMessage: nullableString,
   unread: z.number(),
   muted: z.boolean(),
   closed: z.boolean(),

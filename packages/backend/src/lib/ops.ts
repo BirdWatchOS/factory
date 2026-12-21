@@ -9,6 +9,8 @@ import { boardTopic, peopleTopic } from "../realtime";
 import { linkRoots, unlinkRoots, linkViews } from "./links";
 import {
   boardIdFor,
+  type BoardReach,
+  boardRefFor,
   BoardWrite,
   checkIdempotency,
   findBoard,
@@ -17,7 +19,15 @@ import {
   SystemWrite,
 } from "./board";
 import { emptyAccess, loadPaths } from "./access";
-import { can, type Caller, hidden, onlyOwnBoard, withAccess } from "./caller";
+import { can, type Caller, directGate, hidden, onlyOwnBoard, withAccess } from "./caller";
+import {
+  afterDirectRead,
+  checkDirectPost,
+  DIRECT_PREFIX,
+  directBoardsOf,
+  refuseHiddenRoot,
+  touchConversation,
+} from "./direct";
 import * as channelOps from "./channels";
 import * as content from "./content";
 import { fail, failRemovedField } from "./errors";
@@ -39,13 +49,22 @@ type A<K extends keyof typeof args> = ArgsOut<(typeof args)[K]>;
  * The board, and the caller with an empty channel access cache for it (lib/access.ts). Reads
  * load the paths they check; lists check access in SQL.
  */
-async function boardFor(ctx: RCtx | WCtx, name: string) {
-  const board = await findBoard(ctx.db, name);
+async function boardFor(ctx: RCtx | WCtx, name: string, reach: BoardReach = {}) {
+  const board = await findBoard(ctx.db, name, reach);
   return { board, caller: await withAccess(ctx.db, board, ctx.caller) };
 }
 
-async function inBoard<T>(ctx: WCtx, name: string, run: (w: BoardWrite) => Promise<T>): Promise<T> {
-  const board = await lockBoard(ctx.db, name);
+/**
+ * Runs one write on a board, behind its lock. `reach` lets a function on the direct board
+ * allowlist (lib/direct.ts DIRECT_FUNCTIONS) reach a direct message conversation.
+ */
+async function inBoard<T>(
+  ctx: WCtx,
+  name: string,
+  run: (w: BoardWrite) => Promise<T>,
+  reach: BoardReach = {},
+): Promise<T> {
+  const board = await lockBoard(ctx.db, name, reach);
   const caller = await withAccess(ctx.db, board, ctx.caller);
   const w = new BoardWrite(ctx, board, caller);
   const out = await run(w);
@@ -107,6 +126,8 @@ async function currentTaskAnswer(
 }
 
 const num = check.messageNumber;
+/** The reach of the functions on the direct board allowlist (lib/direct.ts DIRECT_FUNCTIONS). */
+const DIRECT: BoardReach = { direct: true };
 
 // ---------- boards ----------
 
@@ -114,6 +135,12 @@ export async function createBoard(ctx: WCtx, a: A<"createBoard">) {
   if (!can(ctx.caller, null, "manage")) fail("forbidden", "Only owners create boards.");
   const name = check.boardName(a.name);
   const key = name.toLowerCase();
+  if (key.startsWith(DIRECT_PREFIX)) {
+    fail(
+      "invalid_request",
+      `A board name can't start with ${DIRECT_PREFIX}: those are direct messages.`,
+    );
+  }
   const existing = await ctx.db.maybe<Board>(sql`select * from boards where key = ${key}`);
   if (existing) fail("conflict", `A board named ${existing.name} exists.`);
   await ctx.db.insert("boards", {
@@ -140,7 +167,7 @@ export async function listBoards(ctx: RCtx) {
   const own = ctx.caller.loadBoardId ?? null;
   const boards = await ctx.db.many<Pick<Board, "name" | "createdAt">>(
     sql`select name, created_at from boards
-        ${own === null ? sql.empty : sql`where id = ${own}::uuid`}
+        where kind = 'board' ${own === null ? sql.empty : sql`and id = ${own}::uuid`}
         order by created_at, id limit 100`,
   );
   return boards.map((b) => ({ name: b.name, createdAt: b.createdAt }));
@@ -187,9 +214,35 @@ export async function adminAddMember(ctx: MutationCtx, a: A<"adminAddMember">) {
   return out;
 }
 
+/** inBoard for the functions on the direct board allowlist (lib/direct.ts DIRECT_FUNCTIONS). */
+async function inBoardOrDirect<T>(
+  ctx: WCtx,
+  name: string,
+  run: (w: BoardWrite) => Promise<T>,
+): Promise<T> {
+  return await inBoard(ctx, name, run, DIRECT);
+}
+
+/**
+ * inBoardOrDirect for a change to message `id`. In a direct message conversation its hidden root
+ * is no message.
+ */
+async function onMessage<T>(
+  ctx: WCtx,
+  name: string,
+  id: string | number,
+  run: (w: BoardWrite) => Promise<T>,
+): Promise<T> {
+  return await inBoardOrDirect(ctx, name, async (w) => {
+    await refuseHiddenRoot(w, num(id));
+    return await run(w);
+  });
+}
+
 export async function post(ctx: WCtx, a: A<"post">): Promise<z.infer<typeof postResultV>> {
-  return await inBoard(ctx, a.board, (w) =>
+  return await inBoardOrDirect(ctx, a.board, (w) =>
     once(w, `post ${a.board}`, a, async () => {
+      checkDirectPost(w, { ...a, labels: check.labelMap(a.labels) });
       const posted = await content.postMessage(w, {
         ...(a.channel !== undefined ? { channel: a.channel } : {}),
         ...(a.re !== undefined ? { re: num(a.re) } : {}),
@@ -200,6 +253,7 @@ export async function post(ctx: WCtx, a: A<"post">): Promise<z.infer<typeof post
         clientKey: check.idempotencyKey(a.idempotencyKey),
         ...(a.attachments !== undefined ? { attachments: a.attachments } : {}),
       });
+      await touchConversation(w);
       return {
         message: await reads.viewOf(w.db, w.board, posted.message, w.now, w.caller),
         warnings: posted.warnings,
@@ -210,7 +264,7 @@ export async function post(ctx: WCtx, a: A<"post">): Promise<z.infer<typeof post
 }
 
 export async function edit(ctx: WCtx, a: A<"edit">) {
-  return await inBoard(ctx, a.board, (w) =>
+  return await onMessage(ctx, a.board, a.id, (w) =>
     content.editMessage(w, num(a.id), {
       ...(a.text !== undefined ? { text: a.text } : {}),
       ...(a.title !== undefined ? { title: a.title } : {}),
@@ -221,13 +275,13 @@ export async function edit(ctx: WCtx, a: A<"edit">) {
 }
 
 export async function remove(ctx: WCtx, a: A<"remove">) {
-  return await inBoard(ctx, a.board, (w) =>
+  return await onMessage(ctx, a.board, a.id, (w) =>
     content.deleteMessage(w, num(a.id), a.revision !== undefined ? { revision: a.revision } : {}),
   );
 }
 
 export async function react(ctx: WCtx, a: A<"react">) {
-  return await inBoard(ctx, a.board, (w) =>
+  return await onMessage(ctx, a.board, a.id, (w) =>
     content.react(w, num(a.id), {
       emoji: a.emoji,
       ...(a.remove !== undefined ? { remove: a.remove } : {}),
@@ -351,8 +405,13 @@ export async function thread(ctx: RCtx, a: A<"thread">) {
     ...(a.after !== undefined ? { after: num(a.after) } : {}),
     ...(a.around !== undefined ? { around: num(a.around) } : {}),
   };
-  const { board, caller } = await boardFor(ctx, a.board);
-  return await reads.getThread(ctx.db, board, caller, num(a.id), Date.now(), page);
+  const { board, caller } = await boardFor(ctx, a.board, DIRECT);
+  const thread = await reads.getThread(ctx.db, board, caller, num(a.id), Date.now(), page);
+  // A direct message has no labels, and nobody manages it (lib/direct.ts).
+  if (thread && board.kind === "direct") {
+    return { ...thread, rights: { ...thread.rights, label: false, manage: false } };
+  }
+  return thread;
 }
 
 export async function taskList(ctx: RCtx, a: A<"tasks">) {
@@ -403,13 +462,20 @@ export async function sidebar(ctx: RCtx, a: A<"sidebar">) {
   return await reads.sidebar(ctx.db, board, caller);
 }
 
+/**
+ * Search on a board. The signed-in person in the web app also searches their own direct message
+ * conversations, unless a channel narrows the search (lib/direct.ts); tokens never do. On a
+ * direct board's key, it searches that one conversation, for its members only.
+ */
 export async function search(ctx: RCtx, a: A<"search">) {
-  const { board, caller } = await boardFor(ctx, a.board);
+  const { board, caller } = await boardFor(ctx, a.board, DIRECT);
+  const alsoDirect = a.channel === undefined && board.kind !== "direct";
   return await searchMessages(ctx.db, board, caller, {
     q: a.q,
     ...(a.channel !== undefined ? { channel: a.channel } : {}),
     ...(a.limit !== undefined ? { limit: a.limit } : {}),
     ...(a.next !== undefined ? { next: a.next } : {}),
+    ...(alsoDirect ? { direct: await directBoardsOf(ctx.db, caller) } : {}),
   });
 }
 
@@ -431,13 +497,18 @@ export async function mentionables(ctx: RCtx, a: A<"mentionables">) {
 // does not conflict with writes elsewhere on the board. A mark that moved tells the board's open
 // tabs, so the person's other tabs update.
 
-/** The board's ID, its live update channel, and the caller with an empty channel access cache. */
-async function markScope(ctx: WCtx, name: string) {
-  const boardId = await boardIdFor(ctx.db, name);
+/**
+ * The board's ID, its live update channel, and the caller with an empty channel access cache.
+ * `reach` lets a thread mark reach a direct message conversation, for its members only.
+ */
+async function markScope(ctx: WCtx, name: string, reach: BoardReach = {}) {
+  const { id: boardId, kind } = await boardRefFor(ctx.db, name, reach);
   onlyOwnBoard(ctx.caller, { id: boardId, name });
-  const caller = { ...ctx.caller, access: emptyAccess(boardId, ctx.caller.principal) };
+  const gated =
+    kind === "direct" ? await directGate(ctx.db, { id: boardId, name }, ctx.caller) : ctx.caller;
+  const caller = { ...gated, access: emptyAccess(boardId, ctx.caller.principal) };
   // A board's key is its name in lower case (findBoard).
-  return { boardId, caller, topic: boardTopic(name.toLowerCase()) };
+  return { boardId, kind, caller, topic: boardTopic(name.toLowerCase()) };
 }
 
 /** Moves your mark on a channel. A missing channel, or one you cannot see, changes nothing. */
@@ -500,7 +571,7 @@ async function newestInThread(ctx: WCtx, boardId: string, root: number, through:
 export async function markThreadRead(ctx: WCtx, a: A<"markThreadRead">) {
   const n = num(a.root);
   const through = num(a.through);
-  const { boardId, caller, topic } = await markScope(ctx, a.board);
+  const { boardId, kind, caller, topic } = await markScope(ctx, a.board, DIRECT);
   const missing: () => never = () =>
     fail("message_not_found", `No message #${String(a.root).replace(/^#/, "")}.`);
   // A reply in the thread names its root and channel without reading the root, which every
@@ -535,6 +606,13 @@ export async function markThreadRead(ctx: WCtx, a: A<"markThreadRead">) {
   });
   const touched = a.unread ? false : await touchMoved(ctx, boardId, caller, [root]);
   if (moved || touched) ctx.changed(topic);
+  if (kind === "direct" && moved) {
+    await afterDirectRead(
+      { ...ctx, caller },
+      { id: boardId, key: a.board.toLowerCase() },
+      !a.unread,
+    );
+  }
   return null;
 }
 

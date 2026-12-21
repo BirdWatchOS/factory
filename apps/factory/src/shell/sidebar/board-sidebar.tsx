@@ -1,5 +1,5 @@
-// The board's sidebar: the board switcher, search, the main pages, the channel tree and the
-// footer. Drag the rail to resize it (past a quarter below its minimum, it closes); double-click
+// The board's sidebar: the board switcher, search, the main pages, the channel tree, your
+// direct messages and the footer. Drag the rail to resize it (past a quarter below its minimum, it closes); double-click
 // the rail to reset the width. The browser reads the width and open state from cookies to
 // show the sidebar as you left it.
 // After t3code@cba2f06 apps/web/src/components/AppSidebarLayout.tsx (resizable offcanvas
@@ -14,6 +14,7 @@ import {
   THREAD_MAIN_CONTENT_MIN_WIDTH,
 } from "@birdwatch/factory-ui/src/vendor/t3code/components/threadSidebarWidth";
 
+import { DirectSidebarSection } from "~/features/direct/direct-sidebar-section";
 import { setUiCookie, UI_COOKIES } from "~/lib/session";
 
 import { BrandRow } from "./brand-row";
@@ -45,6 +46,7 @@ export function BoardSidebar({ minWidth, maxWidth }: { minWidth: number; maxWidt
       <SidebarContent fixedHeader={<SearchRow />}>
         <NavItems />
         <ChannelTree />
+        <DirectSidebarSection />
       </SidebarContent>
       <BoardSidebarFooter />
       <SidebarRail

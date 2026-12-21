@@ -9,6 +9,9 @@
 // It follows new replies and marks the thread read up to the replies you have actually seen.
 // A task's chat also shows its history (status, assignee and priority changes) as quiet rows
 // between the replies, in time order (features/tasks/task-history.ts).
+// In direct mode it is a direct message conversation's page (features/direct, D152): a flat chat
+// with no visible root, Linked section, "N replies" divider or context strip, and Escape does not
+// close it.
 // After t3code@cba2f06 apps/web/src/components/ChatView.tsx (scroller column with the composer
 // under it) and apps/web/src/components/chat/MessagesTimeline.tsx.
 import {
@@ -37,6 +40,7 @@ import { useNavigate } from "~/lib/router";
 import { MessageSquareOffIcon } from "lucide-react";
 import {
   type KeyboardEvent,
+  type ReactNode,
   useEffect,
   useId,
   useLayoutEffect,
@@ -50,8 +54,9 @@ import { RowSkeleton } from "~/components/row-skeleton";
 import { isPendingId, type ThreadData } from "~/data/optimistic";
 import { type Me, useMe } from "~/data/queries";
 import { useMarkThreadRead } from "~/data/read-state";
-import { Composer, useFailedSends } from "~/features/chat/composer";
+import { Composer, ReadOnlyComposer, useFailedSends } from "~/features/chat/composer";
 import { draftKeyFor } from "~/features/chat/composer/drafts-store";
+import type { MentionScope } from "~/features/chat/composer/suggestion-menu";
 import { putBackWaitingSend } from "~/features/chat/composer/waiting-sender";
 import { useFileDrop } from "~/features/files/drop-target";
 import { useFilesEnabled } from "~/features/files/files-settings";
@@ -173,6 +178,29 @@ function isEditable(target: EventTarget): boolean {
   );
 }
 
+/**
+ * A direct message conversation's page (features/direct/conversation-page.tsx): the thread view
+ * as a flat chat, with no visible root, links, reply count or context strip.
+ */
+export interface DirectMode {
+  /** The composer's placeholder: "Message Maya", or "Jot something down" for notes. */
+  placeholder: string;
+  /** Shown instead of the composer (a one-to-one with a deactivated person). */
+  blocked: string | null;
+  /** What the start of the conversation shows, once it is loaded. */
+  intro: ReactNode;
+  /** Shown just above the composer ("Maya is typing…"). */
+  status?: ReactNode;
+  /** A message's address, for Copy link. */
+  linkTo: (message: { id: string }) => string;
+  /** The search param that holds the message to flash ("m"). */
+  highlightParam: string;
+  /** Someone typed in the composer (for the typing hint). */
+  onType?: () => void;
+  /** The @ menu's people: the conversation's members first, people only. */
+  mentions: MentionScope;
+}
+
 /** The list item for a scroller key, among the list's own children. */
 function itemFor(list: HTMLElement | null, key: string): HTMLElement | undefined {
   if (!list) return undefined;
@@ -187,6 +215,7 @@ export function ThreadView({
   highlight,
   onClose,
   onBack,
+  direct,
 }: {
   board: string;
   /** The root message number (a reply's number is moved to its root). */
@@ -196,6 +225,8 @@ export function ThreadView({
   onClose: () => void;
   /** Back to the Files list, when it opened this thread: a Back button in the header. */
   onBack?: (() => void) | undefined;
+  /** A direct message conversation's page instead of a panel (DirectMode). */
+  direct?: DirectMode;
 }) {
   const me = useMe();
   const navigate = useNavigate();
@@ -226,7 +257,7 @@ export function ThreadView({
   const rootId = data?.root.id;
   const misaddressed = rootId !== undefined && rootId !== id;
   useEffect(() => {
-    if (!misaddressed || rootId === undefined) return;
+    if (!misaddressed || rootId === undefined || direct) return;
     void navigate({
       to: ".",
       search: (data?.root.channel === null ? taskSearch : threadSearch)(
@@ -235,7 +266,7 @@ export function ThreadView({
       ),
       replace: true,
     });
-  }, [misaddressed, rootId, highlight, id, navigate, data?.root.channel]);
+  }, [misaddressed, rootId, highlight, id, navigate, data?.root.channel, direct]);
 
   // Files dropped anywhere on the panel go to its composer's tray, when you may reply here.
   const filesEnabled = useFilesEnabled();
@@ -251,7 +282,13 @@ export function ThreadView({
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     // Keys from menus and pickers (rendered outside the panel) are theirs to handle.
     const inside = event.target instanceof Node && event.currentTarget.contains(event.target);
-    if (event.key !== "Escape" || event.defaultPrevented || !inside || isEditable(event.target)) {
+    if (
+      direct ||
+      event.key !== "Escape" ||
+      event.defaultPrevented ||
+      !inside ||
+      isEditable(event.target)
+    ) {
       return;
     }
     event.preventDefault();
@@ -278,43 +315,45 @@ export function ThreadView({
       {...drop.dropProps}
     >
       {drop.overlay}
-      <ThreadHeader
-        board={board}
-        channel={data?.root.channel ?? null}
-        headingId={headingId}
-        headingRef={heading}
-        onBack={onBack}
-        onClose={onClose}
-        root={rootId ?? id}
-        scrolled={scrolled && !stripShown}
-        title={
-          data?.root.task
-            ? taskTitle(data.root)
-            : data
-              ? (data.root.title ?? (titleOf(data.root.text) || "Untitled thread"))
-              : "Thread"
-        }
-        message={data?.root}
-        rights={data?.rights}
-        task={
-          data?.root.task && !data.root.deleted
-            ? { root: data.root, canEdit: data.rights.post }
-            : undefined
-        }
-      />
+      {direct ? null : (
+        <ThreadHeader
+          board={board}
+          channel={data?.root.channel ?? null}
+          headingId={headingId}
+          headingRef={heading}
+          onBack={onBack}
+          onClose={onClose}
+          root={rootId ?? id}
+          scrolled={scrolled && !stripShown}
+          title={
+            data?.root.task
+              ? taskTitle(data.root)
+              : data
+                ? (data.root.title ?? (titleOf(data.root.text) || "Untitled thread"))
+                : "Thread"
+          }
+          message={data?.root}
+          rights={data?.rights}
+          task={
+            data?.root.task && !data.root.deleted
+              ? { root: data.root, canEdit: data.rights.post }
+              : undefined
+          }
+        />
+      )}
       {thread.isError && data === undefined ? (
         <ErrorState
           className="flex-1"
           error={thread.error}
           onClose={onClose}
           onRetry={() => void thread.refetch()}
-          title="Couldn't load this thread"
+          title={direct ? "Couldn't load this conversation" : "Couldn't load this thread"}
         />
       ) : data === undefined || misaddressed ? (
         <RowSkeleton
           className={cn(PANEL_INSET_CLASS, "pt-2")}
           count={3}
-          label="Loading thread"
+          label={direct ? "Loading messages" : "Loading thread"}
           variant="message"
         />
       ) : data === null ? (
@@ -324,9 +363,11 @@ export function ThreadView({
               <EmptyMedia variant="icon">
                 <MessageSquareOffIcon />
               </EmptyMedia>
-              <EmptyTitle>Thread not found</EmptyTitle>
+              <EmptyTitle>{direct ? "Conversation not found" : "Thread not found"}</EmptyTitle>
               <EmptyDescription>
-                Message #{id} was deleted, or it is in a channel you can't read.
+                {direct
+                  ? "It may have been removed, or you are not in it."
+                  : `Message #${id} was deleted, or it is in a channel you can't read.`}
               </EmptyDescription>
             </EmptyHeader>
           </Empty>
@@ -350,6 +391,7 @@ export function ThreadView({
         >
           <ThreadBody
             board={board}
+            direct={direct}
             focusHeading={() => heading.current?.focus({ preventScroll: true })}
             highlight={highlight}
             me={me}
@@ -375,8 +417,10 @@ function ThreadBody({
   onClose,
   onScrolledChange,
   onStripChange,
+  direct,
 }: {
   board: string;
+  direct: DirectMode | undefined;
   /** The newest page: the root, rights, links and reply count. */
   thread: ThreadData;
   /** The replies loaded around where the panel opened. */
@@ -684,8 +728,9 @@ function ThreadBody({
       scrolledFor.current = targetKey;
       positionThread(targetKey, true);
     }
-    void navigate({ to: ".", search: (prev) => ({ ...prev, message: undefined }), replace: true });
-  }, [anchorArmed, highlight, targetKey, positionThread, navigate]);
+    const param = direct?.highlightParam ?? "message";
+    void navigate({ to: ".", search: (prev) => ({ ...prev, [param]: undefined }), replace: true });
+  }, [anchorArmed, highlight, targetKey, positionThread, navigate, direct?.highlightParam]);
   useEffect(() => {
     if (flashKey === null) return;
     const timer = window.setTimeout(() => setFlashKey(null), FLASH_MS);
@@ -830,7 +875,8 @@ function ThreadBody({
   // it is not loaded, it also counts as hidden, so the frame it first renders in keeps the strip
   // until it is measured, rather than blinking it off.
   if (!showOpening && !openingHidden) setOpeningHidden(true);
-  const stripShown = !showOpening || openingHidden;
+  // A direct message conversation has no opening post to stand in for.
+  const stripShown = !direct && (!showOpening || openingHidden);
   useEffect(() => onStripChange(stripShown), [stripShown, onStripChange]);
   useEffect(() => () => onStripChange(false), [onStripChange]);
 
@@ -917,13 +963,14 @@ function ThreadBody({
       me={me}
       onMarkUnread={markUnread}
       rights={rights}
+      {...(direct ? { linkTo: direct.linkTo } : {})}
     >
       <div className="relative flex min-h-0 flex-1 flex-col">
         <MessageScroller>
           <MessageScrollerViewport
             // Named apart from the channel's list beside it ("Messages" by default), so the page has
             // no two regions with the same name.
-            aria-label={root.task && !root.deleted ? "Task chat" : "Thread"}
+            aria-label={direct ? "Messages" : root.task && !root.deleted ? "Task chat" : "Thread"}
             // The shared viewport mask fades 24px under the header, which left a ghost row there.
             // Panels have no top fade (the header's border marks the scroll) and a 12px bottom fade.
             style={{
@@ -937,7 +984,7 @@ function ThreadBody({
           >
             <MessageScrollerContent
               aria-busy={loading || undefined}
-              aria-label="Thread messages"
+              aria-label={direct ? "Direct messages" : "Thread messages"}
               className={cn(
                 "justify-start gap-0 pt-3 after:hidden",
                 anchorArmed && "[&>[data-slot=message-scroller-item]]:[content-visibility:visible]",
@@ -960,7 +1007,16 @@ function ThreadBody({
                   <PageRetryRow onRetry={() => retryEdge("older")} side="older" />
                 </MessageScrollerItem>
               ) : null}
-              {!showOpening ? null : root.task && !root.deleted ? (
+              {!showOpening ? null : direct ? (
+                <MessageScrollerItem
+                  aria-label="Start of the conversation"
+                  className={cn("min-w-0", PANEL_INSET_CLASS)}
+                  messageId="intro"
+                  role="article"
+                >
+                  {direct.intro}
+                </MessageScrollerItem>
+              ) : root.task && !root.deleted ? (
                 <MessageScrollerItem
                   aria-label="Task details"
                   className={cn(
@@ -991,7 +1047,7 @@ function ThreadBody({
                   />
                 </MessageScrollerItem>
               )}
-              {showOpening && !taskOpening ? (
+              {showOpening && !direct && !taskOpening ? (
                 <MessageScrollerItem
                   aria-label="Linked items"
                   className={cn("min-w-0 pt-3", PANEL_INSET_CLASS)}
@@ -1001,7 +1057,7 @@ function ThreadBody({
                   {linked}
                 </MessageScrollerItem>
               ) : null}
-              {showOpening && count > 0 ? (
+              {showOpening && count > 0 && !direct ? (
                 <MessageScrollerItem
                   aria-label={countLabel}
                   className={cn("min-w-0", PANEL_INSET_CLASS)}
@@ -1139,20 +1195,30 @@ function ThreadBody({
           PANEL_INSET_CLASS,
         )}
         style={{ scrollbarGutter: "stable", paddingTop: COMPOSER_GAP_PX }}
+        onInput={direct?.onType}
       >
-        <Composer
-          // A task opens without the cursor in its reply box, so S, P, A, L and I change it at
-          // once (features/tasks/task-keys.ts); a click, Tab or typing another letter starts a reply.
-          autoFocus={!root.task}
-          // Esc in an empty reply box closes the thread, as the close button's tooltip says.
-          onEscape={({ empty }) => {
-            if (!empty) return false;
-            onClose();
-            return true;
-          }}
-          placeholder={root.task ? "Comment on task…" : "Reply in thread…"}
-          target={{ board, root: root.id }}
-        />
+        {direct?.status}
+        {direct?.blocked ? (
+          <ReadOnlyComposer text={direct.blocked} />
+        ) : (
+          <Composer
+            // A task opens without the cursor in its reply box, so S, P, A, L and I change it at
+            // once (features/tasks/task-keys.ts); a click, Tab or typing another letter starts a reply.
+            autoFocus={!root.task}
+            // Esc in an empty reply box closes the thread, as the close button's tooltip says. A
+            // direct message conversation is a page, not a panel: Esc leaves it open.
+            onEscape={({ empty }) => {
+              if (!empty || direct) return false;
+              onClose();
+              return true;
+            }}
+            placeholder={
+              direct ? direct.placeholder : root.task ? "Comment on task…" : "Reply in thread…"
+            }
+            target={{ board, root: root.id }}
+            {...(direct ? { mentionScope: direct.mentions } : {})}
+          />
+        )}
       </div>
     </TimelineActionsProvider>
   );

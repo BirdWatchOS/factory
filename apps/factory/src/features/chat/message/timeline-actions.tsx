@@ -149,6 +149,7 @@ export function TimelineActionsProvider({
   rights,
   kind,
   onMarkUnread,
+  linkTo,
   children,
 }: {
   board: string;
@@ -157,6 +158,8 @@ export function TimelineActionsProvider({
   rights: TimelineRights;
   kind: TimelineKind;
   onMarkUnread?: (message: MessageView) => void;
+  /** A message's address for "Copy link", when it is not on a working board (direct messages). */
+  linkTo?: (message: MessageView) => string;
   children: ReactNode;
 }) {
   const mutations = useMessageMutations(me);
@@ -212,7 +215,7 @@ export function TimelineActionsProvider({
       isOwn(message, me) &&
       !(message.task && message.re === null && !taskHeading(message).legacy),
     canDelete: (message) => settled(message) && (isOwn(message, me) || rights.manage),
-    linkTo: (message) => messageAddress(appOrigin(), board, message),
+    linkTo: linkTo ?? ((message) => messageAddress(appOrigin(), board, message)),
     plainText: (message) => mentionsAsNames(message.text),
     openThread: (message) =>
       void navigate({

@@ -22,8 +22,8 @@ export interface Runtime {
   /** Publishes "something changed" on these live update channels. Never throws. */
   publish(channels: string[], origin: string | null): Promise<void>;
   /**
-   * Sends one light hint on a channel (realtime-channels.ts LiveHint), such as a description
-   * autosave. Never throws. Without it nothing is sent.
+   * Publishes a light hint on one live update channel (realtime-channels.ts LiveHint), such as
+   * "Maya is typing" or a description autosave. Never throws. Missing: no hints are published.
    */
   publishHint?(channel: string, hint: LiveHint): Promise<void>;
   /** Keeps work going after the response is sent (emails, publishing). */

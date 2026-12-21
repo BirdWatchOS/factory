@@ -25,6 +25,12 @@ export const SHORTCUTS = {
   },
   previousChannel: { hotkey: "alt+up", keys: ["alt", "up"], label: "Previous channel" },
   nextChannel: { hotkey: "alt+down", keys: ["alt", "down"], label: "Next channel" },
+  directMessages: {
+    hotkey: "mod+shift+k",
+    keys: ["mod", "shift", "k"],
+    label: "All direct messages",
+    detail: "Alt+Up and Alt+Down move through channels, then direct messages.",
+  },
   shortcuts: { hotkey: "shift+?", keys: ["?"], label: "Keyboard shortcuts" },
 } as const satisfies Record<string, Shortcut>;
 
@@ -114,6 +120,36 @@ export function useIsMac(): boolean {
   return useSyncExternalStore(subscribeNever, isMacPlatform, () => false);
 }
 
+/**
+ * Firefox on Windows and Linux uses Ctrl+Shift+K for its web console. Whether a page can take
+ * that key there is unverified, so the shortcuts dialog sends people there to Mod+K instead.
+ */
+export function firefoxKeepsShiftK(agent: string): boolean {
+  return /firefox\//i.test(agent) && !/mac|iphone|ipad|ipod|android/i.test(agent);
+}
+
+/** All direct messages as the shortcuts dialog lists it on this browser. */
+export function directMessagesShortcut(
+  firefoxOffMac: boolean,
+): Pick<Shortcut, "keys" | "label" | "detail"> {
+  if (!firefoxOffMac) return SHORTCUTS.directMessages;
+  return {
+    keys: SHORTCUTS.switcher.keys,
+    label: SHORTCUTS.directMessages.label,
+    detail:
+      'Firefox keeps Ctrl+Shift+K for its web console: press Ctrl+K and pick "All direct messages". Alt+Up and Alt+Down move through channels, then direct messages.',
+  };
+}
+
+/** True in Firefox on Windows and Linux. False on the server and during hydration. */
+export function useFirefoxKeepsShiftK(): boolean {
+  return useSyncExternalStore(
+    subscribeNever,
+    () => firefoxKeepsShiftK(navigator.userAgent),
+    () => false,
+  );
+}
+
 const OPEN_OVERLAYS = [
   '[role="dialog"]',
   '[role="alertdialog"]',
@@ -146,6 +182,7 @@ export interface ShellKeyHandlers {
   escape: () => void;
   moveChannel: (step: 1 | -1) => void;
   openShortcuts: () => void;
+  openDirectMessages: () => void;
 }
 
 /**
@@ -187,6 +224,15 @@ export function useShellHotkeys(handlers: ShellKeyHandlers): void {
     event.preventDefault();
     handlers.moveChannel(1);
   });
+  useHotkeys(
+    SHORTCUTS.directMessages.hotkey,
+    (event) => {
+      if (isOverlayOpen({ ignorePanels: true })) return;
+      event.preventDefault();
+      handlers.openDirectMessages();
+    },
+    { enableOnFormTags: true, enableOnContentEditable: true },
+  );
   useHotkeys(
     SHORTCUTS.shortcuts.hotkey,
     (event) => {

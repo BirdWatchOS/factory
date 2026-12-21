@@ -47,6 +47,20 @@ export function peopleChannel(namespace: string): string {
   return `factory:${namespace}:people`;
 }
 
+/**
+ * One person's own channel: what only they should hear about wherever they are, such as a direct
+ * message conversation changing (D152). Only that person may listen (realtimeAccess.ts).
+ */
+export function personChannel(namespace: string, handle: string): string {
+  return `factory:${namespace}:person:${handle.toLowerCase()}`;
+}
+
+/** The handle in a person channel name, or null for any other name. */
+export function personHandleOf(namespace: string, channel: string): string | null {
+  const prefix = `factory:${namespace}:person:`;
+  return channel.startsWith(prefix) ? channel.slice(prefix.length) : null;
+}
+
 /** The board key in a board channel name, or null for any other name. */
 export function boardKeyOf(namespace: string, channel: string): string | null {
   const prefix = `factory:${namespace}:board:`;

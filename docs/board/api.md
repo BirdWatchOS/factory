@@ -120,6 +120,9 @@ Tasks have no private channel; linking a task to a private thread never hides th
 | Caching       | Every response has `Cache-Control: no-store`, except two file reads: the redirect of `GET files/<id>` has `private, max-age=240`, and its preview has the preview's own headers ([Reading files](#reading-files)).                   |
 | Server time   | Every response, errors included, has `Server-Timing: app;dur=<ms>;desc="<method> <path>"`: how long the server took to answer, in milliseconds.                                                                                      |
 
+No token reaches a direct message between people. A direct message conversation's board is
+always `404 board_not_found`, on every route, and `GET /boards` leaves it out.
+
 The API handler uses `404 not_found` and the [JSON error shape](#errors) for an unknown route or
 an unsupported method. Next.js passes `HEAD` to the `GET` handler, which returns `404` for that
 method, on every `/api/v1` route, `files/<id>` included. (The web app's own file route for
@@ -193,6 +196,9 @@ When the board cannot read its counts (Redis down or slow), requests go through.
 | `GET /api/v1/me`      | —          | `{ actor, principal, profile, kind, handle }`. `kind` is `person` or `service`.                                              |
 | `GET /api/v1/boards`  | —          | `{ boards: [{ name, createdAt }] }`.                                                                                         |
 | `POST /api/v1/boards` | `{ name }` | `201 { name }`. Owners only (`manage` on `*`). A name is 1 to 64 characters with no `/`. An existing name is `409 conflict`. |
+
+A new board's name may not start with `dm-` (`400 invalid_request`): those names are kept for
+direct message conversations.
 
 ## Reads
 
