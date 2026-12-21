@@ -6,12 +6,13 @@ import { api } from "~/lib/api";
 import { BUILD_ID } from "~/lib/build";
 
 /** The tab's out-of-date state (lib/new-version.ts), which the test reads and resets. */
-const version = vi.hoisted(() => ({ ready: false, notes: 0 }));
+const version = vi.hoisted(() => ({ ready: false, notes: 0, server: null as string | null }));
 vi.mock("~/lib/new-version", () => ({
   newVersion: {
-    note: () => {
+    note: (server?: string | null) => {
       version.ready = true;
       version.notes += 1;
+      version.server = server ?? null;
     },
     isReady: () => version.ready,
   },
@@ -46,6 +47,7 @@ describe("call", () => {
     fetchStub.mockClear();
     version.ready = false;
     version.notes = 0;
+    version.server = null;
   });
 
   it("returns the value and throws a board error with its code", async () => {
@@ -133,6 +135,7 @@ describe("call", () => {
         {
           ok: false,
           error: { code: "stale_client", message: "A new version is ready.", status: 409 },
+          build: "dpl_new",
         },
         { status: 409 },
       ),
@@ -140,6 +143,8 @@ describe("call", () => {
     const first: unknown = await call("query", api.board.me, {}).catch((thrown: unknown) => thrown);
     expect((first as BoardError).data).toMatchObject({ code: "stale_client", status: 409 });
     expect(version.notes).toBe(1);
+    // The reload guard keys on the pair of the tab's build and the server's.
+    expect(version.server).toBe("dpl_new");
 
     version.ready = false;
     server.mockResolvedValueOnce(

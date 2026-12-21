@@ -39,7 +39,13 @@ import {
   runningTurn,
   turnFacts,
 } from "~/harness/redis";
-import { BUILD_HEADER, STALE_CLIENT, STALE_CLIENT_MESSAGE, isStaleBuild } from "~/lib/build";
+import {
+  BUILD_HEADER,
+  BUILD_ID,
+  STALE_CLIENT,
+  STALE_CLIENT_MESSAGE,
+  isStaleBuild,
+} from "~/lib/build";
 import { chatTurn } from "~/workflows/chat-turn";
 import { MACHINE_DELETED_MESSAGE } from "~/workflows/machine-check";
 
@@ -49,7 +55,8 @@ import { MACHINE_DELETED_MESSAGE } from "~/workflows/machine-check";
 // events and its turn lock; each chat turn runs as a chatTurn workflow run on the session's host
 // (src/workflows/chat-turn.ts). Request and response shapes: src/harness/api-types.ts.
 // A request from a tab of another build (its X-Factory-Build header, lib/build.ts) answers
-// 409 stale_client before anything runs; one with no header is allowed.
+// 409 stale_client, with this server's build, before anything runs; one with no header is
+// allowed.
 
 type Session = NonNullable<ResultOf<typeof api.harnessSessions.get>>;
 type Machine = NonNullable<ResultOf<typeof api.machines.forHost>>;
@@ -306,7 +313,11 @@ function boardErrorCode(error: unknown): string | undefined {
 /** Serves one request to /api/chat/* (app/api/chat/[[...path]]/route.ts). */
 export async function handleChatApi(request: Request): Promise<Response> {
   if (isStaleBuild(request.headers.get(BUILD_HEADER))) {
-    return problem(409, STALE_CLIENT, STALE_CLIENT_MESSAGE);
+    const body: ApiErrorBody = {
+      error: { code: STALE_CLIENT, message: STALE_CLIENT_MESSAGE },
+      build: BUILD_ID,
+    };
+    return json(body, 409);
   }
   const url = new URL(request.url);
   const route = matchRoute(request.method, url.pathname);

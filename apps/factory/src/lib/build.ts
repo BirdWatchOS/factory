@@ -1,10 +1,10 @@
 // The build a browser tab runs, so the server can tell a tab left open across a release (Proposed,
 // P164). Every call from the web app sends its build in the X-Factory-Build header: board reads and
 // writes (data/call.ts) and the chat API (features/harness-chat/api.ts). The server
-// (server/rpc.ts, server/chat-api.ts) answers a call from another build with 409 stale_client, and
-// the tab reloads (lib/new-version.ts). A call with no header is allowed: tabs opened before this
-// check, the board's HTTP API and the MCP server never send one. Shared by the browser and the
-// server; both read the same build id, set once per build in next.config.ts.
+// (server/rpc.ts, server/chat-api.ts) answers a call from another build with 409 stale_client and
+// its own build, and the tab reloads (lib/new-version.ts). A call with no header is allowed: tabs
+// opened before this check, the board's HTTP API and the MCP server never send one. Shared by the
+// browser and the server; both read the same build id, set once per build in next.config.ts.
 
 /** Names this build; it changes with every deploy (next.config.ts). "local" outside Vercel. */
 export const BUILD_ID = process.env.NEXT_PUBLIC_BUILD_ID ?? "local";
@@ -27,9 +27,12 @@ export function isStaleBuild(sent: string | null, server: string = BUILD_ID): bo
 }
 
 /**
- * Board functions a tab of another build may still call: the upload start, finish and discard
- * (features/files/upload-store.ts). An upload already on its way finishes, and its file stays in
- * the message box's saved draft, so the reload that follows loses nothing.
+ * Board functions a tab of another build may still call: the message box's upload start, finish
+ * and discard (features/files/upload-store.ts). An upload already on its way finishes, and its
+ * file stays in the message box's saved draft, so the reload that follows loses nothing. A profile
+ * photo's upload (people.startPhoto, then the write people.setPhoto) is not here: an out-of-date
+ * tab's photo save fails with an error toast, and the person picks the photo again after the
+ * reload (features/settings/photo-editor.tsx).
  */
 export const OLD_BUILD_ALLOWED: ReadonlySet<string> = new Set([
   "files.startUpload",

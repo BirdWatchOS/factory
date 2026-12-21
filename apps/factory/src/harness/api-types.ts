@@ -61,4 +61,6 @@ export interface ApiErrorBody {
    * Open that chat instead of creating another one.
    */
   sessionId?: string;
+  /** Set with stale_client: the build the server runs (lib/build.ts). */
+  build?: string;
 }

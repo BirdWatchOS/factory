@@ -90,6 +90,7 @@ describe("a stale tab on /api/rpc", () => {
         message: "A new version of Factory is ready. Reload the page.",
         status: 409,
       },
+      build: BUILD_ID,
     });
     expect(backend.ran).toEqual([]);
     expect(backend.signedIn).toBe(0);
@@ -141,6 +142,7 @@ describe("a stale tab on /api/chat", () => {
         code: "stale_client",
         message: "A new version of Factory is ready. Reload the page.",
       },
+      build: BUILD_ID,
     });
     expect(backend.signedIn).toBe(0);
   });

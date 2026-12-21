@@ -10,7 +10,9 @@
 // Every call carries the tab's build (lib/build.ts). A tab of an older build is answered 409
 // stale_client, or 404 with stale: true for a function this build no longer has; it is then out of
 // date (lib/new-version.ts), and its later writes are refused here at once without a request, as
-// the server would refuse them. Queries and callNow still go out.
+// the server would refuse them. Queries and callNow still go out; of the callNow calls, the server
+// still takes only the message box's upload calls (OLD_BUILD_ALLOWED in lib/build.ts), so a
+// profile photo's upload start is refused too.
 import type { Kind } from "@birdwatch/factory-backend/functions";
 import { BoardError } from "@birdwatch/factory-backend/lib/errors";
 
@@ -55,7 +57,7 @@ async function send(kind: Kind, name: string, args: unknown): Promise<unknown> {
   }
   if (result.ok) return result.value;
   if (result.stale || result.error.code === STALE_CLIENT) {
-    newVersion.note();
+    newVersion.note(result.build ?? null);
     throw new BoardError(STALE);
   }
   throw new BoardError(result.error);

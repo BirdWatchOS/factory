@@ -10,6 +10,7 @@ import * as z from "zod";
 import { isCrossSite } from "~/harness/chat-request";
 import {
   BUILD_HEADER,
+  BUILD_ID,
   OLD_BUILD_ALLOWED,
   STALE_CLIENT,
   STALE_CLIENT_MESSAGE,
@@ -28,14 +29,17 @@ import {
 // client's IP address and browser, which audit log rows keep (backend src/lib/audit.ts).
 //
 // A call whose X-Factory-Build header names another build than this server's comes from a tab left
-// open across a release: it answers 409 stale_client and runs nothing, except the upload calls in
-// OLD_BUILD_ALLOWED (lib/build.ts). A call with no header is allowed (tabs older than the check);
+// open across a release: it answers 409 stale_client with this server's build and runs nothing,
+// except the message box's upload calls in OLD_BUILD_ALLOWED (lib/build.ts). A call with no header is allowed (tabs older than the check);
 // if it names a function this build does not have, the 404 says stale: true.
 
 export type RpcResult =
   | { ok: true; value: unknown }
-  /** stale: the call's function is not in this build, and the call named no build. */
-  | { ok: false; error: BoardErrorData; stale?: true };
+  /**
+   * stale: the call's function is not in this build, and the call named no build. build: with
+   * stale_client, the build this server runs, so the tab's reload guard knows which pair it saw.
+   */
+  | { ok: false; error: BoardErrorData; stale?: true; build?: string };
 
 /** A call: the function's kind and name ("board.thread"), its args, and the browser tab that asked. */
 const rpcInput = z.object({
@@ -96,7 +100,8 @@ export async function handleRpc(request: Request): Promise<Response> {
   const { kind, name, args, origin } = input.data;
   const build = request.headers.get(BUILD_HEADER);
   if (isStaleBuild(build) && !OLD_BUILD_ALLOWED.has(name)) {
-    return refused(STALE_CLIENT, STALE_CLIENT_MESSAGE, 409, unnamed);
+    const error = { code: STALE_CLIENT, message: STALE_CLIENT_MESSAGE, status: 409 };
+    return answer({ ok: false, error, build: BUILD_ID }, unnamed);
   }
   const fn = publicFunction(name);
   if (!fn) {
