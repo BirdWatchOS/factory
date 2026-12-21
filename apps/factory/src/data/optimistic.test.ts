@@ -1323,4 +1323,40 @@ describe("a group a change fills before its own list loads", () => {
     forgetMovedTasks();
     expect(cachedTasksFor(store, inReview, me)).toEqual([]);
   });
+
+  it("leaves out a moved task that was deleted, or whose change failed", () => {
+    forgetMovedTasks();
+    const { store, set } = fakeStore();
+    const roots = ["1", "2"].map((id) => taskMessage(id, task()));
+    set(
+      api.board.tasks,
+      { board: "main", status: "todo", limit: 50 },
+      {
+        tasks: roots.map((root) => summary(root)),
+        cursor: "c",
+        next: null,
+        priorityCounts: { ...emptyPriorities, none: 2 },
+        counts: { ...emptyCounts, active: 2, todo: 2, all: 2 },
+      },
+    );
+    // Both are open in the right panel, so a thread holds each after the lists no longer do.
+    for (const root of roots) set(api.board.thread, { board: "main", id: root.id }, thread(root));
+    const moved = roots.map((root) => ({
+      ...root,
+      task: { ...root.task!, status: "done" as const },
+    }));
+    setTasksEverywhere(store, "main", moved, me, NOW);
+    const done = { board: "main", status: "done", limit: 50 };
+    const shown = () =>
+      cachedTasksFor(store, done, me)
+        .map((s) => s.root.id)
+        .toSorted();
+    expect(shown()).toEqual(["1", "2"]);
+    // #1 is deleted before the change has answered.
+    removeMessageEverywhere(store, "main", "1", me, NOW);
+    expect(shown()).toEqual(["2"]);
+    // The change failed for #2: its thread has the task as it was again.
+    set(api.board.thread, { board: "main", id: "2" }, thread(roots[1]!));
+    expect(shown()).toEqual([]);
+  });
 });

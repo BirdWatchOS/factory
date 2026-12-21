@@ -20,6 +20,7 @@ import { Spinner } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/s
 import { CircleAlertIcon } from "lucide-react";
 import { type ReactNode, useRef, useState } from "react";
 
+import { DestructiveButton } from "~/components/destructive-button";
 import { errorText } from "~/lib/board";
 
 export interface ConfirmDialogProps {
@@ -33,9 +34,8 @@ export interface ConfirmDialogProps {
   confirmLabel: string;
   cancelLabel?: string;
   /**
-   * A red confirm button (red words on the dialog, the copied button's destructive-outline: white
-   * on the filled red is below the 4.5:1 text contrast). On by default; turn it off for changes
-   * that destroy nothing.
+   * A red confirm button (DestructiveButton: filled, in a red dark enough for its white words). On
+   * by default; turn it off for changes that destroy nothing.
    */
   destructive?: boolean;
   /**
@@ -109,15 +109,22 @@ export function ConfirmDialog({
           >
             {cancelLabel}
           </AlertDialogClose>
-          <Button
-            disabled={pending}
-            onClick={() => void confirm()}
-            variant={destructive ? "destructive-outline" : "default"}
-            size="default"
-          >
-            {pending ? <Spinner className="size-4" /> : null}
-            {confirmLabel}
-          </Button>
+          {destructive ? (
+            <DestructiveButton disabled={pending} onClick={() => void confirm()} size="default">
+              {pending ? <Spinner className="size-4" /> : null}
+              {confirmLabel}
+            </DestructiveButton>
+          ) : (
+            <Button
+              disabled={pending}
+              onClick={() => void confirm()}
+              variant="default"
+              size="default"
+            >
+              {pending ? <Spinner className="size-4" /> : null}
+              {confirmLabel}
+            </Button>
+          )}
         </AlertDialogFooter>
       </AlertDialogPopup>
     </AlertDialog>

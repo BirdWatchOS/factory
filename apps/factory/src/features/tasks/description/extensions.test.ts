@@ -399,4 +399,46 @@ describe("images of files removed from the task", () => {
     // Only the look changes: the Markdown keeps the image as written.
     expect(getDescriptionMarkdown(editor)).toBe(text);
   });
+
+  it("keep their marks as text is typed and images come and go, without reading the whole text", () => {
+    const carried = new Set(["att_aaaaaaaaaaaaaaaa"]);
+    const editor = new Editor({
+      content: EMPTY_DOC,
+      extensions: descriptionExtensions({
+        placeholder: () => "",
+        trigger: createTriggerStore(),
+        carried: (file) => carried.has(file),
+      }),
+    });
+    open.push(editor);
+    editor.view.updateState(editor.state.reconfigure({ plugins: editor.extensionManager.plugins }));
+    loadDescription(
+      editor,
+      "![a.png](/api/files/att_aaaaaaaaaaaaaaaa)\n\nMiddle\n\n![b.png](/api/files/att_bbbbbbbbbbbbbbbb)",
+    );
+    const marks = () => {
+      const plugin = editor.state.plugins.find((p) =>
+        (p as unknown as { key: string }).key.startsWith("descriptionFileImages"),
+      );
+      const set = plugin?.getState(editor.state) as DecorationSet | undefined;
+      return (set?.find() ?? []).map((decoration) => {
+        const node = editor.state.doc.nodeAt(decoration.from);
+        return `${node?.type.name}:${String(node?.attrs.alt)}:${String((decoration.spec as { carried: boolean }).carried)}`;
+      });
+    };
+    expect(marks()).toEqual(["image:a.png:true", "image:b.png:false"]);
+    // Typing right beside the first image and in the middle moves the marks with the images.
+    editor.view.dispatch(editor.state.tr.insertText("Before ", 1));
+    editor.commands.setTextSelection(Selection.atStart(editor.state.doc).from);
+    typeText(editor, "x");
+    expect(marks()).toEqual(["image:a.png:true", "image:b.png:false"]);
+    // A new image is marked as it goes in; a deleted one loses its mark.
+    editor.commands.insertContentAt(1, {
+      type: "image",
+      attrs: { src: "/api/files/att_aaaaaaaaaaaaaaaa", alt: "c.png" },
+    });
+    expect(marks()).toEqual(["image:c.png:true", "image:a.png:true", "image:b.png:false"]);
+    editor.commands.deleteRange({ from: 1, to: 2 });
+    expect(marks()).toEqual(["image:a.png:true", "image:b.png:false"]);
+  });
 });

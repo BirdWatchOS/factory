@@ -1,15 +1,23 @@
 // A task description, read-only (D153): for a deleted task, a reader who may not post in the task,
 // and the moment before the editor loads. Images of the task's own files show inline (a click opens
-// the media viewer), in the line as the editor draws them, so the editor swaps in without the text
-// moving; any other file, such as one removed from the task, is a link, in the editor too.
+// the media viewer), in the line and from the same address as the editor draws them (middle-aligned,
+// the preview once it is ready), so the editor swaps in without the text moving; any other file, such as one removed from the task, is a link, in the editor too.
 // Checklist boxes show but cannot be ticked; a #12 link shows the task's status glyph.
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
 
 import { MessageText } from "~/components/message-text";
-import { type FileView, previewUrl } from "~/features/files/file-urls";
+import { type FileView, originalUrl, previewUrl } from "~/features/files/file-urls";
 import { openViewer } from "~/features/files/media-viewer-store";
 
 import { hasTaskReference, TaskReferenceLink, useTaskStatuses } from "./task-ref-status";
+
+/**
+ * Where an image of a task's file loads from, here and in the editor alike, so the editor swaps in
+ * with the same picture: the preview once it is ready, else the original.
+ */
+export function descriptionImageUrl(id: string, previewReady: boolean): string {
+  return previewReady ? previewUrl(id) : originalUrl(id);
+}
 
 export function DescriptionView({
   board,
@@ -40,11 +48,12 @@ export function DescriptionView({
   const images = files.filter((file) => file.type.startsWith("image/"));
   const renderFileImage = (id: string, alt: string) => {
     const index = images.findIndex((file) => file.id === id);
-    if (index < 0) return <a href={`/api/files/${encodeURIComponent(id)}`}>{alt}</a>;
+    const image = images[index];
+    if (!image) return <a href={`/api/files/${encodeURIComponent(id)}`}>{alt}</a>;
     return (
       <button
         aria-label={`Open ${alt || "image"}`}
-        className="inline-block max-w-full cursor-zoom-in rounded-md align-baseline"
+        className="inline-block max-w-full cursor-zoom-in rounded-md align-middle"
         onClick={(event) =>
           openViewer(
             images.map((file) => ({ file, author, at })),
@@ -58,7 +67,7 @@ export function DescriptionView({
           alt={alt}
           className="max-h-96 max-w-full rounded-md border border-border object-contain"
           loading="lazy"
-          src={previewUrl(id)}
+          src={descriptionImageUrl(id, image.preview === "ready")}
         />
       </button>
     );

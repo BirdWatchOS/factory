@@ -20,6 +20,7 @@ import { Spinner } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/s
 import { CircleAlertIcon } from "lucide-react";
 import { type FormEvent, useState } from "react";
 
+import { DestructiveButton } from "~/components/destructive-button";
 import { FormField } from "~/features/auth/form-field";
 import type { MachineView } from "~/harness/machine-api-types";
 
@@ -116,15 +117,14 @@ function DeleteForm({ machine, onDone }: { machine: MachineView; onDone: () => v
           >
             Cancel
           </DialogClose>
-          <Button
+          <DestructiveButton
             disabled={remove.isPending || busy || !confirmed}
             type="submit"
-            variant="destructive"
             size="default"
           >
             {remove.isPending ? <Spinner /> : null}
             Delete machine
-          </Button>
+          </DestructiveButton>
         </DialogFooter>
       </form>
     </DialogPopup>

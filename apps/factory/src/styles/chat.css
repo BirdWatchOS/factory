@@ -565,6 +565,8 @@
 
 .description-editor img.description-image {
   display: inline-block;
+  /* As the read-only view's image button sits in the line (align-middle). */
+  vertical-align: middle;
   max-width: 100%;
   max-height: 24rem;
   border: 1px solid var(--border);

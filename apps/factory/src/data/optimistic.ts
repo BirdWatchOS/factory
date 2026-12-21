@@ -939,6 +939,11 @@ export function forgetMovedTasks(): void {
   movedTasks.clear();
 }
 
+/** Forgets one moved task: it was deleted, so no group shows it again. */
+function forgetMovedTask(board: string, id: string): void {
+  movedTasks.get(board)?.delete(id);
+}
+
 /**
  * The rows a `tasks` query not loaded yet would show, from the task lists already loaded and the
  * tasks a change in this tab moved: each task that fits its filters (the text search and channel
@@ -969,11 +974,15 @@ export function cachedTasksFor(
     const same = sameServerFilters(listed, args);
     for (const summary of value.tasks) add(summary, same);
   }
-  // A moved task a loaded list still holds is there as the change made it already.
+  // A moved task a loaded list still holds is there as the change made it already. Any other
+  // shows as its newest loaded copy (a thread's), when there is one: a failed change put that
+  // back, or a delete marked it; else as the change left it.
   for (const { summary, listed } of movedTasks.get(args.board)?.values() ?? []) {
     if (found.has(summary.root.id)) continue;
+    const root = findMessage(store, args.board, summary.root.id) ?? summary.root;
+    if (root.deleted || !root.task) continue;
     add(
-      summary,
+      root === summary.root ? summary : { ...summary, root },
       listed.some((other) => sameServerFilters(other, args)),
     );
   }
@@ -1177,6 +1186,7 @@ export function removeMessageEverywhere(
     patchTaskEverywhere(store, board, id, { status: "canceled" }, me, now);
   }
   patchMessageEverywhere(store, board, id, (m) => (m.deleted ? m : deletedMessage(m, me, now)));
+  forgetMovedTask(board, id);
   if (found?.re === null) {
     eachBoardQuery(store, MESSAGE_QUERIES, board, (value) =>
       mapThreadSummaries(value, id, (summary) => ({

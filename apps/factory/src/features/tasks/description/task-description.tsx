@@ -2,8 +2,9 @@
 // editor code and never moves focus. For people who may post in the task, the editor
 // (description-editor.tsx) loads on the first click, Tab or "/" in the description, or after the
 // panel has been idle for 2 s, and swaps in at the same place: the caret lands where the person
-// clicked, and keys typed while it loads are typed into it. Offline, the read-only view stays
-// until the browser is back online and the editor's code loads. Under it, one status line:
+// clicked, and keys typed while it loads are typed into it. Offline, before the editor's code has
+// loaded, the read-only view stays and takes no keys: a click or Tab says the editor opens once the
+// browser is back online, and the code loads then. Under it, one status line:
 // "Saving…", "Saved", "Edited 5 min ago by Maya" (which opens the history), "Offline — saved on
 // this device", "Maya is editing…", the Compare bar, or why a save was refused. The description
 // is fetched each time the panel opens (it is small), so a reopened task never shows text from
@@ -12,13 +13,14 @@ import { toastManager } from "@birdwatch/factory-ui/src/components/toast";
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
 import { InlineButton } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/button";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { authorDisplay } from "~/components/actor-name";
 import { CopyButton } from "~/components/copy-button";
 import { RelativeTime } from "~/components/time";
 import { boardQuery, boardQueryKey } from "~/data/board-query";
 import { call } from "~/data/call";
+import { useBrowserOnline } from "~/data/connection";
 import { onLiveHint } from "~/data/live-hints";
 import { q } from "~/data/queries";
 import { useActorNames } from "~/features/chat/queries";
@@ -40,8 +42,33 @@ import {
   type SaveStatus,
 } from "./use-description-save";
 
+// Whether the editor's code has loaded on this page: from then on it opens offline too.
+let editorCodeLoaded = false;
+const editorCodeListeners = new Set<() => void>();
+function loadEditorCode() {
+  return import("./description-editor").then((module) => {
+    editorCodeLoaded = true;
+    for (const listener of editorCodeListeners) listener();
+    return module;
+  });
+}
+function subscribeEditorCode(onChange: () => void): () => void {
+  editorCodeListeners.add(onChange);
+  return () => editorCodeListeners.delete(onChange);
+}
+function useEditorCodeLoaded(): boolean {
+  return useSyncExternalStore(
+    subscribeEditorCode,
+    () => editorCodeLoaded,
+    () => false,
+  );
+}
+
 // Offline, the editor's code waits for the network, and the read-only view stays until it loads.
-const DescriptionEditor = lazy(() => loadWhenOnline(() => import("./description-editor")));
+const DescriptionEditor = lazy(() => loadWhenOnline(loadEditorCode));
+
+/** The line shown when someone tries to edit offline before the editor's code has loaded. */
+const EDITOR_OFFLINE_TEXT = "Offline: the editor opens when you're back online.";
 
 /** The editor loads after the panel has been idle this long, for people who may edit. */
 export const IDLE_LOAD_MS = 2_000;
@@ -136,9 +163,16 @@ export function TaskDescription({
   const entryButton = useRef<HTMLButtonElement>(null);
   // Keys typed while the editor's code loads; they are typed into it once it is there.
   const pending = useRef<DescriptionEntry | null>(null);
+  // Offline before the editor's code is here: nothing would show what is typed, so the
+  // description takes no keys and says why once someone tries to edit.
+  const online = useBrowserOnline();
+  const codeLoaded = useEditorCodeLoaded();
+  const codeWaits = !codeLoaded && !online;
+  const [triedOffline, setTriedOffline] = useState(false);
   const historyOpen = useHistoryOpen(board, id);
   const files: readonly FileView[] = root.deleted ? [] : (root.attachments ?? []);
   const fileIds = files.map((file) => file.id);
+  const previewIds = files.filter((file) => file.preview === "ready").map((file) => file.id);
 
   useEffect(() => {
     if (pruned) return;
@@ -265,6 +299,10 @@ export function TaskDescription({
       onClick={(event) => {
         // A link or an image inside keeps its own click.
         if ((event.target as HTMLElement).closest("a, button")) return;
+        if (codeWaits) {
+          setTriedOffline(true);
+          return;
+        }
         enter({ at: { x: event.clientX, y: event.clientY }, typed: "" });
         // Focus waits here, so keys typed while the editor loads are not lost.
         entryButton.current?.focus({ preventScroll: true });
@@ -288,7 +326,7 @@ export function TaskDescription({
             // or a button's own keys stay theirs.
             const target = event.target as HTMLElement;
             if (!target.closest("[data-edit-description]")) return;
-            if (editor.current?.ready()) return;
+            if (editor.current?.ready() || codeWaits) return;
             const key = typedKey(event);
             if (key === null && event.key !== "Enter") return;
             event.preventDefault();
@@ -304,6 +342,7 @@ export function TaskDescription({
             ref={entryButton}
             onFocus={() => {
               if (editor.current?.ready()) editor.current.focus();
+              else if (codeWaits) setTriedOffline(true);
               else enter(pending.current ?? { at: null, typed: "" });
             }}
             tabIndex={loaded ? -1 : 0}
@@ -319,6 +358,7 @@ export function TaskDescription({
                 fallback={readView}
                 files={fileIds}
                 id={id}
+                previews={previewIds}
                 onLeave={() => leaveTo.current?.focus({ preventScroll: true })}
                 onSaved={onSaved}
                 onStatus={(next) => {
@@ -338,6 +378,12 @@ export function TaskDescription({
       ) : (
         view
       )}
+
+      {editable && codeWaits && triedOffline ? (
+        <p className="text-xs text-muted-foreground" role="status">
+          {EDITOR_OFFLINE_TEXT}
+        </p>
+      ) : null}
 
       <DescriptionStatus
         board={board}

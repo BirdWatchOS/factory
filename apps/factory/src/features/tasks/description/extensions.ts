@@ -30,7 +30,8 @@ import {
   type Node as PMNode,
   type Schema,
 } from "@tiptap/pm/model";
-import { Plugin, PluginKey } from "@tiptap/pm/state";
+import { Plugin, PluginKey, type Transaction } from "@tiptap/pm/state";
+import type { StepMap } from "@tiptap/pm/transform";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import StarterKit from "@tiptap/starter-kit";
 
@@ -63,6 +64,9 @@ export function fileIdOfSrc(src: unknown): string | null {
 /** Whether the task carries file `id`: only then does its image show in the editor. */
 export type CarriedFile = (id: string) => boolean;
 
+/** The address an image of file `id` loads from in the editor. */
+export type ImageSource = (id: string) => string;
+
 /**
  * How an image node looks: an image of one of the app's files the task carries; a file the task
  * does not carry (removed from the task) as its name in link style, as the read-only view and
@@ -72,6 +76,7 @@ function fileImageSpec(
   HTMLAttributes: Record<string, unknown>,
   extra: Record<string, unknown>,
   carried: CarriedFile | null,
+  source: ImageSource = (id) => fileUrl(id),
 ): DOMOutputSpec {
   const id = fileIdOfSrc(HTMLAttributes.src);
   const alt = typeof HTMLAttributes.alt === "string" ? HTMLAttributes.alt : "";
@@ -88,7 +93,7 @@ function fileImageSpec(
   return [
     "img",
     mergeAttributes(extra, HTMLAttributes, {
-      src: fileUrl(id),
+      src: source(id),
       "data-file": id,
       class: "description-image",
     }),
@@ -97,6 +102,13 @@ function fileImageSpec(
 
 const fileImagesKey = new PluginKey<DecorationSet>("descriptionFileImages");
 
+/** The mark of one image of an app file, or null. */
+function fileImageMark(node: PMNode, pos: number, carried: CarriedFile): Decoration | null {
+  if (node.type.name !== "image") return null;
+  const id = fileIdOfSrc(node.attrs.src);
+  return id ? Decoration.node(pos, pos + node.nodeSize, {}, { carried: carried(id) }) : null;
+}
+
 /**
  * Marks each image of an app file with whether the task carries it now. The marks change nothing
  * on screen; a changed one makes the editor draw that image again (FileImage's node view).
@@ -104,13 +116,53 @@ const fileImagesKey = new PluginKey<DecorationSet>("descriptionFileImages");
 function fileImageMarks(doc: PMNode, carried: CarriedFile): DecorationSet {
   const decorations: Decoration[] = [];
   doc.descendants((node, pos) => {
-    if (node.type.name !== "image") return;
-    const id = fileIdOfSrc(node.attrs.src);
-    if (id) {
-      decorations.push(Decoration.node(pos, pos + node.nodeSize, {}, { carried: carried(id) }));
-    }
+    const mark = fileImageMark(node, pos, carried);
+    if (mark) decorations.push(mark);
   });
   return DecorationSet.create(doc, decorations);
+}
+
+/**
+ * The marks after an edit: the old ones move with the text, and only the changed ranges are read
+ * again, so a keystroke does not walk the whole description. A step that moves no text (an
+ * attribute or a mark changed) reads the whole text again.
+ */
+function remapFileImageMarks(
+  tr: Transaction,
+  old: DecorationSet,
+  carried: CarriedFile,
+): DecorationSet {
+  if (tr.mapping.maps.some(isEmptyMap)) {
+    return fileImageMarks(tr.doc, carried);
+  }
+  let set = old.map(tr.mapping, tr.doc);
+  const size = tr.doc.content.size;
+  tr.mapping.maps.forEach((map, index) => {
+    // Where the step's new text is in the final text: later steps may have moved it.
+    const after = tr.mapping.slice(index + 1);
+    map.forEach((_oldStart, _oldEnd, newStart, newEnd) => {
+      // One more on each side: an image right beside the change is found and marked again too.
+      const from = Math.max(0, after.map(newStart, -1) - 1);
+      const to = Math.min(size, after.map(newEnd, 1) + 1);
+      set = set.remove(set.find(from, to));
+      const marks: Decoration[] = [];
+      tr.doc.nodesBetween(from, to, (node, pos) => {
+        const mark = fileImageMark(node, pos, carried);
+        if (mark) marks.push(mark);
+      });
+      set = set.add(tr.doc, marks);
+    });
+  });
+  return set;
+}
+
+/** Whether a step's map moves no text. */
+function isEmptyMap(map: StepMap): boolean {
+  let empty = true;
+  map.forEach(() => {
+    empty = false;
+  });
+  return empty;
 }
 
 /** Draws the images again after the task's files changed (one was removed from the task). */
@@ -127,9 +179,11 @@ export function refreshFileImages(editor: Editor): void {
  * as its name, as the read-only view shows it, so the editor swaps in without the text changing.
  * Copies and the Markdown keep the image as written.
  */
-const FileImage = Image.extend<ImageOptions & { carried: CarriedFile | null }>({
+const FileImage = Image.extend<
+  ImageOptions & { carried: CarriedFile | null; source: ImageSource | null }
+>({
   addOptions() {
-    return { ...this.parent!(), carried: null };
+    return { ...this.parent!(), carried: null, source: null };
   },
   renderHTML({ HTMLAttributes }) {
     return fileImageSpec(HTMLAttributes, this.options.HTMLAttributes, null);
@@ -142,8 +196,10 @@ const FileImage = Image.extend<ImageOptions & { carried: CarriedFile | null }>({
         key: fileImagesKey,
         state: {
           init: (_, state) => fileImageMarks(state.doc, carried),
-          apply: (tr, old) =>
-            tr.docChanged || tr.getMeta(fileImagesKey) ? fileImageMarks(tr.doc, carried) : old,
+          apply: (tr, old) => {
+            if (tr.getMeta(fileImagesKey)) return fileImageMarks(tr.doc, carried);
+            return tr.docChanged ? remapFileImageMarks(tr, old, carried) : old;
+          },
         },
         props: {
           decorations(state) {
@@ -155,6 +211,7 @@ const FileImage = Image.extend<ImageOptions & { carried: CarriedFile | null }>({
   },
   addNodeView() {
     const carried = this.options.carried;
+    const source = this.options.source ?? undefined;
     const extra = this.options.HTMLAttributes;
     if (!carried) return null;
     return ({ node, HTMLAttributes }) => {
@@ -162,7 +219,7 @@ const FileImage = Image.extend<ImageOptions & { carried: CarriedFile | null }>({
       const shown = id ? carried(id) : false;
       const { dom } = DOMSerializer.renderSpec(
         document,
-        fileImageSpec(HTMLAttributes, extra, carried),
+        fileImageSpec(HTMLAttributes, extra, carried, source),
       );
       return {
         dom,
@@ -478,6 +535,11 @@ export interface DescriptionExtensionConfig {
    * carry shows as the file's name. Without it, every image of the app's files shows.
    */
   carried?: CarriedFile;
+  /**
+   * Where the editor loads an image of a file from (with `carried`), so it shows the same picture
+   * as the read-only view. The file's original without it.
+   */
+  imageSource?: ImageSource;
 }
 
 /** The extensions of the description editor. */
@@ -499,7 +561,7 @@ export function descriptionExtensions(config: DescriptionExtensionConfig): Exten
     DescriptionCodeBlock,
     TaskList,
     TaskItem.configure({ nested: true }),
-    FileImage.configure({ carried: config.carried ?? null }),
+    FileImage.configure({ carried: config.carried ?? null, source: config.imageSource ?? null }),
     UploadPlaceholder,
     RawBlock,
     RawTable,
