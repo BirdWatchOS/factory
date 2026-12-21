@@ -49,6 +49,8 @@ export type ApiErrorCode =
   | "machine_deleted"
   /** A subscription session cannot run: the machine's subscription login is signed out. */
   | "signed_out"
+  /** The request came from a browser tab of an older build: the tab reloads (lib/build.ts). */
+  | "stale_client"
   | "internal";
 
 /** Every error response. */
@@ -59,4 +61,6 @@ export interface ApiErrorBody {
    * Open that chat instead of creating another one.
    */
   sessionId?: string;
+  /** Set with stale_client: the build the server runs (lib/build.ts). */
+  build?: string;
 }

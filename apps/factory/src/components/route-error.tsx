@@ -1,6 +1,9 @@
 // The error screen for a page that failed to load or render (each segment's error.tsx in app/).
 // After t3code@cba2f06 apps/web/src/routes/__root.tsx (RootRouteErrorView: Try again, reload
 // for stale code files, an error report with no query string).
+// A tab left open across a release (a code file that failed to load, or a call the server refused
+// as stale_client) shows the new version screen instead, and is marked out of date, so it reloads
+// on its own once that loses nothing (lib/new-version.ts).
 import { Button } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/button";
 import {
   Empty,
@@ -13,13 +16,15 @@ import {
 import { useQueryErrorResetBoundary } from "@tanstack/react-query";
 import { LockIcon, RefreshCwIcon, TriangleAlertIcon } from "lucide-react";
 import { usePathname } from "next/navigation";
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect } from "react";
 
 import { ErrorDetails } from "~/components/error-state";
 import { NotFound } from "~/components/not-found";
 import { authClient } from "~/lib/auth-client";
 import { errorCode, errorText } from "~/lib/board";
+import { isStaleClientError } from "~/lib/build";
 import { isChunkLoadError } from "~/lib/chunk-reload";
+import { newVersion } from "~/lib/new-version";
 import { Link } from "~/lib/router";
 
 const NOT_FOUND_CODES = new Set(["board_not_found", "not_found", "message_not_found"]);
@@ -44,10 +49,39 @@ function Frame({ children }: { children: ReactNode }) {
   );
 }
 
+/** Whether an error means the tab runs an older build than the server. */
+function isNewVersionError(error: unknown): boolean {
+  return isChunkLoadError(error) || isStaleClientError(error);
+}
+
 export function RouteError({ error, retry }: { error: unknown; retry: () => void }) {
   const { reset: resetQueries } = useQueryErrorResetBoundary();
   const pathname = usePathname();
   const code = errorCode(error);
+  const outOfDate = isNewVersionError(error);
+
+  useEffect(() => {
+    if (outOfDate) newVersion.note();
+  }, [outOfDate]);
+
+  if (outOfDate) {
+    return (
+      <Frame>
+        <EmptyHeader>
+          <EmptyMedia variant="icon">
+            <RefreshCwIcon />
+          </EmptyMedia>
+          <EmptyTitle>A new version of Factory is ready</EmptyTitle>
+          <EmptyDescription>Reload the page to get it.</EmptyDescription>
+        </EmptyHeader>
+        <EmptyContent>
+          <Button size="sm" onClick={() => newVersion.reloadNow()}>
+            Reload
+          </Button>
+        </EmptyContent>
+      </Frame>
+    );
+  }
 
   if (code && NOT_FOUND_CODES.has(code)) return <NotFound />;
 
@@ -66,25 +100,6 @@ export function RouteError({ error, retry }: { error: unknown; retry: () => void
         <EmptyContent>
           <Button size="sm" onClick={() => void signOutAndBack(pathname)}>
             Sign in again
-          </Button>
-        </EmptyContent>
-      </Frame>
-    );
-  }
-
-  if (isChunkLoadError(error)) {
-    return (
-      <Frame>
-        <EmptyHeader>
-          <EmptyMedia variant="icon">
-            <RefreshCwIcon />
-          </EmptyMedia>
-          <EmptyTitle>Factory was updated</EmptyTitle>
-          <EmptyDescription>Reload the page to get the new version.</EmptyDescription>
-        </EmptyHeader>
-        <EmptyContent>
-          <Button size="sm" onClick={() => window.location.reload()}>
-            Reload
           </Button>
         </EmptyContent>
       </Frame>

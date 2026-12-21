@@ -375,7 +375,7 @@ function useOpenedOnce(open: boolean): boolean {
 
 /**
  * A lazily loaded dialog: nothing while its code loads, and nothing if the code fails to load
- * (lib/chunk-reload.ts reloads the page for a new deploy), so the board keeps working.
+ * (lib/chunk-reload.ts marks the tab out of date for a new deploy), so the board keeps working.
  */
 function LazyMount({ children }: { children: ReactNode }) {
   return (

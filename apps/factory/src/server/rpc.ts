@@ -8,6 +8,14 @@ import { chargeViewer } from "@birdwatch/factory-backend/rateLimits";
 import * as z from "zod";
 
 import { isCrossSite } from "~/harness/chat-request";
+import {
+  BUILD_HEADER,
+  BUILD_ID,
+  OLD_BUILD_ALLOWED,
+  STALE_CLIENT,
+  STALE_CLIENT_MESSAGE,
+  isStaleBuild,
+} from "~/lib/build";
 
 // POST /api/rpc, behind every board read and write in the web app (src/data/call.ts). It runs a
 // public backend function (packages/backend/src/api.ts) by name, as the person whose Better Auth
@@ -19,8 +27,19 @@ import { isCrossSite } from "~/harness/chat-request";
 // limit it answers 429 rate_limited with retryAfter and a Retry-After header. While signed-in
 // people are in shadow mode, their charge runs in the background and never delays the call. The function gets the
 // client's IP address and browser, which audit log rows keep (backend src/lib/audit.ts).
+//
+// A call whose X-Factory-Build header names another build than this server's comes from a tab left
+// open across a release: it answers 409 stale_client with this server's build and runs nothing,
+// except the message box's upload calls in OLD_BUILD_ALLOWED (lib/build.ts). A call with no header is allowed (tabs older than the check);
+// if it names a function this build does not have, the 404 says stale: true.
 
-export type RpcResult = { ok: true; value: unknown } | { ok: false; error: BoardErrorData };
+export type RpcResult =
+  | { ok: true; value: unknown }
+  /**
+   * stale: the call's function is not in this build, and the call named no build. build: with
+   * stale_client, the build this server runs, so the tab's reload guard knows which pair it saw.
+   */
+  | { ok: false; error: BoardErrorData; stale?: true; build?: string };
 
 /** A call: the function's kind and name ("board.thread"), its args, and the browser tab that asked. */
 const rpcInput = z.object({
@@ -79,8 +98,16 @@ export async function handleRpc(request: Request): Promise<Response> {
     return refused("invalid_request", "The request is not valid.", 400, unnamed);
   }
   const { kind, name, args, origin } = input.data;
+  const build = request.headers.get(BUILD_HEADER);
+  if (isStaleBuild(build) && !OLD_BUILD_ALLOWED.has(name)) {
+    const error = { code: STALE_CLIENT, message: STALE_CLIENT_MESSAGE, status: 409 };
+    return answer({ ok: false, error, build: BUILD_ID }, unnamed);
+  }
   const fn = publicFunction(name);
-  if (!fn) return refused("not_found", `No function named ${name}.`, 404, unnamed);
+  if (!fn) {
+    const error = { code: "not_found", message: `No function named ${name}.`, status: 404 };
+    return answer(build ? { ok: false, error } : { ok: false, error, stale: true }, unnamed);
+  }
   const named: Timing = { startedAt, desc: name };
   if (fn.kind !== kind) {
     return refused("invalid_request", `${name} is a ${fn.kind}, not a ${kind}.`, 400, named);
