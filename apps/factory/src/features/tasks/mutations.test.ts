@@ -110,6 +110,11 @@ describe("a refused Undo", () => {
     expect(undoRefusedTitle("12", nameOf("user:maya"))).toBe("Maya changed #12 since; not undone.");
   });
 
+  it("leaves label changes out: they never stop an Undo", () => {
+    const labelled = { ...event(NOW + 30, "user:toan"), type: "labels.changed" };
+    expect(changedSinceBy([labelled, event(NOW + 20, "user:maya")], NOW, me)).toBe("user:maya");
+  });
+
   it("says someone when the history does not name them", () => {
     expect(
       changedSinceBy([event(NOW - 10, "user:maya"), event(NOW + 5, null)], NOW, me),

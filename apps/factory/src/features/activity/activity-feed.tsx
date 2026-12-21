@@ -23,6 +23,7 @@ import { useRef, useState, useSyncExternalStore } from "react";
 import { ErrorState } from "~/components/error-state";
 import { RowSkeleton } from "~/components/row-skeleton";
 import { boardQuery } from "~/data/board-query";
+import { loadState } from "~/data/load-state";
 import { q, useMe } from "~/data/queries";
 import { api } from "~/lib/api";
 import type { ActivityRow } from "~/lib/board";
@@ -150,8 +151,12 @@ export function ActivityFeed({
     setPaging({ kind, befores: [...befores, nextBefore] });
   };
 
-  if (head.isPending) return <RowSkeleton count={6} label="Loading activity" variant="message" />;
-  if (head.isError) {
+  // What is shown stays while a fetch again fails (offline): data/load-state.ts.
+  const headState = loadState(head);
+  if (headState === "loading") {
+    return <RowSkeleton count={6} label="Loading activity" variant="message" />;
+  }
+  if (headState === "failed") {
     return (
       <ErrorState
         error={head.error}
@@ -206,13 +211,13 @@ export function ActivityFeed({
       className={cn("flex flex-col gap-4 transition-opacity", fetching && "opacity-60")}
       ref={listRef}
     >
-      {filter && tasks.isError ? (
+      {filter && loadState(tasks) === "failed" ? (
         <ErrorState
           error={tasks.error}
           onRetry={() => void tasks.refetch()}
           title="Task filter could not load"
         />
-      ) : filter && tasks.isPending ? (
+      ) : filter && loadState(tasks) === "loading" ? (
         <RowSkeleton count={2} label="Loading filtered activity" variant="message" />
       ) : filter && stories.length === 0 ? (
         <p className="py-6 text-sm text-muted-foreground" role="status">

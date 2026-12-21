@@ -585,12 +585,13 @@ export async function getThread(
   );
   // The files of the root and the page, in one query.
   await rows.loadFiles([root, ...list].flatMap((m) => (m.deleted ? [] : [m.n])));
-  // A task's history: its last 200 task events, newest first, the 0008 conversion included.
+  // A task's history: its last 200 task events and label changes, newest first, the 0008
+  // conversion included.
   const history = task
     ? await db.many<BoardEvent>(
         sql`select * from events e
             where e.board_id = ${board.id} and e.subject = ${root.n}
-              and starts_with(e.type, 'task.')
+              and (starts_with(e.type, 'task.') or e.type = 'labels.changed')
             order by e.seq desc limit 200`,
       )
     : [];

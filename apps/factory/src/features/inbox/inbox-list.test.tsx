@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
   data: { runs: [], mentions: [], assigned: [], unreadCount: 0 },
+  failed: false,
   markAll: vi.fn(),
   buttons: new Map<string, ButtonHTMLAttributes<HTMLButtonElement>>(),
 }));
@@ -11,7 +12,9 @@ vi.mock("@tanstack/react-query", () => ({
   keepPreviousData: (value: unknown) => value,
   useQueryClient: () => ({}),
   useQuery: ({ queryKey }: { queryKey: string[] }) =>
-    queryKey[0] === "mentionables" ? { data: [] } : { data: state.data },
+    queryKey[0] === "mentionables"
+      ? { data: [] }
+      : { data: state.data, isError: state.failed, error: state.failed ? new Error("x") : null },
 }));
 vi.mock("~/data/queries", () => ({
   useMe: () => ({ actor: "user:avery" }),
@@ -45,6 +48,7 @@ import { InboxHeaderActions, InboxList } from "./inbox-list";
 
 beforeEach(() => {
   state.data.unreadCount = 0;
+  state.failed = false;
   state.markAll.mockClear();
   state.buttons.clear();
 });
@@ -79,5 +83,14 @@ describe("Inbox controls", () => {
     expect(action.disabled).toBe(false);
     action.onClick!({} as Parameters<NonNullable<typeof action.onClick>>[0]);
     expect(state.markAll).toHaveBeenCalledExactlyOnceWith("main");
+  });
+
+  it("keeps what it shows when a fetch again fails, as when offline", () => {
+    state.failed = true;
+    const html = renderToStaticMarkup(
+      <InboxList board="main" tab={undefined} onTabChange={vi.fn()} selectedThread={null} />,
+    );
+    expect(html).not.toContain("could not load");
+    expect(html).toContain("all caught up");
   });
 });

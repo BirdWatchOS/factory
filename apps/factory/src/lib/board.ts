@@ -176,15 +176,24 @@ export function newKey(): string {
   return crypto.randomUUID();
 }
 
-/** "kind=bug, area=db" -> { kind: "bug", area: "db" }. */
+/**
+ * "kind=bug, area: db" -> { kind: "bug", area: "db" }. A label is written key: value, as the
+ * board shows it, or key=value; the first = or : splits it (a key never holds either). A web
+ * address on its own ("https://example.com") is refused, not read as the label https: //example.com;
+ * "link: https://example.com" is fine.
+ */
 export function parseLabels(input: string): Record<string, string> {
   const out: Record<string, string> = {};
   for (const part of input.split(/[,\n]/)) {
     const trimmed = part.trim();
     if (!trimmed) continue;
-    const at = trimmed.indexOf("=");
-    if (at < 1) throw new Error(`Write labels as key=value, not "${trimmed}".`);
-    out[trimmed.slice(0, at).trim()] = trimmed.slice(at + 1).trim();
+    const at = trimmed.search(/[=:]/);
+    if (at < 1) throw new Error(`Write labels as key: value, not "${trimmed}".`);
+    const value = trimmed.slice(at + 1).trim();
+    if (trimmed[at] === ":" && value.startsWith("//")) {
+      throw new Error(`Write labels as key: value, such as "link: ${trimmed}".`);
+    }
+    out[trimmed.slice(0, at).trim()] = value;
   }
   return out;
 }

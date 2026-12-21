@@ -111,13 +111,14 @@ function Toasts({
       <Toast.Viewport
         className={cn(
           "fixed z-100 mx-auto flex w-[calc(100%-var(--toast-inset)*2)] max-w-90 [--toast-header-offset:var(--workspace-topbar-height)] [--toast-inset:--spacing(4)] sm:[--toast-inset:--spacing(8)]",
-          // Vertical positioning: top toasts sit below the page header, and below a page's
-          // toolbar when the page sets --toast-clear-top (the Tasks page's Filter and Display)
-          "data-[position*=top]:top-[max(calc(var(--toast-inset)+var(--toast-header-offset)),var(--toast-clear-top,0px))]",
+          // Vertical positioning: top toasts sit below the page header, or at --toast-top when
+          // the page sets it (the Tasks page's top bar, beside its buttons)
+          "data-[position*=top]:top-[var(--toast-top,calc(var(--toast-inset)+var(--toast-header-offset)))]",
           "data-[position*=bottom]:bottom-(--toast-inset)",
-          // Horizontal positioning
+          // Horizontal positioning; --toast-right when the page sets it (beside its buttons, or
+          // left of the right panel)
           "data-[position*=left]:left-(--toast-inset)",
-          "data-[position*=right]:right-(--toast-inset)",
+          "data-[position*=right]:right-[var(--toast-right,var(--toast-inset))]",
           "data-[position*=center]:left-1/2 data-[position*=center]:-translate-x-1/2",
         )}
         data-position={position}

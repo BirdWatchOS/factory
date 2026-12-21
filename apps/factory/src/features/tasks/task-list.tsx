@@ -19,6 +19,7 @@ import { ErrorState } from "~/components/error-state";
 import { RowSkeleton } from "~/components/row-skeleton";
 import { TaskPriorityIcon } from "~/components/task-priority";
 import { TaskStatusGlyph } from "~/components/task-status";
+import { loadState } from "~/data/load-state";
 import { rowKey, taskMatchesArgs } from "~/data/optimistic";
 import { useMe } from "~/data/queries";
 import { errorText } from "~/lib/board";
@@ -299,8 +300,9 @@ function GroupPage({
 }) {
   const page = useQuery({ ...taskQueries.list(board, args), placeholderData: keepPreviousData });
   const [more, setMore] = useState(false);
-  if (page.isPending) return <RowSkeleton count={3} label="Loading tasks" />;
-  if (page.isError) {
+  // Rows already shown stay while a fetch again fails (offline): data/load-state.ts.
+  if (page.data === undefined) {
+    if (loadState(page) === "loading") return <RowSkeleton count={3} label="Loading tasks" />;
     return (
       <ErrorState
         className="py-4"

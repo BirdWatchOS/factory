@@ -3,8 +3,9 @@
 // task's "..." menu (Edit title, Copy link, Copy ID, Delete task). The row wraps when the panel
 // is narrow. At phone width Priority and Assignee show their icon alone, so Status, Priority and
 // Assignee share the first line, and Labels, the Blocked flag and the number start a second one.
-// The menus open as dropdowns that fit the screen there, not as bottom sheets. S, P, A, L and I
-// act here while the panel is open (task-keys.ts).
+// On a touch phone Priority and Assignee have 44 px touch targets, as the Tasks page rows'
+// buttons do. The menus open as dropdowns that fit the screen there.
+// S, P, A, L and I act here while the panel is open (task-keys.ts).
 import { anchoredToastManager, toastManager } from "@birdwatch/factory-ui/src/components/toast";
 import { Button } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/button";
 import {
@@ -74,7 +75,10 @@ export function TaskHeaderControls({
   return (
     <div
       // The line break below is a line of its own, between two gaps: half gaps at phone width.
-      className="flex min-w-0 flex-wrap items-center gap-1.5 pt-1 max-sm:gap-y-0.75"
+      // On a touch phone every button's touch target is 44 px tall and Priority's and Assignee's
+      // 44 px wide (task-menus.tsx), so the buttons sit 18 px apart and the lines 16 px apart,
+      // and no two targets overlap.
+      className="flex min-w-0 flex-wrap items-center gap-1.5 pt-1 max-sm:gap-y-0.75 max-sm:pointer-coarse:gap-x-4.5 max-sm:pointer-coarse:gap-y-2 max-sm:pointer-coarse:pt-2.5"
       data-task-controls=""
     >
       <StatusMenu
@@ -89,6 +93,7 @@ export function TaskHeaderControls({
         onPick={(priority) => change({ priority })}
         place="header"
         priority={task.priority}
+        touchTarget
         {...control("priority")}
       />
       <AssigneeMenu
@@ -97,6 +102,7 @@ export function TaskHeaderControls({
         disabled={disabled}
         onPick={(assignee) => change({ assignee })}
         place="header"
+        touchTarget
         {...control("assignee")}
       />
       {/* At phone width the rest starts a second line. */}

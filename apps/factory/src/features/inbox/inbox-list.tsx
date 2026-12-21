@@ -27,6 +27,7 @@ import { useHotkeys } from "react-hotkeys-hook";
 
 import { ErrorState } from "~/components/error-state";
 import { RowSkeleton } from "~/components/row-skeleton";
+import { loadState } from "~/data/load-state";
 import { q, useMe } from "~/data/queries";
 import { useMarkInboxRead, useMarkThreadRead } from "~/data/read-state";
 
@@ -142,9 +143,9 @@ export function InboxList({
         </ToggleGroup>
       </div>
 
-      {inbox.isPending ? (
+      {loadState(inbox) === "loading" ? (
         <RowSkeleton count={4} label="Loading your inbox" variant="message" />
-      ) : inbox.isError ? (
+      ) : loadState(inbox) === "failed" ? (
         <ErrorState
           error={inbox.error}
           onRetry={() => void inbox.refetch()}

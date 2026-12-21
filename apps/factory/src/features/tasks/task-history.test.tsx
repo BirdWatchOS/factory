@@ -111,6 +111,26 @@ describe("historyWords", () => {
   it("leaves out the task's creation, which the opening post shows", () => {
     expect(historyWords(event("task.created", { status: "todo" }, 1), nameOf)).toBeNull();
   });
+
+  it("words label changes, as the labels show", () => {
+    const words = (payload: Record<string, unknown>, by: string | null = "user:maya") =>
+      historyWords(event("labels.changed", payload, 1, by), nameOf);
+    expect(words({ set: { e2e: "recheck" }, unset: [] })?.sentence).toBe(
+      "added the label e2e: recheck",
+    );
+    expect(words({ set: {}, unset: ["kind", "area"] })?.sentence).toBe(
+      "removed the labels kind, area",
+    );
+    expect(words({ set: { urgent: "" }, unset: ["kind"] })?.sentence).toBe(
+      "added the label urgent and removed the label kind",
+    );
+    expect(words({ set: { e2e: "x" } }, null)).toEqual({
+      sentence: "Added the label e2e: x",
+      system: true,
+    });
+    // The board's own labels stay hidden.
+    expect(words({ set: { "board.task": "todo" }, unset: [] })).toBeNull();
+  });
 });
 
 describe("mergeTaskHistory", () => {
