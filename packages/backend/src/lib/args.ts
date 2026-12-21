@@ -272,7 +272,12 @@ export const args = {
   ask: { ...boardArg, id, question: z.string(), to: z.string().optional() },
 
   /** Direct messages (D152): people, as principals or handles; the caller is always in it. */
-  directStart: { people: z.array(z.string()), text: z.string().optional() },
+  directStart: {
+    people: z.array(z.string()),
+    text: z.string().optional(),
+    /** A retried first message with the same key posts once. */
+    idempotencyKey: z.string().optional(),
+  },
   directFind: { people: z.array(z.string()) },
   directList: { cursor: z.string().optional() },
   directInfo: { key: z.string() },

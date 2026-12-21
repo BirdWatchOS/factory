@@ -11,7 +11,14 @@ import {
   unreadOf,
 } from "./direct-model";
 import { validateNewMessageSearch } from "./new-message-page";
-import { shouldSendTyping, typingNow, typingText } from "./typing-model";
+import { firstSend } from "./first-message";
+import {
+  dropPosted,
+  newestByAuthor,
+  shouldSendTyping,
+  typingNow,
+  typingText,
+} from "./typing-model";
 
 const ME = "user:toan";
 const person = (handle: string, name: string, disabled = false) => ({
@@ -122,5 +129,34 @@ describe("typing", () => {
     expect(shouldSendTyping(null, 0)).toBe(true);
     expect(shouldSendTyping(1000, 2000)).toBe(false);
     expect(shouldSendTyping(1000, 4000)).toBe(true);
+  });
+});
+
+describe("typing ends with the message", () => {
+  test("someone's new message drops their line; others keep theirs", () => {
+    const replies = [
+      { id: "4", author: { actor: "user:maya" } },
+      { id: "7", author: { actor: "user:bo" } },
+      { id: "5", author: { actor: "user:maya" } },
+    ];
+    const before = newestByAuthor(replies);
+    expect(before).toEqual({ "user:maya": "5", "user:bo": "7" });
+    const after = newestByAuthor([...replies, { id: "9", author: { actor: "user:maya" } }]);
+    const seen = { "user:maya": 1000, "user:bo": 1200, "user:cy": 1300 };
+    expect(dropPosted(seen, before, after)).toEqual({ "user:bo": 1200, "user:cy": 1300 });
+    // Nothing new: the same object, so nothing renders again.
+    expect(dropPosted(seen, before, before)).toBe(seen);
+    // Someone's first message drops them too.
+    const cyPosts = newestByAuthor([...replies, { id: "8", author: { actor: "user:cy" } }]);
+    expect(Object.keys(dropPosted(seen, before, cyPosts))).toEqual(["user:maya", "user:bo"]);
+  });
+});
+
+describe("the first message", () => {
+  test("a text sent before keeps its idempotency key; a new text gets a new one", () => {
+    expect(firstSend({ idempotencyKey: "k1" })).toBe("k1");
+    const fresh = firstSend({ idempotencyKey: null });
+    expect(fresh).not.toBe("");
+    expect(firstSend({ idempotencyKey: null })).not.toBe(fresh);
   });
 });

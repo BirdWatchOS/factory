@@ -6,6 +6,8 @@ import type { Board, FileRow, IdempotencyKey, Message, Task, TaskStatus } from "
 import { type Db, sql } from "../db/sql";
 import type { MutationCtx } from "../functions";
 import { boardTopic, personTopic } from "../realtime";
+import type { LiveHint } from "../realtime-channels";
+import { getRuntime } from "../runtime";
 import { isTaskScope, viewChannel } from "./scope";
 import { titleOf } from "./text";
 import { loadPaths, readableSql, systemAccess } from "./access";
@@ -189,25 +191,37 @@ export class BoardWrite {
         nextMessage: this.nextMessage,
       });
       this.ctx.changed(boardTopic(this.board.key));
-      // A direct message conversation tells each member's own channel too, so the Direct
-      // messages section of whatever board they are on learns of it (D152). Nothing is
-      // published on any working board.
-      if (this.board.kind === "direct") await tellDirectMembers(this.ctx, this.board.id);
+      // A direct message conversation sends each member's own channel a hint too, so the
+      // Direct messages section of whatever board they are on fetches its list again, and
+      // nothing else (D152). Nothing is published on any working board.
+      if (this.board.kind === "direct") await hintDirectMembers(this.ctx, this.board);
     }
   }
 }
 
-/** Publishes the own channel (realtime.ts personTopic) of each member of a direct board. */
-export async function tellDirectMembers(
-  ctx: Pick<MutationCtx, "db" | "changed">,
-  boardId: string,
+/**
+ * After the commit, sends { kind: "direct", board } on the own channel (realtime.ts personTopic)
+ * of each member of a direct board, or only of `only`'s principals: their conversation changed.
+ * A hint, not a "changed" event, so their tabs fetch only their conversations, never the whole
+ * board page they are on.
+ */
+export async function hintDirectMembers(
+  ctx: Pick<MutationCtx, "db" | "after">,
+  board: Pick<Board, "id" | "key">,
+  only?: readonly string[],
 ): Promise<void> {
-  const members = await ctx.db.many<{ principal: string }>(
-    sql`select principal from direct_members where board_id = ${boardId}::uuid
-        order by principal limit 20`,
-  );
-  for (const { principal } of members) {
-    ctx.changed(personTopic(principal.slice(principal.indexOf(":") + 1)));
+  const principals =
+    only ??
+    (
+      await ctx.db.many<{ principal: string }>(
+        sql`select principal from direct_members where board_id = ${board.id}::uuid
+            order by principal limit 20`,
+      )
+    ).map((member) => member.principal);
+  const hint: LiveHint = { kind: "direct", board: board.key };
+  for (const principal of principals) {
+    const channel = personTopic(principal.slice(principal.indexOf(":") + 1));
+    ctx.after(async () => await getRuntime().publishHint?.(channel, hint));
   }
 }
 

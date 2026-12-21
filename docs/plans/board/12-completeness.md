@@ -264,7 +264,9 @@ notes to yourself.** **Proposed ([P147](../../design/decisions.md#p147)): the de
 - **Where it shows.** A **Direct messages** section in the sidebar of every board, collapsible,
   with conversations that have unread messages pinned at its top, avatars, names, bold and a count
   for unread messages, and a menu with Mute, Mark unread and Close. **All direct messages**
-  (Mod+Shift+K) lists them all. **New message** (the section's `+`, or Mod+K) has a To: picker that
+  (Mod+Shift+K) lists them all. Firefox on Windows and Linux uses Ctrl+Shift+K for its web
+  console, and whether a page can take that key there is **unverified**, so on those systems the
+  shortcuts dialog shows Ctrl+K "All direct messages" instead. **New message** (the section's `+`, or Mod+K) has a To: picker that
   shows an existing conversation's history as soon as its people are picked. Mod+K "Message Maya"
   opens the existing conversation.
 - **Typing.** "Maya is typing…" in direct messages, from a short-lived hint with no storage.
@@ -282,7 +284,7 @@ notes to yourself.** **Proposed ([P147](../../design/decisions.md#p147)): the de
   the function list, find and create, the sidebar query, mute and mark unread; the web app adds the
   pages, the sidebar section and the picker.
 - **Database operators can read direct messages**: they are not end-to-end encrypted, and the
-  section's help line says so.
+  All direct messages page says so.
 
 ### How it fits the code
 
@@ -507,7 +509,7 @@ typing and speed all need them.
   changes go on each member's personal live channel instead, sent as one pipelined request and
   measured on the load-test board.
 - **The personal live channel.** A new live update channel for each person,
-  `factory:<site host>:person:<principal>`, which only that person may open. It carries:
+  `factory:<site host>:person:<handle>`, which only that person may open. It carries:
   read-mark moves (which no longer go to the whole board), inbox changes, membership and role
   changes (which refetch everything for that person and reopen the stream with the new list of
   live channels), and notifications

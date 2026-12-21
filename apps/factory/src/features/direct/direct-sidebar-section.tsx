@@ -194,8 +194,9 @@ function DirectRow({
         {conversation.muted ? (
           <BellOffIcon aria-label="Muted" className="size-3.5 shrink-0 text-muted-foreground" />
         ) : null}
-        {/* The count hides while the row's menu button shows in its place. */}
-        <span className="inline-flex shrink-0 group-hover/direct:invisible group-focus-within/direct:invisible">
+        {/* The count hides while the row's menu button shows in its place. On touch screens the
+            button always shows, so the count (and the muted bell before it) move aside for it. */}
+        <span className="inline-flex shrink-0 group-hover/direct:invisible group-focus-within/direct:invisible pointer-coarse:me-7">
           <BadgeTooltip count={count} label={`${count} unread`} />
         </span>
         {bold && count === 0 ? <span className="sr-only">, unread</span> : null}

@@ -105,6 +105,13 @@ describe("the Direct messages section", () => {
     expect(html).toContain('aria-label="Muted"');
   });
 
+  it("moves the count aside for the row's menu button on touch screens", () => {
+    state.list = { conversations: [conversation("maya", { unread: 2 })], next: null };
+    const html = render();
+    expect(html).toContain("2 unread");
+    expect(html).toContain("pointer-coarse:me-7");
+  });
+
   it("says when there are none, and hides its rows when folded", () => {
     state.list = { conversations: [], next: null };
     expect(render()).toContain("No direct messages yet.");

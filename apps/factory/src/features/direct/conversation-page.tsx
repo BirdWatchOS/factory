@@ -31,7 +31,7 @@ import {
 import { SharedTooltipTrigger } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/shared-tooltip";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeftIcon, FilesIcon, MessageSquareOffIcon, UserPlusIcon } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { Avatar } from "~/components/avatar";
 import { appOrigin } from "~/components/message-text";
@@ -56,7 +56,7 @@ import {
   memberName,
   othersOf,
 } from "./direct-model";
-import { useSendTyping } from "./mutations";
+import { useSendTyping, useStartDirect } from "./mutations";
 import {
   DIRECT_LIST_ROUTE,
   DIRECT_MESSAGE_PARAM,
@@ -174,8 +174,9 @@ export function Conversation({
   const navigate = useNavigate();
   const search = useSearch(validateSearch);
   const key = conversation.key;
-  const typing = useDirectLive(key, me.actor, true);
+  const typing = useDirectLive(key, conversation.root, me.actor, true);
   const sendTyping = useSendTyping(key);
+  useReopen(conversation, me.principal);
   const names = conversation.members
     .filter((member) => typing.includes(member.principal))
     .map((member) => member.name);
@@ -195,12 +196,35 @@ export function Conversation({
         linkTo: (message) => directMessageAddress(appOrigin(), board, key, message.id),
         highlightParam: DIRECT_MESSAGE_PARAM,
         onType: sendTyping,
+        mentions: {
+          members: conversation.members.map((member) => member.principal),
+          label: "this conversation",
+          peopleOnly: true,
+        },
       }}
       id={conversation.root}
       {...(search.m !== undefined ? { highlight: search.m } : {})}
       onClose={() => void navigate({ to: DIRECT_LIST_ROUTE, params: { board } })}
     />
   );
+}
+
+/**
+ * Opening a conversation you closed puts it back in your sidebar, as in Slack: direct.start finds
+ * it and clears your Close. Once per conversation while this page shows it.
+ */
+function useReopen(conversation: DirectConversation, me: string) {
+  const { mutate } = useStartDirect();
+  const done = useRef<string | null>(null);
+  const { key, closed } = conversation;
+  const people = othersOf(conversation, me)
+    .map((member) => member.handle)
+    .join(",");
+  useEffect(() => {
+    if (!closed || done.current === key) return;
+    done.current = key;
+    mutate({ people: people === "" ? [] : people.split(",") });
+  }, [closed, key, people, mutate]);
 }
 
 /** The start of a conversation: who is in it. */

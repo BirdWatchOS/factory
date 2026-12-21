@@ -15,12 +15,20 @@ import type * as z from "zod";
 import type { Board, Message, Person } from "../db/rows";
 import { type Db, sql, type SqlQuery } from "../db/sql";
 import type { MutationCtx } from "../functions";
-import { boardTopic, personTopic } from "../realtime";
+import { boardTopic } from "../realtime";
 import type { LiveHint } from "../realtime-channels";
-import { BoardWrite, findBoard, lockBoard } from "./board";
+import {
+  BoardWrite,
+  checkIdempotency,
+  findBoard,
+  hintDirectMembers,
+  lockBoard,
+  storeIdempotency,
+} from "./board";
 import { type Caller, withAccess } from "./caller";
 import { ensureChannel, postMessage } from "./content";
 import { fail } from "./errors";
+import { requestHash } from "./hash";
 import { setThreadRead } from "./readState";
 import { plainText } from "./text";
 import * as check from "./validate";
@@ -150,8 +158,8 @@ interface ConversationRow {
 
 /**
  * The caller's conversations, one row each, with the unread count (replies by others after the
- * caller's thread mark, or from Mark unread's message on, at most 100), the last live message
- * and its text. `where` narrows the list.
+ * caller's thread mark, and every reply from Mark unread's message on, whoever wrote it, as in
+ * Slack; at most 100), the last live message and its text. `where` narrows the list.
  */
 function conversationRows(db: Reader, principal: string, where: SqlQuery) {
   return db.many<ConversationRow>(
@@ -160,9 +168,9 @@ function conversationRows(db: Reader, principal: string, where: SqlQuery) {
           (select count(*)::int from (
               select 1 from messages u
               where u.board_id = dm.board_id and u.re = dc.root and not u.deleted
-                and u.author ->> 'principal' <> ${principal}::text
-                and u.n > least(coalesce(tr.read_through_n, 0),
-                                coalesce(dm.unread_from - 1, 9223372036854775807))
+                and ((u.author ->> 'principal' <> ${principal}::text
+                      and u.n > coalesce(tr.read_through_n, 0))
+                     or (dm.unread_from is not null and u.n >= dm.unread_from))
               limit 100
             ) c) as unread,
           r.last_reply_n as last_n, lm.text as last_text,
@@ -306,16 +314,18 @@ export async function findDirect(
  * Starts the conversation with these people (and the caller), or finds the one they already
  * have, and posts `text` in it when given. A new conversation is a new direct board with its
  * members, its channel `dm` and its hidden root, made under an advisory lock on the member key,
- * so two starts at once make one.
+ * so two starts at once make one. Starting a conversation you closed opens it again in your
+ * sidebar. A text sent again with the same idempotency key posts once.
  */
 export async function startDirect(
   ctx: WriteCtx,
-  a: { people: string[]; text?: string | undefined },
+  a: { people: string[]; text?: string | undefined; idempotencyKey?: string | undefined },
 ): Promise<DirectConversationView> {
-  const principals = await directPeople(ctx.db, ctx.caller, a.people, { start: true });
+  const principals = await directPeople(ctx.db, ctx.caller, a.people, { start: false });
   const key = memberKey(principals);
   const text = a.text ?? "";
   if (text.trim() !== "") check.text(text);
+  const clientKey = check.idempotencyKey(a.idempotencyKey);
   await ctx.db.exec(sql`select pg_advisory_xact_lock(hashtext(${`direct:${key}`}))`);
   const existing = await ctx.db.maybe<{ boardId: string; root: number; boardKey: string }>(
     sql`select dc.board_id, dc.root, b.key as board_key from direct_conversations dc
@@ -330,7 +340,16 @@ export async function startDirect(
     root = existing.root;
     const gated = await gatedBoard(ctx.db, ctx.caller, boardKey, true);
     w = new BoardWrite(ctx, gated.board, gated.caller);
+    const reopened = await ctx.db.maybe<{ principal: string }>(
+      sql`update direct_members set closed_at = null
+          where board_id = ${existing.boardId}::uuid and principal = ${ctx.caller.principal}
+            and closed_at is not null
+          returning principal`,
+    );
+    if (reopened) await hintDirectMembers(ctx, gated.board, [ctx.caller.principal]);
   } else {
+    // A deactivated person can't be messaged anew; a conversation they are in carries on.
+    await directPeople(ctx.db, ctx.caller, a.people, { start: true });
     boardKey = newDirectKey();
     const board = await ctx.db.insert("boards", {
       name: boardKey,
@@ -396,8 +415,13 @@ export async function startDirect(
     });
   }
   if (text.trim() !== "") {
-    await postMessage(w, { re: root, text });
-    await touchConversation(w);
+    // The key is checked on the conversation's own board, once it is found or made.
+    const hash = requestHash("direct.start", { people: key, text });
+    if (!(await checkIdempotency(w, clientKey, hash))) {
+      const posted = await postMessage(w, { re: root, text, clientKey });
+      await touchConversation(w);
+      await storeIdempotency(w, clientKey, hash, { message: String(posted.message.n) });
+    }
   }
   await w.commit();
   const view = await conversationByKey(ctx.db, ctx.caller, boardKey);
@@ -441,7 +465,7 @@ async function patchMember(
     sql`update direct_members set ${set}
         where board_id = ${gated.board.id}::uuid and principal = ${ctx.caller.principal}`,
   );
-  ctx.changed(personTopic(ctx.caller.handle));
+  await hintDirectMembers(ctx, gated.board, [ctx.caller.principal]);
   return gated;
 }
 
@@ -488,20 +512,21 @@ export async function markDirectUnread(
     now,
   });
   ctx.changed(boardTopic(gated.board.key));
-  ctx.changed(personTopic(ctx.caller.handle));
+  await hintDirectMembers(ctx, gated.board, [ctx.caller.principal]);
   return null;
 }
 
 /**
  * A thread mark moved in a conversation (lib/ops.ts markThreadRead): reading forward clears its
- * Mark unread, and either way the caller's own channel hears of it, so their sidebar on any board
+ * Mark unread, and either way the caller's own channel gets a hint, so their sidebar on any board
  * shows the new count.
  */
 export async function afterDirectRead(
-  ctx: Pick<WriteCtx, "db" | "changed"> & { caller: Caller },
-  boardId: string,
+  ctx: Pick<WriteCtx, "db" | "after"> & { caller: Caller },
+  board: Pick<Board, "id" | "key">,
   forward: boolean,
 ): Promise<void> {
+  const boardId = board.id;
   if (forward) {
     await ctx.db.exec(
       sql`update direct_members set unread_from = null
@@ -509,7 +534,7 @@ export async function afterDirectRead(
             and unread_from is not null`,
     );
   }
-  ctx.changed(personTopic(ctx.caller.handle));
+  await hintDirectMembers(ctx, board, [ctx.caller.principal]);
 }
 
 /** "Maya is typing…": a hint on the conversation's own live channel. No storage. */

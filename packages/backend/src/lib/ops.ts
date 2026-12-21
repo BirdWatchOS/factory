@@ -214,82 +214,78 @@ export async function adminAddMember(ctx: MutationCtx, a: A<"adminAddMember">) {
   return out;
 }
 
+/** inBoard for the functions on the direct board allowlist (lib/direct.ts DIRECT_FUNCTIONS). */
+async function inBoardOrDirect<T>(
+  ctx: WCtx,
+  name: string,
+  run: (w: BoardWrite) => Promise<T>,
+): Promise<T> {
+  return await inBoard(ctx, name, run, DIRECT);
+}
+
+/**
+ * inBoardOrDirect for a change to message `id`. In a direct message conversation its hidden root
+ * is no message.
+ */
+async function onMessage<T>(
+  ctx: WCtx,
+  name: string,
+  id: string | number,
+  run: (w: BoardWrite) => Promise<T>,
+): Promise<T> {
+  return await inBoardOrDirect(ctx, name, async (w) => {
+    await refuseHiddenRoot(w, num(id));
+    return await run(w);
+  });
+}
+
 export async function post(ctx: WCtx, a: A<"post">): Promise<z.infer<typeof postResultV>> {
-  return await inBoard(
-    ctx,
-    a.board,
-    (w) =>
-      once(w, `post ${a.board}`, a, async () => {
-        checkDirectPost(w, { ...a, labels: check.labelMap(a.labels) });
-        const posted = await content.postMessage(w, {
-          ...(a.channel !== undefined ? { channel: a.channel } : {}),
-          ...(a.re !== undefined ? { re: num(a.re) } : {}),
-          ...(a.after !== undefined ? { after: num(a.after) } : {}),
-          text: a.text ?? "",
-          ...(a.title !== undefined ? { title: a.title } : {}),
-          labels: check.labelMap(a.labels),
-          clientKey: check.idempotencyKey(a.idempotencyKey),
-          ...(a.attachments !== undefined ? { attachments: a.attachments } : {}),
-        });
-        await touchConversation(w);
-        return {
-          message: await reads.viewOf(w.db, w.board, posted.message, w.now, w.caller),
-          warnings: posted.warnings,
-          ...(posted.notInChannel.length > 0 ? { notInChannel: posted.notInChannel } : {}),
-        };
-      }),
-    DIRECT,
+  return await inBoardOrDirect(ctx, a.board, (w) =>
+    once(w, `post ${a.board}`, a, async () => {
+      checkDirectPost(w, { ...a, labels: check.labelMap(a.labels) });
+      const posted = await content.postMessage(w, {
+        ...(a.channel !== undefined ? { channel: a.channel } : {}),
+        ...(a.re !== undefined ? { re: num(a.re) } : {}),
+        ...(a.after !== undefined ? { after: num(a.after) } : {}),
+        text: a.text ?? "",
+        ...(a.title !== undefined ? { title: a.title } : {}),
+        labels: check.labelMap(a.labels),
+        clientKey: check.idempotencyKey(a.idempotencyKey),
+        ...(a.attachments !== undefined ? { attachments: a.attachments } : {}),
+      });
+      await touchConversation(w);
+      return {
+        message: await reads.viewOf(w.db, w.board, posted.message, w.now, w.caller),
+        warnings: posted.warnings,
+        ...(posted.notInChannel.length > 0 ? { notInChannel: posted.notInChannel } : {}),
+      };
+    }),
   );
 }
 
 export async function edit(ctx: WCtx, a: A<"edit">) {
-  return await inBoard(
-    ctx,
-    a.board,
-    async (w) => {
-      await refuseHiddenRoot(w, num(a.id));
-      if (w.board.kind === "direct" && a.title !== undefined) {
-        fail("invalid_request", "Direct messages have no title.");
-      }
-      return await content.editMessage(w, num(a.id), {
-        ...(a.text !== undefined ? { text: a.text } : {}),
-        ...(a.title !== undefined ? { title: a.title } : {}),
-        ...(a.revision !== undefined ? { revision: a.revision } : {}),
-        ...(a.attachments !== undefined ? { attachments: a.attachments } : {}),
-      });
-    },
-    DIRECT,
+  return await onMessage(ctx, a.board, a.id, (w) =>
+    content.editMessage(w, num(a.id), {
+      ...(a.text !== undefined ? { text: a.text } : {}),
+      ...(a.title !== undefined ? { title: a.title } : {}),
+      ...(a.revision !== undefined ? { revision: a.revision } : {}),
+      ...(a.attachments !== undefined ? { attachments: a.attachments } : {}),
+    }),
   );
 }
 
 export async function remove(ctx: WCtx, a: A<"remove">) {
-  return await inBoard(
-    ctx,
-    a.board,
-    async (w) => {
-      await refuseHiddenRoot(w, num(a.id));
-      return await content.deleteMessage(
-        w,
-        num(a.id),
-        a.revision !== undefined ? { revision: a.revision } : {},
-      );
-    },
-    DIRECT,
+  return await onMessage(ctx, a.board, a.id, (w) =>
+    content.deleteMessage(w, num(a.id), a.revision !== undefined ? { revision: a.revision } : {}),
   );
 }
 
 export async function react(ctx: WCtx, a: A<"react">) {
-  return await inBoard(
-    ctx,
-    a.board,
-    async (w) => {
-      await refuseHiddenRoot(w, num(a.id));
-      return await content.react(w, num(a.id), {
-        emoji: a.emoji,
-        ...(a.remove !== undefined ? { remove: a.remove } : {}),
-      });
-    },
-    DIRECT,
+  return await onMessage(ctx, a.board, a.id, (w) =>
+    content.react(w, num(a.id), {
+      emoji: a.emoji,
+      ...(a.remove !== undefined ? { remove: a.remove } : {}),
+    }),
   );
 }
 
@@ -463,23 +459,19 @@ export async function sidebar(ctx: RCtx, a: A<"sidebar">) {
 
 /**
  * Search on a board. The signed-in person in the web app also searches their own direct message
- * conversations, unless a channel narrows the search (lib/direct.ts); tokens never do.
+ * conversations, unless a channel narrows the search (lib/direct.ts); tokens never do. On a
+ * direct board's key, it searches that one conversation, for its members only.
  */
 export async function search(ctx: RCtx, a: A<"search">) {
-  const { board, caller } = await boardFor(ctx, a.board);
-  const direct = a.channel === undefined ? await directBoardsOf(ctx.db, caller) : [];
-  return await searchMessages(
-    ctx.db,
-    board,
-    caller,
-    {
-      q: a.q,
-      ...(a.channel !== undefined ? { channel: a.channel } : {}),
-      ...(a.limit !== undefined ? { limit: a.limit } : {}),
-      ...(a.next !== undefined ? { next: a.next } : {}),
-    },
-    direct,
-  );
+  const { board, caller } = await boardFor(ctx, a.board, DIRECT);
+  const alsoDirect = a.channel === undefined && board.kind !== "direct";
+  return await searchMessages(ctx.db, board, caller, {
+    q: a.q,
+    ...(a.channel !== undefined ? { channel: a.channel } : {}),
+    ...(a.limit !== undefined ? { limit: a.limit } : {}),
+    ...(a.next !== undefined ? { next: a.next } : {}),
+    ...(alsoDirect ? { direct: await directBoardsOf(ctx.db, caller) } : {}),
+  });
 }
 
 export async function mentionables(ctx: RCtx, a: A<"mentionables">) {
@@ -609,7 +601,13 @@ export async function markThreadRead(ctx: WCtx, a: A<"markThreadRead">) {
   });
   const touched = a.unread ? false : await touchMoved(ctx, boardId, caller, [root]);
   if (moved || touched) ctx.changed(topic);
-  if (kind === "direct" && moved) await afterDirectRead({ ...ctx, caller }, boardId, !a.unread);
+  if (kind === "direct" && moved) {
+    await afterDirectRead(
+      { ...ctx, caller },
+      { id: boardId, key: a.board.toLowerCase() },
+      !a.unread,
+    );
+  }
   return null;
 }
 

@@ -31,11 +31,13 @@ import { type TriggerState, type TriggerStore, useTriggerState } from "./use-tri
 
 const MAX_ITEMS = MAX_MENTIONS;
 
-/** The channel a composer writes in, so the @ menu can put its members first. */
-export interface MentionScope {
-  board: string;
-  channel: string;
-}
+/**
+ * Where a composer writes, so the @ menu can put its people first: a channel, or a direct message
+ * conversation (D152), whose menu lists people only, its members first.
+ */
+export type MentionScope =
+  | { board: string; channel: string }
+  | { members: readonly string[]; label: string; peopleOnly: true };
 
 interface MenuEntry {
   id: string;
@@ -244,7 +246,10 @@ interface MentionMenuProps {
 }
 
 /** The @ menu inside a channel: its members come first. */
-function ChannelMentionMenu({ scope, ...props }: MentionMenuProps & { scope: MentionScope }) {
+function ChannelMentionMenu({
+  scope,
+  ...props
+}: MentionMenuProps & { scope: Extract<MentionScope, { channel: string }> }) {
   const { data } = useQuery(channelQueries.members(scope.board, scope.channel));
   return <MentionMenu {...props} channel={`#${scope.channel}`} members={memberPrincipals(data)} />;
 }
@@ -256,9 +261,16 @@ function MentionMenu({
   anchor,
   members = null,
   channel = null,
-}: MentionMenuProps & { members?: ReadonlySet<string> | null; channel?: string | null }) {
+  peopleOnly = false,
+}: MentionMenuProps & {
+  members?: ReadonlySet<string> | null;
+  channel?: string | null;
+  /** People only, never agents or services (a direct message). */
+  peopleOnly?: boolean;
+}) {
   const { data, isPending } = useQuery(q.mentionables(useParams().board));
-  const items = rankMentionables(data ?? [], state.query, members);
+  const list = peopleOnly ? (data ?? []).filter((m) => m.kind === "person") : (data ?? []);
+  const items = rankMentionables(list, state.query, members);
   const ids = items.map((m) => m.actor);
   const { activeId, setActive } = useHighlight(state.query, ids);
   const pick = (id: string) => {
@@ -355,6 +367,20 @@ export function SuggestionMenu({
   const state = useTriggerState(trigger);
   if (!state || !editor) return null;
   if (state.kind === "mention") {
+    if (scope && "members" in scope) {
+      return (
+        <MentionMenu
+          anchor={anchor}
+          channel={scope.label}
+          editor={editor}
+          key="mention"
+          members={new Set(scope.members)}
+          peopleOnly={scope.peopleOnly}
+          state={state}
+          trigger={trigger}
+        />
+      );
+    }
     return scope ? (
       <ChannelMentionMenu
         anchor={anchor}

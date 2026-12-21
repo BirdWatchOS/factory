@@ -2,28 +2,49 @@
 // New message (D152) at /board/<b>/dm/new: a To: picker of people (up to 8 others, never agents
 // or services), then the conversation. As soon as To: changes, direct.find looks up the
 // conversation these people already have: its history shows below at once and the composer
-// sends into it. When there is none, the first send starts it (direct.start) and opens it.
+// sends into it, with what you began writing moved into its box. When there is none, the first
+// message is written in the composer card (first-message.tsx), kept as a draft through changes
+// to To:, and its send starts the conversation (direct.start) and opens it.
 // ?to=maya,toan fills To: (Mod+K "Message <name>", the member list's "Add people…").
 // At phone width it fills the screen: To: on top, history below, the composer at the bottom.
 import { Button } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/button";
-import { Textarea } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/textarea";
 import { useQuery } from "@tanstack/react-query";
-import { NotebookPenIcon, SendIcon } from "lucide-react";
-import { useId, useState } from "react";
+import { NotebookPenIcon } from "lucide-react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import { ErrorState } from "~/components/error-state";
 import { Page } from "~/components/page";
 import { RowSkeleton } from "~/components/row-skeleton";
-import { q, useMe } from "~/data/queries";
+import { type Me, q, useMe } from "~/data/queries";
+import { draftKeyFor } from "~/features/chat/composer/drafts-store";
 import { memberOptions } from "~/features/channels/channel-model";
 import { MemberPicker } from "~/features/channels/member-picker";
 import { Link, useNavigate, useParams, useSearch } from "~/lib/router";
 
 import { Conversation } from "./conversation-page";
-import { MAX_OTHERS, peopleFor } from "./direct-model";
+import { type DirectConversation, MAX_OTHERS, peopleFor } from "./direct-model";
+import { carryFirstMessage, FirstMessage } from "./first-message";
 import { useStartDirect } from "./mutations";
 import { DIRECT_LIST_ROUTE, DIRECT_ROUTE } from "./paths";
 import { directQueries } from "./queries";
+
+/**
+ * The conversation these people already have, with its history. What you began writing for them
+ * moves into its message box, when that box is empty.
+ */
+function FoundConversation({
+  board,
+  conversation,
+  me,
+}: {
+  board: string;
+  conversation: DirectConversation;
+  me: Me;
+}) {
+  const target = draftKeyFor({ board: conversation.key, root: conversation.root });
+  useEffect(() => carryFirstMessage(target), [target]);
+  return <Conversation board={board} conversation={conversation} me={me} />;
+}
 
 /** ?to=maya,toan as principals. */
 export function validateNewMessageSearch(search: Record<string, unknown>): { to: string[] } {
@@ -117,9 +138,9 @@ function NewMessage({ to }: { to: string[] }) {
         ) : found.data === undefined ? (
           <RowSkeleton className="px-4 py-3" count={3} label="Looking up" variant="message" />
         ) : found.data ? (
-          <Conversation board={board} conversation={found.data} me={me} />
+          <FoundConversation board={board} conversation={found.data} me={me} />
         ) : (
-          <FirstMessage board={board} people={people} notes={notes && picked.length === 0} />
+          <StartConversation board={board} notes={notes && picked.length === 0} people={people} />
         )}
       </div>
     </Page>
@@ -127,7 +148,7 @@ function NewMessage({ to }: { to: string[] }) {
 }
 
 /** The first message of a conversation that does not exist yet: sending it starts one. */
-function FirstMessage({
+function StartConversation({
   board,
   people,
   notes,
@@ -138,52 +159,36 @@ function FirstMessage({
 }) {
   const navigate = useNavigate();
   const start = useStartDirect();
-  const [text, setText] = useState("");
-  const send = () => {
-    if (text.trim() === "" || start.isPending) return;
-    start.mutate(
-      { people, text },
-      {
-        onSuccess: (conversation) =>
-          void navigate({
-            to: DIRECT_ROUTE,
-            params: { board, key: conversation.key },
-            replace: true,
-          }),
-      },
-    );
-  };
+  const started = useRef<string | null>(null);
   return (
-    <div className="flex min-h-0 flex-1 flex-col justify-end gap-2 p-4">
+    <div className="flex min-h-0 flex-1 flex-col justify-end gap-2 px-4 pt-4 pb-3">
       <p className="text-muted-foreground text-sm">
         {notes
           ? "Notes to yourself: only you can see them."
           : "This is the start of a new conversation. Only the people in it can see it."}
       </p>
-      <div className="flex items-end gap-2">
-        <Textarea
-          aria-label="Message"
-          autoFocus
-          disabled={start.isPending}
-          onChange={(event) => setText(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
-              event.preventDefault();
-              send();
-            }
-          }}
-          placeholder={notes ? "Jot something down" : "Write a message"}
-          value={text}
-        />
-        <Button
-          aria-label="Send"
-          disabled={text.trim() === "" || start.isPending}
-          onClick={send}
-          size="icon"
-        >
-          <SendIcon aria-hidden />
-        </Button>
-      </div>
+      <FirstMessage
+        onSend={async (text, idempotencyKey) => {
+          try {
+            started.current = (await start.mutateAsync({ people, text, idempotencyKey })).key;
+            return true;
+          } catch {
+            // The error shows as a toast; the text stays, with its key, for another try.
+            return false;
+          }
+        }}
+        onSent={() => {
+          if (started.current === null) return;
+          void navigate({
+            to: DIRECT_ROUTE,
+            params: { board, key: started.current },
+            replace: true,
+          });
+        }}
+        pending={start.isPending}
+        people={people.map((handle) => `user:${handle}`)}
+        placeholder={notes ? "Jot something down" : "Write a message"}
+      />
     </div>
   );
 }

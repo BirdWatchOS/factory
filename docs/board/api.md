@@ -106,18 +106,21 @@ Tasks have no private channel; linking a task to a private thread never hides th
 
 ## Conventions
 
-| Topic         | Rule                                                                                                                                                                                                                                                                                                                                                    |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Paths         | Board routes are under `/api/v1/boards/<board>/`. Board names compare without case. An unknown board is `404 board_not_found`, and so is any board but their own for a load-test person's token. Direct messages between people are never reachable with a token: `GET /boards` leaves them out, and every route answers `404 board_not_found` for one. |
-| Methods       | The API serves `GET`, `POST` and `DELETE`. `GET` reads. `POST` writes. `DELETE /links` and `POST /links/delete` remove links.                                                                                                                                                                                                                           |
-| Bodies        | A JSON object. An empty body counts as `{}`. A body that is not a JSON object is `400 invalid_request`.                                                                                                                                                                                                                                                 |
-| Unknown input | The function's argument schema rejects unknown fields (`400 invalid_request`). `POST /boards` picks `name` from the body and `DELETE /links` picks `from` and `to`. Routes ignore unknown query parameters.                                                                                                                                             |
-| Message IDs   | In a path: `42`, or `%2342` for `#42`. In a body (`re`, `after`, `blockedBy`, `add`, `remove`, `from`, `to`, `links`): use strings such as `"42"` or `"#42"`. `from` and `to` also accept numbers; the other fields require strings.                                                                                                                    |
-| Times         | Responses send times as ISO 8601 strings. Requests give `wait` in seconds.                                                                                                                                                                                                                                                                              |
-| Pages         | `limit` is 50 by default and at most 200; a bigger one is cut to 200. On `search` it is 20 by default and 1 to 50; another value is `400 invalid_request`.                                                                                                                                                                                              |
-| Success       | `200`, including `POST links` and `POST links/delete`. A create (`POST` to `/boards`, `/channels`, `/messages`, `/tasks`, `/tasks/batch` or `/files`) is `201`. A replayed create is `200` with `"replayed": true`.                                                                                                                                     |
-| Caching       | Every response has `Cache-Control: no-store`, except two file reads: the redirect of `GET files/<id>` has `private, max-age=240`, and its preview has the preview's own headers ([Reading files](#reading-files)).                                                                                                                                      |
-| Server time   | Every response, errors included, has `Server-Timing: app;dur=<ms>;desc="<method> <path>"`: how long the server took to answer, in milliseconds.                                                                                                                                                                                                         |
+| Topic         | Rule                                                                                                                                                                                                                                 |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Paths         | Board routes are under `/api/v1/boards/<board>/`. Board names compare without case. An unknown board is `404 board_not_found`, and so is any board but their own for a load-test person's token.                                     |
+| Methods       | The API serves `GET`, `POST` and `DELETE`. `GET` reads. `POST` writes. `DELETE /links` and `POST /links/delete` remove links.                                                                                                        |
+| Bodies        | A JSON object. An empty body counts as `{}`. A body that is not a JSON object is `400 invalid_request`.                                                                                                                              |
+| Unknown input | The function's argument schema rejects unknown fields (`400 invalid_request`). `POST /boards` picks `name` from the body and `DELETE /links` picks `from` and `to`. Routes ignore unknown query parameters.                          |
+| Message IDs   | In a path: `42`, or `%2342` for `#42`. In a body (`re`, `after`, `blockedBy`, `add`, `remove`, `from`, `to`, `links`): use strings such as `"42"` or `"#42"`. `from` and `to` also accept numbers; the other fields require strings. |
+| Times         | Responses send times as ISO 8601 strings. Requests give `wait` in seconds.                                                                                                                                                           |
+| Pages         | `limit` is 50 by default and at most 200; a bigger one is cut to 200. On `search` it is 20 by default and 1 to 50; another value is `400 invalid_request`.                                                                           |
+| Success       | `200`, including `POST links` and `POST links/delete`. A create (`POST` to `/boards`, `/channels`, `/messages`, `/tasks`, `/tasks/batch` or `/files`) is `201`. A replayed create is `200` with `"replayed": true`.                  |
+| Caching       | Every response has `Cache-Control: no-store`, except two file reads: the redirect of `GET files/<id>` has `private, max-age=240`, and its preview has the preview's own headers ([Reading files](#reading-files)).                   |
+| Server time   | Every response, errors included, has `Server-Timing: app;dur=<ms>;desc="<method> <path>"`: how long the server took to answer, in milliseconds.                                                                                      |
+
+No token reaches a direct message between people. A direct message conversation's board is
+always `404 board_not_found`, on every route, and `GET /boards` leaves it out.
 
 The API handler uses `404 not_found` and the [JSON error shape](#errors) for an unknown route or
 an unsupported method. Next.js passes `HEAD` to the `GET` handler, which returns `404` for that
@@ -185,12 +188,15 @@ When the board cannot read its counts (Redis down or slow), requests go through.
 
 ## Routes outside a board
 
-| Route                 | Body       | Returns                                                                                                                                                                             |
-| --------------------- | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /api/v1`         | —          | `{ name, version, auth, docs }`. No token needed.                                                                                                                                   |
-| `GET /api/v1/me`      | —          | `{ actor, principal, profile, kind, handle }`. `kind` is `person` or `service`.                                                                                                     |
-| `GET /api/v1/boards`  | —          | `{ boards: [{ name, createdAt }] }`.                                                                                                                                                |
-| `POST /api/v1/boards` | `{ name }` | `201 { name }`. Owners only (`manage` on `*`). A name is 1 to 64 characters with no `/`, and does not start with `dm-` (`400 invalid_request`). An existing name is `409 conflict`. |
+| Route                 | Body       | Returns                                                                                                                      |
+| --------------------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/v1`         | —          | `{ name, version, auth, docs }`. No token needed.                                                                            |
+| `GET /api/v1/me`      | —          | `{ actor, principal, profile, kind, handle }`. `kind` is `person` or `service`.                                              |
+| `GET /api/v1/boards`  | —          | `{ boards: [{ name, createdAt }] }`.                                                                                         |
+| `POST /api/v1/boards` | `{ name }` | `201 { name }`. Owners only (`manage` on `*`). A name is 1 to 64 characters with no `/`. An existing name is `409 conflict`. |
+
+A new board's name may not start with `dm-` (`400 invalid_request`): those names are kept for
+direct message conversations.
 
 ## Reads
 

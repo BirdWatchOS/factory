@@ -1,20 +1,23 @@
 // Live updates. After a write commits, the server publishes a small "changed" event on each
 // channel it touched (packages/backend/src/realtime-channels.ts): a board's channel for its
 // content, channels, members and read marks, and the people channel for people, invitations,
-// tokens, the list of boards and chats, and a person's own channel for their direct message
-// conversations (D152). Each signed-in page listens to its board's channel, the people channel
-// and, on a board, your own channel over one stream (/api/realtime), and fetches its backend
-// queries again when something changed. Events say only that something changed, never what.
-// An open conversation also listens to its own channel, with its typing hints
-// (features/direct/use-direct-live.ts).
+// tokens, the list of boards and chats. Each signed-in page listens to its board's channel and
+// the people channel over one stream (/api/realtime), and fetches its backend queries again when
+// something changed. Events say only that something changed, never what.
+// A board page also listens to your own channel. It carries light hints (factory.hint), such as
+// "a direct message conversation changed" (D152). Each hint kind has one handler, registered
+// with onLiveHint, that fetches only what the hint names.
 import type { realtimeSchema } from "@birdwatch/factory-backend/realtime";
 import {
   boardChannel,
   CHANGED_EVENT,
+  HINT_EVENT,
+  type LiveHint,
+  type LiveHintKind,
   peopleChannel,
   personChannel,
 } from "@birdwatch/factory-backend/realtime-channels";
-import { useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { RealtimeProvider, useRealtime } from "@upstash/realtime/client";
 import { type ReactNode, useEffect, useRef } from "react";
 
@@ -38,6 +41,22 @@ const DOWN_AFTER_MS = 2000;
 const CLOCK_CHECK_MS = 10_000;
 const SLEPT_AFTER_MS = 90_000;
 
+type HintHandler<K extends LiveHintKind> = (
+  queryClient: QueryClient,
+  hint: Extract<LiveHint, { kind: K }>,
+) => void;
+const hintHandlers = new Map<LiveHintKind, HintHandler<LiveHintKind>>();
+
+/** Sets what a hint of this kind does in every tab: one handler per kind. */
+export function onLiveHint<K extends LiveHintKind>(kind: K, handler: HintHandler<K>): void {
+  hintHandlers.set(kind, handler as unknown as HintHandler<LiveHintKind>);
+}
+
+/** Runs the handler for a hint; a kind with no handler does nothing. */
+export function dispatchLiveHint(queryClient: QueryClient, hint: LiveHint): void {
+  hintHandlers.get(hint.kind)?.(queryClient, hint);
+}
+
 /** The live updates stream for the signed-in app. It opens once a page listens. */
 export function LiveUpdatesProvider({ children }: { children: ReactNode }) {
   return (
@@ -52,13 +71,38 @@ export function LiveUpdatesProvider({ children }: { children: ReactNode }) {
 }
 
 /**
- * Fetches the active queries again after another tab's change, once per burst. While a write of
- * this tab is on its way, nothing is fetched: its answer fetches everything anyway
- * (data/writes.ts). This tab's own changes are not fetched twice.
+ * Keeps the backend queries live: listens to `board`'s channel (none for null), the people
+ * channel and `person`'s own channel (none for null). Another tab's change fetches the active
+ * queries again, once per burst. While a write of this tab is on its way, nothing is fetched: its
+ * answer fetches everything anyway (data/writes.ts). This tab's own changes are not fetched
+ * twice. A hint goes to its kind's handler (onLiveHint).
  */
-export function useRefreshOnChange(): (origin: string | null) => void {
+export function useLiveUpdates(board: string | null, person: string | null = null): void {
   const queryClient = useQueryClient();
+  const namespace = useSession().realtimeNamespace;
   const batch = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const channels =
+    board === null
+      ? [peopleChannel(namespace)]
+      : [boardChannel(namespace, board), peopleChannel(namespace)];
+  if (person !== null) channels.push(personChannel(namespace, person));
+  const { status } = useRealtime<typeof realtimeSchema, typeof CHANGED_EVENT | typeof HINT_EVENT>({
+    channels,
+    events: [CHANGED_EVENT, HINT_EVENT],
+    onData: (message) => {
+      if (message.event === HINT_EVENT) {
+        dispatchLiveHint(queryClient, message.data);
+        return;
+      }
+      const { data } = message;
+      if (data.origin !== null && data.origin === tabOrigin) return;
+      if (batch.current !== null) return;
+      batch.current = setTimeout(() => {
+        batch.current = null;
+        if (!writesRunning(queryClient)) void refreshBoardQueries(queryClient);
+      }, BATCH_MS);
+    },
+  });
   useEffect(
     () => () => {
       if (batch.current !== null) clearTimeout(batch.current);
@@ -66,35 +110,6 @@ export function useRefreshOnChange(): (origin: string | null) => void {
     },
     [],
   );
-  return (origin) => {
-    if (origin !== null && origin === tabOrigin) return;
-    if (batch.current !== null) return;
-    batch.current = setTimeout(() => {
-      batch.current = null;
-      if (!writesRunning(queryClient)) void refreshBoardQueries(queryClient);
-    }, BATCH_MS);
-  };
-}
-
-/**
- * Keeps the backend queries live: listens to `board`'s channel (none for null), the people
- * channel and `person`'s own channel (the signed-in person's handle, on a board), and fetches
- * again on a change (useRefreshOnChange).
- */
-export function useLiveUpdates(board: string | null, person: string | null = null): void {
-  const queryClient = useQueryClient();
-  const namespace = useSession().realtimeNamespace;
-  const refresh = useRefreshOnChange();
-  const channels = [
-    ...(board === null ? [] : [boardChannel(namespace, board)]),
-    peopleChannel(namespace),
-    ...(person === null ? [] : [personChannel(namespace, person)]),
-  ];
-  const { status } = useRealtime<typeof realtimeSchema, typeof CHANGED_EVENT>({
-    channels,
-    events: [CHANGED_EVENT],
-    onData: ({ data }) => refresh(data.origin),
-  });
 
   // When the stream went down and since when. The first connection always fetches once: a change
   // made between the page's first fetch and the stream opening has no event to replay.
@@ -138,7 +153,7 @@ export function LiveUpdates({
   person = null,
 }: {
   board: string | null;
-  /** The signed-in person's handle, for their direct message conversations. */
+  /** The signed-in person's handle, for the hints on their own channel. */
   person?: string | null;
 }): null {
   useLiveUpdates(board, person);

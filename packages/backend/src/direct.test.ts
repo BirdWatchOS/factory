@@ -275,8 +275,20 @@ describe("working boards never change", () => {
     const channels = t.published.slice(published).flatMap((p) => p.channels);
     expect(channels).not.toContain(boardChannel(realtimeNamespace(), "main"));
     expect(channels).toContain(boardChannel(realtimeNamespace(), key));
-    expect(channels).toContain(personTopic("maya"));
-    expect(channels).toContain(personTopic("bo"));
+    // Members' own channels get a hint naming the conversation, not a "changed" event, so their
+    // tabs fetch only their conversations.
+    expect(channels).not.toContain(personTopic("maya"));
+    await t.finishAfterWork();
+    const direct = t.hints.filter((h) => h.hint.kind === "direct");
+    expect(direct).toContainEqual({
+      channel: personTopic("maya"),
+      hint: { kind: "direct", board: key },
+    });
+    expect(direct).toContainEqual({
+      channel: personTopic("bo"),
+      hint: { kind: "direct", board: key },
+    });
+    expect(t.hints.some((h) => h.channel.endsWith(":board:main"))).toBe(false);
     // No mention rows: the unread count is the signal, and the Inbox never lists it.
     const mentions = await t.run((db) =>
       db.many(sql`select * from mentions where principal = 'user:maya'`),
@@ -320,9 +332,11 @@ describe("unread, mute, close and mark unread", () => {
   test("typing is a hint on the conversation's channel, for members only", async () => {
     const { t, maya, cy } = await setup();
     const { key } = await mayaAndBo(maya);
+    await t.finishAfterWork();
+    const before = t.hints.length;
     await maya.mutation(api.direct.typing, { key });
     await t.finishAfterWork();
-    expect(t.hints).toEqual([
+    expect(t.hints.slice(before)).toEqual([
       {
         channel: boardChannel(realtimeNamespace(), key),
         hint: { kind: "typing", board: key, by: "user:maya" },
@@ -408,5 +422,165 @@ describe("live channels, search and files", () => {
         cy.action(files.startUpload, { board: key, name: "x.txt", type: "text/plain", size: 1 }),
       ),
     ).toBe("board_not_found");
+  });
+});
+
+describe("mark unread from your own message, starting again, and opening again", () => {
+  test("Mark unread counts from that message on, whoever wrote it, notes included", async () => {
+    const { maya, bo } = await setup();
+    const { key, root } = await mayaAndBo(maya);
+    const mine = await bo.mutation(api.board.post, { board: key, re: root, text: "my last" });
+    const unreadFor = async (who: TestClient, k: string) =>
+      (await who.query(api.direct.list, {})).conversations.find((c) => c.key === k)!;
+    await bo.mutation(api.board.markThreadRead, { board: key, root, through: mine.message.id });
+    expect((await unreadFor(bo, key)).lastMessage).toBe(mine.message.id);
+    // The newest message is Bo's own: Mark unread from it still counts it.
+    await bo.mutation(api.direct.markUnread, { key, from: mine.message.id });
+    expect((await unreadFor(bo, key)).unread).toBe(1);
+    await bo.mutation(api.board.markThreadRead, { board: key, root, through: mine.message.id });
+    expect((await unreadFor(bo, key)).unread).toBe(0);
+    // Notes to yourself: every message is yours.
+    const notes = await maya.mutation(api.direct.start, { people: [], text: "note one" });
+    expect(notes.unread).toBe(0);
+    await maya.mutation(api.direct.markUnread, { key: notes.key, from: notes.lastMessage! });
+    expect((await unreadFor(maya, notes.key)).unread).toBe(1);
+  });
+
+  test("a first message sent again with the same key posts once", async () => {
+    const { maya, bo } = await setup();
+    const first = await maya.mutation(api.direct.start, {
+      people: ["bo"],
+      text: "hello",
+      idempotencyKey: "k1",
+    });
+    const again = await maya.mutation(api.direct.start, {
+      people: ["bo"],
+      text: "hello",
+      idempotencyKey: "k1",
+    });
+    expect(again.key).toBe(first.key);
+    const thread = await bo.query(api.board.thread, { board: first.key, id: first.root });
+    expect(thread?.replies.map((r) => r.text)).toEqual(["hello"]);
+    // The same key with other text is a different request.
+    expect(
+      await codeOf(
+        maya.mutation(api.direct.start, { people: ["bo"], text: "other", idempotencyKey: "k1" }),
+      ),
+    ).toBe("duplicate_id");
+    // Without a key, each start posts.
+    await maya.mutation(api.direct.start, { people: ["bo"], text: "hello" });
+    const after = await bo.query(api.board.thread, { board: first.key, id: first.root });
+    expect(after?.replies).toHaveLength(2);
+  });
+
+  test("opening a closed conversation puts it back; a deactivated member's history opens", async () => {
+    const { t, toan, maya, bo } = await setup();
+    const { key } = await mayaAndBo(maya);
+    await bo.mutation(api.direct.close, { key });
+    const closed = (await bo.query(api.direct.list, {})).conversations.find((c) => c.key === key);
+    expect(closed?.closed).toBe(true);
+    await t.finishAfterWork();
+    const before = t.hints.length;
+    const opened = await bo.mutation(api.direct.start, { people: ["maya"] });
+    expect(opened.key).toBe(key);
+    expect(opened.closed).toBe(false);
+    await t.finishAfterWork();
+    expect(t.hints.slice(before)).toEqual([
+      { channel: personTopic("bo"), hint: { kind: "direct", board: key } },
+    ]);
+    // A one-to-one with someone deactivated still opens again.
+    await maya.mutation(api.direct.close, { key });
+    await toan.mutation(api.people.setDisabled, { handle: "bo", disabled: true });
+    expect((await maya.mutation(api.direct.start, { people: ["bo"] })).closed).toBe(false);
+  });
+});
+
+describe("search in one conversation", () => {
+  test("members search a conversation by its key; others find no board", async () => {
+    const { maya, bo, cy, toan } = await setup();
+    const { key, root } = await mayaAndBo(maya);
+    await bo.mutation(api.board.post, { board: key, re: root, text: "the mango plan" });
+    const hits = await maya.query(api.board.search, { board: key, q: "mango" });
+    expect(hits.map((h) => [h.kind, h.board, h.root])).toEqual([["direct", key, root]]);
+    for (const outsider of [cy, toan]) {
+      expect(await codeOf(outsider.query(api.board.search, { board: key, q: "mango" }))).toBe(
+        "board_not_found",
+      );
+    }
+  });
+});
+
+describe("tokens and outsiders on every direct function", () => {
+  test("person tokens and service keys get board_not_found for edits, reactions and files", async () => {
+    const { t, maya, bo } = await setup();
+    const { key, root } = await mayaAndBo(maya);
+    const reply = await maya.mutation(api.board.post, { board: key, re: root, text: "mine" });
+    const data = new TextEncoder().encode("notes");
+    const started = await maya.action(files.startUpload, {
+      board: key,
+      name: "notes.txt",
+      type: "text/plain",
+      size: data.length,
+    });
+    if (started.state !== "pending") throw new Error("Expected a pending upload.");
+    await t.files.upload(started.fields, data);
+    const fileId = (await maya.action(files.finishUpload, { id: started.id })).file.id;
+    await maya.mutation(api.board.post, { board: key, re: root, text: "", attachments: [fileId] });
+    const id = reply.message.id;
+    for (const principal of ["user:maya", "user:bo", "user:toan", "service:ci"]) {
+      const auth = { token: await addToken(t, principal), profile: null };
+      expect(await codeOf(t.mutation(boardApi.edit, { board: key, id, text: "x", auth }))).toBe(
+        "board_not_found",
+      );
+      expect(await codeOf(t.mutation(boardApi.remove, { board: key, id, auth }))).toBe(
+        "board_not_found",
+      );
+      expect(
+        await codeOf(t.mutation(boardApi.react, { board: key, id, emoji: "eyes", auth })),
+      ).toBe("board_not_found");
+      expect(await codeOf(t.query(boardApi.search, { board: key, q: "mine", auth }))).toBe(
+        "board_not_found",
+      );
+      // The token file route: on the conversation's key, and on a working board.
+      expect(await codeOf(t.query(boardApi.fileLink, { board: key, id: fileId, auth }))).toBe(
+        "board_not_found",
+      );
+      expect(await codeOf(t.query(boardApi.fileLink, { board: "main", id: fileId, auth }))).toBe(
+        "file_not_found",
+      );
+      expect(
+        await codeOf(
+          t.action(boardApi.startUpload, {
+            board: key,
+            name: "x.txt",
+            type: "text/plain",
+            size: 1,
+            auth,
+          }),
+        ),
+      ).toBe("board_not_found");
+    }
+    // The members' own messages are untouched.
+    const thread = await bo.query(api.board.thread, { board: key, id: root });
+    expect(thread?.replies.map((r) => r.text)).toContain("mine");
+  });
+
+  test("a person outside the conversation can't edit, mark unread or see its files", async () => {
+    const { t, maya, cy, toan } = await setup();
+    const { key, root } = await mayaAndBo(maya);
+    const reply = await maya.mutation(api.board.post, { board: key, re: root, text: "mine" });
+    for (const outsider of [cy, toan]) {
+      expect(
+        await codeOf(
+          outsider.mutation(api.board.edit, { board: key, id: reply.message.id, text: "x" }),
+        ),
+      ).toBe("board_not_found");
+      expect(
+        await codeOf(outsider.mutation(api.direct.markUnread, { key, from: reply.message.id })),
+      ).toBe("board_not_found");
+      expect(await codeOf(outsider.mutation(api.direct.close, { key }))).toBe("board_not_found");
+      expect(await codeOf(outsider.query(files.listFiles, { board: key }))).toBe("board_not_found");
+    }
+    void t;
   });
 });

@@ -201,20 +201,19 @@ export interface SearchInput {
   channel?: string;
   limit?: number;
   next?: string;
+  /**
+   * The caller's own direct message conversations (lib/direct.ts directBoardsOf), searched with
+   * the board; their hits carry kind "direct" and the conversation's key as `board`.
+   */
+  direct?: readonly Board[];
 }
 
 /**
- * A page of hits, best match first, and the cursor for the next page (null at the end). `direct`:
- * the caller's own direct message conversations (lib/direct.ts directBoardsOf), searched with the
- * board; their hits carry kind "direct" and the conversation's key as `board`.
+ * A page of hits, best match first, and the cursor for the next page (null at the end). On a
+ * direct board (a search in one conversation), every hit is a direct message.
  */
-export async function searchMessages(
-  db: Reader,
-  board: Board,
-  caller: Caller,
-  input: SearchInput,
-  direct: readonly Board[] = [],
-) {
+export async function searchMessages(db: Reader, board: Board, caller: Caller, input: SearchInput) {
+  const direct = input.direct ?? [];
   const q = input.q.trim();
   if (q.length > check.LIMITS.searchQuery) {
     fail("invalid_request", `A search is at most ${check.LIMITS.searchQuery} characters.`);
@@ -239,6 +238,7 @@ export async function searchMessages(
             and (select bool_and(numnode(to_tsquery('simple', w)) > 0)
                  from unnest(${required}::text[]) as w)`;
   const onBoard = sql`m.board_id = ${board.id} and ${match}
+            ${board.kind === "direct" ? sql`and m.re is not null` : sql.empty}
             and m.channel in (${readableChannelsSql(caller, board.id)})
             ${
               scope === null
@@ -277,6 +277,7 @@ export async function searchMessages(
       ? encodeCursor({ r: last.rankKey, n: last.n, ...(spans ? { b: last.boardId } : {}) })
       : null;
   const directKeys = new Map(direct.map((b) => [b.id, b.key]));
+  if (board.kind === "direct") directKeys.set(board.id, board.key);
 
   // The hits' roots and the roots' tasks, one read each.
   const roots = new Map<number, Message>();
@@ -305,7 +306,7 @@ export async function searchMessages(
 
   const results = shown.map((m) => {
     const rootN = m.re ?? m.n;
-    const conversation = m.boardId === board.id ? undefined : directKeys.get(m.boardId);
+    const conversation = directKeys.get(m.boardId);
     if (conversation !== undefined) {
       // A direct message: the web app names the conversation by its members.
       return {

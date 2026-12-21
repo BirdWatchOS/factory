@@ -56,6 +56,7 @@ import { type Me, useMe } from "~/data/queries";
 import { useMarkThreadRead } from "~/data/read-state";
 import { Composer, ReadOnlyComposer, useFailedSends } from "~/features/chat/composer";
 import { draftKeyFor } from "~/features/chat/composer/drafts-store";
+import type { MentionScope } from "~/features/chat/composer/suggestion-menu";
 import { putBackWaitingSend } from "~/features/chat/composer/waiting-sender";
 import { useFileDrop } from "~/features/files/drop-target";
 import { useFilesEnabled } from "~/features/files/files-settings";
@@ -174,7 +175,6 @@ function isEditable(target: EventTarget): boolean {
   );
 }
 
-/** The list item for a scroller key, among the list's own children. */
 /**
  * A direct message conversation's page (features/direct/conversation-page.tsx): the thread view
  * as a flat chat, with no visible root, links, reply count or context strip.
@@ -194,8 +194,11 @@ export interface DirectMode {
   highlightParam: string;
   /** Someone typed in the composer (for the typing hint). */
   onType?: () => void;
+  /** The @ menu's people: the conversation's members first, people only. */
+  mentions: MentionScope;
 }
 
+/** The list item for a scroller key, among the list's own children. */
 function itemFor(list: HTMLElement | null, key: string): HTMLElement | undefined {
   if (!list) return undefined;
   return Array.from(list.children).find(
@@ -1193,6 +1196,7 @@ function ThreadBody({
               direct ? direct.placeholder : root.task ? "Comment on task…" : "Reply in thread…"
             }
             target={{ board, root: root.id }}
+            {...(direct ? { mentionScope: direct.mentions } : {})}
           />
         )}
       </div>
