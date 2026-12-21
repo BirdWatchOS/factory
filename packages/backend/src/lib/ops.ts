@@ -65,7 +65,7 @@ async function once<T extends Record<string, unknown>>(
   const found = await checkIdempotency(w, key, hash);
   if (found) {
     // A replay never shows what a private channel now hides from the caller.
-    const replay = found.replay as Record<string, unknown>;
+    const replay = await currentTaskAnswer(w, found.replay as Record<string, unknown>);
     const view = (replay.message ??
       replay.task ??
       (Array.isArray(replay.tasks) ? replay.tasks[0] : undefined)) as
@@ -80,6 +80,30 @@ async function once<T extends Record<string, unknown>>(
   const result = await run();
   await storeIdempotency(w, key, hash, { ...result });
   return result;
+}
+
+/**
+ * A stored create answer, with any task in the old shape (stored before 0008, or by the old build
+ * while the new one deployed) answered as it is now, and never a claim. So a create retried
+ * across the release replays, and never makes a second task.
+ */
+async function currentTaskAnswer(
+  w: BoardWrite,
+  replay: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  const { claim: _claim, ...answer } = replay;
+  const current = async (view: unknown): Promise<unknown> => {
+    const v = view as { id?: unknown; task?: { status?: unknown } | null } | null;
+    if (!v || typeof v.id !== "string" || !v.task || v.task.status !== undefined) return view;
+    return (await tasks.currentView(w, Number(v.id))) ?? view;
+  };
+  if (answer.task !== undefined) answer.task = await current(answer.task);
+  if (Array.isArray(answer.tasks)) {
+    const out: unknown[] = [];
+    for (const view of answer.tasks) out.push(await current(view));
+    answer.tasks = out;
+  }
+  return answer;
 }
 
 const num = check.messageNumber;

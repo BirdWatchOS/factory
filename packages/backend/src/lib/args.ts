@@ -193,7 +193,7 @@ export const args = {
    * One page of tasks. status: a comma list of ids, or active (the default), open or all.
    * priority: a comma list of none, urgent, high, medium, low. assignee: me, none or a principal.
    * creator: a principal or actor. blocked: only tasks with an open blocker. q: full-text search.
-   * sort: updated (default), created, created_asc, status_changed or priority. cursor: the next
+   * sort: updated (default), created, created_asc, status_changed or priority. next: the next
    * value of the page before.
    */
   tasks: {
@@ -208,7 +208,7 @@ export const args = {
     run: z.union([z.literal("active"), z.literal("failed")]).optional(),
     q: z.string().optional(),
     sort: z.string().optional(),
-    cursor: z.string().optional(),
+    next: z.string().optional(),
     limit: z.number().optional(),
   },
   activity: {

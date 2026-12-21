@@ -293,17 +293,17 @@ opens search. The screens use T3 Code's look (Decided, D73). See the
 [viewer doc](../plans/board/08-viewer.md) and the
 [screen code guide](../webapp/screens.md#board-screens-built).
 
-| Route                                 | Shows                                                                                               |
-| ------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| `/sign-in`                            | Email and password sign-in (P86), with "Forgot password?".                                          |
-| `/invite/<token>`                     | Accept an invitation: name and password, then signed in (D76).                                      |
-| `/forgot-password`, `/reset-password` | Ask for a reset link by email; set a new password (D76).                                            |
-| `/board`                              | Goes to the last channel you opened, or `/board/main`.                                              |
-| `/board/<board>`                      | Activity: what happened on the board, newest first, folded into short stories by day.               |
-| `/board/<board>/tasks`                | Board tasks grouped by state, with views, filters and sort in the URL, New task and Claim next.     |
-| `/board/<board>/inbox`                | Needs you, mentions and assigned tasks, with unread items and Mark read.                            |
-| `/board/<board>/c/<channel path>`     | Channel timeline of topic cards, newest at the bottom. **New thread** opens a popup (Decided, D86). |
-| `?thread=<n>` on a board page         | Opens a thread or board task in the right panel (P88).                                              |
+| Route                                 | Shows                                                                                                       |
+| ------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `/sign-in`                            | Email and password sign-in (P86), with "Forgot password?".                                                  |
+| `/invite/<token>`                     | Accept an invitation: name and password, then signed in (D76).                                              |
+| `/forgot-password`, `/reset-password` | Ask for a reset link by email; set a new password (D76).                                                    |
+| `/board`                              | Goes to the last channel you opened, or `/board/main`.                                                      |
+| `/board/<board>`                      | Activity: what happened on the board, newest first, folded into short stories by day.                       |
+| `/board/<board>/tasks`                | Board tasks grouped by status or priority, with views, filters, sort and grouping in the URL, and New task. |
+| `/board/<board>/inbox`                | Mentions and assigned tasks, with unread items and Mark read.                                               |
+| `/board/<board>/c/<channel path>`     | Channel timeline of topic cards, newest at the bottom. **New thread** opens a popup (Decided, D86).         |
+| `?thread=<n>` on a board page         | Opens a thread or board task in the right panel (P88).                                                      |
 
 ## Settings (today, D138)
 

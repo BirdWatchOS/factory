@@ -772,7 +772,7 @@ export interface TaskFilters {
   q?: string;
   sort?: string;
   /** The next value of the page before. */
-  cursor?: string;
+  next?: string;
   limit?: number;
 }
 
@@ -884,7 +884,7 @@ function decodeTaskCursor(raw: string, length: number): number[] {
   } catch {
     // Falls through to the refusal.
   }
-  return fail("invalid_cursor", "The cursor is not one we issued.");
+  return fail("invalid_cursor", "next is not a value the task list gave.");
 }
 
 /**
@@ -949,7 +949,7 @@ function taskFilterSql(board: Board, caller: Caller, f: TaskFilters): SqlQuery {
  * One page of tasks the caller can read, in the sort's order, with every filter and the access
  * rule in SQL before the limit; and the counts per status (every filter but status) and per
  * priority (every filter but priority). Each status group of the Tasks page pages on its own
- * with status=<id> and its own cursor.
+ * with status=<id> and its own next.
  */
 export async function listTasks(
   db: Reader,
@@ -962,7 +962,7 @@ export async function listTasks(
   const statuses = statusList(f.status);
   const priorities = priorityList(f.priority);
   const sort = sortOf(f.sort);
-  const after = f.cursor ? decodeTaskCursor(f.cursor, sort.length) : null;
+  const after = f.next ? decodeTaskCursor(f.next, sort.length) : null;
   const base = taskFilterSql(board, caller, f);
   const byStatus = sql`t.status = any(${statuses}::text[])`;
   const byPriority = priorities === null ? sql`true` : sql`t.priority = any(${priorities}::int[])`;
@@ -1071,7 +1071,10 @@ export async function movedSinceRead(
 /** Payload lists of task IDs that name blockers: each is cut to the tasks the caller can read. */
 const BLOCKER_LISTS = ["needs", "blockedBy", "added", "removed"];
 
-/** An event as the caller may see it: no blockers they cannot read. */
+/**
+ * An event as the caller may see it: no blockers they cannot read, and no claim token hash. The
+ * old build writes claims with a hash until the new build is promoted; 0012 cleans those rows.
+ */
 async function publicEvent(
   db: Reader,
   board: Board,
@@ -1079,7 +1082,7 @@ async function publicEvent(
   e: BoardEvent,
   cache: NeedCache,
 ) {
-  const payload = { ...e.payload } as Record<string, unknown>;
+  const { tokenSha256: _hidden, ...payload } = (e.payload ?? {}) as Record<string, unknown>;
   if (e.type.startsWith("task.")) {
     for (const key of BLOCKER_LISTS) {
       const list = payload[key];

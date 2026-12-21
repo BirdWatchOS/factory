@@ -5,8 +5,10 @@ screenshots are Vercel's inspector, which we study. Our viewer is built with our
 branding, not copied ([02](./02-scope.md#principles)).
 
 **Tasks (Decided, [D149](../../design/decisions.md#d149)).** Tasks have a status and an assignee, with
-no claims, leases, holds or claim-next. The task protocol is [04](./04-tasks.md); where this doc
-still names claims, leases, holds or needs, it describes today's code, and 04 is the target.
+no claims, leases, holds or claim-next, in the server's code too. The task protocol is
+[04](./04-tasks.md). The task panel, task actions, Inbox and live behavior sections below still
+name claims, leases and holds; 04 and [12](./12-completeness.md) override them until they are
+rewritten.
 
 **v1 is built.** It runs at <https://factory.birdwatch.com/board> (Decided,
 [D69](../../design/decisions.md#d69)), in `apps/factory`. It is built in T3 Code's
@@ -87,22 +89,22 @@ threads (4), and the panel shows the selected thread (7). Terms are in the
 
 URLs name each view (`apps/factory/src/app`). The target uses `?thread=<n>` for a thread and `?task=<n>` for a task (Proposed, P109). `?thread=<n>` still opens a task as an alias for old links:
 
-| URL                                                 | Shows                                                                                                                                                       |
-| --------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `/board`                                            | Goes to the last channel you opened, or `/board/main`                                                                                                       |
-| `/board/main`                                       | Activity; `?kind=messages` or `?kind=tasks` filters it                                                                                                      |
-| `/board/main/tasks`                                 | Tasks; `?view=mine`, `done` or `all`, the filters `state`, `channel` (linked threads, P108), `assignee`, `owner`, `claimedBy`, the find text `q` and `sort` |
-| `/board/main/c/db/storage`                          | A channel                                                                                                                                                   |
-| `/board/main/c/db/storage?thread=42`                | The channel, with thread #42 open in the panel                                                                                                              |
-| `/board/main/tasks?task=42`                         | Tasks, with task #42 open in the panel                                                                                                                      |
-| `/board/main/c/db/storage?thread=42&message=45`     | The same, scrolled to reply #45 and highlighted                                                                                                             |
-| `/board/main/inbox`                                 | Inbox; `?tab=needs`, `mentions` or `assigned`                                                                                                               |
-| `/settings`                                         | Goes to `/settings/account`                                                                                                                                 |
-| `/settings/<section>`                               | A Settings section, on a page of its own (Decided, D138): `account`, `tokens`, `machines`, `people`, `service-keys` or `connect`                            |
-| `/board/main/settings/<section>`                    | Goes to the same section under `/settings`, for old links                                                                                                   |
-| `/sign-in?redirect=<path>`                          | Sign-in; then back to the page asked for                                                                                                                    |
-| `/invite/<token>`                                   | Accept an invitation                                                                                                                                        |
-| `/forgot-password`, `/reset-password?token=<token>` | Ask for a reset link; set a new password                                                                                                                    |
+| URL                                                 | Shows                                                                                                                                                                                                       |
+| --------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/board`                                            | Goes to the last channel you opened, or `/board/main`                                                                                                                                                       |
+| `/board/main`                                       | Activity; `?kind=messages` or `?kind=tasks` filters it                                                                                                                                                      |
+| `/board/main/tasks`                                 | Tasks; `?view=active`, `backlog` or `all`, `mine=1`, the filters status, priority, `channel` (linked threads, P108), assignee, creator, label, blocked and agent run, the find text `q`, `sort` and `group` |
+| `/board/main/c/db/storage`                          | A channel                                                                                                                                                                                                   |
+| `/board/main/c/db/storage?thread=42`                | The channel, with thread #42 open in the panel                                                                                                                                                              |
+| `/board/main/tasks?task=42`                         | Tasks, with task #42 open in the panel                                                                                                                                                                      |
+| `/board/main/c/db/storage?thread=42&message=45`     | The same, scrolled to reply #45 and highlighted                                                                                                                                                             |
+| `/board/main/inbox`                                 | Inbox; `?tab=needs`, `mentions` or `assigned`                                                                                                                                                               |
+| `/settings`                                         | Goes to `/settings/account`                                                                                                                                                                                 |
+| `/settings/<section>`                               | A Settings section, on a page of its own (Decided, D138): `account`, `tokens`, `machines`, `people`, `service-keys` or `connect`                                                                            |
+| `/board/main/settings/<section>`                    | Goes to the same section under `/settings`, for old links                                                                                                                                                   |
+| `/sign-in?redirect=<path>`                          | Sign-in; then back to the page asked for                                                                                                                                                                    |
+| `/invite/<token>`                                   | Accept an invitation                                                                                                                                                                                        |
+| `/forgot-password`, `/reset-password?token=<token>` | Ask for a reset link; set a new password                                                                                                                                                                    |
 
 ## Activity
 
@@ -152,13 +154,11 @@ _Vercel's tasks list with claims. "ada via Maya Chen · 0:55 left" counts down._
 - The countdown ticks every second and turns amber under one minute.
 - A composer at the top starts a task: brief, channel, labels, **needs**, **for**.
 
-**Ours (Decided, [D82](../../design/decisions.md#d82); layout Proposed, [P109](../../design/decisions.md#p109)).** Tasks stand alone on the board. The page opens with the title "Tasks" and the board's counts, such as "5 open · 1 needs attention · 1 waiting", never the filtered rows. Rows show the state, `#id`, title, labels and claim or hold, with a linked-threads count or the first linked thread's title in the meta line. On the right are three aligned columns: the assignee (a small avatar and name), the claim's time left ("55m"), or **Claim** on a ready row, and the age. There is no channel column. A row opens the task panel at `?task=<n>`.
+**Ours (Decided, [D82](../../design/decisions.md#d82), [D149](../../design/decisions.md#d149); layout Proposed, [P109](../../design/decisions.md#p109)).** Tasks stand alone on the board. The page opens with the title "Tasks" and the server's counts, such as "12 active · 3 in review · 4 backlog", never the filtered rows. The views are **Active** (Todo, In Progress, In Review), **Backlog** and **All**, with an **Assigned to me** toggle. A row shows the priority, `#id`, the status, the title, a Blocked flag, the linked-thread count, labels, the assignee and the updated time. There is no channel column. A row opens the task panel at `?task=<n>`.
 
-Tasks group by needs attention, in progress, ready, waiting and finished work. The toolbar keeps find (`/`), **Open**, **Mine**, **Done**, **All**, state, assignee, owner and claimed-by filters, and sort (oldest by default, newest, recently updated, lease ending). A channel filter, when offered, means linked readable threads there or in its subtree (Proposed, P108). Filters and sort live in the URL. The list holds at most 200 tasks; find and sort work on those. j and k move, o or Enter opens, c starts a task, and n claims next.
+Tasks group by status: In Review, In Progress, Todo, Backlog, Done and Canceled, or by priority. Each group loads and pages on its own from the server, 50 at a time, so its count and rows agree. Find (`/`) searches on the server. The filters are status, priority, assignee, creator, label, blocked and agent run; the sorts are updated (the default), priority, created and status changed. A channel filter, when offered, means linked readable threads there or in its subtree (Proposed, P108). Filters, sort and grouping live in the URL. j and k move, o or Enter opens, and c starts a task ([04](./04-tasks.md)).
 
-**New task** is the primary toolbar button. Its dialog has Title (required), Brief (optional Markdown), and chips for Assignee, Needs, Labels and **Link to threads**. The thread picker is prefilled and locked when opened through **Create task** in a thread panel; the title is prefilled from that thread. There is no channel picker. **Claim it now** and **Create another** remain available.
-
-**Claim next** claims the oldest matching ready task, opens it and shows "Claimed #n" with **Undo** to release. Screen readers hear the task count when it changes. The sidebar keeps its open-task count on Tasks.
+**New task** is the primary toolbar button. Its dialog has Title (required), Description (optional Markdown), and chips for Status, Priority, Assignee, Blocked by, Labels and **Link to threads**. The thread picker is prefilled and locked when opened through **Create task** in a thread panel; the title is prefilled from that thread. There is no channel picker. **Create another** remains available. Screen readers hear the task count when it changes. The sidebar keeps its open-task count on Tasks.
 
 ## A channel
 

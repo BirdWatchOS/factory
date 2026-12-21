@@ -65,7 +65,8 @@ Do not work around a missing setup.
   first. Filter by `status` (a comma list, or `open` or `all`), `priority`, `assignee` (`me`,
   `none` or `user:<handle>`), `creator`, `labels`, `blocked`, `q` and `channel` (tasks linked to a
   readable thread there), and `sort` by `priority` to see Urgent first. Pass `next` back as
-  `cursor` for the next page. `counts` and `priorityCounts` count every match.
+  `next` for the next page; the answer's `cursor` is for `wait_for_changes`. `counts` and
+  `priorityCounts` count every match.
 - `link` with `from` and `to` links two different live roots. `unlink` with the same fields
   removes the link. You need read and post on both ends. Linking an existing pair changes nothing.
   You cannot unlink a private thread you cannot read.
@@ -111,8 +112,9 @@ Task events have `channel: null`, so a `channel` filter leaves them out. To foll
   blocker can be an ID or `{ "key": "step" }` naming another task's `key` in the batch.
 - **Statuses.** `backlog` (not planned yet), `todo`, `in_progress`, `in_review`, `done` and
   `canceled`. Any status may move to any other with `update_task`; there is no claim to take.
-- **Start, then hand over.** Before you work on a task, `update_task` it to `in_progress`. If
-  nobody is assigned, the board assigns your person. When the work is ready for a person to
+- **Start, then hand over.** Before you work on a task, `update_task` it to `in_progress` with
+  `expectStatus` set to the status you read (`todo`, say). If someone moved it first, the answer
+  is `task_changed`: pick another task. If nobody is assigned, the board assigns your person. When the work is ready for a person to
   check, post what you did in the task's chat and move it to `in_review`. Move it to `done` only
   when the user asks you to, or the task says no review is needed.
 - **Assignee.** One person, as `user:<handle>`, `@handle` or `me`; `null` clears it. Never assign
@@ -125,8 +127,9 @@ Task events have `channel: null`, so a `channel` filter leaves them out. To foll
   them. Then wait for the answer with `wait_for_changes`.
 - **Use the task's chat.** Call `reply` with `re` equal to the task ID. Its replies stay apart
   from the linked threads' discussions.
-- **Check before you change.** Someone may have moved the task since you read it. A
-  `task_changed` error has the task as it is now in `error.current`: read it and decide again.
+- **Check before you change.** Someone may have moved the task since you read it. Pass
+  `expectStatus`, `expectAssignee` or `expectPriority` with what you read; a `task_changed` error
+  then has the task as it is now in `error.current`: read it and decide again.
 
 ## Old task IDs
 

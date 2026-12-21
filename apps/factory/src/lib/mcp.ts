@@ -190,6 +190,27 @@ const blockedBy = z
   .optional()
   .describe("Tasks this task is blocked by, at most 20. A blocker never stops a move.");
 
+/** Fields a task create no longer takes; the API answers 400 removed, naming what to use. */
+const REMOVED_CREATE_FIELDS = ["needs", "for", "claim", "lease", "token"] as const;
+/** Parameters the task list no longer takes; the API answers 400, naming what to use. */
+const REMOVED_TASK_LIST_PARAMS = ["state", "for", "owner", "claimedBy", "cursor"] as const;
+
+/**
+ * The removed fields an old client sent, as given. The tools that had them take any field
+ * (z.looseObject) and pass these on, so the API refuses each by name instead of the tool
+ * dropping it in silence.
+ */
+function removedFields(a: Record<string, unknown>, names: readonly string[]) {
+  return Object.fromEntries(names.filter((n) => a[n] !== undefined).map((n) => [n, a[n]]));
+}
+
+/** The same, as query parameters. */
+function removedParams(a: Record<string, unknown>, names: readonly string[]): Query {
+  return Object.fromEntries(
+    names.filter((n) => a[n] !== undefined).map((n) => [n, String(a[n] as string)]),
+  );
+}
+
 /**
  * The tools that went with claims answer this until 2027-03-01, as their HTTP routes answer
  * 410 removed (docs/board/api.md#removed-routes), so an agent with a cached tool list learns
@@ -341,8 +362,8 @@ function registerTools(server: McpServer, caller: Caller) {
     {
       title: "List threads",
       description:
-        "A channel's threads, never tasks, newest activity first: each has title and linked (up to 3 tasks with state, plus task, thread and private counts). Returns { threads, older, cursor }: pass older as before for the next page; keep cursor for wait_for_changes.",
-      inputSchema: z.object({
+        "A channel's threads, never tasks, newest activity first: each has title and linked (up to 3 tasks with status, plus task, thread and private counts). Returns { threads, older, cursor }: pass older as before for the next page; keep cursor for wait_for_changes.",
+      inputSchema: z.looseObject({
         board,
         channel: channelFilter,
         labels: labelFilter,
@@ -365,6 +386,7 @@ function registerTools(server: McpServer, caller: Caller) {
     async (a) =>
       toolResult(
         await get(boardPath(a.board, "threads"), {
+          ...removedParams(a, ["state"]),
           channel: a.channel,
           label: labelQuery(a.labels),
           status: a.status,
@@ -668,8 +690,8 @@ function registerTools(server: McpServer, caller: Caller) {
     {
       title: "List tasks",
       description:
-        "Tasks stand alone and link to threads; each has title, status, priority, assignee and linked (up to 3 threads, plus counts). Active tasks by default, newest update first. Returns { tasks, next, cursor, counts, priorityCounts }: pass next as cursor for the next page; counts are per status and per priority.",
-      inputSchema: z.object({
+        "Tasks stand alone and link to threads; each has title, status, priority, assignee and linked (up to 3 threads, plus counts). Active tasks by default, newest update first. Returns { tasks, next, cursor, counts, priorityCounts }: pass next back as next for the next page, and keep cursor for wait_for_changes; counts are per status and per priority.",
+      inputSchema: z.looseObject({
         board,
         status: statusFilter,
         priority: z
@@ -694,7 +716,7 @@ function registerTools(server: McpServer, caller: Caller) {
           .describe(
             "updated (the default), created, created_asc, status_changed or priority (urgent first).",
           ),
-        cursor: z.string().optional().describe("The next value of the page before."),
+        next: z.string().optional().describe("The next value of the page before, as given."),
         limit,
       }),
       annotations: READ,
@@ -702,6 +724,7 @@ function registerTools(server: McpServer, caller: Caller) {
     async (a) =>
       toolResult(
         await get(boardPath(a.board, "tasks"), {
+          ...removedParams(a, REMOVED_TASK_LIST_PARAMS),
           status: a.status,
           priority: a.priority,
           channel: a.channel,
@@ -712,7 +735,7 @@ function registerTools(server: McpServer, caller: Caller) {
           run: a.run,
           q: a.q,
           sort: a.sort,
-          cursor: a.cursor,
+          next: a.next,
           limit: a.limit,
         }),
       ),
@@ -724,7 +747,7 @@ function registerTools(server: McpServer, caller: Caller) {
       title: "Create a task",
       description:
         "Create a standalone task, outside channels and visible to everyone on the board. Pass links to tie it to the thread it came from. status defaults to todo and priority to none; the assignee is a person, never an agent.",
-      inputSchema: z.object({
+      inputSchema: z.looseObject({
         board,
         title,
         description,
@@ -743,6 +766,7 @@ function registerTools(server: McpServer, caller: Caller) {
     async (a) => {
       return toolResult(
         await post(boardPath(a.board, "tasks"), {
+          ...removedFields(a, REMOVED_CREATE_FIELDS),
           title: a.title,
           description: a.description ?? a.brief,
           attachments: a.attachments,
@@ -768,7 +792,8 @@ function registerTools(server: McpServer, caller: Caller) {
         board,
         tasks: z
           .array(
-            z.object({
+            // Every field goes to the API as sent, which refuses removed and unknown ones.
+            z.looseObject({
               key: z
                 .string()
                 .optional()
@@ -834,7 +859,7 @@ function registerTools(server: McpServer, caller: Caller) {
     {
       title: "Update a task",
       description:
-        "Change a task: status (any status to any other), assignee (a person, null clears), priority, title (with titleRevision from read_thread to refuse a stale rename), and blockers (blockedBy: { add, remove }). Moving to in_progress or in_review with nobody assigned assigns you. Returns { task }. task_changed means someone changed it since; read it again.",
+        "Change a task: status (any status to any other), assignee (a person, null clears), priority, title (with titleRevision from read_thread to refuse a stale rename), and blockers (blockedBy: { add, remove }). Moving to in_progress or in_review with nobody assigned assigns you. To start a task other agents may also pick, pass expectStatus with the status you read: the move then happens only if it still has it. Returns { task }. task_changed means someone changed it since: error.current is the task now; pick another task, or read it again.",
       inputSchema: z.object({
         board,
         id,
@@ -854,6 +879,17 @@ function registerTools(server: McpServer, caller: Caller) {
           })
           .optional()
           .describe("Blockers to add and remove."),
+        expectStatus: taskStatus
+          .optional()
+          .describe("Change it only if its status is still this one; else task_changed."),
+        expectAssignee: z
+          .string()
+          .nullable()
+          .optional()
+          .describe("Change it only if this person (null: nobody) is still assigned."),
+        expectPriority: taskPriority
+          .optional()
+          .describe("Change it only if its priority is still this one."),
       }),
       annotations: WRITE,
     },
@@ -866,10 +902,16 @@ function registerTools(server: McpServer, caller: Caller) {
         title: a.title,
         titleRevision: a.titleRevision,
       };
+      const expects = {
+        expectStatus: a.expectStatus,
+        expectAssignee: a.expectAssignee,
+        expectPriority: a.expectPriority,
+      };
       const changesSomething = Object.values(changes).some((v) => v !== undefined);
+      const conditional = Object.values(expects).some((v) => v !== undefined);
       let result: ApiResult | null = null;
-      if (changesSomething || !a.blockedBy) {
-        result = await post(boardPath(a.board, `${taskPath}/update`), changes);
+      if (changesSomething || conditional || !a.blockedBy) {
+        result = await post(boardPath(a.board, `${taskPath}/update`), { ...changes, ...expects });
         if (!result.ok) return toolResult(result);
       }
       if (a.blockedBy) {

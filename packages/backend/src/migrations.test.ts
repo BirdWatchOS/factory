@@ -16,7 +16,9 @@ const B = "00000000-0000-4000-8000-00000000000b";
 const C = "00000000-0000-4000-8000-00000000000c";
 const LIVE = 9_999_999_999_999;
 const LAPSED = 1_000;
-const NEXT_SEQ = 50;
+/** Board a's log: generic events up to GENERIC, then each case's own task events. */
+const GENERIC = 49;
+const NEXT_SEQ = 100;
 
 interface OldTask {
   n: number;
@@ -29,6 +31,8 @@ interface OldTask {
   needs?: number[];
   result?: string;
   reason?: string;
+  /** Its task events in the old log, oldest first: [type, actor]. */
+  log?: Array<[string, string | null]>;
   /** What 0008 makes of it. */
   status: string;
   to: string | null;
@@ -82,10 +86,14 @@ const CASES: OldTask[] = [
     n: 9,
     state: "blocked",
     hold: { kind: "needs_input", by: "user:bo+claude", reason: "Which region?" },
+    log: [
+      ["task.claimed", "user:bo+claude"],
+      ["task.blocked", "user:bo+claude"],
+    ],
     status: "in_progress",
     to: "user:bo",
   },
-  // Held by the owner: parked.
+  // Held by the owner, with no claim before it: parked.
   {
     n: 10,
     state: "blocked",
@@ -100,10 +108,15 @@ const CASES: OldTask[] = [
     status: "todo",
     to: null,
   },
+  // A person's own claim and hold; and a kind no code writes, after a renewal.
   {
     n: 12,
     state: "blocked",
     hold: { kind: "question", by: "user:bo" },
+    log: [
+      ["task.claimed", "user:bo"],
+      ["task.blocked", "user:bo"],
+    ],
     status: "in_progress",
     to: "user:bo",
   },
@@ -111,6 +124,11 @@ const CASES: OldTask[] = [
     n: 13,
     state: "blocked",
     hold: { kind: "mystery.kind", by: "user:cy+codex" },
+    log: [
+      ["task.claimed", "user:cy+codex"],
+      ["task.renewed", "user:cy+codex"],
+      ["task.blocked", "user:cy+codex"],
+    ],
     status: "in_progress",
     to: "user:cy",
   },
@@ -121,6 +139,10 @@ const CASES: OldTask[] = [
     n: 16,
     state: "blocked",
     hold: { kind: "needs_input", by: "service:ci" },
+    log: [
+      ["task.claimed", "service:ci"],
+      ["task.blocked", "service:ci"],
+    ],
     status: "in_progress",
     to: null,
   },
@@ -157,6 +179,69 @@ const CASES: OldTask[] = [
     assigneePrincipal: "user:cy",
     status: "in_review",
     to: "user:cy",
+  },
+  // Another person edited the brief of a claimed task: parked, and the editor is not assigned.
+  {
+    n: 27,
+    state: "blocked",
+    hold: { kind: "edited", by: "user:bo" },
+    log: [
+      ["task.claimed", "user:cy+claude"],
+      ["task.blocked", "user:bo"],
+    ],
+    status: "todo",
+    to: null,
+  },
+  // A board owner with manage held it after the claim was released: parked.
+  {
+    n: 28,
+    state: "blocked",
+    hold: { kind: "needs_input", by: "user:owner" },
+    log: [
+      ["task.claimed", "user:bo+claude"],
+      ["task.released", "user:bo+claude"],
+      ["task.blocked", "user:owner"],
+    ],
+    status: "todo",
+    to: null,
+  },
+  // The owner's own agent claimed it and held it: it was being worked on.
+  {
+    n: 29,
+    state: "blocked",
+    hold: { kind: "needs_input", by: "user:ana+claude" },
+    log: [
+      ["task.claimed", "user:ana+claude"],
+      ["task.blocked", "user:ana+claude"],
+    ],
+    status: "in_progress",
+    to: "user:ana",
+  },
+  // The hold's author once claimed it, but the claim had expired: the owner's hold, parked.
+  {
+    n: 30,
+    state: "blocked",
+    owner: "user:cy",
+    hold: { kind: "needs_input", by: "user:cy+claude" },
+    log: [
+      ["task.claimed", "user:cy+claude"],
+      ["task.expired", null],
+      ["task.blocked", "user:cy+claude"],
+    ],
+    status: "todo",
+    to: null,
+  },
+  // Held by someone other than the live claimant: not the claimant's hold.
+  {
+    n: 31,
+    state: "blocked",
+    hold: { kind: "needs_input", by: "user:bo+claude" },
+    log: [
+      ["task.claimed", "user:cy+claude"],
+      ["task.blocked", "user:bo+claude"],
+    ],
+    status: "todo",
+    to: null,
   },
 ];
 
@@ -220,7 +305,20 @@ async function seed(db: PGlite) {
       1 + g % 26, '~tasks',
       case when g % 3 = 0 then '{"epoch":1,"tokenSha256":"abc","lease":900}'::jsonb else '{}'::jsonb end,
       null
-    from generate_series(1, ${NEXT_SEQ - 1}) g`);
+    from generate_series(1, ${GENERIC}) g`);
+  // Then each case's own task events, as the old build wrote them.
+  let seq = GENERIC + 1;
+  for (const c of CASES) {
+    for (const [type, actor] of c.log ?? []) {
+      const by = actor === null ? null : { actor, principal: actor.split("+")[0] };
+      const payload =
+        type === "task.claimed" ? { epoch: 1, actor, until: LIVE, tokenSha256: "abc" } : {};
+      await db.exec(`insert into events (board_id, seq, type, at, by, subject, channel, payload)
+        values ('${A}', ${seq}, '${type}', ${seq}, ${lit(by)}, ${c.n}, '~tasks', ${lit(payload)})`);
+      seq += 1;
+    }
+  }
+  if (seq > NEXT_SEQ) throw new Error("Board a's log runs past its next_seq.");
   await db.exec(`insert into idempotency (board_id, actor, key, request_hash, response, created_at)
     values ('${A}', 'user:ana', 'k1', 'h', '{"task":{"id":"1"},"claim":{"epoch":1}}', 1),
            ('${A}', 'user:ana', 'k2', 'h', '{"tasks":[]}', 1),
@@ -352,11 +450,11 @@ describe("0008_task_status.sql", () => {
       const seq = events.find((e) => e.subject === v.n)?.seq;
       expect(v.version).toBe(seq ?? 1);
     }
-    // Token hashes are gone from the log; stored task answers are gone, others stay.
+    // Token hashes are gone from the log; stored answers stay (a replay answers the task now).
     expect(after.hashes).toBe(0);
     expect(
       (await db.query<{ key: string }>("select key from idempotency order by key")).rows,
-    ).toEqual([{ key: "k3" }]);
+    ).toEqual([{ key: "k1" }, { key: "k2" }, { key: "k3" }]);
 
     // Boards b and c: every task converted, one event per open task, next_seq above the log.
     for (const board of [B, C]) {
@@ -391,9 +489,7 @@ describe("0008_task_status.sql", () => {
     }
 
     // The build log: the cleanup, a line per old case, and the total.
-    expect(notices).toContain(
-      `0008: ${before.hashes} claim events cleaned, 2 idempotency rows deleted`,
-    );
+    expect(notices).toContain(`0008: ${before.hashes} claim events cleaned`);
     expect(notices).toContain(
       "0008: state blocked claim - hold awaiting_approval -> in_review: 2 tasks",
     );
@@ -471,23 +567,74 @@ describe("0008_task_status.sql", () => {
           `select status, assignee from tasks where board_id = '${A}' and n = ${n}`,
         )
       ).rows[0]!;
-    // The old build claims, completes, holds for approval and cancels.
-    await db.exec(`update tasks set state = 'claimed',
-      claim = '{"principal":"user:bo","until":${LIVE}}' where board_id = '${A}' and n = 1`);
+    const times = async (n: number) =>
+      (
+        await db.query<{
+          updatedAt: number;
+          statusChangedAt: number | null;
+          completedAt: number | null;
+          canceledAt: number | null;
+        }>(
+          `select updated_at as "updatedAt", status_changed_at as "statusChangedAt",
+             completed_at as "completedAt", canceled_at as "canceledAt"
+           from tasks where board_id = '${A}' and n = ${n}`,
+        )
+      ).rows[0]!;
+    // The old build claims, completes, holds for approval and cancels, and each move sets the
+    // times the new build sets.
+    await db.exec(`update tasks set state = 'claimed', updated_at = 7001,
+      claim = '{"actor":"user:bo+claude","principal":"user:bo","until":${LIVE}}'
+      where board_id = '${A}' and n = 1`);
     expect(await task(1)).toEqual({ status: "in_progress", assignee: null });
-    await db.exec(`update tasks set state = 'completed', claim = null
+    expect(await times(1)).toEqual({
+      updatedAt: 7001,
+      statusChangedAt: 7001,
+      completedAt: null,
+      canceledAt: null,
+    });
+    // The claimant's own hold keeps it In Progress.
+    await db.exec(`update tasks set state = 'blocked', claim = null, updated_at = 7002,
+      hold = '{"kind":"needs_input","by":"user:bo+claude"}' where board_id = '${A}' and n = 1`);
+    expect((await task(1)).status).toBe("in_progress");
+    expect((await times(1)).statusChangedAt).toBe(7001);
+    await db.exec(`update tasks set state = 'completed', hold = null, updated_at = 7003
       where board_id = '${A}' and n = 1`);
     expect((await task(1)).status).toBe("done");
+    expect(await times(1)).toEqual({
+      updatedAt: 7003,
+      statusChangedAt: 7003,
+      completedAt: 7003,
+      canceledAt: null,
+    });
     await db.exec(`update tasks set state = 'blocked',
       hold = '{"kind":"awaiting_approval","by":"user:bo"}' where board_id = '${A}' and n = 2`);
     expect((await task(2)).status).toBe("in_review");
+    // An owner's hold, a hold with no author and an edited brief park it.
     await db.exec(`update tasks set state = 'blocked', hold = '{"kind":"needs_input"}'
       where board_id = '${A}' and n = 18`);
-    expect((await task(18)).status).toBe("in_progress");
-    await db.exec(`update tasks set state = 'canceled' where board_id = '${A}' and n = 3`);
+    expect((await task(18)).status).toBe("todo");
+    await db.exec(`update tasks set state = 'blocked', hold = '{"kind":"later","by":"user:ana"}'
+      where board_id = '${A}' and n = 22`);
+    expect((await task(22)).status).toBe("todo");
+    await db.exec(`update tasks set state = 'claimed',
+      claim = '{"actor":"user:cy+claude","principal":"user:cy","until":${LIVE}}'
+      where board_id = '${A}' and n = 23`);
+    await db.exec(`update tasks set state = 'blocked', claim = null,
+      hold = '{"kind":"edited","by":"user:bo"}' where board_id = '${A}' and n = 23`);
+    expect((await task(23)).status).toBe("todo");
+    await db.exec(`update tasks set state = 'canceled', updated_at = 7004
+      where board_id = '${A}' and n = 3`);
     expect((await task(3)).status).toBe("canceled");
-    await db.exec(`update tasks set state = 'ready' where board_id = '${A}' and n = 3`);
+    expect((await times(3)).canceledAt).toBe(7004);
+    await db.exec(`update tasks set state = 'ready', updated_at = 7005
+      where board_id = '${A}' and n = 3`);
     expect((await task(3)).status).toBe("todo");
+    expect(await times(3)).toEqual({
+      updatedAt: 7005,
+      statusChangedAt: 7005,
+      completedAt: null,
+      canceledAt: null,
+    });
     // The old build assigns to an agent profile, or to a service.
     await db.exec(`update tasks set assignee = 'user:cy+codex', assignee_principal = 'user:cy'
       where board_id = '${A}' and n = 4`);

@@ -43,6 +43,12 @@ async function rootView(w: BoardWrite, task: Task): Promise<MessageView> {
   return await withRelations(w.db, w.board, w.caller, view, fresh);
 }
 
+/** Task #n's view as it is now, or null when #n is not a task. */
+export async function currentView(w: BoardWrite, n: number): Promise<MessageView | null> {
+  const task = await findTask(w.db, w.board, n);
+  return task ? await rootView(w, task) : null;
+}
+
 /** Appends a task event and raises the root's version to it. Returns the event's seq. */
 async function taskEvent(
   w: BoardWrite,
@@ -179,7 +185,10 @@ async function validateBlockers(
   return blockers;
 }
 
-/** Refuses a blockers change that would make a cycle. Walks from each added blocker. */
+/**
+ * Refuses a blockers change that would make a cycle. Walks from each added blocker through every
+ * task, whatever its status: any status may move to any other, so a Done task's blockers count.
+ */
 async function checkCycles(w: BoardWrite, task: number, added: number[]): Promise<void> {
   const seen = new Set<number>();
   const queue = [...added];
@@ -192,8 +201,6 @@ async function checkCycles(w: BoardWrite, task: number, added: number[]): Promis
       fail("invalid_needs", "The blockers graph is too large to check.");
     const t = await findTask(w.db, w.board, n);
     if (!t) continue;
-    if (t.status === "done") await w.see(t.channel);
-    if (t.status === "done" && can(w.caller, t.channel, "read")) continue;
     queue.push(...t.needs);
   }
 }

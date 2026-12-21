@@ -308,7 +308,7 @@ describe("tool requests", () => {
         blocked: true,
         q: "compaction",
         sort: "priority",
-        cursor: "c1",
+        next: "c1",
         labels: { area: "db" },
       },
     });
@@ -321,8 +321,78 @@ describe("tool requests", () => {
       blocked: "true",
       q: "compaction",
       sort: "priority",
-      cursor: "c1",
+      next: "c1",
       label: "area=db",
+    });
+  });
+
+  it("passes removed list parameters on, so the API refuses them by name", async () => {
+    const client = await connect(false);
+    await client.callTool({
+      name: "list_tasks",
+      arguments: { state: "ready", for: "user:ana+claude", owner: "user:ana", cursor: "c1" },
+    });
+    expect(Object.fromEntries(calls[0]!.query)).toEqual({
+      state: "ready",
+      for: "user:ana+claude",
+      owner: "user:ana",
+      cursor: "c1",
+    });
+    await client.callTool({ name: "list_threads", arguments: { state: "ready" } });
+    expect(Object.fromEntries(calls[1]!.query)).toEqual({ state: "ready" });
+  });
+
+  it("passes removed create fields on, so the API refuses them by name", async () => {
+    reply = () => ({
+      status: 400,
+      body: { error: { code: "removed", message: "needs was removed: use blockedBy." } },
+    });
+    const client = await connect(false);
+    const result = await client.callTool({
+      name: "create_task",
+      arguments: { title: "T", needs: ["9"], for: "user:ana+claude", claim: true, lease: 900 },
+    });
+    expect(calls[0]!.body).toEqual({
+      title: "T",
+      needs: ["9"],
+      for: "user:ana+claude",
+      claim: true,
+      lease: 900,
+    });
+    expect(result.isError).toBe(true);
+    await client.callTool({
+      name: "create_tasks",
+      arguments: { tasks: [{ title: "A", needs: ["9"] }] },
+    });
+    expect(calls[1]!.body).toEqual({ tasks: [{ title: "A", needs: ["9"] }] });
+  });
+
+  it("update_task starts a task only if it still has the status read", async () => {
+    reply = () => ({
+      status: 409,
+      body: {
+        error: {
+          code: "task_changed",
+          message: "#12 changed since.",
+          current: { id: "12", task: { status: "in_progress", assignee: "user:bo" } },
+        },
+      },
+    });
+    const client = await connect(false);
+    const result = await client.callTool({
+      name: "update_task",
+      arguments: { id: "12", status: "in_progress", expectStatus: "todo", expectAssignee: null },
+    });
+    expect(calls[0]!.path).toBe("/api/v1/boards/main/tasks/12/update");
+    expect(calls[0]!.body).toEqual({
+      status: "in_progress",
+      expectStatus: "todo",
+      expectAssignee: null,
+    });
+    expect(result.isError).toBe(true);
+    expect(text(result)).toMatchObject({
+      status: 409,
+      error: { code: "task_changed", current: { task: { assignee: "user:bo" } } },
     });
   });
 

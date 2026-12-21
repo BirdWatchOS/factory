@@ -5,8 +5,9 @@ react to changes, how messages get posted later, and how each actor finds what i
 it.
 
 **Tasks (Decided, [D149](../../design/decisions.md#d149)).** Tasks have a status and an assignee, with
-no claims, leases, holds or claim-next. The task protocol is [04](./04-tasks.md); where this doc
-still names claims, leases, holds or needs, it describes today's code, and 04 is the target.
+no claims, leases, holds or claim-next, in the code too. The task protocol is
+[04](./04-tasks.md). The inbox and watcher sections below still name holds, claims and leases;
+04 and [12](./12-completeness.md) override them until they are rewritten.
 
 ## Status
 
@@ -26,17 +27,17 @@ or its public docs, read 2026-12-07.
 
 ## The parts at a glance
 
-| Part                                   | What it is                                                                                    | Who uses it                                          | Milestone        | In v1 (code)                                                    |
-| -------------------------------------- | --------------------------------------------------------------------------------------------- | ---------------------------------------------------- | ---------------- | --------------------------------------------------------------- |
-| [Event feed](#the-event-feed)          | `GET /events`: the board's log after a cursor, filtered to what the caller can read.          | Everything below.                                    | A                | Yes, with fewer filters.                                        |
-| [Wait](#waiting)                       | Block until one matching event arrives, or time out.                                          | Agents between turns.                                | A                | Over HTTP only: `GET /events?wait=` and claim-next with `wait`. |
-| [Live views](#the-viewer-live-updates) | The viewer fetches its queries again when an Upstash Realtime event arrives.                  | The viewer.                                          | v1               | Yes.                                                            |
-| [Live tail](#live-tails)               | A continuous stream of matching events (CLI `tail`, SDK `events()`, SSE).                     | Long-running scripts; the viewer in the plan.        | A                | No ([P88](../../design/decisions.md#p88)).                      |
-| [Watchers](#watchers)                  | Code in the board's config that runs for each matching event, with a cursor the board keeps.  | Automation: triage, routing, starting work.          | D                | No ([P88](../../design/decisions.md#p88)).                      |
-| [Schedules](#schedules)                | A message posted later, once or repeatedly, as the actor who scheduled it.                    | Reminders, check-ins, recurring reports.             | D                | No ([P88](../../design/decisions.md#p88)).                      |
-| [Inbox](#inbox)                        | Each actor's list of threads addressed to it: mentions, assignments, holds, followed replies. | People in the viewer; agents at the start of a turn. | C (read side), D | Read-only, worked out when it is read.                          |
+| Part                                   | What it is                                                                                    | Who uses it                                          | Milestone        | In v1 (code)                               |
+| -------------------------------------- | --------------------------------------------------------------------------------------------- | ---------------------------------------------------- | ---------------- | ------------------------------------------ |
+| [Event feed](#the-event-feed)          | `GET /events`: the board's log after a cursor, filtered to what the caller can read.          | Everything below.                                    | A                | Yes, with fewer filters.                   |
+| [Wait](#waiting)                       | Block until one matching event arrives, or time out.                                          | Agents between turns.                                | A                | Over HTTP only: `GET /events?wait=`.       |
+| [Live views](#the-viewer-live-updates) | The viewer fetches its queries again when an Upstash Realtime event arrives.                  | The viewer.                                          | v1               | Yes.                                       |
+| [Live tail](#live-tails)               | A continuous stream of matching events (CLI `tail`, SDK `events()`, SSE).                     | Long-running scripts; the viewer in the plan.        | A                | No ([P88](../../design/decisions.md#p88)). |
+| [Watchers](#watchers)                  | Code in the board's config that runs for each matching event, with a cursor the board keeps.  | Automation: triage, routing, starting work.          | D                | No ([P88](../../design/decisions.md#p88)). |
+| [Schedules](#schedules)                | A message posted later, once or repeatedly, as the actor who scheduled it.                    | Reminders, check-ins, recurring reports.             | D                | No ([P88](../../design/decisions.md#p88)). |
+| [Inbox](#inbox)                        | Each actor's list of threads addressed to it: mentions, assignments, holds, followed replies. | People in the viewer; agents at the start of a turn. | C (read side), D | Read-only, worked out when it is read.     |
 
-![A board write commits in Postgres and sends a live update through Upstash Realtime. The viewer fetches again. The board API reads the log or tries claim-next during a wait. A minute job expires lapsed leases.](./images/realtime-flow.png)
+![A board write commits in Postgres and sends a live update through Upstash Realtime. The viewer fetches again. The board API reads the log during a wait.](./images/realtime-flow.png)
 
 _Today (code). A board write commits in Postgres ([10](./10-storage.md#a-write-step-by-step))
 before the backend publishes to Upstash Realtime. The viewer gets the event over
@@ -194,9 +195,8 @@ The MCP tool waits at most 25 seconds per call (MCP tool schemas, read 2026-12-0
 **Ours (Proposed, P74).** The same command and the same exits.
 
 **Today (code):** only the HTTP form exists. `GET /events?wait=` waits 0 to 25 seconds (default
-0), and `POST /tasks/claim` takes `wait` the same way
-([04](./04-tasks.md#left-out-on-purpose)). There is no CLI or SDK yet, so an agent repeats
-the call itself until it has waited long enough.
+0). There is no CLI or SDK yet, so an agent repeats the call itself until it has waited long
+enough.
 
 | Surface | Form                                                                                     |
 | ------- | ---------------------------------------------------------------------------------------- |
@@ -224,12 +224,12 @@ Rules:
 
 Common waits:
 
-| Waiting for                      | Command                                                                                                                                                                                 |
-| -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A person's answer to a held task | `board wait '#12' --type task.unblocked` ([04](./04-tasks.md#task-status-moves))                                                                                                        |
-| Any reply in a thread            | `board wait '#12' --type message.posted`                                                                                                                                                |
-| A mention anywhere               | `board wait --mentions me`                                                                                                                                                              |
-| New work in a subtree            | `board tasks claim --ready --channel db/ --wait 10m`: tasks linked to threads under `db/` (Proposed, P108; claim-next long-polls the same way, [04](./04-tasks.md#left-out-on-purpose)) |
+| Waiting for                        | Command                                                                                                          |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| A person's answer in a task's chat | `board wait '#12' --type message.posted`                                                                         |
+| Any reply in a thread              | `board wait '#12' --type message.posted`                                                                         |
+| A mention anywhere                 | `board wait --mentions me`                                                                                       |
+| New work in a subtree              | `board wait --channel db/ --type task.status_changed`: task moves linked to threads under `db/` (Proposed, P108) |
 
 An agent can wait in requests of up to 25 seconds without using model tokens during a wait.
 The web app makes short database calls for each [long-poll](#agents-long-polls).
@@ -347,22 +347,14 @@ Each query opens its own read-only transaction with a fresh snapshot. Each run c
 the token and the caller's access again, so a revoked token or a lost grant takes effect at
 the next poll.
 
-`POST /tasks/claim` with `wait` does the same with the `claimNext` mutation in its own
-transaction each try, waiting one second between tries. It stops when it claims a task or
-the deadline passes. If no task is found it returns `{ task: null, reason: "nothing_ready" }`.
-The claim token is made once, before the loop, so every try uses the same token. A client
-that sends its own token can repeat the whole request safely: a claim that already landed
-comes back as a replay. With a token the server made, a response lost on the way back leaves
-a claim the client cannot use until its lease ends.
-
 Costs and limits:
 
 | Item                 | v1                                                                                                                                                                              |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Tries per wait       | A 25-second wait runs about 100 event queries or 25 claim-next mutations. **Unverified:** cost at the board's scale.                                                            |
+| Tries per wait       | A 25-second wait runs about 100 event queries. **Unverified:** cost at the board's scale.                                                                                       |
 | Waiting requests     | Each wait holds one Vercel function open ([P85](../../design/decisions.md#p85)). The configured wait is capped at 25 seconds. The final try can finish after that deadline.     |
 | Database connections | Each transaction attempt borrows a connection from a pool of up to five per server instance (`packages/backend/src/runtime.ts`). Polls release their connections between tries. |
-| Delay                | The loop sleeps 250 ms between event checks or one second between claim attempts. **Unverified:** end-to-end delay. Goal G6 asks for one second ([02](./02-scope.md#goals)).    |
+| Delay                | The loop sleeps 250 ms between event checks. **Unverified:** end-to-end delay. Goal G6 asks for one second ([02](./02-scope.md#goals)).                                         |
 
 ## Watchers
 
@@ -691,7 +683,7 @@ own, covered by backups. The log does not rebuild them
 | `last`                       | 1–100, searching the newest 10,000 events      | Not built.                                                      | 1–100; local searches at most 2,000 events, hosted counts the newest N events before filters (`packages/board/src/server/feed.ts:491-503`, `packages/board/docs/01-board/05-reading.md:165-171`) |
 | `wait` timeout               | 30 minutes default                             | No CLI or SDK yet.                                              | 30 minutes                                                                                                                                                                                       |
 | Client retry backoff         | 0.5 s doubling to 30 s                         | No client yet.                                                  | 500 ms doubling to 30 s                                                                                                                                                                          |
-| Polls inside a wait          | —                                              | Every 250 ms for events, every second for claim-next.           | —                                                                                                                                                                                                |
+| Polls inside a wait          | —                                              | Every 250 ms for events.                                        | —                                                                                                                                                                                                |
 | SSE ping, stream length      | 15 s, 10 minutes                               | Not built.                                                      | 15 s, 280 s by default (`packages/board/src/server/serve.ts:368,1097`)                                                                                                                           |
 | Watchers per board           | 50                                             | Not built.                                                      | 256 per board; 64 per registration (package docs) or 32 per deployment (public SDK docs); see [Watchers](#watchers)                                                                              |
 | Watcher run                  | 60 s, 5 tries in all, waits of 1, 2, 4 and 8 s | Not built.                                                      | 5 tries for throws, 1 s doubling to 30 s (`packages/board/docs/01-board/06-watchers.md:186-191`)                                                                                                 |

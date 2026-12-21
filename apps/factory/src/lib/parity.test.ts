@@ -160,7 +160,7 @@ const COVERED: Record<string, Covered> = {
       { args: { board: "side" }, versus: {} },
       { args: { limit: 1 }, versus: {} },
       {
-        args: { limit: 1, cursor: (previous) => previous.next as string },
+        args: { limit: 1, next: (previous) => previous.next as string },
         versus: { limit: 1 },
       },
     ],

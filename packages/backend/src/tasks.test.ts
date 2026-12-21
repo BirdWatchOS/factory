@@ -353,6 +353,17 @@ describe("blockers", () => {
     expect(rows.map((r) => String(r.need))).toEqual([many[0]]);
   });
 
+  test("a cycle through a Done task is refused, since Done may move back", async () => {
+    const { ana, make } = await setup();
+    const a = await make(ana, "A");
+    const b = await make(ana, "B", { blockedBy: [a.id] });
+    const c = await make(ana, "C", { blockedBy: [b.id] });
+    await ana.mutation(api.board.updateTask, { board, id: b.id, status: "done" });
+    expect(
+      await codeOf(ana.mutation(api.board.setBlockers, { board, id: a.id, add: [c.id] })),
+    ).toBe("invalid_needs");
+  });
+
   test("the blocked filter lists tasks with an open blocker", async () => {
     const { ana, make } = await setup();
     const first = await make(ana, "First");
@@ -418,7 +429,7 @@ describe("the task list", () => {
     expect((await ana.query(api.board.tasks, { board, run: "active" })).tasks).toEqual([]);
   });
 
-  test("each status pages on its own cursor, and q finds a task past the first page", async () => {
+  test("each status pages on its own next, and q finds a task past the first page", async () => {
     const { ana, make } = await setup();
     const ids: string[] = [];
     for (let i = 0; i < 7; i++) {
@@ -427,24 +438,24 @@ describe("the task list", () => {
     }
     await make(ana, "Other", { status: "backlog" });
     const seen: string[] = [];
-    let cursor: string | undefined;
+    let next: string | undefined;
     for (;;) {
       const page = await ana.query(api.board.tasks, {
         board,
         status: "todo",
         limit: 3,
-        ...(cursor ? { cursor } : {}),
+        ...(next ? { next } : {}),
       });
       expect(page.counts.todo).toBe(7);
       seen.push(...page.tasks.map((x) => x.root.id));
       if (!page.next) break;
-      cursor = page.next;
+      next = page.next;
     }
     expect(seen).toEqual([...ids].reverse());
     const found = await ana.query(api.board.tasks, { board, q: "zebra", limit: 1 });
     expect(found.tasks.map((x) => x.root.id)).toEqual([ids[0]]);
     expect(found.counts.todo).toBe(1);
-    expect(await codeOf(ana.query(api.board.tasks, { board, cursor: "nonsense" }))).toBe(
+    expect(await codeOf(ana.query(api.board.tasks, { board, next: "nonsense" }))).toBe(
       "invalid_cursor",
     );
     expect(await codeOf(ana.query(api.board.tasks, { board, status: "ready" }))).toBe(
@@ -496,6 +507,7 @@ describe("the removed claim protocol", () => {
     ["claimedBy=user:ana", "assignee"],
     ["for=user:ana", "assignee"],
     ["owner=user:ana", "creator"],
+    ["cursor=abc", "next"],
   ])("GET tasks?%s answers 400 naming the new parameter", async (query, word) => {
     const { anaToken } = await setup();
     const response = await fetchApi(anaToken, `tasks?${query}`);
@@ -503,6 +515,68 @@ describe("the removed claim protocol", () => {
     const body = (await response.json()) as { error: { code: string; message: string } };
     expect(body.error.code).toBe("invalid_request");
     expect(body.error.message).toContain(`use ${word}`);
+  });
+
+  test("GET threads?state= answers 400 naming status", async () => {
+    const { anaToken } = await setup();
+    const response = await fetchApi(anaToken, "threads?state=ready");
+    expect(response.status).toBe(400);
+    const body = (await response.json()) as { error: { code: string; message: string } };
+    expect(body.error.code).toBe("invalid_request");
+    expect(body.error.message).toContain("use status");
+  });
+
+  test("a create retried across the release replays the task as it is now, without the claim", async () => {
+    const { t, ana } = await setup();
+    const first = await ana.mutation(api.board.createTask, {
+      board,
+      title: "Retried",
+      idempotencyKey: "k-old",
+    });
+    // The answer the old build stored: the old task shape, and a claim with its token.
+    await t.run((db) =>
+      db.exec(
+        sql`update idempotency set response = ${JSON.stringify({
+          task: { id: first.task.id, channel: "~tasks", task: { state: "claimed" } },
+          claim: { epoch: 1, token: "secret", until: 1 },
+          warnings: [],
+        })}::jsonb where key = 'k-old'`,
+      ),
+    );
+    const again = await ana.mutation(api.board.createTask, {
+      board,
+      title: "Retried",
+      idempotencyKey: "k-old",
+    });
+    expect(again).toMatchObject({ replayed: true, task: { id: first.task.id } });
+    expect(again.task.task).toMatchObject({ status: "todo" });
+    expect("claim" in again).toBe(false);
+    const count = await t.run((db) =>
+      db.one<{ n: number }>(sql`select count(*)::int as n from tasks`),
+    );
+    expect(count.n).toBe(1);
+  });
+
+  test("a claim the old build wrote never shows its token hash", async () => {
+    const { t, ana, anaToken, make } = await setup();
+    const task = await make(ana, "Claimed by the old build");
+    const cursor = (await ana.query(api.board.tasks, { board })).cursor;
+    await t.run(async (db) => {
+      const b = await db.one<{ id: string; nextSeq: number }>(sql`select id, next_seq from boards`);
+      await db.exec(sql`insert into events (board_id, seq, type, at, by, subject, channel, payload)
+        values (${b.id}, ${b.nextSeq}, 'task.claimed', ${Date.now()}, null, ${Number(task.id)},
+          '~tasks', ${JSON.stringify({ epoch: 1, actor: "user:ana", tokenSha256: "abc" })}::jsonb)`);
+      await db.exec(sql`update boards set next_seq = next_seq + 1`);
+    });
+    const events = await t.query(boardApi.events, {
+      auth: { token: anaToken, profile: null },
+      board,
+      after: cursor,
+    });
+    const claimed = events.events.find((e) => e.type === "task.claimed");
+    expect(claimed?.payload).toEqual({ epoch: 1, actor: "user:ana" });
+    const thread = await ana.query(api.board.thread, { board, id: task.id });
+    expect(JSON.stringify(thread?.taskEvents)).not.toContain("tokenSha256");
   });
 
   test("the HTTP API's update and blockers routes, with the current task on a 409", async () => {

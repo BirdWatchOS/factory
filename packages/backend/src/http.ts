@@ -153,6 +153,13 @@ async function get(auth: Auth, board: string, parts: string[], q: URLSearchParam
     return found;
   }
   if (head === "threads" && !id) {
+    if (q.has("state")) {
+      throw new HttpError(
+        400,
+        "invalid_request",
+        `state was removed: use ${REMOVED_TASK_PARAMS.state!}.`,
+      );
+    }
     return await runQuery(
       b.threads,
       defined({
@@ -207,7 +214,7 @@ async function get(auth: Auth, board: string, parts: string[], q: URLSearchParam
         run: run as "active" | "failed" | undefined,
         q: str(q, "q"),
         sort: str(q, "sort"),
-        cursor: str(q, "cursor"),
+        next: str(q, "next"),
         limit: num(q, "limit"),
       }),
     );
@@ -353,6 +360,7 @@ const REMOVED_TASK_PARAMS: Record<string, string> = {
   claimedBy: "assignee",
   for: "assignee",
   owner: "creator",
+  cursor: "next, the next value of the page before (the answer's cursor is for events and waits)",
 };
 
 const CLAIMS_REMOVED = "Claims were removed on 2026-12-20: tasks have statuses now.";
