@@ -50,11 +50,11 @@ const HTTP_ONLY: Record<string, string> = {
   channelInfo: "agents list channels with list_channels",
   channelMembers: "channel members are managed by people",
   activity: "agents wait for news with wait_for_changes",
+  description: "agents read the description and its revision with read_thread",
+  descriptionVersions: "the description history is for people, in the task panel",
+  descriptionVersion: "the description history is for people, in the task panel",
   // Contract stubs that answer not_implemented until their pull requests build them; each gets
   // its tool there.
-  saveDescription: "the description editor (edit_task_description) is not built yet",
-  descriptionVersions: "the description history is not built yet",
-  descriptionVersion: "the description history is not built yet",
   ask: "task runs (ask_for_input) are not built yet",
 };
 
@@ -91,6 +91,7 @@ const TOOLS: Record<string, string[]> = {
   updateTask: ["update_task"],
   updateTasks: ["bulk_update_tasks"],
   setBlockers: ["update_task"],
+  saveDescription: ["edit_task_description"],
   startUpload: ["start_upload", "upload_file"],
   finishUpload: ["finish_upload", "upload_file"],
   fileLink: ["download_file"],

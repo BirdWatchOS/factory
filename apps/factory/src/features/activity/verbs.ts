@@ -99,6 +99,13 @@ export function eventWords(
       };
     case "task.created":
       return { ...base, sentence: `created ${task}` };
+    case "task.description_edited":
+      return {
+        ...base,
+        sentence: payload.restoredFrom
+          ? `restored an earlier description of ${task}`
+          : `edited the description of ${task}`,
+      };
     case "task.status_changed": {
       const to = taskStatusOf(payload.to);
       return to

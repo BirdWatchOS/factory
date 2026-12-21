@@ -262,9 +262,15 @@ export const args = {
     revision: z.number().optional(),
     /** The task root's files after the save, in order. */
     attachments,
+    /** Files to add to the task root's files as they are when the save runs (the web editor). */
+    addAttachments: attachments,
     /** The editor's session, so a session's saves become one history version. */
-    session: z.string().optional(),
+    session: z.string().max(100).optional(),
+    /** Restores this history version: its text and files come back as a new version. */
+    restoredFrom: z.string().optional(),
   },
+  /** "Maya is editing...": the editor's hint, at most every 10 seconds. */
+  descriptionEditing: { ...boardArg, id },
   descriptionVersions: { ...boardArg, id, before: z.string().optional() },
   descriptionVersion: { ...boardArg, id, version: z.string() },
   deleteDescriptionVersion: { ...boardArg, id, version: z.string() },

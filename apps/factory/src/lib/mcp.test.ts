@@ -108,6 +108,7 @@ describe.each([
         "delete_message",
         "download_file",
         "edit_message",
+        "edit_task_description",
         "finish_upload",
         "inbox",
         "label_message",
@@ -539,6 +540,28 @@ describe("tool requests", () => {
     expect(calls[0]!.body).toEqual({ text: "" });
   });
 
+  it("edit_task_description posts the text and revision to the description route", async () => {
+    const client = await connect(false);
+    const result = await client.callTool({
+      name: "edit_task_description",
+      arguments: { id: "#42", text: "- [x] done", revision: 3 },
+    });
+    expect(result.isError).toBeFalsy();
+    expect(calls[0]!.method).toBe("POST");
+    expect(calls[0]!.path).toBe("/api/v1/boards/main/tasks/42/description");
+    expect(calls[0]!.body).toEqual({ text: "- [x] done", revision: 3 });
+  });
+
+  it("edit_task_description needs a revision, without calling the API", async () => {
+    const client = await connect(false);
+    const result = await client.callTool({
+      name: "edit_task_description",
+      arguments: { id: "42", text: "x" },
+    });
+    expect(result.isError).toBe(true);
+    expect(calls).toEqual([]);
+  });
+
   it("posts a reply with only the fields given", async () => {
     reply = () => ({ status: 201, body: { message: { id: "43" }, warnings: [] } });
     const client = await connect(false);
@@ -624,6 +647,7 @@ const MINIMAL_ARGS: Record<string, Record<string, unknown>> = {
   start_thread: { channel: "db", title: "T", text: "x" },
   reply: { re: "1", text: "x" },
   edit_message: { id: "1", text: "x" },
+  edit_task_description: { id: "1", text: "x", revision: 0 },
   delete_message: { id: "1" },
   react: { id: "1", emoji: "eyes" },
   label_message: { id: "1", set: { kind: "bug" } },

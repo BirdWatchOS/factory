@@ -463,7 +463,10 @@ export async function createTask(
     fail("invalid_request", TASK_CHANNEL_ERROR);
   const labels = check.labelMap(input.labels);
   const channel = TASK_SCOPE;
-  const description = check.text(input.text ?? "", { allowEmpty: true });
+  const description = check.text(input.text ?? "", {
+    allowEmpty: true,
+    max: check.LIMITS.taskDescription,
+  });
   const attachments = input.attachments ?? [];
   // With no title and no description, the first file's name is the title (postMessage).
   const derived = input.title ?? titleOf(description);
@@ -564,7 +567,10 @@ export async function createBatch(
   const items = [];
   for (const [i, raw] of input.tasks.entries()) {
     const t = check.onlyKeys(raw, BATCH_FIELDS, `tasks[${i}]`);
-    const text = check.text(t.description ?? t.text ?? t.brief ?? "", { allowEmpty: true });
+    const text = check.text(t.description ?? t.text ?? t.brief ?? "", {
+      allowEmpty: true,
+      max: check.LIMITS.taskDescription,
+    });
     items.push({
       key: t.key === undefined ? null : String(t.key),
       text,

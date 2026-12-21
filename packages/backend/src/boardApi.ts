@@ -13,10 +13,11 @@ import {
   startArgs,
   startAttachment,
 } from "./files";
-import { args } from "./lib/args";
+import { args, boardArg } from "./lib/args";
 import { findBoard } from "./lib/board";
 import { withAccess } from "./lib/caller";
-import { notImplemented } from "./lib/errors";
+import { getDescription, getVersion, listVersions } from "./lib/description";
+import { fail, notImplemented } from "./lib/errors";
 import {
   fileNotFound,
   fileRow,
@@ -28,7 +29,9 @@ import {
 import { apiAction, apiMutation, apiQuery, boardApiMutation } from "./lib/functions";
 import * as ops from "./lib/ops";
 import { returns } from "./lib/returns";
+import * as check from "./lib/validate";
 import { fileListV, finishUploadResultV, startUploadResultV } from "./lib/validators";
+import { boardSaveFor, lightSaveFor, runSave } from "./taskDescription";
 
 export const me = apiQuery({
   args: {},
@@ -169,28 +172,62 @@ export const updateTasks = boardApiMutation({
   handler: async (ctx, a) => await ops.updateTasks(ctx, a),
 });
 
-// ---------- the shared contract: their pull requests fill these ----------
+const lightDescriptionRow = apiMutation({
+  args: args.saveDescription,
+  isolation: "read committed",
+  handler: lightSaveFor,
+});
 
-/** POST tasks/<id>/description: the description's save, with its revision (D153). */
-export const saveDescription = boardApiMutation({
+const boardDescriptionRow = apiMutation({
+  args: args.saveDescription,
+  isolation: "read committed",
+  handler: boardSaveFor,
+});
+
+/** GET tasks/<id>/description: the description's text and its own revision (D153). */
+export const description = apiQuery({
+  args: { ...boardArg, id: z.string() },
+  returns: returns.description,
+  handler: async (ctx, a) =>
+    await getDescription(ctx.db, a.board, ctx.caller, check.messageNumber(a.id)),
+});
+
+/**
+ * POST tasks/<id>/description: the description's save, with the revision it started from
+ * (required here). A stale revision answers 409 revision_conflict with error.current, the text
+ * now; the refused text is kept in the history.
+ */
+export const saveDescription = apiAction({
   args: args.saveDescription,
   returns: returns.saveDescription,
-  handler: async () => notImplemented("saveDescription"),
+  handler: async (ctx, a) => {
+    if (a.revision === undefined) {
+      fail(
+        "invalid_request",
+        "revision is required: the description's revision your text starts from (read_thread's task.descriptionRevision).",
+      );
+    }
+    return await runSave(ctx, lightDescriptionRow, boardDescriptionRow, { ...a, auth: ctx.auth });
+  },
 });
 
 /** GET tasks/<id>/description/versions. */
 export const descriptionVersions = apiQuery({
   args: args.descriptionVersions,
   returns: returns.descriptionVersions,
-  handler: async () => notImplemented("descriptionVersions"),
+  handler: async (ctx, a) =>
+    await listVersions(ctx.db, a.board, ctx.caller, check.messageNumber(a.id), a.before),
 });
 
 /** GET tasks/<id>/description/versions/<v>. */
 export const descriptionVersion = apiQuery({
   args: args.descriptionVersion,
   returns: returns.descriptionVersion,
-  handler: async () => notImplemented("descriptionVersion"),
+  handler: async (ctx, a) =>
+    await getVersion(ctx.db, a.board, ctx.caller, check.messageNumber(a.id), a.version),
 });
+
+// ---------- the shared contract: their pull requests fill these ----------
 
 /** POST tasks/<id>/ask: a task run asks a person and waits (D150); run tokens only. */
 export const ask = boardApiMutation({

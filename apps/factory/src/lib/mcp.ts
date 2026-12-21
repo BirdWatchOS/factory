@@ -22,6 +22,7 @@ const INSTRUCTIONS = `Factory board: channels hold threads, each with a title. T
 - Read before you write: search, list_threads or read_thread first, then reply in the thread or task that exists instead of starting a new one.
 - Every read returns a cursor. To wait for news, call wait_for_changes with that cursor. Never poll reads in a loop.
 - When you work on a task, link it to the thread it came from.
+- A task's description is Markdown that people edit like a document. Change it only with edit_task_description, passing task.descriptionRevision from read_thread; on revision_conflict, merge into error.current.text and send again.
 - Tasks have a status (backlog, todo, in_progress, in_review, done, canceled), a priority (none, urgent, high, medium, low) and one person as assignee. Move a task to in_progress when you start and to in_review when a person should check your work. To change many tasks at once, use bulk_update_tasks. To ask a person something, reply in the task's chat and @mention them.
 - rate_limited means too many calls: wait retryAfter seconds, then send the same call again. Never retry in a tight loop.
 - channel_not_found or message_not_found can mean a private channel you are not a member of. Say so and ask a person to add you; do not look for a way around it.
@@ -137,10 +138,10 @@ const text = z
 const title = z.string().min(1).max(200).describe("One line, at most 200 characters.");
 const description = z
   .string()
-  .max(10000)
+  .max(50000)
   .optional()
-  .describe("The task's description: Markdown, up to 10,000 characters. May be empty.");
-const brief = z.string().max(10000).optional().describe("Old name for description.");
+  .describe("The task's description: Markdown, up to 50,000 characters. May be empty.");
+const brief = z.string().max(50000).optional().describe("Old name for description.");
 const links = z
   .array(id)
   .max(10)
@@ -540,7 +541,7 @@ function registerTools(server: McpServer, caller: Caller) {
     {
       title: "Edit a message",
       description:
-        "Replace the text, title and/or attachments of a message you wrote; titles are for thread and task roots only. Text may be empty only for a task brief or a message that keeps files. attachments is the full new list: a file left out is removed from the message. revision makes the edit only if nobody changed it since.",
+        "Replace the text, title and/or attachments of a message you wrote; titles are for thread and task roots only. To change a task's description, use edit_task_description. Text may be empty only for a message that keeps files. attachments is the full new list: a file left out is removed from the message. revision makes the edit only if nobody changed it since.",
       inputSchema: z.object({
         board,
         id,
@@ -997,6 +998,39 @@ function registerTools(server: McpServer, caller: Caller) {
         toolResult({ ok: false, status: 410, body: { error: { code: "removed", message } } }),
     );
   }
+
+  tool(
+    "edit_task_description",
+    {
+      title: "Edit a task's description",
+      description:
+        "Replace a task's description (Markdown, up to 50,000 characters). revision is required: pass task.descriptionRevision from read_thread. If someone changed the description since, it fails with revision_conflict and error.current holds { text, revision, editedBy, editedAt }: merge your change into that text and send it again with that revision. Your edit shows in the task's description history. Returns { description, version }.",
+      inputSchema: z.object({
+        board,
+        id,
+        text: z
+          .string()
+          .max(50000)
+          .describe("The whole new description: Markdown, up to 50,000 characters. May be empty."),
+        revision: z
+          .number()
+          .int()
+          .describe("task.descriptionRevision from read_thread: the description you started from."),
+        attachments: attachments.describe(
+          "The full new list of the task's file IDs, at most 10. Leave out to keep the files as they are.",
+        ),
+      }),
+      annotations: { ...WRITE, idempotentHint: true },
+    },
+    async (a) =>
+      toolResult(
+        await post(boardPath(a.board, `tasks/${messageId(a.id)}/description`), {
+          text: a.text,
+          revision: a.revision,
+          attachments: a.attachments,
+        }),
+      ),
+  );
 
   tool(
     "upload_file",

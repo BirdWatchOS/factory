@@ -9,7 +9,8 @@ import { type Database, pgDatabase } from "./db/database";
 import type { FileStore } from "./lib/fileStore";
 import { type Limiter, openLimiter, upstashLimiter } from "./lib/limiter";
 import { productionFileStore } from "./lib/s3";
-import { publishChanges, realtimeNamespace } from "./realtime";
+import { publishChanges, publishHint, realtimeNamespace } from "./realtime";
+import type { LiveHint } from "./realtime-channels";
 
 export interface Runtime {
   database: Database;
@@ -20,6 +21,11 @@ export interface Runtime {
   authPool: pg.Pool;
   /** Publishes "something changed" on these live update channels. Never throws. */
   publish(channels: string[], origin: string | null): Promise<void>;
+  /**
+   * Sends one light hint on a channel (realtime-channels.ts LiveHint), such as a description
+   * autosave. Never throws. Without it nothing is sent.
+   */
+  publishHint?(channel: string, hint: LiveHint): Promise<void>;
   /** Keeps work going after the response is sent (emails, publishing). */
   waitUntil(work: Promise<unknown>): void;
   /** The rate limit counts (src/rateLimits.ts), shared by every server instance. */
@@ -56,6 +62,7 @@ function productionRuntime(): Runtime {
     database: pgDatabase(pool),
     authPool: pool,
     publish: publishChanges,
+    publishHint,
     waitUntil: (work) => waitUntil(work),
     // Without Redis (a local run) nothing is limited. Dev and production count apart, by host.
     limiter:

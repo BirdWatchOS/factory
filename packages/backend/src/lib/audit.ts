@@ -28,6 +28,7 @@ export type AuditAction =
   | "machine.created"
   | "machine.deleted"
   | "board.created"
+  | "task.description_version_deleted"
   | "auth.signed_in"
   | "auth.sign_in_failed"
   | "auth.password_changed"
@@ -48,7 +49,10 @@ export interface AuditEntryInput {
   /** user:<handle>, user:<handle>+<profile>, service:<name>, system or anonymous. */
   actor: string;
   action: AuditAction;
-  /** user:<handle>, invite:<id>, token:<id>, channel:<board key>/<path>, machine:<id>, board:<key>. */
+  /**
+   * user:<handle>, invite:<id>, token:<id>, channel:<board key>/<path>, machine:<id>, board:<key>,
+   * task:<board key>/<n>.
+   */
   target: string | null;
   details?: Record<string, unknown>;
 }

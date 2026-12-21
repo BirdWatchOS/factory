@@ -1,12 +1,15 @@
-// The task panel's body above its chat, in named slots: the description with its files, the
-// files shared in the chat, the Linked section (blockers, the tasks it blocks, related tasks and
-// threads; features/links), the run card (the agent working on the task), and the collapsible
-// Details (the creator and when it was made). Status, priority, assignee and labels live in the
-// panel header (task-header-controls.tsx). Every change shows at once (optimistic).
+// The task panel's body above its chat, in named slots: the description with its files
+// (description/task-description.tsx: typed into directly, with history, D153; an old task whose
+// title is its text's first line keeps its read-only brief and the message's "Edit message"),
+// the files shared in the chat, the Linked section (blockers, the tasks it blocks, related tasks
+// and threads; features/links), the run card (the agent working on the task), and the
+// collapsible Details (the creator and when it was made). Status, priority, assignee and labels
+// live in the panel header (task-header-controls.tsx). Every change shows at once (optimistic).
 // After t3code@cba2f06 apps/web/src/components/issue/IssueDetailPanel.tsx (meta rows) and
 // apps/web/src/components/pullRequest/PullRequestSummaryTab.tsx (meta rows).
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
 import { Button, InlineButton } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/button";
+import { useQuery } from "@tanstack/react-query";
 import { CalendarIcon, ChevronRightIcon, type LucideIcon, UserRoundIcon } from "lucide-react";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 
@@ -14,7 +17,7 @@ import { authorDisplay } from "~/components/actor-name";
 import { Avatar } from "~/components/avatar";
 import { appOrigin, MessageText } from "~/components/message-text";
 import { ClockTime } from "~/components/time";
-import { useMe } from "~/data/queries";
+import { q, useMe } from "~/data/queries";
 import { useActorNames } from "~/features/chat/queries";
 import { useHoldScrollPosition } from "~/features/chat/message/hold-scroll-position";
 import { AttachmentList } from "~/features/files/attachment-list";
@@ -23,6 +26,7 @@ import { type MessageView, type TaskView } from "~/lib/board";
 import { messageAddress } from "~/lib/navigation";
 import { PANEL_INSET_CLASS } from "~/shell/panel-width";
 
+import { TaskDescription } from "./description/task-description";
 import { useTaskDetailsStore } from "./task-details-store";
 import { taskHeading } from "./task-title";
 
@@ -30,6 +34,7 @@ export function TaskDetails({
   board,
   root,
   task,
+  canEdit,
   className,
   description,
   linked = null,
@@ -43,7 +48,10 @@ export function TaskDetails({
   /** You may change the task (post in it); the slots' contents use it. */
   canEdit: boolean;
   className?: string;
-  /** The description slot; by default the description as read-only Markdown. */
+  /**
+   * The description slot; by default the description editor (read-only for people who may not
+   * post), or the brief of an old task whose title is its first line.
+   */
   description?: ReactNode;
   /** The Linked section's slot: blockers, the tasks it blocks, related tasks and threads. */
   linked?: ReactNode;
@@ -60,7 +68,9 @@ export function TaskDetails({
   }, []);
   const me = useMe();
   const names = useActorNames();
-  const { brief } = taskHeading(root);
+  const thread = useQuery(q.thread(board, root.id)).data ?? null;
+  const taskRoot = root.task === task ? root : { ...root, task };
+  const { brief, legacy } = taskHeading(root);
   const briefFiles = !root.deleted && (root.attachments?.length ?? 0) > 0;
 
   return (
@@ -70,6 +80,25 @@ export function TaskDetails({
     >
       {description !== undefined ? (
         description
+      ) : !legacy ? (
+        <div className="flex flex-col gap-1">
+          <TaskDescription
+            board={board}
+            canEdit={canEdit}
+            canManage={thread?.rights?.manage === true}
+            key={root.id}
+            me={me.actor}
+            root={taskRoot}
+            task={task}
+          />
+          {briefFiles ? (
+            <AttachmentList
+              className="mt-0"
+              message={root}
+              messageLink={() => messageAddress(appOrigin(), board, root)}
+            />
+          ) : null}
+        </div>
       ) : brief || briefFiles ? (
         <div className="flex flex-col gap-1">
           {brief ? <TaskBrief brief={brief} key={brief} me={me.actor} /> : null}

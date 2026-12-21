@@ -21,7 +21,8 @@ rights and rules, because each of its tools calls this API: see
 Channels hold threads, each with a title and a discussion in its replies (Decided,
 [D81](../design/decisions.md#d81)). Tasks stand alone outside channels, visible to everyone on
 the board, each with its own chat (Decided, [D82](../design/decisions.md#d82)). A task's title is
-the root's `title`; its description is the root's `text`, which may be empty. Its root, replies and
+the root's `title`; its description is the root's `text`, Markdown that may be empty, with its
+own revision and history ([Task description](#task-description)). Its root, replies and
 task-scope events show `channel: null`. A task has a status, a priority and at most one person as
 its assignee, as in Linear (Decided, [D149](../design/decisions.md#d149) and
 [D157](../design/decisions.md#d157)); there are no claims.
@@ -371,7 +372,12 @@ Optional inbox fields, from your read marks in the viewer
   off the message, and deleted when no other message carries it. Editing text
   leaves the title alone. Deleting a root clears its title and text, and hides its links from
   every view.
-- Only the author edits; a person may also edit what their profiles wrote. Deleting is for the
+- Only the author edits a message; a person may also edit what their profiles wrote. A task root
+  is different: anyone who may post in the task edits its title and its description, and a text
+  edit of a task root saves the description as `tasks/<id>/description` does, with its history.
+  Every description save raises the root's `revision` too, so an edit that names the revision it
+  read is refused once anyone saved the description since.
+  Deleting is for the
   author, or anyone with `manage`. `revision` makes the change only if the message is still at that
   revision (`409 revision_conflict`). A tombstone takes no more changes (`400 message_deleted`).
 - `emoji` is a Unicode emoji, a short name (`eyes`, `thumbs_up`, `check_mark_button`), `:name:`,
@@ -450,7 +456,7 @@ Rules:
 | `tasks/bulk`          | `{ updates: [{ id, status?, assignee?, priority?, labels?: { add?, remove?, if? }, expectStatus?, expectAssignee?, expectPriority? }] }`      | `{ results }`, one per change         |
 
 - A task stands alone. Making one needs `post` on tasks; labels also need `label` there. `title`
-  follows the title rules above. `description` is the task's description, at most 10,000
+  follows the title rules above. `description` is the task's description, at most 50,000
   characters, and may be empty or omitted. `text` and `brief` are older names for it, on
   `POST tasks` and each `tasks/batch` item; `description` wins over `text`, and `text` over
   `brief`. Without `title`, the first non-empty line of the description supplies it. An empty
@@ -505,7 +511,49 @@ Rules:
   `task.priority_changed`, `labels.changed`) carry the call's id in `payload.bulk`. The board
   sends one live update for the whole call.
 - Deleting a task's root moves it to `canceled` (`cause: "deleted"`) and removes its blockers both
-  ways.
+  ways. Its description history goes with it.
+
+### Task description
+
+**Proposed (P161).** A task's description is Markdown that people type into directly in the
+task panel, as in Linear (Decided, [D153](../design/decisions.md#d153)). It has its own
+revision, `task.descriptionRevision`, which only a description save raises: renaming the task or
+changing its files never makes a description save stale.
+
+| Method and route                                | Body or query                                       | Returns                                    |
+| ----------------------------------------------- | --------------------------------------------------- | ------------------------------------------ |
+| `GET tasks/<id>/description`                    | —                                                   | `Description`                              |
+| `POST tasks/<id>/description`                   | `{ text, revision, attachments?, addAttachments? }` | `{ description: Description, version }`    |
+| `GET tasks/<id>/description/versions`           | `before` (the last page's `next`)                   | `{ versions: [DescriptionVersion], next }` |
+| `GET tasks/<id>/description/versions/<version>` | —                                                   | `DescriptionVersion`, with `text`          |
+
+- `Description` is `{ id, text, revision, editedBy, editedAt }`. `editedBy` is the actor of the
+  last save, or `null` when it was never edited (renaming the task does not count).
+- A save needs `post` in the task. Task-run tokens may not save. `text` is the whole new
+  description, at most 50,000 characters (`413 too_large` above that), and may be empty.
+- `revision` is required (`400 invalid_request` without it): pass the `descriptionRevision` you
+  started from. When someone saved since, the answer is `409 revision_conflict` with the current
+  description in `error.current` (`{ text, revision, editedBy, editedAt }`). Merge your change
+  into that text and send it again with that revision. The refused text is kept in the history as
+  an unsaved draft, so it is never lost. A stale save of the text the description already has is
+  no conflict: it answers the description as it is (so a retry after a timeout is safe).
+- `session` (optional, up to 100 characters) names an editing session: its refused saves keep one
+  unsaved draft, updated in place, and a later save of the same session that succeeds removes it,
+  since its text is in the saved one.
+- `attachments` is the task's full new list of files, as on an edit. Leave it out to keep the
+  files. A file that only the history still lists may come back. `addAttachments` instead adds
+  files to the list as it is when the save runs, so a file someone else attached or removed
+  meanwhile is not undone. Past the 10 files a task carries, the save is `413 too_large`.
+- Saving the same text changes nothing. Saves by the same author within 10 minutes of each other
+  continue one history version; such a save writes no event and raises no `version`. A save
+  that starts a new version, adds a mention or changes the files writes one
+  `task.description_edited` event (`{ revision, version, restoredFrom?, files? }`).
+- `DescriptionVersion` is `{ id, revision, kind, author, startedAt, savedAt, restoredFrom, files,
+  text? }`, newest first, 50 a page. `kind` is `created`, `edit`, `restore` or `conflict_draft`
+  (a refused save). A task keeps 200 versions; older ones are deleted, never the first. Anyone who
+  can read the task reads its history; task-run tokens may not.
+- Board owners may delete one version in the web app (for a pasted secret), except the first and
+  the current one. The audit log records who, when and which task, never the text.
 
 #### Removed fields and routes
 
@@ -715,18 +763,19 @@ A file as `attachments`, `GET files` and the file routes show it (Proposed, P144
 
 The `task` field of a root.
 
-| Field             | Meaning                                                                                                          |
-| ----------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `status`          | `backlog`, `todo`, `in_progress`, `in_review`, `done` or `canceled`.                                             |
-| `statusChangedAt` | When the status last changed.                                                                                    |
-| `assignee`        | The person it is assigned to, as `user:<handle>`, or `null`. Never an agent or a service.                        |
-| `priority`        | `none`, `urgent`, `high`, `medium` or `low`.                                                                     |
-| `owner`           | The principal that made it a task. `createdBy` is the actor that did.                                            |
-| `blockedBy`       | `[{ id, status }]`: the tasks this one is blocked by, the ones you can read.                                     |
-| `blocking`        | How many tasks you can read that this one blocks.                                                                |
-| `run`             | The task's latest run, or `null`. Always `null` until task runs are built.                                       |
-| `completedAt`     | When it moved to `done`, or `null`. `canceledAt`: when it moved to `canceled`, or `null`. Moving back clears it. |
-| `updatedAt`       | When the task last changed.                                                                                      |
+| Field                 | Meaning                                                                                                          |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `status`              | `backlog`, `todo`, `in_progress`, `in_review`, `done` or `canceled`.                                             |
+| `statusChangedAt`     | When the status last changed.                                                                                    |
+| `assignee`            | The person it is assigned to, as `user:<handle>`, or `null`. Never an agent or a service.                        |
+| `priority`            | `none`, `urgent`, `high`, `medium` or `low`.                                                                     |
+| `owner`               | The principal that made it a task. `createdBy` is the actor that did.                                            |
+| `blockedBy`           | `[{ id, status }]`: the tasks this one is blocked by, the ones you can read.                                     |
+| `blocking`            | How many tasks you can read that this one blocks.                                                                |
+| `run`                 | The task's latest run, or `null`. Always `null` until task runs are built.                                       |
+| `descriptionRevision` | The description's own revision: what `POST tasks/<id>/description` starts from.                                  |
+| `completedAt`         | When it moved to `done`, or `null`. `canceledAt`: when it moved to `canceled`, or `null`. Moving back clears it. |
+| `updatedAt`           | When the task last changed.                                                                                      |
 
 ### Other shapes
 
@@ -882,11 +931,11 @@ path, the message contains only the Zod message.
 | 410    | `upload_expired`    | The upload was cleaned up (24 hours after its start, or discarded). Start it again.                                                                                                                                                                                                                                    |
 | 410    | `removed`           | A route of the removed claim protocol ([Removed fields and routes](#removed-fields-and-routes)). The message names what to use instead.                                                                                                                                                                                |
 | 409    | `last_member`       | You are the last active member of a private channel and cannot leave it.                                                                                                                                                                                                                                               |
-| 413    | `too_large`         | Text over 10,000 characters, a title over 200 after trimming, more than 50 links on a root, more than 10 links in a create, a principal's 21st profile, a file over 100 MB, or more than 10 files on a message.                                                                                                        |
+| 413    | `too_large`         | Text over 10,000 characters (a task description over 50,000), a title over 200 after trimming, more than 50 links on a root, more than 10 links in a create, a principal's 21st profile, a file over 100 MB, or more than 10 files on a message.                                                                       |
 | 415    | `unsupported_type`  | A profile photo that is not a PNG, JPEG, WebP or GIF. (Profile photos are the web app's only.)                                                                                                                                                                                                                         |
 | 429    | `rate_limited`      | Too many requests from this token or principal, or too many uploads in progress or started this hour ([Rate limits](#rate-limits)). The body's `retryAfter` and the `Retry-After` header say how many seconds to wait.                                                                                                 |
 | 500    | `internal`          | A bug on our side. Retry later, and tell us.                                                                                                                                                                                                                                                                           |
-| 501    | `not_implemented`   | A route that is named but not built yet (a task's description and its history, `tasks/<id>/ask`).                                                                                                                                                                                                                      |
+| 501    | `not_implemented`   | A route that is named but not built yet (`tasks/<id>/ask`).                                                                                                                                                                                                                                                            |
 | 503    | `files_not_set_up`  | This server has no file storage set up, so file routes don't work here.                                                                                                                                                                                                                                                |
 
 ## Cursors and long-poll

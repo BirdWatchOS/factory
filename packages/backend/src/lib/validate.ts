@@ -6,6 +6,8 @@ export const LIMITS = {
   channelSegments: 8,
   channelLength: 200,
   text: 10_000,
+  /** A task's description (D153): a task root's text. */
+  taskDescription: 50_000,
   title: 200,
   links: 50,
   linksPerCreate: 10,
@@ -91,9 +93,20 @@ export function boardName(value: unknown): string {
   return value;
 }
 
-export function text(value: unknown, { allowEmpty = false } = {}): string {
+/** Message text: at most `max` characters (LIMITS.text; a task description, LIMITS.taskDescription). */
+export function text(
+  value: unknown,
+  { allowEmpty = false, max = LIMITS.text as number } = {},
+): string {
   if (typeof value !== "string") fail("invalid_request", "text must be a string.");
-  if (value.length > LIMITS.text) fail("too_large", "Message text is at most 10,000 characters.");
+  if (value.length > max) {
+    fail(
+      "too_large",
+      max === LIMITS.text
+        ? "Message text is at most 10,000 characters."
+        : `A task description is at most ${max.toLocaleString("en-US")} characters.`,
+    );
+  }
   if (!allowEmpty && value.trim().length === 0) fail("invalid_request", "text is empty.");
   if (value.includes("\u0000")) fail("invalid_request", "text contains a NUL character.");
   for (let i = 0; i < value.length; i++) {

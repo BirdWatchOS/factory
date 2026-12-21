@@ -166,7 +166,7 @@ board, not deleted and not itself. A cycle, or a check that reaches more than 50
 **Decided ([D153](../../design/decisions.md#d153)); details Proposed
 ([P161](../../design/decisions.md#p161)).** The description is Markdown in the root's `text`.
 
-- `POST /tasks/<id>/description { text, revision, files? }` (MCP `edit_task_description`) saves it.
+- `POST /tasks/<id>/description { text, revision, attachments? }` (MCP `edit_task_description`) saves it.
   `revision` is the `descriptionRevision` the editor started from, and it is required. Title edits
   and file changes never change it.
 - A stale revision answers `409 revision_conflict` with
