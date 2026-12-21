@@ -9,7 +9,16 @@ import {
   channelInfoV,
   channelMembersV,
   channelV,
-  claimResultV,
+  bulkResultV,
+  descriptionSaveResultV,
+  descriptionV,
+  descriptionVersionsV,
+  descriptionVersionV,
+  directConversationV,
+  directListV,
+  eventV as taskEventV,
+  inboxRunV,
+  taskRunV,
   createChannelV,
   eventV,
   inboxMentionV,
@@ -51,8 +60,9 @@ export const returns = {
     tasks: z.array(messageViewV),
     replayed: z.boolean().optional(),
   }),
-  claim: claimResultV,
-  claimNext: z.union([claimResultV, z.null()]),
+  updateTask: messageViewV,
+  setBlockers: messageViewV,
+  updateTasks: bulkResultV,
   channels: z.strictObject({ channels: z.array(channelV) }),
   threads: z.strictObject({
     threads: z.array(threadSummaryV),
@@ -72,8 +82,12 @@ export const returns = {
         react: z.boolean(),
         label: z.boolean(),
         manage: z.boolean(),
-        owner: z.boolean(),
       }),
+      /**
+       * A task's history: its last 200 task events, newest first. The web app merges them with
+       * the replies by time. Only on task roots.
+       */
+      taskEvents: z.array(taskEventV).optional(),
       cursor: z.string(),
       /** Your thread mark: the newest message in the thread you have read; null with no mark. */
       readThrough: z.union([z.number(), z.null()]).optional(),
@@ -95,17 +109,39 @@ export const returns = {
   ]),
   tasks: z.strictObject({
     tasks: z.array(threadSummaryV),
+    /** The board's event cursor, as on every read. */
     cursor: z.string(),
-    counts: z.record(z.string(), z.number()),
+    /** Pass as cursor for the next page; null on the last page. */
+    next: z.union([z.string(), z.null()]),
+    /** Tasks per status with every other filter, plus active and all. */
+    counts: z.strictObject({
+      backlog: z.number(),
+      todo: z.number(),
+      in_progress: z.number(),
+      in_review: z.number(),
+      done: z.number(),
+      canceled: z.number(),
+      active: z.number(),
+      all: z.number(),
+    }),
+    /** Tasks per priority with every other filter. */
+    priorityCounts: z.strictObject({
+      none: z.number(),
+      urgent: z.number(),
+      high: z.number(),
+      medium: z.number(),
+      low: z.number(),
+    }),
   }),
   activity: z.strictObject({ rows: z.array(activityRowV), older, cursor: z.string() }),
   events: z.strictObject({ events: z.array(eventV), cursor: z.string() }),
   inbox: z.strictObject({
-    needsYou: z.array(inboxThreadV),
     mentions: z.array(inboxMentionV),
     assigned: z.array(inboxThreadV),
+    /** Task runs that ended or wait for you (D150). */
+    runs: z.array(inboxRunV),
     cursor: z.string(),
-    /** Threads in the three lists that you have not read, each counted once. */
+    /** Threads in the lists that you have not read, each counted once. */
     unreadCount: z.number().optional(),
   }),
 
@@ -121,4 +157,17 @@ export const returns = {
   searchResults: z.array(searchResultV),
   mentionables: z.array(mentionableV),
   mark: z.null(),
+
+  // The shared contract's functions (their pull requests fill them).
+  description: descriptionV,
+  saveDescription: descriptionSaveResultV,
+  descriptionVersions: descriptionVersionsV,
+  descriptionVersion: descriptionVersionV,
+  deleteDescriptionVersion: z.null(),
+  ask: messageViewV,
+  directConversation: directConversationV,
+  directFind: z.union([directConversationV, z.null()]),
+  directList: directListV,
+  taskRun: taskRunV,
+  taskRuns: z.strictObject({ runs: z.array(taskRunV), next: z.union([z.string(), z.null()]) }),
 };
