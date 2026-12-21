@@ -86,6 +86,7 @@ export function runView(run: TaskRun, board: Pick<Board, "name">, machineId: str
     model: run.model,
     authMethod: run.authMethod,
     note: run.note,
+    prompt: run.prompt,
     turns: run.turns,
     stoppedBy: run.stoppedBy,
     error: run.error,

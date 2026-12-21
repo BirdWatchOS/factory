@@ -109,9 +109,13 @@ describe("hosts and addresses", () => {
 });
 
 describe("the task run routes", () => {
-  it("match start, options, stop and events", () => {
+  it("match start, options, availability, stop and events", () => {
     expect(matchRoute("POST", "/api/chat/task-runs")).toEqual({ kind: "taskRun" });
     expect(matchRoute("GET", "/api/chat/task-runs/options")).toEqual({ kind: "taskRunOptions" });
+    expect(matchRoute("GET", "/api/chat/task-runs/availability")).toEqual({
+      kind: "taskRunAvailability",
+    });
+    expect(matchRoute("POST", "/api/chat/task-runs/availability")).toBe(null);
     expect(matchRoute("POST", `/api/chat/task-runs/${ID}/stop`)).toEqual({
       kind: "taskRunStop",
       run: ID,

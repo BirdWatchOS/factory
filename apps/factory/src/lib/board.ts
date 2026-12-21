@@ -32,9 +32,16 @@ export function rootKind(
 }
 
 /** "user:toan+claude" -> { name: "claude", via: "toan" }. */
+/** The profile of a task run's actor, user:<sender>+task-run (Send to agent, D150). */
+export const TASK_RUN_PROFILE = "task-run";
+
+/** A task run's actor is shown as Claude, via its sender: "Claude via Maya". */
+export const TASK_RUN_NAME = "Claude";
+
 export function actorParts(actor: string): { name: string; via: string | null } {
   const [principal, profile] = actor.split("+", 2) as [string, string | undefined];
   const handle = principal.includes(":") ? principal.slice(principal.indexOf(":") + 1) : principal;
+  if (profile === TASK_RUN_PROFILE) return { name: TASK_RUN_NAME, via: handle };
   return profile ? { name: profile, via: handle } : { name: handle, via: null };
 }
 

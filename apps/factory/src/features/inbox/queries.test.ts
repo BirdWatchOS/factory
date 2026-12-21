@@ -103,6 +103,49 @@ it("filters the deduplicated All list to unread items and accepts its URL tab", 
   expect(validateInboxSearch({ tab: "unknown" })).toEqual({});
 });
 
+describe("run items", () => {
+  const ended = {
+    thread: thread("30", true),
+    run: {
+      id: "r1",
+      state: "ended",
+      outcome: "failed",
+      sender: "user:maya",
+      actor: "user:maya+task-run",
+      host: "machine",
+      startedAt: 3,
+      endedAt: 5,
+      seenAt: null,
+    },
+    reason: "run_ended",
+    unread: true,
+  } as InboxData["runs"][number];
+  const waiting = {
+    ...ended,
+    thread: thread("40", true),
+    run: { ...ended.run, id: "r2", state: "waiting", outcome: null, endedAt: null },
+    reason: "waiting",
+  } as InboxData["runs"][number];
+  const withRuns: InboxData = { ...inbox, runs: [ended, waiting] };
+
+  it("stand for their task in All and Unread, newest first", () => {
+    const all = inboxItems(withRuns, undefined);
+    expect(all.map((item) => item.root)).toEqual(["30", "40", "10", "20"]);
+    expect(all.find((item) => item.root === "30")?.kind).toBe("run");
+    expect(inboxItems(withRuns, "unread").map((item) => item.root)).toEqual(["30", "40", "10"]);
+  });
+
+  it("stay out of the Mentions and Assigned tabs", () => {
+    expect(inboxItems(withRuns, "mentions").every((item) => item.kind === "mention")).toBe(true);
+    expect(inboxItems(withRuns, "assigned").every((item) => item.kind === "assigned")).toBe(true);
+  });
+
+  it("count once per thread when the server sends no total", () => {
+    const { unreadCount: _, ...rest } = withRuns;
+    expect(inboxCounts(rest as InboxData).unread).toBe(3);
+  });
+});
+
 describe("inboxBadgeCount", () => {
   it("counts unread mentions, assigned tasks and run ends, as every badge shows it", () => {
     expect(inboxBadgeCount({ unreadMentions: 2, unreadAssigned: 1, unreadRuns: 3 })).toBe(6);

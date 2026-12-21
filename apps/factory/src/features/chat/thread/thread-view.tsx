@@ -85,6 +85,8 @@ import { pickedThread } from "~/features/links/link-model";
 import { LinkedSection } from "~/features/links/linked-section";
 import { useLinkShortcut } from "~/features/links/link-shortcut";
 import { useRememberOpened } from "~/features/links/recent-roots";
+import { RunCard } from "~/features/tasks/agent-run/run-card";
+import { RunReplyNote } from "~/features/tasks/agent-run/reply-note";
 import { TaskDetails } from "~/features/tasks/task-details";
 import { mergeTaskHistory } from "~/features/tasks/task-history";
 import { TaskHistoryRow } from "~/features/tasks/task-history-row";
@@ -1031,6 +1033,9 @@ function ThreadBody({
                     canEdit={rights.post}
                     linked={linked}
                     root={root}
+                    runCard={
+                      <RunCard canPost={rights.post} root={root} taskEvents={thread.taskEvents} />
+                    }
                     task={root.task}
                   />
                   <div className={cn(PANEL_INSET_CLASS)}>
@@ -1198,6 +1203,7 @@ function ThreadBody({
         onInput={direct?.onType}
       >
         {direct?.status}
+        {root.task && !direct ? <RunReplyNote root={root} /> : null}
         {direct?.blocked ? (
           <ReadOnlyComposer text={direct.blocked} />
         ) : (
@@ -1216,7 +1222,11 @@ function ThreadBody({
               direct ? direct.placeholder : root.task ? "Comment on task…" : "Reply in thread…"
             }
             target={{ board, root: root.id }}
-            {...(direct ? { mentionScope: direct.mentions } : {})}
+            {...(direct
+              ? { mentionScope: direct.mentions }
+              : root.task?.run
+                ? { mentionScope: { agent: root.task.run.actor } }
+                : {})}
           />
         )}
       </div>

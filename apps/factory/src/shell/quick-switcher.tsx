@@ -22,6 +22,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "~/lib/router";
 import {
   ActivityIcon,
+  BotIcon,
   CircleDotIcon,
   FilesIcon,
   InboxIcon,
@@ -60,6 +61,7 @@ import { SearchLanguageHint } from "~/features/search/search-hint";
 import { TaskStatusGlyph } from "~/components/task-status";
 import { rootTitle, useOpenRoot } from "~/features/search/root-link";
 import { copyWithToast, taskLink } from "~/features/tasks/task-header-controls";
+import { openSendMenu, sendMenuAvailable } from "~/features/tasks/agent-run/send-to-agent";
 import { openTask, runOnOpenTask, type TaskMenu } from "~/features/tasks/task-keys";
 import { selectionMenus, useSelectionStore } from "~/features/tasks/selection/selection";
 import { threadSearch } from "~/lib/navigation";
@@ -158,6 +160,8 @@ function SwitcherContent({
   const listMaxHeight = useListMaxHeight();
   // The task open in the right panel when the switcher opened, if you may change it.
   const [task] = useState(openTask);
+  // Whether that task's panel shows Send to agent, read once as the switcher opens.
+  const [sendable] = useState(sendMenuAvailable);
   // How many tasks are selected on the page when the switcher opened (features/tasks/selection).
   const [selected] = useState(() =>
     selectionMenus() ? useSelectionStore.getState().selection.ids.length : 0,
@@ -169,6 +173,7 @@ function SwitcherContent({
     messages: search.results,
     recent: pickRecentRoots(activity?.rows ?? []),
     task: task?.id ?? null,
+    sendable: Boolean(task) && sendable,
     selected,
   });
 
@@ -197,6 +202,10 @@ function SwitcherContent({
     if (action === "task-copy-link") {
       onClose();
       void copyWithToast(taskLink(task.board, task.id), `Copied the link to #${task.id}`);
+      return;
+    }
+    if (action === "task-send") {
+      onClose(() => openSendMenu());
       return;
     }
     if (action === "task-assign-me") {
@@ -413,7 +422,7 @@ const TASK_ACTION_MENUS = {
   "task-assign": "assignee",
   "task-label": "labels",
 } as const satisfies Record<
-  Exclude<SwitcherTaskAction, "task-assign-me" | "task-copy-link">,
+  Exclude<SwitcherTaskAction, "task-assign-me" | "task-copy-link" | "task-send">,
   TaskMenu
 >;
 
@@ -430,6 +439,7 @@ const TASK_ACTION_ICONS = {
   "task-assign": UserIcon,
   "task-assign-me": UserRoundCheckIcon,
   "task-label": TagIcon,
+  "task-send": BotIcon,
   "task-copy-link": LinkIcon,
 } as const;
 

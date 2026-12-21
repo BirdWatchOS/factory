@@ -544,6 +544,16 @@ task runs use machines only and no sandbox code is built for them.
 - **The supervisor's version.** An older supervisor drops the board fields it does not know, so the
   Send menu offers a machine only when its fresh heartbeat names this build's supervisor ("Restart
   <machine> to run tasks on it.").
+- **The Send menu in the web app.** The task panel's Send to agent button and the Tasks page's
+  row action ask `GET /api/chat/task-runs/availability` once: whether the switch is on, the
+  machine settings the server lacks, and the person's own machines with their live facts. The
+  button is hidden while the switch is off, and disabled with the reason when the server lacks a
+  setting or the person has no machine signed in to their subscription. Opening the menu asks
+  `GET /api/chat/task-runs/options` for that task. Send posts only the board, the task, the
+  machine, the model and an optional note to `POST /api/chat/task-runs`; the server picks the
+  subscription and refuses a host kind or auth method it does not offer. The run card's Show work
+  reads `GET /api/chat/task-runs/<run>/events`, the sender only, and Stop posts
+  `POST /api/chat/task-runs/<run>/stop`.
 - **What a run's agent can reach on the machine.** The same as any session's agent ([What the
   agent can reach](#what-the-agent-can-reach)): the owner's other sessions, the owner's
   subscription login, the main Redis token and, while one of the owner's `/chat` sessions with the
@@ -760,7 +770,9 @@ uses the API key or a subscription.
   and nothing changes them later. The session keeps its host for its whole life, because its
   workspace and conversation live on that host's disk.
 - **The host.** Sandbox, or the person's own machine. Sandbox is the default, and the browser
-  remembers the person's last pick.
+  remembers the person's last pick (`factory.chat.picks`). Send to agent remembers its own picks
+  apart (`factory.taskRun.picks`), so trying something in `/chat` never changes what a task is sent
+  with.
 - **The model.** Claude Opus (`opus`, the default) or Claude Sonnet (`sonnet`). The runner passes
   the alias to Claude Code. A session from before machines has no model, so Claude Code uses its
   default model.

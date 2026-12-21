@@ -1,5 +1,5 @@
 // The Inbox list: All, Unread, Mentions and Assigned as tabs (kept in the URL), "Mark all
-// read", and the items. j and k move between items, o or Enter opens one, e marks it read. On
+// read", and the items (task runs' "Run ended" and "Waiting for you" show in All and Unread). j and k move between items, o or Enter opens one, e marks it read. On
 // the Assigned tab, tasks can be selected to change many at once (features/tasks/selection).
 // After t3code@cba2f06 apps/web/src/components/workflows/WorkflowInbox.tsx.
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
@@ -54,7 +54,8 @@ const TAB_LABELS: Record<InboxTab | "all", string> = {
 const EMPTY_TEXT: Record<InboxTab | "all", { title: string; description: string }> = {
   all: {
     title: "You're all caught up.",
-    description: "Tasks waiting on you, mentions of you and tasks assigned to you show up here.",
+    description:
+      "Mentions of you, tasks assigned to you, and agent runs that ended or wait for you show up here.",
   },
   unread: {
     title: "No unread items",

@@ -100,6 +100,29 @@ describe("buildSwitcherGroups", () => {
     ).toBe(false);
   });
 
+  it("offers Send to agent… on the open task only while its panel shows Send", () => {
+    const labels = (sendable: boolean, query = "") =>
+      buildSwitcherGroups({
+        query,
+        channels,
+        people,
+        messages: [],
+        task: "12",
+        sendable,
+      })[0]?.items.map((item) => (item.kind === "task-action" ? item.label : ""));
+    expect(labels(true)).toEqual([
+      "Change status…",
+      "Set priority…",
+      "Assign to…",
+      "Assign to me",
+      "Add label…",
+      "Send to agent…",
+      "Copy task link",
+    ]);
+    expect(labels(false)).not.toContain("Send to agent…");
+    expect(labels(true, "agent")).toEqual(["Send to agent…"]);
+  });
+
   it("puts the selected tasks' actions first while tasks are selected", () => {
     const groups = buildSwitcherGroups({
       query: "",

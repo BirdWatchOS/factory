@@ -312,7 +312,9 @@ function boardErrorCode(error: unknown): string | undefined {
 
 type TaskRunRoute = Extract<
   ChatRoute,
-  { kind: "taskRun" | "taskRunOptions" | "taskRunStop" | "taskRunEvents" }
+  {
+    kind: "taskRun" | "taskRunOptions" | "taskRunAvailability" | "taskRunStop" | "taskRunEvents";
+  }
 >;
 
 function isTaskRunRoute(route: ChatRoute): route is TaskRunRoute {

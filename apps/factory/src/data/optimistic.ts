@@ -1034,6 +1034,32 @@ export function setTasksEverywhere(
   }
 }
 
+/** A task's latest run, as task views carry it (Send to agent, D150). */
+export type RunSummary = NonNullable<TaskView["run"]>;
+
+/**
+ * Shows Send to agent at once: the task gets a "starting" run (the run chip says so), and a task
+ * in Backlog or Todo moves to In Progress, assigned to the sender when nobody is, as the server's
+ * start does (lib/tasks.ts, cause agent_run). A refused Send puts everything back (data/writes.ts).
+ */
+export function startRunEverywhere(
+  store: OptimisticLocalStore,
+  board: string,
+  id: string,
+  run: RunSummary,
+  me: Actor,
+  now: number,
+): void {
+  const task = findMessage(store, board, id)?.task;
+  if (!task) return;
+  if (task.status === "backlog" || task.status === "todo") {
+    patchTaskEverywhere(store, board, id, { status: "in_progress" }, me, now);
+  }
+  patchMessageEverywhere(store, board, id, (m) =>
+    m.task ? { ...m, task: { ...m.task, run } } : m,
+  );
+}
+
 /** Counts a new task everywhere: task lists and the sidebar's task counts. */
 export function addTaskEverywhere(
   store: OptimisticLocalStore,

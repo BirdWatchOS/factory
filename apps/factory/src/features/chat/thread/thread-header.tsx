@@ -1,5 +1,6 @@
 // A thread's title can grow to two lines and be edited in place. A task shows its title, then its
-// controls (status, priority, assignee, labels and number, features/tasks/task-header-controls.tsx);
+// controls (status, priority, assignee, labels, Send to agent and number,
+// features/tasks/task-header-controls.tsx);
 // anyone who may post in the task renames it.
 // After t3code@cba2f06 apps/web/src/components/pullRequest/PullRequestTitleEditor.tsx (detail title scale).
 // After t3code@cba2f06 apps/web/src/components/WorkspacePageHeader.tsx (spacing and actions).
@@ -23,6 +24,7 @@ import { useMe } from "~/data/queries";
 import { useEditMutation, useRemoveMutation } from "~/features/chat/mutations";
 import { isOwn, type TimelineRights } from "~/features/chat/message/timeline-actions";
 import { useRenameTask } from "~/features/tasks/mutations";
+import { SendToAgent } from "~/features/tasks/agent-run/send-to-agent";
 import { TaskHeaderControls, TaskMoreMenu } from "~/features/tasks/task-header-controls";
 import type { MessageView } from "~/lib/board";
 import { oneLineTitle } from "~/lib/title";
@@ -213,7 +215,11 @@ export function ThreadHeader({
           </SharedTooltipTrigger>
         )}
         {task?.root.task ? (
-          <TaskHeaderControls canEdit={canEdit} root={task.root} />
+          <TaskHeaderControls
+            canEdit={canEdit}
+            root={task.root}
+            sendToAgent={<SendToAgent canPost={canEdit} place="header" root={task.root} />}
+          />
         ) : isTask ? (
           <span className="text-xs leading-4 text-muted-foreground tabular-nums">#{root}</span>
         ) : channel ? (

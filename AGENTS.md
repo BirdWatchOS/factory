@@ -219,7 +219,10 @@ apps/factory/            The web app (@birdwatch/factory-app, D67, D141): Next.j
                              conversation's live channel, D152). features/tasks/description/ is
                              the task description: the read-only view, the TipTap editor that
                              loads on first use, saving as you type, the three-way merge, Compare
-                             and History (D153, P161). src/data/:
+                             and History (D153, P161). features/tasks/agent-run/ is Send to
+                             agent (D150): the button and its menu of your own machines, the
+                             run card, the run chip, Stop and the lists of task runs (also
+                             Settings → Agent runs, for owners). src/data/:
                              the app's data layer for TanStack Query, optimistic updates (D72)
                              and live updates (D127). src/server/: rpc.ts runs public backend
                              functions (P126). session.ts checks the session. files-api.ts

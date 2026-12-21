@@ -230,6 +230,20 @@ describe("who may send", () => {
     );
   });
 
+  test("availability says whether the switch is on, and lists only your own machines", async () => {
+    const s = await setup();
+    expect(await s.maya.query(api.taskRuns.availability, {})).toEqual({
+      enabled: true,
+      machines: [{ machineId: MACHINE, name: "Maya's box" }],
+    });
+    expect(await s.toan.query(api.taskRuns.availability, {})).toEqual({
+      enabled: true,
+      machines: [],
+    });
+    vi.stubEnv("TASK_RUNS_ENABLED", "");
+    expect((await s.maya.query(api.taskRuns.availability, {})).enabled).toBe(false);
+  });
+
   test("one open run per task, and none on a finished task", async () => {
     const s = await setup();
     await send(s);

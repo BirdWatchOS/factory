@@ -20,6 +20,7 @@ export type ChatRoute =
   | { kind: "events"; sessionId: string }
   | { kind: "taskRun" }
   | { kind: "taskRunOptions" }
+  | { kind: "taskRunAvailability" }
   | { kind: "taskRunStop"; run: string }
   | { kind: "taskRunEvents"; run: string };
 
@@ -40,13 +41,17 @@ export function matchRoute(method: string, pathname: string): ChatRoute | null {
 
 /**
  * The task run routes (D150): POST /api/chat/task-runs starts a run, GET .../options is what the
- * Send menu offers, POST .../<run>/stop stops one and GET .../<run>/events is Show work.
+ * Send menu offers, GET .../availability is whether the signed-in person may send at all, POST
+ * .../<run>/stop stops one and GET .../<run>/events is Show work.
  */
 function matchTaskRunRoute(method: string, rest: string[]): ChatRoute | null {
   const [first, action, ...extra] = rest;
   if (first === undefined) return method === "POST" ? { kind: "taskRun" } : null;
   if (first === "options") {
     return method === "GET" && action === undefined ? { kind: "taskRunOptions" } : null;
+  }
+  if (first === "availability") {
+    return method === "GET" && action === undefined ? { kind: "taskRunAvailability" } : null;
   }
   if (!ID.test(first) || extra.length > 0) return null;
   if (method === "POST" && action === "stop") return { kind: "taskRunStop", run: first };

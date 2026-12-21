@@ -1,5 +1,5 @@
-// The task run routes behind /api/chat/task-runs (D150, design 2.4): what the Send menu offers,
-// starting a run on one of the sender's own machines, stopping one, and Show work. handleChatApi
+// The task run routes behind /api/chat/task-runs (D150, design 2.4): whether the signed-in person
+// may send at all (availability), what the Send menu offers, starting a run on one of the sender's own machines, stopping one, and Show work. handleChatApi
 // (server/chat-api.ts) makes the same build, cross-site and sign-in checks first. The backend
 // checks who may send and the task (packages/backend/src/taskRuns.ts); this file adds the
 // machine's live facts in Redis (its subscription login and its supervisor's version) and starts
@@ -11,6 +11,7 @@ import { runsEnabled } from "@birdwatch/factory-backend/lib/taskRuns";
 import type {
   StartTaskRunResponse,
   StopTaskRunResponse,
+  TaskRunAvailability,
   TaskRunMachine,
   TaskRunOptionsResponse,
 } from "~/harness/api-types";
@@ -31,8 +32,27 @@ import { startTaskTurn } from "./task-run-turns";
 
 type TaskRunRoute = Extract<
   ChatRoute,
-  { kind: "taskRun" | "taskRunOptions" | "taskRunStop" | "taskRunEvents" }
+  {
+    kind: "taskRun" | "taskRunOptions" | "taskRunAvailability" | "taskRunStop" | "taskRunEvents";
+  }
 >;
+
+/** The hosts taskRunHosts offers, with each machine's live facts; deleted ones are left out. */
+async function liveMachines(
+  list: ReadonlyArray<{ machineId: string; name: string }>,
+): Promise<TaskRunMachine[]> {
+  const machines: TaskRunMachine[] = [];
+  for (const host of taskRunHosts(list)) {
+    const machine = await forHost(host.machineId);
+    if (!machine || machine.deletedAt !== null) continue;
+    machines.push({
+      machineId: host.machineId,
+      name: host.name,
+      ...(await machineReadiness(machine)),
+    });
+  }
+  return machines;
+}
 
 /** Serves one task run route. Throws the backend's errors for handleChatApi to answer. */
 export async function dispatchTaskRun(
@@ -47,21 +67,22 @@ export async function dispatchTaskRun(
     body: { error: { code: r.code, message: r.message } },
   });
 
+  if (route.kind === "taskRunAvailability") {
+    const found = await runQuery(api.taskRuns.availability, {}, { identity });
+    const response: TaskRunAvailability = {
+      enabled: found.enabled,
+      missing: missingMachineConfig(),
+      machines: await liveMachines(found.machines),
+    };
+    return { status: 200, body: response };
+  }
+
   if (route.kind === "taskRunOptions") {
     const board = url.searchParams.get("board") ?? "";
     const task = url.searchParams.get("task") ?? "";
     const options = await runQuery(api.taskRuns.options, { board, task }, { identity });
     const missing = missingMachineConfig();
-    const machines: TaskRunMachine[] = [];
-    for (const host of taskRunHosts(options.machines)) {
-      const machine = await forHost(host.machineId);
-      if (!machine || machine.deletedAt !== null) continue;
-      machines.push({
-        machineId: host.machineId,
-        name: host.name,
-        ...(await machineReadiness(machine)),
-      });
-    }
+    const machines = await liveMachines(options.machines);
     const response: TaskRunOptionsResponse = {
       enabled: options.enabled,
       missing,

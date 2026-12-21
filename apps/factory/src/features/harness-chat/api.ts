@@ -61,7 +61,11 @@ function codeForStatus(status: number): ApiErrorCode {
   return "internal";
 }
 
-async function request<T>(url: string, init: RequestInit = {}): Promise<T> {
+/**
+ * A JSON call to the web app's own API (/api/chat, /api/machines): the build header, the
+ * stale-tab check and ChatApiError on failure. Send to agent's calls use it too.
+ */
+export async function request<T>(url: string, init: RequestInit = {}): Promise<T> {
   if (init.method !== undefined && init.method !== "GET" && newVersion.isReady()) {
     throw new ChatApiError(409, STALE_CLIENT, STALE_CLIENT_MESSAGE);
   }

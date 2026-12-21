@@ -28,6 +28,7 @@ import {
   rowKey,
   setTasksEverywhere,
   type SidebarData,
+  startRunEverywhere,
   sidebarWithChannelMark,
   sidebarWithMentionsRead,
   inboxWithRead,
@@ -40,7 +41,9 @@ import {
   threadWithReadMark,
   toggleReaction,
 } from "~/data/optimistic";
+import { boardQueryKey } from "~/data/board-query";
 import { cacheStore } from "~/data/local-store";
+import { runWrite } from "~/data/writes";
 import { api, type FunctionReference } from "~/lib/api";
 import type { MessageView, TaskView } from "~/lib/board";
 import type { TimelinePage, TopicThread } from "~/data/queries";
@@ -1250,5 +1253,60 @@ describe("changing many tasks at once", () => {
     expect(counts("done")).toMatchObject({ todo: 1, done: 2, active: 1 });
     expect(findMessage(store, "main", "8")?.labels).toEqual({ "board.task": "todo" });
     expect(findMessage(store, "main", "7")?.labels.area).toBe("db");
+  });
+});
+
+describe("startRunEverywhere", () => {
+  const run = {
+    id: "pending",
+    state: "starting" as const,
+    outcome: null,
+    sender: me.principal,
+    actor: `${me.principal}+task-run`,
+    host: "machine" as const,
+    startedAt: NOW,
+    endedAt: null,
+    seenAt: null,
+  };
+
+  it("moves a Todo task to In Progress, assigns the sender and shows the run", () => {
+    const { store, set, get } = fakeStore();
+    const root = taskMessage("12", task({ status: "todo", assignee: null }));
+    set(api.board.thread, { board: "main", id: "12" }, thread(root));
+    startRunEverywhere(store, "main", "12", run, me, NOW);
+    const after = get<ThreadData>(api.board.thread, { board: "main", id: "12" }).root.task!;
+    expect(after.status).toBe("in_progress");
+    expect(after.assignee).toBe(me.principal);
+    expect(after.run).toEqual(run);
+  });
+
+  it("leaves a task in review where it is", () => {
+    const { store, set, get } = fakeStore();
+    const root = taskMessage("12", task({ status: "in_review" }));
+    set(api.board.thread, { board: "main", id: "12" }, thread(root));
+    startRunEverywhere(store, "main", "12", run, me, NOW);
+    const after = get<ThreadData>(api.board.thread, { board: "main", id: "12" }).root.task!;
+    expect(after.status).toBe("in_review");
+    expect(after.run?.state).toBe("starting");
+  });
+
+  it("is undone when the server refuses the Send", async () => {
+    const queryClient = new QueryClient();
+    const key = boardQueryKey(api.board.thread, { board: "main", id: "12" });
+    const root = taskMessage("12", task({ status: "todo", assignee: null }));
+    queryClient.setQueryData(key, thread(root));
+    const write = runWrite(
+      queryClient,
+      (store) => startRunEverywhere(store, "main", "12", run, me, NOW),
+      async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        throw new Error("run_active");
+      },
+    );
+    await expect(write).rejects.toThrow("run_active");
+    const after = queryClient.getQueryData<ThreadData>(key)!.root.task!;
+    expect(after.status).toBe("todo");
+    expect(after.assignee).toBeNull();
+    expect(after.run ?? null).toBeNull();
   });
 });

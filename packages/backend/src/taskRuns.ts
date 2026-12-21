@@ -316,6 +316,23 @@ export const options = internalViewerQuery({
 });
 
 /**
+ * Whether the signed-in person may send tasks at all, before any task is open: the kill switch and
+ * their own live machines. The task panel's Send to agent button and the Tasks page's row action
+ * read it once; the Send menu asks options for the task itself when it opens.
+ */
+export const availability = internalViewerQuery({
+  args: {},
+  returns: z.strictObject({ enabled: z.boolean(), machines: z.array(sendMachineV) }),
+  handler: async (ctx) => {
+    const machines = await machinesOf(ctx.db, ctx.caller.principal);
+    return {
+      enabled: runsEnabled(),
+      machines: machines.map((m) => ({ machineId: m.machineId, name: m.name })),
+    };
+  },
+});
+
+/**
  * The session a new run uses: the same session when the sender's latest run on this task used
  * the same machine and that machine is still live, so the folder and Claude Code's conversation
  * carry on; otherwise a new task session (kind task, continue limit 1). The web app's server

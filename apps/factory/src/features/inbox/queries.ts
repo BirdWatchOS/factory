@@ -1,5 +1,6 @@
-// The Inbox: mentions of you and tasks assigned to you, newest first, and the count the
-// sidebar badge, the tab title and the floating sidebar button show.
+// The Inbox: mentions of you, tasks assigned to you, and task runs (a run you sent, or one on a
+// task assigned to you, ended: "Run ended"; a run asked you a question: "Waiting for you"), newest
+// first, and the count the sidebar badge, the tab title and the floating sidebar button show.
 import { boardQuery } from "~/data/board-query";
 import type { Sidebar } from "~/data/queries";
 import { api, type FunctionReturnType } from "~/lib/api";
@@ -7,6 +8,7 @@ import { api, type FunctionReturnType } from "~/lib/api";
 export type InboxData = FunctionReturnType<typeof api.board.inbox>;
 export type InboxThread = InboxData["assigned"][number];
 export type InboxMention = InboxData["mentions"][number];
+export type InboxRun = InboxData["runs"][number];
 
 /**
  * What needs you in the Inbox: unread mentions, unread assigned tasks, and unread run ends and
@@ -53,6 +55,14 @@ export type InboxItem =
       at: number;
       unread: boolean;
       thread: InboxThread;
+    }
+  | {
+      kind: "run";
+      key: string;
+      root: string;
+      at: number;
+      unread: boolean;
+      run: InboxRun;
     };
 
 function mentionItem(mention: InboxMention): InboxItem {
@@ -77,20 +87,43 @@ function assignedItem(thread: InboxThread): InboxItem {
   };
 }
 
-/** Mentions and assignments, newest first, with each thread once in All. */
+function runItem(run: InboxRun): InboxItem {
+  return {
+    kind: "run",
+    key: `run-${run.reason}-${run.run.id}`,
+    root: run.thread.root.id,
+    at: run.run.endedAt ?? run.run.startedAt ?? run.thread.lastActivityAt,
+    unread: run.unread,
+    run,
+  };
+}
+
+/**
+ * Mentions, assignments and runs, newest first. All and Unread show each thread once: a run item
+ * stands for its task (it says the most), else the newest item. Runs show in All and Unread only.
+ */
 export function inboxItems(inbox: InboxData, tab: InboxTab | undefined): InboxItem[] {
   const mentions = inbox.mentions.map(mentionItem).sort((a, b) => b.at - a.at);
   const assigned = inbox.assigned.map(assignedItem).sort((a, b) => b.at - a.at);
   if (tab === "mentions") return mentions;
   if (tab === "assigned") return assigned;
-  const seen = new Set<string>();
-  const rest: InboxItem[] = [];
-  for (const item of [...mentions, ...assigned].sort((a, b) => b.at - a.at)) {
-    if (seen.has(item.root)) continue;
-    seen.add(item.root);
-    rest.push(item);
+  const runs = inbox.runs.map(runItem);
+  const chosen = new Map<string, InboxItem>();
+  for (const item of [...runs, ...mentions, ...assigned]) {
+    const held = chosen.get(item.root);
+    if (!held) chosen.set(item.root, item);
+    else if (held.kind !== "run" && (item.kind === "run" || item.at > held.at)) {
+      chosen.set(item.root, item);
+    }
   }
-  const all = rest;
+  // A run item keeps the newest time of its thread's items, so it sorts where the thread did.
+  const newest = new Map<string, number>();
+  for (const item of [...runs, ...mentions, ...assigned]) {
+    newest.set(item.root, Math.max(newest.get(item.root) ?? 0, item.at));
+  }
+  const all = [...chosen.values()].sort(
+    (a, b) => (newest.get(b.root) ?? b.at) - (newest.get(a.root) ?? a.at),
+  );
   return tab === "unread" ? all.filter((item) => item.unread) : all;
 }
 
@@ -107,13 +140,19 @@ export function inboxCounts(inbox: InboxData) {
       new Set([
         ...inbox.mentions.filter((m) => m.unread).map((m) => m.thread.root.id),
         ...inbox.assigned.filter((t) => t.unread).map((t) => t.root.id),
+        ...inbox.runs.filter((r) => r.unread).map((r) => r.thread.root.id),
       ]).size,
   };
 }
 
 /** The newest message number in an item's thread, for "Mark read". */
 export function newestInThread(item: InboxItem): number {
-  const summary = item.kind === "mention" ? item.mention.thread : item.thread;
+  const summary =
+    item.kind === "mention"
+      ? item.mention.thread
+      : item.kind === "run"
+        ? item.run.thread
+        : item.thread;
   const last = Number(summary.last?.id ?? summary.root.id);
   const mention = item.kind === "mention" ? Number(item.mention.message) : 0;
   return Math.max(last, mention, Number(summary.root.id));

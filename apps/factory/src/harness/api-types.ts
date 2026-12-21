@@ -124,6 +124,20 @@ export interface TaskRunOptionsResponse {
   }>;
 }
 
+/**
+ * GET /api/chat/task-runs/availability: whether the signed-in person may send tasks at all (the
+ * kill switch, the server's machine settings and their own machines), for the Send to agent button
+ * before its menu opens.
+ */
+export interface TaskRunAvailability {
+  /** Send to agent is on (TASK_RUNS_ENABLED=1). Off: the button is hidden. */
+  enabled: boolean;
+  /** Settings the server lacks for machines; any: Send is disabled with this list. */
+  missing: string[];
+  /** The person's own machines, with their live facts. None: Send is disabled (no_machine). */
+  machines: TaskRunMachine[];
+}
+
 /** POST /api/chat/task-runs: the run started. */
 export interface StartTaskRunResponse {
   run: string;

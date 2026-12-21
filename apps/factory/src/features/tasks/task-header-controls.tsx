@@ -1,6 +1,7 @@
 // The task panel's header, under the title, as in Linear: one row of controls (Status, Priority,
-// Assignee, Labels), the Blocked flag, the task's number (a click copies its link), and the
-// task's "..." menu (Edit title, Copy link, Copy ID, Delete task). The row wraps when the panel
+// Assignee, Labels, Send to agent or the open run's chip with Stop, agent-run/send-to-agent.tsx),
+// the Blocked flag, the task's number (a click copies its link), and the task's "..." menu (Edit
+// title, Copy link, Copy ID, Agent runs, Delete task). The row wraps when the panel
 // is narrow. At phone width Priority and Assignee show their icon alone, so Status, Priority and
 // Assignee share the first line, and Labels, the Blocked flag and the number start a second one.
 // On a touch phone Priority and Assignee have 44 px touch targets, as the Tasks page rows'
@@ -16,7 +17,7 @@ import {
   MenuTrigger,
 } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/menu";
 import { SharedTooltipTrigger } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/shared-tooltip";
-import { EllipsisIcon, HashIcon, LinkIcon, PencilIcon, TrashIcon } from "lucide-react";
+import { BotIcon, EllipsisIcon, HashIcon, LinkIcon, PencilIcon, TrashIcon } from "lucide-react";
 import { type ComponentProps, type ReactNode, useState } from "react";
 
 import { ConfirmDialog } from "~/components/confirm-dialog";
@@ -25,6 +26,8 @@ import { useMe } from "~/data/queries";
 import { useRemoveMutation } from "~/features/chat/mutations";
 import type { MessageView } from "~/lib/board";
 
+import { AgentRunsDialog } from "./agent-run/runs-list";
+import { sendMenuAvailable } from "./agent-run/send-to-agent";
 import { AssigneeMenu, LabelsMenu, PriorityMenu, StatusMenu, useTaskMenus } from "./task-menus";
 
 /** The task's address in the web app: the Tasks page with the task open. */
@@ -153,6 +156,7 @@ export function TaskMoreMenu({
   const me = useMe();
   const remove = useRemoveMutation(me);
   const [deleting, setDeleting] = useState(false);
+  const [runs, setRuns] = useState<{ canSend: boolean } | null>(null);
   return (
     <>
       <Menu>
@@ -185,6 +189,12 @@ export function TaskMoreMenu({
             <HashIcon aria-hidden="true" />
             Copy ID
           </MenuItem>
+          {root.task ? (
+            <MenuItem onClick={() => setRuns({ canSend: sendMenuAvailable() })}>
+              <BotIcon aria-hidden="true" />
+              Agent runs
+            </MenuItem>
+          ) : null}
           {canDelete ? (
             <>
               <MenuSeparator />
@@ -196,6 +206,15 @@ export function TaskMoreMenu({
           ) : null}
         </MenuPopup>
       </Menu>
+      <AgentRunsDialog
+        board={root.board}
+        canSend={runs?.canSend ?? false}
+        onOpenChange={(open) => {
+          if (!open) setRuns(null);
+        }}
+        open={runs !== null}
+        task={root.id}
+      />
       <ConfirmDialog
         confirmLabel="Delete task"
         description="The task moves to Canceled and its description disappears for everyone. Replies stay."

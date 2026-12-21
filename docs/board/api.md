@@ -600,7 +600,7 @@ that never shows in `/chat`. It uses the sender's Claude subscription on their m
 API key. Only one run per task is open at a time.
 
 Each turn of a run gets a **run token** (`ftt_`), made by the chat turn's workflow run when it
-places the turn on the machine. It acts as `<sender>+task-run` (shown as "task-run via maya"),
+places the turn on the machine. It acts as `<sender>+task-run` (the web app shows it as "Claude via Maya"),
 works only on its one task, ends 12 hours after it was made, and stops working when its turn
 ends, when its run ends, when a newer runner start replaces it, when its task moves to `done` or
 `canceled` or is deleted, or when its sender is deactivated (`401 run_ended`). Its rate limits are
