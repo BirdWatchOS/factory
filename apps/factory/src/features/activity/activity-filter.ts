@@ -3,7 +3,7 @@ import type { ActivityStory } from "./group-events";
 
 export type ActivityFilter = "blocked";
 export const ACTIVITY_FILTER_LABELS: Record<ActivityFilter, string> = {
-  blocked: "Needs attention",
+  blocked: "Blocked tasks",
 };
 
 /** Match the current task state, even when the story describes an older state. */

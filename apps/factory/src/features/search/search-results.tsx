@@ -6,7 +6,7 @@ import { cn } from "@birdwatch/factory-ui/src/lib/utils";
 import { MessagesSquareIcon, ListTodoIcon } from "lucide-react";
 
 import { rootTitle } from "./root-target";
-import { TaskStateGlyph } from "~/components/task-state";
+import { TaskStatusGlyph } from "~/components/task-status";
 import { RelativeTime } from "~/components/time";
 
 import { highlightParts } from "./highlight";
@@ -58,7 +58,7 @@ export function SearchResultRow({
   return (
     <div className={cn("flex min-w-0 flex-1 items-center gap-2", className)}>
       {result.kind === "task" && result.status ? (
-        <TaskStateGlyph state={result.status} className="size-4" />
+        <TaskStatusGlyph status={result.status} className="size-4" />
       ) : (
         <Icon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
       )}

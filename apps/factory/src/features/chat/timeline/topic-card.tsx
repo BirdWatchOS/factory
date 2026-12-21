@@ -23,7 +23,7 @@ import { SharedTooltipTrigger } from "@birdwatch/factory-ui/src/vendor/t3code/co
 import { ActorName } from "~/components/actor-name";
 import { Avatar, AvatarStack } from "~/components/avatar";
 import { MessageText } from "~/components/message-text";
-import { TaskStateGlyph } from "~/components/task-state";
+import { TaskStatusGlyph } from "~/components/task-status";
 import { ClockTime } from "~/components/time";
 import { isPendingId } from "~/data/optimistic";
 import { viewerItems } from "~/features/files/attachments";
@@ -244,8 +244,8 @@ export const TopicCard = memo(function TopicCard({
               }
             >
               {chip.kind === "task" ? (
-                <TaskStateGlyph
-                  state={chip.status}
+                <TaskStatusGlyph
+                  status={chip.status}
                   className="size-3.5 sm:size-3"
                   tooltip={false}
                 />

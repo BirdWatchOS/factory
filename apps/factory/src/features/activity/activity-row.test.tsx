@@ -31,8 +31,8 @@ vi.mock("~/components/message-text", () => ({
 }));
 vi.mock("~/components/time", () => ({ RelativeTime: () => <time>now</time> }));
 vi.mock("./activity-time", () => ({ ActivityTime: () => <time>now</time> }));
-vi.mock("~/components/task-state", () => ({
-  TaskStateGlyph: () => <span>state-glyph</span>,
+vi.mock("~/components/task-status", () => ({
+  TaskStatusGlyph: () => <span>state-glyph</span>,
   AssigneeChip: () => <span>assignee-chip</span>,
 }));
 
@@ -125,12 +125,12 @@ describe("Activity story presentation", () => {
     expect(html).toContain("state-glyph");
     expect(html).toContain("assignee-chip");
     expect(html).not.toContain("lease-chip");
-    expect(html).toContain(">Needs ");
+    expect(html).toContain(">Blocked by ");
     expect(html).toContain("+1");
   });
   it("names the hidden chips on the overflow button", () => {
     const html = renderStory(taskStory("task.created"));
-    expect(html).toMatch(/<button\b[^>]*aria-label="1 more: Needs #5"/);
+    expect(html).toMatch(/<button\b[^>]*aria-label="1 more: Blocked by #5"/);
   });
   it("shows the state once, as the glyph before the title, for later state changes too", () => {
     const html = renderStory(taskStory("task.completed"));

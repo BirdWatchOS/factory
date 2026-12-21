@@ -2,7 +2,6 @@ import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { TaskActions } from "~/features/tasks/task-actions";
 import type { MessageView } from "~/lib/board";
 
 import { ThreadHeader } from "./thread-header";
@@ -57,26 +56,24 @@ vi.mock("~/features/chat/mutations", () => ({
 vi.mock("~/components/confirm-dialog", () => ({ ConfirmDialog: () => null }));
 vi.mock("~/components/copy-button", () => ({ CopyButton: () => <button>Copy link</button> }));
 vi.mock("~/components/message-text", () => ({ appOrigin: () => "http://localhost:3000" }));
-vi.mock("~/features/tasks/task-action-buttons", () => ({
-  TaskHeaderActions: ({ children }: { children: (actions: TaskActions) => ReactNode }) => (
-    <>{children({} as TaskActions)}</>
+vi.mock("~/features/tasks/mutations", () => ({ useRenameTask: () => vi.fn() }));
+vi.mock("~/features/tasks/task-header-controls", () => ({
+  TaskHeaderControls: ({ canEdit }: { canEdit: boolean }) => (
+    <div data-task-controls={canEdit}>Task controls</div>
   ),
-  TaskStateMenu: ({ state }: { state?: string }) => (
-    <button data-task-state-menu={state ?? ""}>State</button>
-  ),
-  TaskOverflowMenu: ({
+  TaskMoreMenu: ({
     onEditTitle,
     finalFocus,
-    withActionBar,
+    canDelete,
   }: {
     onEditTitle?: () => void;
     finalFocus?: unknown;
-    withActionBar?: boolean;
+    canDelete: boolean;
   }) => (
     <button
+      data-can-delete={canDelete}
       data-edit-title={!!onEditTitle}
       data-final-focus={typeof finalFocus === "function"}
-      data-with-action-bar={withActionBar}
     >
       Task actions
     </button>
@@ -95,22 +92,24 @@ const props = {
   onClose: () => {},
 };
 
-function taskHeader(actor: string, principal = actor, deleted = false) {
+function taskHeader(actor: string, principal = actor, deleted = false, canEdit = true) {
   const message = { task: {}, author: { actor, principal }, deleted } as MessageView;
   return renderToStaticMarkup(
     <ThreadHeader
       {...props}
       message={message}
-      rights={{ post: true, react: true, label: true, manage: true }}
-      task={{ root: message, rights: { post: true, label: true, manage: true } }}
+      rights={{ post: true, react: true, label: true, manage: false }}
+      task={{ root: message, canEdit }}
     />,
   );
 }
 
 describe("panel headers", () => {
-  it("shares task actions with the visible panel bar", () => {
-    expect(taskHeader("user:viewer")).toContain('data-with-action-bar="true"');
-    expect(taskHeader("user:viewer")).toContain('data-task-state-menu=""');
+  it("puts the task's controls under its title", () => {
+    expect(taskHeader("user:other")).toContain('data-task-controls="true"');
+    expect(taskHeader("user:other", "user:other", false, false)).toContain(
+      'data-task-controls="false"',
+    );
   });
   it("shows a noneditable task title and muted number while retaining actions and heading semantics", () => {
     const html = renderToStaticMarkup(
@@ -120,8 +119,8 @@ describe("panel headers", () => {
           { task: {}, author: { actor: "user:other", principal: "user:other" } } as MessageView
         }
         task={{
-          root: {} as MessageView,
-          rights: { post: true, react: true, label: true, manage: false },
+          root: { author: { actor: "user:other", principal: "user:other" } } as MessageView,
+          canEdit: false,
         }}
       />,
     );
@@ -145,8 +144,8 @@ describe("panel headers", () => {
 
   it.each([
     ["user:viewer", "user:viewer"],
-    ["user:viewer+codex", "user:viewer"],
-  ])("makes a task title editable for its author %s", (actor, principal) => {
+    ["user:other", "user:other"],
+  ])("lets anyone who may post rename a task, here %s", (actor, principal) => {
     const html = taskHeader(actor, principal);
     expect(html).toMatch(/<h2[^>]*class="[^"]*cursor-text/);
     expect(html).toContain('data-edit-title="true"');
@@ -154,14 +153,20 @@ describe("panel headers", () => {
     expect(html).not.toContain('aria-label="Thread actions"');
   });
 
-  it.each([
-    ["user:other", false],
-    ["user:viewer", true],
-  ])("keeps a task title noneditable for %s with deleted=%s", (actor, deleted) => {
-    const html = taskHeader(actor, actor, deleted);
-    expect(html).not.toContain("cursor-text");
-    expect(html).toContain('data-edit-title="false"');
-    expect(html).not.toContain('aria-label="Thread actions"');
+  it("keeps a deleted task's title, or one you may not post in, noneditable", () => {
+    for (const html of [
+      taskHeader("user:viewer", "user:viewer", true),
+      taskHeader("user:viewer", "user:viewer", false, false),
+    ]) {
+      expect(html).not.toContain("cursor-text");
+      expect(html).toContain('data-edit-title="false"');
+    }
+  });
+
+  it("offers Delete task to its author or a manager only", () => {
+    expect(taskHeader("user:viewer")).toContain('data-can-delete="true"');
+    expect(taskHeader("user:viewer+codex", "user:viewer")).toContain('data-can-delete="true"');
+    expect(taskHeader("user:other")).toContain('data-can-delete="false"');
   });
 
   it("retains the actions menu for an editable plain thread", () => {

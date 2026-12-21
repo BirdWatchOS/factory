@@ -63,6 +63,7 @@ export function StoryRow({
   disclosure,
   children,
   className,
+  taskTarget,
 }: {
   avatar: ReactNode;
   headline: ReactNode;
@@ -81,6 +82,8 @@ export function StoryRow({
   disclosure?: ReactNode;
   children?: ReactNode;
   className?: string;
+  /** Makes the row a task key target (features/tasks/task-keys.ts): S, P, A and I act on it. */
+  taskTarget?: string | undefined;
 }) {
   const summary =
     preview && !previewRepeatsSubject(preview, title) ? previewSummary(preview) : null;
@@ -116,6 +119,7 @@ export function StoryRow({
         className,
       )}
       data-inbox-root={inboxRoot}
+      data-task-target={taskTarget}
     >
       {/* -mt-0.5 centers the 24px avatar on the 20px title line. */}
       <div

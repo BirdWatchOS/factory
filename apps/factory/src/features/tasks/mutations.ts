@@ -1,148 +1,233 @@
-// Task writes. Every task change is an optimistic update (data/optimistic.ts), so the
-// status, lists and counts move when you act and roll back if the server refuses.
-// One TanStack mutation carries every change of one task.
+// Task writes. Every task change is an optimistic update (data/optimistic.ts), so the status,
+// assignee, priority, the task's place in every list and every count move when you act, and roll
+// back if the server refuses. A change made from a menu or a key shows a toast with Undo for 5
+// seconds, as in Linear; Undo sends the earlier values only if nobody changed them since
+// (updateTask's expect fields, 409 task_changed).
 import { toastManager } from "@birdwatch/factory-ui/src/components/toast";
-import {
-  type QueryClient,
-  useMutation,
-  type UseMutationResult,
-  useQueryClient,
-} from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 
-import type { OptimisticLocalStore, OptimisticUpdate } from "~/data/local-store";
 import { sendMutation, useBoardMutation } from "~/data/mutations";
 import {
   type Actor,
-  pendingMessage,
   addTaskEverywhere,
-  addPendingPost,
-  patchMessageEverywhere,
+  applyTaskUpdate,
   labelledMessage,
+  patchMessageEverywhere,
   patchTaskEverywhere,
-  type TaskTransition,
+  pendingMessage,
+  type TaskChange,
 } from "~/data/optimistic";
 import { useMe } from "~/data/queries";
+import { useActorNames } from "~/features/chat/queries";
 import { localFileViews } from "~/features/files/local-previews";
-import { api, type FunctionArgs, type FunctionReference, type FunctionReturnType } from "~/lib/api";
-import { errorText, newKey, type TaskState, type TaskView } from "~/lib/board";
+import { api, type FunctionArgs } from "~/lib/api";
+import {
+  actorName,
+  errorCode,
+  errorText,
+  type MessageView,
+  type TaskPriority,
+  type TaskState,
+  type TaskView,
+} from "~/lib/board";
+import { taskPriorityLabel } from "~/components/task-priority";
+import { taskStatusLabel } from "~/components/task-status";
 
-interface TaskRef {
-  board: string;
-  /** The task's message number, as a string. */
-  id: string;
+/** What a person changes on one task from a menu or a key. */
+export interface TaskFields {
+  status?: TaskState;
+  assignee?: string | null;
+  priority?: TaskPriority;
 }
 
-/** One change to one task, as the existing task controls ask for it. */
-export type TaskCommand = TaskRef &
-  (
-    | { kind: "status"; status: TaskState }
-    | { kind: "assign"; assignee: string | null }
-    | { kind: "needs"; needs: string[]; blockedBy: TaskView["blockedBy"] }
-    | { kind: "answer"; channel: string | null; text: string }
-  );
+type UpdateArgs = FunctionArgs<typeof api.board.updateTask>;
 
-/** Sends the writes of one task command, each with its optimistic update. */
-interface TaskWriter {
-  mutation<Mutation extends FunctionReference<"mutation">>(
-    mutation: Mutation,
-    args: FunctionArgs<Mutation>,
-    options?: { optimisticUpdate?: OptimisticUpdate<FunctionArgs<Mutation>> },
-  ): Promise<FunctionReturnType<Mutation>>;
-}
+const UNDO_MS = 5000;
 
-function taskWriter(queryClient: QueryClient): TaskWriter {
-  return {
-    mutation: (mutation, args, options) =>
-      sendMutation(queryClient, mutation, args, options?.optimisticUpdate),
-  };
-}
-
-function patchTask(board: string, id: string, change: TaskTransition, me: Actor) {
-  return (store: OptimisticLocalStore) =>
-    patchTaskEverywhere(store, board, id, change, me, Date.now());
-}
-
-/** Sends a task change with the matching optimistic update. */
-export async function runTaskCommand(
-  client: TaskWriter,
-  me: Actor,
-  command: TaskCommand,
-): Promise<unknown> {
-  const { board, id } = command;
-  const base = { board, id };
-  switch (command.kind) {
-    case "status":
-      return await client.mutation(
-        api.board.updateTask,
-        { ...base, status: command.status },
-        {
-          optimisticUpdate: patchTask(board, id, { kind: "status", status: command.status }, me),
-        },
-      );
-    case "assign":
-      return await client.mutation(
-        api.board.updateTask,
-        { ...base, assignee: command.assignee },
-        {
-          optimisticUpdate: patchTask(
-            board,
-            id,
-            { kind: "assign", assignee: command.assignee },
-            me,
-          ),
-        },
-      );
-    case "needs": {
-      const current = command.blockedBy.map((b) => b.id);
-      return await client.mutation(
-        api.board.setBlockers,
-        {
-          ...base,
-          add: command.needs.filter((id) => !current.includes(id)),
-          remove: current.filter((id) => !command.needs.includes(id)),
-        },
-        {
-          optimisticUpdate: patchTask(board, id, { kind: "needs", needs: command.needs }, me),
-        },
-      );
-    }
-    case "answer": {
-      const idempotencyKey = newKey();
-      return await client.mutation(
-        api.board.post,
-        { board, re: id, text: command.text, idempotencyKey },
-        {
-          optimisticUpdate: (store) =>
-            addPendingPost(
-              store,
-              {
-                board,
-                channel: command.channel,
-                re: id,
-                text: command.text,
-                idempotencyKey,
-              },
-              me,
-              Date.now(),
-            ),
-        },
-      );
-    }
-  }
+/** The fields of `after` that differ from `before`, as updateTask takes them. */
+export function changedFields(before: TaskView, after: TaskView): TaskFields {
+  const fields: TaskFields = {};
+  if (after.status !== before.status) fields.status = after.status;
+  if (after.assignee !== before.assignee) fields.assignee = after.assignee;
+  if (after.priority !== before.priority) fields.priority = after.priority;
+  return fields;
 }
 
 /**
- * Changes one task at a time: `mutate(command)`. `isPending` is true while a change is on its
- * way; errors show as a toast.
+ * The Undo of a change: the earlier values of every field the change moved, each expected to
+ * still hold what the change set (so a task someone changed since is left alone).
  */
-export function useTaskCommand(): UseMutationResult<unknown, Error, TaskCommand> {
+export function undoArgs(
+  board: string,
+  id: string,
+  before: TaskView,
+  after: TaskView,
+): UpdateArgs | null {
+  const moved = changedFields(before, after);
+  if (Object.keys(moved).length === 0) return null;
+  const args: UpdateArgs = { board, id };
+  if (moved.status !== undefined) {
+    args.status = before.status;
+    args.expectStatus = after.status;
+  }
+  if (moved.assignee !== undefined) {
+    args.assignee = before.assignee;
+    args.expectAssignee = after.assignee;
+  }
+  if (moved.priority !== undefined) {
+    args.priority = before.priority;
+    args.expectPriority = after.priority;
+  }
+  return args;
+}
+
+/** "#9 and #11": the open blockers of a task, for the Done toast. */
+function openBlockers(task: TaskView): string[] {
+  return task.blockedBy
+    .filter((b) => b.status !== "done" && b.status !== "canceled")
+    .map((b) => `#${b.id}`);
+}
+
+/**
+ * What the toast says about a change: "Moved #12 to Done", "Assigned #12 to Maya", "Set the
+ * priority of #12 to High". Moving a blocked task to Done adds "#12 is still blocked by #9."
+ */
+export function changeToastTitle(
+  id: string,
+  before: TaskView,
+  after: TaskView,
+  nameOf: (actor: string) => string,
+  me: Actor,
+): string {
+  const parts: string[] = [];
+  const moved = changedFields(before, after);
+  if (moved.status !== undefined) parts.push(`Moved #${id} to ${taskStatusLabel(after.status)}`);
+  if (moved.assignee !== undefined) {
+    const who =
+      after.assignee === null
+        ? null
+        : after.assignee === me.principal
+          ? "you"
+          : nameOf(after.assignee);
+    parts.push(
+      who === null
+        ? `removed the assignee of #${id}`
+        : moved.status !== undefined
+          ? `assigned it to ${who}`
+          : `Assigned #${id} to ${who}`,
+    );
+  }
+  if (moved.priority !== undefined) {
+    const label = taskPriorityLabel(after.priority);
+    const first = parts.length === 0;
+    parts.push(
+      after.priority === "none"
+        ? `${first ? "Removed" : "removed"} the priority of #${id}`
+        : `${first ? "Set" : "set"} the priority of #${id} to ${label}`,
+    );
+  }
+  let title = parts.join(", ");
+  title = title.charAt(0).toUpperCase() + title.slice(1);
+  const blockers = openBlockers(after);
+  if (moved.status === "done" && blockers.length > 0) {
+    title = `${title}. #${id} is still blocked by ${blockers.join(", ")}.`;
+  }
+  return title;
+}
+
+/**
+ * Changes one task's status, assignee or priority at once, everywhere, with a 5 second Undo
+ * toast. `change(root, fields)` does nothing when the fields already hold.
+ */
+export function useUpdateTask(): (
+  root: MessageView,
+  fields: TaskFields,
+  options?: { undo?: boolean },
+) => void {
   const queryClient = useQueryClient();
   const me = useMe();
-  return useMutation<unknown, Error, TaskCommand>({
-    mutationKey: ["task"],
-    mutationFn: (command) => runTaskCommand(taskWriter(queryClient), me, command),
-    onError: (error) => toastManager.add({ type: "error", title: errorText(error) }),
-  });
+  const names = useActorNames();
+  const nameOf = (actor: string) => names.get(actor) ?? actorName(actor);
+  const optimistic = (store: Parameters<typeof patchTaskEverywhere>[0], args: UpdateArgs) => {
+    const change: TaskChange = {};
+    if (args.status !== undefined) change.status = args.status as TaskState;
+    if (args.assignee !== undefined) change.assignee = args.assignee;
+    if (args.priority !== undefined) change.priority = args.priority as TaskPriority;
+    patchTaskEverywhere(store, args.board, args.id, change, me, Date.now());
+  };
+  const send = (args: UpdateArgs) =>
+    sendMutation(queryClient, api.board.updateTask, args, optimistic);
+
+  return (root, fields, options = {}) => {
+    const before = root.task;
+    if (!before || root.deleted) return;
+    const after = applyTaskUpdate(before, fields, me, Date.now());
+    if (after === before) return;
+    const args: UpdateArgs = { board: root.board, id: root.id, ...changedFields(before, after) };
+    // The server assigns the mover on its own; sending it would also be right, but only the
+    // fields the person picked go, as they picked them.
+    if (fields.assignee === undefined) delete args.assignee;
+    const undo = options.undo === false ? null : undoArgs(root.board, root.id, before, after);
+    let toast: string | null = null;
+    if (undo) {
+      toast = toastManager.add({
+        type: "success",
+        title: changeToastTitle(root.id, before, after, nameOf, me),
+        timeout: UNDO_MS,
+        actionProps: {
+          children: "Undo",
+          onClick: () => {
+            if (toast) toastManager.close(toast);
+            send(undo).catch((error: unknown) => {
+              toastManager.add({
+                type: errorCode(error) === "task_changed" ? "info" : "error",
+                title:
+                  errorCode(error) === "task_changed"
+                    ? `#${root.id} changed since; not undone.`
+                    : errorText(error),
+              });
+            });
+          },
+        },
+      });
+    }
+    send(args).catch((error: unknown) => {
+      if (toast) toastManager.close(toast);
+      toastManager.add({ type: "error", title: errorText(error) });
+    });
+  };
+}
+
+/** Renames a task: anyone who may post in it may, as in Linear. Shown at once. */
+export function useRenameTask(): (root: MessageView, title: string) => void {
+  const queryClient = useQueryClient();
+  return (root, title) => {
+    sendMutation(
+      queryClient,
+      api.board.updateTask,
+      { board: root.board, id: root.id, title },
+      (store) => patchMessageEverywhere(store, root.board, root.id, (m) => ({ ...m, title })),
+    ).catch((error: unknown) => toastManager.add({ type: "error", title: errorText(error) }));
+  };
+}
+
+/** Sets a task's blockers to `ids`: adds and removes what changed, shown at once. */
+export function useSetBlockers(): (root: MessageView, ids: readonly string[]) => void {
+  const queryClient = useQueryClient();
+  const me = useMe();
+  return (root, ids) => {
+    const current = root.task?.blockedBy.map((b) => b.id) ?? [];
+    const add = ids.filter((id) => !current.includes(id));
+    const remove = current.filter((id) => !ids.includes(id));
+    if (add.length === 0 && remove.length === 0) return;
+    sendMutation(
+      queryClient,
+      api.board.setBlockers,
+      { board: root.board, id: root.id, add, remove },
+      (store) =>
+        patchTaskEverywhere(store, root.board, root.id, { blockedBy: ids }, me, Date.now()),
+    ).catch((error: unknown) => toastManager.add({ type: "error", title: errorText(error) }));
+  };
 }
 
 /** Creates a task and shows its row, links and counts at once. */
@@ -157,13 +242,15 @@ export function useCreateTask() {
         {
           board: args.board,
           channel: null,
-          text: args.text ?? "",
+          text: args.description ?? args.text ?? "",
           idempotencyKey: args.idempotencyKey,
           ...(args.labels ? { labels: args.labels } : {}),
           attachments: localFileViews(args.attachments),
           task: {
             ...(args.blockedBy ? { blockedBy: args.blockedBy } : {}),
             ...(args.assignee !== undefined ? { assignee: args.assignee } : {}),
+            ...(args.status ? { status: args.status as TaskState } : {}),
+            ...(args.priority ? { priority: args.priority as TaskPriority } : {}),
           },
         },
         me,
@@ -172,7 +259,7 @@ export function useCreateTask() {
       channel: null,
       title,
     };
-    addTaskEverywhere(store, args.board, root);
+    addTaskEverywhere(store, args.board, root, me);
     const ids = new Set((args.links ?? []).map((id) => id.replace(/^#/, "")));
     const status = root.task!.status;
     for (const { args: queryArgs, value } of store.getAllQueries(api.board.thread)) {

@@ -3,50 +3,75 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { TaskSummary } from "./queries";
 import { TaskList } from "./task-list";
-import type { TaskGroup } from "./task-list-model";
+import type { TaskListGroup } from "./task-list-model";
 
+const { pages } = vi.hoisted(() => ({ pages: [] as Record<string, unknown>[] }));
+
+vi.mock("@tanstack/react-query", () => ({
+  keepPreviousData: "keep",
+  useQuery: (options: { queryKey: unknown[] }) => {
+    const args = options.queryKey[2] as Record<string, unknown>;
+    pages.push(args);
+    const id = String(args.status);
+    return {
+      isPending: false,
+      isError: false,
+      isPlaceholderData: false,
+      data: {
+        tasks: [{ root: { id: `${id}-1` }, title: `A ${id} task` } as unknown as TaskSummary],
+        next: id === "todo" ? "cursor-2" : null,
+      },
+    };
+  },
+}));
 vi.mock("./task-row", () => ({
   TaskRow: ({ summary }: { summary: TaskSummary }) => <a data-task-row="">{summary.title}</a>,
 }));
 
-const groups: TaskGroup[] = [
-  {
-    key: "in_review",
-    label: "In Review",
-    entries: [{ root: { id: "1" }, title: "First task" } as TaskSummary],
-  },
-  {
-    key: "todo",
-    label: "Todo",
-    entries: [{ root: { id: "2" }, title: "Second task" } as TaskSummary],
-  },
+const groups: TaskListGroup[] = [
+  { kind: "status", key: "in_review", label: "In Review", count: 1, collapsedAtFirst: false },
+  { kind: "status", key: "todo", label: "Todo", count: 60, collapsedAtFirst: false },
+  { kind: "status", key: "done", label: "Done", count: 7, collapsedAtFirst: true },
 ];
 
-function list(shown = groups) {
+function list() {
+  pages.length = 0;
   return renderToStaticMarkup(
-    <TaskList groups={shown} selectedId={null} fetching={false} empty="Empty" />,
+    <TaskList
+      board="main"
+      fetching={false}
+      groups={groups}
+      onNewTask={() => {}}
+      search={{ view: "all" }}
+      selectedId={null}
+    />,
   );
 }
 
 describe("task list groups", () => {
-  it("keeps labelled sections and list items inside one clipped card", () => {
+  it("keeps labelled sections inside one clipped card, with counts and a + per group", () => {
     const html = list();
     const labelled = [...html.matchAll(/<section aria-labelledby="([^"]+)"/g)];
-    expect(labelled).toHaveLength(2);
+    expect(labelled).toHaveLength(3);
     for (const match of labelled) expect(html).toContain(`id="${match[1]}"`);
-    expect(html.match(/<li>/g)).toHaveLength(2);
     expect(html.match(/rounded-\[10px\] border border-border bg-card/g)).toHaveLength(1);
     expect(html).toContain("overflow-clip");
-    expect(html).not.toContain("overflow-hidden");
-    expect(html).toContain("sticky top-[var(--workspace-titlebar-scroll-fade-height)] z-10 h-7");
-    expect(html).toContain("text-xs font-semibold leading-4 text-muted-foreground");
+    expect(html).toContain('aria-label="New task in In Review"');
+    expect(html).toContain('aria-label="New task in Todo"');
+    expect(html).toContain(">60<");
   });
 
-  it("uses the same list for an ungrouped state without adding a heading", () => {
-    const html = list([{ ...groups[0]!, label: "" }]);
-    expect(html).toContain('aria-label="Tasks"');
-    expect(html).not.toContain("<h2");
-    expect(html).toContain("First task");
-    expect(html).toContain("rounded-[10px] border border-border bg-card");
+  it("loads each open group on its own, 50 at a time, and leaves a collapsed group unloaded", () => {
+    const html = list();
+    expect(pages.map((args) => args.status)).toEqual(["in_review", "todo"]);
+    expect(pages.every((args) => args.limit === 50)).toBe(true);
+    expect(html).toContain("A todo task");
+    expect(html).not.toContain("A done task");
+    expect(html).toMatch(/aria-expanded="false"[^>]*>.*?Done/);
+  });
+
+  it("offers the next page only where the server has more", () => {
+    const html = list();
+    expect(html.match(/Show 50 more/g)).toHaveLength(1);
   });
 });

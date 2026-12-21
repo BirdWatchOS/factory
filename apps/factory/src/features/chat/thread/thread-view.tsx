@@ -76,6 +76,7 @@ import { UnreadDivider } from "~/features/chat/timeline/unread-divider";
 import { useDocumentActive } from "~/features/chat/use-document-active";
 import { LinkedSection } from "~/features/links/linked-section";
 import { TaskDetails } from "~/features/tasks/task-details";
+import { TASK_PANEL_KEYS, taskTargetKey } from "~/features/tasks/task-keys";
 import { taskTitle } from "~/features/tasks/task-title";
 import { titleOf } from "~/lib/board";
 import { taskSearch, threadSearch } from "~/lib/navigation";
@@ -250,12 +251,23 @@ export function ThreadView({
     onClose();
   };
 
+  // An open task takes S, P, A, L and I (features/tasks/task-keys.ts), also with nothing
+  // focused: the letters stay out of the reply box.
+  const taskKeys =
+    data?.root.task && !data.root.deleted && !misaddressed
+      ? {
+          "data-task-target": taskTargetKey("panel", board, data.root.id),
+          ...(data.rights.post ? { "data-surface-launcher-keys": TASK_PANEL_KEYS } : {}),
+        }
+      : {};
+
   return (
     <section
       aria-labelledby={headingId}
       className="relative flex h-full min-h-0 w-full min-w-0 flex-col bg-background"
       onKeyDown={onKeyDown}
       ref={panel}
+      {...taskKeys}
       {...drop.dropProps}
     >
       {drop.overlay}
@@ -279,7 +291,7 @@ export function ThreadView({
         rights={data?.rights}
         task={
           data?.root.task && !data.root.deleted
-            ? { root: data.root, rights: data.rights }
+            ? { root: data.root, canEdit: data.rights.post }
             : undefined
         }
       />
@@ -912,13 +924,7 @@ function ThreadBody({
                   messageId="task"
                   role="article"
                 >
-                  <TaskDetails
-                    embedded
-                    board={board}
-                    rights={rights}
-                    root={root}
-                    task={root.task}
-                  />
+                  <TaskDetails board={board} canEdit={rights.post} root={root} task={root.task} />
                   <div className={cn(PANEL_INSET_CLASS)}>
                     <MessageRow hideBody message={root} tabStop={lastKey === undefined} />
                   </div>
@@ -1078,7 +1084,9 @@ function ThreadBody({
         style={{ scrollbarGutter: "stable", paddingTop: COMPOSER_GAP_PX }}
       >
         <Composer
-          autoFocus
+          // A task opens without the cursor in its reply box, so S, P, A, L and I change it at
+          // once (features/tasks/task-keys.ts); a click, Tab or typing another letter starts a reply.
+          autoFocus={!root.task}
           // Esc in an empty reply box closes the thread, as the close button's tooltip says.
           onEscape={({ empty }) => {
             if (!empty) return false;

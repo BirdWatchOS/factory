@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "~/lib/router";
 import { ListTodoIcon, MessagesSquareIcon, UnlinkIcon } from "lucide-react";
 
-import { TaskStateGlyph } from "~/components/task-state";
+import { TaskStatusGlyph } from "~/components/task-status";
 import { taskSearch, threadSearch } from "~/lib/navigation";
 import { rootTitle } from "../search/root-target";
 import { activityTitleQuery } from "./queries";
@@ -55,7 +55,7 @@ export function StoryLinkChip({
       )}
       {root.task ? (
         root.status ? (
-          <TaskStateGlyph state={root.status} tooltip={false} className="size-3" />
+          <TaskStatusGlyph status={root.status} tooltip={false} className="size-3" />
         ) : (
           <ListTodoIcon aria-hidden="true" className="size-3 shrink-0 text-muted-foreground" />
         )

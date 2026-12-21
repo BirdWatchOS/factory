@@ -6,7 +6,7 @@ import { Button } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/bu
 import { ChevronUpIcon } from "lucide-react";
 
 import { Avatar } from "~/components/avatar";
-import { TaskStateGlyph } from "~/components/task-state";
+import { TaskStatusGlyph } from "~/components/task-status";
 import type { TaskState } from "~/lib/board";
 
 type OpeningContext =
@@ -50,7 +50,7 @@ export function ContextStrip({
             <span className="shrink-0 text-sm leading-5 font-medium text-foreground">
               Task details
             </span>
-            <TaskStateGlyph state={opening.state} tooltip={false} />
+            <TaskStatusGlyph status={opening.state} tooltip={false} />
             <span className="min-w-0 truncate text-sm leading-5 text-muted-foreground">
               {opening.title}
             </span>

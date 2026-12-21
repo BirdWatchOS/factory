@@ -1,4 +1,6 @@
-// A thread's title can grow to two lines and be edited in place. Tasks show their title and number.
+// A thread's title can grow to two lines and be edited in place. A task shows its title, then its
+// controls (status, priority, assignee, labels and number, features/tasks/task-header-controls.tsx);
+// anyone who may post in the task renames it.
 // After t3code@cba2f06 apps/web/src/components/pullRequest/PullRequestTitleEditor.tsx (detail title scale).
 // After t3code@cba2f06 apps/web/src/components/WorkspacePageHeader.tsx (spacing and actions).
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
@@ -20,12 +22,8 @@ import { appOrigin } from "~/components/message-text";
 import { useMe } from "~/data/queries";
 import { useEditMutation, useRemoveMutation } from "~/features/chat/mutations";
 import { isOwn, type TimelineRights } from "~/features/chat/message/timeline-actions";
-import {
-  TaskHeaderActions,
-  TaskStateMenu,
-  TaskOverflowMenu,
-} from "~/features/tasks/task-action-buttons";
-import type { TaskActions, TaskRights } from "~/features/tasks/task-actions";
+import { useRenameTask } from "~/features/tasks/mutations";
+import { TaskHeaderControls, TaskMoreMenu } from "~/features/tasks/task-header-controls";
 import type { MessageView } from "~/lib/board";
 import { oneLineTitle } from "~/lib/title";
 import { PANEL_SHEET_HEADER_START } from "~/shell/panel-header";
@@ -48,7 +46,8 @@ export function ThreadHeader({
   channel: string | null;
   root: string;
   title?: string;
-  task?: { root: MessageView; rights: TaskRights } | undefined;
+  /** A task's root, and whether you may change it (post in it). */
+  task?: { root: MessageView; canEdit: boolean } | undefined;
   message?: MessageView | undefined;
   rights?: TimelineRights | undefined;
   headingId: string;
@@ -60,6 +59,7 @@ export function ThreadHeader({
 }) {
   const me = useMe();
   const edit = useEditMutation();
+  const rename = useRenameTask();
   const remove = useRemoveMutation(me);
   const titleInput = useRef<HTMLInputElement>(null);
   const heading = useRef<HTMLHeadingElement | null>(null);
@@ -80,7 +80,9 @@ export function ThreadHeader({
   }, [title, editing]);
   useImperativeHandle(headingRef, () => heading.current!, [editing]);
   const isTask = message?.task !== undefined || task !== undefined;
-  const canEdit = !!message && !message.deleted && isOwn(message, me);
+  const canEdit = task
+    ? task.canEdit && !task.root.deleted
+    : !!message && !message.deleted && isOwn(message, me);
   const canDelete =
     !!message && !message.deleted && (isOwn(message, me) || rights?.manage === true) && !isTask;
   const focusHeading = () =>
@@ -97,7 +99,10 @@ export function ThreadHeader({
     if (!editing) return;
     const value = draft.trim();
     setEditing(false);
-    if (value && value !== title) edit.mutate({ board, id: root, title: value });
+    if (value && value !== title) {
+      if (task) rename(task.root, value);
+      else edit.mutate({ board, id: root, title: value });
+    }
     focusHeading();
   };
   const copyUrl = () => {
@@ -106,7 +111,7 @@ export function ThreadHeader({
       ? `${base}/tasks?task=${encodeURIComponent(root)}`
       : `${base}/c/${channel.split("/").map(encodeURIComponent).join("/")}?thread=${encodeURIComponent(root)}`;
   };
-  const content = (taskActions?: TaskActions) => (
+  return (
     <header
       data-auto-height=""
       className={cn(
@@ -207,16 +212,10 @@ export function ThreadHeader({
             {title}
           </SharedTooltipTrigger>
         )}
-        {isTask ? (
-          <div className="flex min-w-0 items-center gap-1.5 text-xs leading-4 text-muted-foreground tabular-nums">
-            {taskActions && task?.root.task ? (
-              <>
-                <TaskStateMenu actions={taskActions} state={task.root.task.status} />
-                <span aria-hidden="true">·</span>
-              </>
-            ) : null}
-            <span>#{root}</span>
-          </div>
+        {task?.root.task ? (
+          <TaskHeaderControls canEdit={canEdit} root={task.root} />
+        ) : isTask ? (
+          <span className="text-xs leading-4 text-muted-foreground tabular-nums">#{root}</span>
         ) : channel ? (
           <Link
             className="block min-w-0 truncate rounded-sm text-xs leading-4 text-muted-foreground tabular-nums hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
@@ -238,13 +237,12 @@ export function ThreadHeader({
         />
         {/* The ··· sits between Copy link and Close in both panels. */}
         {task ? (
-          <TaskOverflowMenu
-            actions={taskActions}
-            withActionBar
-            root={task.root}
-            rights={task.rights}
-            onEditTitle={canEdit ? beginEdit : undefined}
+          <TaskMoreMenu
+            canDelete={!task.root.deleted && (isOwn(task.root, me) || rights?.manage === true)}
             finalFocus={() => titleInput.current ?? heading.current ?? true}
+            onDeleted={onClose}
+            onEditTitle={canEdit ? beginEdit : undefined}
+            root={task.root}
           />
         ) : null}
         {!isTask && (canEdit || canDelete) ? (
@@ -309,12 +307,5 @@ export function ThreadHeader({
         }}
       />
     </header>
-  );
-  return task ? (
-    <TaskHeaderActions root={task.root} rights={task.rights}>
-      {content}
-    </TaskHeaderActions>
-  ) : (
-    content()
   );
 }

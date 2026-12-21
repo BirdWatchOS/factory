@@ -72,6 +72,34 @@ describe("threadNumber", () => {
 });
 
 describe("buildSwitcherGroups", () => {
+  it("puts the open task's actions first, and finds them by name", () => {
+    const groups = buildSwitcherGroups({ query: "", channels, people, messages: [], task: "12" });
+    expect(groups[0]?.label).toBe("Task #12");
+    expect(groups[0]?.items.map((item) => (item.kind === "task-action" ? item.label : ""))).toEqual(
+      [
+        "Change status…",
+        "Set priority…",
+        "Assign to…",
+        "Assign to me",
+        "Add label…",
+        "Copy task link",
+      ],
+    );
+    const typed = buildSwitcherGroups({
+      query: "priority",
+      channels,
+      people,
+      messages: [],
+      task: "12",
+    });
+    expect(typed[0]?.items.map((item) => item.value)).toEqual(["task-action:task-priority"]);
+    expect(
+      buildSwitcherGroups({ query: "", channels, people, messages: [] }).some(
+        (group) => group.value === "task",
+      ),
+    ).toBe(false);
+  });
+
   it("lists only mentions first and keeps other channels in sidebar order", () => {
     const groups = buildSwitcherGroups({ query: "", channels, people, messages: [] });
     expect(groups.map((group) => group.value)).toEqual([

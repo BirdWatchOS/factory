@@ -19,7 +19,7 @@ import { CheckIcon, ChevronDownIcon, CornerUpLeftIcon, PencilIcon } from "lucide
 import { matchSorter } from "match-sorter";
 import { useRef, useState } from "react";
 
-import { TaskStateGlyph } from "~/components/task-state";
+import { TaskStatusGlyph } from "~/components/task-status";
 import type { TaskState } from "~/lib/board";
 
 /** One task. The board's task references (needs, dependents) have this shape. */
@@ -66,7 +66,7 @@ export function TaskCombobox({
   /** The chosen task IDs (message numbers as strings). */
   value: readonly string[];
   onChange: (ids: string[]) => void;
-  /** What is being picked, for screen readers: "Needs". */
+  /** What is being picked, for screen readers: "Blocked by". */
   label: string;
   placeholder?: string;
   /** Tasks that cannot be picked, such as the task itself. */
@@ -163,7 +163,7 @@ export function TaskCombobox({
         <ComboboxList scrollAreaClassName="max-h-72">
           {(task: TaskOption) => (
             <ComboboxItem key={task.id} selectedFill={false} value={task}>
-              <TaskStateGlyph state={task.status} tooltip={false} />
+              <TaskStatusGlyph status={task.status} tooltip={false} />
               <span className="shrink-0 text-muted-foreground text-xs tabular-nums">
                 #{task.id}
               </span>

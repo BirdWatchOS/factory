@@ -53,7 +53,7 @@ const EMPTY_TEXT: Record<ActivityKind | "all", { title: string; description: str
   },
   tasks: {
     title: "No task changes yet",
-    description: "Tasks that are created, claimed, finished or held show up here.",
+    description: "Tasks that are created, moved, assigned or finished show up here.",
   },
 };
 

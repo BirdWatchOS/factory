@@ -1,6 +1,8 @@
-// The Tasks page's toolbar: find, the Open · Mine · Done · All views, a Filter menu and a Sort
-// menu, then the filters in use as chips you can clear.
-// Everything lives in the URL. Screen readers hear the number of tasks when the list changes.
+// The Tasks page's toolbar, as in Linear: Find (on the server), the Active · Backlog · All views
+// with their counts, the Assigned to me toggle, a Filter menu (status, priority, assignee,
+// creator, label, blocked, agent), a Display menu (group by status or priority, and the sort),
+// then the filters in use as chips you can clear. Everything lives in the URL. Screen readers
+// hear the number of tasks when the list changes.
 // After t3code@cba2f06 apps/web/src/components/pullRequest/PullRequestListFilters.tsx and
 // apps/web/src/components/issue/IssuesPage.tsx (search and filters above the list).
 import { Button } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/button";
@@ -12,6 +14,7 @@ import {
 import { Kbd } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/kbd";
 import {
   Menu,
+  MenuCheckboxItem,
   MenuGroup,
   MenuGroupLabel,
   MenuItem,
@@ -27,17 +30,24 @@ import {
 } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/menu";
 import { SharedTooltipTrigger } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/shared-tooltip";
 import { Spinner } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/spinner";
+import { Toggle } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/toggle";
 import {
-  Toggle,
+  Toggle as SegmentToggle,
   ToggleGroup,
 } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/toggle-group";
 import { useDebouncedCallback } from "@tanstack/react-pacer";
+import { useQuery } from "@tanstack/react-query";
 import {
-  ArrowDownUpIcon,
+  BotIcon,
   CircleDotIcon,
   ListFilterIcon,
+  OctagonAlertIcon,
   SearchIcon,
+  SignalHighIcon,
+  SlidersHorizontalIcon,
+  TagIcon,
   UserIcon,
+  UserRoundCheckIcon,
   UserRoundIcon,
   XIcon,
 } from "lucide-react";
@@ -45,15 +55,26 @@ import { type ReactNode, type Ref, useState } from "react";
 
 import { Chip } from "~/components/chip";
 import { CountTotal } from "~/components/count-badge";
-import { actorName, TASK_STATES, type TaskState } from "~/lib/board";
-import { taskStateLabel, TaskStateGlyph } from "~/components/task-state";
-
+import { labelText, visibleLabels } from "~/components/label-chips";
 import {
+  PRIORITY_LIST_ORDER,
+  TaskPriorityIcon,
+  taskPriorityLabel,
+} from "~/components/task-priority";
+import { TaskStatusGlyph, taskStatusLabel } from "~/components/task-status";
+import { actorName, TASK_STATES, type TaskPriority, type TaskState } from "~/lib/board";
+
+import { taskQueries } from "./queries";
+import {
+  activeFilters,
+  NO_FILTERS,
   TASK_SORT_LABELS,
   TASK_SORTS,
+  TASK_VIEWS,
   type TaskListView,
   type TaskSort,
   type TasksSearch,
+  VIEW_LABELS,
 } from "./task-list-model";
 
 /** A person, agent or service the filters can pick. */
@@ -64,11 +85,12 @@ export interface FilterActor {
 }
 
 export interface TaskToolbarProps {
+  board: string;
   search: TasksSearch;
   /** Changes the Tasks page's params; undefined removes one. */
   onChange: (patch: Partial<TasksSearch>) => void;
-  /** Counts for the view buttons; null while unknown. */
-  counts: { open: number | null; mine: number | null };
+  /** Counts for the view buttons, with the filters; null while unknown. */
+  counts: Record<TaskListView, number> | null;
   actors: readonly FilterActor[];
   /** A new list is on its way (the old rows stay, dimmed). */
   fetching: boolean;
@@ -77,27 +99,35 @@ export interface TaskToolbarProps {
   searchRef?: Ref<HTMLInputElement>;
 }
 
-const VIEW_LABELS: Record<TaskListView, string> = {
-  open: "Open",
-  mine: "Mine",
-  done: "Done",
-  all: "All",
-};
-
 const ANY = "__any__";
+
+const STATUS_ICONS = Object.fromEntries(
+  TASK_STATES.map((status) => [
+    status,
+    <TaskStatusGlyph key={status} status={status} tooltip={false} />,
+  ]),
+) as Record<TaskState, ReactNode>;
+
+const PRIORITY_ICONS = Object.fromEntries(
+  PRIORITY_LIST_ORDER.map((priority) => [
+    priority,
+    <TaskPriorityIcon key={priority} priority={priority} tooltip={false} />,
+  ]),
+) as Record<TaskPriority, ReactNode>;
 
 function RadioRow({ value, children }: { value: string; children: ReactNode }) {
   return (
     <MenuRadioItem closeOnClick value={value}>
       <span className="flex min-w-0 items-center gap-2">
-        <span className="min-w-0 flex-1 truncate">{children}</span>
+        <span className="flex min-w-0 flex-1 items-center gap-2 truncate">{children}</span>
         <MenuRadioItemIndicator className="ms-auto" />
       </span>
     </MenuRadioItem>
   );
 }
 
-function FilterSub({
+/** A filter that takes one value (a person, a label), with Any to clear it. */
+function OneOfSub({
   icon: Icon,
   label,
   value,
@@ -108,7 +138,6 @@ function FilterSub({
   icon: typeof UserIcon;
   label: string;
   value: string | undefined;
-  /** The chosen value as people read it, shown next to the filter's name. */
   valueLabel?: string | undefined;
   onValueChange: (value: string | undefined) => void;
   children: ReactNode;
@@ -137,15 +166,83 @@ function FilterSub({
   );
 }
 
-function ActorRows({ actors }: { actors: readonly FilterActor[] }) {
-  return actors.map((actor) => (
-    <RadioRow key={actor.actor} value={actor.actor}>
-      {actor.name}
-    </RadioRow>
-  ));
+/** A filter that takes several values (statuses, priorities): checkboxes that stay open. */
+function SomeOfSub<T extends string>({
+  icon: Icon,
+  label,
+  options,
+  value,
+  onValueChange,
+  optionLabel,
+  optionIcons,
+}: {
+  icon: typeof UserIcon;
+  label: string;
+  options: readonly T[];
+  value: readonly T[] | undefined;
+  onValueChange: (value: T[] | undefined) => void;
+  optionLabel: (option: T) => string;
+  optionIcons: Record<T, ReactNode>;
+}) {
+  const chosen = value ?? [];
+  return (
+    <MenuSub>
+      <MenuSubTrigger>
+        <Icon aria-hidden="true" />
+        <span className="flex-1">{label}</span>
+        {chosen.length > 0 ? (
+          <span className="max-w-28 truncate text-muted-foreground text-xs">
+            {chosen.length === 1 ? optionLabel(chosen[0]!) : `${chosen.length} picked`}
+          </span>
+        ) : null}
+      </MenuSubTrigger>
+      <MenuSubPopup className="w-56">
+        {options.map((option) => (
+          <MenuCheckboxItem
+            checked={chosen.includes(option)}
+            key={option}
+            onCheckedChange={(checked) => {
+              const next = checked
+                ? options.filter((o) => o === option || chosen.includes(o))
+                : chosen.filter((o) => o !== option);
+              onValueChange(next.length > 0 ? next : undefined);
+            }}
+          >
+            <span className="flex min-w-0 items-center gap-2">
+              {optionIcons[option]}
+              <span className="truncate">{optionLabel(option)}</span>
+            </span>
+          </MenuCheckboxItem>
+        ))}
+      </MenuSubPopup>
+    </MenuSub>
+  );
+}
+
+/** The labels on the board's open tasks, loaded when the Label filter opens. */
+function LabelRows({ board }: { board: string }) {
+  const open = useQuery(taskQueries.open(board)).data;
+  const seen = new Map<string, string>();
+  for (const summary of open?.tasks ?? []) {
+    for (const [key, value] of visibleLabels(summary.root.labels)) {
+      const id = value ? `${key}=${value}` : key;
+      seen.set(id, labelText(key, value));
+    }
+  }
+  if (!open) return <RadioRow value="__loading__">Loading…</RadioRow>;
+  if (seen.size === 0)
+    return <p className="px-2 py-1.5 text-muted-foreground text-sm">No labels yet</p>;
+  return [...seen.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([id, text]) => (
+      <RadioRow key={id} value={id}>
+        {text}
+      </RadioRow>
+    ));
 }
 
 export function TaskToolbar({
+  board,
   search,
   onChange,
   counts,
@@ -154,13 +251,9 @@ export function TaskToolbar({
   resultCount,
   searchRef,
 }: TaskToolbarProps) {
-  const view = search.view ?? "open";
-  const sortLabels: Record<TaskSort, string> = {
-    oldest: "Sorted by oldest first",
-    newest: "Sorted by newest first",
-    updated: "Sorted by recent activity",
-  };
-  const sortLabel = sortLabels[search.sort ?? "oldest"];
+  const view = search.view ?? "active";
+  const sort = search.sort ?? "updated";
+  const grouping = search.group ?? "status";
   // The find box shows what you type, and follows the URL when it changes some other way (Back,
   // a cleared filter). `seen` is the URL's text when you last typed.
   const [draft, setDraft] = useState<{ text: string; seen: string | undefined }>({
@@ -176,21 +269,42 @@ export function TaskToolbar({
   );
   const people = actors.filter((actor) => actor.kind === "person" && !actor.actor.includes("+"));
   const nameOf = (actor: string) =>
-    actors.find((option) => option.actor === actor)?.name ?? actorName(actor);
-  const filterCount = [search.status, search.assignee, search.creator].filter(
-    (value) => value !== undefined,
-  ).length;
+    actor === "me"
+      ? "Me"
+      : actor === "none"
+        ? "No assignee"
+        : (actors.find((option) => option.actor === actor)?.name ?? actorName(actor));
+  const filterCount = activeFilters(search);
 
   const chips: { key: keyof TasksSearch; label: string }[] = [];
-  if (search.status)
-    chips.push({ key: "status", label: `Status: ${taskStateLabel(search.status)}` });
-  if (search.assignee)
+  if (search.status) {
+    chips.push({
+      key: "status",
+      label: `Status: ${search.status.map(taskStatusLabel).join(", ")}`,
+    });
+  }
+  if (search.priority) {
+    chips.push({
+      key: "priority",
+      label: `Priority: ${search.priority.map(taskPriorityLabel).join(", ")}`,
+    });
+  }
+  if (search.assignee) {
     chips.push({ key: "assignee", label: `Assignee: ${nameOf(search.assignee)}` });
+  }
   if (search.creator) chips.push({ key: "creator", label: `Creator: ${nameOf(search.creator)}` });
+  if (search.label) chips.push({ key: "label", label: `Label: ${search.label}` });
+  if (search.blocked) chips.push({ key: "blocked", label: "Blocked" });
+  if (search.run) {
+    chips.push({
+      key: "run",
+      label: search.run === "active" ? "Agent running" : "Agent failed",
+    });
+  }
 
   return (
     <div className="flex flex-col gap-2">
-      <div className="flex min-w-0 flex-wrap items-center gap-2 sm:flex-nowrap">
+      <div className="flex min-w-0 flex-wrap items-center gap-2 lg:flex-nowrap">
         <InputGroup className="min-w-0 basis-full sm:basis-0 sm:flex-1">
           <InputGroupAddon>
             {fetching ? (
@@ -229,29 +343,41 @@ export function TaskToolbar({
           onValueChange={(value) => {
             const next = value[0] as TaskListView | undefined;
             if (!next) return;
-            onChange({ view: next === "open" ? undefined : next, status: undefined });
+            onChange({ view: next === "active" ? undefined : next });
           }}
-          value={search.status ? [] : [view]}
+          value={[view]}
           variant="segmented"
         >
-          {(["open", "mine", "done", "all"] as const).map((option) => {
-            const count = option === "open" ? counts.open : option === "mine" ? counts.mine : null;
+          {TASK_VIEWS.map((option) => {
+            const count = counts?.[option] ?? null;
             return (
-              <Toggle key={option} value={option}>
+              <SegmentToggle key={option} value={option}>
                 {VIEW_LABELS[option]}
                 {count === 0 ? (
                   <span className="text-xs text-muted-foreground tabular-nums">0</span>
                 ) : count !== null ? (
                   <CountTotal count={count} />
                 ) : null}
-              </Toggle>
+              </SegmentToggle>
             );
           })}
         </ToggleGroup>
         <div className="flex shrink-0 items-center gap-2">
+          <Toggle
+            aria-label="Assigned to me"
+            onPressedChange={(pressed) =>
+              onChange({ mine: pressed ? true : undefined, assignee: undefined })
+            }
+            pressed={search.mine === true}
+            size="sm"
+            variant="outline"
+          >
+            <UserRoundCheckIcon aria-hidden="true" />
+            <span className="max-sm:sr-only">Assigned to me</span>
+          </Toggle>
           <Menu>
             <SharedTooltipTrigger
-              label="Filter by status, assignee or creator"
+              label="Filter tasks"
               render={
                 <MenuTrigger render={<Button size="compact" type="button" variant="outline" />} />
               }
@@ -263,53 +389,87 @@ export function TaskToolbar({
             <MenuPopup align="start" className="w-56">
               <MenuGroup>
                 <MenuGroupLabel>Filter by</MenuGroupLabel>
-                <FilterSub
+                <SomeOfSub
                   icon={CircleDotIcon}
                   label="Status"
-                  onValueChange={(status) => onChange({ status: status as TaskState | undefined })}
+                  onValueChange={(status) => onChange({ status })}
+                  optionIcons={STATUS_ICONS}
+                  optionLabel={taskStatusLabel}
+                  options={TASK_STATES}
                   value={search.status}
-                  valueLabel={search.status ? taskStateLabel(search.status) : undefined}
-                >
-                  {TASK_STATES.map((state) => (
-                    <RadioRow key={state} value={state}>
-                      <span className="flex items-center gap-2">
-                        <TaskStateGlyph className="size-3.5" state={state} tooltip={false} />
-                        {taskStateLabel(state)}
-                      </span>
-                    </RadioRow>
-                  ))}
-                </FilterSub>
-                <FilterSub
+                />
+                <SomeOfSub
+                  icon={SignalHighIcon}
+                  label="Priority"
+                  onValueChange={(priority) => onChange({ priority })}
+                  optionIcons={PRIORITY_ICONS}
+                  optionLabel={taskPriorityLabel}
+                  options={PRIORITY_LIST_ORDER}
+                  value={search.priority}
+                />
+                <OneOfSub
                   icon={UserIcon}
                   label="Assignee"
-                  onValueChange={(assignee) => onChange({ assignee })}
+                  onValueChange={(assignee) => onChange({ assignee, mine: undefined })}
                   value={search.assignee}
                   valueLabel={search.assignee ? nameOf(search.assignee) : undefined}
                 >
-                  <ActorRows actors={people} />
-                </FilterSub>
-                <FilterSub
+                  <RadioRow value="me">Me</RadioRow>
+                  <RadioRow value="none">No assignee</RadioRow>
+                  {people.map((actor) => (
+                    <RadioRow key={actor.actor} value={actor.actor}>
+                      {actor.name}
+                    </RadioRow>
+                  ))}
+                </OneOfSub>
+                <OneOfSub
                   icon={UserRoundIcon}
                   label="Creator"
                   onValueChange={(creator) => onChange({ creator })}
                   value={search.creator}
                   valueLabel={search.creator ? nameOf(search.creator) : undefined}
                 >
-                  <ActorRows actors={people} />
-                </FilterSub>
+                  <RadioRow value="me">Me</RadioRow>
+                  {people.map((actor) => (
+                    <RadioRow key={actor.actor} value={actor.actor}>
+                      {actor.name}
+                    </RadioRow>
+                  ))}
+                </OneOfSub>
+                <OneOfSub
+                  icon={TagIcon}
+                  label="Label"
+                  onValueChange={(label) => onChange({ label })}
+                  value={search.label}
+                >
+                  <LabelRows board={board} />
+                </OneOfSub>
+                <OneOfSub
+                  icon={BotIcon}
+                  label="Agent"
+                  onValueChange={(run) => onChange({ run: run as TasksSearch["run"] })}
+                  value={search.run}
+                  valueLabel={
+                    search.run === "active" ? "Running" : search.run ? "Failed" : undefined
+                  }
+                >
+                  <RadioRow value="active">Agent running</RadioRow>
+                  <RadioRow value="failed">Agent failed</RadioRow>
+                </OneOfSub>
+                <MenuCheckboxItem
+                  checked={search.blocked === true}
+                  onCheckedChange={(checked) => onChange({ blocked: checked ? true : undefined })}
+                >
+                  <span className="flex items-center gap-2">
+                    <OctagonAlertIcon aria-hidden="true" />
+                    Blocked
+                  </span>
+                </MenuCheckboxItem>
               </MenuGroup>
               {filterCount > 0 ? (
                 <>
                   <MenuSeparator />
-                  <MenuItem
-                    onClick={() =>
-                      onChange({
-                        status: undefined,
-                        assignee: undefined,
-                        creator: undefined,
-                      })
-                    }
-                  >
+                  <MenuItem onClick={() => onChange(NO_FILTERS)}>
                     <XIcon aria-hidden="true" />
                     Clear filters
                   </MenuItem>
@@ -319,29 +479,48 @@ export function TaskToolbar({
           </Menu>
           <Menu>
             <SharedTooltipTrigger
-              label={sortLabel}
+              label={`Display: grouped by ${grouping}, sorted by ${TASK_SORT_LABELS[sort].toLowerCase()}`}
               render={
                 <MenuTrigger
                   render={
-                    <Button aria-label={sortLabel} size="icon-sm" type="button" variant="outline" />
+                    <Button
+                      aria-label="Display options"
+                      size="compact"
+                      type="button"
+                      variant="outline"
+                    />
                   }
                 />
               }
             >
-              <ArrowDownUpIcon aria-hidden="true" className="size-3.5" />
+              <SlidersHorizontalIcon aria-hidden="true" className="size-3.5" />
+              <span className="max-sm:sr-only">Display</span>
             </SharedTooltipTrigger>
-            <MenuPopup align="start" className="w-52">
+            <MenuPopup align="end" className="w-56">
               <MenuGroup>
-                <MenuGroupLabel>Sort</MenuGroupLabel>
+                <MenuGroupLabel>Group by</MenuGroupLabel>
                 <MenuRadioGroup
-                  onValueChange={(sort: TaskSort) =>
-                    onChange({ sort: sort === "oldest" ? undefined : sort })
+                  onValueChange={(next: string) =>
+                    onChange({ group: next === "priority" ? "priority" : undefined })
                   }
-                  value={search.sort ?? "oldest"}
+                  value={grouping}
                 >
-                  {TASK_SORTS.map((sort) => (
-                    <RadioRow key={sort} value={sort}>
-                      {TASK_SORT_LABELS[sort]}
+                  <RadioRow value="status">Status</RadioRow>
+                  <RadioRow value="priority">Priority</RadioRow>
+                </MenuRadioGroup>
+              </MenuGroup>
+              <MenuSeparator />
+              <MenuGroup>
+                <MenuGroupLabel>Sort by</MenuGroupLabel>
+                <MenuRadioGroup
+                  onValueChange={(next: TaskSort) =>
+                    onChange({ sort: next === "updated" ? undefined : next })
+                  }
+                  value={sort}
+                >
+                  {TASK_SORTS.map((option) => (
+                    <RadioRow key={option} value={option}>
+                      {TASK_SORT_LABELS[option]}
                     </RadioRow>
                   ))}
                 </MenuRadioGroup>

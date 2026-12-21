@@ -81,9 +81,9 @@ vi.mock("~/shell/lazy-dialogs", () => ({ NewTaskDialog: () => null }));
 vi.mock("~/components/avatar", () => ({
   Avatar: ({ size }: { size: string }) => <span data-avatar-size={size} />,
 }));
-vi.mock("~/components/task-state", () => ({
-  TaskStateGlyph: () => null,
-  taskStateLabel: (status: string) =>
+vi.mock("~/components/task-status", () => ({
+  TaskStatusGlyph: () => null,
+  taskStatusLabel: (status: string) =>
     ({
       backlog: "Backlog",
       todo: "Todo",

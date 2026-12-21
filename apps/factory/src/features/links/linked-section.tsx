@@ -20,7 +20,7 @@ import {
 import { Suspense, useEffect, useRef, useState } from "react";
 
 import { Avatar } from "~/components/avatar";
-import { TaskStateGlyph, taskStateLabel } from "~/components/task-state";
+import { TaskStatusGlyph, taskStatusLabel } from "~/components/task-status";
 import { isPrivateLink, type LinkView, type ReadableLink } from "~/data/queries";
 import { useUnlinkMutation } from "~/features/chat/mutations";
 import { NewTaskDialog } from "~/shell/lazy-dialogs";
@@ -216,7 +216,7 @@ function LinkRow({
           {item.kind === "thread" ? (
             <MessagesSquareIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
           ) : item.status ? (
-            <TaskStateGlyph state={item.status} tooltip={false} />
+            <TaskStatusGlyph status={item.status} tooltip={false} />
           ) : (
             <ListTodoIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
           )}
@@ -243,7 +243,7 @@ function LinkRow({
                     item.status === "in_review" && "text-success-foreground",
                   )}
                 >
-                  {taskStateLabel(item.status)}
+                  {taskStatusLabel(item.status)}
                 </span>
               ) : null}
               {actor ? (

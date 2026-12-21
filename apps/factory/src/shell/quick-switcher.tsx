@@ -21,16 +21,22 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "~/lib/router";
 import {
   ActivityIcon,
+  CircleDotIcon,
   FilesIcon,
   InboxIcon,
   KeyboardIcon,
   LayoutListIcon,
+  LinkIcon,
   ListTodoIcon,
   MessagesSquareIcon,
   PlusIcon,
   SettingsIcon,
+  SignalHighIcon,
   SquarePenIcon,
   SunMoonIcon,
+  TagIcon,
+  UserIcon,
+  UserRoundCheckIcon,
 } from "lucide-react";
 import { useState, useSyncExternalStore } from "react";
 
@@ -46,8 +52,10 @@ import { openBrowseChannels } from "~/features/channels/channel-dialogs-store";
 import { SearchResultRow } from "~/features/search/search-results";
 import { useMessageSearch } from "~/features/search/queries";
 import { SearchLanguageHint } from "~/features/search/search-hint";
-import { TaskStateGlyph } from "~/components/task-state";
+import { TaskStatusGlyph } from "~/components/task-status";
 import { rootTitle, useOpenRoot } from "~/features/search/root-link";
+import { copyWithToast, taskLink } from "~/features/tasks/task-header-controls";
+import { openTask, runOnOpenTask, type TaskMenu } from "~/features/tasks/task-keys";
 import { threadSearch } from "~/lib/navigation";
 import { useAppearance } from "~/lib/theme";
 
@@ -59,6 +67,7 @@ import {
   type SwitcherAction,
   type SwitcherItem,
   type SwitcherPage,
+  type SwitcherTaskAction,
 } from "./quick-switcher-model";
 import { useShell } from "./shell-context";
 import { nextTheme, themeLabel } from "./theme-choice";
@@ -116,12 +125,15 @@ function SwitcherContent({ initialQuery, onClose }: { initialQuery: string; onCl
   const search = useMessageSearch(board, query);
   const { data: activity } = useQuery(activityQuery(board, undefined));
   const listMaxHeight = useListMaxHeight();
+  // The task open in the right panel when the switcher opened, if you may change it.
+  const [task] = useState(openTask);
   const groups = buildSwitcherGroups({
     query,
     channels: shell.sidebar.channels,
     people,
     messages: search.results,
     recent: pickRecentRoots(activity?.rows ?? []),
+    task: task?.id ?? null,
   });
 
   const openPage = (page: SwitcherPage) => {
@@ -137,6 +149,20 @@ function SwitcherContent({ initialQuery, onClose }: { initialQuery: string; onCl
     if (action === "files") shell.openFiles("all");
     if (action === "change-theme") setTheme(nextTheme(theme));
     if (action === "shortcuts") shell.openShortcuts();
+  };
+  // A menu opens once the switcher has closed, so the switcher's closing focus cannot close it.
+  const runTaskAction = (action: SwitcherTaskAction) => {
+    if (!task) return;
+    if (action === "task-copy-link") {
+      void copyWithToast(taskLink(task.board, task.id), `Copied the link to #${task.id}`);
+      return;
+    }
+    window.setTimeout(() => {
+      runOnOpenTask((handlers) => {
+        if (action === "task-assign-me") handlers.assignToMe();
+        else handlers.openMenu(TASK_ACTION_MENUS[action]);
+      });
+    }, 0);
   };
   const run = (item: SwitcherItem) => {
     onClose();
@@ -175,6 +201,9 @@ function SwitcherContent({ initialQuery, onClose }: { initialQuery: string; onCl
       }
       case "action":
         runAction(item.action);
+        return;
+      case "task-action":
+        runTaskAction(item.action);
         return;
     }
   };
@@ -306,6 +335,25 @@ const ACTION_ICONS = {
   shortcuts: KeyboardIcon,
 } as const;
 
+const TASK_ACTION_MENUS = {
+  "task-status": "status",
+  "task-priority": "priority",
+  "task-assign": "assignee",
+  "task-label": "labels",
+} as const satisfies Record<
+  Exclude<SwitcherTaskAction, "task-assign-me" | "task-copy-link">,
+  TaskMenu
+>;
+
+const TASK_ACTION_ICONS = {
+  "task-status": CircleDotIcon,
+  "task-priority": SignalHighIcon,
+  "task-assign": UserIcon,
+  "task-assign-me": UserRoundCheckIcon,
+  "task-label": TagIcon,
+  "task-copy-link": LinkIcon,
+} as const;
+
 function SwitcherRow({ board, item, query }: { board: string; item: SwitcherItem; query: string }) {
   const { theme } = useAppearance();
   switch (item.kind) {
@@ -364,7 +412,9 @@ function SwitcherRow({ board, item, query }: { board: string; item: SwitcherItem
               Service
             </Chip>
           )}
-          <CommandShortcut>Assigned tasks</CommandShortcut>
+          <CommandShortcut>
+            {person.kind === "person" ? `Tasks assigned to ${person.name}` : "Assigned tasks"}
+          </CommandShortcut>
         </>
       );
     }
@@ -381,6 +431,16 @@ function SwitcherRow({ board, item, query }: { board: string; item: SwitcherItem
               {themeLabel(theme)} → {themeLabel(nextTheme(theme))}
             </CommandShortcut>
           ) : null}
+        </>
+      );
+    }
+    case "task-action": {
+      const Icon = TASK_ACTION_ICONS[item.action];
+      return (
+        <>
+          <Icon aria-hidden className="size-4" />
+          <span className="min-w-0 flex-1 truncate">{item.label}</span>
+          {item.key ? <CommandShortcut>{item.key}</CommandShortcut> : null}
         </>
       );
     }
@@ -402,7 +462,7 @@ function ThreadRow({ board, number }: { board: string; number: number }) {
     <>
       {data?.root.channel === null ? (
         data.root.task ? (
-          <TaskStateGlyph state={data.root.task.status} className="size-4" />
+          <TaskStatusGlyph status={data.root.task.status} className="size-4" />
         ) : (
           <ListTodoIcon aria-hidden className="size-4 text-muted-foreground" />
         )
@@ -444,7 +504,7 @@ function RecentRow({ board, root }: { board: string; root: RecentRoot }) {
   return (
     <>
       {state ? (
-        <TaskStateGlyph state={state} className="size-4" />
+        <TaskStatusGlyph status={state} className="size-4" />
       ) : channel === null ? (
         <ListTodoIcon aria-hidden className="size-4 text-muted-foreground" />
       ) : (

@@ -212,7 +212,7 @@ describe("mergePages", () => {
 
 describe("eventWords", () => {
   it("reads like a sentence", () => {
-    expect(eventWords(row("task.claimed", { task: true })).sentence).toBe("claimed task #12");
+    expect(eventWords(row("task.claimed", { task: true })).sentence).toBe("started task #12");
     expect(eventWords(row("message.posted", { re: "3", subject: "9" })).sentence).toBe("replied");
     expect(
       eventWords(
@@ -224,6 +224,51 @@ describe("eventWords", () => {
         .sentence,
     ).toBe("assigned task #12 to claude via toan");
     expect(eventWords(row("task.expired", { by: null, task: true })).system).toBe(true);
+  });
+
+  it("words status, priority, assignee and blocker changes", () => {
+    const words = (type: string, payload: Record<string, unknown>, cause?: string) =>
+      eventWords(row(type, { task: true, payload, ...(cause ? { cause } : {}) })).sentence;
+    expect(words("task.status_changed", { from: "todo", to: "in_review" })).toBe(
+      "moved task #12 to In Review",
+    );
+    expect(words("task.priority_changed", { from: "none", to: "urgent" })).toBe(
+      "set the priority of task #12 to Urgent",
+    );
+    expect(words("task.priority_changed", { from: "high", to: "none" })).toBe(
+      "removed the priority of task #12",
+    );
+    expect(words("task.assigned", { from: null, to: "user:avery" })).toBe(
+      "assigned task #12 to avery",
+    );
+    expect(words("task.assigned", { from: "user:avery", to: null })).toBe(
+      "removed the assignee from task #12",
+    );
+    expect(words("task.blockers_changed", { added: ["3", "5"], removed: [] })).toBe(
+      "marked task #12 as blocked by #3 and #5",
+    );
+    expect(words("task.blockers_changed", { added: [], removed: ["3"] })).toBe(
+      "removed #3 from the blockers of task #12",
+    );
+    expect(
+      eventWords(
+        row("task.canceled", { by: null, task: true, payload: { from: "todo" }, cause: "deleted" }),
+      ),
+    ).toMatchObject({ sentence: "task #12 moved to Canceled: it was deleted", system: true });
+  });
+
+  it("never words an event with claims or leases", () => {
+    for (const type of [
+      "task.claimed",
+      "task.renewed",
+      "task.released",
+      "task.failed",
+      "task.expired",
+      "task.ready",
+      "task.blocked",
+    ]) {
+      expect(eventWords(row(type, { task: true })).sentence).not.toMatch(/claim|lease|hold/i);
+    }
   });
 
   it("names personal link changes by the subject's kind and migration events as system news", () => {

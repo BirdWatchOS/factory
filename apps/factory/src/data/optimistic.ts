@@ -5,8 +5,14 @@
 // Every function here builds new objects and returns the input itself when nothing changed, so
 // unrelated rows keep their identity and do not re-render.
 import type { OptimisticLocalStore } from "~/data/local-store";
-import { api, type FunctionReference, type FunctionReturnType } from "~/lib/api";
-import { titleOf, type MessageView, type TaskState, type TaskView } from "~/lib/board";
+import { api, type FunctionArgs, type FunctionReference, type FunctionReturnType } from "~/lib/api";
+import {
+  titleOf,
+  type MessageView,
+  type TaskPriority,
+  type TaskState,
+  type TaskView,
+} from "~/lib/board";
 
 // ---------- shapes ----------
 
@@ -177,7 +183,12 @@ export interface PendingPost {
   labels?: Record<string, string>;
   idempotencyKey: string;
   /** createTask: the new root is a task. */
-  task?: { blockedBy?: string[]; assignee?: string | null };
+  task?: {
+    blockedBy?: string[];
+    assignee?: string | null;
+    status?: TaskState;
+    priority?: TaskPriority;
+  };
   /** The files it carries, as this tab uploaded them (features/files/local-previews.ts). */
   attachments?: NonNullable<MessageView["attachments"]>;
 }
@@ -189,23 +200,29 @@ export function mentionsIn(text: string): string[] {
   return [...new Set(Array.from(text.matchAll(MENTION), (m) => m[1]!))];
 }
 
-/** A newly created task starts in Todo; blockers do not change its status. */
+/** A newly created task: Todo unless its creator picked another status; blockers change nothing. */
 export function newTaskView(
   me: Actor,
   now: number,
-  input: { blockedBy?: string[]; assignee?: string | null } = {},
+  input: {
+    blockedBy?: string[];
+    assignee?: string | null;
+    status?: TaskState;
+    priority?: TaskPriority;
+  } = {},
 ): TaskView {
+  const status = input.status ?? "todo";
   return {
-    status: "todo",
+    status,
     statusChangedAt: now,
     assignee: input.assignee ?? null,
-    priority: "none",
+    priority: input.priority ?? "none",
     createdBy: me.actor,
     blockedBy: (input.blockedBy ?? []).map((id) => ({ id, status: "todo" })),
     blocking: 0,
     run: null,
-    completedAt: null,
-    canceledAt: null,
+    completedAt: status === "done" ? now : null,
+    canceledAt: status === "canceled" ? now : null,
     updatedAt: now,
   };
 }
@@ -354,10 +371,7 @@ export function deletedMessage(message: MessageView, me: Actor, now: number): Me
   };
   delete next.reactionGlyphs;
   if (next.task && next.task.status !== "done" && next.task.status !== "canceled") {
-    next = withTask(
-      next,
-      applyTaskTransition(next.task, { kind: "status", status: "canceled" }, me, now),
-    );
+    next = withTask(next, applyTaskUpdate(next.task, { status: "canceled" }, me, now));
   }
   return next;
 }
@@ -499,47 +513,71 @@ export function addPendingPost(
 
 // ---------- tasks ----------
 
-export type TaskTransition =
-  | { kind: "status"; status: TaskState }
-  | { kind: "assign"; assignee: string | null }
-  | { kind: "needs"; needs: string[]; blockedBy?: TaskView["blockedBy"] };
+/**
+ * One change to a task, as updateTask and setBlockers take it: any of status, assignee (null
+ * clears) and priority, or the full new list of blockers.
+ */
+export interface TaskChange {
+  status?: TaskState;
+  assignee?: string | null;
+  priority?: TaskPriority;
+  /** The blockers' IDs after the change. */
+  blockedBy?: readonly string[];
+}
 
-/** Mirrors backend task updates. The server remains the judge on write completion. */
-export function applyTaskTransition(
+const STARTED: readonly TaskState[] = ["in_progress", "in_review"];
+
+/**
+ * A task after a change, as the server makes it (lib/tasks.ts updateTask): a status move sets its
+ * times, and a move into In Progress or In Review assigns the mover when nobody is assigned
+ * (Linear's "assign to self when started"). Returns the task itself when nothing changes.
+ * `statuses` gives a new blocker's status when the cache knows it.
+ */
+export function applyTaskUpdate(
   task: TaskView,
-  change: TaskTransition,
+  change: TaskChange,
   me: Actor,
   now: number,
+  statuses: (id: string) => TaskState | undefined = () => undefined,
 ): TaskView {
-  switch (change.kind) {
-    case "status":
-      if (task.status === change.status) return task;
-      return {
-        ...task,
-        status: change.status,
-        statusChangedAt: now,
-        updatedAt: now,
-        completedAt: change.status === "done" ? now : null,
-        canceledAt: change.status === "canceled" ? now : null,
-        assignee:
-          task.assignee ??
-          (["in_progress", "in_review"].includes(change.status) ? me.principal : null),
-      };
-    case "assign":
-      return task.assignee === change.assignee
-        ? task
-        : { ...task, assignee: change.assignee, updatedAt: now };
-    case "needs":
-      return {
-        ...task,
-        updatedAt: now,
-        blockedBy: change.needs.map(
-          (id) =>
-            task.blockedBy.find((b) => b.id === id) ??
-            change.blockedBy?.find((b) => b.id === id) ?? { id, status: "todo" },
-        ),
-      };
+  let next = task;
+  const set = (patch: Partial<TaskView>) => {
+    next = { ...next, ...patch, updatedAt: now };
+  };
+  if (change.status !== undefined && change.status !== task.status) {
+    set({
+      status: change.status,
+      statusChangedAt: now,
+      completedAt: change.status === "done" ? now : null,
+      canceledAt: change.status === "canceled" ? now : null,
+    });
+    if (
+      change.assignee === undefined &&
+      next.assignee === null &&
+      STARTED.includes(change.status)
+    ) {
+      set({ assignee: me.principal });
+    }
   }
+  if (change.assignee !== undefined && change.assignee !== next.assignee) {
+    set({ assignee: change.assignee });
+  }
+  if (change.priority !== undefined && change.priority !== next.priority) {
+    set({ priority: change.priority });
+  }
+  if (change.blockedBy !== undefined) {
+    const ids = change.blockedBy;
+    const same =
+      ids.length === task.blockedBy.length && ids.every((id, i) => task.blockedBy[i]?.id === id);
+    if (!same) {
+      set({
+        blockedBy: ids.map(
+          (id) => task.blockedBy.find((b) => b.id === id) ?? { id, status: statuses(id) ?? "todo" },
+        ),
+      });
+    }
+  }
+  return next;
 }
 
 /** A message with its task replaced, keeping the board.task label in step. */
@@ -548,7 +586,7 @@ export function withTask(message: MessageView, task: TaskView): MessageView {
   return { ...message, task, labels: { ...message.labels, "board.task": task.status } };
 }
 
-/** Statuses selected by a task list query. */
+/** Statuses selected by a task list query's `status`, or null for every status. */
 export function statesListed(status: unknown): readonly TaskState[] | null {
   if (status === undefined || status === "active") return ACTIVE_STATES;
   if (status === "open") return OPEN_STATES;
@@ -556,30 +594,25 @@ export function statesListed(status: unknown): readonly TaskState[] | null {
   return typeof status === "string" ? (status.split(",") as TaskState[]) : [];
 }
 
-/** Task counts after one task moves from one state to another. */
+/** Task counts after one task moves from one status to another. */
 export function moveCount<C extends Record<string, number>>(
   counts: C,
   from: TaskState,
   to: TaskState,
 ): C {
   if (from === to) return counts;
-  const next: Record<string, number> = { ...counts };
-  const bump = (key: string, by: number) => {
-    if (key in next) next[key] = Math.max(0, (next[key] ?? 0) + by);
-  };
-  bump(from, -1);
-  bump(to, 1);
-  const wasOpen = ACTIVE_STATES.includes(from);
-  const isOpen = ACTIVE_STATES.includes(to);
-  if (wasOpen !== isOpen) bump("active", isOpen ? 1 : -1);
-  return next as C;
+  return addCount(addCount(counts, from, -1), to, 1);
 }
 
-/** Task counts after a new task in `state`. */
-export function addCount<C extends Record<string, number>>(counts: C, state: TaskState): C {
+/** Task counts with one task more (or, with by = -1, one fewer) in `state`. */
+export function addCount<C extends Record<string, number>>(
+  counts: C,
+  state: TaskState,
+  by: 1 | -1 = 1,
+): C {
   const next: Record<string, number> = { ...counts };
   const bump = (key: string) => {
-    if (key in next) next[key] = (next[key] ?? 0) + 1;
+    if (key in next) next[key] = Math.max(0, (next[key] ?? 0) + by);
   };
   bump(state);
   bump("all");
@@ -589,130 +622,178 @@ export function addCount<C extends Record<string, number>>(counts: C, state: Tas
 
 type TasksData = FunctionReturnType<typeof api.board.tasks>;
 type Summary = TasksData["tasks"][number];
+type TasksQueryArgs = Partial<FunctionArgs<typeof api.board.tasks>>;
 
-/** A `tasks` list after a task changed: it leaves lists that no longer show its state. */
-export function tasksListAfterChange(
-  list: TasksData,
-  args: { status?: string },
-  id: string,
-  from: TaskState,
-  to: TaskState,
-): TasksData {
-  const listed = statesListed(args.status);
-  const index = list.tasks.findIndex((s) => s.root.id === id);
-  let tasks = list.tasks;
-  if (index >= 0 && listed && !listed.includes(to)) {
-    tasks = tasks.filter((_, i) => i !== index);
-  }
-  const counts = moveCount(list.counts, from, to);
-  return tasks === list.tasks && counts === list.counts ? list : { ...list, tasks, counts };
-}
-
-/** A `tasks` list with a task added in order of its number, when the list shows its state. */
-export function tasksListWithTask(
-  list: TasksData,
-  args: Record<string, unknown>,
-  summary: Summary,
-): TasksData {
-  const state = summary.root.task?.status;
-  if (!state) return list;
-  const counts = addCount(list.counts, state);
-  const listed = statesListed(args.status);
-  const filtered = [
-    "channel",
-    "labels",
-    "assignee",
-    "creator",
-    "priority",
-    "blocked",
-    "q",
-    "run",
-  ].some((k) => args[k] !== undefined);
-  if (
-    (listed && !listed.includes(state)) ||
-    filtered ||
-    list.tasks.some((s) => s.root.id === summary.root.id)
-  ) {
-    return { ...list, counts };
-  }
-  const n = Number(summary.root.id);
-  const at = list.tasks.findIndex((s) => Number(s.root.id) > n);
-  const tasks =
-    at < 0
-      ? [...list.tasks, summary]
-      : [...list.tasks.slice(0, at), summary, ...list.tasks.slice(at)];
-  return { ...list, tasks, counts };
+function principalPart(actor: string): string {
+  return actor.split("+", 1)[0] ?? actor;
 }
 
 /**
- * Applies a task change everywhere at once: the message in every view, the task's place in
- * the task lists and every count (task lists and the sidebar's open tasks).
+ * Whether a task's root fits a `tasks` query's filters, as the server reads them (lib/reads.ts
+ * taskFilterSql): true, false, or null when only the server can tell (text search, a channel).
+ * `skip` leaves one filter out, as the counts do: status counts ignore the status filter and
+ * priority counts the priority filter.
  */
-export function patchTaskEverywhere(
-  store: OptimisticLocalStore,
-  board: string,
-  id: string,
-  change: TaskTransition,
+export function taskMatchesArgs(
+  args: TasksQueryArgs,
+  root: MessageView,
   me: Actor,
-  now: number,
-): void {
-  const current = findMessage(store, board, id)?.task;
-  if (!current) return;
-  const resolved: TaskTransition =
-    change.kind === "needs"
-      ? {
-          ...change,
-          blockedBy: change.needs.map((id) => ({
-            id,
-            status:
-              findMessage(store, board, id)?.task?.status ??
-              current.blockedBy.find((b) => b.id === id)?.status ??
-              "todo",
-          })),
-        }
-      : change;
-  const next = applyTaskTransition(current, resolved, me, now);
-  if (next === current) return;
-  patchMessageEverywhere(store, board, id, (m) => withTask(m, next));
-  for (const { args, value } of store.getAllQueries(api.board.tasks)) {
-    if (!value || args.board !== board) continue;
-    let updated = tasksListAfterChange(value, args, id, current.status, next.status);
-    if (args.assignee && value.tasks.some((s) => s.root.id === id)) {
-      const assignee =
-        args.assignee === "me" ? me.principal : args.assignee === "none" ? null : args.assignee;
-      if (next.assignee !== assignee)
-        updated = { ...updated, tasks: updated.tasks.filter((s) => s.root.id !== id) };
-    }
-    if (updated !== value) store.setQuery(api.board.tasks, args, updated);
+  skip?: "status" | "priority",
+): boolean | null {
+  const task = root.task;
+  if (!task || root.deleted) return false;
+  if (skip !== "status") {
+    const listed = statesListed(args.status);
+    if (listed && !listed.includes(task.status)) return false;
   }
-  for (const { args, value } of store.getAllQueries(api.board.sidebar)) {
-    if (!value || args.board !== board) continue;
-    const wasActive = ACTIVE_STATES.includes(current.status);
-    const isActive = ACTIVE_STATES.includes(next.status);
-    const assignedBefore = wasActive && current.assignee === me.principal;
-    const assignedAfter = isActive && next.assignee === me.principal;
-    store.setQuery(api.board.sidebar, args, {
-      ...value,
-      openTasks: {
-        active: Math.max(0, value.openTasks.active + Number(isActive) - Number(wasActive)),
-        assignedToMe: Math.max(
-          0,
-          value.openTasks.assignedToMe + Number(assignedAfter) - Number(assignedBefore),
-        ),
-      },
-    });
+  if (skip !== "priority" && args.priority) {
+    if (!args.priority.split(",").includes(task.priority)) return false;
+  }
+  if (args.assignee) {
+    const who =
+      args.assignee === "me"
+        ? me.principal
+        : args.assignee === "none"
+          ? null
+          : principalPart(args.assignee);
+    if (task.assignee !== who) return false;
+  }
+  if (args.creator) {
+    const who = args.creator === "me" ? me.principal : principalPart(args.creator);
+    if (principalPart(task.createdBy) !== who) return false;
+  }
+  if (args.blocked && !task.blockedBy.some((b) => OPEN_STATES.includes(b.status))) return false;
+  for (const [key, value] of Object.entries(args.labels ?? {})) {
+    const have = key === "board.task" ? task.status : root.labels[key];
+    if (have === undefined || !value.split("|").includes(have)) return false;
+  }
+  if (args.run === "active" && !(task.run && task.run.state !== "ended")) return false;
+  if (
+    args.run === "failed" &&
+    !(task.run?.outcome && task.run.outcome !== "completed" && task.run.seenAt === null)
+  ) {
+    return false;
+  }
+  if ((args.q && args.q.trim()) || args.channel) return null;
+  return true;
+}
+
+const PRIORITY_RANK: Record<TaskPriority, number> = {
+  urgent: 1,
+  high: 2,
+  medium: 3,
+  low: 4,
+  none: 5,
+};
+
+function taskNumber(summary: Summary): number {
+  const n = Number(summary.root.id);
+  // A task still on its way to the server has no number yet: it sorts as the newest.
+  return Number.isFinite(n) ? n : Number.MAX_SAFE_INTEGER;
+}
+
+/** The order a `tasks` query's sort gives (lib/reads.ts SORTS): negative when a comes first. */
+export function compareTasks(a: Summary, b: Summary, sort: string | undefined): number {
+  const ta = a.root.task,
+    tb = b.root.task;
+  if (!ta || !tb) return 0;
+  const newest = (x: number, y: number) => y - x || taskNumber(b) - taskNumber(a);
+  switch (sort) {
+    case "created":
+      return newest(a.root.createdAt, b.root.createdAt);
+    case "created_asc":
+      return a.root.createdAt - b.root.createdAt || taskNumber(a) - taskNumber(b);
+    case "status_changed":
+      return newest(ta.statusChangedAt ?? a.root.createdAt, tb.statusChangedAt ?? b.root.createdAt);
+    case "priority":
+      return (
+        PRIORITY_RANK[ta.priority] - PRIORITY_RANK[tb.priority] ||
+        newest(ta.updatedAt, tb.updatedAt)
+      );
+    default:
+      return newest(ta.updatedAt, tb.updatedAt);
   }
 }
 
-/** Counts a new task everywhere: task lists and the sidebar's open tasks. */
-export function addTaskEverywhere(
-  store: OptimisticLocalStore,
-  board: string,
-  root: MessageView,
-): void {
-  const state = root.task?.status;
-  if (!state) return;
-  const summary: Summary = {
+/** The list with `summary` put in its sorted place. */
+function insertSorted(list: readonly Summary[], summary: Summary, sort: string | undefined) {
+  const at = list.findIndex((other) => compareTasks(summary, other, sort) < 0);
+  return at < 0 ? [...list, summary] : [...list.slice(0, at), summary, ...list.slice(at)];
+}
+
+/** Counts after a task changed from `before` to `after`, for the lists whose filters it fits. */
+function countsAfter(
+  list: TasksData,
+  args: TasksQueryArgs,
+  before: MessageView | null,
+  after: MessageView,
+  me: Actor,
+): Pick<TasksData, "counts" | "priorityCounts"> {
+  let { counts, priorityCounts } = list;
+  const statusFit = (root: MessageView | null) =>
+    root ? taskMatchesArgs(args, root, me, "status") : false;
+  const priorityFit = (root: MessageView | null) =>
+    root ? taskMatchesArgs(args, root, me, "priority") : false;
+  const from = before?.task,
+    to = after.task!;
+  const sb = statusFit(before),
+    sa = statusFit(after);
+  if (sb !== null && sa !== null) {
+    if (sb && from) counts = addCount(counts, from.status, -1);
+    if (sa) counts = addCount(counts, to.status, 1);
+  }
+  const pb = priorityFit(before),
+    pa = priorityFit(after);
+  if (pb !== null && pa !== null) {
+    const next = { ...priorityCounts };
+    if (pb && from) next[from.priority] = Math.max(0, next[from.priority] - 1);
+    if (pa) next[to.priority] += 1;
+    priorityCounts = next;
+  }
+  return { counts, priorityCounts };
+}
+
+/**
+ * A `tasks` list after a task changed from `before` (null for a new task) to `after`: it leaves
+ * lists whose filters it no longer fits, joins the first page of lists it now fits in its sorted
+ * place, and every count follows. A later page (args.next) never gains a row.
+ */
+export function tasksListAfterUpdate(
+  list: TasksData,
+  args: TasksQueryArgs,
+  before: MessageView | null,
+  summary: Summary,
+  me: Actor,
+): TasksData {
+  const after = summary.root;
+  const id = after.id;
+  const index = list.tasks.findIndex((s) => s.root.id === id);
+  const fits = taskMatchesArgs(args, after, me);
+  let tasks = list.tasks;
+  if (index >= 0) {
+    if (fits === false) tasks = tasks.filter((_, i) => i !== index);
+    else {
+      const rest = tasks.filter((_, i) => i !== index);
+      tasks = insertSorted(rest, { ...list.tasks[index]!, root: after }, args.sort);
+    }
+  } else if (fits === true && !args.next) {
+    tasks = insertSorted(tasks, summary, args.sort);
+  }
+  const { counts, priorityCounts } = countsAfter(list, args, before, after, me);
+  if (tasks === list.tasks && counts === list.counts && priorityCounts === list.priorityCounts) {
+    return list;
+  }
+  return { ...list, tasks, counts, priorityCounts };
+}
+
+/** The summary the task lists show for a root: a loaded one when any list has it. */
+function summaryFor(store: OptimisticLocalStore, board: string, root: MessageView): Summary {
+  for (const { args, value } of store.getAllQueries(api.board.tasks)) {
+    if (!value || args.board !== board) continue;
+    const found = value.tasks.find((s) => s.root.id === root.id);
+    if (found) return { ...found, root };
+  }
+  return {
     root,
     title: root.title ?? titleOf(root.text),
     linked: { tasks: [], threads: [], taskCount: 0, threadCount: 0, privateCount: 0 },
@@ -720,21 +801,109 @@ export function addTaskEverywhere(
     last: null,
     lastActivityAt: root.createdAt,
   };
+}
+
+/** The sidebar's task counts after a task changed from `before` (null: new) to `after`. */
+function sidebarAfter(
+  sidebar: SidebarData,
+  before: TaskView | null,
+  after: TaskView,
+  me: Actor,
+): SidebarData {
+  const active = (task: TaskView | null) => Boolean(task && ACTIVE_STATES.includes(task.status));
+  const mine = (task: TaskView | null) => active(task) && task?.assignee === me.principal;
+  const activeBy = Number(active(after)) - Number(active(before));
+  const mineBy = Number(mine(after)) - Number(mine(before));
+  if (activeBy === 0 && mineBy === 0) return sidebar;
+  return {
+    ...sidebar,
+    openTasks: {
+      active: Math.max(0, sidebar.openTasks.active + activeBy),
+      assignedToMe: Math.max(0, sidebar.openTasks.assignedToMe + mineBy),
+    },
+  };
+}
+
+/** A thread's links, blockers and dependents with a task's new status. */
+function threadWithTaskStatus(thread: ThreadData, id: string, status: TaskState): ThreadData {
+  let changed = false;
+  const relink = <T extends object>(items: readonly T[]): T[] =>
+    items.map((item) => {
+      const ref = item as { id?: string; status?: TaskState };
+      if (ref.id !== id || ref.status === undefined || ref.status === status) return item;
+      changed = true;
+      return { ...item, status };
+    });
+  const links = relink(thread.links);
+  const needs = relink(thread.needs);
+  const dependents = relink(thread.dependents);
+  return changed ? { ...thread, links, needs, dependents } : thread;
+}
+
+/**
+ * Applies a task change everywhere at once: the message in every view, the task's place in
+ * every task list (it moves between status and priority groups) with their counts, the
+ * sidebar's task counts, and the task's status where other threads list it.
+ */
+export function patchTaskEverywhere(
+  store: OptimisticLocalStore,
+  board: string,
+  id: string,
+  change: TaskChange,
+  me: Actor,
+  now: number,
+): void {
+  const message = findMessage(store, board, id);
+  const current = message?.task;
+  if (!message || !current) return;
+  const next = applyTaskUpdate(
+    current,
+    change,
+    me,
+    now,
+    (blocker) => findMessage(store, board, blocker)?.task?.status,
+  );
+  if (next === current) return;
+  patchMessageEverywhere(store, board, id, (m) => withTask(m, next));
+  const after = withTask(message, next);
+  const summary = summaryFor(store, board, after);
   for (const { args, value } of store.getAllQueries(api.board.tasks)) {
     if (!value || args.board !== board) continue;
-    store.setQuery(api.board.tasks, args, tasksListWithTask(value, args, summary));
+    const updated = tasksListAfterUpdate(value, args, message, summary, me);
+    if (updated !== value) store.setQuery(api.board.tasks, args, updated);
   }
   for (const { args, value } of store.getAllQueries(api.board.sidebar)) {
     if (!value || args.board !== board) continue;
-    store.setQuery(api.board.sidebar, args, {
-      ...value,
-      openTasks: {
-        active: value.openTasks.active + Number(ACTIVE_STATES.includes(state)),
-        assignedToMe:
-          value.openTasks.assignedToMe +
-          Number(ACTIVE_STATES.includes(state) && root.task?.assignee === root.author.principal),
-      },
-    });
+    const updated = sidebarAfter(value, current, next, me);
+    if (updated !== value) store.setQuery(api.board.sidebar, args, updated);
+  }
+  if (next.status !== current.status) {
+    for (const { args, value } of store.getAllQueries(api.board.thread)) {
+      if (!value || args.board !== board) continue;
+      const updated = threadWithTaskStatus(value, id, next.status);
+      if (updated !== value) store.setQuery(api.board.thread, args, updated);
+    }
+  }
+}
+
+/** Counts a new task everywhere: task lists and the sidebar's task counts. */
+export function addTaskEverywhere(
+  store: OptimisticLocalStore,
+  board: string,
+  root: MessageView,
+  me: Actor = { actor: root.author.actor, principal: root.author.principal },
+): void {
+  const task = root.task;
+  if (!task) return;
+  const summary = summaryFor(store, board, root);
+  for (const { args, value } of store.getAllQueries(api.board.tasks)) {
+    if (!value || args.board !== board) continue;
+    if (value.tasks.some((s) => s.root.id === root.id)) continue;
+    store.setQuery(api.board.tasks, args, tasksListAfterUpdate(value, args, null, summary, me));
+  }
+  for (const { args, value } of store.getAllQueries(api.board.sidebar)) {
+    if (!value || args.board !== board) continue;
+    store.setQuery(api.board.sidebar, args, sidebarAfter(value, null, task, me));
   }
 }
 
@@ -751,7 +920,7 @@ export function removeMessageEverywhere(
 ): void {
   const found = findMessage(store, board, id);
   if (found?.task && found.task.status !== "done" && found.task.status !== "canceled") {
-    patchTaskEverywhere(store, board, id, { kind: "status", status: "canceled" }, me, now);
+    patchTaskEverywhere(store, board, id, { status: "canceled" }, me, now);
   }
   patchMessageEverywhere(store, board, id, (m) => (m.deleted ? m : deletedMessage(m, me, now)));
   if (found?.re === null) {

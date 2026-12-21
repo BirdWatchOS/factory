@@ -1,13 +1,21 @@
 // What each event says, in plain words. The headline reads "<who> <sentence>", and so does each
 // of the story's earlier events when the row is expanded.
-import { actorName, type ActivityRow } from "~/lib/board";
+import { PRIORITY_LIST_ORDER, taskPriorityLabel } from "~/components/task-priority";
+import { taskStatusLabel } from "~/components/task-status";
+import {
+  actorName,
+  type ActivityRow,
+  TASK_STATES,
+  type TaskPriority,
+  type TaskState,
+} from "~/lib/board";
 
 export interface EventWords {
   /** After the actor's name: "completed the task", "replied". For system events, a whole line. */
   sentence: string;
   /** Text worth showing under the headline: a reason, a result or a question. */
   detail: string | null;
-  /** Happened on its own (a lease ran out, needs were met): no person to name. */
+  /** Happened on its own (a deleted task left its blockers): no person to name. */
   system: boolean;
   /** Left out of the story's earlier events, such as a repeat of the headline's own news. */
   quiet: boolean;
@@ -21,6 +29,14 @@ function list(value: unknown): string[] {
   return Array.isArray(value)
     ? value.filter((item): item is string => typeof item === "string")
     : [];
+}
+
+function taskStatusOf(value: unknown): TaskState | null {
+  return TASK_STATES.find((status) => status === value) ?? null;
+}
+
+function priorityOf(value: unknown): TaskPriority | null {
+  return PRIORITY_LIST_ORDER.find((priority) => priority === value) ?? null;
 }
 
 /** "#3, #5 and #8". */
@@ -83,16 +99,61 @@ export function eventWords(
       };
     case "task.created":
       return { ...base, sentence: `created ${task}` };
+    case "task.status_changed": {
+      const to = taskStatusOf(payload.to);
+      return to
+        ? { ...base, sentence: `moved ${task} to ${taskStatusLabel(to)}` }
+        : { ...base, sentence: `changed the status of ${task}` };
+    }
+    case "task.priority_changed": {
+      const to = priorityOf(payload.to);
+      return !to || to === "none"
+        ? { ...base, sentence: `removed the priority of ${task}` }
+        : { ...base, sentence: `set the priority of ${task} to ${taskPriorityLabel(to)}` };
+    }
+    case "task.assigned": {
+      // `to` today; tasks assigned before statuses carry `for`.
+      const to = text(payload.to) ?? text(payload.for);
+      if (!to) return { ...base, sentence: `removed the assignee from ${task}` };
+      // Starting an unassigned task assigns it to whoever started it.
+      if (event.cause === "started") {
+        return { ...base, sentence: `${actorName(to)} took ${task}`, system: true, quiet: true };
+      }
+      return { ...base, sentence: `assigned ${task} to ${actorName(to)}` };
+    }
+    case "task.blockers_changed": {
+      const added = list(payload.added);
+      const removed = list(payload.removed);
+      if (event.cause === "deleted" && removed.length > 0) {
+        return {
+          ...base,
+          sentence: `${numberList(removed)} no longer blocks ${task}: it was deleted`,
+          system: true,
+        };
+      }
+      if (added.length > 0 && removed.length === 0) {
+        return { ...base, sentence: `marked ${task} as blocked by ${numberList(added)}` };
+      }
+      if (removed.length > 0 && added.length === 0) {
+        return { ...base, sentence: `removed ${numberList(removed)} from the blockers of ${task}` };
+      }
+      return { ...base, sentence: `changed the blockers of ${task}` };
+    }
+    case "task.canceled":
+      return event.cause === "deleted"
+        ? { ...base, sentence: `${task} moved to Canceled: it was deleted`, system: true }
+        : { ...base, sentence: `canceled ${task}`, detail: text(payload.reason) };
+    // Events from before tasks had statuses, worded for today's tasks.
     case "task.claimed":
-      return { ...base, sentence: `claimed ${task}` };
+      return { ...base, sentence: `started ${task}` };
     case "task.renewed":
-      return { ...base, sentence: `renewed the claim on ${task}`, quiet: true };
+      return { ...base, sentence: `kept working on ${task}`, quiet: true };
     case "task.released":
-      return { ...base, sentence: `released ${task}` };
+      return { ...base, sentence: `stopped working on ${task}` };
     case "task.completed":
       return { ...base, sentence: `completed ${task}`, detail: text(payload.result) };
     case "task.failed":
-      return { ...base, sentence: `failed ${task}`, detail: text(payload.reason) };
+      return { ...base, sentence: `stopped ${task}: it failed`, detail: text(payload.reason) };
     case "task.blocked": {
       const kind = text(payload.kind);
       const detail = text(payload.reason);
@@ -100,37 +161,27 @@ export function eventWords(
         return { ...base, sentence: `asked a question about ${task}`, detail };
       if (kind === "awaiting_approval")
         return { ...base, sentence: `asked for approval on ${task}`, detail };
-      if (kind === "edited")
-        return { ...base, sentence: `put ${task} on hold after the brief changed`, detail };
-      return { ...base, sentence: `put ${task} on hold`, detail };
+      return { ...base, sentence: `paused ${task}`, detail };
     }
     case "task.unblocked":
       return { ...base, sentence: `resumed ${task}` };
     case "task.reopened":
       return { ...base, sentence: `reopened ${task}` };
-    case "task.canceled":
-      return { ...base, sentence: `canceled ${task}`, detail: text(payload.reason) };
     case "task.expired":
-      return { ...base, sentence: `The claim expired for ${task}`, system: true };
+      return { ...base, sentence: `Work on ${task} stopped`, system: true };
     case "task.ready":
       return {
         ...base,
-        sentence: `Ready to claim ${task}`,
+        sentence: `${task.replace(/^task/, "Task")} could start`,
         system: true,
         // Ready right after it was created or unblocked is not news of its own.
         quiet: event.cause === "created" || event.cause === "unblocked",
       };
-    case "task.assigned": {
-      const to = text(payload.for);
-      return to
-        ? { ...base, sentence: `assigned ${task} to ${actorName(to)}` }
-        : { ...base, sentence: `removed the assignee from ${task}` };
-    }
     case "task.needs_changed": {
       const needs = list(payload.needs);
       return needs.length > 0
-        ? { ...base, sentence: `made ${task} wait for ${numberList(needs)}` }
-        : { ...base, sentence: `removed the dependencies of ${task}` };
+        ? { ...base, sentence: `marked ${task} as blocked by ${numberList(needs)}` }
+        : { ...base, sentence: `removed the blockers of ${task}` };
     }
     default:
       return { ...base, sentence: event.type.replace(/[._]/g, " ") };

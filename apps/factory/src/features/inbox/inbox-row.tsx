@@ -1,5 +1,7 @@
-// One Inbox item: a mention of you, or a task assigned to you. Unread items have a semibold title and a dot. The row opens
-// its thread in the side panel; buttons inside it act without opening anything.
+// One Inbox item: a mention of you, or a task assigned to you. Unread items have a semibold title
+// and a dot. The row opens its thread in the side panel; buttons inside it act without opening
+// anything. An assigned task's status glyph is its status menu, and S, P, A and I change it while
+// the row has focus (features/tasks/task-keys.ts).
 // After t3code@cba2f06 apps/web/src/components/workflows/WorkflowInbox.tsx (one decision per
 // item, acted on in place).
 import { Button } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/button";
@@ -15,14 +17,16 @@ import {
 
 import { MessageTitle } from "~/components/message-text";
 import { Avatar } from "~/components/avatar";
-import { TaskStateGlyph } from "~/components/task-state";
+import { TaskStatusGlyph } from "~/components/task-status";
 import { useMarkChannelRead, useMarkThreadRead } from "~/data/read-state";
 import type { Me } from "~/data/queries";
-import type { MessageView } from "~/lib/board";
+import { type MessageView, rootKind } from "~/lib/board";
 import { taskSearch, threadSearch } from "~/lib/navigation";
 
 import { STORY_LINK, StoryActor, StoryRow } from "../activity/story-row";
 import { restorePreviewMentions } from "../activity/story-text";
+import { taskTargetKey } from "../tasks/task-keys";
+import { StatusMenu, useTaskMenus } from "../tasks/task-menus";
 import { newestInThread, type InboxItem } from "./queries";
 import { RootLink, rootOpenLabel, rootTitle } from "../search/root-link";
 
@@ -93,6 +97,8 @@ export function InboxRow({
           : restorePreviewMentions(item.mention.excerpt ?? "", mentionActors)
       : null;
   const who = item.kind === "mention" ? item.mention.by : null;
+  const editable = item.kind === "assigned" && Boolean(task) && !root.deleted;
+  const { change, control } = useTaskMenus(root, "row", editable);
 
   return (
     <StoryRow
@@ -148,7 +154,10 @@ export function InboxRow({
                 render={
                   <Link
                     to="."
-                    search={(root.channel === null ? taskSearch : threadSearch)(root.id, message)}
+                    search={(rootKind(root) === "task" ? taskSearch : threadSearch)(
+                      root.id,
+                      message,
+                    )}
                   />
                 }
               />
@@ -177,9 +186,18 @@ export function InboxRow({
       avatar={
         who ? (
           <Avatar actor={who} className="size-6" size="sm" />
+        ) : task && editable ? (
+          <span className="grid size-6 shrink-0 place-items-center">
+            <StatusMenu
+              onPick={(status) => change({ status })}
+              place="row"
+              status={task.status}
+              {...control("status")}
+            />
+          </span>
         ) : task ? (
           <span className="grid size-6 shrink-0 place-items-center">
-            <TaskStateGlyph state={task.status} />
+            <TaskStatusGlyph status={task.status} />
           </span>
         ) : (
           <span aria-hidden="true" className="size-6 shrink-0" />
@@ -193,14 +211,14 @@ export function InboxRow({
       subject={
         <>
           {task ? (
-            <TaskStateGlyph className="size-3.5" state={task.status} />
+            <TaskStatusGlyph className="size-3.5" status={task.status} />
           ) : (
             <MessagesSquareIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
           )}
           <Link
             className={`${STORY_LINK} flex min-w-0 flex-1 items-center gap-2 ${item.unread ? "font-semibold text-foreground" : "font-medium text-foreground/80"}`}
             data-inbox-row=""
-            search={(root.channel === null ? taskSearch : threadSearch)(root.id, message)}
+            search={(rootKind(root) === "task" ? taskSearch : threadSearch)(root.id, message)}
             to="."
           >
             <span className="min-w-0 truncate">
@@ -214,6 +232,7 @@ export function InboxRow({
           </Link>
         </>
       }
+      taskTarget={editable ? taskTargetKey("row", root.board, root.id) : undefined}
       title={title}
       unread={item.unread}
     ></StoryRow>

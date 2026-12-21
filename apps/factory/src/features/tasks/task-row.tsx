@@ -1,239 +1,155 @@
+// One row of the Tasks page, as in Linear: priority, number, status, title, the Blocked flag,
+// linked threads, labels, the assignee and when it last changed. The priority icon, the status
+// glyph and the assignee avatar are buttons that open their menus; the rest of the row opens
+// the task. S, P, A and I act on the focused row (task-keys.ts). At phone width the row keeps
+// the priority, the status, the title and the assignee.
 // After t3code@cba2f06 apps/web/src/components/issue/IssueRow.tsx and
 // apps/web/src/components/pullRequest/PullRequestListRow.tsx (title, metadata, trailing signals).
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
 import { SharedTooltipTrigger } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/shared-tooltip";
-import { useQuery } from "@tanstack/react-query";
-import { Link } from "~/lib/router";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { MessagesSquareIcon } from "lucide-react";
 
 import { authorDisplay } from "~/components/actor-name";
-import { Avatar } from "~/components/avatar";
-import { TaskStateGlyph } from "~/components/task-state";
+import { LabelChips } from "~/components/label-chips";
 import { RelativeTime } from "~/components/time";
-import { useActorNames } from "~/features/chat/queries";
-import { boardQuery } from "~/data/board-query";
 import { isPendingId } from "~/data/optimistic";
-import { q, useMe } from "~/data/queries";
-import { type MessageView } from "~/lib/board";
-import { api } from "~/lib/api";
+import { useActorNames } from "~/features/chat/queries";
 import { taskSearch } from "~/lib/navigation";
+import { Link } from "~/lib/router";
 import { formatClock, useTimeZone } from "~/lib/time";
 
 import type { TaskSummary } from "./queries";
+import { taskTargetKey } from "./task-keys";
 import { taskRowReason } from "./task-list-model";
-import { TaskPrimaryAction } from "./task-action-buttons";
-import { taskScopeRights } from "./task-actions";
+import { AssigneeMenu, PriorityMenu, StatusMenu, useTaskMenus } from "./task-menus";
 import { taskTitle } from "./task-title";
 
-const ROW_CLASS =
-  "flex min-w-0 flex-1 items-center gap-3 text-left outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring";
+const ROW_LINK_CLASS =
+  "flex min-w-0 flex-1 items-center text-left outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring";
 
-/** Whether the one-line box cuts its text off, so its tooltip only shows when it adds something. */
-function useTruncated() {
-  const ref = useRef<HTMLSpanElement>(null);
-  const [truncated, setTruncated] = useState(false);
-  useEffect(() => {
-    const node = ref.current;
-    if (!node) return;
-    const measure = () => setTruncated(node.scrollWidth > node.clientWidth);
-    measure();
-    // Width changes and text changes (a new reply count) can both cut the line off.
-    const resize = new ResizeObserver(measure);
-    resize.observe(node);
-    const mutation = new MutationObserver(measure);
-    mutation.observe(node, { characterData: true, childList: true, subtree: true });
-    return () => {
-      resize.disconnect();
-      mutation.disconnect();
-    };
-  }, []);
-  return [ref, truncated] as const;
+/** Words for screen readers after the title: number, assignee, blockers, linked threads. */
+export function rowDescription(summary: TaskSummary, assigneeName: string | null): string {
+  const { root } = summary;
+  const parts = [isPendingId(root.id) ? "Creating" : `#${root.id}`];
+  parts.push(assigneeName ? `assigned to ${assigneeName}` : "no assignee");
+  const reason = taskRowReason(root);
+  if (reason) parts.push(reason.toLowerCase());
+  const threads = (summary.linked?.threadCount ?? 0) + (summary.linked?.privateCount ?? 0);
+  if (threads > 0) parts.push(`${threads} linked ${threads === 1 ? "thread" : "threads"}`);
+  if (summary.replies > 0) {
+    parts.push(`${summary.replies} ${summary.replies === 1 ? "reply" : "replies"}`);
+  }
+  return parts.join(", ");
 }
 
-function RowLines({
-  summary,
-  pending,
-  selected,
-}: {
-  summary: TaskSummary;
-  pending: boolean;
-  selected: boolean;
-}) {
+/** Opens the task panel; its menus stay outside the row link. */
+export function TaskRow({ summary, selected }: { summary: TaskSummary; selected: boolean }) {
   const zone = useTimeZone();
   const names = useActorNames();
   const { root } = summary;
   const task = root.task;
-  const assignee = task?.assignee;
-  const author = assignee ? authorDisplay(assignee, names) : null;
-  const assigneeLabel = author
-    ? `Assigned to ${author.name}${author.via ? ` via ${author.via}` : ""}`
-    : null;
+  const pending = isPendingId(root.id);
+  const editable = Boolean(task) && !pending && !root.deleted;
+  const { change, control } = useTaskMenus(root, "row", editable);
+  if (!task) return null;
+  const assignee = task.assignee;
+  const assigneeName = assignee ? authorDisplay(assignee, names).name : null;
   const reason = taskRowReason(root);
-  const updatedAt = Math.max(task?.updatedAt ?? 0, summary.lastActivityAt);
+  const updatedAt = Math.max(task.updatedAt, summary.lastActivityAt);
   const updatedDate = new Intl.DateTimeFormat("en-US", {
     month: "short",
     day: "numeric",
     timeZone: zone,
   }).format(updatedAt);
-  const linkedThreads = (summary.linked?.threadCount ?? 0) + (summary.linked?.privateCount ?? 0);
-  const metadata = `${isPendingId(root.id) ? "#…" : `#${root.id}`}${
-    summary.replies > 0
-      ? ` · ${summary.replies} ${summary.replies === 1 ? "reply" : "replies"}`
-      : ""
-  }${linkedThreads > 0 ? ` · ${linkedThreads} linked ${linkedThreads === 1 ? "thread" : "threads"}` : ""}`;
-  const [reasonRef, reasonTruncated] = useTruncated();
-  const [metaRef, metaTruncated] = useTruncated();
-
+  const threads = (summary.linked?.threadCount ?? 0) + (summary.linked?.privateCount ?? 0);
   const title = (
     <>
-      <span className="flex w-5 shrink-0 items-center">
-        <TaskStateGlyph state={task?.status ?? "backlog"} tooltip={!pending} />
+      <span className="min-w-0 truncate text-sm leading-5 font-medium">
+        {taskTitle(root, summary.title)}
       </span>
-      <span className="flex min-w-0 flex-1 flex-col">
-        <span className="truncate text-sm leading-5 font-medium">
-          {taskTitle(root, summary.title)}
-        </span>
-        <SharedTooltipTrigger
-          disabled={!metaTruncated}
-          label={metadata}
-          render={
-            <span
-              className="relative z-10 min-w-0 truncate text-xs leading-4 font-normal text-muted-foreground"
-              ref={metaRef}
-            />
-          }
-        >
-          {metadata}
-        </SharedTooltipTrigger>
-        {reason ? (
-          <SharedTooltipTrigger
-            disabled={!reasonTruncated}
-            label={reason}
-            render={
-              <span
-                className={cn(
-                  "relative z-10 min-w-0 truncate text-xs leading-4",
-                  reason ? "text-destructive-foreground" : "text-muted-foreground",
-                )}
-                ref={reasonRef}
-              />
-            }
-          >
-            {reason}
-          </SharedTooltipTrigger>
-        ) : null}
-      </span>
+      <span className="sr-only">, {rowDescription(summary, assigneeName)}</span>
     </>
   );
-  const ready =
-    (task?.status === "todo" || task?.status === "backlog") && !pending && !root.deleted;
-  const accessibleMeta = (
-    <span className="sr-only">{assigneeLabel ? ` · ${assigneeLabel}` : ""}</span>
-  );
-  // Supplementary links keep mouse navigation working over tooltip targets. Only the main
-  // link is in the tab order, and it includes the assignee in its accessible name.
-  const cell = (className: string, slot?: string, children?: ReactNode) =>
-    pending ? (
-      <span className={className} data-task-slot={slot}>
-        {children}
-      </span>
-    ) : (
-      <Link
-        className={className}
-        data-task-slot={slot}
-        tabIndex={-1}
-        search={taskSearch(root.id)}
-        to="."
-      >
-        {children}
-      </Link>
-    );
-  return (
-    <>
-      {pending ? (
-        <div aria-busy="true" className={ROW_CLASS}>
-          {title}
-          {accessibleMeta}
-        </div>
-      ) : (
-        <Link
-          aria-current={selected ? "true" : undefined}
-          className={ROW_CLASS}
-          data-task-row=""
-          search={taskSearch(root.id)}
-          to="."
-        >
-          {title}
-          {accessibleMeta}
-        </Link>
-      )}
-      <span className="flex shrink-0 items-center gap-2">
-        <span className="flex w-20 shrink-0 items-center justify-end" data-task-slot="state">
-          {ready ? <ReadyStart root={root} /> : null}
-        </span>
-        {assignee && author && assigneeLabel ? (
-          <SharedTooltipTrigger
-            label={assigneeLabel}
-            render={cell(
-              "relative z-10 flex w-5 shrink-0 items-center justify-end gap-1.5 @md:w-28",
-              "assignee",
-            )}
-          >
-            <Avatar actor={assignee} size="2xs" label={assigneeLabel} />
-            <span className="hidden min-w-0 truncate text-xs leading-4 text-muted-foreground @md:block">
-              {author.name}
-            </span>
-          </SharedTooltipTrigger>
-        ) : (
-          <span className="w-5 shrink-0 @md:w-28" data-task-slot="assignee" />
-        )}
-        <SharedTooltipTrigger
-          label={`Updated ${formatClock(updatedAt, zone)}, ${updatedDate}`}
-          render={cell(
-            "relative z-10 w-9 shrink-0 text-right text-xs leading-4 font-normal text-muted-foreground tabular-nums @md:w-12",
-            "age",
-          )}
-        >
-          <RelativeTime at={updatedAt} tooltip={false} />
-        </SharedTooltipTrigger>
-      </span>
-    </>
-  );
-}
-
-function ReadyStart({ root }: { root: MessageView }) {
-  const me = useMe();
-  const { data: info } = useQuery(
-    root.channel === null
-      ? boardQuery(api.board.channelInfo, "skip")
-      : q.channelInfo(root.board, root.channel),
-  );
-  const rights = root.channel === null ? taskScopeRights(me) : info?.rights;
-  if (!rights?.label) return null;
-  return (
-    <span className="relative z-10 inline-flex">
-      <TaskPrimaryAction compact root={root} rights={rights} variant="outline" />
-    </span>
-  );
-}
-
-/** Opens the task panel; the sibling Start button keeps actions out of the row link. */
-export function TaskRow({ summary, selected }: { summary: TaskSummary; selected: boolean }) {
-  const { root } = summary;
-  const pending = isPendingId(root.id);
   return (
     <div
-      data-selected={selected || undefined}
       className={cn(
-        "group/task relative flex items-center gap-2 px-3 py-2",
-        taskRowReason(root) ? "h-16" : "h-14",
+        "group/task relative flex h-10 items-center gap-1.5 px-2 sm:gap-2 sm:px-3",
         selected
           ? "bg-selection-surface ring-1 ring-inset ring-primary/25 dark:ring-primary/35 [overflow-anchor:none]"
           : "hover:bg-accent/60",
         pending && "opacity-60",
       )}
+      data-selected={selected || undefined}
+      data-task-target={editable ? taskTargetKey("row", root.board, root.id) : undefined}
     >
-      <RowLines summary={summary} pending={pending} selected={selected} />
+      <PriorityMenu
+        disabled={!editable}
+        onPick={(priority) => change({ priority })}
+        place="row"
+        priority={task.priority}
+        {...control("priority")}
+      />
+      <span className="w-11 shrink-0 font-mono text-muted-foreground text-xs tabular-nums max-sm:hidden">
+        {pending ? "#…" : `#${root.id}`}
+      </span>
+      <StatusMenu
+        disabled={!editable}
+        onPick={(status) => change({ status })}
+        place="row"
+        status={task.status}
+        {...control("status")}
+      />
+      {pending ? (
+        <div aria-busy="true" className={ROW_LINK_CLASS}>
+          {title}
+        </div>
+      ) : (
+        <Link
+          aria-current={selected ? "true" : undefined}
+          className={ROW_LINK_CLASS}
+          data-task-row=""
+          search={taskSearch(root.id)}
+          to="."
+        >
+          {title}
+        </Link>
+      )}
+      {reason ? (
+        <span
+          aria-hidden="true"
+          className="shrink-0 rounded-md bg-warning/10 px-1.5 py-0.5 text-warning-foreground text-xs max-sm:hidden"
+        >
+          {reason.replace("Blocked by", "Blocked")}
+        </span>
+      ) : null}
+      {threads > 0 ? (
+        <span
+          aria-hidden="true"
+          className="flex shrink-0 items-center gap-1 text-muted-foreground text-xs tabular-nums max-sm:hidden"
+        >
+          <MessagesSquareIcon className="size-3.5" />
+          {threads} {threads === 1 ? "thread" : "threads"}
+        </span>
+      ) : null}
+      <span aria-hidden="true" className="flex min-w-0 shrink justify-end max-md:hidden">
+        <LabelChips className="flex-nowrap overflow-hidden" labels={root.labels} max={2} />
+      </span>
+      <AssigneeMenu
+        assignee={assignee}
+        board={root.board}
+        disabled={!editable}
+        onPick={(next) => change({ assignee: next })}
+        place="row"
+        {...control("assignee")}
+      />
+      <SharedTooltipTrigger
+        label={`Updated ${formatClock(updatedAt, zone)}, ${updatedDate}`}
+        render={
+          <span className="relative z-10 w-10 shrink-0 text-right text-muted-foreground text-xs leading-4 tabular-nums max-sm:hidden" />
+        }
+      >
+        <RelativeTime at={updatedAt} tooltip={false} />
+      </SharedTooltipTrigger>
     </div>
   );
 }

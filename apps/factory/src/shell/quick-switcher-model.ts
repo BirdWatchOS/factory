@@ -18,6 +18,15 @@ export type SwitcherAction =
   | "change-theme"
   | "shortcuts";
 
+/** Actions on the task open in the right panel (features/tasks/task-keys.ts). */
+export type SwitcherTaskAction =
+  | "task-status"
+  | "task-priority"
+  | "task-assign"
+  | "task-assign-me"
+  | "task-label"
+  | "task-copy-link";
+
 export interface RecentRoot {
   id: string;
   channel: string | null;
@@ -55,7 +64,8 @@ export type SwitcherItem =
   | { kind: "page"; value: string; page: SwitcherPage; label: string }
   | { kind: "person"; value: string; person: Mentionable }
   | { kind: "root"; value: string; result: SearchResult }
-  | { kind: "action"; value: string; action: SwitcherAction; label: string };
+  | { kind: "action"; value: string; action: SwitcherAction; label: string }
+  | { kind: "task-action"; value: string; action: SwitcherTaskAction; label: string; key?: string };
 
 export interface SwitcherGroup {
   /** A stable id for the group. */
@@ -79,6 +89,20 @@ export const SWITCHER_ACTIONS: readonly { action: SwitcherAction; label: string 
   { action: "files", label: "Files" },
   { action: "change-theme", label: "Change theme" },
   { action: "shortcuts", label: "Keyboard shortcuts" },
+];
+
+/** Shown while a task you may change is open, with the key that does the same. */
+export const SWITCHER_TASK_ACTIONS: readonly {
+  action: SwitcherTaskAction;
+  label: string;
+  key?: string;
+}[] = [
+  { action: "task-status", label: "Change status…", key: "S" },
+  { action: "task-priority", label: "Set priority…", key: "P" },
+  { action: "task-assign", label: "Assign to…", key: "A" },
+  { action: "task-assign-me", label: "Assign to me", key: "I" },
+  { action: "task-label", label: "Add label…", key: "L" },
+  { action: "task-copy-link", label: "Copy task link" },
 ];
 
 const MAX_CHANNELS = 8;
@@ -109,6 +133,17 @@ const actionItem = ({ action, label }: (typeof SWITCHER_ACTIONS)[number]): Switc
   action,
   label,
 });
+const taskActionItem = ({
+  action,
+  label,
+  key,
+}: (typeof SWITCHER_TASK_ACTIONS)[number]): SwitcherItem => ({
+  kind: "task-action",
+  value: `task-action:${action}`,
+  action,
+  label,
+  ...(key ? { key } : {}),
+});
 const personItem = (person: Mentionable): SwitcherItem => ({
   kind: "person",
   value: `person:${person.actor}`,
@@ -125,7 +160,8 @@ const rootItem = (result: SearchResult): SwitcherItem => ({
  * pages and actions. Typed: the thread for "#12", then matching channels, people and agents, pages,
  * threads and tasks (from the server) and actions. A page or action named exactly what was typed
  * moves to the front, unless a channel path, a person's handle or an agent profile equals it too.
- * Empty groups are left out.
+ * While a task you may change is open, its actions come first ("Task #12"). Empty groups are
+ * left out.
  */
 export function buildSwitcherGroups({
   query,
@@ -133,12 +169,15 @@ export function buildSwitcherGroups({
   people,
   messages,
   recent = [],
+  task = null,
 }: {
   query: string;
   channels: readonly SidebarChannel[];
   people: readonly Mentionable[];
   messages: readonly SearchResult[];
   recent?: readonly RecentRoot[];
+  /** The open task's number, when you may change it. */
+  task?: string | null;
 }): SwitcherGroup[] {
   const text = query.trim();
   const groups: SwitcherGroup[] = [];
@@ -146,7 +185,9 @@ export function buildSwitcherGroups({
     if (items.length > 0) groups.push({ value, label, items });
   };
 
+  const taskLabel = task ? `Task #${task}` : "";
   if (!text) {
+    if (task) add("task", taskLabel, SWITCHER_TASK_ACTIONS.map(taskActionItem));
     add(
       "recent",
       "Recent",
@@ -160,6 +201,13 @@ export function buildSwitcherGroups({
     return groups;
   }
 
+  if (task) {
+    add(
+      "task",
+      taskLabel,
+      matchSorter([...SWITCHER_TASK_ACTIONS], text, { keys: ["label"] }).map(taskActionItem),
+    );
+  }
   const thread = threadNumber(text);
   if (thread !== null) {
     add("thread", "Jump to", [{ kind: "thread", value: `thread:${thread}`, number: thread }]);

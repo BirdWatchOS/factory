@@ -5,7 +5,8 @@ import {
   addPendingPost,
   addReplyEverywhere,
   addTaskEverywhere,
-  applyTaskTransition,
+  applyTaskUpdate,
+  compareTasks,
   channelMarkChanges,
   deletedMessage,
   editedMessage,
@@ -28,8 +29,8 @@ import {
   sidebarWithChannelMark,
   sidebarWithMentionsRead,
   inboxWithRead,
-  tasksListAfterChange,
-  tasksListWithTask,
+  taskMatchesArgs,
+  tasksListAfterUpdate,
   type ThreadData,
   threadMarkChanges,
   threadReadThrough,
@@ -392,46 +393,111 @@ describe("message edits", () => {
   });
 });
 
-describe("applyTaskTransition", () => {
+describe("applyTaskUpdate", () => {
   it("moves status, records its time and assigns the starter", () => {
-    const next = applyTaskTransition(task(), { kind: "status", status: "in_progress" }, me, NOW);
+    const next = applyTaskUpdate(task(), { status: "in_progress" }, me, NOW);
     expect(next).toMatchObject({
       status: "in_progress",
       assignee: me.principal,
       statusChangedAt: NOW,
+      updatedAt: NOW,
     });
-    const done = applyTaskTransition(next, { kind: "status", status: "done" }, me, NOW + 1);
+    const done = applyTaskUpdate(next, { status: "done" }, me, NOW + 1);
     expect(done).toMatchObject({ status: "done", completedAt: NOW + 1, canceledAt: null });
-    const canceled = applyTaskTransition(done, { kind: "status", status: "canceled" }, me, NOW + 2);
+    const canceled = applyTaskUpdate(done, { status: "canceled" }, me, NOW + 2);
     expect(canceled).toMatchObject({ status: "canceled", completedAt: null, canceledAt: NOW + 2 });
-    expect(
-      applyTaskTransition(canceled, { kind: "status", status: "todo" }, me, NOW + 3),
-    ).toMatchObject({ status: "todo", completedAt: null, canceledAt: null });
+    expect(applyTaskUpdate(canceled, { status: "todo" }, me, NOW + 3)).toMatchObject({
+      status: "todo",
+      completedAt: null,
+      canceledAt: null,
+    });
   });
-  it("assigns and clears the person and changes blockers independently of status", () => {
-    const assigned = applyTaskTransition(task(), { kind: "assign", assignee: "user:bo" }, me, NOW);
-    expect(assigned.assignee).toBe("user:bo");
+
+  it("keeps the assignee someone picked, even nobody, when the status starts", () => {
     expect(
-      applyTaskTransition(assigned, { kind: "assign", assignee: null }, me, NOW).assignee,
+      applyTaskUpdate(task(), { status: "in_review", assignee: null }, me, NOW).assignee,
     ).toBeNull();
     expect(
-      applyTaskTransition(task({ status: "in_review" }), { kind: "needs", needs: ["2"] }, me, NOW),
+      applyTaskUpdate(task({ assignee: "user:bo" }), { status: "in_progress" }, me, NOW).assignee,
+    ).toBe("user:bo");
+    expect(applyTaskUpdate(task(), { status: "backlog" }, me, NOW).assignee).toBeNull();
+  });
+
+  it("changes the assignee, priority and blockers independently of status", () => {
+    const assigned = applyTaskUpdate(task(), { assignee: "user:bo", priority: "high" }, me, NOW);
+    expect(assigned).toMatchObject({ assignee: "user:bo", priority: "high", status: "todo" });
+    expect(applyTaskUpdate(assigned, { assignee: null }, me, NOW).assignee).toBeNull();
+    expect(
+      applyTaskUpdate(task({ status: "in_review" }), { blockedBy: ["2"] }, me, NOW),
     ).toMatchObject({ status: "in_review", blockedBy: [{ id: "2", status: "todo" }] });
   });
-  it("preserves a known blocker's status", () => {
+
+  it("keeps a known blocker's status and looks up new ones", () => {
     const current = task({ blockedBy: [{ id: "2", status: "done" }] });
     expect(
-      applyTaskTransition(current, { kind: "needs", needs: ["2", "3"] }, me, NOW).blockedBy,
+      applyTaskUpdate(current, { blockedBy: ["2", "3"] }, me, NOW, (id) =>
+        id === "3" ? "in_review" : undefined,
+      ).blockedBy,
     ).toEqual([
       { id: "2", status: "done" },
-      { id: "3", status: "todo" },
+      { id: "3", status: "in_review" },
     ]);
   });
-  it("leaves a repeated status unchanged", () => {
-    const current = task();
-    expect(applyTaskTransition(current, { kind: "status", status: current.status }, me, NOW)).toBe(
-      current,
+
+  it("returns the same task when nothing changes", () => {
+    const current = task({ priority: "low" });
+    expect(
+      applyTaskUpdate(current, { status: current.status, priority: "low", blockedBy: [] }, me, NOW),
+    ).toBe(current);
+  });
+});
+
+describe("task list filters and order", () => {
+  const root = (over: Partial<TaskView> = {}, labels: Record<string, string> = {}) => ({
+    ...taskMessage("5", task(over)),
+    labels: { ...labels, "board.task": over.status ?? "todo" },
+  });
+
+  it("matches a task against a list's status, priority, people, labels and blockers", () => {
+    const r = root(
+      {
+        priority: "high",
+        assignee: me.principal,
+        blockedBy: [{ id: "1", status: "todo" }],
+      },
+      { area: "db" },
     );
+    expect(taskMatchesArgs({ board: "main" }, r, me)).toBe(true);
+    expect(taskMatchesArgs({ board: "main", status: "backlog" }, r, me)).toBe(false);
+    expect(taskMatchesArgs({ board: "main", status: "todo,done" }, r, me)).toBe(true);
+    expect(taskMatchesArgs({ board: "main", status: "all", priority: "urgent" }, r, me)).toBe(
+      false,
+    );
+    expect(taskMatchesArgs({ board: "main", assignee: "me" }, r, me)).toBe(true);
+    expect(taskMatchesArgs({ board: "main", assignee: "none" }, r, me)).toBe(false);
+    expect(taskMatchesArgs({ board: "main", creator: "user:ana" }, r, me)).toBe(true);
+    expect(taskMatchesArgs({ board: "main", labels: { area: "db" } }, r, me)).toBe(true);
+    expect(taskMatchesArgs({ board: "main", labels: { area: "web" } }, r, me)).toBe(false);
+    expect(taskMatchesArgs({ board: "main", blocked: true }, r, me)).toBe(true);
+    expect(taskMatchesArgs({ board: "main", blocked: true }, root(), me)).toBe(false);
+  });
+
+  it("cannot tell for a text search, and ignores the filter it is asked to skip", () => {
+    const r = root({ status: "done" });
+    expect(taskMatchesArgs({ board: "main", status: "all", q: "db" }, r, me)).toBeNull();
+    expect(taskMatchesArgs({ board: "main", status: "todo" }, r, me, "status")).toBe(true);
+  });
+
+  it("sorts as the server does", () => {
+    const a = summary({ ...taskMessage("1", task({ priority: "low", updatedAt: NOW })) });
+    const b = summary({ ...taskMessage("2", task({ priority: "urgent", updatedAt: NOW - 5 })) });
+    const c = summary({ ...taskMessage("3", task({ priority: "none", updatedAt: NOW + 5 })) });
+    const order = (sort?: string) =>
+      [a, b, c].sort((x, y) => compareTasks(x, y, sort)).map((s) => s.root.id);
+    expect(order()).toEqual(["3", "1", "2"]);
+    expect(order("priority")).toEqual(["2", "1", "3"]);
+    expect(order("created_asc")).toEqual(["1", "2", "3"]);
+    expect(order("created")).toEqual(["3", "2", "1"]);
   });
 });
 
@@ -452,54 +518,115 @@ describe("task counts and lists", () => {
     expect(moveCount(counts, "todo", "todo")).toBe(counts);
   });
 
-  it("drops a task from a list that no longer shows its state", () => {
-    const list = {
-      tasks: [summary(taskMessage("1", task()))],
+  function list(roots: MessageView[]) {
+    return {
+      tasks: roots.map((r) => summary(r)),
       cursor: "c",
       next: null,
-      priorityCounts: { ...emptyPriorities, none: 1 },
-      counts: { ...emptyCounts, active: 1, todo: 1, done: 0, all: 1 },
+      priorityCounts: { ...emptyPriorities, none: roots.length },
+      counts: { ...emptyCounts, active: roots.length, todo: roots.length, all: roots.length },
     };
-    const open = tasksListAfterChange(list, { status: "open" }, "1", "todo", "in_progress");
-    expect(open.tasks).toHaveLength(1);
-    const readyTab = tasksListAfterChange(list, { status: "todo" }, "1", "todo", "done");
-    expect(readyTab.tasks).toHaveLength(0);
-    expect(readyTab.counts).toEqual({ ...emptyCounts, active: 0, todo: 0, done: 1, all: 1 });
+  }
+
+  it("moves a task between status groups and their counts", () => {
+    const before = taskMessage("1", task());
+    const after = taskMessage("1", applyTaskUpdate(before.task!, { status: "done" }, me, NOW));
+    const todo = tasksListAfterUpdate(
+      list([before]),
+      { board: "main", status: "todo" },
+      before,
+      summary(after),
+      me,
+    );
+    expect(todo.tasks).toHaveLength(0);
+    expect(todo.counts).toMatchObject({ todo: 0, done: 1, active: 0, all: 1 });
+    const done = tasksListAfterUpdate(
+      { ...list([]), counts: { ...emptyCounts, todo: 1, active: 1, all: 1 } },
+      { board: "main", status: "done" },
+      before,
+      summary(after),
+      me,
+    );
+    expect(done.tasks.map((s) => s.root.id)).toEqual(["1"]);
+    expect(done.counts).toMatchObject({ todo: 0, done: 1, all: 1 });
   });
 
-  it("adds a new task in number order to unfiltered lists that show its state", () => {
-    const list = {
-      tasks: [summary(taskMessage("2", task())), summary(taskMessage("9", task()))],
-      cursor: "c",
-      next: null,
-      priorityCounts: { ...emptyPriorities, none: 2 },
-      counts: { ...emptyCounts, active: 2, all: 2, todo: 2 },
-    };
-    const added = tasksListWithTask(
-      list,
+  it("moves a task between priority groups and their counts", () => {
+    const before = taskMessage("1", task());
+    const after = taskMessage("1", applyTaskUpdate(before.task!, { priority: "urgent" }, me, NOW));
+    const none = tasksListAfterUpdate(
+      list([before]),
+      { board: "main", status: "all", priority: "none" },
+      before,
+      summary(after),
+      me,
+    );
+    expect(none.tasks).toHaveLength(0);
+    expect(none.priorityCounts).toMatchObject({ none: 0, urgent: 1 });
+  });
+
+  it("never adds a row to a later page, and re-sorts a row that stays", () => {
+    const later = tasksListAfterUpdate(
+      list([]),
+      { board: "main", status: "todo", next: "x" },
+      null,
+      summary(taskMessage("4", task())),
+      me,
+    );
+    expect(later.tasks).toHaveLength(0);
+    const a = taskMessage("1", task({ updatedAt: NOW }));
+    const b = taskMessage("2", task({ updatedAt: NOW - 10 }));
+    const bumped = taskMessage("2", applyTaskUpdate(b.task!, { priority: "low" }, me, NOW + 10));
+    const sorted = tasksListAfterUpdate(list([a, b]), { board: "main" }, b, summary(bumped), me);
+    expect(sorted.tasks.map((s) => s.root.id)).toEqual(["2", "1"]);
+  });
+
+  it("adds a new task in its sorted place to lists it fits, counting it in the rest", () => {
+    const added = tasksListAfterUpdate(
+      list([taskMessage("2", task({ updatedAt: NOW - 50 }))]),
       { board: "main", status: "open" },
-      summary(taskMessage("5", task())),
+      null,
+      summary(taskMessage("5", task({ updatedAt: NOW }))),
+      me,
     );
-    expect(added.tasks.map((s) => s.root.id)).toEqual(["2", "5", "9"]);
-    expect(added.counts).toEqual({ ...emptyCounts, active: 3, all: 3, todo: 3 });
-    const filtered = tasksListWithTask(
-      list,
+    expect(added.tasks.map((s) => s.root.id)).toEqual(["5", "2"]);
+    expect(added.counts).toEqual({ ...emptyCounts, active: 2, all: 2, todo: 2 });
+    const filtered = tasksListAfterUpdate(
+      list([]),
       { board: "main", channel: "x" },
+      null,
       summary(taskMessage("5", task())),
+      me,
     );
-    expect(filtered.tasks).toHaveLength(2);
-    expect(filtered.counts.active).toBe(3);
+    expect(filtered.tasks).toHaveLength(0);
   });
 
   it("patchTaskEverywhere changes the message, the lists and every count", () => {
     const { store, set, get } = fakeStore();
     const root = taskMessage("7", task());
     set(api.board.thread, { board: "main", id: "7" }, thread(root));
+    const other = thread(taskMessage("8", task()));
+    set(
+      api.board.thread,
+      { board: "main", id: "8" },
+      { ...other, needs: [{ id: "7", title: "Task title", status: "todo" }] },
+    );
     set(
       api.board.tasks,
       { board: "main", status: "todo" },
       {
         tasks: [summary(root)],
+        cursor: "c",
+        next: null,
+        priorityCounts: { ...emptyPriorities, none: 1 },
+        counts: { ...emptyCounts, active: 1, todo: 1, in_progress: 0, all: 1 },
+      },
+    );
+    set(
+      api.board.tasks,
+      { board: "main", status: "in_progress" },
+      {
+        tasks: [],
         cursor: "c",
         next: null,
         priorityCounts: { ...emptyPriorities, none: 1 },
@@ -514,17 +641,26 @@ describe("task counts and lists", () => {
       unreadMentions: 0,
     };
     set(api.board.sidebar, { board: "main" }, sidebar);
-    patchTaskEverywhere(store, "main", "7", { kind: "status", status: "in_progress" }, me, NOW);
+    patchTaskEverywhere(store, "main", "7", { status: "in_progress" }, me, NOW);
     const t = get<ThreadData>(api.board.thread, { board: "main", id: "7" }).root;
     expect(t.task?.status).toBe("in_progress");
     expect(t.labels["board.task"]).toBe("in_progress");
     expect(
       get<{ tasks: unknown[] }>(api.board.tasks, { board: "main", status: "todo" }).tasks,
     ).toHaveLength(0);
+    const started = get<{ tasks: { root: MessageView }[]; counts: typeof emptyCounts }>(
+      api.board.tasks,
+      { board: "main", status: "in_progress" },
+    );
+    expect(started.tasks.map((s) => s.root.id)).toEqual(["7"]);
+    expect(started.counts).toMatchObject({ todo: 0, in_progress: 1, active: 1 });
     expect(get<SidebarData>(api.board.sidebar, { board: "main" }).openTasks).toMatchObject({
       assignedToMe: 1,
       active: 1,
     });
+    expect(get<ThreadData>(api.board.thread, { board: "main", id: "8" }).needs[0]?.status).toBe(
+      "in_progress",
+    );
   });
 
   it("addTaskEverywhere counts a new task", () => {
@@ -556,6 +692,21 @@ describe("task counts and lists", () => {
       assignedToMe: 0,
       active: 1,
     });
+  });
+
+  it("starts a new task with the status and priority it was made with", () => {
+    const root = pendingMessage(
+      {
+        board: "main",
+        channel: null,
+        text: "t",
+        idempotencyKey: "k",
+        task: { status: "backlog", priority: "high" },
+      },
+      me,
+      NOW,
+    );
+    expect(root.task).toMatchObject({ status: "backlog", priority: "high" });
   });
 });
 
@@ -965,7 +1116,7 @@ describe("task scope optimistic changes", () => {
     const args = { board: "main", id: "21" };
     set(api.board.thread, args, thread(root, [reply]));
     expect(findMessage(store, "main", "22")).toBe(reply);
-    patchTaskEverywhere(store, "main", "21", { kind: "status", status: "in_progress" }, me, NOW);
+    patchTaskEverywhere(store, "main", "21", { status: "in_progress" }, me, NOW);
     for (const id of ["21", "22"]) {
       patchMessageEverywhere(store, "main", id, (m) =>
         toggleReaction(editedMessage(m, "Updated", NOW), "👍", me.actor),

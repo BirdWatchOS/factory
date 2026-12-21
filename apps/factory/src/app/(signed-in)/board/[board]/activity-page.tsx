@@ -1,6 +1,6 @@
 "use client";
 // Activity: everything that happened on the board, newest first. Events about one thread in a
-// row fold into one story, so a task's claim, replies and completion read as one item.
+// row fold into one story, so a task's status changes, replies and assignee read as one item.
 import {
   Toggle,
   ToggleGroup,

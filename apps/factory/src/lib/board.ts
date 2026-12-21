@@ -8,6 +8,7 @@ export type Thread = NonNullable<FunctionReturnType<typeof api.board.thread>>;
 export type MessageView = Thread["root"];
 export type TaskView = NonNullable<MessageView["task"]>;
 export type TaskState = TaskView["status"];
+export type TaskPriority = TaskView["priority"];
 export type ActivityRow = FunctionReturnType<typeof api.board.activity>["rows"][number];
 
 export const TASK_STATES: TaskState[] = [
@@ -18,6 +19,17 @@ export const TASK_STATES: TaskState[] = [
   "done",
   "canceled",
 ];
+
+/**
+ * What a root is: a task, a thread in a channel, or a direct message. The server says so in
+ * `kind`; a view from before it did is a task when it has a task or no channel.
+ */
+export function rootKind(
+  view: Pick<MessageView, "kind" | "task" | "channel">,
+): "task" | "thread" | "direct" {
+  if (view.kind) return view.kind;
+  return view.task || view.channel === null ? "task" : "thread";
+}
 
 /** "user:toan+claude" -> { name: "claude", via: "toan" }. */
 export function actorParts(actor: string): { name: string; via: string | null } {

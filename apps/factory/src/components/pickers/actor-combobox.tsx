@@ -59,8 +59,6 @@ export function ActorCombobox({
   align = "start",
   className,
   property = false,
-  triggerLabel,
-  displayActor,
   showChevron = false,
 }: {
   actors: readonly ActorOption[];
@@ -78,10 +76,6 @@ export function ActorCombobox({
   align?: "start" | "center" | "end";
   className?: string;
   property?: boolean;
-  /** A compact assignment-edit trigger when the assignee is already shown beside it. */
-  triggerLabel?: string;
-  /** Show this actor in the trigger while the picked value remains the task's assignment. */
-  displayActor?: string | null;
   showChevron?: boolean;
 }) {
   const [query, setQuery] = useState("");
@@ -96,15 +90,7 @@ export function ActorCombobox({
   const items = allowClear ? [none, ...actors] : [...actors];
   const ranked = rankActors(actors, query);
   const filteredItems = allowClear && !query.trim() ? [none, ...ranked] : ranked;
-  const shownActor = displayActor === undefined ? value : displayActor;
-  const shownOption = actors.find((option) => option.actor === shownActor);
-  const current = shownActor
-    ? (shownOption ?? {
-        actor: shownActor,
-        name: actorName(shownActor),
-        kind: actorKind(shownActor),
-      })
-    : null;
+  const current = value === null ? null : (selected ?? null);
 
   return (
     <Combobox
@@ -135,24 +121,23 @@ export function ActorCombobox({
           />
         }
       >
-        {triggerLabel ? null : current ? (
+        {current ? (
           <Avatar actor={current.actor} kind={current.kind} size="xs" />
         ) : (
           <UserIcon aria-hidden="true" className="opacity-60" />
         )}
         <span className={cn("min-w-0 truncate", !current && "text-muted-foreground")}>
-          {triggerLabel ??
-            (current ? (
-              <ActorName
-                actor={current.actor}
-                name={shownOption?.name}
-                compact={property}
-                showVia={!property}
-                weight="medium"
-              />
-            ) : (
-              placeholder
-            ))}
+          {current ? (
+            <ActorName
+              actor={current.actor}
+              name={known?.name}
+              compact={property}
+              showVia={!property}
+              weight="medium"
+            />
+          ) : (
+            placeholder
+          )}
         </span>
         <ChevronDownIcon
           aria-hidden="true"

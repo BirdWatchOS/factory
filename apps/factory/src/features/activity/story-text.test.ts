@@ -143,7 +143,7 @@ describe("restorePreviewMentions", () => {
 describe("storySentence", () => {
   it.each([
     ["task.created", "created a task · #eng/web"],
-    ["task.failed", "failed a task · #eng/web"],
+    ["task.failed", "stopped a task: it failed · #eng/web"],
     ["task.completed", "completed a task · #eng/web"],
     ["task.blocked", "asked a question about a task · #eng/web"],
   ])("keeps the verb in the headline without repeating the subject id for %s", (type, expected) => {

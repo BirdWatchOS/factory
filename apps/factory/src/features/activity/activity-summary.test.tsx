@@ -44,7 +44,7 @@ vi.mock("@birdwatch/factory-ui/src/vendor/t3code/components/ui/toggle", () => ({
     </button>
   ),
 }));
-vi.mock("~/components/task-state", () => ({ TaskStateGlyph: () => <span /> }));
+vi.mock("~/components/task-status", () => ({ TaskStatusGlyph: () => <span /> }));
 
 beforeEach(() => {
   query.mockReturnValue({ data: { counts: { all: 0 } } });
