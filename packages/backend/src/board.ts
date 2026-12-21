@@ -289,3 +289,10 @@ export const unlink = boardMutation({
   returns: returns.unlink,
   handler: async (ctx, a) => await ops.unlink(ctx, a),
 });
+
+/** The link picker's suggestions before the person types (lib/reads.ts linkSuggestions). */
+export const linkSuggestions = viewerQuery({
+  args: args.linkSuggestions,
+  returns: returns.linkSuggestions,
+  handler: async (ctx, a) => await ops.linkSuggestions(ctx, a),
+});

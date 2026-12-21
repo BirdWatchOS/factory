@@ -1,9 +1,10 @@
 // The task list, as in Linear: rows grouped by status (In Review, In Progress, Todo, Backlog,
 // Done, Canceled) or by priority. Each group loads and pages on its own (50 rows, then "Show 50
 // more"), so its count, the server's, always matches what it can show. A collapsed group loads
-// nothing; collapsing is remembered per board. j and k move between rows, o or Enter opens one.
-// Rows can be selected to change many at once (selection/): the bar shows at the list's bottom,
-// and after Mod+A a line offers to select every matching task, not only the loaded ones.
+// nothing; collapsing is remembered per board. Find opens every group with a match. j and k
+// move between rows, o or Enter opens one. Rows can be selected to change many at once
+// (selection/): the bar shows at the list's bottom, and after Mod+A a line offers to select every
+// matching task, not only the loaded ones.
 // After t3code@cba2f06 apps/web/src/components/pullRequest/PullRequestListGroups.tsx.
 import { toastManager } from "@birdwatch/factory-ui/src/components/toast";
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
@@ -182,7 +183,20 @@ function TaskGroupSection({
   const storeKey = groupStoreKey(board, group.kind, group.key);
   const saved = useTaskGroupsStore((state) => state.collapsed[storeKey]);
   const setCollapsed = useTaskGroupsStore((state) => state.set);
-  const collapsed = saved ?? group.collapsedAtFirst;
+  // While finding, every group with a match is open, so the match shows; a toggle then lasts
+  // for this search only and the remembered choice stays as it was.
+  const [findToggle, setFindToggle] = useState<{ q: string; collapsed: boolean } | null>(null);
+  const finding = search.q ?? null;
+  const collapsed =
+    finding !== null
+      ? findToggle?.q === finding
+        ? findToggle.collapsed
+        : false
+      : (saved ?? group.collapsedAtFirst);
+  const toggle = () => {
+    if (finding !== null) setFindToggle({ q: finding, collapsed: !collapsed });
+    else setCollapsed(storeKey, !collapsed);
+  };
   const listId = `${headingId}-rows`;
   return (
     <section
@@ -196,7 +210,7 @@ function TaskGroupSection({
         id={headingId}
         listId={listId}
         onNewTask={onNewTask}
-        onToggle={() => setCollapsed(storeKey, !collapsed)}
+        onToggle={toggle}
       />
       {collapsed ? null : (
         <div id={listId}>

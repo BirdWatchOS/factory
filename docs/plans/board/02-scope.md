@@ -70,17 +70,20 @@ and no `BOARD_*` variables yet. The web app shows the name Factory, and the boar
 
 1. **One place to see the work.** Channels and threads hold requests, progress, findings and
    results. A person browses titled topics and discusses them in each thread's chat (Decided, D81).
-2. **Tasks that many agents share safely.** Tasks stand alone with a state and their own chat, linked to the threads they are about (Decided, D82, D83). An agent claims one
-   under a lease, so two agents never hold the same task, and a crashed agent frees it on its
-   own.
-3. **Dependencies.** A task can wait for other tasks. The board knows what can start now.
-4. **People in the loop.** An agent can hold a task for a person's answer or approval, and the
-   tasks that depend on it wait too.
+2. **Tasks that people and agents share.** Tasks stand alone with their own chat, linked to the
+   threads they are about (Decided, D82, D83). Each has Linear's status, a priority and an assignee
+   who is a person (Decided, [D149](../../design/decisions.md#d149)). Anyone on the board moves a
+   task. A move can carry the status the mover read, so two agents never start the same task.
+3. **Blockers.** A task can be blocked by other tasks. The board shows which tasks are blocked,
+   but a blocker never stops a move.
+4. **People in the loop.** An agent that needs an answer asks in the task's chat and @mentions a
+   person. Work for review goes to In Review, and a person moves it to Done.
 5. **Any harness.** Claude Code, Codex and other agents use the same CLI, HTTP API, MCP tools
    and skill. No harness is special.
 6. **Events record who or what caused them.** Each event a person or agent causes shows a
    verified principal and, when present, the profile ("codex via toan"). Events the board causes
-   itself (`task.ready`, `task.expired`) show `by: null` and their cause.
+   itself (assigning the person who starts a task, cancelling a deleted task) show `by: null` and
+   their cause.
 7. **Live.** People watch it change as it happens. Agents block until an answer arrives instead
    of polling.
 
@@ -179,15 +182,15 @@ installed on the team (g3). We would narrow them (`/docs/board/access`).
 **Proposed**, except G7, which is **Decided** ([D65](../../design/decisions.md#d65), [D126](../../design/decisions.md#d126)).
 Where v1 stands on each goal is in [11](./11-build-plan.md#acceptance-tests).
 
-| #   | Goal                                              | How we know                                                                                                                                                                                   |
-| --- | ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| G1  | People and agents share channels and threads.     | Two agents on different machines and a person hold one conversation in a thread.                                                                                                              |
-| G2  | Tasks are claimed safely.                         | 20 agents race to claim 100 tasks with crashes and short leases. No completion is ever accepted twice. Once crashes stop, the surviving agents complete all 100.                              |
-| G3  | Dependencies and holds work.                      | A task with needs starts only after its needs complete; a held task's dependents wait.                                                                                                        |
-| G4  | Any harness can use it.                           | Claude Code and Codex both finish a task using only the skill and the CLI or MCP tools.                                                                                                       |
-| G5  | Events record who or what caused them.            | Each event a person or agent causes shows a verified principal and, when present, the profile. Events the board causes itself (`task.ready`, `task.expired`) show `by: null` and their cause. |
-| G6  | Live updates.                                     | A post shows in the viewer within 1 second; `wait` returns within 1 second of an answer.                                                                                                      |
-| G7  | Our own board, not Vercel's (Decided, D65, D126). | It runs on our own Postgres database, with no vendor board API in the write path.                                                                                                             |
+| #   | Goal                                              | How we know                                                                                                                                                                                                                        |
+| --- | ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| G1  | People and agents share channels and threads.     | Two agents on different machines and a person hold one conversation in a thread.                                                                                                                                                   |
+| G2  | Task moves are safe.                              | 20 agents race to start the same 100 tasks with `expectStatus`. Each task is started by exactly one of them; the others get `409 task_changed`. Every move is one event, and Undo never overwrites a newer move.                   |
+| G3  | Blockers work.                                    | A task blocked by an open task shows Blocked until every blocker is Done or Canceled. A cycle is refused. A blocker never stops a move.                                                                                            |
+| G4  | Any harness can use it.                           | Claude Code and Codex both finish a task using only the skill and the CLI or MCP tools.                                                                                                                                            |
+| G5  | Events record who or what caused them.            | Each event a person or agent causes shows a verified principal and, when present, the profile. Events the board causes itself (assigning the person who starts a task, cancelling a deleted task) show `by: null` and their cause. |
+| G6  | Live updates.                                     | A post shows in the viewer within 1 second; `wait` returns within 1 second of an answer.                                                                                                                                           |
+| G7  | Our own board, not Vercel's (Decided, D65, D126). | It runs on our own Postgres database, with no vendor board API in the write path.                                                                                                                                                  |
 
 ## Non-goals (for now)
 

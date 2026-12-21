@@ -4,6 +4,7 @@ import * as z from "zod";
 import {
   activityRowV,
   linkViewV,
+  linkCandidateV,
   addMembersResultV,
   browseChannelV,
   channelInfoV,
@@ -170,4 +171,10 @@ export const returns = {
   directList: directListV,
   taskRun: taskRunV,
   taskRuns: z.strictObject({ runs: z.array(taskRunV), next: z.union([z.string(), z.null()]) }),
+
+  // Linked items on tasks (D154).
+  linkSuggestions: z.strictObject({
+    recent: z.array(linkCandidateV),
+    related: z.array(linkCandidateV),
+  }),
 };

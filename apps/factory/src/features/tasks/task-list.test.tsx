@@ -37,7 +37,7 @@ const groups: TaskListGroup[] = [
   { kind: "status", key: "done", label: "Done", count: 7, collapsedAtFirst: true },
 ];
 
-function list() {
+function list(search: { view: "all"; q?: string } = { view: "all" }) {
   pages.length = 0;
   return renderToStaticMarkup(
     <TaskList
@@ -45,7 +45,7 @@ function list() {
       fetching={false}
       groups={groups}
       onNewTask={() => {}}
-      search={{ view: "all" }}
+      search={search}
       selectedId={null}
     />,
   );
@@ -76,5 +76,12 @@ describe("task list groups", () => {
   it("offers the next page only where the server has more", () => {
     const html = list();
     expect(html.match(/Show 50 more/g)).toHaveLength(1);
+  });
+
+  it("opens a collapsed group that has Find results, so the match shows", () => {
+    const html = list({ view: "all", q: "deploy" });
+    expect(pages.map((args) => args.status)).toEqual(["in_review", "todo", "done"]);
+    expect(html).toContain("A done task");
+    expect(html).not.toContain('aria-expanded="false"');
   });
 });

@@ -43,7 +43,7 @@ import {
 import { can, type Caller, type Perm } from "./caller";
 import { channelRow } from "./channels";
 import { kindOf, visibilityOf } from "./members";
-import type { sidebarChannelV, threadSummaryV, activityRowV } from "./validators";
+import type { sidebarChannelV, threadSummaryV, activityRowV, linkCandidateV } from "./validators";
 import { channelReadsFor, isUnread, keepsReads, threadRead, unreadSince } from "./readState";
 import { fail } from "./errors";
 import { filesExcerpt, loadMessageFiles, messageFiles } from "./files";
@@ -576,6 +576,7 @@ export async function getThread(
       title: m.deleted ? "" : (m.title ?? (titleOf(m.text) || `#${k}`)),
       status: t.status,
       channel: viewChannel(m.channel),
+      ...(t.assignee ? { assignee: t.assignee } : {}),
     };
   };
   const needs = task ? (await Promise.all(task.needs.map(ref))).filter((x) => x !== null) : [];
@@ -964,7 +965,13 @@ export async function listTasks(
   const sort = sortOf(f.sort);
   const after = f.next ? decodeTaskCursor(f.next, sort.length) : null;
   const base = taskFilterSql(board, caller, f);
-  const byStatus = sql`t.status = any(${statuses}::text[])`;
+  // One status (each status group of the Tasks page) is an equality, so Postgres reads the page
+  // in order from that status's index (tasks_board_status_changed, migration 0013) and stops at
+  // the limit; with any() of a list it sorts every row of the status first.
+  const byStatus =
+    statuses.length === 1
+      ? sql`t.status = ${statuses[0]!}::text`
+      : sql`t.status = any(${statuses}::text[])`;
   const byPriority = priorities === null ? sql`true` : sql`t.priority = any(${priorities}::int[])`;
   const from = sql`from tasks t join messages m on m.board_id = t.board_id and m.n = t.n`;
   const order = sql.join(sort.map((c) => sql.raw(`${c.expr} ${c.desc ? "desc" : "asc"}`)));
@@ -1734,4 +1741,95 @@ async function excerptOf(rows: BoardRows, m: Message, text: string): Promise<str
 async function activityKind(rows: BoardRows, m: Message): Promise<"task" | "thread"> {
   const root = m.re === null ? m : await rows.message(m.re);
   return root && (root.isTask || isTaskScope(root.channel)) ? "task" : "thread";
+}
+
+// ---------- link suggestions ----------
+
+/** The most recently opened roots the link picker suggests. */
+export const SUGGESTED_RECENT = 5;
+/** The most tasks of a root's linked threads the link picker suggests. */
+export const SUGGESTED_RELATED = 20;
+
+/** A root as the link picker lists it. */
+export type LinkCandidate = z.infer<typeof linkCandidateV>;
+
+async function candidateOf(
+  rows: BoardRows,
+  caller: Caller,
+  n: number,
+): Promise<LinkCandidate | null> {
+  const m = await rows.message(n);
+  if (!m || m.deleted || m.re !== null || !can(caller, m.channel, "read")) return null;
+  const task = m.isTask ? await rows.task(n) : null;
+  return {
+    id: String(n),
+    kind: m.isTask || isTaskScope(m.channel) ? "task" : "thread",
+    title: m.title ?? (titleOf(m.text) || `#${n}`),
+    channel: viewChannel(m.channel),
+    ...(task ? { status: task.status } : {}),
+  };
+}
+
+/**
+ * What the link picker suggests before the person types (D154): recent, the roots the person
+ * opened last (the web app keeps their numbers and sends them newest first), as far as the caller
+ * can still read them; and related, the tasks linked to the threads `root` links to, newest
+ * first, without `root` itself and the roots it already links to. A root the caller cannot read
+ * (or a reply, or a deleted root) suggests no related tasks.
+ */
+export async function linkSuggestions(
+  db: Reader,
+  board: Board,
+  caller: Caller,
+  root: number | null,
+  recent: readonly number[],
+): Promise<{ recent: LinkCandidate[]; related: LinkCandidate[] }> {
+  if (root !== null && !storable(root)) root = null;
+  const recentNs = [...new Set(recent)].filter((n) => storable(n) && n !== root);
+  // Only a root the caller can read suggests its neighbours: otherwise the list would show that
+  // a private root exists and which tasks it links to.
+  const from = root === null ? null : await readRoot(db, board, caller, root);
+  const readableRoot = from !== null && from.n === root && !from.deleted;
+  const relatedRows =
+    root === null || !readableRoot
+      ? []
+      : await db.many<{ n: number }>(
+          sql`with threads as (
+                select m.n from links l
+                join messages m on m.board_id = l.board_id
+                  and m.n = case when l.a = ${root} then l.b else l.a end
+                where l.board_id = ${board.id} and (l.a = ${root} or l.b = ${root})
+                  and not m.is_task and not m.deleted and m.re is null
+                  and ${readable(caller, board.id, "m.channel")}
+              ), ends as (
+                select case when l.a = t.n then l.b else l.a end as n
+                from threads t
+                join links l on l.board_id = ${board.id} and (l.a = t.n or l.b = t.n)
+              )
+              select distinct e.n from ends e
+              join messages m on m.board_id = ${board.id} and m.n = e.n
+              where m.is_task and not m.deleted and e.n <> ${root}
+                and ${readable(caller, board.id, "m.channel")}
+                and not exists (
+                  select 1 from links x where x.board_id = ${board.id}
+                    and x.a = least(e.n, ${root}::bigint) and x.b = greatest(e.n, ${root}::bigint)
+                )
+              order by e.n desc limit ${SUGGESTED_RELATED}`,
+        );
+  const relatedNs = relatedRows.map((r) => r.n);
+  const rows = new BoardRows(db, board, caller);
+  await rows.load([...recentNs, ...relatedNs]);
+  await rows.loadTasks([...recentNs, ...relatedNs]);
+  const recentViews: LinkCandidate[] = [];
+  for (const n of recentNs) {
+    if (recentViews.length >= SUGGESTED_RECENT) break;
+    const view = await candidateOf(rows, caller, n);
+    if (view) recentViews.push(view);
+  }
+  const relatedViews: LinkCandidate[] = [];
+  for (const n of relatedNs) {
+    const view = await candidateOf(rows, caller, n);
+    if (view) relatedViews.push(view);
+  }
+  return { recent: recentViews, related: relatedViews };
 }

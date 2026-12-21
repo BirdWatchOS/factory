@@ -1,6 +1,8 @@
 // Calls to the backend's public functions. Each call is one POST to the app's API at /api/rpc
 // (server/rpc.ts): the server reads the session from the request's cookies, runs the function by
 // name and answers with its result or its board error, which is thrown here as a BoardError.
+// A call that never reached the server (offline, a dropped connection) throws a BoardError with
+// the code network, whose message says so.
 //
 // Writes (mutations and actions) go out one at a time, in the order they were made, so a later
 // write never overtakes an earlier one. Their optimistic changes do not wait (data/writes.ts).
@@ -37,6 +39,24 @@ const NO_ANSWER = {
   status: 502,
 };
 
+/** The code of a call that never reached the server (offline, or the connection dropped). */
+export const NETWORK = "network";
+
+/**
+ * What a call fails with when fetch could not send it: the browser is offline or the connection
+ * dropped. Status 503, so callers that try a failed server again try this again too.
+ */
+function networkError(): BoardError {
+  const offline = typeof navigator !== "undefined" && navigator.onLine === false;
+  return new BoardError({
+    code: NETWORK,
+    message: offline
+      ? "You're offline. Try again when you're back online."
+      : "Couldn't reach the server. Try again.",
+    status: 503,
+  });
+}
+
 /** What a call from an out-of-date tab fails with. */
 const STALE = { code: STALE_CLIENT, message: STALE_CLIENT_MESSAGE, status: 409 };
 
@@ -44,11 +64,16 @@ const STALE = { code: STALE_CLIENT, message: STALE_CLIENT_MESSAGE, status: 409 }
 const HEADERS = { "content-type": "application/json", [BUILD_HEADER]: BUILD_ID };
 
 async function send(kind: Kind, name: string, args: unknown): Promise<unknown> {
-  const response = await fetch("/api/rpc", {
-    method: "POST",
-    headers: HEADERS,
-    body: JSON.stringify({ kind, name, args, origin: tabOrigin }),
-  });
+  let response: Response;
+  try {
+    response = await fetch("/api/rpc", {
+      method: "POST",
+      headers: HEADERS,
+      body: JSON.stringify({ kind, name, args, origin: tabOrigin }),
+    });
+  } catch {
+    throw networkError();
+  }
   let result: RpcResult;
   try {
     result = (await response.json()) as RpcResult;
