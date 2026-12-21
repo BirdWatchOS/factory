@@ -162,14 +162,14 @@ export const setBlockers = boardApiMutation({
   handler: async (ctx, a) => await ops.setBlockers(ctx, a),
 });
 
-// ---------- the shared contract: their pull requests fill these ----------
-
-/** POST tasks/bulk: changing many tasks at once (D158). */
+/** POST tasks/bulk: changing many tasks at once (D158), with one result per change. */
 export const updateTasks = boardApiMutation({
   args: args.updateTasks,
   returns: returns.updateTasks,
-  handler: async () => notImplemented("updateTasks"),
+  handler: async (ctx, a) => await ops.updateTasks(ctx, a),
 });
+
+// ---------- the shared contract: their pull requests fill these ----------
 
 /** POST tasks/<id>/description: the description's save, with its revision (D153). */
 export const saveDescription = boardApiMutation({

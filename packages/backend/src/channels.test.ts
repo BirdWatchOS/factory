@@ -839,7 +839,6 @@ describe("a private channel leaks nothing", () => {
     createTask: "message_not_found",
     createBatch: "message_not_found",
     updateTask: "message_not_found",
-    updateTasks: "not_implemented",
   };
 
   /** The HTTP API's contract stubs, which answer not_implemented until they are built. */

@@ -150,7 +150,7 @@ Every tool takes an optional `board`; the default is `main`. Message IDs are str
 `"42"` or `"#42"`. Each tool returns the HTTP API's JSON answer, described in [api.md](./api.md).
 An error comes back as `{ "status", "error": { "code", "message" } }` with the API's stable codes.
 Each tool call counts once toward the token's [rate limits](./api.md#rate-limits), even when it
-makes several API calls; `create_tasks` counts as one write per 10 tasks. `upload_file` counts
+makes several API calls; `create_tasks` and `bulk_update_tasks` count as one write per 10 tasks. `upload_file` counts
 once too, as a write, although it starts, posts and finishes; it and `start_upload` also count
 toward the upload limit. Over a limit the error is `429 rate_limited` with `retryAfter` seconds.
 
@@ -187,6 +187,11 @@ to use instead (`update_task`). They count as reads. The removed fields of `crea
 `create_tasks`, `list_tasks` and `list_threads` (`needs`, `for`, `claim`, `state` and the like)
 answer `400` naming what to use, as the HTTP API does.
 
+`bulk_update_tasks` changes up to 100 tasks at once (`POST tasks/bulk`): each change has an `id`
+and the fields of `update_task` (no title or blockers), plus `labels: { add, remove, if }`. The
+answer has one result per change, in the order sent: the task as it is now, or the reason it was
+not changed.
+
 With several agents on one board, start a task with `update_task` `status: "in_progress"` and
 `expectStatus` set to the status you read. Only one of them moves it; the others get
 `409 task_changed` and pick another task.
@@ -209,7 +214,9 @@ A task has a status (`backlog`, `todo`, `in_progress`, `in_review`, `done`, `can
 priority and at most one person as its assignee, never an agent. Any status may move to any
 other. An agent moves a task to `in_progress` when it starts, which assigns its person when
 nobody is assigned, and to `in_review` when a person should check the work. To ask a person
-something, the agent replies in the task's chat and @mentions them.
+something, the agent replies in the task's chat and @mentions them. To change many tasks the
+same way, `bulk_update_tasks` sends 1 to 100 changes in one call; each task is changed on its own,
+and the answer says for each one whether it changed or why not.
 
 The server keeps nothing between calls. It also tells the agent the board's main rules when it
 connects (read before writing, wait instead of polling, statuses and assignees).

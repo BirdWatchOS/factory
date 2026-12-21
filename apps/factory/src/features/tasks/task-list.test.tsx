@@ -9,6 +9,7 @@ const { pages } = vi.hoisted(() => ({ pages: [] as Record<string, unknown>[] }))
 
 vi.mock("@tanstack/react-query", () => ({
   keepPreviousData: "keep",
+  useQueryClient: () => ({}),
   useQuery: (options: { queryKey: unknown[] }) => {
     const args = options.queryKey[2] as Record<string, unknown>;
     pages.push(args);
@@ -24,6 +25,8 @@ vi.mock("@tanstack/react-query", () => ({
     };
   },
 }));
+vi.mock("./selection/selection-bar", () => ({ SelectionBar: () => null }));
+vi.mock("~/data/queries", () => ({ useMe: () => ({ actor: "user:ana", principal: "user:ana" }) }));
 vi.mock("./task-row", () => ({
   TaskRow: ({ summary }: { summary: TaskSummary }) => <a data-task-row="">{summary.title}</a>,
 }));

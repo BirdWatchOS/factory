@@ -1,7 +1,7 @@
 // Tasks: Linear's statuses, at most one assignee (always a person), a priority, and blockers, as
 // in docs/plans/board/04-tasks.md (D149, D157). Any status may move to any other; a blocker never
 // stops a move. Every change appends task.* events in the same transaction and raises the root's
-// version.
+// version. updateTasks changes many tasks at once (D158), each through updateTask.
 import type { RowPatch, Task, TaskPriorityNumber, TaskStatus } from "../db/rows";
 import { sql } from "../db/sql";
 import { TASK_SCOPE } from "./scope";
@@ -17,8 +17,8 @@ import {
 } from "./board";
 import { readRoot } from "./access";
 import { can, need } from "./caller";
-import { postMessage } from "./content";
-import { fail, failWith } from "./errors";
+import { changeLabels, postMessage } from "./content";
+import { fail, failWith, isBoardError } from "./errors";
 import { messageFiles } from "./files";
 import { listedOn } from "./people";
 import {
@@ -254,7 +254,10 @@ export async function updateTask(
   w: BoardWrite,
   n: number,
   input: UpdateTaskInput,
+  opts: { bulk?: string } = {},
 ): Promise<MessageView> {
+  // Events written by changing many tasks at once carry the call's id (updateTasks).
+  const tag = opts.bulk ? { bulk: opts.bulk } : {};
   const task = await changeableTask(w, n);
   const status = input.status === undefined ? undefined : parseStatus(input.status);
   const priority = input.priority === undefined ? undefined : parsePriority(input.priority);
@@ -273,13 +276,13 @@ export async function updateTask(
   let fresh = task;
   if (status !== undefined && status !== task.status) {
     fresh = await patchTask(w, fresh, { status, ...statusTimes(status, w.now) });
-    await taskEvent(w, fresh, "task.status_changed", { from: task.status, to: status });
+    await taskEvent(w, fresh, "task.status_changed", { from: task.status, to: status, ...tag });
   }
   if (assignee !== undefined) {
     if (assignee !== fresh.assignee) {
       const from = fresh.assignee;
       fresh = await patchTask(w, fresh, { assignee });
-      await taskEvent(w, fresh, "task.assigned", { from, to: assignee });
+      await taskEvent(w, fresh, "task.assigned", { from, to: assignee, ...tag });
     }
   } else if (
     status !== undefined &&
@@ -293,16 +296,115 @@ export async function updateTask(
       w,
       fresh,
       "task.assigned",
-      { from: null, to: w.caller.principal },
+      { from: null, to: w.caller.principal, ...tag },
       { cause: "started", system: true },
     );
   }
   if (priority !== undefined && priority !== fresh.priority) {
     const from = priorityId(fresh.priority);
     fresh = await patchTask(w, fresh, { priority });
-    await taskEvent(w, fresh, "task.priority_changed", { from, to: priorityId(priority) });
+    await taskEvent(w, fresh, "task.priority_changed", {
+      from,
+      to: priorityId(priority),
+      ...tag,
+    });
   }
   return await rootView(w, fresh);
+}
+
+// ---------- many tasks at once ----------
+
+/** One change in updateTasks: updateTask's fields, and labels to add and remove. */
+export interface BulkUpdateInput {
+  id: string | number;
+  status?: unknown;
+  assignee?: unknown;
+  priority?: unknown;
+  /** `if`: what each label must still be (null: unset), as on POST messages/<id>/labels. */
+  labels?: {
+    add?: Record<string, string>;
+    remove?: string[];
+    if?: Record<string, string | null>;
+  };
+  expectStatus?: unknown;
+  expectAssignee?: string | null;
+  expectPriority?: unknown;
+}
+
+export type BulkResult =
+  | { id: string; ok: true; task: MessageView }
+  | {
+      id: string;
+      ok: false;
+      /** `task`: the task as it is now, on task_changed. */
+      error: { code: string; message: string; task?: MessageView };
+    };
+
+/**
+ * Changes many tasks at once (docs/plans/board/04-tasks.md#changing-many-tasks-at-once): each
+ * change runs updateTask's checks and moves for its own task, in a savepoint inside the one
+ * board write, so a task that fails (deleted, not changeable, an expect value or a label `if`
+ * that no longer holds) is left as it was while the others change. A change of labels alone
+ * needs what a label change on one task needs (changeLabels: read and label), not post. The
+ * answer has one result per change, in input order. Only a bad request (no changes, more than
+ * 100, the same task twice, a bad label) fails the whole call, with nothing changed. Every
+ * event it writes carries the call's `bulk` id; the board publishes once, when the write commits.
+ */
+export async function updateTasks(
+  w: BoardWrite,
+  updates: readonly BulkUpdateInput[],
+): Promise<{ results: BulkResult[] }> {
+  if (updates.length < 1 || updates.length > check.LIMITS.batch) {
+    fail("invalid_request", "updates has 1 to 100 changes.");
+  }
+  const items = updates.map((update, i) => {
+    const n = check.messageNumber(update.id);
+    const add = check.labelMap(update.labels?.add);
+    const remove = (update.labels?.remove ?? []).map((key) => check.labelKey(key));
+    for (const key of remove) {
+      if (key in add)
+        fail("invalid_request", `updates[${i}]: label "${key}" is both added and removed.`);
+    }
+    const conditions = update.labels?.if ?? {};
+    if (Object.keys(conditions).length > check.LIMITS.labelConditions) {
+      fail("invalid_request", `updates[${i}]: at most 16 label conditions.`);
+    }
+    for (const key of Object.keys(conditions)) check.labelKey(key, { allowReserved: true });
+    return { n, update, add, remove, conditions };
+  });
+  const seen = new Set<number>();
+  for (const { n } of items) {
+    if (seen.has(n)) fail("invalid_request", `#${n} is listed twice in updates.`);
+    seen.add(n);
+  }
+  const bulk = crypto.randomUUID();
+  const results: BulkResult[] = [];
+  for (const { n, update, add, remove, conditions } of items) {
+    const id = String(n);
+    try {
+      const task = await w.savepoint(async () => {
+        const { id: _id, labels: _labels, ...fields } = update;
+        const labelled =
+          Object.keys(add).length > 0 || remove.length > 0 || Object.keys(conditions).length > 0;
+        const moved = Object.values(fields).some((value) => value !== undefined);
+        let view: MessageView | null = null;
+        if (moved || !labelled) view = await updateTask(w, n, fields, { bulk });
+        else await loadTask(w, n);
+        // A refused label after a move throws, and the savepoint undoes the move too.
+        if (labelled) {
+          view = await changeLabels(w, n, { set: add, unset: remove, if: conditions }, { bulk });
+        }
+        return view!;
+      });
+      results.push({ id, ok: true, task });
+    } catch (error) {
+      if (!isBoardError(error)) throw error;
+      const { code, message, current } = error.data;
+      const now = code === "task_changed" && current ? { task: current as MessageView } : {};
+      results.push({ id, ok: false, error: { code, message, ...now } });
+    }
+  }
+  return { results };
 }
 
 /** Adds and removes blockers ("blocked by"). A full list is not taken: only add and remove. */

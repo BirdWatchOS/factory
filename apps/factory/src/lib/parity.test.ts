@@ -52,7 +52,6 @@ const HTTP_ONLY: Record<string, string> = {
   activity: "agents wait for news with wait_for_changes",
   // Contract stubs that answer not_implemented until their pull requests build them; each gets
   // its tool there.
-  updateTasks: "changing many tasks at once (bulk_update_tasks) is not built yet",
   saveDescription: "the description editor (edit_task_description) is not built yet",
   descriptionVersions: "the description history is not built yet",
   descriptionVersion: "the description history is not built yet",
@@ -90,6 +89,7 @@ const TOOLS: Record<string, string[]> = {
   link: ["link"],
   unlink: ["unlink"],
   updateTask: ["update_task"],
+  updateTasks: ["bulk_update_tasks"],
   setBlockers: ["update_task"],
   startUpload: ["start_upload", "upload_file"],
   finishUpload: ["finish_upload", "upload_file"],
