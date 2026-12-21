@@ -549,8 +549,11 @@ changing its files never makes a description save stale.
   files. A file that only the history still lists may come back. `addAttachments` instead adds
   files to the list as it is when the save runs, so a file someone else attached or removed
   meanwhile is not undone. Past the 10 files a task carries, the save is `413 too_large`.
-- Saving the same text changes nothing. Saves by the same author within 10 minutes of each other
-  continue one history version; such a save writes no event and raises no `version`. A save
+- Saving the same text changes nothing. A save continues the author's newest history version
+  when it comes from the same author and the same `session`, within 10 minutes of that version's
+  start, and no save of that session was refused since. A save without a `session` continues
+  only a version that was saved without one. A continuing save writes no event and raises no
+  `version`. In the web app each opening of the task's editor is a new session. A save
   that starts a new version, adds a mention or changes the files writes one
   `task.description_edited` event (`{ revision, version, restoredFrom?, files? }`).
 - `DescriptionVersion` is `{ id, revision, kind, author, startedAt, savedAt, restoredFrom, files,

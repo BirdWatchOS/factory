@@ -79,6 +79,7 @@ export function createFileInserter({
   existing,
   onAdded,
   added: alreadyAdded = [],
+  countShownOnly = false,
 }: {
   editor: () => Editor | null;
   board: string;
@@ -88,6 +89,11 @@ export function createFileInserter({
   onAdded: () => void;
   /** Files added before this editor (a New task draft that came back). */
   added?: readonly string[];
+  /**
+   * Only the added files the text still shows count to the limit: the New task dialog sends only
+   * those with the create, so a file deleted from its text frees its place.
+   */
+  countShownOnly?: boolean;
 }): FileInserter {
   const tray = descriptionTray(board, id);
   const pending = new Map<string, true>();
@@ -146,7 +152,9 @@ export function createFileInserter({
       const ed = editor();
       if (!ed || ed.isDestroyed) return;
       // The task's files, those this editor added and those still uploading count to the limit.
-      const carried = new Set([...existing(), ...added]).size + pending.size;
+      const shown = countShownOnly ? filesInDoc(ed.state.doc) : null;
+      const counted = shown ? added.filter((file) => shown.has(file)) : added;
+      const carried = new Set([...existing(), ...counted]).size + pending.size;
       const room = Math.max(0, FILE_LIMITS.perMessage - carried);
       if (picked.files.length > room) {
         toastManager.add({
@@ -154,7 +162,7 @@ export function createFileInserter({
           title: `A task can carry up to ${FILE_LIMITS.perMessage} files.`,
           description:
             room === 0
-              ? "Remove a file from the task to add another."
+              ? `Remove a file from the ${shown ? "description" : "task"} to add another.`
               : `Only the first ${room} were added.`,
         });
         picked = { ...picked, files: picked.files.slice(0, room) };

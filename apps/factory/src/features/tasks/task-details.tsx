@@ -10,7 +10,7 @@
 // apps/web/src/components/pullRequest/PullRequestSummaryTab.tsx (meta rows).
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
 import { Button, InlineButton } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/button";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarIcon, ChevronRightIcon, type LucideIcon, UserRoundIcon } from "lucide-react";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 
@@ -29,7 +29,7 @@ import type { FileView } from "~/features/files/file-urls";
 import { RemoveFileProvider } from "~/features/files/remove-file";
 import { TaskChatFiles } from "~/features/files/task-files";
 import { api } from "~/lib/api";
-import { type MessageView, type TaskView } from "~/lib/board";
+import { errorCode, type MessageView, type TaskView } from "~/lib/board";
 import { messageAddress } from "~/lib/navigation";
 import { PANEL_INSET_CLASS } from "~/shell/panel-width";
 
@@ -41,6 +41,9 @@ import { taskHeading } from "./task-title";
  * The description's files, with "Remove from task" for people who may change the task: the file
  * leaves the task's files at once (optimistic), and the description's history keeps it, so
  * restoring a version that had it brings it back. Its image in the text shows as a link meanwhile.
+ * The edit names the task's revision it read: when the task changed since (someone else's
+ * change to its files, or a description save that added one), its files are read again and the
+ * removal is sent again from them, so the other change stays.
  */
 function DescriptionFiles({
   board,
@@ -51,12 +54,31 @@ function DescriptionFiles({
   root: MessageView;
   canEdit: boolean;
 }) {
+  const queryClient = useQueryClient();
   const edit = useEditFilesMutation();
   const [removing, setRemoving] = useState<Pick<FileView, "id" | "name"> | null>(null);
   const confirmRemove = async () => {
     if (!removing) return;
-    const kept = (root.attachments ?? []).filter((file) => file.id !== removing.id);
-    await edit.mutateAsync({ board, id: root.id, attachments: kept.map((file) => file.id) });
+    let current = root;
+    for (let attempt = 1; ; attempt += 1) {
+      const kept = (current.attachments ?? []).filter((file) => file.id !== removing.id);
+      try {
+        await edit.mutateAsync({
+          board,
+          id: root.id,
+          revision: current.revision,
+          attachments: kept.map((file) => file.id),
+        });
+        return;
+      } catch (error) {
+        if (errorCode(error) !== "revision_conflict" || attempt === REMOVE_ATTEMPTS) throw error;
+        const fresh = await queryClient.fetchQuery({ ...q.thread(board, root.id), staleTime: 0 });
+        if (!fresh) throw error;
+        current = fresh.root;
+        // Someone else removed it meanwhile.
+        if (!(current.attachments ?? []).some((file) => file.id === removing.id)) return;
+      }
+    }
   };
   return (
     <>
@@ -82,6 +104,9 @@ function DescriptionFiles({
     </>
   );
 }
+
+/** How many times Remove from task sends its change while the task keeps changing. */
+const REMOVE_ATTEMPTS = 3;
 
 /** Takes files off a task root at once; a refused change puts them back. */
 function useEditFilesMutation() {

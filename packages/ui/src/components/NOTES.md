@@ -47,7 +47,9 @@ Copy without Download or Fullscreen. Tables have no height cap; the host `chat.c
 Streamdown's wrapper card and keeps horizontal overflow inside the table's scroll viewport.
 The wrapper reserves a 28px gutter at the inline end for the 24px copy control, shown on hover
 or focus, so it never covers cells or adds a blank row. Task-list inputs keep their native
-read-only checkbox semantics, named "Checklist item" so a read-only box is no unnamed control,
+read-only checkbox semantics, each named after its item's own text (without nested items; a
+rehype step after the sanitizer sets it), or "Checklist item" when the item has no text, so a
+read-only box is no unnamed control,
 and render T3's `CheckboxMark` for primary checked states and card unchecked states. The host CSS sets an 8px block rhythm, with the paragraph, list and table
 overrides described below. Table wrappers use `width: 100%`; tables fill the scroll viewport
 beside the copy-control gutter.

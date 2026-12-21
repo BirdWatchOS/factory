@@ -31,7 +31,7 @@ import {
 import { descriptionExtensions, getDescriptionMarkdown } from "./extensions";
 import { createFileInserter, type FileInserter } from "./file-image";
 import type { SlashStorage } from "./slash-menu";
-import { cachedTaskStatus } from "./task-ref-status";
+import { cachedTaskStatus, useTaskReferenceRefresh } from "./task-ref-status";
 
 /** What the New task dialog can ask of its description. */
 export interface NewTaskDescriptionHandle {
@@ -158,6 +158,7 @@ export default function NewTaskDescription({
         id: draftId,
         existing: () => [],
         added: initialFiles,
+        countShownOnly: true,
         onAdded: () => {
           filesChanged(inserter.current?.added() ?? []);
           changed(getDescriptionMarkdown(created));
@@ -201,6 +202,7 @@ export default function NewTaskDescription({
     },
   });
   const caretStyle = useCaretAnchor(editor, trigger, box);
+  useTaskReferenceRefresh(editor, board);
 
   return (
     <div
@@ -250,6 +252,7 @@ export default function NewTaskDescription({
             <PhoneToolbar
               barRef={setToolbar}
               editor={editor}
+              inDialog
               onImage={filesEnabled ? () => picker.open() : null}
             />
           ) : null}

@@ -269,6 +269,30 @@ describe("Markdown that does not fit the editor as parsed", () => {
     expect(getDescriptionMarkdown(editor)).toBe(`Intro\n\n${IMAGE}`);
   });
 
+  it.each([
+    ["at the top level", (a: string, b: string) => `${a}\n\n${b}`],
+    ["in a quote", (a: string, b: string) => `> ${a}\n>\n> ${b}`],
+    ["in a list item", (a: string, b: string) => `- ${a}\n\n  ${b}`],
+  ])("keeps two images on lines of their own apart %s", (_where, write) => {
+    const markdown = write(IMAGE, IMAGE.replace("shot", "next").replace(/a{16}/, "b".repeat(16)));
+    const editor = makeEditor();
+    // Each way the text reaches the editor: a load, a parse (paste) and the first content.
+    loadDescription(editor, markdown);
+    expect(() => editor.state.doc.check()).not.toThrow();
+    expect(getDescriptionMarkdown(editor)).toBe(markdown);
+    expect(normalizeDescription(editor, markdown)).toBe(markdown);
+    expect(() => parseDescription(editor, markdown).check()).not.toThrow();
+    const created = new Editor({
+      content: markdown,
+      contentType: "markdown",
+      extensions: descriptionExtensions({ placeholder: () => "", trigger: createTriggerStore() }),
+    });
+    open.push(created);
+    // The first content fits as parsed, so the editor's first repair (repairFirstDoc) changes nothing.
+    expect(validDoc(created.schema, created.state.doc)).toBe(created.state.doc);
+    expect(getDescriptionMarkdown(created)).toBe(markdown);
+  });
+
   it("fills an empty list item or quote", () => {
     const editor = makeEditor();
     for (const markdown of ["1. ", "> ", `> ${IMAGE}`]) {
@@ -290,6 +314,18 @@ describe("Markdown that does not fit the editor as parsed", () => {
     expect(() => fixed.check()).not.toThrow();
     expect(fixed.childCount).toBe(2);
     expect(fixed.lastChild?.type.name).toBe("paragraph");
+  });
+
+  it("repairs two bare images into a paragraph each", () => {
+    const editor = makeEditor();
+    const image = (id: string) => ({
+      type: "image",
+      attrs: { src: `/api/files/att_${id.repeat(16)}`, alt: `${id}.png` },
+    });
+    const bare = editor.schema.nodeFromJSON({ type: "doc", content: [image("a"), image("b")] });
+    const fixed = validDoc(editor.schema, bare);
+    expect(() => fixed.check()).not.toThrow();
+    expect(fixed.childCount).toBe(2);
   });
 });
 
@@ -313,7 +349,8 @@ describe("#12 task links", () => {
       const plugin = editor.state.plugins.find((p) =>
         (p as unknown as { key: string }).key.startsWith("descriptionTaskReferenceLook"),
       );
-      const set = plugin?.getState(editor.state) as DecorationSet | undefined;
+      const look = plugin?.getState(editor.state) as { decorations: DecorationSet } | undefined;
+      const set = look?.decorations;
       return (set?.find() ?? [])
         .map((decoration) => (decoration.spec as { key?: string }).key)
         .filter((key): key is string => key !== undefined);

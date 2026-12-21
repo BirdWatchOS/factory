@@ -137,6 +137,14 @@ describe("PlainMarkdown", () => {
   });
 });
 
+describe("checklists", () => {
+  it("name each read-only box after its own item, not its nested items", () => {
+    const html = rich("- [x] Ship **it**\n  - [ ] nested");
+    expect(html).toContain('aria-label="Ship it"');
+    expect(html).toContain('aria-label="nested"');
+  });
+});
+
 describe("line breaks", () => {
   it("keeps a single newline inside the paragraph (chat.css shows it with pre-line)", () => {
     expect(rich("line1\nline2")).toContain("<p>line1\nline2</p>");

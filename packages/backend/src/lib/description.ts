@@ -396,13 +396,19 @@ async function ensureFirstVersion(
 
 /**
  * Before a task root's files change outside a description save (Remove from task, or an edit of
- * its files): a task with no history yet gets its first version, listing the files it has now, so
- * a removed file stays while history lists it and a restore brings it back.
+ * its files): the history lists every file the task has now, so a removed file stays while
+ * history lists it and a restore brings it back. A task with no history yet gets its first
+ * version, listing them; otherwise its open version takes the ones it lacks (a file attached
+ * outside a description save, which no version listed yet).
  */
 export async function keepFilesInHistory(w: BoardWrite, n: number): Promise<void> {
   const task = await findTaskRow(w.db, w.board, n);
   const root = await findMessage(w.db, w.board, n);
-  await ensureFirstVersion(w.db, w.board, task, root, await rootFiles(w.db, w.board, n));
+  const files = await rootFiles(w.db, w.board, n);
+  await ensureFirstVersion(w.db, w.board, task, root, files);
+  const open = await openVersion(w.db, w.board, n);
+  if (!open || files.every((id) => open.files.includes(id))) return;
+  await w.db.patch("task_description_versions", open.id, { files: union(open.files, files) });
 }
 
 /** Writes the version this save makes or continues; returns its ID. */

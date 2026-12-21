@@ -23,7 +23,7 @@ import { loadState } from "~/data/load-state";
 import { cacheStore } from "~/data/local-store";
 import { cachedTasksFor, rowKey, taskMatchesArgs } from "~/data/optimistic";
 import { useMe } from "~/data/queries";
-import { writesSettled } from "~/data/writes";
+import { writesRunning, writesSettled } from "~/data/writes";
 import { errorText } from "~/lib/board";
 
 import { useListKeys } from "./list-keys";
@@ -304,8 +304,8 @@ class RowsSnapshot {
 }
 
 /**
- * While `on`, the loaded tasks that fit a group's page (data/optimistic.ts cachedTasksFor), kept
- * in step with the cache: a group a change to many tasks just filled shows its rows at once.
+ * While `on`, the loaded tasks that fit a group's first page (data/optimistic.ts cachedTasksFor),
+ * kept in step with the cache: a group a change to many tasks just filled shows its rows at once.
  */
 function useCachedRows(board: string, args: TasksArgs, on: boolean): readonly TaskSummary[] {
   const queryClient = useQueryClient();
@@ -342,8 +342,15 @@ function GroupPage({
     placeholderData: keepPreviousData,
   });
   const [more, setMore] = useState(false);
-  // Until its page loads, a group shows the loaded tasks that now fit it.
-  const cached = useCachedRows(board, args, page.data === undefined && page.isFetching);
+  // A first page that a write of this tab made appear (a change to many tasks filled its group).
+  const [filledByWrite] = useState(() => args.next === undefined && writesRunning(queryClient));
+  // Until such a page loads, the group shows the loaded tasks that now fit it; any other page
+  // shows the skeleton.
+  const cached = useCachedRows(
+    board,
+    args,
+    filledByWrite && page.data === undefined && page.isFetching,
+  );
   // Rows already shown stay while a fetch again fails (offline): data/load-state.ts.
   if (page.data === undefined) {
     if (cached.length > 0) {

@@ -383,6 +383,21 @@ describe("history", () => {
     expect(thread?.root.attachments?.map((f) => f.id)).toEqual([file]);
   });
 
+  test("a file attached outside a description save stays in history once removed", async () => {
+    const { t, ana, id } = await setup();
+    await save(ana, id, "Edited", { revision: 0 });
+    const file = await upload(t, ana, "report.pdf");
+    // An agent attaches it through edit_message: no description save, so no version lists it yet.
+    await ana.mutation(api.board.edit, { board, id, attachments: [file] });
+    await ana.mutation(api.board.edit, { board, id, attachments: [] });
+    const state = await t.run(
+      async (db) =>
+        await db.many<{ state: string }>(sql`select state from files where id = ${file}`),
+    );
+    expect(state[0]?.state).toBe("ready");
+    expect((await versions(t, id)).at(-1)).toMatchObject({ text: "Edited", files: [file] });
+  });
+
   test("a version continued after a file left the task keeps listing it", async () => {
     const { t, ana, id } = await setup();
     const file = await upload(t, ana, "pasted.txt");

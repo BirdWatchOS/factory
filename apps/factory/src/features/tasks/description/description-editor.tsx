@@ -40,6 +40,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { createPortal } from "react-dom";
 
 import { CopyButton } from "~/components/copy-button";
 import { call, callNow, callOnLeave } from "~/data/call";
@@ -73,14 +74,17 @@ import {
   looksLikeDescriptionMarkdown,
   normalizeDescription,
   parseDescription,
-  refreshTaskReferences,
-  taskReferencesIn,
   validDoc,
 } from "./extensions";
 import { createFileInserter, type FileInserter } from "./file-image";
 import { mergeDescriptions } from "./merge";
 import { filterSlashItems, type SlashStorage } from "./slash-menu";
-import { cachedTaskStatus, hasTaskReference, useTaskStatuses } from "./task-ref-status";
+import {
+  cachedTaskStatus,
+  hasTaskReference,
+  useTaskReferenceRefresh,
+  useTaskStatuses,
+} from "./task-ref-status";
 import { filterTasks } from "./task-ref-suggestion";
 import {
   clearStoredDraft,
@@ -563,18 +567,26 @@ export function PhoneToolbar({
   editor,
   onImage,
   barRef,
+  inDialog = false,
 }: {
   editor: Editor;
   onImage: (() => void) | null;
   barRef: (node: HTMLDivElement | null) => void;
+  /**
+   * The editor is in a dialog (New task): the bar is drawn in the page's body, above the dialog.
+   * Inside the dialog's popup it would sit against the popup, not the screen: the popup's
+   * transform holds fixed elements. Presses on it still count as inside the dialog (it stays in
+   * the dialog's React tree).
+   */
+  inDialog?: boolean;
 }) {
   const active = useActiveTools(editor, PHONE_TOOLS);
   const inset = useKeyboardInset(true);
   const insert = (text: string) => editor.chain().focus().insertContent(text).run();
-  return (
+  const bar = (
     <div
       aria-label="Formatting"
-      className="fixed inset-x-0 z-40 flex items-center gap-0.5 overflow-x-auto border-t border-border bg-background px-2 py-1 pb-safe [--chat-composer-drawer-inset:0rem]"
+      className={`fixed inset-x-0 ${inDialog ? "z-[55]" : "z-40"} flex items-center gap-0.5 overflow-x-auto border-t border-border bg-background px-2 py-1 pb-safe [--chat-composer-drawer-inset:0rem]`}
       data-description-toolbar=""
       ref={barRef}
       role="toolbar"
@@ -617,6 +629,7 @@ export function PhoneToolbar({
       </Button>
     </div>
   );
+  return inDialog ? createPortal(bar, document.body) : bar;
 }
 
 // ---------- the editor ----------
@@ -804,30 +817,7 @@ export default function DescriptionEditor({
     editorRef.current = editor;
   }, [editor]);
 
-  // A #12's glyph follows its task's status: drawn again when a status this text shows changes.
-  useEffect(() => {
-    if (!editor) return;
-    let last = "";
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    const check = () => {
-      timer = null;
-      if (editor.isDestroyed) return;
-      const now = taskReferencesIn(editor.state.doc)
-        .map((task) => `${task}:${cachedTaskStatus(queryClient, board, task) ?? ""}`)
-        .join(",");
-      if (now === last) return;
-      last = now;
-      refreshTaskReferences(editor);
-    };
-    const unsubscribe = queryClient.getQueryCache().subscribe(() => {
-      timer ??= setTimeout(check, 250);
-    });
-    check();
-    return () => {
-      unsubscribe();
-      if (timer !== null) clearTimeout(timer);
-    };
-  }, [editor, queryClient, board]);
+  useTaskReferenceRefresh(editor, board);
 
   // The person clicked or typed before the editor loaded: the caret goes there, once the editor
   // has drawn.

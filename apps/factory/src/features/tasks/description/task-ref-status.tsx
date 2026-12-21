@@ -3,7 +3,8 @@
 // and the task lists. When the text refers to a task, the board's recent tasks of every status
 // load once (the labels menu reads the same query), so most links find theirs.
 import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useSyncExternalStore } from "react";
+import type { Editor } from "@tiptap/core";
+import { useEffect, useSyncExternalStore } from "react";
 
 import { ThreadLink } from "~/components/message-text";
 import { TaskStatusGlyph, type TaskStatus } from "~/components/task-status";
@@ -12,6 +13,8 @@ import { q } from "~/data/queries";
 import { taskQueries } from "~/features/tasks/queries";
 import { api } from "~/lib/api";
 import type { MessageView } from "~/lib/board";
+
+import { refreshTaskReferences, taskReferencesIn } from "./extensions";
 
 const TASK_REF = /(?<![\p{L}\p{N}_&#/@-])#\d{1,9}(?![\p{L}\p{N}_])/u;
 
@@ -43,6 +46,57 @@ export function cachedTaskStatus(
 /** Loads the board's recent tasks of every status once, when `wanted` (the text has a #12). */
 export function useTaskStatuses(board: string, wanted: boolean): void {
   useQuery({ ...taskQueries.labels(board), enabled: wanted });
+}
+
+/**
+ * A #12's glyph in the editor follows its task's status: when the loaded queries change (checked
+ * at most every 250 ms), the statuses the text shows are read once and, when one changed, given to
+ * the editor to draw. Never while an input method is composing text: the check waits for the
+ * composition to end.
+ */
+export function useTaskReferenceRefresh(editor: Editor | null, board: string): void {
+  const queryClient = useQueryClient();
+  useEffect(() => {
+    if (!editor) return;
+    let last = "";
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    // The editor's element while the check waits for a composition to end.
+    let waiting: HTMLElement | null = null;
+    const check = () => {
+      timer = null;
+      if (editor.isDestroyed) return;
+      if (editor.view.composing) {
+        if (!waiting) {
+          waiting = editor.view.dom;
+          waiting.addEventListener("compositionend", afterComposing, { once: true });
+        }
+        return;
+      }
+      const statuses = new Map(
+        taskReferencesIn(editor.state.doc).map(
+          (task) => [task, cachedTaskStatus(queryClient, board, task)] as const,
+        ),
+      );
+      const now = [...statuses].map(([task, status]) => `${task}:${status ?? ""}`).join(",");
+      if (now === last) return;
+      last = now;
+      refreshTaskReferences(editor, statuses);
+    };
+    // After compositionend the editor applies the composed text; the check runs after it.
+    function afterComposing() {
+      waiting = null;
+      timer ??= setTimeout(check, 0);
+    }
+    const unsubscribe = queryClient.getQueryCache().subscribe(() => {
+      timer ??= setTimeout(check, 250);
+    });
+    check();
+    return () => {
+      unsubscribe();
+      waiting?.removeEventListener("compositionend", afterComposing);
+      if (timer !== null) clearTimeout(timer);
+    };
+  }, [editor, queryClient, board]);
 }
 
 /** "#12" with the task's status glyph before it, kept in step with what this tab loads. */

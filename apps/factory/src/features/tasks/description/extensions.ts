@@ -20,6 +20,7 @@ import {
 import CodeBlock from "@tiptap/extension-code-block";
 import Image from "@tiptap/extension-image";
 import { TaskItem, TaskList } from "@tiptap/extension-list";
+import Paragraph from "@tiptap/extension-paragraph";
 import { Placeholder } from "@tiptap/extensions";
 import { Markdown } from "@tiptap/markdown";
 import { Fragment, type Node as PMNode, type Schema } from "@tiptap/pm/model";
@@ -246,7 +247,21 @@ export function taskReferencesIn(doc: PMNode): string[] {
   return [...found];
 }
 
-function referenceDecorations(doc: PMNode, statusOf: TaskStatusOf): DecorationSet {
+/** The task statuses the #12 links show, by number, read once each (none known: undefined). */
+type KnownStatuses = ReadonlyMap<string, TaskStatus | undefined>;
+
+interface ReferenceLook {
+  decorations: DecorationSet;
+  statuses: KnownStatuses;
+}
+
+/**
+ * The #12 links' look. A status is read from `statusOf` only for a number not yet known, so a
+ * keystroke reads at most the task it just made: the statuses change through
+ * refreshTaskReferences.
+ */
+function referenceLook(doc: PMNode, known: KnownStatuses, statusOf: TaskStatusOf): ReferenceLook {
+  const statuses = new Map(known);
   const decorations: Decoration[] = [];
   doc.descendants((node, pos) => {
     if (!node.isText || !node.text) return;
@@ -254,7 +269,8 @@ function referenceDecorations(doc: PMNode, statusOf: TaskStatusOf): DecorationSe
     for (const match of node.text.matchAll(TASK_REFERENCE)) {
       const from = pos + match.index;
       const id = match[1] ?? "";
-      const status = statusOf(id);
+      if (!statuses.has(id)) statuses.set(id, statusOf(id));
+      const status = statuses.get(id);
       // The task's status glyph before the number, as the read-only view shows it.
       if (status) {
         decorations.push(
@@ -277,15 +293,18 @@ function referenceDecorations(doc: PMNode, statusOf: TaskStatusOf): DecorationSe
       );
     }
   });
-  return DecorationSet.create(doc, decorations);
+  return { decorations: DecorationSet.create(doc, decorations), statuses };
 }
 
-const referenceLookKey = new PluginKey<DecorationSet>("descriptionTaskReferenceLook");
+const referenceLookKey = new PluginKey<ReferenceLook>("descriptionTaskReferenceLook");
 
-/** Draws the #12 links again: a task's status changed (description-editor.tsx). */
-export function refreshTaskReferences(editor: Editor): void {
+/**
+ * Draws the #12 links again with these statuses (useTaskReferenceRefresh), or, without them,
+ * with every status read again.
+ */
+export function refreshTaskReferences(editor: Editor, statuses?: KnownStatuses): void {
   editor.commands.command(({ tr }) => {
-    tr.setMeta(referenceLookKey, true).setMeta("addToHistory", false);
+    tr.setMeta(referenceLookKey, statuses ?? new Map()).setMeta("addToHistory", false);
     return true;
   });
 }
@@ -295,18 +314,19 @@ function createTaskReferenceLook(statusOf: TaskStatusOf) {
     name: "descriptionTaskReferenceLook",
     addProseMirrorPlugins() {
       return [
-        new Plugin({
+        new Plugin<ReferenceLook>({
           key: referenceLookKey,
           state: {
-            init: (_, state) => referenceDecorations(state.doc, statusOf),
-            apply: (tr, old) =>
-              tr.docChanged || tr.getMeta(referenceLookKey)
-                ? referenceDecorations(tr.doc, statusOf)
-                : old,
+            init: (_, state) => referenceLook(state.doc, new Map(), statusOf),
+            apply: (tr, old) => {
+              const refreshed = tr.getMeta(referenceLookKey) as KnownStatuses | undefined;
+              if (refreshed) return referenceLook(tr.doc, refreshed, statusOf);
+              return tr.docChanged ? referenceLook(tr.doc, old.statuses, statusOf) : old;
+            },
           },
           props: {
             decorations(state) {
-              return this.getState(state);
+              return this.getState(state)?.decorations;
             },
           },
         }),
@@ -314,6 +334,21 @@ function createTaskReferenceLook(statusOf: TaskStatusOf) {
     },
   });
 }
+
+/**
+ * Paragraphs whose only content is an image stay paragraphs that hold the image. TipTap's own
+ * parser turns them into a bare image, for editors whose images are blocks; here images are
+ * inline, so a bare image would not fit, and two images on their own lines would end up joined.
+ */
+const DescriptionParagraph = Paragraph.extend({
+  parseMarkdown(token, helpers) {
+    const tokens = token.tokens ?? [];
+    if (tokens.length === 1 && tokens[0]?.type === "image") {
+      return helpers.createNode("paragraph", undefined, helpers.parseInline(tokens));
+    }
+    return this.parent?.(token, helpers) ?? [];
+  },
+});
 
 /**
  * Code blocks start with ``` and a space, or ``` and Enter; a language is taken only with Enter
@@ -354,6 +389,7 @@ export function descriptionExtensions(config: DescriptionExtensionConfig): Exten
       heading: { levels: [1, 2, 3, 4, 5, 6] },
       underline: false,
       codeBlock: false,
+      paragraph: false,
       link: {
         openOnClick: false,
         autolink: true,
@@ -361,6 +397,7 @@ export function descriptionExtensions(config: DescriptionExtensionConfig): Exten
         defaultProtocol: "https",
       },
     }),
+    DescriptionParagraph,
     DescriptionCodeBlock,
     TaskList,
     TaskItem.configure({ nested: true }),
@@ -403,12 +440,12 @@ export function normalizeDescription(editor: Editor, markdown: string): string {
 
 /**
  * A node made valid for the schema. Markdown parses into JSON that ProseMirror takes without a
- * check, and some of it does not fit: an image alone on its line comes out as a bare image beside
- * the blocks (the paragraph's parser expects block images; here they are inline), and an empty
- * list item or quote ("1. ", "> ") has no paragraph. Such a document breaks the next change made
- * around it ("Called contentMatchAt on a node with invalid content", from a paste, a drop or the
- * trailing paragraph). Runs of inline nodes among blocks go into paragraphs, and what a node
- * needs but lacks is filled in.
+ * check, and some of it does not fit: an empty list item or quote ("1. ", "> ") has no paragraph,
+ * and a document made elsewhere can hold a bare image beside the blocks. Such a document breaks
+ * the next change made around it ("Called contentMatchAt on a node with invalid content", from a
+ * paste, a drop or the trailing paragraph). A bare image among blocks goes into a paragraph of its
+ * own, as it stood on a line of its own; other runs of inline nodes go into one paragraph each;
+ * and what a node needs but lacks is filled in.
  */
 function repairNode(schema: Schema, node: PMNode): PMNode {
   if (node.isText || node.isAtom) return node;
@@ -426,7 +463,11 @@ function repairNode(schema: Schema, node: PMNode): PMNode {
         run = [];
       };
       for (const child of children) {
-        if (child.isInline) run.push(child);
+        if (child.isInline && child.type.name === "image") {
+          flush();
+          run.push(child);
+          flush();
+        } else if (child.isInline) run.push(child);
         else {
           flush();
           blocks.push(child);
