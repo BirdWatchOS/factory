@@ -61,12 +61,11 @@ import {
   PICKER_KINDS,
   pickedLink,
   pickedRef,
-  pickerExclude,
   type PickedRoot,
   type Relation,
   RELATION_LABELS,
   relatedIds,
-  type TaskRef,
+  type TaskRelations,
   unavailableReason,
 } from "./link-model";
 import type { LinkMenuHandle } from "./link-shortcut";
@@ -83,10 +82,10 @@ export interface LinkedSectionProps {
   /** thread.links from q.thread, in the server's order. */
   links: readonly LinkView[];
   /**
-   * A task's blockers and the tasks it blocks (thread.needs and thread.dependents); null for a
-   * thread, which has neither.
+   * A task's blockers and the tasks it blocks (thread.needs and thread.dependents, and the
+   * private ones as statuses); null for a thread, which has neither.
    */
-  relations: { blockedBy: readonly TaskRef[]; blocking: readonly TaskRef[] } | null;
+  relations: TaskRelations | null;
   /** May link and unlink from this root (thread.rights.post). */
   canLink: boolean;
   /** Offer New linked task: it opens with this root locked in as a link. */
@@ -365,8 +364,22 @@ export function LinkedSection({
                       className="grid h-8 grid-cols-[16px_minmax(0,1fr)_auto] items-center gap-2 rounded-lg px-2 text-sm text-muted-foreground"
                       key={`private:${row.index}`}
                     >
-                      <LockIcon aria-hidden className="size-4 shrink-0" />
-                      <span className="min-w-0 truncate">A private thread</span>
+                      {"status" in row ? (
+                        <TaskStatusGlyph status={row.status} tooltip={false} />
+                      ) : (
+                        <LockIcon aria-hidden className="size-4 shrink-0" />
+                      )}
+                      <span className="flex min-w-0 items-center gap-1.5">
+                        {"status" in row ? (
+                          <LockIcon aria-hidden className="size-3.5 shrink-0" />
+                        ) : null}
+                        <span className="min-w-0 truncate">
+                          {"status" in row ? "A private task" : "A private thread"}
+                        </span>
+                      </span>
+                      {"status" in row ? (
+                        <span className="text-xs">{taskStatusLabel(row.status)}</span>
+                      ) : null}
                     </div>
                   );
                 const view = rowView(row);
@@ -402,9 +415,9 @@ export function LinkedSection({
             key={relation}
             board={board}
             kinds={PICKER_KINDS[relation]}
-            exclude={pickerExclude(relation, root.id, relations)}
+            exclude={[root.id]}
             finishedLast={blockers}
-            unavailable={(candidate) => unavailableReason(relation, candidate)}
+            unavailable={(candidate) => unavailableReason(relation, candidate, relations)}
             label={pickerLabel}
             linkedIds={relatedIds(relation, links, relations)}
             linkedLabel={blockers ? "Added" : "Linked"}
@@ -422,7 +435,6 @@ export function LinkedSection({
             onOpenChange={setTaskOpen}
             title={root.kind === "thread" ? root.title : undefined}
             links={[root]}
-            onCreated={() => {}}
           />
         </Suspense>
       ) : null}

@@ -186,8 +186,8 @@ export interface ShellKeyHandlers {
 }
 
 /**
- * Binds the shell's keys. They are skipped while typing in a field, except Mod+K, which works
- * everywhere. Callbacks are read fresh on every key press.
+ * Binds the shell's keys. They are skipped while typing in a field, except Mod+K, Mod+Shift+K and
+ * Alt+Up/Down, which work everywhere. Callbacks are read fresh on every key press.
  */
 export function useShellHotkeys(handlers: ShellKeyHandlers): void {
   useHotkeys(
@@ -214,16 +214,26 @@ export function useShellHotkeys(handlers: ShellKeyHandlers): void {
     if (event.defaultPrevented || isOverlayOpen()) return;
     handlers.escape();
   });
-  useHotkeys(SHORTCUTS.previousChannel.hotkey, (event) => {
-    if (isOverlayOpen({ ignorePanels: true })) return;
-    event.preventDefault();
-    handlers.moveChannel(-1);
-  });
-  useHotkeys(SHORTCUTS.nextChannel.hotkey, (event) => {
-    if (isOverlayOpen({ ignorePanels: true })) return;
-    event.preventDefault();
-    handlers.moveChannel(1);
-  });
+  // Alt+Up and Alt+Down work in the message box too, as in Slack: a page that puts focus there
+  // (a direct message) would otherwise stop the walk.
+  useHotkeys(
+    SHORTCUTS.previousChannel.hotkey,
+    (event) => {
+      if (isOverlayOpen({ ignorePanels: true })) return;
+      event.preventDefault();
+      handlers.moveChannel(-1);
+    },
+    { enableOnFormTags: true, enableOnContentEditable: true },
+  );
+  useHotkeys(
+    SHORTCUTS.nextChannel.hotkey,
+    (event) => {
+      if (isOverlayOpen({ ignorePanels: true })) return;
+      event.preventDefault();
+      handlers.moveChannel(1);
+    },
+    { enableOnFormTags: true, enableOnContentEditable: true },
+  );
   useHotkeys(
     SHORTCUTS.directMessages.hotkey,
     (event) => {

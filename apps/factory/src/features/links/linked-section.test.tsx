@@ -323,6 +323,30 @@ describe("a task's Linked section", () => {
     expect(renderTask().match(/data-linked-row=""/g)).toHaveLength(4);
   });
 
+  it("shows a private blocker or blocked task as a row with its status, counted, never named", () => {
+    const html = renderToStaticMarkup(
+      <LinkedSection
+        board="main"
+        root={taskRoot}
+        links={[]}
+        relations={{
+          blockedBy: [blocker],
+          blocking: [],
+          privateBlockedBy: [{ status: "in_progress" }],
+          privateBlocking: [{ status: "todo" }],
+        }}
+        canLink
+      />,
+    );
+    expect(html).toContain('Linked<span class="tabular-nums">3</span>');
+    expect(html.match(/A private task/g)).toHaveLength(2);
+    expect(html).toContain("In Progress");
+    expect(html).toContain('aria-label="Blocking"');
+    // Only the readable blocker is a link that can be opened or removed.
+    expect(html.match(/data-linked-row=""/g)).toHaveLength(1);
+    expect(html.match(/Remove blocker/g)).toHaveLength(2);
+  });
+
   it("shows the rows but no add button or removals to a reader", () => {
     const html = renderTask(false);
     expect(html).toContain("Pricing copy");

@@ -4,21 +4,26 @@
 // and : for emoji, Enter to send. Its text is a saved draft of the New message page, so it
 // survives changes to To: and leaving the page. Sending starts the conversation (direct.start)
 // with one idempotency key per text, so a send retried after a lost answer posts once.
-// Files can be added once the conversation exists: they belong to its direct board.
+// Files (the paperclip, Mod+U, paste, or a drop on the page) go to `onFiles`, which starts the
+// conversation first: a file belongs to its conversation's own direct board, never a working one.
 // After t3code@cba2f06 apps/web/src/components/chat/ChatComposer.tsx (the composer card).
 import {
   ComposerControl,
   ComposerControlIcon,
 } from "@birdwatch/factory-ui/src/vendor/t3code/components/chat/ComposerControl";
-import { SharedTooltipTrigger } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/shared-tooltip";
+import {
+  SharedTooltipTrigger,
+  useSharedTooltip,
+} from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/shared-tooltip";
 import { useStableCallback } from "@birdwatch/factory-ui/src/vendor/t3code/hooks/useStableCallback";
 import { useDebouncer } from "@tanstack/react-pacer";
 import type { Editor } from "@tiptap/core";
 import type { Node as PMNode } from "@tiptap/pm/model";
 import { useEditorState } from "@tiptap/react";
-import { ALargeSmall } from "lucide-react";
+import { ALargeSmall, AtSignIcon, SmileIcon } from "lucide-react";
 import { useState } from "react";
 
+import { EmojiPicker } from "~/components/emoji-picker";
 import { ComposerCard } from "~/features/chat/composer";
 import { drafts, useDraftsHydrated, useDraftsStore } from "~/features/chat/composer/drafts-store";
 import {
@@ -35,6 +40,9 @@ import { type LinkDraft, linkDraftAt, LinkPopover } from "~/features/chat/compos
 import { SendButton } from "~/features/chat/composer/send-button";
 import { SuggestionMenu } from "~/features/chat/composer/suggestion-menu";
 import { createTriggerStore } from "~/features/chat/composer/use-trigger-state";
+import { AttachButton, useAttachPicker } from "~/features/files/attach-button";
+import { useFilesEnabled } from "~/features/files/files-settings";
+import type { Picked } from "~/features/files/intake";
 import { newKey } from "~/lib/board";
 
 /** The New message page's one draft: what you write before the conversation exists. */
@@ -42,22 +50,10 @@ export const NEW_MESSAGE_DRAFT = "dm/new";
 
 const HEIGHT = "max-h-[max(36px,calc(40vh-4rem))] min-h-7 text-sm leading-5";
 const NO_BANNERS: never[] = [];
+const ADD_EMOJI_TIP = { render: () => "Add emoji", contentKey: "add-emoji" } as const;
 
-/**
- * The text and the idempotency key of a first send. A text sent before (its answer lost) keeps
- * its key, so sending it again finds the message it already posted.
- */
-export function firstSend(draft: { idempotencyKey: string | null }): string {
-  return draft.idempotencyKey ?? newKey();
-}
-
-export function FirstMessage({
-  people,
-  placeholder,
-  pending,
-  onSend,
-  onSent,
-}: {
+/** What the first message takes besides its text. */
+interface FirstMessageProps {
   /** The picked people's principals: the @ menu puts them first. */
   people: readonly string[];
   placeholder: string;
@@ -67,16 +63,26 @@ export function FirstMessage({
   onSend: (text: string, idempotencyKey: string) => Promise<boolean>;
   /** Called once a send landed and the box is empty again. */
   onSent: () => void;
-}) {
+  /**
+   * Takes picked or pasted files, after the text is saved as the draft: starts the
+   * conversation and hands them to its own message box. Without it there is no paperclip.
+   */
+  onFiles?: ((picked: Picked, options: { pasted: boolean }) => void) | undefined;
+}
+
+/**
+ * The text and the idempotency key of a first send. A text sent before (its answer lost) keeps
+ * its key, so sending it again finds the message it already posted.
+ */
+export function firstSend(draft: { idempotencyKey: string | null }): string {
+  return draft.idempotencyKey ?? newKey();
+}
+
+export function FirstMessage(props: FirstMessageProps) {
   const hydrated = useDraftsHydrated();
+  const { placeholder } = props;
   return hydrated ? (
-    <LiveFirstMessage
-      onSend={onSend}
-      onSent={onSent}
-      pending={pending}
-      people={people}
-      placeholder={placeholder}
-    />
+    <LiveFirstMessage {...props} />
   ) : (
     <ComposerCard
       banners={NO_BANNERS}
@@ -96,14 +102,10 @@ function LiveFirstMessage({
   pending,
   onSend,
   onSent,
-}: {
-  people: readonly string[];
-  placeholder: string;
-  pending: boolean;
-  onSend: (text: string, idempotencyKey: string) => Promise<boolean>;
-  onSent: () => void;
-}) {
+  onFiles,
+}: FirstMessageProps) {
   const [initial] = useState(() => drafts.get(NEW_MESSAGE_DRAFT));
+  const filesEnabled = useFilesEnabled() && onFiles !== undefined;
   const [trigger] = useState(createTriggerStore);
   const [anchor, setAnchor] = useState<HTMLDivElement | null>(null);
   const [linkDraft, setLinkDraft] = useState<LinkDraft | null>(null);
@@ -139,6 +141,19 @@ function LiveFirstMessage({
   const onChange = useStableCallback((editor: Editor) =>
     saveDraft.maybeExecute(editor, editor.state.doc),
   );
+  // Files start the conversation: the text written so far is saved first, so it moves along.
+  const takeFiles = useStableCallback((picked: Picked, pasted: boolean): boolean => {
+    if (!filesEnabled || pending) return false;
+    saveDraft.flush();
+    onFiles?.(picked, { pasted });
+    return true;
+  });
+  const picker = useAttachPicker((files) => takeFiles({ files, folders: [] }, false));
+  const openPicker = useStableCallback((): boolean => {
+    if (!filesEnabled) return false;
+    picker.open();
+    return true;
+  });
   const getPlaceholder = useStableCallback(() => placeholder);
   const editor = useComposerEditor({
     initialMarkdown: initial.markdown,
@@ -150,8 +165,33 @@ function LiveFirstMessage({
     keys: { submit },
     onLink: openLink,
     onChange,
+    onFiles: (picked) => takeFiles(picked, true),
+    onAttach: openPicker,
   });
   const isEmpty = useEditorState({ editor, selector: ({ editor: e }) => e?.isEmpty ?? true });
+  const pickerTip = useSharedTooltip(ADD_EMOJI_TIP, !!editor);
+
+  const insertMentionTrigger = () => {
+    if (!editor) return;
+    const { $from } = editor.state.selection;
+    const before = $from.parent.textBetween(
+      Math.max(0, $from.parentOffset - 1),
+      $from.parentOffset,
+      undefined,
+      "\ufffc",
+    );
+    editor
+      .chain()
+      .focus()
+      .insertContent(before === "" || /\s/.test(before) ? "@" : " @")
+      .run();
+  };
+  const insertEmoji = (glyph: string) => {
+    if (!editor) return;
+    editor.chain().focus().insertContent(glyph).run();
+    // The picker hands focus back to its button as it closes; take it back after that.
+    window.setTimeout(() => editor.commands.focus(), 0);
+  };
 
   return (
     <ComposerCard
@@ -181,19 +221,50 @@ function LiveFirstMessage({
         </>
       }
       footerStart={
-        <SharedTooltipTrigger
-          label="Formatting"
-          render={
-            <ComposerControl
-              aria-label="Formatting"
-              aria-pressed={toolbarOpen}
-              onClick={() => drafts.setToolbarOpen(NEW_MESSAGE_DRAFT, !toolbarOpen)}
-              size="sm"
-            />
-          }
-        >
-          <ComposerControlIcon icon={ALargeSmall} />
-        </SharedTooltipTrigger>
+        <>
+          {filesEnabled ? (
+            <AttachButton disabled={!editor || pending} onOpen={() => void openPicker()} />
+          ) : null}
+          <SharedTooltipTrigger
+            label="Formatting"
+            render={
+              <ComposerControl
+                aria-label="Formatting"
+                aria-pressed={toolbarOpen}
+                onClick={() => drafts.setToolbarOpen(NEW_MESSAGE_DRAFT, !toolbarOpen)}
+                size="sm"
+              />
+            }
+          >
+            <ComposerControlIcon icon={ALargeSmall} />
+          </SharedTooltipTrigger>
+          <SharedTooltipTrigger
+            label="Mention someone"
+            render={
+              <ComposerControl
+                aria-label="Mention someone"
+                disabled={!editor}
+                onClick={insertMentionTrigger}
+                size="sm"
+              />
+            }
+          >
+            <ComposerControlIcon icon={AtSignIcon} />
+          </SharedTooltipTrigger>
+          <EmojiPicker
+            onPick={insertEmoji}
+            trigger={
+              <ComposerControl
+                {...(pickerTip ?? {})}
+                aria-label="Add emoji"
+                disabled={!editor}
+                size="sm"
+              >
+                <ComposerControlIcon icon={SmileIcon} />
+              </ComposerControl>
+            }
+          />
+        </>
       }
       onSubmit={() => {
         if (editor) submit(editor);
@@ -219,6 +290,7 @@ function LiveFirstMessage({
           editor?.commands.focus();
         }}
       />
+      {filesEnabled ? picker.input : null}
     </ComposerCard>
   );
 }

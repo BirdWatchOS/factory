@@ -302,12 +302,13 @@ export function buildSwitcherGroups({
   });
   add("threads", "Threads", roots.filter((result) => result.kind === "thread").map(rootItem));
   add("tasks", "Tasks", roots.filter((result) => result.kind === "task").map(rootItem));
-  // Direct messages: "Message <name>" for the people who match, then your messages that do.
+  // Direct messages: "Message <name>" for the people who match, by name or by the row's own
+  // words ("Message T"), then your messages that do.
   add("direct", "Direct messages", [
     ...matchSorter(
       people.filter((person) => person.kind === "person"),
       personQuery,
-      { keys: ["handle", "name"] },
+      { keys: ["handle", "name", (person) => `Message ${person.name}`] },
     )
       .slice(0, MAX_MESSAGE_PEOPLE)
       .map(messageItem),

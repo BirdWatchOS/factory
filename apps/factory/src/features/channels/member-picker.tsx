@@ -120,7 +120,9 @@ export function MemberPicker({
         }
         value={selected}
       >
+        {/* A combobox takes no name from its text, so the button says its words as its name. */}
         <ComboboxTrigger
+          aria-label={label}
           render={<Button disabled={disabled} size="compact" type="button" variant="ghost-muted" />}
         >
           <PlusIcon aria-hidden />

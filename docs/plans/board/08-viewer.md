@@ -225,11 +225,12 @@ The header shows the title as a heading (`text-base font-semibold`, wrapping to 
 
 The opening post comes first: author, time, body and reactions. Below it is **Linked**:
 
-| Row            | Shows                                                                      |
-| -------------- | -------------------------------------------------------------------------- |
-| Task           | Status icon, title, status name and assignee avatar; opens its task panel. |
-| Thread         | Thread icon, title, channel and reply count; opens its thread panel.       |
-| Private thread | Muted "a private thread", not clickable, without number or title.          |
+| Row            | Shows                                                                                                                                                                                                                                                          |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Task           | Status icon, title, status name and assignee avatar; opens its task panel.                                                                                                                                                                                     |
+| Thread         | Thread icon, title, channel and reply count; opens its thread panel.                                                                                                                                                                                           |
+| Private thread | Muted "a private thread", not clickable, without number or title.                                                                                                                                                                                              |
+| Private task   | On a task, a blocker or a blocked task in a channel you cannot read: muted "a private task" with its status, not clickable, without number or title. It counts in Linked and its group, and an open one shows the Blocked flag as "Blocked by a private task". |
 
 Allowed rows offer a remove × on hover; it takes the place of the row's meta, which hides meanwhile. **Link…** opens a picker that searches threads and tasks by title or number; Enter links the selection. **Create task** opens New task with this title prefilled and links the created task to this thread. With no links, only those two buttons show in one quiet row. Link access and private ends follow [03 · Links](./03-model.md#links) (Proposed, P107).
 

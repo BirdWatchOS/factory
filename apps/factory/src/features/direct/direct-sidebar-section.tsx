@@ -98,6 +98,19 @@ export function DirectSidebarSection() {
           <p className="px-2 py-1.5 text-sidebar-muted-foreground text-xs">
             Couldn't load direct messages.
           </p>
+        ) : list.data && rows.length === 0 && all.length > 0 ? (
+          // Every conversation is closed: they are on the All direct messages page.
+          <div className="flex flex-col items-start gap-2 px-2 py-1.5">
+            <p className="text-sidebar-muted-foreground text-xs">No open conversations.</p>
+            <Button
+              render={<Link params={{ board }} to={DIRECT_LIST_ROUTE} />}
+              size="xs"
+              variant="outline"
+            >
+              <MessagesSquareIcon aria-hidden />
+              All direct messages
+            </Button>
+          </div>
         ) : list.data && rows.length === 0 ? (
           <div className="flex flex-col items-start gap-2 px-2 py-1.5">
             <p className="text-sidebar-muted-foreground text-xs">No direct messages yet.</p>

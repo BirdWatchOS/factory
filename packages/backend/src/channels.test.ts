@@ -905,12 +905,33 @@ describe("a private channel leaks nothing", () => {
       (await x.ana.query(api.board.channelInfo, { board, path: "vault" }))?.membership.memberCount,
     ).toBe(2);
     // The public task's blockers keep the private task for members only, its history too.
+    // Others see that a private task blocks it, with its status, never its number or title.
     const forOwner = await x.toan.query(api.board.thread, { board, id: x.open.id });
     expect(forOwner?.root.task?.blockedBy).toEqual([]);
+    expect(forOwner?.root.task?.privateBlockers).toBe(1);
     expect(forOwner?.needs).toEqual([]);
+    expect(forOwner?.privateNeeds).toEqual([{ status: "todo" }]);
     expect(JSON.stringify(forOwner?.taskEvents)).not.toContain(`"${x.task.id}"`);
+    expect(
+      (await x.toan.query(api.board.tasks, { board, blocked: true })).tasks.map((r) => r.root.id),
+    ).toEqual([x.open.id]);
     const forAna = await x.ana.query(api.board.thread, { board, id: x.open.id });
     expect(forAna?.root.task?.blockedBy).toEqual([{ id: x.task.id, status: "todo" }]);
+    expect(forAna?.root.task?.privateBlockers).toBeUndefined();
+    expect(forAna?.privateNeeds).toEqual([]);
+  });
+
+  test("a public blocker's private dependents show to others as statuses only", async () => {
+    const x = await privateBoard();
+    const blocker = (await x.ana.mutation(api.board.createTask, { board, title: "Blocker" })).task;
+    await x.ana.mutation(api.board.setBlockers, { board, id: x.task.id, add: [blocker.id] });
+    const forOwner = await x.toan.query(api.board.thread, { board, id: blocker.id });
+    expect(forOwner?.dependents).toEqual([]);
+    expect(forOwner?.privateDependents).toEqual([{ status: "todo" }]);
+    expect(JSON.stringify(forOwner)).not.toContain(SECRET);
+    const forAna = await x.ana.query(api.board.thread, { board, id: blocker.id });
+    expect(forAna?.dependents.map((d) => d.id)).toEqual([x.task.id]);
+    expect(forAna?.privateDependents).toEqual([]);
   });
 
   test("to the owner's personal token with an agent profile", async () => {

@@ -166,10 +166,13 @@ export function Conversation({
   board,
   conversation,
   me,
+  onSent,
 }: {
   board: string;
   conversation: DirectConversation;
   me: Me;
+  /** A message left the composer (New message then opens the conversation's page). */
+  onSent?: () => void;
 }) {
   const navigate = useNavigate();
   const search = useSearch(validateSearch);
@@ -196,6 +199,7 @@ export function Conversation({
         linkTo: (message) => directMessageAddress(appOrigin(), board, key, message.id),
         highlightParam: DIRECT_MESSAGE_PARAM,
         onType: sendTyping,
+        ...(onSent ? { onSent } : {}),
         mentions: {
           members: conversation.members.map((member) => member.principal),
           label: "this conversation",

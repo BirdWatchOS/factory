@@ -100,6 +100,12 @@ describe("the sidebar section", () => {
     expect(unreadOf(loud)).toEqual({ bold: true, count: 2 });
     expect(directUnreadCount([muted, loud])).toBe(2);
   });
+
+  test("closed: not in the tab title, as it is not in the sidebar", () => {
+    const closed = conversation("c", [toan, maya], { unread: 1, closed: true });
+    const loud = conversation("l", [toan, bo], { unread: 2 });
+    expect(directUnreadCount([closed, loud])).toBe(2);
+  });
 });
 
 describe("New message", () => {

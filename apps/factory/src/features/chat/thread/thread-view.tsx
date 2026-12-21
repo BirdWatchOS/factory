@@ -197,6 +197,8 @@ export interface DirectMode {
   highlightParam: string;
   /** Someone typed in the composer (for the typing hint). */
   onType?: () => void;
+  /** A message left the composer (New message then shows the conversation's own page). */
+  onSent?: () => void;
   /** The @ menu's people: the conversation's members first, people only. */
   mentions: MentionScope;
 }
@@ -474,7 +476,16 @@ function ThreadBody({
       board={board}
       root={pickedThread(thread)}
       links={thread.links}
-      relations={root.task ? { blockedBy: thread.needs, blocking: thread.dependents } : null}
+      relations={
+        root.task
+          ? {
+              blockedBy: thread.needs,
+              blocking: thread.dependents,
+              privateBlockedBy: thread.privateNeeds,
+              privateBlocking: thread.privateDependents,
+            }
+          : null
+      }
       canLink={canLink}
       canCreateTask
       menuRef={linkMenu}
@@ -1217,6 +1228,7 @@ function ThreadBody({
             }
             target={{ board, root: root.id }}
             {...(direct ? { mentionScope: direct.mentions } : {})}
+            {...(direct?.onSent ? { onSent: direct.onSent } : {})}
           />
         )}
       </div>
