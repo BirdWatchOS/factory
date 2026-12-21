@@ -1,7 +1,8 @@
 // The task menus, as in Linear: Status (number keys 1 to 6), Priority (0 to 4) and Assignee
 // (Assign to me, No assignee, then people ranked by match-sorter), each a combobox with a
 // filter box where Enter picks, and Labels (the board's labels with a filter box, and Create
-// label for new key=value text). The task panel's header, the Tasks page rows and the Inbox
+// label for new "key: value" or key=value text; a label that would replace the task's other value
+// of its key says so). The task panel's header, the Tasks page rows and the Inbox
 // show them; S, P, A and L open them (task-keys.ts). Each popup is named for screen readers.
 // Inside a menu only the number keys pick; every letter goes to the filter box, so typing "Ian"
 // finds Ian (the I beside Assign to me is a hint for the key outside the menu). On a closed
@@ -238,11 +239,13 @@ const ME = "__me__";
 const NONE = "__none__";
 
 /**
- * A Tasks page row's menu button on a touch phone: a 44 px touch target (an invisible box centred
- * on the button), as T3 Code's combobox buttons have. Only that row spaces its buttons 44 px
- * apart (task-row.tsx), so other rows (the Inbox) leave it off and their targets never overlap.
+ * A small menu button on a touch phone: a 44 px touch target (an invisible box centred on the
+ * button), as T3 Code's combobox buttons have. Only the places that space these buttons far
+ * enough apart use it, so targets never overlap: the Tasks page rows (44 px apart, task-row.tsx)
+ * and the task panel's Priority and Assignee (task-header-controls.tsx). Other rows (the Inbox)
+ * leave it off.
  */
-const ROW_TOUCH_TARGET =
+const TOUCH_TARGET =
   "max-sm:pointer-coarse:after:absolute max-sm:pointer-coarse:after:top-1/2 max-sm:pointer-coarse:after:left-1/2 max-sm:pointer-coarse:after:size-11 max-sm:pointer-coarse:after:-translate-1/2";
 
 /** A trigger button: named in the header, an icon in a row (above the row's link). */
@@ -256,7 +259,7 @@ function triggerButton(
   return place === "header" ? (
     <Button
       aria-label={label}
-      className={cn("min-w-0 max-w-full", className)}
+      className={cn("min-w-0 max-w-full", touchTarget && TOUCH_TARGET, className)}
       disabled={disabled}
       size="xs"
       type="button"
@@ -265,7 +268,7 @@ function triggerButton(
   ) : (
     <Button
       aria-label={label}
-      className={cn("relative z-10", touchTarget && ROW_TOUCH_TARGET, className)}
+      className={cn("relative z-10", touchTarget && TOUCH_TARGET, className)}
       disabled={disabled}
       size="icon-xs"
       type="button"
@@ -287,7 +290,10 @@ interface TaskMenuProps {
    * work, such as the New task dialog.
    */
   keyHint?: boolean;
-  /** A row's button gets a 44 px touch target on touch phones (the Tasks page rows only). */
+  /**
+   * The button gets a 44 px touch target on touch phones: the Tasks page rows, and the task
+   * panel's Priority and Assignee, which show only an icon there.
+   */
   touchTarget?: boolean;
 }
 
@@ -514,10 +520,24 @@ export interface LabelOption {
   value: string;
   key: string;
   text: string;
-  /** What the row says: "area: db", or "Create label “area=db”". */
+  /** What the row says: "area: db", or "Create label “area: db”". */
   label: string;
   /** The labels the Create row adds. */
   create?: Record<string, string>;
+}
+
+/**
+ * What picking `option` would replace on a task with `labels`, as the row's second line:
+ * "Replaces area: db" when the task has another value of the key. Null when it replaces nothing
+ * (a new key, or the label the task has, which a pick removes).
+ */
+export function labelReplaces(option: LabelOption, labels: Record<string, string>): string | null {
+  const adds = option.create ? Object.entries(option.create) : [[option.key, option.text] as const];
+  const replaced = adds.flatMap(([key, text]) => {
+    const current = labels[key];
+    return current === undefined || current === text ? [] : [labelText(key, current)];
+  });
+  return replaced.length > 0 ? `Replaces ${replaced.join(", ")}` : null;
 }
 
 const CREATE = "__create__";
@@ -552,9 +572,9 @@ export function labelMenuOptions(
 }
 
 /**
- * What the filter box would create: a Create row for "key=value" text that no listed label is,
- * or the reason it cannot ("Write labels as key=value"). Null while the box is empty or the text
- * names a listed label.
+ * What the filter box would create: a Create row for "key: value" (as labels show) or key=value
+ * text that no listed label is, or the reason it cannot ("Write labels as key: value"). Null
+ * while the box is empty or the text names listed labels.
  */
 export function labelToCreate(
   query: string,
@@ -564,18 +584,19 @@ export function labelToCreate(
   if (!text) return null;
   const known = (value: string) =>
     options.some((option) => option.value === value || option.label === value);
-  if (known(text) || known(text.replace(/\s*=\s*/, "="))) return null;
+  if (known(text)) return null;
   let labels: Record<string, string>;
   try {
     labels = parseLabels(text);
   } catch (cause) {
-    return { error: cause instanceof Error ? cause.message : "Write labels as key=value." };
+    return { error: cause instanceof Error ? cause.message : "Write labels as key: value." };
   }
   if (Object.keys(labels).some((key) => key.startsWith("board."))) {
     return { error: "Labels that start with board. belong to the board." };
   }
+  if (Object.entries(labels).every(([key, value]) => known(labelValue(key, value)))) return null;
   const shown = Object.entries(labels)
-    .map(([key, value]) => labelValue(key, value))
+    .map(([key, value]) => labelText(key, value))
     .join(", ");
   return {
     option: { value: CREATE, key: "", text: "", label: `Create label “${shown}”`, create: labels },
@@ -600,7 +621,9 @@ export function labelsAfterPick(
 /**
  * The labels menu: the task's label chips, or "Label", opening a list of the board's labels
  * with a filter box, as in Linear. Picking a label adds it (or removes it when the task has it)
- * and the menu stays open; typing key=value that no label is offers "Create label". L opens it.
+ * and the menu stays open; typing "key: value" that no label is offers "Create label". A row
+ * whose pick would replace the task's other value of that key says so ("Replaces area: db").
+ * L opens it.
  */
 export function LabelsMenu({
   root,
@@ -721,24 +744,32 @@ export function LabelsMenu({
         <ComboboxEmpty>
           {creating && "error" in creating
             ? creating.error
-            : "No labels yet. Type key=value to create one."}
+            : "No labels yet. Type key: value to create one."}
         </ComboboxEmpty>
         <ComboboxList scrollAreaClassName="max-h-72">
-          {(option: LabelOption) => (
-            <ComboboxItem key={option.value} selectedFill={false} value={option}>
-              <span className="flex size-4 shrink-0 items-center justify-center">
-                {option.create ? (
-                  <PlusIcon aria-hidden="true" className="size-4" />
-                ) : (
-                  <TagIcon aria-hidden="true" className="size-3.5" />
-                )}
-              </span>
-              <span className="min-w-0 flex-1 truncate">{option.label}</span>
-              {selected.some((s) => s.value === option.value) ? (
-                <CheckIcon aria-hidden="true" className="size-3.5" />
-              ) : null}
-            </ComboboxItem>
-          )}
+          {(option: LabelOption) => {
+            const replaces = labelReplaces(option, root.labels);
+            return (
+              <ComboboxItem key={option.value} selectedFill={false} value={option}>
+                <span className="flex size-4 shrink-0 items-center justify-center">
+                  {option.create ? (
+                    <PlusIcon aria-hidden="true" className="size-4" />
+                  ) : (
+                    <TagIcon aria-hidden="true" className="size-3.5" />
+                  )}
+                </span>
+                <span className="flex min-w-0 flex-1 flex-col">
+                  <span className="truncate">{option.label}</span>
+                  {replaces ? (
+                    <span className="truncate text-muted-foreground text-xs">{replaces}</span>
+                  ) : null}
+                </span>
+                {selected.some((s) => s.value === option.value) ? (
+                  <CheckIcon aria-hidden="true" className="size-3.5" />
+                ) : null}
+              </ComboboxItem>
+            );
+          }}
         </ComboboxList>
       </ComboboxPopup>
     </Combobox>

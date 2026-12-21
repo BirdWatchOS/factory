@@ -35,7 +35,7 @@ import {
 import { taskPriorityLabel } from "~/components/task-priority";
 import { taskStatusLabel } from "~/components/task-status";
 
-import { restoreFocusAfterUndo } from "./task-keys";
+import { restoreFocusAfterUndo, trackFocusOutsideToasts } from "./task-keys";
 
 /** What a person changes on one task from a menu or a key. */
 export interface TaskFields {
@@ -148,7 +148,8 @@ type TaskEvent = NonNullable<FunctionReturnType<typeof api.board.thread>>["taskE
 
 /**
  * Who changed a task after `since`, from its history: the newest task event someone else wrote
- * at or after that time, or null when the history does not say.
+ * at or after that time (label changes left out: they never stop an Undo), or null when the
+ * history does not say.
  */
 export function changedSinceBy(
   events: readonly TaskEvent[],
@@ -156,7 +157,11 @@ export function changedSinceBy(
   me: Actor,
 ): string | null {
   const event = events.find(
-    (each) => each.at >= since && each.by !== null && each.by.principal !== me.principal,
+    (each) =>
+      each.type.startsWith("task.") &&
+      each.at >= since &&
+      each.by !== null &&
+      each.by.principal !== me.principal,
   );
   return event?.by?.actor ?? null;
 }
@@ -228,7 +233,9 @@ export function useUpdateTask(): (
     let toast: string | null = null;
     if (undo) {
       // What had focus before Undo was pressed (a press focuses the toast's button, or, in
-      // Safari, nothing), so focus goes back there and not to the page.
+      // Safari, nothing), so focus goes back there and not to the page. F6 into the toasts
+      // gives Undo focus from the toast itself: then the last control outside the toasts.
+      trackFocusOutsideToasts();
       let focusedBefore: Element | null = null;
       toast = toastManager.add({
         type: "success",

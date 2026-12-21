@@ -2,15 +2,28 @@
 // pointerdown listeners. Timers are Vitest's, so each watch's checks run in a known order.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { keepRowFocus } from "./task-keys";
+import {
+  currentTaskTarget,
+  holdKeysForMenu,
+  keepRowFocus,
+  lastFocusOutsideToasts,
+  registerTaskKeyTarget,
+  replayHeldKeys,
+  stopRowFocus,
+  taskKeyTarget,
+  trackFocusOutsideToasts,
+} from "./task-keys";
 
 class FakeElement {
   constructor(
     readonly name: string,
     private readonly inMenu = false,
+    private readonly inToast = false,
   ) {}
   closest(selector: string): FakeElement | null {
-    return this.inMenu && selector.includes("combobox-popup") ? this : null;
+    if (this.inMenu && selector.includes("combobox-popup")) return this;
+    if (this.inToast && selector.includes("toast-viewport")) return this;
+    return null;
   }
   focus() {
     page.active = this;
@@ -23,10 +36,49 @@ interface Row {
   link: FakeElement;
 }
 
+/** A menu's filter box: a number key picks (the menu takes it), anything else types. */
+class FakeInput extends FakeElement {
+  text = "";
+  picked: string[] = [];
+  get value() {
+    return this.text;
+  }
+  set value(next: string) {
+    this.text = next;
+  }
+  dispatchEvent(event: { type: string; key?: string }) {
+    if (event.type === "keydown" && /^\d$/.test(event.key ?? "")) {
+      this.picked.push(event.key!);
+      return false;
+    }
+    return true;
+  }
+}
+
+class FakeKeyboardEvent {
+  constructor(
+    readonly type: string,
+    readonly init: { key: string },
+  ) {}
+  get key() {
+    return this.init.key;
+  }
+}
+
+interface FakeEvent {
+  target?: unknown;
+  key?: string;
+  metaKey?: boolean;
+  ctrlKey?: boolean;
+  altKey?: boolean;
+  preventDefault?: () => void;
+  stopImmediatePropagation?: () => void;
+}
+
 interface Listener {
   type: string;
-  fn: (event: { target: unknown }) => void;
-  signal: AbortSignal;
+  fn: (event: FakeEvent) => void;
+  signal: AbortSignal | undefined;
 }
 
 const page = {
@@ -53,8 +105,12 @@ const fakeDocument = {
   querySelectorAll() {
     return page.rows.map((r) => r.link);
   },
-  addEventListener(type: string, fn: Listener["fn"], options: { signal: AbortSignal }) {
-    page.listeners.push({ type, fn, signal: options.signal });
+  addEventListener(type: string, fn: Listener["fn"], options: boolean | { signal: AbortSignal }) {
+    page.listeners.push({
+      type,
+      fn,
+      signal: typeof options === "object" ? options.signal : undefined,
+    });
   },
 };
 
@@ -64,9 +120,28 @@ function row(n: number): Row {
 
 /** A press on `target`, as the browser sends it to the document's listeners. */
 function press(target: FakeElement) {
+  send("pointerdown", { target });
+}
+
+/** Sends an event to the document's listeners of that type that are still on. */
+function send(type: string, event: FakeEvent) {
   for (const listener of page.listeners) {
-    if (listener.type === "pointerdown" && !listener.signal.aborted) listener.fn({ target });
+    if (listener.type === type && !listener.signal?.aborted) listener.fn(event);
   }
+}
+
+/** A key press as the document's capture listeners see it; true when one held it. */
+function key(name: string): boolean {
+  let held = false;
+  send("keydown", {
+    key: name,
+    target: page.active ?? page.body,
+    preventDefault: () => {
+      held = true;
+    },
+    stopImmediatePropagation: () => {},
+  });
+  return held;
 }
 
 beforeEach(() => {
@@ -75,11 +150,14 @@ beforeEach(() => {
   vi.stubGlobal("window", globalThis);
   vi.stubGlobal("CSS", { escape: (text: string) => text });
   vi.stubGlobal("Element", FakeElement);
+  vi.stubGlobal("HTMLInputElement", FakeInput);
+  vi.stubGlobal("KeyboardEvent", FakeKeyboardEvent);
   page.listeners = [];
   page.active = null;
 });
 
 afterEach(() => {
+  stopRowFocus();
   vi.runOnlyPendingTimers();
   vi.useRealTimers();
   vi.unstubAllGlobals();
@@ -116,12 +194,109 @@ describe("keepRowFocus", () => {
     vi.advanceTimersByTime(50);
     // A press inside the menu is part of the pick: the watch goes on.
     press(new FakeElement("item", true));
-    expect(page.listeners.every((l) => !l.signal.aborted)).toBe(true);
+    expect(page.listeners.every((l) => !l.signal?.aborted)).toBe(true);
     // A click on an empty part of the page: focus goes to the page, and stays there.
     press(page.body);
     page.active = null;
     page.rows = [rows[0]!, rows[1]!, rows[3]!];
     vi.advanceTimersByTime(5000);
     expect(page.active).toBeNull();
+  });
+});
+
+describe("fast picks on a row", () => {
+  it("sends a task key typed while the row is drawn again to the row being watched", () => {
+    const rows = [row(56), row(57)];
+    page.rows = rows;
+    const opened: string[] = [];
+    const unregister = registerTaskKeyTarget("row:main:57", {
+      openMenu: (menu) => opened.push(menu),
+      assignToMe: () => {},
+    });
+    try {
+      // S then 2: #57 moves to Todo; for a moment focus is on the page, then on the new row.
+      keepRowFocus("row:main:57");
+      page.active = null;
+      // The second S arrives then: it reaches #57, and focus goes back to its row.
+      currentTaskTarget("status")?.openMenu("status");
+      expect(opened).toEqual(["status"]);
+      expect(page.active).toBe(rows[1]!.link);
+      // Without a watch, a key with focus on the page reaches no row (no panel is open).
+      stopRowFocus();
+      page.active = null;
+      expect(currentTaskTarget("status")).toBeNull();
+    } finally {
+      unregister();
+    }
+  });
+
+  it("chooses the watched row only while focus is on the page", () => {
+    expect(taskKeyTarget(null, null, "status", "row:main:57")).toBe("row:main:57");
+    expect(taskKeyTarget("row:main:3", null, "status", "row:main:57")).toBe("row:main:3");
+    expect(taskKeyTarget(null, "panel:main:9", "status", null)).toBe("panel:main:9");
+    // L on the watched row still reaches only a panel that shows that task.
+    expect(taskKeyTarget(null, "panel:main:57", "labels", "row:main:57")).toBe("panel:main:57");
+    expect(taskKeyTarget(null, "panel:main:9", "labels", "row:main:57")).toBeNull();
+  });
+
+  it("holds a digit typed before the menu's filter box has focus, then picks with it", async () => {
+    page.active = row(57).link;
+    holdKeysForMenu();
+    // 1 comes 29 ms after S: the menu is still opening.
+    expect(key("1")).toBe(true);
+    const input = new FakeInput("filter", true);
+    page.active = input;
+    send("focusin", { target: input });
+    await Promise.resolve();
+    expect(input.picked).toEqual(["1"]);
+    // Once the box has focus, keys go to it as usual.
+    expect(key("2")).toBe(false);
+  });
+
+  it("types held letters into the box, and lets other keys end the hold", async () => {
+    page.active = row(57).link;
+    holdKeysForMenu();
+    expect(key("i")).toBe(true);
+    expect(key("a")).toBe(true);
+    const input = new FakeInput("filter", true);
+    send("focusin", { target: input });
+    await Promise.resolve();
+    expect(input.value).toBe("ia");
+    holdKeysForMenu();
+    expect(key("Escape")).toBe(false);
+    expect(key("1")).toBe(false);
+  });
+
+  it("drops the keys after the one that picked", () => {
+    const typed: string[] = [];
+    replayHeldKeys(
+      ["a", "3", "s"],
+      (k) => k === "3",
+      (k) => typed.push(k),
+    );
+    expect(typed).toEqual(["a"]);
+  });
+
+  it("ends the hold after half a second without the menu", () => {
+    page.active = row(57).link;
+    holdKeysForMenu();
+    vi.advanceTimersByTime(600);
+    expect(key("1")).toBe(false);
+  });
+});
+
+describe("Undo focus", () => {
+  it("keeps the last control outside the toasts, for Undo after F6", () => {
+    const priority = new FakeElement("priority");
+    page.active = priority;
+    trackFocusOutsideToasts();
+    expect(lastFocusOutsideToasts()).toBe(priority);
+    const assignee = new FakeElement("assignee");
+    send("focusin", { target: assignee });
+    expect(lastFocusOutsideToasts()).toBe(assignee);
+    // F6 then Tab: the toast and its Undo button take focus; the assignee stays the last control.
+    send("focusin", { target: new FakeElement("toast", false, true) });
+    send("focusin", { target: new FakeElement("undo", false, true) });
+    expect(lastFocusOutsideToasts()).toBe(assignee);
   });
 });

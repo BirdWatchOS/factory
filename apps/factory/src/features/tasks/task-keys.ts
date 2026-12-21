@@ -9,8 +9,11 @@
 // the open task panel when it shows that row's task. Mod+K runs the same actions on the open task.
 // After a pick on a row, focus follows the task's row to its new place (another group), or goes
 // to the row that took its place when the task left the view (keepRowFocus; only the latest pick
-// is watched, and a press outside a menu ends the watch). Undo in a toast puts focus back where
-// it was (restoreFocusAfterUndo).
+// is watched, and a press outside a menu ends the watch). While that row is drawn again focus
+// is on the page for a moment; a task key typed then still reaches the row. Letters and digits
+// typed after a task key wait for its menu's filter box (holdKeysForMenu), so S then 1 typed fast
+// both count. Undo in a toast puts focus back where it was (restoreFocusAfterUndo), also after F6
+// into the toasts.
 import { useStableCallback } from "@birdwatch/factory-ui/src/vendor/t3code/hooks/useStableCallback";
 import { useEffect } from "react";
 import { useHotkeys } from "react-hotkeys-hook";
@@ -34,17 +37,22 @@ export const TASK_PANEL_KEYS = "spail";
 
 const targets = new Map<string, TaskKeyHandlers>();
 
+/** Registers a row's or the panel's menus under `key`; the returned function unregisters them. */
+export function registerTaskKeyTarget(key: string, handlers: TaskKeyHandlers): () => void {
+  const entry = { ...handlers };
+  targets.set(key, entry);
+  return () => {
+    if (targets.get(key) === entry) targets.delete(key);
+  };
+}
+
 /** Registers a row's or the panel's menus under `key` while mounted; null registers nothing. */
 export function useTaskKeyTarget(key: string | null, handlers: TaskKeyHandlers): void {
   const openMenu = useStableCallback(handlers.openMenu);
   const assignToMe = useStableCallback(handlers.assignToMe);
   useEffect(() => {
     if (key === null) return;
-    const entry = { openMenu, assignToMe };
-    targets.set(key, entry);
-    return () => {
-      if (targets.get(key) === entry) targets.delete(key);
-    };
+    return registerTaskKeyTarget(key, { openMenu, assignToMe });
   }, [key, openMenu, assignToMe]);
 }
 
@@ -61,15 +69,18 @@ export function focusInTaskPanel(): boolean {
 }
 
 /**
- * The key a task key acts on: the focused row's (or the panel's), else the open task panel's.
- * The labels menu lives only in the panel, so L on a row reaches the panel when it shows that
- * row's task, and nothing otherwise.
+ * The key a task key acts on: the focused row's (or the panel's), else the row a pick is keeping
+ * focus on while focus is on the page for a moment (`watched`: its row is drawn again after the
+ * pick, keepRowFocus), else the open task panel's. The labels menu lives only in the panel, so L
+ * on a row reaches the panel when it shows that row's task, and nothing otherwise.
  */
 export function taskKeyTarget(
   focused: string | null,
   panel: string | null,
   menu?: TaskMenu,
+  watched: string | null = null,
 ): string | null {
+  if (focused === null && watched !== null) return taskKeyTarget(watched, panel, menu);
   if (focused === null) return panel;
   if (menu === "labels" && focused.startsWith("row:")) {
     const task = focused.slice("row:".length);
@@ -78,11 +89,18 @@ export function taskKeyTarget(
   return focused;
 }
 
-/** The target the keys act on: the focused row (or panel), else the open task panel. */
+/**
+ * The target the keys act on: the focused row (or panel), else the row a pick is keeping focus
+ * on while focus is on the page, else the open task panel. A key that reaches the watched row
+ * puts focus back on it first, so its menu gives focus back there.
+ */
 export function currentTaskTarget(menu?: TaskMenu): TaskKeyHandlers | null {
-  const focused =
-    document.activeElement?.closest("[data-task-target]")?.getAttribute("data-task-target") ?? null;
-  const key = taskKeyTarget(focused, openPanelTarget(), menu);
+  const active = document.activeElement;
+  const focused = active?.closest("[data-task-target]")?.getAttribute("data-task-target") ?? null;
+  const lost = !active || active === document.body;
+  const watched = lost ? watchedRow : null;
+  const key = taskKeyTarget(focused, openPanelTarget(), menu, watched);
+  if (key !== null && key === watched) rowLink(key)?.focus({ preventScroll: true });
   return key ? (targets.get(key) ?? null) : null;
 }
 
@@ -134,6 +152,7 @@ export function useTaskHotkeys({
     const target = currentTaskTarget(which);
     if (!target) return;
     event.preventDefault();
+    holdKeysForMenu();
     target.openMenu(which);
   };
   useHotkeys("s", menu("status"), options);
@@ -159,6 +178,102 @@ export function useTaskHotkeys({
     },
     options,
   );
+}
+
+/** A menu's popup, which holds its filter box. */
+const MENU_POPUP = '[data-slot="combobox-popup"]';
+/** How long keys typed after a task key wait for its menu's filter box. */
+const HOLD_MS = 500;
+
+/** The one hold holdKeysForMenu runs: a new task key ends the earlier one. */
+let keyHold: AbortController | null = null;
+
+/** Whether a key typed before the menu's filter box has focus waits for it: a letter or digit. */
+export function holdsKey(event: Pick<KeyboardEvent, "key" | "metaKey" | "ctrlKey" | "altKey">) {
+  if (event.metaKey || event.ctrlKey || event.altKey) return false;
+  return event.key.length === 1 && event.key !== " ";
+}
+
+/**
+ * Types held keys into a menu's filter box, in order: `press` sends one as a key press and
+ * answers whether the menu took it (a number key picked an item, which closes the menu), and
+ * `type` adds one to the box. The keys after a pick are dropped with the menu.
+ */
+export function replayHeldKeys(
+  keys: readonly string[],
+  press: (key: string) => boolean,
+  type: (key: string) => void,
+): void {
+  for (const key of keys) {
+    if (press(key)) return;
+    type(key);
+  }
+}
+
+/** A key press on the filter box; true when the menu took it (its handler prevented the default). */
+function pressKey(input: HTMLInputElement, key: string): boolean {
+  return !input.dispatchEvent(
+    new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }),
+  );
+}
+
+/** Adds one character to a filter box the way typing does, so its onChange runs. */
+function typeKey(input: HTMLInputElement, key: string): void {
+  const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+  setValue?.call(input, input.value + key);
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
+/**
+ * After a task key opens a menu: the menu's filter box takes focus a frame or two later, so
+ * letters and digits typed in between (S then 1, fast) wait and go to the box once it has focus,
+ * instead of landing on the row. Any other key (Escape, Tab, an arrow), a press, or half a second
+ * without the box ends the hold; held keys are then dropped.
+ */
+export function holdKeysForMenu(): void {
+  keyHold?.abort();
+  const hold = new AbortController();
+  keyHold = hold;
+  const held: string[] = [];
+  const end = () => {
+    hold.abort();
+    if (keyHold === hold) keyHold = null;
+  };
+  const options = { capture: true, signal: hold.signal };
+  document.addEventListener(
+    "keydown",
+    (event) => {
+      // The menu has the keys, or the person moved on (Escape, Tab, an arrow).
+      if (document.activeElement?.closest(MENU_POPUP) || !holdsKey(event)) {
+        end();
+        return;
+      }
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      held.push(event.key);
+    },
+    options,
+  );
+  document.addEventListener("pointerdown", end, options);
+  document.addEventListener(
+    "focusin",
+    (event) => {
+      const input = event.target;
+      if (!(input instanceof HTMLInputElement) || !input.closest(MENU_POPUP)) return;
+      end();
+      if (held.length === 0) return;
+      // After the focus change, so the menu's own focus handling has run.
+      queueMicrotask(() =>
+        replayHeldKeys(
+          held,
+          (key) => pressKey(input, key),
+          (key) => typeKey(input, key),
+        ),
+      );
+    },
+    options,
+  );
+  window.setTimeout(end, HOLD_MS);
 }
 
 /** The row links of the task lists and the Inbox, in page order. */
@@ -244,11 +359,14 @@ const SETTLE_TRIES = 100;
 
 /** The one watch keepRowFocus runs: a new pick, Undo or a press elsewhere ends the earlier one. */
 let rowWatch: AbortController | null = null;
+/** The target key of the row keepRowFocus watches ("row:main:12"), or null. */
+let watchedRow: string | null = null;
 
 /** Ends keepRowFocus's watch, if one is running. */
 export function stopRowFocus(): void {
   rowWatch?.abort();
   rowWatch = null;
+  watchedRow = null;
 }
 
 /**
@@ -263,9 +381,12 @@ export function keepRowFocus(target: string): void {
   stopRowFocus();
   const watch = new AbortController();
   rowWatch = watch;
+  watchedRow = target;
   const stop = () => {
     watch.abort();
-    if (rowWatch === watch) rowWatch = null;
+    if (rowWatch !== watch) return;
+    rowWatch = null;
+    watchedRow = null;
   };
   document.addEventListener(
     "pointerdown",
@@ -310,21 +431,59 @@ export function keepRowFocus(target: string): void {
   window.setTimeout(settle, 0);
 }
 
+/** The toast viewports: the top toasts and the nearby ones. */
+const TOAST_VIEWPORT = '[data-slot^="toast-viewport"]';
+
+/** The last element outside the toasts that had focus, kept by trackFocusOutsideToasts. */
+let focusOutsideToasts: Element | null = null;
+let trackingFocus = false;
+
 /**
- * Where focus goes back to after Undo in a toast: the element that had it before the toast's
- * button took it, while it is still on the page and outside the toast, else `fallback` (the
- * task's control).
+ * Starts keeping the last element outside the toasts that had focus, once per tab. F6 or Tab
+ * into a toast gives its Undo button focus from the toast itself, not from the control the person
+ * used; this is where Undo puts focus back then. Starts with what has focus now.
+ */
+export function trackFocusOutsideToasts(): void {
+  if (typeof document === "undefined") return;
+  const active = document.activeElement;
+  if (active && active !== document.body && !active.closest(TOAST_VIEWPORT)) {
+    focusOutsideToasts = active;
+  }
+  if (trackingFocus) return;
+  trackingFocus = true;
+  document.addEventListener(
+    "focusin",
+    (event) => {
+      const target = event.target;
+      if (target instanceof Element && !target.closest(TOAST_VIEWPORT)) focusOutsideToasts = target;
+    },
+    true,
+  );
+}
+
+/** The last element outside the toasts that had focus (trackFocusOutsideToasts), or null. */
+export function lastFocusOutsideToasts(): Element | null {
+  return focusOutsideToasts;
+}
+
+/**
+ * Where focus goes back to after Undo in a toast: the first of `candidates` (what had focus
+ * before the toast's button took it, then the last control outside the toasts) that is still on
+ * the page, is not the page itself and is outside the toasts, else `fallback` (the task's
+ * control).
  */
 export function focusBeforeToast(
-  before: Element | null,
+  candidates: readonly (Element | null)[],
   fallback: HTMLElement | null,
   body: Element | null,
 ): HTMLElement | null {
-  // An element inside a toast (its close button, reached with Shift+Tab) goes when the toast
-  // closes: never go back there.
-  const inToast = before?.closest('[data-slot^="toast-viewport"]') != null;
-  if (before && before !== body && before.isConnected && !inToast && "focus" in before) {
-    return before as HTMLElement;
+  for (const before of candidates) {
+    // An element inside a toast (its close button, reached with Shift+Tab, or the toast itself,
+    // reached with F6) goes when the toast closes: never go back there.
+    const inToast = before?.closest(TOAST_VIEWPORT) != null;
+    if (before && before !== body && before.isConnected && !inToast && "focus" in before) {
+      return before as HTMLElement;
+    }
   }
   return fallback;
 }
@@ -346,7 +505,11 @@ export function taskFocusFallback(board: string, id: string): HTMLElement | null
 /** Puts focus back after Undo in a toast, and keeps it with the task's row as Undo moves it. */
 export function restoreFocusAfterUndo(before: Element | null, board: string, id: string): void {
   stopRowFocus();
-  const target = focusBeforeToast(before, taskFocusFallback(board, id), document.body);
+  const target = focusBeforeToast(
+    [before, lastFocusOutsideToasts()],
+    taskFocusFallback(board, id),
+    document.body,
+  );
   if (!target) return;
   target.focus({ preventScroll: true });
   const row = target.closest("[data-task-target^='row:']")?.getAttribute("data-task-target");

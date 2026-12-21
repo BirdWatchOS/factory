@@ -84,8 +84,8 @@ export const returns = {
         manage: z.boolean(),
       }),
       /**
-       * A task's history: its last 200 task events, newest first. The web app merges them with
-       * the replies by time. Only on task roots.
+       * A task's history: its last 200 task events and label changes, newest first. The web app
+       * merges them with the replies by time. Only on task roots.
        */
       taskEvents: z.array(taskEventV).optional(),
       cursor: z.string(),

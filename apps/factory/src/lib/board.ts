@@ -176,14 +176,17 @@ export function newKey(): string {
   return crypto.randomUUID();
 }
 
-/** "kind=bug, area=db" -> { kind: "bug", area: "db" }. */
+/**
+ * "kind=bug, area: db" -> { kind: "bug", area: "db" }. A label is written key=value or, as the
+ * board shows it, key: value; the first = or : splits it (a key never holds either).
+ */
 export function parseLabels(input: string): Record<string, string> {
   const out: Record<string, string> = {};
   for (const part of input.split(/[,\n]/)) {
     const trimmed = part.trim();
     if (!trimmed) continue;
-    const at = trimmed.indexOf("=");
-    if (at < 1) throw new Error(`Write labels as key=value, not "${trimmed}".`);
+    const at = trimmed.search(/[=:]/);
+    if (at < 1) throw new Error(`Write labels as key: value, not "${trimmed}".`);
     out[trimmed.slice(0, at).trim()] = trimmed.slice(at + 1).trim();
   }
   return out;

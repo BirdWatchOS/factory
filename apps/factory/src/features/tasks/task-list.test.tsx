@@ -5,7 +5,10 @@ import type { TaskSummary } from "./queries";
 import { TaskList } from "./task-list";
 import type { TaskListGroup } from "./task-list-model";
 
-const { pages } = vi.hoisted(() => ({ pages: [] as Record<string, unknown>[] }));
+const { pages, fetchFails } = vi.hoisted(() => ({
+  pages: [] as Record<string, unknown>[],
+  fetchFails: { current: false },
+}));
 
 vi.mock("@tanstack/react-query", () => ({
   keepPreviousData: "keep",
@@ -15,7 +18,9 @@ vi.mock("@tanstack/react-query", () => ({
     const id = String(args.status);
     return {
       isPending: false,
-      isError: false,
+      // A fetch again that failed (offline) keeps the data it had.
+      isError: fetchFails.current,
+      error: fetchFails.current ? new Error("Failed to fetch") : null,
       isPlaceholderData: false,
       data: {
         tasks: [{ root: { id: `${id}-1` }, title: `A ${id} task` } as unknown as TaskSummary],
@@ -80,5 +85,16 @@ describe("task list groups", () => {
     expect(pages.map((args) => args.status)).toEqual(["in_review", "todo", "done"]);
     expect(html).toContain("A done task");
     expect(html).not.toContain('aria-expanded="false"');
+  });
+
+  it("keeps the rows it has when a fetch again fails, as when offline", () => {
+    fetchFails.current = true;
+    try {
+      const html = list();
+      expect(html).toContain("A todo task");
+      expect(html).not.toContain("could not load");
+    } finally {
+      fetchFails.current = false;
+    }
   });
 });

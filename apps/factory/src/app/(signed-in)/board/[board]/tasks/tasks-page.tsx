@@ -25,6 +25,7 @@ import { ErrorState } from "~/components/error-state";
 import { Page } from "~/components/page";
 import { PageHeading } from "~/components/page-heading";
 import { RowSkeleton } from "~/components/row-skeleton";
+import { loadState } from "~/data/load-state";
 import { q } from "~/data/queries";
 import { keyboardBusy } from "~/features/tasks/list-keys";
 import { NewTaskDialog, type NewTaskPreset } from "~/features/tasks/new-task-dialog";
@@ -76,6 +77,8 @@ export function TasksPage() {
     kind: option.kind,
   }));
 
+  // A list that has data keeps it while a fetch again fails (offline): data/load-state.ts.
+  const state = loadState(counts);
   const groups = counts.data ? listGroups(search, counts.data) : [];
   const shownCount = groups.reduce((sum, group) => sum + group.count, 0);
   const selectedId =
@@ -185,14 +188,14 @@ export function TasksPage() {
           counts={counts.data ? viewCounts(search, counts.data.counts) : null}
           fetching={counts.isPlaceholderData}
           onChange={change}
-          resultCount={counts.isPending || counts.isError ? null : shownCount}
+          resultCount={state === "ready" ? shownCount : null}
           search={search}
           searchRef={searchRef}
         />
       </div>
-      {counts.isPending ? (
+      {state === "loading" ? (
         <RowSkeleton count={6} label="Loading tasks" />
-      ) : counts.isError ? (
+      ) : state === "failed" ? (
         <ErrorState
           error={counts.error}
           onRetry={() => void counts.refetch()}

@@ -294,6 +294,24 @@ describe("priority", () => {
     ]);
   });
 
+  test("label changes show in the task's history beside its task events", async () => {
+    const { ana, make } = await setup();
+    const task = await make(ana, "Labelled");
+    await ana.mutation(api.board.labels, { board, id: task.id, set: { e2e: "status" } });
+    await ana.mutation(api.board.labels, {
+      board,
+      id: task.id,
+      set: { e2e: "recheck" },
+      unset: [],
+    });
+    const thread = await ana.query(api.board.thread, { board, id: task.id });
+    expect(thread?.taskEvents?.map((e) => [e.type, e.payload])).toEqual([
+      ["labels.changed", { set: { e2e: "recheck" }, unset: [] }],
+      ["labels.changed", { set: { e2e: "status" }, unset: [] }],
+      ["task.created", { status: "todo", assignee: null, priority: "none", blockedBy: [] }],
+    ]);
+  });
+
   test("sorts Urgent first and No priority last, with counts per priority", async () => {
     const { ana, make } = await setup();
     const none = await make(ana, "None");

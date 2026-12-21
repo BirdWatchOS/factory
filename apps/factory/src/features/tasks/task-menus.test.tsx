@@ -37,6 +37,7 @@ import { blockedLabel, TaskHeaderControls, taskLink } from "./task-header-contro
 import {
   assigneeMenuOptions,
   labelMenuOptions,
+  labelReplaces,
   labelsAfterPick,
   labelToCreate,
   optionForFilterKey,
@@ -222,12 +223,17 @@ describe("menu keys", () => {
     const row = element(true);
     const control = element(true);
     const gone = element(false);
-    expect(focusBeforeToast(row, control, body)).toBe(row);
-    expect(focusBeforeToast(body, control, body)).toBe(control);
-    expect(focusBeforeToast(gone, control, body)).toBe(control);
-    expect(focusBeforeToast(null, null, body)).toBeNull();
+    expect(focusBeforeToast([row], control, body)).toBe(row);
+    expect(focusBeforeToast([body], control, body)).toBe(control);
+    expect(focusBeforeToast([gone], control, body)).toBe(control);
+    expect(focusBeforeToast([null], null, body)).toBeNull();
     // Shift+Tab from the toast's close button to Undo: the close button goes with the toast.
-    expect(focusBeforeToast(element(true, true), control, body)).toBe(control);
+    expect(focusBeforeToast([element(true, true)], control, body)).toBe(control);
+    // F6 then Tab to Undo from the panel's Priority button: Undo got focus from the toast, so
+    // focus goes back to the last control outside the toasts, not the panel's first control.
+    const priority = element(true);
+    expect(focusBeforeToast([element(true, true), priority], control, body)).toBe(priority);
+    expect(focusBeforeToast([null, priority], control, body)).toBe(priority);
   });
 
   it("names key targets per surface, board and task", () => {
@@ -278,14 +284,47 @@ describe("labels menu", () => {
     expect(labelToCreate("area = planning", options)).toBeNull();
     const create = labelToCreate("e2e=status", options);
     expect(create).toMatchObject({
-      option: { label: "Create label “e2e=status”", create: { e2e: "status" } },
+      option: { label: "Create label “e2e: status”", create: { e2e: "status" } },
     });
     expect(labelToCreate("planning", options)).toEqual({
-      error: 'Write labels as key=value, not "planning".',
+      error: 'Write labels as key: value, not "planning".',
     });
     expect(labelToCreate("board.task=done", options)).toEqual({
       error: "Labels that start with board. belong to the board.",
     });
+  });
+
+  it("takes labels as they are shown, key: value, as well as key=value", () => {
+    const options = labelMenuOptions({}, [["area", "planning"]]);
+    // The shown form of a listed label, with or without the space, names that label.
+    expect(labelToCreate("area: planning", options)).toBeNull();
+    expect(labelToCreate("area:planning", options)).toBeNull();
+    expect(labelToCreate("e2e: recheck", options)).toMatchObject({
+      option: { label: "Create label “e2e: recheck”", create: { e2e: "recheck" } },
+    });
+    // The first = or : splits: a value may hold either.
+    expect(labelToCreate("url=https://x.test", options)).toMatchObject({
+      option: { create: { url: "https://x.test" } },
+    });
+    expect(labelToCreate("note: a=b", options)).toMatchObject({
+      option: { create: { note: "a=b" } },
+    });
+  });
+
+  it("says when a pick would replace the task's other value of the key", () => {
+    const labels = { e2e: "status", kind: "bug" };
+    const create = labelToCreate("e2e: recheck", []);
+    expect(create && "option" in create && labelReplaces(create.option, labels)).toBe(
+      "Replaces e2e: status",
+    );
+    const [, planning, team] = labelMenuOptions({ e2e: "status" }, [
+      ["e2e", "planning"],
+      ["team", "web"],
+    ]);
+    expect(labelReplaces(planning!, labels)).toBe("Replaces e2e: status");
+    // A new key replaces nothing, and the label the task has is removed, not replaced.
+    expect(labelReplaces(team!, labels)).toBeNull();
+    expect(labelReplaces(labelMenuOptions({ e2e: "status" }, [])[0]!, labels)).toBeNull();
   });
 
   it("adds a label, replaces the key's other value, and removes a label the task has", () => {
@@ -313,6 +352,21 @@ describe("task panel header", () => {
     expect(html).not.toContain("#4");
     expect(html).toContain('aria-label="Copy the link to task #12"');
     expect(html).not.toMatch(/claim|lease/i);
+  });
+
+  it("gives Priority and Assignee 44 px touch targets on touch phones, spaced apart", () => {
+    const html = renderToStaticMarkup(<TaskHeaderControls canEdit root={root} />);
+    const button = (label: string) =>
+      new RegExp(`<button[^>]*aria-label="${label.replace(/[.()]/g, "\\$&")}"[^>]*>`).exec(
+        html,
+      )![0];
+    const target = "max-sm:pointer-coarse:after:size-11";
+    expect(button("Priority: High. Set priority (P)")).toContain(target);
+    expect(button("Assign (A)")).toContain(target);
+    // Status shows its name and is wide enough already.
+    expect(button("Status: In Progress. Change status (S)")).not.toContain(target);
+    expect(html).toContain("max-sm:pointer-coarse:gap-x-4.5");
+    expect(html).toContain("max-sm:pointer-coarse:gap-y-2");
   });
 
   it("disables every control for someone who may not post", () => {

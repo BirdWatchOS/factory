@@ -137,7 +137,7 @@ export function Page({
 }) {
   const chrome = use(PageChromeContext);
   return (
-    <div className={cn("flex h-full min-h-0 min-w-0 flex-1 flex-col", className)}>
+    <div className={cn("flex h-full min-h-0 min-w-0 flex-1 flex-col", className)} data-page="">
       <WorkspacePageHeader className={headerClassName}>
         {chrome.leading ? (
           <div className="-ms-1 flex shrink-0 items-center gap-1">{chrome.leading}</div>
@@ -154,7 +154,8 @@ export function Page({
           ))}
         </WorkspaceBreadcrumb>
         {actions || chrome.controls ? (
-          <div className="flex shrink-0 items-center gap-1">
+          // data-page-actions: lib/toast-place.ts places toasts beside them.
+          <div className="flex shrink-0 items-center gap-1" data-page-actions="">
             {actions ? <div className="flex items-center gap-1">{actions}</div> : null}
             {chrome.controls}
           </div>
