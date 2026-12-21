@@ -350,7 +350,8 @@ export type BulkResult =
  * Changes many tasks at once (docs/plans/board/04-tasks.md#changing-many-tasks-at-once): each
  * change runs updateTask's checks and moves for its own task, in a savepoint inside the one
  * board write, so a task that fails (deleted, not changeable, an expect value or a label `if`
- * that no longer holds) is left as it was while the others change. A change of labels alone
+ * that no longer holds) is left as it was while the others change. A missing, unreadable or
+ * deleted task answers not_found. A change of labels alone
  * needs what a label change on one task needs (changeLabels: read and label), not post. The
  * answer has one result per change, in input order. Only a bad request (no changes, more than
  * 100, the same task twice, a bad label) fails the whole call, with nothing changed. Every
@@ -407,7 +408,15 @@ export async function updateTasks(
       if (!isBoardError(error)) throw error;
       const { code, message, current } = error.data;
       const now = code === "task_changed" && current ? { task: current as MessageView } : {};
-      results.push({ id, ok: false, error: { code, message, ...now } });
+      // A missing, unreadable or deleted task is not_found here, whatever the message lookup said.
+      const gone = code === "message_not_found" || code === "message_deleted";
+      results.push({
+        id,
+        ok: false,
+        error: gone
+          ? { code: "not_found", message: code === "message_deleted" ? message : `No task #${n}.` }
+          : { code, message, ...now },
+      });
     }
   }
   return { results };

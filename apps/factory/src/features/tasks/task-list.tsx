@@ -12,7 +12,7 @@ import { Button } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/bu
 import { SharedTooltipTrigger } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/shared-tooltip";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronRightIcon, PlusIcon } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 
 import { CountTotal } from "~/components/count-badge";
 import { ErrorState } from "~/components/error-state";
@@ -20,12 +20,14 @@ import { RowSkeleton } from "~/components/row-skeleton";
 import { TaskPriorityIcon } from "~/components/task-priority";
 import { TaskStatusGlyph } from "~/components/task-status";
 import { loadState } from "~/data/load-state";
-import { rowKey, taskMatchesArgs } from "~/data/optimistic";
+import { cacheStore } from "~/data/local-store";
+import { cachedTasksFor, rowKey, taskMatchesArgs } from "~/data/optimistic";
 import { useMe } from "~/data/queries";
+import { writesRunning, writesSettled } from "~/data/writes";
 import { errorText } from "~/lib/board";
 
 import { useListKeys } from "./list-keys";
-import { type TasksArgs, TASKS_LIMIT, taskQueries } from "./queries";
+import { type TasksArgs, TASKS_LIMIT, type TaskSummary, taskQueries } from "./queries";
 import { SelectionBar } from "./selection/selection-bar";
 import { selectAll } from "./selection/selection-model";
 import {
@@ -288,6 +290,36 @@ export function TaskGroupHeader({
   );
 }
 
+const NO_ROWS: readonly TaskSummary[] = [];
+
+/** The last rows read, so an unchanged read gives the same list (useSyncExternalStore). */
+class RowsSnapshot {
+  private last: readonly TaskSummary[] = NO_ROWS;
+
+  read(rows: readonly TaskSummary[]): readonly TaskSummary[] {
+    const same = rows.length === this.last.length && rows.every((row, i) => row === this.last[i]);
+    if (!same) this.last = rows;
+    return this.last;
+  }
+}
+
+/**
+ * While `on`, the loaded tasks that fit a group's first page (data/optimistic.ts cachedTasksFor),
+ * kept in step with the cache: a group a change to many tasks just filled shows its rows at once.
+ */
+function useCachedRows(board: string, args: TasksArgs, on: boolean): readonly TaskSummary[] {
+  const queryClient = useQueryClient();
+  const me = useMe();
+  const [snapshot] = useState(() => new RowsSnapshot());
+  const read = () =>
+    on ? snapshot.read(cachedTasksFor(cacheStore(queryClient), { board, ...args }, me)) : NO_ROWS;
+  return useSyncExternalStore(
+    (onChange) => queryClient.getQueryCache().subscribe(onChange),
+    read,
+    read,
+  );
+}
+
 /** One page of a group's rows, then the next page once asked for ("Show 50 more"). */
 function GroupPage({
   board,
@@ -298,10 +330,40 @@ function GroupPage({
   args: TasksArgs;
   selectedId: string | null;
 }) {
-  const page = useQuery({ ...taskQueries.list(board, args), placeholderData: keepPreviousData });
+  const queryClient = useQueryClient();
+  const options = taskQueries.list(board, args);
+  const page = useQuery({
+    ...options,
+    // A group a change to many tasks just filled reads the server once that change is stored.
+    queryFn: async (context) => {
+      await writesSettled(queryClient);
+      return await options.queryFn!(context);
+    },
+    placeholderData: keepPreviousData,
+  });
   const [more, setMore] = useState(false);
+  // A first page that a write of this tab made appear (a change to many tasks filled its group).
+  const [filledByWrite] = useState(() => args.next === undefined && writesRunning(queryClient));
+  // Until such a page loads, the group shows the loaded tasks that now fit it; any other page
+  // shows the skeleton.
+  const cached = useCachedRows(
+    board,
+    args,
+    filledByWrite && page.data === undefined && page.isFetching,
+  );
   // Rows already shown stay while a fetch again fails (offline): data/load-state.ts.
   if (page.data === undefined) {
+    if (cached.length > 0) {
+      return (
+        <ul className="divide-y divide-border/60">
+          {cached.map((summary) => (
+            <li key={rowKey(summary.root)}>
+              <TaskRow selected={summary.root.id === selectedId} summary={summary} />
+            </li>
+          ))}
+        </ul>
+      );
+    }
     if (loadState(page) === "loading") return <RowSkeleton count={3} label="Loading tasks" />;
     return (
       <ErrorState

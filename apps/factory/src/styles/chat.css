@@ -584,6 +584,13 @@
   color: var(--info-foreground);
 }
 
+/* The task's status glyph before a #12, as the read-only view shows it. */
+.description-editor .description-task-glyph {
+  display: inline-block;
+  margin-inline-end: 0.125rem;
+  vertical-align: -2px;
+}
+
 /* Markdown the editor keeps as written (raw HTML, comments, tables, definitions): shown as its
    text, read-only, in the code font. */
 .description-editor pre.description-raw {

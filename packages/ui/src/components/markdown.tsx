@@ -123,14 +123,46 @@ function replaceReferences(parent: HastParent): void {
   if (changed) parent.children = next;
 }
 
+/** An element's text, without the lists nested in it (a checklist item's own text). */
+function ownText(node: HastNode): string {
+  if (isText(node)) return node.value;
+  if (isElement(node) && (node.tagName === "ul" || node.tagName === "ol")) return "";
+  const children = (node as { children?: HastNode[] }).children;
+  return Array.isArray(children) ? children.map(ownText).join("") : "";
+}
+
+/** A checklist item's box: in the item, or in its first paragraph (a loose list). */
+function checklistBox(item: HastElement): HastElement | null {
+  const first = item.children.find((child) => isElement(child));
+  const inside =
+    first && isElement(first) && first.tagName === "p" ? first.children : item.children;
+  const box = inside.find((child) => isElement(child) && child.tagName === "input");
+  return box && isElement(box) ? box : null;
+}
+
+/** Names each checklist box after its item's text, so a screen reader says which item it is. */
+function nameChecklistBoxes(parent: HastParent): void {
+  for (const child of parent.children) {
+    if (!isElement(child)) continue;
+    if (child.tagName === "li") {
+      const box = checklistBox(child);
+      const name = box ? ownText(child).replace(/\s+/g, " ").trim().slice(0, 200) : "";
+      if (box && name !== "") box.properties = { ...box.properties, ariaLabel: name };
+    }
+    nameChecklistBoxes(child);
+  }
+}
+
 /**
  * Runs after the sanitizer and harden, so the two elements it adds are ours alone: message text
- * cannot produce them. Also drops the newline after a hard break (see replaceReferences).
+ * cannot produce them. Also drops the newline after a hard break (see replaceReferences), and
+ * names checklist boxes (nameChecklistBoxes).
  */
 function rehypeBoardReferences() {
   return (tree: unknown) => {
     replaceReferences(tree as HastParent);
     alignNumericTables(tree as HastParent);
+    nameChecklistBoxes(tree as HastParent);
   };
 }
 
@@ -404,7 +436,16 @@ function MarkdownInput({
   if (type !== "checkbox") return <input type={type} {...props} />;
   return (
     <span className="markdown-task-checkbox">
-      <input {...props} checked={checked === true} className="sr-only" readOnly type="checkbox" />
+      <input
+        // A read-only box has no label of its own: rehypeBoardReferences names it after its item;
+        // this name is the fallback, so it is never an unnamed control.
+        aria-label="Checklist item"
+        {...props}
+        checked={checked === true}
+        className="sr-only"
+        readOnly
+        type="checkbox"
+      />
       <CheckboxMark checked={checked === true} />
     </span>
   );

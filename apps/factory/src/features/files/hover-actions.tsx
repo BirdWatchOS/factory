@@ -2,7 +2,9 @@
 // Download, Open (the file page in a new tab, for the files it shows: opensOnFilePage) and
 // Copy link (the message's address, the same one the message menu copies). It shows on hover and
 // when anything in the attachment has keyboard focus; on touch screens it stays hidden, and the
-// viewer offers the same actions. A tile too narrow for all three shows Download only.
+// viewer offers the same actions. A tile too narrow for all three shows Download only. Under a
+// task's description it also has "Remove from task" (remove-file.tsx), which touch screens show
+// too.
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
 import { Button } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/button";
 import { SharedTooltipTrigger } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/shared-tooltip";
@@ -11,6 +13,7 @@ import { DownloadIcon, ExternalLinkIcon, LinkIcon } from "lucide-react";
 import { CopyButton } from "~/components/copy-button";
 
 import { downloadUrl, type FileView, openUrl, opensOnFilePage } from "./file-urls";
+import { RemoveFileButton, useRemoveFile } from "./remove-file";
 
 /** The group class an attachment's frame carries, so the overlay shows on its hover and focus. */
 export const ATTACHMENT_GROUP = "group/attachment";
@@ -79,6 +82,7 @@ export function HoverActions({
   className?: string;
 }) {
   const labels = hoverActionLabels(file.name);
+  const removable = useRemoveFile() !== null;
   const set = hoverActionSet({
     file,
     link: messageLink !== undefined,
@@ -86,11 +90,14 @@ export function HoverActions({
     ownOpen,
     narrow,
   });
-  if (actionCount(set) === 0) return null;
+  if (actionCount(set) === 0 && !removable) return null;
+  // On a touch screen only Remove shows: the viewer offers the rest.
+  const touchHidden = removable ? "pointer-coarse:hidden" : undefined;
   return (
     <div
       className={cn(
-        "absolute end-1 top-1 z-10 flex items-center gap-0.5 rounded-md bg-background/90 p-0.5 opacity-0 shadow-xs transition-opacity duration-100 group-hover/attachment:opacity-100 group-focus-within/attachment:opacity-100 pointer-coarse:hidden motion-reduce:transition-none",
+        "absolute end-1 top-1 z-10 flex items-center gap-0.5 rounded-md bg-background/90 p-0.5 opacity-0 shadow-xs transition-opacity duration-100 group-hover/attachment:opacity-100 group-focus-within/attachment:opacity-100 motion-reduce:transition-none",
+        removable ? "pointer-coarse:opacity-100" : "pointer-coarse:hidden",
         className,
       )}
       data-attachment-actions=""
@@ -101,6 +108,7 @@ export function HoverActions({
           render={
             <Button
               aria-label={labels.download}
+              className={touchHidden}
               render={<a download={file.name} href={downloadUrl(file.id)} />}
               size="icon-xs"
               variant="ghost-muted"
@@ -116,6 +124,7 @@ export function HoverActions({
           render={
             <Button
               aria-label={labels.open}
+              className={touchHidden}
               render={<a href={openUrl(file.id)} rel="noopener" target="_blank" />}
               size="icon-xs"
               variant="ghost-muted"
@@ -126,8 +135,11 @@ export function HoverActions({
         </SharedTooltipTrigger>
       ) : null}
       {set.copy && messageLink ? (
-        <CopyButton icon={LinkIcon} label={labels.copy} value={messageLink} />
+        <span className={cn("inline-flex", touchHidden)}>
+          <CopyButton icon={LinkIcon} label={labels.copy} value={messageLink} />
+        </span>
       ) : null}
+      <RemoveFileButton file={file} />
     </div>
   );
 }

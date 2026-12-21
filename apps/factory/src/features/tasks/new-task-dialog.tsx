@@ -1,8 +1,10 @@
-// New standalone tasks, as in Linear: a title, a Markdown description, files, a status (Todo
-// unless the caller picks one), a priority, an assignee, blockers, labels and optional links to
-// threads and tasks. New linked task (a thread's or a task's Linked section) locks its root in.
-// Failed drafts survive closing. Files pasted anywhere in the dialog or dropped on it go to the description's tray; Create
-// waits for uploads still running, then creates the task.
+// New standalone tasks, as in Linear: a title, a description, a status (Todo unless the caller
+// picks one), a priority, an assignee, blockers, labels and optional links to threads and tasks.
+// New linked task (a thread's or a task's Linked section) locks its root in. Failed drafts
+// survive closing. The description is the task description editor without autosave
+// (description/new-task-description.tsx). Files pasted anywhere in the dialog or dropped on it
+// upload into the description; Create waits for uploads still running, then creates the task
+// with the files its text still shows.
 import { ButtonKbd } from "~/components/button-kbd";
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
 import {
@@ -63,19 +65,21 @@ import { TaskStatusGlyph } from "~/components/task-status";
 import { Chip } from "~/components/chip";
 import { SharedTooltipTrigger } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/shared-tooltip";
 import { RootPicker, type PickedRoot } from "~/features/links/root-picker";
-import { useComposerFiles } from "~/features/files/composer-files";
 import { useFileDrop } from "~/features/files/drop-target";
+import { useFilesEnabled } from "~/features/files/files-settings";
 import { takePastedFiles } from "~/features/files/intake";
 import {
-  failedUploadText,
   inFlight,
-  readyFileOf,
+  traySummary,
   uploadingLabel,
   uploads,
+  useUploads,
 } from "~/features/files/upload-store";
 import { useStableCallback } from "@birdwatch/factory-ui/src/vendor/t3code/hooks/useStableCallback";
 import { oneLineTitle } from "~/lib/title";
 
+import { descriptionTray } from "./description/file-image";
+import type { NewTaskDescriptionHandle } from "./description/new-task-description";
 import { modKeyLabel } from "./mod-key";
 import { useCreateTask } from "./mutations";
 import { taskQueries } from "./queries";
@@ -118,6 +122,8 @@ interface Draft {
   assignee: string | null;
   blockedBy: string[];
   labels: Record<string, string>;
+  /** Files uploaded into the description. */
+  files: readonly string[];
 }
 
 const EMPTY: Draft = {
@@ -129,7 +135,13 @@ const EMPTY: Draft = {
   assignee: null,
   blockedBy: [],
   labels: {},
+  files: [],
 };
+
+/** The files a description's text still shows, of those uploaded into it. */
+export function filesInText(text: string, files: readonly string[]): string[] {
+  return files.filter((id) => text.includes(`/api/files/${id}`));
+}
 
 /** What the new task starts with: a Tasks group's + sets its status or priority. */
 export interface NewTaskPreset {
@@ -137,11 +149,7 @@ export interface NewTaskPreset {
   priority?: TaskPriority;
 }
 
-const MarkdownField = lazy(() =>
-  import("~/features/chat/composer/markdown-field").then((module) => ({
-    default: module.MarkdownField,
-  })),
-);
+const NewTaskDescription = lazy(() => import("./description/new-task-description"));
 const NO_LINKS: readonly PickedRoot[] = [];
 
 export interface NewTaskDialogProps {
@@ -228,16 +236,22 @@ function NewTaskForm({
   const [linkOpen, setLinkOpen] = useState(false);
   const [another, setAnother] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // The description's files, kept in the tab's upload queue with this form's draft key.
-  const tray = `new-task:${draftKey}`;
-  const files = useComposerFiles(tray, board);
-  /** Create was pressed while files upload: it creates the task when they finish. */
-  const [waiting, setWaiting] = useState(false);
+  // The description's uploads, kept in the tab's upload queue with this form's draft key.
+  const draftId = `new:${draftKey}`;
+  const tray = descriptionTray(board, draftId);
+  const filesEnabled = useFilesEnabled();
+  const descriptionRef = useRef<NewTaskDescriptionHandle>(null);
+  const uploading = traySummary(useUploads(tray)).uploading;
+  /**
+   * Create was pressed while files upload: it creates the task when they finish. A count, so
+   * a second wait starts listening again.
+   */
+  const [waiting, setWaiting] = useState(0);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const drop = useFileDrop({
-    label: "Drop files to attach",
-    enabled: files.enabled,
-    onFiles: (picked) => files.attach(picked),
+    label: "Drop files to add to the description",
+    enabled: filesEnabled,
+    onFiles: (picked) => descriptionRef.current?.insert(picked),
   });
 
   const openTasks = useQuery(taskQueries.open(board)).data?.tasks ?? [];
@@ -254,37 +268,34 @@ function NewTaskForm({
   );
 
   const title = draft.title.trim();
-  const description = draft.description.trim();
   const tooLong = draft.description.length > MAX_TEXT;
   const allLinks = [...locked, ...draft.picked];
-  const ready =
-    title.length > 0 && !tooLong && allLinks.length <= 10 && files.summary.failed.length === 0;
+  const ready = title.length > 0 && !tooLong && allLinks.length <= 10;
   const update = (patch: Partial<Draft>) => setDraft((current) => ({ ...current, ...patch }));
 
   const submit = useStableCallback((event?: FormEvent) => {
     event?.preventDefault();
-    const items = uploads.list(tray);
-    const failed = items.filter((item) => item.status === "failed");
     // Every way out but waiting below ends a create that waited.
-    setWaiting(false);
-    if (!ready || failed.length > 0) {
+    setWaiting(0);
+    // The description as it is now: a file that just finished is in its text, not yet drawn.
+    const live = descriptionRef.current?.read();
+    const sent: Draft = live ? { ...draft, description: live.markdown, files: live.files } : draft;
+    const description = sent.description.trim();
+    if (!ready || sent.description.length > MAX_TEXT) {
       if (!title) {
         setError("Give the task a title.");
         titleRef.current?.focus();
-      } else if (failed.length > 0) {
-        setError(failedUploadText(failed));
       }
       // A draft that is too long already says so under the description.
       return;
     }
-    if (items.some(inFlight)) {
+    // A failed upload leaves the text with a message of its own (file-image.ts).
+    if (descriptionRef.current?.busy() || uploads.list(tray).some(inFlight)) {
       setError(null);
-      setWaiting(true);
+      setWaiting((count) => count + 1);
       return;
     }
-    const taken = uploads.take(tray);
-    const attachments = taken.map((item) => item.fileId!);
-    const sent = draft;
+    const attachments = filesInText(sent.description, sent.files);
     // mutateAsync, not mutate with callbacks: the form unmounts as the dialog closes, and the
     // outcome must still open the new task, or bring the dialog back on failure.
     create
@@ -308,9 +319,8 @@ function NewTaskForm({
         }
       })
       .catch((cause: unknown) => {
-        // The toast says what went wrong; what you wrote comes back: into the open form, or
-        // into the dialog when it opens again. Its files go back into the tray.
-        uploads.restore(tray, board, taken.map(readyFileOf));
+        // The toast says what went wrong; what you wrote comes back, with its files: into the
+        // open form, or into the dialog when it opens again.
         if (mounted.current) {
           setDraft(sent);
           setError(errorText(cause));
@@ -329,6 +339,7 @@ function NewTaskForm({
         priority: draft.priority,
         assignee: draft.assignee,
         labels: draft.labels,
+        files: [],
       });
       setEditorVersion((version) => version + 1);
       titleRef.current?.focus();
@@ -337,17 +348,12 @@ function NewTaskForm({
     }
   });
 
-  // Closing the dialog drops what was written, so its files go too; a create the server
-  // refused puts its draft and files back after this.
-  useEffect(() => () => uploads.clear(tray), [tray]);
-
-  // A create that waits for its files goes when the last one finishes, or says which file
-  // failed. Once is enough: it stops listening then.
+  // A create that waits for its files goes when the last one finishes (a failed one leaves the
+  // text). Once is enough: it stops listening then.
   useEffect(() => {
-    if (!waiting) return;
+    if (waiting === 0) return;
     return uploads.whenSettled(tray, () => submit());
   }, [waiting, tray, submit]);
-  const uploading = files.summary.uploading;
   // Every way of closing (Cancel, Escape, a click outside, the close button) asks first while
   // files upload.
   const cancel = useStableCallback(() => {
@@ -383,14 +389,14 @@ function NewTaskForm({
       <form
         className="contents"
         onKeyDownCapture={onKeyDown}
-        // Files pasted anywhere in the dialog (the title too) go to the description's tray; text still
-        // pastes into the field.
+        // Files pasted anywhere in the dialog (the title too) upload into the description; text
+        // still pastes into the field.
         onPaste={(event) => {
-          if (event.defaultPrevented || !files.enabled) return;
+          if (event.defaultPrevented || !filesEnabled || !descriptionRef.current) return;
           const picked = takePastedFiles(event.clipboardData);
           if (!picked) return;
           event.preventDefault();
-          files.attach(picked, { pasted: true });
+          descriptionRef.current.insert(picked, { pasted: true });
         }}
         onSubmit={submit}
         {...drop.dropProps}
@@ -438,16 +444,17 @@ function NewTaskForm({
               ) : null}
             </div>
             <Suspense
-              fallback={<div className="h-44 rounded-lg border border-input bg-background" />}
+              fallback={<div className="h-29 rounded-lg border border-input bg-background" />}
             >
-              <MarkdownField
-                key={editorVersion}
+              <NewTaskDescription
+                board={board}
+                draftId={draftId}
+                initialFiles={draft.files}
                 initialMarkdown={draft.description}
+                key={editorVersion}
                 onChange={(description) => update({ description })}
-                placeholder="Add a description (Markdown works)"
-                ariaLabel="Description"
-                onSubmit={() => submit()}
-                files={{ tray, state: files }}
+                onFiles={(files) => update({ files })}
+                ref={descriptionRef}
               />
             </Suspense>
             <div className="flex flex-wrap items-center gap-1.5">
@@ -586,25 +593,6 @@ function NewTaskForm({
                 {draft.description.length.toLocaleString("en-US")}.
               </p>
             ) : null}
-            {files.noticeLines.length > 0 ? (
-              <Alert role="alert" variant="error">
-                <CircleAlertIcon />
-                <AlertDescription>
-                  <div className="flex items-start justify-between gap-2">
-                    <span>{files.noticeLines.join(" ")}</span>
-                    <Button
-                      aria-label="Dismiss"
-                      onClick={files.dismissNotice}
-                      size="icon-xs"
-                      type="button"
-                      variant="ghost"
-                    >
-                      <XIcon aria-hidden="true" />
-                    </Button>
-                  </div>
-                </AlertDescription>
-              </Alert>
-            ) : null}
             {error ? (
               <Alert id={errorId} variant="error">
                 <CircleAlertIcon />
@@ -630,12 +618,12 @@ function NewTaskForm({
           </Button>
           <Button
             size="default"
-            aria-busy={waiting || undefined}
+            aria-busy={waiting > 0 || undefined}
             aria-describedby={error ? errorId : undefined}
             type="submit"
             variant="default"
           >
-            {waiting && uploading > 0 ? (
+            {waiting > 0 && uploading > 0 ? (
               <>
                 <Spinner className="size-4" />
                 {uploadingLabel(uploading)}

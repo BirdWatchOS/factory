@@ -930,7 +930,7 @@ function registerTools(server: McpServer, caller: Caller) {
     {
       title: "Change many tasks at once",
       description:
-        "Change 1 to 100 tasks in one call: each change is like update_task (status, assignee, priority, and the expect fields) plus labels { add, remove, if }. Each task is changed on its own: some may fail (deleted, not found, task_changed, label_conflict, not_assignable) while the others change. Returns { results } with one { id, ok: true, task } or { id, ok: false, error: { code, message, task? } } per change, in the order sent; on task_changed, error.task is the task as it is now. The whole call fails only when the request is bad (no changes, more than 100, the same task twice).",
+        "Change 1 to 100 tasks in one call: each change is like update_task (status, assignee, priority, and the expect fields) plus labels { add, remove, if }. Each task is changed on its own: some may fail (not_found for a missing or deleted task, task_changed, label_conflict, not_assignable) while the others change. Returns { results } with one { id, ok: true, task } or { id, ok: false, error: { code, message, task? } } per change, in the order sent; on task_changed, error.task is the task as it is now. The whole call fails only when the request is bad (no changes, more than 100, the same task twice).",
       inputSchema: z.object({
         board,
         updates: z

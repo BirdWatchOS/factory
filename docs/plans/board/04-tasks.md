@@ -176,7 +176,7 @@ board, not deleted and not itself. A cycle, or a check that reaches more than 50
 - `edit_message` on a task root goes to the same save; for one release it also accepts no
   `revision`, and from 2027-03-01 the revision is required.
 - History: `GET /tasks/<id>/description/versions` (50 a page) and `.../versions/<v>`, for anyone who
-  can read the task. One version per editing session (the same author within 10 minutes), each with
+  can read the task. One version per editing session (the same author and session within 10 minutes, with no refused save of that session since; each opening of the editor is a new session), each with
   its files, which stay stored while a version lists them. At most 200 versions per task. Board
   owners may delete a version, for a pasted secret.
 - Anyone who may post in the task edits the title and the description, people and their tokens

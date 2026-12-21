@@ -191,8 +191,11 @@ export function TaskDescription({
     return () => clearTimeout(timer);
   }, [editing]);
 
-  // A confirmed save: this description and the thread's copy of the root keep the text.
-  const onSaved = (description: Description) => {
+  // A confirmed save: this description and the thread's copy of the root keep the text. A save
+  // that changed the task's files fetches the task again, so its Files list shows them: this tab
+  // skips the live update its own save sends.
+  const onSaved = (description: Description, files = false) => {
+    if (files) void queryClient.invalidateQueries({ queryKey: q.thread(board, id).queryKey });
     queryClient.setQueryData(boardQueryKey(api.taskDescription.get, { board, id }), description);
     queryClient.setQueryData(q.thread(board, id).queryKey, (old) =>
       old
@@ -225,7 +228,7 @@ export function TaskDescription({
         revision: server.revision,
         restoredFrom: version,
       });
-      onSaved(answer.description);
+      onSaved(answer.description, true);
     } catch (error) {
       toastManager.add({ type: "error", title: errorText(error) });
     }
@@ -244,6 +247,7 @@ export function TaskDescription({
   const view = (
     <DescriptionView
       at={root.createdAt}
+      board={board}
       author={root.author.actor}
       files={files}
       me={me}

@@ -28,7 +28,7 @@ import { SharedTooltipTrigger } from "@birdwatch/factory-ui/src/vendor/t3code/co
 import { useQuery } from "@tanstack/react-query";
 import { CheckIcon, PlusIcon, TagIcon, UserRoundIcon, UserRoundXIcon } from "lucide-react";
 import { matchSorter } from "match-sorter";
-import { type ReactElement, type ReactNode, useState } from "react";
+import { type ReactElement, type ReactNode, type RefObject, useState } from "react";
 
 import { ActorName, authorDisplay } from "~/components/actor-name";
 import { Avatar } from "~/components/avatar";
@@ -133,6 +133,8 @@ export function OptionMenu({
   empty = "Nothing matches.",
   finalFocus,
   create,
+  side,
+  anchor,
 }: {
   /** What is picked, for screen readers: "Status". */
   label: string;
@@ -151,6 +153,12 @@ export function OptionMenu({
   finalFocus?: MenuFinalFocus | undefined;
   /** An option made from what is typed, listed last when no option has that value. */
   create?: ((query: string) => MenuOption | null) | undefined;
+  /**
+   * Where the menu opens, and what it lines up with: the bar for changing many tasks opens its
+   * menus above itself at phone width, as wide as the screen, like a bottom sheet.
+   */
+  side?: "top" | "bottom" | undefined;
+  anchor?: RefObject<HTMLElement | null> | undefined;
 }) {
   const [query, setQuery] = useState("");
   const [innerOpen, setInnerOpen] = useState(false);
@@ -192,6 +200,8 @@ export function OptionMenu({
         className={POPUP_CLASS}
         initialFocus={menuInitialFocus}
         {...(finalFocus ? { finalFocus } : {})}
+        {...(side ? { side } : {})}
+        {...(anchor ? { anchor } : {})}
       >
         <ComboboxSearchInput
           aria-label={`Filter ${label.toLowerCase()}`}

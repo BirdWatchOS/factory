@@ -1222,6 +1222,42 @@ describe("changing many tasks at once", () => {
     return { store, roots, ids, counts };
   }
 
+  it("moves rows and counts under a text search, since the server listed the tasks there", () => {
+    const { store, set, get } = fakeStore();
+    const roots = ["7", "8", "9"].map((id) => taskMessage(id, task()));
+    const counts = { ...emptyCounts, active: 3, todo: 3, all: 3 };
+    const listed = (tasks: MessageView[]) => ({
+      tasks: tasks.map((root) => summary(root)),
+      cursor: "c",
+      next: null,
+      priorityCounts: { ...emptyPriorities, none: tasks.length },
+      counts,
+    });
+    // The Tasks page: the counts query, the Todo group and the In Progress group, all found by "bulk".
+    const countsArgs = { board: "main", status: "todo,in_progress", q: "bulk", limit: 1 };
+    const todoArgs = { board: "main", status: "todo", q: "bulk", limit: 50 };
+    const startedArgs = { board: "main", status: "in_progress", q: "bulk", limit: 50 };
+    set(api.board.tasks, countsArgs, { ...listed(roots.slice(0, 1)), next: "n" });
+    set(api.board.tasks, todoArgs, listed(roots));
+    set(api.board.tasks, startedArgs, listed([]));
+    const started = roots.map((root) => ({
+      ...root,
+      task: { ...root.task!, status: "in_progress" as const },
+    }));
+    setTasksEverywhere(store, "main", started, me, NOW);
+    type Page = { tasks: { root: MessageView }[]; counts: typeof emptyCounts };
+    const page = (args: Record<string, unknown>) => get<Page>(api.board.tasks, args);
+    expect(page(countsArgs).counts).toMatchObject({ todo: 0, in_progress: 3, active: 3 });
+    expect(page(todoArgs).tasks).toEqual([]);
+    expect(
+      page(startedArgs)
+        .tasks.map((s) => s.root.id)
+        .toSorted(),
+    ).toEqual(["7", "8", "9"]);
+    // A list with another text search never saw these tasks: only the server can tell.
+    expect(taskMatchesArgs({ board: "main", q: "other" }, started[0]!, me)).toBeNull();
+  });
+
   it("finds the newest copy of each selected task in one pass", () => {
     const { store } = lists();
     const found = findMessages(store, "main", new Set(["7", "9", "404"]));

@@ -115,8 +115,8 @@ export interface SaverOptions {
   /** Puts this text in the editor (a merge, or their text). */
   replaceText: (text: string) => void;
   onStatus: (status: SaveStatus) => void;
-  /** A confirmed save. */
-  onSaved?: (answer: SaveAnswer) => void;
+  /** A confirmed save, with what it sent. */
+  onSaved?: (answer: SaveAnswer, sent: SaveArgs) => void;
   /** Stored text as the editor writes it back, so a merge compares like with like. */
   normalize?: (text: string) => string;
   storage?: Pick<Storage, "getItem" | "setItem" | "removeItem"> | null;
@@ -445,7 +445,7 @@ export class DescriptionSaver {
       this.base = { text, revision: answer.description.revision };
       if (args.addAttachments !== undefined) this.options.onFilesSaved?.(args.addAttachments);
       this.store();
-      this.options.onSaved?.(answer);
+      this.options.onSaved?.(answer, args);
       this.setStatus(
         this.isDirty() ? { kind: "unsaved" } : { kind: "saved", at: this.timers.now() },
       );

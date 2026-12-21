@@ -1020,7 +1020,9 @@ one person at a time.** **Proposed ([P161](../../design/decisions.md#p161)): the
   that do not overlap with no dialog. Only overlapping changes show **Compare** (Theirs and Yours,
   with Keep mine, Use theirs, Edit theirs). The refused draft is always kept in history, so nothing
   is lost.
-- **Version history**: one version per editing session (same author within 10 minutes), conflict
+- **Version history**: one version per editing session (same author and session within 10
+  minutes, with no refused save of that session since; each opening of the editor is a new
+  session), conflict
   drafts and restores, each with its files, which stay stored while a version lists them; Restore
   saves an old version as a new one; board owners may delete a version that holds a pasted secret.
 - **Who edits**: any person who may post in the task, the title too; person tokens and service keys
