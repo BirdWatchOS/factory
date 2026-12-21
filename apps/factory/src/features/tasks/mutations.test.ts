@@ -1,3 +1,4 @@
+import { BoardError } from "@birdwatch/factory-backend/lib/errors";
 import { describe, expect, it } from "vitest";
 
 import { newTaskView } from "~/data/optimistic";
@@ -119,14 +120,17 @@ describe("a refused Undo", () => {
 
 describe("a refused change", () => {
   it("says the app is offline, not that something went wrong", () => {
-    expect(changeErrorTitle("12", new TypeError("Failed to fetch"), false)).toBe(
-      "You're offline. #12 was not changed.",
-    );
+    const network = new BoardError({ code: "network", message: "Couldn't reach…", status: 503 });
+    expect(changeErrorTitle("12", network, false)).toBe("You're offline. #12 was not changed.");
     expect(changeErrorTitle("12", new Error("anything"), false)).toBe(
       "You're offline. #12 was not changed.",
     );
-    expect(changeErrorTitle("12", new TypeError("Failed to fetch"), true)).toBe(
+    expect(changeErrorTitle("12", network, true)).toBe(
       "Couldn't reach the server. #12 was not changed.",
+    );
+    // A bug in the app's own code is not a network problem.
+    expect(changeErrorTitle("12", new TypeError("x is undefined"), true)).toBe(
+      "Something went wrong. Try again.",
     );
     expect(changeErrorTitle("12", new Error("boom"), true)).toBe(
       "Something went wrong. Try again.",

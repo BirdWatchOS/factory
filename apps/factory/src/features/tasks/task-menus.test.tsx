@@ -212,14 +212,22 @@ describe("menu keys", () => {
   });
 
   it("puts focus back where it was after Undo in a toast", () => {
-    const body = { isConnected: true, focus() {} } as unknown as HTMLElement;
-    const row = { isConnected: true, focus() {} } as unknown as HTMLElement;
-    const control = { isConnected: true, focus() {} } as unknown as HTMLElement;
-    const gone = { isConnected: false, focus() {} } as unknown as HTMLElement;
+    const element = (isConnected: boolean, inToast = false) =>
+      ({
+        isConnected,
+        focus() {},
+        closest: (selector: string) => (inToast && selector.includes("toast-viewport") ? {} : null),
+      }) as unknown as HTMLElement;
+    const body = element(true);
+    const row = element(true);
+    const control = element(true);
+    const gone = element(false);
     expect(focusBeforeToast(row, control, body)).toBe(row);
     expect(focusBeforeToast(body, control, body)).toBe(control);
     expect(focusBeforeToast(gone, control, body)).toBe(control);
     expect(focusBeforeToast(null, null, body)).toBeNull();
+    // Shift+Tab from the toast's close button to Undo: the close button goes with the toast.
+    expect(focusBeforeToast(element(true, true), control, body)).toBe(control);
   });
 
   it("names key targets per surface, board and task", () => {
@@ -245,6 +253,22 @@ describe("labels menu", () => {
       "urgent",
     ]);
     expect(options[1]).toMatchObject({ key: "area", text: "planning", label: "area: planning" });
+  });
+
+  it("keeps each label in its place while the menu is open", () => {
+    const board: [string, string][] = [
+      ["kind", "bug"],
+      ["area", "db"],
+    ];
+    const opened = { area: "db" };
+    const values = (current: Record<string, string>) =>
+      labelMenuOptions(opened, board, current).map((option) => option.value);
+    // Picking kind=bug leaves it where it was; it does not jump to the top.
+    expect(values({ area: "db", kind: "bug" })).toEqual(["area=db", "kind=bug"]);
+    // Removing area=db by mistake keeps it in the list, to pick again.
+    expect(values({})).toEqual(["area=db", "kind=bug"]);
+    // A label just created shows at the end until the board's labels load it.
+    expect(values({ area: "db", team: "web" })).toEqual(["area=db", "kind=bug", "team=web"]);
   });
 
   it("offers Create label for key=value text that no label is", () => {

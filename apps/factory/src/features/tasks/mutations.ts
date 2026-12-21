@@ -6,6 +6,7 @@
 import { toastManager } from "@birdwatch/factory-ui/src/components/toast";
 import { useQueryClient } from "@tanstack/react-query";
 
+import { NETWORK } from "~/data/call";
 import { cacheStore } from "~/data/local-store";
 import { sendMutation, useBoardMutation } from "~/data/mutations";
 import {
@@ -162,7 +163,8 @@ export function changedSinceBy(
 
 /**
  * What the toast says when a change of #id was refused: "You're offline. #12 was not changed."
- * when the browser is offline or the request never reached the server, else the server's reason.
+ * when the browser is offline, "Couldn't reach the server…" when the request never reached it
+ * (data/call.ts throws those with the code network), else the server's reason.
  */
 export function changeErrorTitle(
   id: string,
@@ -170,8 +172,7 @@ export function changeErrorTitle(
   online: boolean = typeof navigator === "undefined" || navigator.onLine,
 ): string {
   if (!online) return `You're offline. #${id} was not changed.`;
-  // fetch rejects with a TypeError when the request could not be sent at all.
-  if (error instanceof TypeError) return `Couldn't reach the server. #${id} was not changed.`;
+  if (errorCode(error) === NETWORK) return `Couldn't reach the server. #${id} was not changed.`;
   return errorText(error);
 }
 
@@ -373,12 +374,15 @@ export function useCreateTask() {
 
 /** Sets and removes a message's labels, shown at once. */
 export function useSetLabels() {
-  return useBoardMutation(api.board.labels, (store, args) =>
-    patchMessageEverywhere(store, args.board, args.id, (m) =>
-      labelledMessage(m, {
-        ...(args.set ? { set: args.set } : {}),
-        ...(args.unset ? { unset: args.unset } : {}),
-      }),
-    ),
+  return useBoardMutation(
+    api.board.labels,
+    (store, args) =>
+      patchMessageEverywhere(store, args.board, args.id, (m) =>
+        labelledMessage(m, {
+          ...(args.set ? { set: args.set } : {}),
+          ...(args.unset ? { unset: args.unset } : {}),
+        }),
+      ),
+    { errorToast: (error, args) => changeErrorTitle(args.id, error) },
   );
 }

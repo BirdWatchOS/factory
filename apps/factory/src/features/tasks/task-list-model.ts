@@ -318,24 +318,7 @@ export function viewCounts(
   return { active: count("active"), backlog: count("backlog"), all: count("all") };
 }
 
-/**
- * The counts the header line words, with the page's filters: the counts query applies every
- * filter but status, so a Status filter on drops the statuses it leaves out, as the views do.
- */
-export function filteredCounts(
-  search: Pick<TasksSearch, "status">,
-  counts: TasksPage["counts"],
-): TasksPage["counts"] {
-  if (!search.status) return counts;
-  const picked = search.status;
-  const next = { ...counts };
-  for (const status of TASK_STATUS_IDS) if (!picked.includes(status)) next[status] = 0;
-  next.active = VIEW_STATUSES.active.reduce((sum, status) => sum + next[status], 0);
-  next.all = TASK_STATUS_IDS.reduce((sum, status) => sum + next[status], 0);
-  return next;
-}
-
-/** The header line: "12 active · 3 in review · 4 backlog", from the counts it is given. */
+/** The header line: "12 active · 3 in review · 4 backlog", from the board's counts. */
 export function taskSummary(counts: TasksPage["counts"] | undefined): string | undefined {
   if (!counts) return undefined;
   if (counts.active === 0 && counts.backlog === 0) return "No active tasks";

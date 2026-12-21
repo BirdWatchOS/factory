@@ -8,7 +8,6 @@ import {
   countsArgs,
   emptyKind,
   emptyText,
-  filteredCounts,
   groupArgs,
   labelFilter,
   listGroups,
@@ -260,17 +259,6 @@ describe("words", () => {
     expect(emptyText("all")).toBe("No tasks yet. Press C to create the first one.");
     expect(emptyText("filters")).toBe("No tasks match these filters.");
     expect(emptyText("mine")).toBe("Nothing is assigned to you.");
-  });
-});
-
-describe("the header line with filters", () => {
-  it("follows the Status filter, as the views do", () => {
-    expect(filteredCounts({}, counts.counts)).toBe(counts.counts);
-    const todoOnly = filteredCounts({ status: ["todo"] }, counts.counts);
-    expect(taskSummary(todoOnly)).toBe("5 active");
-    expect(taskSummary(filteredCounts({ status: ["in_review", "backlog"] }, counts.counts))).toBe(
-      "3 active · 3 in review · 4 backlog",
-    );
   });
 });
 

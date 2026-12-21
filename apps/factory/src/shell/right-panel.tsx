@@ -35,7 +35,6 @@ import {
 
 import { ErrorState } from "~/components/error-state";
 import { setUiCookie, UI_COOKIES, useUi } from "~/lib/session";
-import { useToastPlace } from "~/lib/toast-place";
 
 import { usePanelAnimations } from "./panel-animations";
 import {
@@ -123,13 +122,6 @@ export function RightPanel({
   const content = panel ?? (animate ? retained : null);
   const clear = () => setRetained(null);
   useReturnFocus(panel !== null);
-  // Toasts sit over an open panel, and at the bottom right without one (lib/toast-place.ts).
-  const panelOpen = panel !== null;
-  const setToastsOverPanel = useToastPlace((state) => state.setPanelOpen);
-  useEffect(() => {
-    setToastsOverPanel(panelOpen);
-    return () => setToastsOverPanel(false);
-  }, [panelOpen, setToastsOverPanel]);
 
   const body = content ? (
     <PanelBody board={board} content={content} onBack={backToFiles} onClose={closePanel} />

@@ -103,9 +103,8 @@ proof.
 **The load-test board.** A seed script makes a board named `load` on the dev database: 600 people,
 50 agents, 20 teams, 4,000 channels (3,000 of them private), 20,000 direct messages, 500,000
 messages, 20,000 tasks, one thread with 5,000 replies and 2,000 small files. It also holds the
-cases that make caps show: 1,500 ready tasks that an agent may not take, older than the one it
-may; one task that 1,200 others need; and search hits in private channels that outrank the
-readable ones. Speed and scale checks run there. The seed grows in each wave as that wave's
+cases that make caps show: one task that 1,200 others are blocked by, and search hits in private
+channels that outrank the readable ones. Speed and scale checks run there. The seed grows in each wave as that wave's
 tables arrive.
 
 The dev site is shared, and people are not tied to one board, so the seed's people are marked as
@@ -143,12 +142,11 @@ what the current tables hold:
 - 4,000 channels: 1,000 everyone and public members-only channels, and 3,000 private ones with
   about 8 members each.
 - About 500,000 messages over 120 days, among them the thread with 5,000 replies in
-  `area-01/c-01`, and 20,000 tasks: 12,000 done, 1,500 canceled, 300 failed, 200 blocked, 1,500
-  waiting and 4,500 ready.
-- The cases that make caps show: 1,500 older ready tasks that `lt-0001+ltbot-01` may not take and
-  the newest one it may; the task 1,200 waiting tasks need; and the search word `quasar`, with 400
-  strong hits in 40 private channels that no test account and no token holder is in, and 30 weak
-  readable ones.
+  `area-01/c-01`, and 20,000 tasks: 12,000 Done, 1,500 Canceled, 300 In Review, 200 In Progress
+  and 6,000 Todo, 1,500 of the Todo tasks blocked by another task.
+- The cases that make caps show: the task 1,200 Todo tasks are blocked by, and the search word
+  `quasar`, with 400 strong hits in 40 private channels that no test account and no token holder
+  is in, and 30 weak readable ones.
 
 Teams, direct messages and files join the seed in their waves. A board has no limit on private
 channels (the access rule in SQL, below), so the seed makes the full 3,000 by default

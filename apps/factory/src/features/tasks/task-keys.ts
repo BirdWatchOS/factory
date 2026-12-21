@@ -8,8 +8,9 @@
 // [data-task-target], else the panel's. Rows have no labels menu: L on a row opens the labels of
 // the open task panel when it shows that row's task. Mod+K runs the same actions on the open task.
 // After a pick on a row, focus follows the task's row to its new place (another group), or goes
-// to the row that took its place when the task left the view (keepRowFocus). Undo in a toast
-// puts focus back where it was (restoreFocusAfterUndo).
+// to the row that took its place when the task left the view (keepRowFocus; only the latest pick
+// is watched, and a press outside a menu ends the watch). Undo in a toast puts focus back where
+// it was (restoreFocusAfterUndo).
 import { useStableCallback } from "@birdwatch/factory-ui/src/vendor/t3code/hooks/useStableCallback";
 import { useEffect } from "react";
 import { useHotkeys } from "react-hotkeys-hook";
@@ -241,17 +242,47 @@ const SETTLE_MS = 40;
  */
 const SETTLE_TRIES = 100;
 
+/** The one watch keepRowFocus runs: a new pick, Undo or a press elsewhere ends the earlier one. */
+let rowWatch: AbortController | null = null;
+
+/** Ends keepRowFocus's watch, if one is running. */
+export function stopRowFocus(): void {
+  rowWatch?.abort();
+  rowWatch = null;
+}
+
 /**
  * After a pick from a row's menu (or I on a row, or Undo of a row's change): while the menu
  * closes and the lists move the row, keeps focus on the task's row, wherever its row goes, so
  * j, k, S, P, A and I go on from there (rowFocusStep). Focus the person moved stays where it is.
+ * Only the latest pick is watched: an earlier watch knows an old place of the row. A press
+ * outside a menu (a click on the page, a drag to select text) ends the watch, so focus is never
+ * pulled back to a row after the person moved it away on purpose.
  */
 export function keepRowFocus(target: string): void {
+  stopRowFocus();
+  const watch = new AbortController();
+  rowWatch = watch;
+  const stop = () => {
+    watch.abort();
+    if (rowWatch === watch) rowWatch = null;
+  };
+  document.addEventListener(
+    "pointerdown",
+    (event) => {
+      const inMenu =
+        event.target instanceof Element &&
+        event.target.closest('[data-slot="combobox-popup"]') !== null;
+      if (!inMenu) stop();
+    },
+    { capture: true, signal: watch.signal },
+  );
   const start = rowLink(target);
   const index = start ? rowLinks().indexOf(start) : -1;
   let standIn: HTMLElement | null = null;
   let tries = 0;
   const settle = () => {
+    if (watch.signal.aborted) return;
     tries += 1;
     const active = document.activeElement;
     const row = document.querySelector(`[data-task-target="${CSS.escape(target)}"]`);
@@ -264,27 +295,35 @@ export function keepRowFocus(target: string): void {
       links: rowLinks(),
       index,
     });
-    if (step.done) return;
+    if (step.done) {
+      stop();
+      return;
+    }
     if (step.focus && step.focus !== active) {
       step.focus.focus({ preventScroll: true });
       step.focus.scrollIntoView({ block: "nearest" });
     }
     standIn = step.standIn ? (step.focus ?? standIn) : null;
     if (tries < SETTLE_TRIES) window.setTimeout(settle, SETTLE_MS);
+    else stop();
   };
   window.setTimeout(settle, 0);
 }
 
 /**
  * Where focus goes back to after Undo in a toast: the element that had it before the toast's
- * button took it, while it is still on the page, else `fallback` (the task's control).
+ * button took it, while it is still on the page and outside the toast, else `fallback` (the
+ * task's control).
  */
 export function focusBeforeToast(
   before: Element | null,
   fallback: HTMLElement | null,
   body: Element | null,
 ): HTMLElement | null {
-  if (before && before !== body && before.isConnected && "focus" in before) {
+  // An element inside a toast (its close button, reached with Shift+Tab) goes when the toast
+  // closes: never go back there.
+  const inToast = before?.closest('[data-slot^="toast-viewport"]') != null;
+  if (before && before !== body && before.isConnected && !inToast && "focus" in before) {
     return before as HTMLElement;
   }
   return fallback;
@@ -306,6 +345,7 @@ export function taskFocusFallback(board: string, id: string): HTMLElement | null
 
 /** Puts focus back after Undo in a toast, and keeps it with the task's row as Undo moves it. */
 export function restoreFocusAfterUndo(before: Element | null, board: string, id: string): void {
+  stopRowFocus();
   const target = focusBeforeToast(before, taskFocusFallback(board, id), document.body);
   if (!target) return;
   target.focus({ preventScroll: true });

@@ -238,14 +238,21 @@ const ME = "__me__";
 const NONE = "__none__";
 
 /**
- * A row's menu button: above the row's link, with a 44 px touch target on touch screens (an
- * invisible box centred on the button), as T3 Code's combobox buttons have.
+ * A Tasks page row's menu button on a touch phone: a 44 px touch target (an invisible box centred
+ * on the button), as T3 Code's combobox buttons have. Only that row spaces its buttons 44 px
+ * apart (task-row.tsx), so other rows (the Inbox) leave it off and their targets never overlap.
  */
 const ROW_TOUCH_TARGET =
-  "relative z-10 pointer-coarse:after:absolute pointer-coarse:after:top-1/2 pointer-coarse:after:left-1/2 pointer-coarse:after:size-11 pointer-coarse:after:-translate-1/2";
+  "max-sm:pointer-coarse:after:absolute max-sm:pointer-coarse:after:top-1/2 max-sm:pointer-coarse:after:left-1/2 max-sm:pointer-coarse:after:size-11 max-sm:pointer-coarse:after:-translate-1/2";
 
-/** A trigger button: named in the header, an icon in a row. */
-function triggerButton(place: TaskMenuPlace, label: string, disabled: boolean, className?: string) {
+/** A trigger button: named in the header, an icon in a row (above the row's link). */
+function triggerButton(
+  place: TaskMenuPlace,
+  label: string,
+  disabled: boolean,
+  className?: string,
+  touchTarget = false,
+) {
   return place === "header" ? (
     <Button
       aria-label={label}
@@ -258,7 +265,7 @@ function triggerButton(place: TaskMenuPlace, label: string, disabled: boolean, c
   ) : (
     <Button
       aria-label={label}
-      className={cn(ROW_TOUCH_TARGET, className)}
+      className={cn("relative z-10", touchTarget && ROW_TOUCH_TARGET, className)}
       disabled={disabled}
       size="icon-xs"
       type="button"
@@ -280,6 +287,8 @@ interface TaskMenuProps {
    * work, such as the New task dialog.
    */
   keyHint?: boolean;
+  /** A row's button gets a 44 px touch target on touch phones (the Tasks page rows only). */
+  touchTarget?: boolean;
 }
 
 /** The trigger's name for screen readers, with its task key when the key works there. */
@@ -305,7 +314,7 @@ export function StatusMenu({
   status: TaskStatus;
   onPick: (status: TaskStatus) => void;
 }) {
-  const { place, disabled = false, keyHint = true } = props;
+  const { place, disabled = false, keyHint = true, touchTarget = false } = props;
   const label = taskStatusLabel(status);
   return (
     <OptionMenu
@@ -317,6 +326,8 @@ export function StatusMenu({
         place,
         withKey(`Status: ${label}. Change status`, "S", keyHint),
         disabled,
+        undefined,
+        touchTarget,
       )}
       value={status}
       {...menuState(props)}
@@ -336,7 +347,7 @@ export function PriorityMenu({
   priority: TaskPriority;
   onPick: (priority: TaskPriority) => void;
 }) {
-  const { place, disabled = false, keyHint = true } = props;
+  const { place, disabled = false, keyHint = true, touchTarget = false } = props;
   const label = taskPriorityLabel(priority);
   return (
     <OptionMenu
@@ -348,13 +359,18 @@ export function PriorityMenu({
         place,
         withKey(`Priority: ${label}. Set priority`, "P", keyHint),
         disabled,
-        place === "header" && priority === "none" ? "px-1.5" : undefined,
+        place === "header" ? (priority === "none" ? "px-1.5" : "max-sm:px-1.5") : undefined,
+        touchTarget,
       )}
       value={priority}
       {...menuState(props)}
     >
       <TaskPriorityIcon decorative priority={priority} />
-      {place === "header" && priority !== "none" ? <span className="truncate">{label}</span> : null}
+      {place === "header" && priority !== "none" ? (
+        // At phone width the header shows the icon alone, so Status, Priority and Assignee fit
+        // on one line (task-header-controls.tsx).
+        <span className="truncate max-sm:hidden">{label}</span>
+      ) : null}
     </OptionMenu>
   );
 }
@@ -436,7 +452,7 @@ export function AssigneeMenu({
   assignee: string | null;
   onPick: (assignee: string | null) => void;
 }) {
-  const { place, disabled = false, keyHint = true } = props;
+  const { place, disabled = false, keyHint = true, touchTarget = false } = props;
   const me = useMe();
   const names = useActorNames();
   const people = (useQuery(q.mentionables(board)).data ?? [])
@@ -461,7 +477,13 @@ export function AssigneeMenu({
       onPick={(value) => onPick(value === NONE ? null : value === ME ? me.principal : value)}
       options={options}
       placeholder="Assign to…"
-      trigger={triggerButton(place, label, disabled)}
+      trigger={triggerButton(
+        place,
+        label,
+        disabled,
+        place === "header" ? "max-sm:px-1.5" : undefined,
+        touchTarget,
+      )}
       value={assignee === null ? NONE : assignee === me.principal ? ME : assignee}
       {...menuState(props)}
     >
@@ -471,7 +493,10 @@ export function AssigneeMenu({
         <NoAssignee className={place === "row" ? "size-5" : undefined} />
       )}
       {place === "header" ? (
-        <span className={cn("min-w-0 truncate", !assignee && "text-muted-foreground")}>
+        // The avatar alone at phone width, as Priority's icon.
+        <span
+          className={cn("min-w-0 truncate max-sm:hidden", !assignee && "text-muted-foreground")}
+        >
           {assignee ? (
             <ActorName actor={assignee} compact name={names.get(assignee)} weight="medium" />
           ) : (
@@ -502,13 +527,15 @@ function labelValue(key: string, text: string): string {
 }
 
 /**
- * The labels the labels menu lists: the task's own first, then the board's (the labels on its
- * tasks), each key=value pair once, by name. Labels under board.* belong to the board and are
- * left out.
+ * The labels the labels menu lists: the task's own first (as they were when the menu opened),
+ * then the board's (the labels on its recent tasks) by name, then any the task gained since that
+ * neither list has yet; each key=value pair once. Labels under board.* belong to the board and
+ * are left out.
  */
 export function labelMenuOptions(
   own: Record<string, string>,
   board: readonly (readonly [string, string])[],
+  current: Record<string, string> = {},
 ): LabelOption[] {
   const seen = new Set<string>();
   const options: LabelOption[] = [];
@@ -520,6 +547,7 @@ export function labelMenuOptions(
   };
   visibleLabels(own).forEach(add);
   [...board].sort(([a, x], [b, y]) => a.localeCompare(b) || x.localeCompare(y)).forEach(add);
+  visibleLabels(current).forEach(add);
   return options;
 }
 
@@ -588,11 +616,18 @@ export function LabelsMenu({
   const setLabels = useSetLabels();
   const [query, setQuery] = useState("");
   const shown = visibleLabels(root.labels);
-  // The labels on the board's most recently changed tasks; loaded once the menu opens.
+  // The labels on the board's 200 most recently changed tasks; loaded once the menu opens. A
+  // label only older tasks carry is not listed: typing it offers Create label.
   const recent = useQuery({ ...taskQueries.labels(root.board), enabled: open }).data;
+  // The task's labels when the menu opened stay first while it is open, so a row never moves
+  // under the keyboard when it is picked, and a label removed by mistake stays in the list.
+  const [openedWith, setOpenedWith] = useState<Record<string, string> | null>(null);
+  if (open && openedWith === null) setOpenedWith(root.labels);
+  else if (!open && openedWith !== null) setOpenedWith(null);
   const options = labelMenuOptions(
-    root.labels,
+    openedWith ?? root.labels,
     (recent?.tasks ?? []).flatMap((summary) => visibleLabels(summary.root.labels)),
+    root.labels,
   );
   const selected = options.filter((option) => root.labels[option.key] === option.text);
   const creating = labelToCreate(query, options);
