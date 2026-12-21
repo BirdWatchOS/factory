@@ -380,6 +380,10 @@ describe("blockers", () => {
     expect(
       await codeOf(ana.mutation(api.board.setBlockers, { board, id: a.id, add: [c.id] })),
     ).toBe("invalid_needs");
+    // The error says why, so the link picker can show it beside the task.
+    await expect(
+      ana.mutation(api.board.setBlockers, { board, id: a.id, add: [c.id] }),
+    ).rejects.toThrow(`Would make a loop: #${a.id} already blocks #${c.id}`);
   });
 
   test("the blocked filter lists tasks with an open blocker", async () => {

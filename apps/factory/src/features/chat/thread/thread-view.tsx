@@ -197,6 +197,8 @@ export interface DirectMode {
   highlightParam: string;
   /** Someone typed in the composer (for the typing hint). */
   onType?: () => void;
+  /** A message left the composer (New message then shows the conversation's own page). */
+  onSent?: () => void;
   /** The @ menu's people: the conversation's members first, people only. */
   mentions: MentionScope;
 }
@@ -454,7 +456,13 @@ function ThreadBody({
   // The link picker suggests the threads and tasks opened last (features/links/recent-roots.ts).
   useRememberOpened(board, root.deleted || isPendingId(root.id) ? null : root.id);
   const taskOpening = Boolean(root.task) && !root.deleted;
-  const linkedTotal = thread.links.length + thread.needs.length + thread.dependents.length;
+  // Every row of the Linked section, the private blockers and blocked tasks included.
+  const linkedTotal =
+    thread.links.length +
+    thread.needs.length +
+    thread.dependents.length +
+    (thread.privateNeeds?.length ?? 0) +
+    (thread.privateDependents?.length ?? 0);
   const canLink = rights.post && !root.deleted;
 
   const replies = pages.replies;
@@ -474,7 +482,16 @@ function ThreadBody({
       board={board}
       root={pickedThread(thread)}
       links={thread.links}
-      relations={root.task ? { blockedBy: thread.needs, blocking: thread.dependents } : null}
+      relations={
+        root.task
+          ? {
+              blockedBy: thread.needs,
+              blocking: thread.dependents,
+              privateBlockedBy: thread.privateNeeds,
+              privateBlocking: thread.privateDependents,
+            }
+          : null
+      }
       canLink={canLink}
       canCreateTask
       menuRef={linkMenu}
@@ -1217,6 +1234,7 @@ function ThreadBody({
             }
             target={{ board, root: root.id }}
             {...(direct ? { mentionScope: direct.mentions } : {})}
+            {...(direct?.onSent ? { onSent: direct.onSent } : {})}
           />
         )}
       </div>

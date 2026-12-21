@@ -92,6 +92,8 @@ export interface ComposerProps {
   onEscape?: (state: { empty: boolean }) => boolean;
   /** Who the @ menu puts first, when not the root's channel (a direct message's members). */
   mentionScope?: MentionScope;
+  /** Called once a message leaves the box (sent, or waiting for its files). */
+  onSent?: () => void;
 }
 
 const EDITOR_HEIGHT = "max-h-[max(36px,calc(40vh-4rem))] min-h-7 text-sm leading-5";
@@ -233,6 +235,7 @@ interface ReadyProps {
   task?: boolean;
   /** Overrides the @ menu's scope, which is otherwise the root's channel. */
   mentionScope?: MentionScope | undefined;
+  onSent?: (() => void) | undefined;
 }
 
 /** The newer of two message ids (message numbers grow). */
@@ -251,6 +254,7 @@ function LiveComposer({
   title = "a thread",
   task = false,
   mentionScope,
+  onSent,
 }: ReadyProps) {
   const me = useMe();
   const queryClient = useQueryClient();
@@ -313,6 +317,7 @@ function LiveComposer({
     drafts.clearText(draftKey);
     dismissMentionWarnings(draftKey);
     if (!waits) void send({ text, idempotencyKey, attachments });
+    onSent?.();
     return true;
   });
 
@@ -387,6 +392,7 @@ function LiveComposer({
     onFocus: noteComposerFocus,
     onFiles: takeFiles,
     onAttach: openPicker,
+    messageBox: true,
   });
   const isEmpty = useEditorState({ editor, selector: ({ editor: e }) => e?.isEmpty ?? true });
   const pickerTip = useSharedTooltip(ADD_EMOJI_TIP, !!editor);
@@ -597,6 +603,7 @@ export function Composer({
   autoFocus = false,
   onEscape,
   mentionScope,
+  onSent,
 }: ComposerProps) {
   const draftKey = draftKeyFor(target);
   const props: ReadyProps = {
@@ -607,6 +614,7 @@ export function Composer({
     onEscape,
     channel: null,
     mentionScope,
+    onSent,
   };
   return <ThreadComposer key={draftKey} {...props} board={target.board} root={target.root} />;
 }

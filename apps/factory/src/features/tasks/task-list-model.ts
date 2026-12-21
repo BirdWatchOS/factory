@@ -345,11 +345,33 @@ export function taskSummary(counts: TasksPage["counts"] | undefined): string | u
   return parts.join(" · ");
 }
 
-/** Open blockers shown on a task's row: "Blocked by #9, #11". */
+/**
+ * A task's open blockers, as the Blocked flag names them: the readable ones by number, and the
+ * ones in channels you cannot read ("a private task", "2 private tasks"), never by number. Empty
+ * when nothing open blocks the task, so the flag never shows without a reason.
+ */
+function blockerWords(root: MessageView): string[] {
+  const task = root.task;
+  if (!task) return [];
+  const ids = task.blockedBy
+    .filter((b) => b.status !== "done" && b.status !== "canceled")
+    .map((b) => `#${b.id}`);
+  const hidden = task.privateBlockers ?? 0;
+  if (hidden === 0) return ids;
+  return [...ids, hidden === 1 ? "a private task" : `${hidden} private tasks`];
+}
+
+/** Open blockers shown on a task's row: "Blocked by #9, #11", "Blocked by a private task". */
 export function taskRowReason(root: MessageView): string | null {
-  const blockers =
-    root.task?.blockedBy.filter((b) => b.status !== "done" && b.status !== "canceled") ?? [];
-  return blockers.length ? `Blocked by ${blockers.map((b) => `#${b.id}`).join(", ")}` : null;
+  const words = blockerWords(root);
+  return words.length ? `Blocked by ${words.join(", ")}` : null;
+}
+
+/** The row's shorter flag: "Blocked #9, #11", "Blocked #9, a private task", "Blocked by a private task". */
+export function taskRowFlag(root: MessageView): string | null {
+  const words = blockerWords(root);
+  if (words.length === 0) return null;
+  return `${words[0]!.startsWith("#") ? "Blocked" : "Blocked by"} ${words.join(", ")}`;
 }
 
 /** What the empty list says, and what its button does (section 14 of the build design). */

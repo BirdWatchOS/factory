@@ -245,6 +245,13 @@ describe("buildSwitcherGroups", () => {
     ).toEqual(["root:12"]);
   });
 
+  it("finds Message <name> by the row's own words too", () => {
+    const groups = buildSwitcherGroups({ query: "Message T", channels, people, messages: [] });
+    expect(
+      groups.find((each) => each.value === "direct")?.items.map((item) => item.value),
+    ).toContain("message:user:toan");
+  });
+
   it("offers Files, every file you can read, as an action", () => {
     const typed = buildSwitcherGroups({ query: "files", channels, people, messages: [] });
     expect(typed.find((group) => group.value === "actions")?.items[0]).toEqual({
