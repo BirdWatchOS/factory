@@ -576,6 +576,7 @@ export async function getThread(
       title: m.deleted ? "" : (m.title ?? (titleOf(m.text) || `#${k}`)),
       status: t.status,
       channel: viewChannel(m.channel),
+      ...(t.assignee ? { assignee: t.assignee } : {}),
     };
   };
   const needs = task ? (await Promise.all(task.needs.map(ref))).filter((x) => x !== null) : [];
@@ -1767,8 +1768,8 @@ async function candidateOf(
  * What the link picker suggests before the person types (D154): recent, the roots the person
  * opened last (the web app keeps their numbers and sends them newest first), as far as the caller
  * can still read them; and related, the tasks linked to the threads `root` links to, newest
- * first, without `root` itself and the roots it already links to. A thread the caller cannot read
- * suggests nothing.
+ * first, without `root` itself and the roots it already links to. A root the caller cannot read
+ * (or a reply, or a deleted root) suggests no related tasks.
  */
 export async function linkSuggestions(
   db: Reader,
@@ -1779,8 +1780,12 @@ export async function linkSuggestions(
 ): Promise<{ recent: LinkCandidate[]; related: LinkCandidate[] }> {
   if (root !== null && !storable(root)) root = null;
   const recentNs = [...new Set(recent)].filter((n) => storable(n) && n !== root);
+  // Only a root the caller can read suggests its neighbours: otherwise the list would show that
+  // a private root exists and which tasks it links to.
+  const from = root === null ? null : await readRoot(db, board, caller, root);
+  const readableRoot = from !== null && from.n === root && !from.deleted;
   const relatedRows =
-    root === null
+    root === null || !readableRoot
       ? []
       : await db.many<{ n: number }>(
           sql`with threads as (

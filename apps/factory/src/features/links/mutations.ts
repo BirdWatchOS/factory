@@ -90,11 +90,13 @@ export function useLinkRoot() {
 /** A task reference for a thread's needs or dependents, from the newest loaded copy if any. */
 function refOf(store: OptimisticLocalStore, board: string, root: PickedRoot): TaskRef {
   const loaded = findMessage(store, board, root.id);
+  const assignee = loaded?.task?.assignee;
   return {
     id: root.id,
     title: loaded ? (loaded.title ?? (titleOf(loaded.text) || `#${root.id}`)) : root.title,
     status: loaded?.task?.status ?? root.status ?? "todo",
     channel: root.channel,
+    ...(assignee ? { assignee } : {}),
   };
 }
 

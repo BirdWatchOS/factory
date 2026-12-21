@@ -101,9 +101,41 @@ export const RELATION_LABELS: Record<Relation, { menu: string; picker: string }>
   blocking: { menu: "Blocking…", picker: "Add a task this one blocks" },
 };
 
-/** The relations a root's add menu offers: a task has all four, a thread links only. */
-export function addRelations(isTask: boolean): Relation[] {
-  return isTask ? ["thread", "task", "blockedBy", "blocking"] : ["thread", "task"];
+/**
+ * The relations a root's add menu offers: a task has all four, a thread links only. A Canceled
+ * task cannot block anything (the server refuses a canceled blocker), so it has no Blocking.
+ */
+export function addRelations(isTask: boolean, status?: TaskStatus): Relation[] {
+  if (!isTask) return ["thread", "task"];
+  return status === "canceled"
+    ? ["thread", "task", "blockedBy"]
+    : ["thread", "task", "blockedBy", "blocking"];
+}
+
+/**
+ * The roots a relation's picker leaves out: the root itself and, for a blocker relation, the
+ * tasks already in the opposite one (A blocking B and B blocking A is a cycle the server refuses).
+ */
+export function pickerExclude(
+  relation: Relation,
+  rootId: string,
+  relations: { blockedBy: readonly TaskRef[]; blocking: readonly TaskRef[] } | null,
+): string[] {
+  const opposite =
+    relation === "blockedBy"
+      ? (relations?.blocking ?? [])
+      : relation === "blocking"
+        ? (relations?.blockedBy ?? [])
+        : [];
+  return [rootId, ...opposite.map((ref) => ref.id)];
+}
+
+/**
+ * Why a candidate cannot be picked for this relation, or null when it can: a Canceled task
+ * cannot become a blocker.
+ */
+export function unavailableReason(relation: Relation, candidate: PickedRoot): string | null {
+  return relation === "blockedBy" && candidate.status === "canceled" ? "Canceled" : null;
 }
 
 /** One row of the Linked section, readable or a private thread. */

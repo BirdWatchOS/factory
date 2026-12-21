@@ -701,7 +701,7 @@ test("link suggestions list the tasks of the root's linked threads and the recen
   });
 });
 
-test("a task's blockers, the tasks it blocks and its links come back with their status", async () => {
+test("a task's blockers, the tasks it blocks and its links come back with status and assignee", async () => {
   const { ada, post } = await setup();
   const thread = await post("Spec");
   const blocker = (await ada.mutation(api.board.createTask, { board, title: "Blocker" })).task;
@@ -724,8 +724,15 @@ test("a task's blockers, the tasks it blocks and its links come back with their 
   });
   await ada.mutation(api.board.link, { board, from: thread.id, to: blocker.id });
   const view = await ada.query(api.board.thread, { board, id: task.id });
+  // Each blocker and blocked task comes with its assignee, when it has one.
   expect(view?.needs).toEqual([
-    { id: blocker.id, title: "Blocker", status: "in_progress", channel: null },
+    {
+      id: blocker.id,
+      title: "Blocker",
+      status: "in_progress",
+      channel: null,
+      assignee: "user:ada",
+    },
   ]);
   expect(view?.dependents).toEqual([
     { id: blocked.id, title: "Blocked", status: "todo", channel: null },

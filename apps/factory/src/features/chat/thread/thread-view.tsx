@@ -78,6 +78,7 @@ import { UnreadDivider } from "~/features/chat/timeline/unread-divider";
 import { useDocumentActive } from "~/features/chat/use-document-active";
 import { pickedThread } from "~/features/links/link-model";
 import { LinkedSection } from "~/features/links/linked-section";
+import { useLinkShortcut } from "~/features/links/link-shortcut";
 import { useRememberOpened } from "~/features/links/recent-roots";
 import { TaskDetails } from "~/features/tasks/task-details";
 import { mergeTaskHistory } from "~/features/tasks/task-history";
@@ -410,6 +411,19 @@ function ThreadBody({
   useRememberOpened(board, root.deleted || isPendingId(root.id) ? null : root.id);
   const taskOpening = Boolean(root.task) && !root.deleted;
   const linkedTotal = thread.links.length + thread.needs.length + thread.dependents.length;
+  const canLink = rights.post && !root.deleted;
+
+  const replies = pages.replies;
+  const newest = Math.max(rootN ?? 0, newestNumber(replies) ?? 0) || null;
+  // The window reaches back to the opening post, and down to the newest reply.
+  const showOpening = pages.older === null;
+  // Mod+Shift+L works wherever the panel is scrolled: it loads the opening (and the Linked
+  // section with it) first when a long thread or task opened at its latest reply.
+  const linkMenu = useLinkShortcut({
+    enabled: canLink,
+    openingLoaded: showOpening,
+    loadOpening: pages.jumpToStart,
+  });
   // A task's Linked section holds its blockers too, and sits in the task's body (TaskDetails).
   const linked = (
     <LinkedSection
@@ -417,16 +431,11 @@ function ThreadBody({
       root={pickedThread(thread)}
       links={thread.links}
       relations={root.task ? { blockedBy: thread.needs, blocking: thread.dependents } : null}
-      canLink={rights.post && !root.deleted}
+      canLink={canLink}
       canCreateTask
-      hotkey
+      menuRef={linkMenu}
     />
   );
-
-  const replies = pages.replies;
-  const newest = Math.max(rootN ?? 0, newestNumber(replies) ?? 0) || null;
-  // The window reaches back to the opening post, and down to the newest reply.
-  const showOpening = pages.older === null;
   const atLiveEnd = pages.next === null;
   // The "New" line: your mark when the panel opened (use-thread-pages.ts). It is drawn only
   // while the loaded replies reach back to it, so it never lands on the first loaded row.

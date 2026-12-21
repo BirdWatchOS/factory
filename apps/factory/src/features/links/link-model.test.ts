@@ -14,11 +14,13 @@ import {
   mergeGroups,
   pickedLink,
   pickedRef,
+  pickerExclude,
   relatedIds,
   rootNumber,
   searchCandidates,
   sortLinks,
   type PickedRoot,
+  unavailableReason,
 } from "./link-model";
 
 const link = (
@@ -156,6 +158,28 @@ describe("a task's Linked groups", () => {
     expect(relatedIds("blocking", links, relations)).toEqual(["12", "13"]);
     expect(relatedIds("task", links, relations)).toEqual(["21"]);
     expect(relatedIds("blockedBy", links, null)).toEqual([]);
+  });
+
+  it("offers no Blocking on a Canceled task, which the server never takes as a blocker", () => {
+    expect(addRelations(true, "canceled")).toEqual(["thread", "task", "blockedBy"]);
+    expect(addRelations(true, "done")).toEqual(["thread", "task", "blockedBy", "blocking"]);
+    expect(addRelations(false, "canceled")).toEqual(["thread", "task"]);
+  });
+
+  it("leaves the root and the opposite relation's tasks out of a blocker picker", () => {
+    // #9 blocks the root, which blocks #12 and #13: each opposite pick would be a cycle.
+    expect(pickerExclude("blockedBy", "14", relations)).toEqual(["14", "12", "13"]);
+    expect(pickerExclude("blocking", "14", relations)).toEqual(["14", "9"]);
+    expect(pickerExclude("task", "14", relations)).toEqual(["14"]);
+    expect(pickerExclude("thread", "5", null)).toEqual(["5"]);
+  });
+
+  it("disables a Canceled task as a new blocker, and nothing else", () => {
+    const canceled = { ...pick("3", "task"), status: "canceled" as const };
+    expect(unavailableReason("blockedBy", canceled)).toBe("Canceled");
+    expect(unavailableReason("blockedBy", { ...canceled, status: "done" })).toBeNull();
+    expect(unavailableReason("blocking", canceled)).toBeNull();
+    expect(unavailableReason("task", canceled)).toBeNull();
   });
 
   it("turns rows back into picked roots for Undo", () => {

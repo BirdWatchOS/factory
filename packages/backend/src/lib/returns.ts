@@ -56,10 +56,6 @@ export const returns = {
   message: messageViewV,
   link: z.strictObject({ link: linkViewV }),
   unlink: z.strictObject({ removed: z.boolean() }),
-  linkSuggestions: z.strictObject({
-    recent: z.array(linkCandidateV),
-    related: z.array(linkCandidateV),
-  }),
   createTask: taskResultV,
   createBatch: z.strictObject({
     tasks: z.array(messageViewV),
@@ -175,4 +171,10 @@ export const returns = {
   directList: directListV,
   taskRun: taskRunV,
   taskRuns: z.strictObject({ runs: z.array(taskRunV), next: z.union([z.string(), z.null()]) }),
+
+  // Linked items on tasks (D154).
+  linkSuggestions: z.strictObject({
+    recent: z.array(linkCandidateV),
+    related: z.array(linkCandidateV),
+  }),
 };

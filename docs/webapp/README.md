@@ -66,8 +66,8 @@ Rules for data:
   off the other side stops showing but stays in the window with its cursor and data, and shows
   again when you scroll back (`growWindow`, `trimWindow`).
   At the newest page, no reply leaves the window as new ones arrive: fill pages (`after` the last
-  reply above) close the gap the newest page leaves, about one per 200 new replies. The link picker suggests, in groups, the roots this browser
-  opened last and the tasks of the threads the root links to (`linkQueries.suggestions`, the
+  reply above) close the gap the newest page leaves, about one per 200 new replies. The link picker suggests, in groups, the roots the signed-in
+  person opened last in this browser and the tasks of the threads the root links to (`linkQueries.suggestions`, the
   server's `board.linkSuggestions`), the board's open tasks, and up to 20 of the channel's threads
   in activity order (`linkQueries.recentThreads`), all in `features/links/queries.ts`.
 - **Writes** use `useBoardMutation` with an optimistic update when the screen can show the

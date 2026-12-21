@@ -52,6 +52,8 @@ export interface RootPickerProps {
   label?: string;
   /** The word beside a root already related this way. */
   linkedLabel?: string;
+  /** Why a root cannot be picked (shown beside it, disabled), or null when it can. */
+  unavailable?: (root: PickedRoot) => string | null;
 }
 
 export function RootPicker({
@@ -65,6 +67,7 @@ export function RootPicker({
   finishedLast = false,
   label = "Choose a thread or task",
   linkedLabel = "Linked",
+  unavailable,
 }: RootPickerProps) {
   const [query, setQuery] = useState("");
   const text = query.trim();
@@ -78,9 +81,10 @@ export function RootPicker({
   });
   const recentIds = useRecentRootIds(board);
   const root = suggestions.root ?? null;
+  const suggesting = text === "" && (root !== null || recentIds.length > 0);
   const suggestedRoots = useQuery({
     ...linkQueries.suggestions(board, root, recentIds),
-    enabled: text === "" && (root !== null || recentIds.length > 0),
+    enabled: suggesting,
   });
   const openTasks = (tasks.data?.tasks ?? []).flatMap((item): PickedRoot[] =>
     item.root.task
@@ -133,17 +137,23 @@ export function RootPicker({
       ? exact.isPending
       : text === ""
         ? (kinds.includes("task") && tasks.isPending) ||
-          (kinds.includes("thread") && suggestions.channel !== null && recent.isPending)
+          (kinds.includes("thread") && suggestions.channel !== null && recent.isPending) ||
+          (suggesting && suggestedRoots.isPending)
         : search.pending;
   const failed =
-    number !== null ? exact.isError : text === "" ? tasks.isError || recent.isError : search.failed;
+    number !== null
+      ? exact.isError
+      : text === ""
+        ? tasks.isError || recent.isError || (suggesting && suggestedRoots.isError)
+        : search.failed;
   const row = (candidate: PickedRoot) => {
     const linked = linkedIds.includes(candidate.id);
+    const reason = linked ? null : (unavailable?.(candidate) ?? null);
     return (
       <CommandItem
         key={candidate.id}
         value={candidate.id}
-        disabled={pending || linked}
+        disabled={pending || linked || reason !== null}
         onClick={() => onSelect(candidate)}
       >
         <PickerRowContent
@@ -173,6 +183,8 @@ export function RootPicker({
             <CheckIcon aria-hidden className="size-3.5" />
             <span className="text-xs text-muted-foreground">{linkedLabel}</span>
           </>
+        ) : reason ? (
+          <span className="text-xs text-muted-foreground">{reason}</span>
         ) : null}
       </CommandItem>
     );

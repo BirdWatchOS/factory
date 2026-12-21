@@ -305,6 +305,20 @@ describe("a task's Linked section", () => {
     expect(html).toContain('aria-label="Unlink #30"');
   });
 
+  it("shows a blocker's assignee as related tasks do", () => {
+    const html = renderToStaticMarkup(
+      <LinkedSection
+        board="main"
+        root={taskRoot}
+        links={[]}
+        relations={{ blockedBy: [{ ...blocker, assignee: "user:maya" }], blocking: [] }}
+        canLink
+      />,
+    );
+    expect(html).toContain('data-avatar-size="2xs"');
+    expect(html).toContain(">maya</span>");
+  });
+
   it("marks every row link for the arrow keys", () => {
     expect(renderTask().match(/data-linked-row=""/g)).toHaveLength(4);
   });

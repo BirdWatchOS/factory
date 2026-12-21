@@ -2,8 +2,9 @@
 // Linear (D154): Blocked by, Blocking, Related tasks and Threads, each in the server's order. A
 // thread's section lists its linked tasks and threads. One add menu links a thread or a task,
 // adds a blocker or a task this one blocks, or makes a new linked task; each opens the shared
-// picker for that kind. Mod+Shift+L opens the menu; in the rows, the arrow keys move, Enter
-// opens and Backspace unlinks, with Undo. Navigation stays here.
+// picker for that kind. Mod+Shift+L opens the menu (link-shortcut.ts, registered by the panel so it
+// works before the section is loaded); in the rows, the arrow keys move, Enter opens and Backspace
+// or the X unlinks, with Undo once the server agrees. Navigation stays here.
 // After t3code@cba2f06 apps/web/src/components/chat/threadDetailsPanelStyles.ts (compact rows)
 // and apps/web/src/components/issue/IssueThreadLinks.tsx (picker dialog and focus return).
 import { toastManager } from "@birdwatch/factory-ui/src/components/toast";
@@ -33,8 +34,15 @@ import {
   XIcon,
   type LucideIcon,
 } from "lucide-react";
-import { type KeyboardEvent, Suspense, useEffect, useRef, useState } from "react";
-import { useHotkeys } from "react-hotkeys-hook";
+import {
+  type KeyboardEvent,
+  type Ref,
+  Suspense,
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+} from "react";
 
 import { Avatar } from "~/components/avatar";
 import { TaskStatusGlyph, taskStatusLabel } from "~/components/task-status";
@@ -42,7 +50,7 @@ import type { LinkView } from "~/data/queries";
 import { useUnlinkMutation } from "~/features/chat/mutations";
 import { actorParts, errorText, type TaskStatus } from "~/lib/board";
 import { NewTaskDialog } from "~/shell/lazy-dialogs";
-import { isOverlayOpen, LINK_SHORTCUT, shortcutText, useIsMac } from "~/shell/shortcuts";
+import { LINK_SHORTCUT, shortcutText, useIsMac } from "~/shell/shortcuts";
 
 import {
   addRelations,
@@ -53,12 +61,15 @@ import {
   PICKER_KINDS,
   pickedLink,
   pickedRef,
+  pickerExclude,
   type PickedRoot,
   type Relation,
   RELATION_LABELS,
   relatedIds,
   type TaskRef,
+  unavailableReason,
 } from "./link-model";
+import type { LinkMenuHandle } from "./link-shortcut";
 import { linkTarget } from "./link-target";
 import { useLinkRoot, useSetBlocker } from "./mutations";
 import { RootPicker } from "./root-picker";
@@ -80,8 +91,8 @@ export interface LinkedSectionProps {
   canLink: boolean;
   /** Offer New linked task: it opens with this root locked in as a link. */
   canCreateTask?: boolean;
-  /** Mod+Shift+L opens the add menu: the right panel's section. */
-  hotkey?: boolean;
+  /** Opens the add menu from outside, for Mod+Shift+L (link-shortcut.ts). */
+  menuRef?: Ref<LinkMenuHandle>;
   className?: string;
 }
 
@@ -106,6 +117,7 @@ function rowView(row: Exclude<LinkedRow, { private: true }>): RowView {
       title: row.ref.title,
       channel: row.ref.channel,
       status: row.ref.status,
+      assignee: row.ref.assignee,
       replyCount: 0,
     };
   return {
@@ -135,7 +147,7 @@ export function LinkedSection({
   relations,
   canLink,
   canCreateTask = false,
-  hotkey = false,
+  menuRef,
   className,
 }: LinkedSectionProps) {
   const mac = useIsMac();
@@ -153,16 +165,22 @@ export function LinkedSection({
   const groups = linkedGroups(links, relations);
   const count = linkedCount(groups);
   const shortcut = shortcutText(LINK_SHORTCUT.keys, mac);
+  // The readable rows' keys in screen order, to find the row that takes a removed row's place.
+  const rowKeys = groups.flatMap((group) =>
+    group.rows.flatMap((row) => ("private" in row ? [] : [rowView(row).key])),
+  );
 
-  useHotkeys(
-    LINK_SHORTCUT.hotkey,
-    (event) => {
-      if (isOverlayOpen({ ignorePanels: true })) return;
-      event.preventDefault();
-      addButton.current?.scrollIntoView({ block: "nearest" });
-      setMenuOpen(true);
-    },
-    { enabled: hotkey && canLink, enableOnFormTags: true, enableOnContentEditable: true },
+  useImperativeHandle(
+    menuRef,
+    () => ({
+      openMenu: () => {
+        if (!canLink) return false;
+        addButton.current?.scrollIntoView({ block: "nearest" });
+        setMenuOpen(true);
+        return true;
+      },
+    }),
+    [canLink],
   );
 
   if (!count && !canLink) return null;
@@ -196,34 +214,45 @@ export function LinkedSection({
     });
   };
 
+  /** Sends one blocker change; true once the server agreed, false after its error toast. */
   const blocker = (edge: { task: PickedRoot; blocker: PickedRoot; add: boolean }) =>
-    setBlocker(board, edge).catch((error: unknown) =>
-      toastManager.add({ type: "error", title: errorText(error) }),
+    setBlocker(board, edge).then(
+      () => true,
+      (error: unknown) => {
+        toastManager.add({ type: "error", title: errorText(error) });
+        return false;
+      },
     );
 
-  /** Removes one row's relation, with Undo; `fromKey` moves focus to the next row. */
-  const remove = (row: Exclude<LinkedRow, { private: true }>, fromKey: boolean) => {
-    if (fromKey) {
-      const rows = [...(rowsRef.current?.querySelectorAll<HTMLElement>(ROW_LINK) ?? [])];
-      const index = rows.findIndex((each) => each === document.activeElement);
-      refocus(focusIndexAfterRemove(index, rows.length));
-    }
+  /**
+   * Removes one row's relation and moves focus to the row that takes its place (else the add
+   * button), from Backspace or the X alike. Undo is offered once the server agrees.
+   */
+  const remove = (row: Exclude<LinkedRow, { private: true }>) => {
+    refocus(focusIndexAfterRemove(rowKeys.indexOf(rowView(row).key), rowKeys.length));
     if ("ref" in row) {
       const other = pickedRef(row.ref);
       const edge =
         row.relation === "blockedBy"
           ? { task: root, blocker: other }
           : { task: other, blocker: root };
-      void blocker({ ...edge, add: false });
-      undoToast(`#${edge.task.id} is no longer blocked by #${edge.blocker.id}`, () => {
-        void blocker({ ...edge, add: true });
+      void blocker({ ...edge, add: false }).then((removed) => {
+        if (!removed) return;
+        undoToast(`#${edge.task.id} is no longer blocked by #${edge.blocker.id}`, () => {
+          void blocker({ ...edge, add: true });
+        });
       });
       return;
     }
     const other = pickedLink(row.item);
-    unlink.mutate({ board, from: root.id, to: other.id });
-    undoToast(`Unlinked #${other.id}`, () =>
-      link.mutate({ board, from: root.id, to: other.id }, other),
+    unlink.mutate(
+      { board, from: root.id, to: other.id },
+      {
+        onSuccess: () =>
+          undoToast(`Unlinked #${other.id}`, () =>
+            link.mutate({ board, from: root.id, to: other.id }, other),
+          ),
+      },
     );
   };
 
@@ -278,7 +307,7 @@ export function LinkedSection({
                 <PlusIcon aria-hidden />
               </SharedTooltipTrigger>
               <MenuPopup align="end">
-                {addRelations(isTask).map((each) => (
+                {addRelations(isTask, root.status).map((each) => (
                   <MenuItem key={each} onClick={() => openPicker(each)}>
                     {each === "thread" ? (
                       <MessagesSquareIcon aria-hidden="true" />
@@ -353,7 +382,7 @@ export function LinkedSection({
                           ? `Stop blocking #${view.id}`
                           : `Unlink #${view.id}`
                     }
-                    onUnlink={(fromKey) => remove(row, fromKey)}
+                    onUnlink={() => remove(row)}
                     pending={unlink.isPending}
                   />
                 );
@@ -373,8 +402,9 @@ export function LinkedSection({
             key={relation}
             board={board}
             kinds={PICKER_KINDS[relation]}
-            exclude={[root.id]}
+            exclude={pickerExclude(relation, root.id, relations)}
             finishedLast={blockers}
+            unavailable={(candidate) => unavailableReason(relation, candidate)}
             label={pickerLabel}
             linkedIds={relatedIds(relation, links, relations)}
             linkedLabel={blockers ? "Added" : "Linked"}
@@ -410,8 +440,8 @@ function LinkRow({
   item: RowView;
   canLink: boolean;
   unlinkLabel: string;
-  /** fromKey: Backspace or Delete on the row, which moves focus to the next row. */
-  onUnlink: (fromKey: boolean) => void;
+  /** Backspace or Delete on the row, or its X. */
+  onUnlink: () => void;
   pending: boolean;
 }) {
   const titleRef = useRef<HTMLSpanElement>(null);
@@ -448,7 +478,7 @@ function LinkRow({
               if (!canLink || pending) return;
               if (event.key !== "Backspace" && event.key !== "Delete") return;
               event.preventDefault();
-              onUnlink(true);
+              onUnlink();
             }}
           />
         }
@@ -507,7 +537,7 @@ function LinkRow({
             render={
               <Button
                 aria-label={unlinkLabel}
-                onClick={() => onUnlink(false)}
+                onClick={onUnlink}
                 disabled={pending}
                 size="icon-xs"
                 type="button"
