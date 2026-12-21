@@ -25,6 +25,7 @@ import { ErrorState } from "~/components/error-state";
 import { Page } from "~/components/page";
 import { PageHeading } from "~/components/page-heading";
 import { RowSkeleton } from "~/components/row-skeleton";
+import { loadState } from "~/data/load-state";
 import { q } from "~/data/queries";
 import { keyboardBusy } from "~/features/tasks/list-keys";
 import { NewTaskDialog, type NewTaskPreset } from "~/features/tasks/new-task-dialog";
@@ -34,6 +35,7 @@ import {
   countsArgs,
   emptyKind,
   emptyText,
+  filteredCounts,
   listGroups,
   NO_FILTERS,
   taskSummary,
@@ -46,6 +48,7 @@ import {
 import { type FilterActor, TaskToolbar } from "~/features/tasks/task-toolbar";
 import { validateBoardSearch } from "~/lib/board-search";
 import { Link, useNavigate, useParams, type Search, useSearch } from "~/lib/router";
+import { useToastPlace } from "~/lib/toast-place";
 import { useShell } from "~/shell/shell-context";
 
 /** The page's own search, and the board's (?task=, ?thread=, ?message=). */
@@ -59,19 +62,23 @@ export function TasksPage() {
   const navigate = useNavigate();
   const shell = useShell();
   const searchRef = useRef<HTMLInputElement>(null);
+  // Toasts sit where they cover no control: in the top bar, else at the bottom right.
+  const headRef = useRef<HTMLDivElement>(null);
+  useToastPlace(headRef);
   const [creating, setCreating] = useState<NewTaskPreset | null>(null);
 
   const counts = useQuery({
     ...taskQueries.list(board, countsArgs(search)),
     placeholderData: keepPreviousData,
   });
-  const boardCounts = useQuery(taskQueries.counts(board));
   const actors: FilterActor[] = (useQuery(q.mentionables(board)).data ?? []).map((option) => ({
     actor: option.actor,
     name: option.name,
     kind: option.kind,
   }));
 
+  // A list that has data keeps it while a fetch again fails (offline): data/load-state.ts.
+  const state = loadState(counts);
   const groups = counts.data ? listGroups(search, counts.data) : [];
   const shownCount = groups.reduce((sum, group) => sum + group.count, 0);
   const selectedId =
@@ -167,24 +174,28 @@ export function TasksPage() {
       ]}
       width="readable"
     >
-      <PageHeading
-        title="Tasks"
-        description={taskSummary(boardCounts.data?.counts)}
-        className="mb-4"
-      />
-      <TaskToolbar
-        actors={actors}
-        board={board}
-        counts={counts.data ? viewCounts(search, counts.data.counts) : null}
-        fetching={counts.isPlaceholderData}
-        onChange={change}
-        resultCount={counts.isPending || counts.isError ? null : shownCount}
-        search={search}
-        searchRef={searchRef}
-      />
-      {counts.isPending ? (
+      <div ref={headRef}>
+        <PageHeading
+          title="Tasks"
+          description={
+            counts.data ? taskSummary(filteredCounts(search, counts.data.counts)) : undefined
+          }
+          className="mb-4"
+        />
+        <TaskToolbar
+          actors={actors}
+          board={board}
+          counts={counts.data ? viewCounts(search, counts.data.counts) : null}
+          fetching={counts.isPlaceholderData}
+          onChange={change}
+          resultCount={state === "ready" ? shownCount : null}
+          search={search}
+          searchRef={searchRef}
+        />
+      </div>
+      {state === "loading" ? (
         <RowSkeleton count={6} label="Loading tasks" />
-      ) : counts.isError ? (
+      ) : state === "failed" ? (
         <ErrorState
           error={counts.error}
           onRetry={() => void counts.refetch()}

@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
-import { NewTaskDialog } from "./new-task-dialog";
+import { linkChipText, linksLabel, NewTaskDialog } from "./new-task-dialog";
 
 vi.mock("@birdwatch/factory-ui/src/vendor/t3code/components/ui/dialog", () => {
   const Container = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
@@ -96,9 +96,29 @@ describe("New task form controls", () => {
     expect(html).toContain('aria-label="Status: Todo. Change status"');
     expect(html).toContain('aria-label="Priority: No priority. Set priority"');
     expect(html).toContain('aria-label="Assign"');
-    expect(html).toContain("lucide-messages-square");
+    // Link takes threads and tasks.
+    expect(html).toContain("lucide-link ");
+    expect(html).toContain('<span class="text-muted-foreground">Link</span>');
     expect(html).not.toContain("lucide-hash");
     expect(html).toContain("lucide-corner-up-left");
     expect(html).not.toContain("lucide-link-2");
+  });
+});
+
+describe("the Link field's words", () => {
+  const root = (id: string, kind: "thread" | "task") => ({
+    id,
+    kind,
+    title: `Root ${id}`,
+    channel: kind === "thread" ? "eng" : null,
+  });
+  it("names what is linked, threads first", () => {
+    expect(linksLabel([])).toBe("Link");
+    expect(linksLabel([root("1", "thread")])).toBe("1 thread");
+    expect(linksLabel([root("1", "task"), root("2", "thread"), root("3", "thread")])).toBe(
+      "2 threads, 1 task",
+    );
+    expect(linkChipText(root("9", "task"))).toBe("#9 Root 9");
+    expect(linkChipText(root("4", "thread"))).toBe("Root 4");
   });
 });

@@ -358,7 +358,7 @@ function LabelsDialog({
         <DialogHeader>
           <DialogTitle>Labels on #{message.id}</DialogTitle>
           <DialogDescription>
-            Labels are key=value pairs. Agents and task filters read them.
+            Labels are written key: value, such as kind: bug. Agents and task filters read them.
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>

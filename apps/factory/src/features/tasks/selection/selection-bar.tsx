@@ -1,0 +1,289 @@
+// The bar for changing many tasks at once, as in Linear: at the bottom of the list while rows are
+// selected, "3 selected", then Status, Assignee, Priority, Labels and Cancel. Each opens the same
+// menu as on one task; a value the tasks do not share shows as "Mixed", and a pick changes every
+// selected task to it. Labels adds a label to every selected task, or removes it when they all
+// have it. S, A, P and L open the menus (task-keys.ts), Escape or Cancel clears the selection. At
+// phone width the bar is full width at the bottom.
+// An owned bar of the copied UI's buttons and separator (D92: nothing restyled).
+// After t3code@cba2f06 apps/web/src/components/chat/ComposerFooter.tsx (a row of compact
+// pickers in a floating bar).
+import { cn } from "@birdwatch/factory-ui/src/lib/utils";
+import { Button } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/button";
+import { Separator } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/separator";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { CheckIcon, MinusIcon, PlusIcon, TagIcon, UserRoundIcon, XIcon } from "lucide-react";
+import { useState, useSyncExternalStore } from "react";
+
+import { Avatar } from "~/components/avatar";
+import { visibleLabels } from "~/components/label-chips";
+import { TaskPriorityIcon, taskPriorityLabel } from "~/components/task-priority";
+import { TaskStatusGlyph, taskStatusLabel } from "~/components/task-status";
+import { cacheStore } from "~/data/local-store";
+import { findMessages } from "~/data/optimistic";
+import { q, useMe } from "~/data/queries";
+import { useActorNames } from "~/features/chat/queries";
+import { actorName, type MessageView, type TaskPriority, type TaskStatus } from "~/lib/board";
+
+import { taskQueries } from "../queries";
+import type { TaskMenu } from "../task-keys";
+import {
+  assigneeMenuOptions,
+  type MenuOption,
+  OptionMenu,
+  PRIORITY_OPTIONS,
+  STATUS_OPTIONS,
+} from "../task-menus";
+import { useBulkUpdate } from "./bulk-update";
+import {
+  commonValue,
+  labelPair,
+  labelState,
+  MIXED,
+  parseLabelPair,
+  selectedText,
+} from "./selection-model";
+import { useSelectedIds, useSelectionMenus, useSelectionStore } from "./selection";
+
+const ME = "__me__";
+const NONE = "__none__";
+
+/** Keeps the last answer while every task in it is the same object, so React sees no change. */
+class RootsSnapshot {
+  private last: MessageView[] = [];
+  read(
+    queryClient: ReturnType<typeof useQueryClient>,
+    board: string,
+    ids: readonly string[],
+    known: Record<string, MessageView>,
+  ): MessageView[] {
+    const found = findMessages(cacheStore(queryClient), board, new Set(ids));
+    const next = ids.map((id) => found.get(id) ?? known[id]).filter((root) => root !== undefined);
+    const same = next.length === this.last.length && next.every((root, i) => root === this.last[i]);
+    if (!same) this.last = next;
+    return this.last;
+  }
+}
+
+/** The selected tasks as the page shows them now: the newest loaded copy of each. */
+function useSelectedRoots(board: string, ids: readonly string[]): MessageView[] {
+  const queryClient = useQueryClient();
+  const known = useSelectionStore((state) => state.known);
+  const [snapshot] = useState(() => new RootsSnapshot());
+  return useSyncExternalStore(
+    (onChange) => queryClient.getQueryCache().subscribe(onChange),
+    () => snapshot.read(queryClient, board, ids, known),
+    () => snapshot.read(queryClient, board, ids, known),
+  );
+}
+
+/** A bar button's look: outline, compact, with "Mixed" in muted text. */
+function barButton(label: string) {
+  return (
+    <Button aria-label={label} className="min-w-0" size="xs" type="button" variant="outline" />
+  );
+}
+
+function MixedText() {
+  return <span className="text-muted-foreground">Mixed</span>;
+}
+
+export function SelectionBar({ board, className }: { board: string; className?: string }) {
+  const ids = useSelectedIds();
+  const clear = useSelectionStore((state) => state.clear);
+  const roots = useSelectedRoots(board, ids).filter((root) => root.task && !root.deleted);
+  const [menu, setMenu] = useState<TaskMenu | null>(null);
+  const update = useBulkUpdate();
+  const me = useMe();
+  const names = useActorNames();
+  const nameOf = (actor: string) => names.get(actor) ?? actorName(actor);
+  // The bar counts the tasks a change acts on (useKeepListed drops the ones that left the list).
+  const shown = roots.length > 0;
+  useSelectionMenus(setMenu, shown);
+
+  const people = (useQuery({ ...q.mentionables(board), enabled: shown }).data ?? [])
+    .filter((option) => option.kind === "person" && !option.actor.includes("+"))
+    .filter((option) => option.actor !== me.principal);
+  // The labels on the board's open tasks, offered with the selected tasks' own labels.
+  const openTasks = useQuery({ ...taskQueries.open(board), enabled: menu === "labels" }).data;
+  if (!shown) return null;
+
+  const tasks = roots.map((root) => root.task!);
+  const status = commonValue(tasks.map((task) => task.status));
+  const priority = commonValue(tasks.map((task) => task.priority));
+  const assignee = commonValue(tasks.map((task) => task.assignee));
+  const control = (which: TaskMenu) => ({
+    open: menu === which,
+    onOpenChange: (open: boolean) => setMenu(open ? which : null),
+  });
+  const count = roots.length;
+  const what = `${count} selected ${count === 1 ? "task" : "tasks"}`;
+
+  const assigneeOptions = assigneeMenuOptions({
+    me,
+    people,
+    assignee: assignee === MIXED ? null : assignee,
+    nameOf,
+  });
+  const assigneeValue =
+    assignee === MIXED
+      ? null
+      : assignee === null
+        ? NONE
+        : assignee === me.principal
+          ? ME
+          : assignee;
+
+  const pairs = [
+    ...new Set(
+      [...roots, ...(openTasks?.tasks ?? []).map((summary) => summary.root)].flatMap((root) =>
+        visibleLabels(root.labels).map(([key, value]) => labelPair(key, value)),
+      ),
+    ),
+  ].sort();
+  const labelOptions: MenuOption[] = pairs.map((pair) => {
+    const { key, value } = parseLabelPair(pair) ?? { key: pair, value: "" };
+    const state = labelState(roots, key, value);
+    return {
+      value: pair,
+      label: pair,
+      icon:
+        state === "all" ? (
+          <CheckIcon aria-hidden="true" className="size-3.5" />
+        ) : state === "some" ? (
+          <MinusIcon aria-hidden="true" className="size-3.5" />
+        ) : (
+          <TagIcon aria-hidden="true" className="size-3.5 text-muted-foreground" />
+        ),
+      keywords: state === "all" ? "remove" : "add",
+    };
+  });
+  const pickLabel = (pair: string) => {
+    const parsed = parseLabelPair(pair);
+    if (!parsed) return;
+    const remove = labelState(roots, parsed.key, parsed.value) === "all";
+    update(board, roots, { label: { ...parsed, remove } });
+  };
+
+  return (
+    <div
+      className={cn(
+        "pointer-events-none sticky bottom-4 z-30 mt-4 flex justify-center max-sm:bottom-0 max-sm:-mx-3",
+        className,
+      )}
+    >
+      <div
+        aria-label={`Change ${what}`}
+        className="pointer-events-auto flex max-w-full items-center gap-1 overflow-x-auto rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-lg max-sm:w-full max-sm:rounded-none max-sm:border-x-0 max-sm:border-b-0 max-sm:pb-[max(0.25rem,env(safe-area-inset-bottom))]"
+        role="toolbar"
+      >
+        <span aria-live="polite" className="shrink-0 px-2 font-medium text-sm tabular-nums">
+          {selectedText(count)}
+        </span>
+        <Separator className="h-5" orientation="vertical" />
+        <OptionMenu
+          label="Status"
+          onPick={(value) => update(board, roots, { status: value as TaskStatus })}
+          options={STATUS_OPTIONS}
+          placeholder="Change status…"
+          trigger={barButton(`Change status of ${what} (S)`)}
+          value={status === MIXED ? null : status}
+          {...control("status")}
+        >
+          {status === MIXED || status === null ? (
+            <MixedText />
+          ) : (
+            <>
+              <TaskStatusGlyph decorative status={status} />
+              <span className="truncate max-sm:sr-only">{taskStatusLabel(status)}</span>
+            </>
+          )}
+        </OptionMenu>
+        <OptionMenu
+          empty="No one matches."
+          label="Assignee"
+          onPick={(value) =>
+            update(board, roots, {
+              assignee: value === NONE ? null : value === ME ? me.principal : value,
+            })
+          }
+          options={assigneeOptions}
+          placeholder="Assign to…"
+          trigger={barButton(`Change assignee of ${what} (A)`)}
+          value={assigneeValue}
+          {...control("assignee")}
+        >
+          {assignee === MIXED || assignee === null ? (
+            assignee === null ? (
+              <>
+                <UserRoundIcon aria-hidden="true" />
+                <span className="text-muted-foreground max-sm:sr-only">Assign</span>
+              </>
+            ) : (
+              <>
+                <UserRoundIcon aria-hidden="true" />
+                <MixedText />
+              </>
+            )
+          ) : (
+            <>
+              <Avatar actor={assignee} size="2xs" />
+              <span className="truncate max-sm:sr-only">{nameOf(assignee)}</span>
+            </>
+          )}
+        </OptionMenu>
+        <OptionMenu
+          label="Priority"
+          onPick={(value) => update(board, roots, { priority: value as TaskPriority })}
+          options={PRIORITY_OPTIONS}
+          placeholder="Set priority…"
+          trigger={barButton(`Set priority of ${what} (P)`)}
+          value={priority === MIXED ? null : priority}
+          {...control("priority")}
+        >
+          {priority === MIXED || priority === null ? (
+            <MixedText />
+          ) : (
+            <>
+              <TaskPriorityIcon decorative priority={priority} />
+              <span className="truncate max-sm:sr-only">{taskPriorityLabel(priority)}</span>
+            </>
+          )}
+        </OptionMenu>
+        <OptionMenu
+          create={(query) => {
+            const parsed = parseLabelPair(query);
+            if (!parsed) return null;
+            const pair = labelPair(parsed.key, parsed.value);
+            return {
+              value: pair,
+              label: `Add label ${pair}`,
+              icon: <PlusIcon aria-hidden="true" className="size-3.5" />,
+            };
+          }}
+          empty="Type a label, such as area=db."
+          label="Labels"
+          onPick={pickLabel}
+          options={labelOptions}
+          placeholder="Add or remove a label…"
+          trigger={barButton(`Labels of ${what} (L)`)}
+          value={null}
+          {...control("labels")}
+        >
+          <TagIcon aria-hidden="true" />
+          <span className="max-sm:sr-only">Labels</span>
+        </OptionMenu>
+        <Separator className="h-5" orientation="vertical" />
+        <Button
+          aria-label="Cancel: clear the selection (Esc)"
+          onClick={clear}
+          size="xs"
+          type="button"
+          variant="ghost"
+        >
+          <XIcon aria-hidden="true" />
+          <span className="max-sm:sr-only">Cancel</span>
+        </Button>
+      </div>
+    </div>
+  );
+}

@@ -660,6 +660,7 @@ export async function changeLabels(
   w: BoardWrite,
   n: number,
   input: { set?: Record<string, string>; unset?: string[]; if?: Record<string, string | null> },
+  opts: { bulk?: string } = {},
 ): Promise<MessageView> {
   const m = await readableMessage(w, n);
   need(w.caller, m.channel, "label");
@@ -693,7 +694,13 @@ export async function changeLabels(
       labels: [...current.entries()].map(([key, value]) => ({ key, value })),
       version: seq,
     });
-    await w.event("labels.changed", { subject: n, channel: m.channel, payload: { set, unset } });
+    // A change to many tasks at once tags its events with the call's id (lib/tasks.ts updateTasks).
+    const tag = opts.bulk ? { bulk: opts.bulk } : {};
+    await w.event("labels.changed", {
+      subject: n,
+      channel: m.channel,
+      payload: { set, unset, ...tag },
+    });
   }
   return await viewAfter(w, m, n);
 }

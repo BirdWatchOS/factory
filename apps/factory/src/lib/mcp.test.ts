@@ -101,6 +101,7 @@ describe.each([
     const { tools } = await client.listTools();
     expect(tools.map((t) => t.name).sort()).toEqual(
       [
+        "bulk_update_tasks",
         "claim_task",
         "create_task",
         "create_tasks",
@@ -422,6 +423,37 @@ describe("tool requests", () => {
     expect(text(result)).toEqual({ task: { id: "7", step: "blockers" } });
   });
 
+  it("bulk_update_tasks posts every change in one call and answers each result", async () => {
+    reply = () => ({
+      status: 200,
+      body: {
+        results: [
+          { id: "7", ok: true, task: { id: "7" } },
+          { id: "8", ok: false, error: { code: "message_not_found", message: "No message #8." } },
+        ],
+      },
+    });
+    const client = await connect(false);
+    const result = await client.callTool({
+      name: "bulk_update_tasks",
+      arguments: {
+        updates: [
+          { id: "#7", status: "done", labels: { add: { area: "db" } } },
+          { id: "8", assignee: null, expectPriority: "high" },
+        ],
+      },
+    });
+    expect(result.isError).toBeFalsy();
+    expect(calls.map((c) => c.path)).toEqual(["/api/v1/boards/main/tasks/bulk"]);
+    expect(calls[0]!.body).toEqual({
+      updates: [
+        { id: "7", status: "done", labels: { add: { area: "db" } } },
+        { id: "8", assignee: null, expectPriority: "high" },
+      ],
+    });
+    expect(text(result)).toMatchObject({ results: [{ ok: true }, { ok: false }] });
+  });
+
   it("update_task with only blockers makes one call, and stops at a refused update", async () => {
     const client = await connect(false);
     await client.callTool({
@@ -626,6 +658,7 @@ const MINIMAL_ARGS: Record<string, Record<string, unknown>> = {
   link: { from: "1", to: "2" },
   unlink: { from: "1", to: "2" },
   update_task: { id: "1", status: "todo" },
+  bulk_update_tasks: { updates: [{ id: "1", status: "todo" }] },
   claim_task: {},
   update_claim: { id: "1", action: "release", epoch: 1, token: "t" },
   manage_task: { id: "1", action: "reopen" },

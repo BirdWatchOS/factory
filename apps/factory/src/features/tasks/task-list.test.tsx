@@ -5,17 +5,23 @@ import type { TaskSummary } from "./queries";
 import { TaskList } from "./task-list";
 import type { TaskListGroup } from "./task-list-model";
 
-const { pages } = vi.hoisted(() => ({ pages: [] as Record<string, unknown>[] }));
+const { pages, fetchFails } = vi.hoisted(() => ({
+  pages: [] as Record<string, unknown>[],
+  fetchFails: { current: false },
+}));
 
 vi.mock("@tanstack/react-query", () => ({
   keepPreviousData: "keep",
+  useQueryClient: () => ({}),
   useQuery: (options: { queryKey: unknown[] }) => {
     const args = options.queryKey[2] as Record<string, unknown>;
     pages.push(args);
     const id = String(args.status);
     return {
       isPending: false,
-      isError: false,
+      // A fetch again that failed (offline) keeps the data it had.
+      isError: fetchFails.current,
+      error: fetchFails.current ? new Error("Failed to fetch") : null,
       isPlaceholderData: false,
       data: {
         tasks: [{ root: { id: `${id}-1` }, title: `A ${id} task` } as unknown as TaskSummary],
@@ -24,6 +30,8 @@ vi.mock("@tanstack/react-query", () => ({
     };
   },
 }));
+vi.mock("./selection/selection-bar", () => ({ SelectionBar: () => null }));
+vi.mock("~/data/queries", () => ({ useMe: () => ({ actor: "user:ana", principal: "user:ana" }) }));
 vi.mock("./task-row", () => ({
   TaskRow: ({ summary }: { summary: TaskSummary }) => <a data-task-row="">{summary.title}</a>,
 }));
@@ -34,7 +42,7 @@ const groups: TaskListGroup[] = [
   { kind: "status", key: "done", label: "Done", count: 7, collapsedAtFirst: true },
 ];
 
-function list() {
+function list(search: { view: "all"; q?: string } = { view: "all" }) {
   pages.length = 0;
   return renderToStaticMarkup(
     <TaskList
@@ -42,7 +50,7 @@ function list() {
       fetching={false}
       groups={groups}
       onNewTask={() => {}}
-      search={{ view: "all" }}
+      search={search}
       selectedId={null}
     />,
   );
@@ -73,5 +81,23 @@ describe("task list groups", () => {
   it("offers the next page only where the server has more", () => {
     const html = list();
     expect(html.match(/Show 50 more/g)).toHaveLength(1);
+  });
+
+  it("opens a collapsed group that has Find results, so the match shows", () => {
+    const html = list({ view: "all", q: "deploy" });
+    expect(pages.map((args) => args.status)).toEqual(["in_review", "todo", "done"]);
+    expect(html).toContain("A done task");
+    expect(html).not.toContain('aria-expanded="false"');
+  });
+
+  it("keeps the rows it has when a fetch again fails, as when offline", () => {
+    fetchFails.current = true;
+    try {
+      const html = list();
+      expect(html).toContain("A todo task");
+      expect(html).not.toContain("could not load");
+    } finally {
+      fetchFails.current = false;
+    }
   });
 });

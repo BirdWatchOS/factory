@@ -148,6 +148,27 @@ export class BoardWrite {
     return this.seq;
   }
 
+  /**
+   * Runs `fn` in a savepoint. When it throws, its writes and the event numbers it took are
+   * undone and the error is thrown again; the rest of the write goes on (changing many tasks at
+   * once, lib/tasks.ts updateTasks).
+   */
+  async savepoint<T>(fn: () => Promise<T>): Promise<T> {
+    const seq = this.seq;
+    const nextMessage = this.nextMessage;
+    await this.ctx.db.exec(sql`savepoint board_write_item`);
+    try {
+      const out = await fn();
+      await this.ctx.db.exec(sql`release savepoint board_write_item`);
+      return out;
+    } catch (error) {
+      await this.ctx.db.exec(sql`rollback to savepoint board_write_item`);
+      this.seq = seq;
+      this.nextMessage = nextMessage;
+      throw error;
+    }
+  }
+
   async commit(): Promise<void> {
     if (this.seq !== this.board.nextSeq || this.nextMessage !== this.board.nextMessage) {
       await this.ctx.db.patch("boards", this.board.id, {

@@ -141,6 +141,22 @@ describe("task rows", () => {
     expect(html).toContain('data-selected="true"');
   });
 
+  it("has a selection checkbox, shown on hover until a row is selected", () => {
+    const html = renderToStaticMarkup(<TaskRow selected={false} summary={summary()} />);
+    expect(html).toContain('aria-label="Select #17 (X)"');
+    expect(html).toContain('data-select-id="17"');
+    expect(html).toContain("group-hover/select:opacity-100");
+    expect(html).not.toContain('data-checked="true"');
+  });
+
+  it("is not selectable while it is being created", () => {
+    const pending = summary();
+    pending.root.id = "pending:abc";
+    const html = renderToStaticMarkup(<TaskRow selected={false} summary={pending} />);
+    expect(html).not.toContain("data-select-id");
+    expect(html).not.toContain("Select #");
+  });
+
   it("describes the row for screen readers without claims", () => {
     expect(rowDescription(summary(), "Jonas Weber")).toBe(
       "#17, assigned to Jonas Weber, blocked by #9, 3 linked threads, 2 replies",

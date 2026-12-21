@@ -1,12 +1,16 @@
 // The task list, as in Linear: rows grouped by status (In Review, In Progress, Todo, Backlog,
 // Done, Canceled) or by priority. Each group loads and pages on its own (50 rows, then "Show 50
 // more"), so its count, the server's, always matches what it can show. A collapsed group loads
-// nothing; collapsing is remembered per board. j and k move between rows, o or Enter opens one.
+// nothing; collapsing is remembered per board. Find opens every group with a match. j and k
+// move between rows, o or Enter opens one. Rows can be selected to change many at once
+// (selection/): the bar shows at the list's bottom, and after Mod+A a line offers to select every
+// matching task, not only the loaded ones.
 // After t3code@cba2f06 apps/web/src/components/pullRequest/PullRequestListGroups.tsx.
+import { toastManager } from "@birdwatch/factory-ui/src/components/toast";
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
 import { Button } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/button";
 import { SharedTooltipTrigger } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/shared-tooltip";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronRightIcon, PlusIcon } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 
@@ -15,11 +19,29 @@ import { ErrorState } from "~/components/error-state";
 import { RowSkeleton } from "~/components/row-skeleton";
 import { TaskPriorityIcon } from "~/components/task-priority";
 import { TaskStatusGlyph } from "~/components/task-status";
-import { rowKey } from "~/data/optimistic";
+import { loadState } from "~/data/load-state";
+import { rowKey, taskMatchesArgs } from "~/data/optimistic";
+import { useMe } from "~/data/queries";
+import { errorText } from "~/lib/board";
 
 import { useListKeys } from "./list-keys";
-import { type TasksArgs, taskQueries } from "./queries";
-import { GROUP_PAGE, groupArgs, type TaskListGroup, type TasksSearch } from "./task-list-model";
+import { type TasksArgs, TASKS_LIMIT, taskQueries } from "./queries";
+import { SelectionBar } from "./selection/selection-bar";
+import { selectAll } from "./selection/selection-model";
+import {
+  useKeepListed,
+  useSelectedIds,
+  useSelectionKeys,
+  useSelectionScope,
+  useSelectionStore,
+} from "./selection/selection";
+import {
+  countsArgs,
+  GROUP_PAGE,
+  groupArgs,
+  type TaskListGroup,
+  type TasksSearch,
+} from "./task-list-model";
 import { groupStoreKey, useTaskGroupsStore } from "./task-groups-store";
 import { TaskRow } from "./task-row";
 
@@ -42,15 +64,27 @@ export function TaskList({
 }) {
   const listRef = useRef<HTMLDivElement>(null);
   useListKeys(listRef, "a[data-task-row]");
+  // The selection belongs to this view and its filters: changing either clears it.
+  useSelectionScope(`tasks:${board}:${JSON.stringify(countsArgs(search))}`);
+  useSelectionKeys(listRef, board);
+  // A selected task the change moved out of this view leaves the selection; one not shown
+  // (loaded by "Select all matching tasks", or in a collapsed group) stays while it still fits.
+  const me = useMe();
+  useKeepListed(listRef, board, (root) =>
+    taskMatchesArgs({ board, ...countsArgs(search) }, root, me),
+  );
   useEffect(() => {
     void useTaskGroupsStore.persist?.rehydrate();
   }, []);
+  const total = groups.reduce((sum, group) => sum + group.count, 0);
   return (
     <div
       aria-busy={fetching || undefined}
       className={cn("@container flex flex-col transition-opacity", fetching && "opacity-60")}
+      data-select-list=""
       ref={listRef}
     >
+      <SelectAllMatching board={board} search={search} total={total} />
       <div className="mt-4 overflow-clip rounded-[10px] border border-border bg-card">
         {groups.map((group) => (
           <TaskGroupSection
@@ -63,6 +97,72 @@ export function TaskList({
           />
         ))}
       </div>
+      <SelectionBar board={board} />
+    </div>
+  );
+}
+
+/**
+ * After Mod+A selected every loaded row: "Select all 240 matching tasks", which loads the rest
+ * of the rows that match the view and its filters, then selects them too.
+ */
+function SelectAllMatching({
+  board,
+  search,
+  total,
+}: {
+  board: string;
+  search: TasksSearch;
+  total: number;
+}) {
+  const queryClient = useQueryClient();
+  const ids = useSelectedIds();
+  const allLoaded = useSelectionStore((state) => state.allLoaded);
+  const [loading, setLoading] = useState(false);
+  if (!allLoaded || ids.length === 0 || total <= ids.length) return null;
+  const load = async () => {
+    setLoading(true);
+    try {
+      const roots = [];
+      let next: string | null | undefined;
+      do {
+        const args: TasksArgs = {
+          ...countsArgs(search),
+          limit: TASKS_LIMIT,
+          ...(next ? { next } : {}),
+        };
+        const page = await queryClient.fetchQuery(taskQueries.list(board, args));
+        roots.push(...page.tasks.map((summary) => summary.root));
+        next = page.next;
+      } while (next);
+      const order = roots.map((root) => root.id);
+      const { selection, set } = useSelectionStore.getState();
+      set(selectAll(selection, order), roots);
+    } catch (error) {
+      let toastId: string | null = null;
+      toastId = toastManager.add({
+        type: "error",
+        title: `Couldn't select every matching task: ${errorText(error)}`,
+        actionProps: {
+          children: "Retry",
+          onClick: () => {
+            if (toastId) toastManager.close(toastId);
+            void load();
+          },
+        },
+      });
+    } finally {
+      setLoading(false);
+    }
+  };
+  return (
+    <div className="mt-3 flex items-center gap-2 text-muted-foreground text-sm" role="status">
+      <span>
+        All {ids.length} loaded {ids.length === 1 ? "task is" : "tasks are"} selected.
+      </span>
+      <Button disabled={loading} onClick={() => void load()} size="xs" type="button" variant="link">
+        {loading ? "Loading…" : `Select all ${total.toLocaleString("en-US")} matching tasks`}
+      </Button>
     </div>
   );
 }
@@ -84,7 +184,20 @@ function TaskGroupSection({
   const storeKey = groupStoreKey(board, group.kind, group.key);
   const saved = useTaskGroupsStore((state) => state.collapsed[storeKey]);
   const setCollapsed = useTaskGroupsStore((state) => state.set);
-  const collapsed = saved ?? group.collapsedAtFirst;
+  // While finding, every group with a match is open, so the match shows; a toggle then lasts
+  // for this search only and the remembered choice stays as it was.
+  const [findToggle, setFindToggle] = useState<{ q: string; collapsed: boolean } | null>(null);
+  const finding = search.q ?? null;
+  const collapsed =
+    finding !== null
+      ? findToggle?.q === finding
+        ? findToggle.collapsed
+        : false
+      : (saved ?? group.collapsedAtFirst);
+  const toggle = () => {
+    if (finding !== null) setFindToggle({ q: finding, collapsed: !collapsed });
+    else setCollapsed(storeKey, !collapsed);
+  };
   const listId = `${headingId}-rows`;
   return (
     <section
@@ -98,7 +211,7 @@ function TaskGroupSection({
         id={headingId}
         listId={listId}
         onNewTask={onNewTask}
-        onToggle={() => setCollapsed(storeKey, !collapsed)}
+        onToggle={toggle}
       />
       {collapsed ? null : (
         <div id={listId}>
@@ -187,8 +300,9 @@ function GroupPage({
 }) {
   const page = useQuery({ ...taskQueries.list(board, args), placeholderData: keepPreviousData });
   const [more, setMore] = useState(false);
-  if (page.isPending) return <RowSkeleton count={3} label="Loading tasks" />;
-  if (page.isError) {
+  // Rows already shown stay while a fetch again fails (offline): data/load-state.ts.
+  if (page.data === undefined) {
+    if (loadState(page) === "loading") return <RowSkeleton count={3} label="Loading tasks" />;
     return (
       <ErrorState
         className="py-4"

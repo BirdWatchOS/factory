@@ -1,12 +1,15 @@
 // The task menus, as in Linear: Status (number keys 1 to 6), Priority (0 to 4) and Assignee
 // (Assign to me, No assignee, then people ranked by match-sorter), each a combobox with a
-// filter box where Enter picks, and Labels, the labels editor in a popover. The task panel's
-// header, the Tasks page rows and the Inbox show them; S, P, A and L open them (task-keys.ts).
+// filter box where Enter picks, and Labels (the board's labels with a filter box, and Create
+// label for new "key: value" or key=value text; a label that would replace the task's other value
+// of its key says so). The task panel's header, the Tasks page rows and the Inbox
+// show them; S, P, A and L open them (task-keys.ts). Each popup is named for screen readers.
 // Inside a menu only the number keys pick; every letter goes to the filter box, so typing "Ian"
-// finds Ian (the I beside Assign to me is a hint for the key outside the menu). Each change shows
-// at once and offers Undo (mutations.ts useUpdateTask). After a pick on a row, focus goes back to
-// the row (task-keys.ts keepRowFocus). On a touch screen a menu opens without the cursor in its
-// filter box, so the on-screen keyboard stays down until you tap the box.
+// finds Ian (the I beside Assign to me is a hint for the key outside the menu). On a closed
+// menu button a letter or digit never picks an item: it goes on to the task keys. Each change
+// shows at once and offers Undo (mutations.ts useUpdateTask). After a pick on a row, focus
+// follows the task to its new place (task-keys.ts keepRowFocus). On a touch screen a menu opens
+// without the cursor in its filter box, so the on-screen keyboard stays down until you tap it.
 // After t3code@cba2f06 apps/web/src/components/chat/ComposerCodeBlockLanguagePicker.tsx (a
 // combobox with a search box over a short list).
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
@@ -21,27 +24,26 @@ import {
   ComboboxTrigger,
 } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/combobox";
 import { Kbd } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/kbd";
-import {
-  Popover,
-  PopoverPopup,
-  PopoverTitle,
-  PopoverTrigger,
-} from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/popover";
 import { SharedTooltipTrigger } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/shared-tooltip";
 import { useQuery } from "@tanstack/react-query";
-import { CheckIcon, TagIcon, UserRoundIcon, UserRoundXIcon } from "lucide-react";
+import { CheckIcon, PlusIcon, TagIcon, UserRoundIcon, UserRoundXIcon } from "lucide-react";
 import { matchSorter } from "match-sorter";
 import { type ReactElement, type ReactNode, useState } from "react";
 
 import { ActorName, authorDisplay } from "~/components/actor-name";
 import { Avatar } from "~/components/avatar";
-import { LabelChips, visibleLabels } from "~/components/label-chips";
-import { LabelsEditor } from "~/components/pickers/labels-editor";
+import { LabelChips, labelText, visibleLabels } from "~/components/label-chips";
 import { TASK_PRIORITIES, TaskPriorityIcon, taskPriorityLabel } from "~/components/task-priority";
 import { TASK_STATUSES, TaskStatusGlyph, taskStatusLabel } from "~/components/task-status";
 import { q, useMe } from "~/data/queries";
 import { useActorNames } from "~/features/chat/queries";
-import { actorName, type MessageView, type TaskPriority, type TaskStatus } from "~/lib/board";
+import {
+  actorName,
+  type MessageView,
+  parseLabels,
+  type TaskPriority,
+  type TaskStatus,
+} from "~/lib/board";
 
 import { type TaskFields, useSetLabels, useUpdateTask } from "./mutations";
 import { taskQueries } from "./queries";
@@ -83,6 +85,28 @@ export function optionForFilterKey(
   return optionForKey(options, event.key);
 }
 
+/**
+ * Whether a key pressed on a closed menu button is a letter or digit that a task key or the
+ * page may want (S, P, L, I, 3). Base UI's closed combobox button picks the first item whose
+ * name starts with a typed letter (its typeahead), so L on the Priority button set Low and I on
+ * the Status button set In Progress. These keys skip that typeahead and reach the task keys.
+ */
+export function skipsTriggerTypeahead(
+  event: Pick<KeyboardEvent, "key" | "metaKey" | "ctrlKey" | "altKey">,
+): boolean {
+  if (event.metaKey || event.ctrlKey || event.altKey) return false;
+  return event.key.length === 1 && event.key !== " ";
+}
+
+/** A closed menu button's key handler: a letter or digit never picks an item (see above). */
+export function stopTriggerTypeahead(
+  event: Pick<KeyboardEvent, "key" | "metaKey" | "ctrlKey" | "altKey"> & {
+    preventBaseUIHandler?: () => void;
+  },
+) {
+  if (skipsTriggerTypeahead(event)) event.preventBaseUIHandler?.();
+}
+
 /** Where focus goes when a menu closes: an element, or true for its trigger. */
 export type MenuFinalFocus = () => HTMLElement | boolean;
 
@@ -108,6 +132,7 @@ export function OptionMenu({
   align = "start",
   empty = "Nothing matches.",
   finalFocus,
+  create,
 }: {
   /** What is picked, for screen readers: "Status". */
   label: string;
@@ -124,6 +149,8 @@ export function OptionMenu({
   empty?: string;
   /** Where focus goes when it closes; its trigger by default. */
   finalFocus?: MenuFinalFocus | undefined;
+  /** An option made from what is typed, listed last when no option has that value. */
+  create?: ((query: string) => MenuOption | null) | undefined;
 }) {
   const [query, setQuery] = useState("");
   const [innerOpen, setInnerOpen] = useState(false);
@@ -134,9 +161,13 @@ export function OptionMenu({
     onOpenChange?.(next);
   };
   const selected = options.find((option) => option.value === value) ?? null;
-  const filtered = query.trim()
+  const matched = query.trim()
     ? matchSorter([...options], query.trim(), { keys: ["label", "keywords"] })
     : [...options];
+  const made = create && query.trim() ? create(query.trim()) : null;
+  const extra = made && !options.some((option) => option.value === made.value) ? made : null;
+  const items = extra ? [...options, extra] : options;
+  const filtered = extra ? [...matched, extra] : matched;
   const pick = (option: MenuOption | null) => {
     if (option && option.value !== value) onPick(option.value);
   };
@@ -146,15 +177,18 @@ export function OptionMenu({
       filteredItems={filtered}
       isItemEqualToValue={(a, b) => a.value === b.value}
       itemToStringLabel={(option) => option.label}
-      items={options}
+      items={items}
       onOpenChange={setOpen}
       onValueChange={pick}
       open={shown}
       value={selected}
     >
-      <ComboboxTrigger render={trigger}>{children}</ComboboxTrigger>
+      <ComboboxTrigger onKeyDown={stopTriggerTypeahead} render={trigger}>
+        {children}
+      </ComboboxTrigger>
       <ComboboxPopup
         align={align}
+        aria-label={label}
         className={POPUP_CLASS}
         initialFocus={menuInitialFocus}
         {...(finalFocus ? { finalFocus } : {})}
@@ -211,12 +245,28 @@ export const PRIORITY_OPTIONS: MenuOption[] = TASK_PRIORITIES.map((priority) => 
 const ME = "__me__";
 const NONE = "__none__";
 
-/** A trigger button: named in the header, an icon in a row. */
-function triggerButton(place: TaskMenuPlace, label: string, disabled: boolean, className?: string) {
+/**
+ * A small menu button on a touch phone: a 44 px touch target (an invisible box centred on the
+ * button), as T3 Code's combobox buttons have. Only the places that space these buttons far
+ * enough apart use it, so targets never overlap: the Tasks page rows (44 px apart, task-row.tsx)
+ * and the task panel's Priority and Assignee (task-header-controls.tsx). Other rows (the Inbox)
+ * leave it off.
+ */
+const TOUCH_TARGET =
+  "max-sm:pointer-coarse:after:absolute max-sm:pointer-coarse:after:top-1/2 max-sm:pointer-coarse:after:left-1/2 max-sm:pointer-coarse:after:size-11 max-sm:pointer-coarse:after:-translate-1/2";
+
+/** A trigger button: named in the header, an icon in a row (above the row's link). */
+function triggerButton(
+  place: TaskMenuPlace,
+  label: string,
+  disabled: boolean,
+  className?: string,
+  touchTarget = false,
+) {
   return place === "header" ? (
     <Button
       aria-label={label}
-      className={cn("min-w-0 max-w-full", className)}
+      className={cn("min-w-0 max-w-full", touchTarget && TOUCH_TARGET, className)}
       disabled={disabled}
       size="xs"
       type="button"
@@ -225,7 +275,7 @@ function triggerButton(place: TaskMenuPlace, label: string, disabled: boolean, c
   ) : (
     <Button
       aria-label={label}
-      className={cn("relative z-10", className)}
+      className={cn("relative z-10", touchTarget && TOUCH_TARGET, className)}
       disabled={disabled}
       size="icon-xs"
       type="button"
@@ -247,6 +297,11 @@ interface TaskMenuProps {
    * work, such as the New task dialog.
    */
   keyHint?: boolean;
+  /**
+   * The button gets a 44 px touch target on touch phones: the Tasks page rows, and the task
+   * panel's Priority and Assignee, which show only an icon there.
+   */
+  touchTarget?: boolean;
 }
 
 /** The trigger's name for screen readers, with its task key when the key works there. */
@@ -272,7 +327,7 @@ export function StatusMenu({
   status: TaskStatus;
   onPick: (status: TaskStatus) => void;
 }) {
-  const { place, disabled = false, keyHint = true } = props;
+  const { place, disabled = false, keyHint = true, touchTarget = false } = props;
   const label = taskStatusLabel(status);
   return (
     <OptionMenu
@@ -284,6 +339,8 @@ export function StatusMenu({
         place,
         withKey(`Status: ${label}. Change status`, "S", keyHint),
         disabled,
+        undefined,
+        touchTarget,
       )}
       value={status}
       {...menuState(props)}
@@ -303,7 +360,7 @@ export function PriorityMenu({
   priority: TaskPriority;
   onPick: (priority: TaskPriority) => void;
 }) {
-  const { place, disabled = false, keyHint = true } = props;
+  const { place, disabled = false, keyHint = true, touchTarget = false } = props;
   const label = taskPriorityLabel(priority);
   return (
     <OptionMenu
@@ -315,13 +372,18 @@ export function PriorityMenu({
         place,
         withKey(`Priority: ${label}. Set priority`, "P", keyHint),
         disabled,
-        place === "header" && priority === "none" ? "px-1.5" : undefined,
+        place === "header" ? (priority === "none" ? "px-1.5" : "max-sm:px-1.5") : undefined,
+        touchTarget,
       )}
       value={priority}
       {...menuState(props)}
     >
       <TaskPriorityIcon decorative priority={priority} />
-      {place === "header" && priority !== "none" ? <span className="truncate">{label}</span> : null}
+      {place === "header" && priority !== "none" ? (
+        // At phone width the header shows the icon alone, so Status, Priority and Assignee fit
+        // on one line (task-header-controls.tsx).
+        <span className="truncate max-sm:hidden">{label}</span>
+      ) : null}
     </OptionMenu>
   );
 }
@@ -403,7 +465,7 @@ export function AssigneeMenu({
   assignee: string | null;
   onPick: (assignee: string | null) => void;
 }) {
-  const { place, disabled = false, keyHint = true } = props;
+  const { place, disabled = false, keyHint = true, touchTarget = false } = props;
   const me = useMe();
   const names = useActorNames();
   const people = (useQuery(q.mentionables(board)).data ?? [])
@@ -428,7 +490,13 @@ export function AssigneeMenu({
       onPick={(value) => onPick(value === NONE ? null : value === ME ? me.principal : value)}
       options={options}
       placeholder="Assign to…"
-      trigger={triggerButton(place, label, disabled)}
+      trigger={triggerButton(
+        place,
+        label,
+        disabled,
+        place === "header" ? "max-sm:px-1.5" : undefined,
+        touchTarget,
+      )}
       value={assignee === null ? NONE : assignee === me.principal ? ME : assignee}
       {...menuState(props)}
     >
@@ -438,7 +506,10 @@ export function AssigneeMenu({
         <NoAssignee className={place === "row" ? "size-5" : undefined} />
       )}
       {place === "header" ? (
-        <span className={cn("min-w-0 truncate", !assignee && "text-muted-foreground")}>
+        // The avatar alone at phone width, as Priority's icon.
+        <span
+          className={cn("min-w-0 truncate max-sm:hidden", !assignee && "text-muted-foreground")}
+        >
           {assignee ? (
             <ActorName actor={assignee} compact name={names.get(assignee)} weight="medium" />
           ) : (
@@ -450,7 +521,117 @@ export function AssigneeMenu({
   );
 }
 
-/** The labels popover: the task's label chips, or "Label". L opens it. */
+/** One label the labels menu lists ("area=db", or a bare key), or the row that creates one. */
+export interface LabelOption {
+  /** "area=db", or "area" for a label without a value; "__create__" for the Create row. */
+  value: string;
+  key: string;
+  text: string;
+  /** What the row says: "area: db", or "Create label “area: db”". */
+  label: string;
+  /** The labels the Create row adds. */
+  create?: Record<string, string>;
+}
+
+/**
+ * What picking `option` would replace on a task with `labels`, as the row's second line:
+ * "Replaces area: db" when the task has another value of the key. Null when it replaces nothing
+ * (a new key, or the label the task has, which a pick removes).
+ */
+export function labelReplaces(option: LabelOption, labels: Record<string, string>): string | null {
+  const adds = option.create ? Object.entries(option.create) : [[option.key, option.text] as const];
+  const replaced = adds.flatMap(([key, text]) => {
+    const current = labels[key];
+    return current === undefined || current === text ? [] : [labelText(key, current)];
+  });
+  return replaced.length > 0 ? `Replaces ${replaced.join(", ")}` : null;
+}
+
+const CREATE = "__create__";
+
+function labelValue(key: string, text: string): string {
+  return text ? `${key}=${text}` : key;
+}
+
+/**
+ * The labels the labels menu lists: the task's own first (as they were when the menu opened),
+ * then the board's (the labels on its recent tasks) by name, then any the task gained since that
+ * neither list has yet; each key=value pair once. Labels under board.* belong to the board and
+ * are left out.
+ */
+export function labelMenuOptions(
+  own: Record<string, string>,
+  board: readonly (readonly [string, string])[],
+  current: Record<string, string> = {},
+): LabelOption[] {
+  const seen = new Set<string>();
+  const options: LabelOption[] = [];
+  const add = ([key, text]: readonly [string, string]) => {
+    const value = labelValue(key, text);
+    if (key.startsWith("board.") || seen.has(value)) return;
+    seen.add(value);
+    options.push({ value, key, text, label: labelText(key, text) });
+  };
+  visibleLabels(own).forEach(add);
+  [...board].sort(([a, x], [b, y]) => a.localeCompare(b) || x.localeCompare(y)).forEach(add);
+  visibleLabels(current).forEach(add);
+  return options;
+}
+
+/**
+ * What the filter box would create: a Create row for "key: value" (as labels show) or key=value
+ * text that no listed label is, or the reason it cannot ("Write labels as key: value"). Null
+ * while the box is empty or the text names listed labels.
+ */
+export function labelToCreate(
+  query: string,
+  options: readonly LabelOption[],
+): { option: LabelOption } | { error: string } | null {
+  const text = query.trim();
+  if (!text) return null;
+  const known = (value: string) =>
+    options.some((option) => option.value === value || option.label === value);
+  if (known(text)) return null;
+  let labels: Record<string, string>;
+  try {
+    labels = parseLabels(text);
+  } catch (cause) {
+    return { error: cause instanceof Error ? cause.message : "Write labels as key: value." };
+  }
+  if (Object.keys(labels).some((key) => key.startsWith("board."))) {
+    return { error: "Labels that start with board. belong to the board." };
+  }
+  if (Object.entries(labels).every(([key, value]) => known(labelValue(key, value)))) return null;
+  const shown = Object.entries(labels)
+    .map(([key, value]) => labelText(key, value))
+    .join(", ");
+  return {
+    option: { value: CREATE, key: "", text: "", label: `Create label “${shown}”`, create: labels },
+  };
+}
+
+/** The task's labels after picking (or unpicking) one option of the labels menu. */
+export function labelsAfterPick(
+  labels: Record<string, string>,
+  option: LabelOption,
+): Record<string, string> {
+  if (option.create) return { ...labels, ...option.create };
+  if (labels[option.key] === option.text) {
+    const next = { ...labels };
+    delete next[option.key];
+    return next;
+  }
+  // One value per key: picking area=ui replaces area=db.
+  return { ...labels, [option.key]: option.text };
+}
+
+/**
+ * The labels menu: the task's label chips, or "Label", opening a list of the board's labels
+ * with a filter box, as in Linear. Picking a label adds it (or removes it when the task has it)
+ * and the menu stays open; typing "key: value" that no label is offers "Create label". A row
+ * whose pick would replace the task's other value of that key says so ("Replaces area: db").
+ * L opens it.
+ */
 export function LabelsMenu({
   root,
   disabled = false,
@@ -463,16 +644,28 @@ export function LabelsMenu({
   onOpenChange: (open: boolean) => void;
 }) {
   const setLabels = useSetLabels();
+  const [query, setQuery] = useState("");
   const shown = visibleLabels(root.labels);
-  // The labels on the board's open tasks, offered as you type; loaded once the menu opens.
-  const openTasks = useQuery({ ...taskQueries.open(root.board), enabled: open }).data;
-  const suggestions = [
-    ...new Set(
-      (openTasks?.tasks ?? []).flatMap((summary) =>
-        visibleLabels(summary.root.labels).map(([key, value]) => (value ? `${key}=${value}` : key)),
-      ),
-    ),
-  ].sort();
+  // The labels on the board's 200 most recently changed tasks; loaded once the menu opens. A
+  // label only older tasks carry is not listed: typing it offers Create label.
+  const recent = useQuery({ ...taskQueries.labels(root.board), enabled: open }).data;
+  // The task's labels when the menu opened stay first while it is open, so a row never moves
+  // under the keyboard when it is picked, and a label removed by mistake stays in the list.
+  const [openedWith, setOpenedWith] = useState<Record<string, string> | null>(null);
+  if (open && openedWith === null) setOpenedWith(root.labels);
+  else if (!open && openedWith !== null) setOpenedWith(null);
+  const options = labelMenuOptions(
+    openedWith ?? root.labels,
+    (recent?.tasks ?? []).flatMap((summary) => visibleLabels(summary.root.labels)),
+    root.labels,
+  );
+  const selected = options.filter((option) => root.labels[option.key] === option.text);
+  const creating = labelToCreate(query, options);
+  const createRow = creating && "option" in creating ? [creating.option] : [];
+  const filtered = [
+    ...(query.trim() ? matchSorter(options, query.trim(), { keys: ["value", "label"] }) : options),
+    ...createRow,
+  ];
   const change = (next: Record<string, string>) => {
     const set: Record<string, string> = {};
     const unset: string[] = [];
@@ -491,12 +684,36 @@ export function LabelsMenu({
       ...(unset.length > 0 ? { unset } : {}),
     });
   };
+  const pick = (next: LabelOption[]) => {
+    // Each press toggles one row: the one that joined, or the one that left.
+    const toggled =
+      next.find((option) => !selected.some((s) => s.value === option.value)) ??
+      selected.find((option) => !next.some((n) => n.value === option.value));
+    setQuery("");
+    if (toggled) change(labelsAfterPick(root.labels, toggled));
+  };
   return (
-    <Popover onOpenChange={onOpenChange} open={open}>
+    <Combobox<LabelOption, true>
+      autoHighlight
+      disabled={disabled}
+      filteredItems={filtered}
+      isItemEqualToValue={(a, b) => a.value === b.value}
+      itemToStringLabel={(option) => option.label}
+      items={[...options, ...createRow]}
+      multiple
+      onOpenChange={(next) => {
+        if (!next) setQuery("");
+        onOpenChange(next);
+      }}
+      onValueChange={pick}
+      open={open}
+      value={selected}
+    >
       <SharedTooltipTrigger
         label="Labels (L)"
         render={
-          <PopoverTrigger
+          <ComboboxTrigger
+            onKeyDown={stopTriggerTypeahead}
             render={
               <Button
                 aria-label={shown.length > 0 ? "Edit labels (L)" : "Add label (L)"}
@@ -519,11 +736,50 @@ export function LabelsMenu({
           </>
         )}
       </SharedTooltipTrigger>
-      <PopoverPopup align="start" className="w-80 max-sm:w-[calc(100vw-1rem)]">
-        <PopoverTitle className="mb-2">Labels</PopoverTitle>
-        <LabelsEditor onChange={change} suggestions={suggestions} value={root.labels} />
-      </PopoverPopup>
-    </Popover>
+      <ComboboxPopup
+        align="start"
+        aria-label="Labels"
+        className={POPUP_CLASS}
+        initialFocus={menuInitialFocus}
+      >
+        <ComboboxSearchInput
+          aria-label="Filter labels"
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder="Find or create a label…"
+          value={query}
+        />
+        <ComboboxEmpty>
+          {creating && "error" in creating
+            ? creating.error
+            : "No labels yet. Type key: value to create one."}
+        </ComboboxEmpty>
+        <ComboboxList scrollAreaClassName="max-h-72">
+          {(option: LabelOption) => {
+            const replaces = labelReplaces(option, root.labels);
+            return (
+              <ComboboxItem key={option.value} selectedFill={false} value={option}>
+                <span className="flex size-4 shrink-0 items-center justify-center">
+                  {option.create ? (
+                    <PlusIcon aria-hidden="true" className="size-4" />
+                  ) : (
+                    <TagIcon aria-hidden="true" className="size-3.5" />
+                  )}
+                </span>
+                <span className="flex min-w-0 flex-1 flex-col">
+                  <span className="truncate">{option.label}</span>
+                  {replaces ? (
+                    <span className="truncate text-muted-foreground text-xs">{replaces}</span>
+                  ) : null}
+                </span>
+                {selected.some((s) => s.value === option.value) ? (
+                  <CheckIcon aria-hidden="true" className="size-3.5" />
+                ) : null}
+              </ComboboxItem>
+            );
+          }}
+        </ComboboxList>
+      </ComboboxPopup>
+    </Combobox>
   );
 }
 

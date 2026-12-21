@@ -6,13 +6,8 @@ import type { MessageView, TaskView } from "~/lib/board";
 
 import { TaskDetails } from "./task-details";
 
-const { me, thread, preference, buttons, setBlockers } = vi.hoisted(() => ({
-  setBlockers: vi.fn(),
+const { me, preference, buttons } = vi.hoisted(() => ({
   me: { actor: "user:avery", principal: "user:avery" },
-  thread: {
-    needs: [] as { id: string; title: string; status: "todo" }[],
-    dependents: [] as { id: string; title: string; status: "backlog" }[],
-  },
   preference: { open: false, toggle: vi.fn() },
   buttons: new Map<string, () => void>(),
 }));
@@ -44,12 +39,6 @@ vi.mock("@birdwatch/factory-ui/src/vendor/t3code/components/ui/button", async (o
       </button>
     );
   },
-}));
-vi.mock("./mutations", () => ({ useSetBlockers: () => setBlockers }));
-vi.mock("~/components/pickers/task-combobox", () => ({
-  TaskCombobox: ({ label, value }: { label: string; value: string[] }) => (
-    <button aria-label={label} data-blockers={value.join(",")} />
-  ),
 }));
 vi.mock("~/lib/router", () => ({
   Link: ({ children }: { children: ReactNode }) => <a>{children}</a>,
@@ -130,6 +119,7 @@ function panel(
   options: {
     canEdit?: boolean;
     description?: ReactNode;
+    linked?: ReactNode;
     runCard?: ReactNode;
     title?: string;
   } = {},
@@ -141,6 +131,7 @@ function panel(
       root={root(task, text, options.title)}
       task={task}
       {...(options.description !== undefined ? { description: options.description } : {})}
+      {...(options.linked !== undefined ? { linked: options.linked } : {})}
       {...(options.runCard !== undefined ? { runCard: options.runCard } : {})}
     />,
   );
@@ -154,9 +145,6 @@ beforeEach(() => {
     preference.open = !preference.open;
   });
   buttons.clear();
-  setBlockers.mockClear();
-  thread.needs = [];
-  thread.dependents = [];
 });
 
 describe("task panel body", () => {
@@ -195,6 +183,15 @@ describe("task panel body", () => {
     expect(html).toContain("Add description…");
   });
 
+  it("puts the Linked section after the files and before the run card", () => {
+    const html = panel(baseTask, "Title\n\nBody", {
+      linked: <div data-linked="">Linked</div>,
+      runCard: <div data-run-card="">Run</div>,
+    });
+    expect(html.indexOf("Body")).toBeLessThan(html.indexOf("data-linked"));
+    expect(html.indexOf("data-linked")).toBeLessThan(html.indexOf("data-run-card"));
+  });
+
   it("takes a description slot and a run card slot", () => {
     const html = panel(baseTask, "Old text", {
       description: <div data-editor="">Editor</div>,
@@ -207,35 +204,14 @@ describe("task panel body", () => {
 });
 
 describe("Details disclosure", () => {
-  it("starts closed with the blockers and what the task blocks inside", () => {
-    thread.needs = [{ id: "11", title: "Dependency", status: "todo" }];
-    thread.dependents = [{ id: "19", title: "Dependent", status: "backlog" }];
-    const html = panel({ ...baseTask, blockedBy: [{ id: "11", status: "done" }] });
+  it("starts closed with the creator inside and no blockers (they are in the Linked section)", () => {
+    const html = panel({ ...baseTask, blockedBy: [{ id: "11", status: "todo" }] });
     expect(html).toContain('aria-expanded="false"');
     expect(html).toContain('data-variant="ghost-muted" data-size="compact"');
     const details = html.slice(html.indexOf("<dl hidden"));
-    for (const label of ["Blocked by", "Blocking", "Creator", "Created"])
-      expect(details).toContain(`${label}</dt>`);
-    expect(details).toContain("Dependency");
-    expect(details).toContain("Dependent");
-  });
-
-  it("keeps open blockers in sight, outside Details", () => {
-    thread.needs = [{ id: "11", title: "Dependency", status: "todo" }];
-    const html = panel({ ...baseTask, blockedBy: [{ id: "11", status: "todo" }] });
-    const before = html.slice(0, html.indexOf("<dl hidden"));
-    expect(before).toContain("Blocked by</dt>");
-    expect(before).toContain("Dependency");
-    expect(html.slice(html.indexOf("<dl hidden"))).not.toContain("Blocked by</dt>");
-  });
-
-  it("lets someone who may post change the blockers", () => {
-    thread.needs = [{ id: "11", title: "Dependency", status: "todo" }];
-    const html = panel({ ...baseTask, blockedBy: [{ id: "11", status: "todo" }] }, undefined, {
-      canEdit: true,
-    });
-    expect(html).toContain('aria-label="Blocked by" data-blockers="11"');
-    expect(panel()).not.toContain('aria-label="Blocked by"');
+    for (const label of ["Creator", "Created"]) expect(details).toContain(`${label}</dt>`);
+    expect(html).not.toContain("Blocked by");
+    expect(html).not.toContain("Blocking");
   });
 
   it("toggles the disclosure through its button and connects the controlled region", () => {
