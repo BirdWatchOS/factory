@@ -1,5 +1,9 @@
 // Browser calls to /api/chat and to /api/machines for the new chat's host menu. The JSON shapes
-// are shared with the server in ~/harness/api-types and ~/harness/machine-api-types.
+// are shared with the server in ~/harness/api-types and ~/harness/machine-api-types. Each call
+// carries the tab's build (lib/build.ts); a stale_client answer marks the tab out of date, so it
+// reloads when that loses nothing (lib/new-version.ts). From then on its writes (creating a chat,
+// sending, stopping) are refused here at once without a request, as the server would refuse them,
+// so a send's text goes back to its box. Reads still go out.
 import type { AuthMethod } from "@birdwatch/factory-harness-provider";
 
 import type {
@@ -12,6 +16,8 @@ import type {
 } from "~/harness/api-types";
 import type { HostRef } from "~/harness/hosts";
 import type { MachinesResponse } from "~/harness/machine-api-types";
+import { BUILD_HEADER, BUILD_ID, STALE_CLIENT, STALE_CLIENT_MESSAGE } from "~/lib/build";
+import { newVersion } from "~/lib/new-version";
 
 /** The longest message the server takes. */
 export const MAX_MESSAGE_LENGTH = 20_000;
@@ -56,6 +62,9 @@ function codeForStatus(status: number): ApiErrorCode {
 }
 
 async function request<T>(url: string, init: RequestInit = {}): Promise<T> {
+  if (init.method !== undefined && init.method !== "GET" && newVersion.isReady()) {
+    throw new ChatApiError(409, STALE_CLIENT, STALE_CLIENT_MESSAGE);
+  }
   let response: Response;
   try {
     response = await fetch(url, {
@@ -63,6 +72,7 @@ async function request<T>(url: string, init: RequestInit = {}): Promise<T> {
       credentials: "same-origin",
       headers: {
         accept: "application/json",
+        [BUILD_HEADER]: BUILD_ID,
         ...(init.body === undefined ? {} : { "content-type": "application/json" }),
       },
     });
@@ -73,6 +83,9 @@ async function request<T>(url: string, init: RequestInit = {}): Promise<T> {
   const body: unknown = await response.json().catch(() => null);
   if (!response.ok) {
     const code = isErrorBody(body) ? body.error.code : codeForStatus(response.status);
+    if (code === STALE_CLIENT) {
+      newVersion.note(isErrorBody(body) && typeof body.build === "string" ? body.build : null);
+    }
     const message = isErrorBody(body)
       ? body.error.message
       : `The server answered ${response.status}.`;
@@ -159,6 +172,7 @@ export function sendErrorText(error: unknown): string {
     case "network":
     case "invalid":
     case "signed_out":
+    case "stale_client":
       return error.message;
     default:
       return `Couldn't start the chat turn: ${error.message}`;

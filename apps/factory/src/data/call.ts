@@ -6,10 +6,19 @@
 // write never overtakes an earlier one. Their optimistic changes do not wait (data/writes.ts).
 // callNow is the exception: the upload start, upload finish and discarding go out at once, so a
 // long upload never waits in the line of writes or holds it up (features/files/upload-store.ts).
+//
+// Every call carries the tab's build (lib/build.ts). A tab of an older build is answered 409
+// stale_client, or 404 with stale: true for a function this build no longer has; it is then out of
+// date (lib/new-version.ts), and its later writes are refused here at once without a request, as
+// the server would refuse them. Queries and callNow still go out; of the callNow calls, the server
+// still takes only the message box's upload calls (OLD_BUILD_ALLOWED in lib/build.ts), so a
+// profile photo's upload start is refused too.
 import type { Kind } from "@birdwatch/factory-backend/functions";
 import { BoardError } from "@birdwatch/factory-backend/lib/errors";
 
 import type { FunctionArgs, FunctionReference, FunctionReturnType } from "~/lib/api";
+import { BUILD_HEADER, BUILD_ID, STALE_CLIENT, STALE_CLIENT_MESSAGE } from "~/lib/build";
+import { newVersion } from "~/lib/new-version";
 import type { RpcResult } from "~/server/rpc";
 
 /**
@@ -28,10 +37,16 @@ const NO_ANSWER = {
   status: 502,
 };
 
+/** What a call from an out-of-date tab fails with. */
+const STALE = { code: STALE_CLIENT, message: STALE_CLIENT_MESSAGE, status: 409 };
+
+/** Every call's headers: JSON, and the tab's build. */
+const HEADERS = { "content-type": "application/json", [BUILD_HEADER]: BUILD_ID };
+
 async function send(kind: Kind, name: string, args: unknown): Promise<unknown> {
   const response = await fetch("/api/rpc", {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: HEADERS,
     body: JSON.stringify({ kind, name, args, origin: tabOrigin }),
   });
   let result: RpcResult;
@@ -40,8 +55,21 @@ async function send(kind: Kind, name: string, args: unknown): Promise<unknown> {
   } catch {
     throw new BoardError({ ...NO_ANSWER, status: response.status || NO_ANSWER.status });
   }
-  if (!result.ok) throw new BoardError(result.error);
-  return result.value;
+  if (result.ok) return result.value;
+  if (result.stale || result.error.code === STALE_CLIENT) {
+    newVersion.note(result.build ?? null);
+    throw new BoardError(STALE);
+  }
+  throw new BoardError(result.error);
+}
+
+/**
+ * Sends a write, unless the tab is out of date: then it is refused at once, so its optimistic
+ * change is undone and a send's text goes back to its message box.
+ */
+function sendWrite(kind: Kind, name: string, args: unknown): Promise<unknown> {
+  if (newVersion.isReady()) return Promise.reject(new BoardError(STALE));
+  return send(kind, name, args);
 }
 
 /** Runs a public function and returns its result, or throws its BoardError. */
@@ -51,7 +79,7 @@ export function call<K extends Kind, Ref extends FunctionReference<K>>(
   args: FunctionArgs<Ref>,
 ): Promise<FunctionReturnType<Ref>> {
   if (kind === "query") return send(kind, ref.name, args) as Promise<FunctionReturnType<Ref>>;
-  const result = lastWrite.then(() => send(kind, ref.name, args));
+  const result = lastWrite.then(() => sendWrite(kind, ref.name, args));
   lastWrite = result.catch(() => undefined);
   return result as Promise<FunctionReturnType<Ref>>;
 }
@@ -82,7 +110,7 @@ export function callOnLeave<K extends Kind, Ref extends FunctionReference<K>>(
   if (typeof fetch !== "function") return;
   void fetch("/api/rpc", {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: HEADERS,
     body: JSON.stringify({ kind, name: ref.name, args, origin: tabOrigin }),
     keepalive: true,
   }).catch(() => {});

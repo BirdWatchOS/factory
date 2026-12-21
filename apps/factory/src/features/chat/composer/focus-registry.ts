@@ -116,6 +116,18 @@ export function flushComposerDraft(draftKey: string): void {
   }
 }
 
+/** Saves what every open composer holds, before the page reloads (lib/new-version.ts). */
+export function flushAllComposerDrafts(): void {
+  for (const entry of mounted) {
+    if (!entry.editor.isDestroyed) entry.flush();
+  }
+}
+
+/** Whether `element` is an open composer's editor, whose text its saved draft keeps. */
+export function isComposerElement(element: Element): boolean {
+  return mounted.some((entry) => !entry.editor.isDestroyed && entry.editor.view.dom === element);
+}
+
 /** Whether an open composer for `draftKey` holds text right now (saved or not). */
 export function composerHasText(draftKey: string): boolean {
   return mounted.some(

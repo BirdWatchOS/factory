@@ -7,7 +7,7 @@ import { TooltipProvider } from "@birdwatch/factory-ui/src/vendor/t3code/compone
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { type ReactNode, Suspense, useEffect, useState } from "react";
 
-import { retryDelay } from "~/data/retry";
+import { retryDelay, shouldRetry } from "~/data/retry";
 import { handleChunkLoadErrors } from "~/lib/chunk-reload";
 import { NavigationEvents } from "~/lib/router";
 
@@ -21,7 +21,9 @@ function newQueryClient(): QueryClient {
         // apply their optimistic changes at once and fail (putting them back) when the network
         // is down, instead of waiting unseen.
         networkMode: "always",
-        // A read refused by a rate limit waits the seconds the server asked for (data/retry.ts).
+        // A read refused by a rate limit waits the seconds the server asked for, and one refused
+        // as from an older build is not tried again (data/retry.ts).
+        retry: shouldRetry,
         retryDelay,
       },
       mutations: { networkMode: "always" },
