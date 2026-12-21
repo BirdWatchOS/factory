@@ -61,8 +61,8 @@ before you break it.
   settings, font, thread, task and link details. **Open (O45).** Should
   direct messages have threads, and people an online dot?
 - **Decided (D149–D154).** Tasks have Linear's status and assignee, with no
-  claims (D149). Send to agent starts Claude Code on a task, on the sender's
-  machine (D150; whether a sandbox stays is Open, O80). The board's sidebar
+  claims (D149). Send to agent starts Claude Code on a task (D150; where it
+  runs: Open, O80). The board's sidebar
   has no Chat item; `/chat` is for testing (D151). Direct messages are for people only: one to one,
   groups of up to 9 people, and notes to yourself (D152). The task description
   is a rich editor with autosave and history, one person at a time (D153). A
@@ -72,7 +72,7 @@ before you break it.
 - **Decided (D155–D161).** Every board member who has a machine set up may
   send a task to an agent (D155). Task runs have no spend limits for now
   (D156). Task priority (D157) and changing many tasks at once (D158) are in
-  the task status work; email and desktop notifications are not (D159).
+  this release; email and desktop notifications are not (D159).
   Checks that need two people use a second test person made in the dev
   database, and nobody looks at the production database (D160). The task
   status work goes to production in one release, the reload for old tabs

@@ -194,12 +194,13 @@ on one of the sender's own machines, through the same Vercel Workflow chat turns
 signed-in person in the web app sends: `POST /api/chat/task-runs`, never the board API.
 
 **Who may send (Decided, [D155](../../design/decisions.md#d155)).** Every board member who may post
-in the task and has at least one machine of their own (Settings → Machines). A member without one
-sees Send to agent disabled, with "Set up a machine in Settings → Machines to send tasks to an
+in the task and has at least one machine of their own (Settings → Machines). The rest is Proposed
+([P160](../../design/decisions.md#p160)): a member without one sees Send to agent disabled, with "Set up a machine in Settings → Machines to send tasks to an
 agent."; the route answers `403 no_machine`. Token callers never send. A kill switch
 (`TASK_RUNS_ENABLED`) turns the feature on.
 
-**Where it runs.** The menu offers the sender's own machines, with their Claude subscription. One
+**Where it runs (Proposed, [P160](../../design/decisions.md#p160), the default behind O80).** The
+menu offers the sender's own machines, with their Claude subscription. One
 switch, `TASK_RUN_SANDBOX`, adds a sandbox of its own and the API key auth method, both on the
 company's API key. Whether the sandbox stays is Open
 ([O80](../../design/decisions.md#o80)); it is built only if the user keeps it.
@@ -413,10 +414,12 @@ event log.
 
 **Safe for whatever production holds.** Nobody looks at the production database before the release
 (Decided, [D160](../../design/decisions.md#d160)), so the migration is written for every case: every
-state (an unknown or missing one becomes Todo), live and expired claims and claims with no expiry,
+state (an unknown or missing one becomes Todo), live and expired claims, and claims with no expiry or one that is not a number (both count as
+expired),
 every hold kind and holds with no author, blockers of any number (kept as they are), and events and
 idempotency rows of any number, in set-based statements in one transaction. It logs its own counts
-(tasks per old state, claim and hold, and the new status; converted events; cleaned rows) as
+(cleaned claim events and deleted idempotency rows; tasks per old state, claim and hold, and the
+new status; converted events beside open tasks) as
 Postgres notices, which the migration runner prints into the deploy's build log. Before it commits,
 it checks that every assignee is a person, that there is one converted event per open task and that
 every board's next event number is above its events; a failed check rolls the whole migration back
