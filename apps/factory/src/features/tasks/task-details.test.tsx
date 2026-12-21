@@ -6,8 +6,10 @@ import type { MessageView, TaskView } from "~/lib/board";
 
 import { TaskDetails } from "./task-details";
 
-const { me, preference, buttons } = vi.hoisted(() => ({
+const { me, thread, preference, buttons } = vi.hoisted(() => ({
   me: { actor: "user:avery", principal: "user:avery" },
+  // The task's thread read: the description asks it whether the person may manage the task.
+  thread: {} as { rights?: { manage: boolean } },
   preference: { open: false, toggle: vi.fn() },
   buttons: new Map<string, () => void>(),
 }));
