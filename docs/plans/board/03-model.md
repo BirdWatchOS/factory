@@ -4,6 +4,10 @@ The nouns of the board and the rules that hold between them. Tasks build on this
 [04](./04-tasks.md); who may do what is in [05](./05-identity-access.md); how the data is stored
 is in [10](./10-storage.md).
 
+**Tasks (Decided, [D149](../../design/decisions.md#d149)).** Tasks have a status and an assignee, with
+no claims, leases, holds or claim-next. The task protocol is [04](./04-tasks.md); where this doc
+still names claims, leases, holds or needs, it describes today's code, and 04 is the target.
+
 Everything here is **Proposed** unless it says otherwise. Each section says what Vercel Board
 does (cited at `vercel/board@a4236f4` or its public docs, read 2026-12-07), then what we do.
 
@@ -374,7 +378,7 @@ the write.
 
 Under P152, every edit of a board task's title or brief must send `revision`, whoever sends it,
 and the conflict's answer carries the current text
-([12](./12-completeness.md#task-status-beside-task-state)).
+([12](./12-completeness.md#task-statuses)).
 
 These are the same three checks as Vercel (`SPEC.md:1654-1671`). The MCP tool calls the first one
 `ifLatestMessageId`; we use `after` everywhere.
@@ -405,7 +409,7 @@ changed text is a replay.
    job at 04:00 UTC deletes keys older than 7 days, so a key lasts 7 to 8 days
    ([10](./10-storage.md#idempotency)).
 7. A task create that claims (`claim: true`) and carries `idempotencyKey` must send its own claim
-   `token` ([04](./04-tasks.md#claims-and-leases)). A replay cannot return a token the server
+   `token` ([04](./04-tasks.md#left-out-on-purpose)). A replay cannot return a token the server
    made, because the stored response leaves it out. Under P156 its replay is the one that checks
    its stored answer: if the claim it made has ended, the replay answers `409 claim_lost`, naming
    the task it created, instead of a claim the agent no longer holds.

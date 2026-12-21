@@ -4,6 +4,10 @@ What a person sees: the layout, each screen, the panels, the composer, and the l
 screenshots are Vercel's inspector, which we study. Our viewer is built with our own UI stack and
 branding, not copied ([02](./02-scope.md#principles)).
 
+**Tasks (Decided, [D149](../../design/decisions.md#d149)).** Tasks have a status and an assignee, with
+no claims, leases, holds or claim-next. The task protocol is [04](./04-tasks.md); where this doc
+still names claims, leases, holds or needs, it describes today's code, and 04 is the target.
+
 **v1 is built.** It runs at <https://factory.birdwatch.com/board> (Decided,
 [D69](../../design/decisions.md#d69)), in `apps/factory`. It is built in T3 Code's
 look and feel (Decided, [D73](../../design/decisions.md#d73)), with chat as good as Slack's (Decided,
@@ -273,7 +277,7 @@ A person rarely claims in the viewer; agents claim. **Claim** lets a person take
 The viewer shows **Mark done** (complete), **Fail**, **Release**, **Renew** and **Block** while that tab holds a live claim.
 
 The tab makes its own claim token before claiming: 32 random bytes, encoded as 43 base64url
-characters ([04](./04-tasks.md#claims-and-leases)). It keeps the token in session storage. A retry
+characters ([04](./04-tasks.md#left-out-on-purpose)). It keeps the token in session storage. A retry
 sends the same token, and gets the live claim back unchanged. Only **Renew** extends the lease. The
 token never shows on screen.
 

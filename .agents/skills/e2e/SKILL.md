@@ -67,12 +67,22 @@ agent-browser wait --url "**/board**"
 ```
 
 **A second person.** Checks with two people (live updates, direct messages, mentions, private
-channels) need a second dev account. It does not exist yet. The first check that needs it asks
-the user for an email address they can read, because accepting an invitation needs the emailed
-link. Then the admin invites that address, the link is accepted, the account's settings go in
-`.envs/.env.production` as `DEV_QA_EMAIL` and `DEV_QA_PASSWORD` (D71), and the vault entry is
-saved as `factory-dev-qa`. The second person runs in a second session, made with
-`--prefix e2e-qa`.
+channels, a member without a machine) use the second dev account, **QA Tester**. It is a member,
+not an owner. It was made directly in the dev database with the app's own invite code (D160), so
+it needed no email. Its address ends in `.invalid` and never receives mail, so never use it for a
+check that needs an email to arrive. Its settings are `DEV_QA_EMAIL` and `DEV_QA_PASSWORD` in
+`.envs/.env.production`, under the same rules as the admin's: never print them and never put the
+password on a command line. If `agent-browser auth list` has no `factory-dev-qa` entry, save it
+once as above, with `DEV_QA_EMAIL`, `DEV_QA_PASSWORD` and the name `factory-dev-qa`. QA Tester
+runs in a second browser session of its own, so the two people never share cookies:
+
+```bash
+export AGENT_BROWSER_SESSION="$(agent-browser session id --scope worktree --prefix e2e-qa)"
+agent-browser auth login factory-dev-qa
+agent-browser wait --url "**/board**"
+```
+
+Run each person's steps with that person's session set. Close both sessions when you finish.
 
 ## 5. Test data on the shared dev site
 
