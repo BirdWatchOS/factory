@@ -3,11 +3,13 @@
 // content, channels, members and read marks, and the people channel for people, invitations,
 // tokens, the list of boards and chats. Each signed-in page listens to its board's channel and
 // the people channel over one stream (/api/realtime), and fetches its backend queries again when
-// something changed. Events say only that something changed, never what.
+// something changed. Events say only that something changed, never what. Light hints (a task's
+// description saved or being edited, D153) go to their own listeners instead (live-hints.ts).
 import type { realtimeSchema } from "@birdwatch/factory-backend/realtime";
 import {
   boardChannel,
   CHANGED_EVENT,
+  HINT_EVENT,
   peopleChannel,
 } from "@birdwatch/factory-backend/realtime-channels";
 import { useQueryClient } from "@tanstack/react-query";
@@ -15,6 +17,7 @@ import { RealtimeProvider, useRealtime } from "@upstash/realtime/client";
 import { type ReactNode, useEffect, useRef } from "react";
 
 import { tabOrigin } from "~/data/call";
+import { emitLiveHint } from "~/data/live-hints";
 import { refreshBoardQueries, writesRunning } from "~/data/writes";
 import { useSession } from "~/lib/session";
 
@@ -61,10 +64,15 @@ export function useLiveUpdates(board: string | null): void {
     board === null
       ? [peopleChannel(namespace)]
       : [boardChannel(namespace, board), peopleChannel(namespace)];
-  const { status } = useRealtime<typeof realtimeSchema, typeof CHANGED_EVENT>({
+  const { status } = useRealtime<typeof realtimeSchema, typeof CHANGED_EVENT | typeof HINT_EVENT>({
     channels,
-    events: [CHANGED_EVENT],
-    onData: ({ data }) => {
+    events: [CHANGED_EVENT, HINT_EVENT],
+    onData: (payload) => {
+      if (payload.event === HINT_EVENT) {
+        if (board !== null) emitLiveHint(payload.data, board);
+        return;
+      }
+      const { data } = payload;
       if (data.origin !== null && data.origin === tabOrigin) return;
       if (batch.current !== null) return;
       batch.current = setTimeout(() => {

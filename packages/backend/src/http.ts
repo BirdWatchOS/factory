@@ -267,6 +267,20 @@ async function get(auth: Auth, board: string, parts: string[], q: URLSearchParam
     }
   }
   if (head === "inbox" && !id) return await runQuery(b.inbox, { auth, board });
+  if (head === "tasks" && id && parts[2] === "description") {
+    const task = id.replace(/^#/, "");
+    if (parts.length === 3) return await runQuery(b.description, { auth, board, id: task });
+    if (parts[3] === "versions" && parts.length === 4) {
+      return await runQuery(
+        b.descriptionVersions,
+        defined({ auth, board, id: task, before: str(q, "before") }),
+      );
+    }
+    if (parts[3] === "versions" && parts.length === 5) {
+      return await runQuery(b.descriptionVersion, { auth, board, id: task, version: parts[4]! });
+    }
+    return undefined;
+  }
   if (head === "files" && !id) {
     return await runQuery(
       b.listFiles,
@@ -466,6 +480,16 @@ async function post(
   }
   if (head === "tasks" && id && verb === "blockers") {
     return ok({ task: await call(b.setBlockers, { id: id.replace(/^#/, "") }) });
+  }
+  if (head === "tasks" && id && verb === "description" && parts.length === 3) {
+    const { auth: _auth, board: _board, id: _id, ...save } = body;
+    return ok(
+      await runAction(
+        b.saveDescription,
+        defined({ ...save, auth, board, id: id.replace(/^#/, "") }) as never,
+        opts,
+      ),
+    );
   }
   return undefined;
 }

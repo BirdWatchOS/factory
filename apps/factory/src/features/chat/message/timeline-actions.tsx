@@ -204,7 +204,9 @@ export function TimelineActionsProvider({
     },
     reacted,
     canReact: (message) => rights.react && settled(message),
-    canEdit: (message) => settled(message) && isOwn(message, me),
+    // A task's description is edited in place in the task panel (D153), not as a message.
+    canEdit: (message) =>
+      settled(message) && isOwn(message, me) && !(message.task && message.re === null),
     canDelete: (message) => settled(message) && (isOwn(message, me) || rights.manage),
     linkTo: (message) => messageAddress(appOrigin(), board, message),
     plainText: (message) => mentionsAsNames(message.text),

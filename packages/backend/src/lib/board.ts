@@ -244,6 +244,7 @@ export function taskView(task: Task, relations: TaskRelations = NO_RELATIONS): T
     completedAt: task.completedAt,
     canceledAt: task.canceledAt,
     updatedAt: task.updatedAt,
+    descriptionRevision: task.descriptionRevision ?? 0,
   };
 }
 

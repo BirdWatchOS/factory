@@ -511,10 +511,16 @@ export async function replaceMessageFiles(
 
 /**
  * The condition that a files row `f` is carried by nothing any more. A message that is deleted
- * loses its message_files rows, so every row is a live carrier. Scheduled messages add their
- * clause here.
+ * loses its message_files rows, so every row is a live carrier. A task description's version
+ * that lists the file keeps it too (lib/description.ts), so restoring that version never shows a
+ * missing image; the file goes once the last version listing it is deleted. Scheduled messages
+ * add their clause here.
  */
-export const orphanedFilesSql = sql`not exists (select 1 from message_files mf where mf.file_id = f.id)`;
+export const orphanedFilesSql = sql`not exists (select 1 from message_files mf where mf.file_id = f.id)
+  and not exists (
+    select 1 from task_description_versions v
+    where v.files @> jsonb_build_array(f.id)
+  )`;
 
 /**
  * Marks deleted the attachments among `ids` that no message carries any more, and after the write

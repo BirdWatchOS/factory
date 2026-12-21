@@ -721,8 +721,15 @@ describe("a private channel leaks nothing", () => {
           board,
           updates: [{ id: x.task.id, status: "done" }],
         }),
+      description: (x) => x.t.query(b.description, { auth: auth(x), board, id: x.task.id }),
       saveDescription: (x) =>
-        x.t.mutation(b.saveDescription, { auth: auth(x), board, id: x.task.id, text: "x" }),
+        x.t.action(b.saveDescription, {
+          auth: auth(x),
+          board,
+          id: x.task.id,
+          text: "x",
+          revision: 0,
+        }),
       descriptionVersions: (x) =>
         x.t.query(b.descriptionVersions, { auth: auth(x), board, id: x.task.id }),
       descriptionVersion: (x) =>
@@ -816,10 +823,15 @@ describe("a private channel leaks nothing", () => {
 
   /** The HTTP API's contract stubs, which answer not_implemented until they are built. */
   const API_STUBS = {
-    saveDescription: "not_implemented",
-    descriptionVersions: "not_implemented",
-    descriptionVersion: "not_implemented",
     ask: "not_implemented",
+  };
+
+  /** The task description's routes (D153): a hidden task reads as missing. */
+  const DESCRIPTION = {
+    description: "message_not_found",
+    saveDescription: "message_not_found",
+    descriptionVersions: "message_not_found",
+    descriptionVersion: "message_not_found",
   };
 
   test("covers every public viewer function and every HTTP API function", () => {
@@ -885,6 +897,7 @@ describe("a private channel leaks nothing", () => {
     ).toEqual({
       ...HIDDEN_WRITES,
       ...API_STUBS,
+      ...DESCRIPTION,
       setBlockers: "invalid_needs",
       finishUpload: "file_not_found",
       fileLink: "file_not_found",
@@ -904,6 +917,7 @@ describe("a private channel leaks nothing", () => {
     ).toEqual({
       ...HIDDEN_WRITES,
       ...API_STUBS,
+      ...DESCRIPTION,
       setBlockers: "invalid_needs",
       finishUpload: "file_not_found",
       fileLink: "file_not_found",

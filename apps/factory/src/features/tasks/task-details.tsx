@@ -1,5 +1,5 @@
 // The task panel's body above its links and chat, in named slots: the description with its
-// files, the files shared in the chat, the run card (the agent working on the task), and the
+// files (description/task-description.tsx: typed into directly, with history, D153), the files shared in the chat, the run card (the agent working on the task), and the
 // collapsible Details (blockers, what it blocks, the creator and when it was made). Status,
 // priority, assignee and labels live in the panel header (task-header-controls.tsx). Every
 // change shows at once (optimistic).
@@ -36,6 +36,7 @@ import { messageAddress, taskSearch } from "~/lib/navigation";
 import { Link } from "~/lib/router";
 import { PANEL_INSET_CLASS } from "~/shell/panel-width";
 
+import { TaskDescription } from "./description/task-description";
 import { useSetBlockers } from "./mutations";
 import { taskQueries } from "./queries";
 import { useTaskDetailsStore } from "./task-details-store";
@@ -60,7 +61,10 @@ export function TaskDetails({
   /** You may change the task (post in it). */
   canEdit: boolean;
   className?: string;
-  /** The description slot; by default the description as read-only Markdown. */
+  /**
+   * The description slot; by default the description editor (read-only for people who may not
+   * post), or the brief of an old task whose title is its first line.
+   */
   description?: ReactNode;
   /** The run card slot: the agent working on the task. */
   runCard?: ReactNode;
@@ -80,7 +84,7 @@ export function TaskDetails({
   const dependents = thread?.dependents ?? [];
   const taskRoot = root.task === task ? root : { ...root, task };
   const editable = canEdit && !root.deleted;
-  const { brief } = taskHeading(root);
+  const { brief, legacy } = taskHeading(root);
   const briefFiles = !root.deleted && (root.attachments?.length ?? 0) > 0;
   // While an open blocker holds the task, its blockers stay in sight, out of Details.
   const needsShown = task.blockedBy.some((b) => b.status !== "done" && b.status !== "canceled");
@@ -95,6 +99,25 @@ export function TaskDetails({
     >
       {description !== undefined ? (
         description
+      ) : !legacy ? (
+        <div className="flex flex-col gap-1">
+          <TaskDescription
+            board={board}
+            canEdit={canEdit}
+            canManage={thread?.rights?.manage === true}
+            key={root.id}
+            me={me.actor}
+            root={taskRoot}
+            task={task}
+          />
+          {briefFiles ? (
+            <AttachmentList
+              className="mt-0"
+              message={root}
+              messageLink={() => messageAddress(appOrigin(), board, root)}
+            />
+          ) : null}
+        </div>
       ) : brief || briefFiles ? (
         <div className="flex flex-col gap-1">
           {brief ? <TaskBrief brief={brief} key={brief} me={me.actor} /> : null}

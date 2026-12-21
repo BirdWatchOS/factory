@@ -1,4 +1,4 @@
-// The open @ or : trigger, shared between the editor's Suggestion plugins and the React menu.
+// The open @, :, # or / trigger, shared between the editor's Suggestion plugins and the React menu.
 // The plugins write what is typed; the menu ranks items and handles the keys while it shows any.
 // After t3code@cba2f06 apps/web/src/components/chat/useComposerTriggerState.ts.
 import type { Range } from "@tiptap/core";
@@ -9,7 +9,8 @@ import type {
 } from "@tiptap/suggestion";
 import { useSyncExternalStore } from "react";
 
-export type TriggerKind = "mention" | "emoji";
+/** @ people, : emoji, and in a task description (D153) # tasks and the / menu. */
+export type TriggerKind = "mention" | "emoji" | "task" | "slash";
 
 export interface TriggerState {
   kind: TriggerKind;

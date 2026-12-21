@@ -13,7 +13,7 @@ import {
   MenuTrigger,
 } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/menu";
 import { SharedTooltipTrigger } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/shared-tooltip";
-import { EllipsisIcon, HashIcon, LinkIcon, PencilIcon, TrashIcon } from "lucide-react";
+import { EllipsisIcon, HashIcon, HistoryIcon, LinkIcon, PencilIcon, TrashIcon } from "lucide-react";
 import { type ComponentProps, type ReactNode, useState } from "react";
 
 import { ConfirmDialog } from "~/components/confirm-dialog";
@@ -22,6 +22,7 @@ import { useMe } from "~/data/queries";
 import { useRemoveMutation } from "~/features/chat/mutations";
 import type { MessageView } from "~/lib/board";
 
+import { openDescriptionHistory } from "./description/history-store";
 import { AssigneeMenu, LabelsMenu, PriorityMenu, StatusMenu, useTaskMenus } from "./task-menus";
 
 /** The task's address in the web app: the Tasks page with the task open. */
@@ -171,6 +172,12 @@ export function TaskMoreMenu({
             <HashIcon aria-hidden="true" />
             Copy ID
           </MenuItem>
+          {root.deleted ? null : (
+            <MenuItem onClick={() => openDescriptionHistory(root.board, root.id)}>
+              <HistoryIcon aria-hidden="true" />
+              Description history
+            </MenuItem>
+          )}
           {canDelete ? (
             <>
               <MenuSeparator />

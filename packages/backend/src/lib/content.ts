@@ -33,6 +33,7 @@ import {
 import { insertMember, type Visibility } from "./members";
 import { actorListedOn } from "./people";
 import { advanceOwnReads } from "./readState";
+import { deleteDescriptionHistory, writeDescription } from "./description";
 import { onRootDeleted } from "./tasks";
 import * as check from "./validate";
 
@@ -128,10 +129,13 @@ function textRanges(source: string): Array<[number, number]> {
 /**
  * Finds the mentions in a post's text: `@[actor]` and `@handle`. Load-test people of other boards
  * and their agents are not listed on this board (lib/people.ts), so their mentions stay plain text.
+ * `max` is the longest text the post may hold once handles become `@[actor]` (a task
+ * description's is longer than a message's).
  */
 export async function resolveMentions(
-  w: BoardWrite,
+  w: Pick<BoardWrite, "db" | "board">,
   text: string,
+  max: number = check.LIMITS.text,
 ): Promise<{
   text: string;
   mentions: string[];
@@ -182,7 +186,7 @@ export async function resolveMentions(
   for (const r of replacements.toReversed()) {
     out = `${out.slice(0, r.from)}@[${r.actor}]${out.slice(r.to)}`;
   }
-  if (out.length > check.LIMITS.text) {
+  if (out.length > max) {
     return {
       text,
       mentions: [...mentions].filter((a) => text.includes(`@[${a}]`)),
@@ -244,7 +248,7 @@ async function clearMentions(w: BoardWrite, n: number) {
  * After an edit: keeps the rows of actors still mentioned (with their first `at`, so nobody
  * is pinged again), deletes rows of actors no longer mentioned, and adds rows only for new ones.
  */
-async function syncMentions(
+export async function syncMentions(
   w: BoardWrite,
   where: { n: number; root: number; channel: string },
   mentions: string[],
@@ -303,17 +307,17 @@ export async function postMessage(w: BoardWrite, input: PostInput): Promise<Post
   }
   const attachments = input.attachments ?? [];
   checkAttachmentList(attachments);
-  // A message needs text or a file; a task's brief may be empty.
-  check.text(input.text, {
-    allowEmpty: attachments.length > 0 || Boolean(input.asTask && input.re === undefined),
-  });
+  // A message needs text or a file; a task's description may be empty, and is longer (D153).
+  const taskRoot = Boolean(input.asTask && input.re === undefined);
+  const max = taskRoot ? check.LIMITS.taskDescription : check.LIMITS.text;
+  check.text(input.text, { allowEmpty: attachments.length > 0 || taskRoot, max });
   if (input.re !== undefined && input.title !== undefined)
     fail("invalid_request", "Replies cannot have a title.");
   const labels = input.labels ?? {};
   if (Object.keys(labels).length > check.LIMITS.labels) {
     fail("too_large", `A message has at most ${check.LIMITS.labels} labels.`);
   }
-  const resolved = await resolveMentions(w, input.text);
+  const resolved = await resolveMentions(w, input.text, max);
   const n = w.takeMessageNumber();
 
   let channel: string;
@@ -459,6 +463,11 @@ function sameList(a: readonly string[], b: readonly string[]): boolean {
  * Edits a message's text, title or files. `attachments` is the full new list of file IDs, in
  * order: files it adds pass the attach rules (lib/files.ts checkAttachments), and files it drops
  * are deleted once no message carries them. A message keeps text or a file.
+ *
+ * A task root is the task's description (D153): anyone who may post in the task edits it, as in
+ * Linear, and new text goes through the description's save (lib/description.ts), with its
+ * history. `revision` here is the message's, as before; the description's own revision is
+ * checked by its own route (POST tasks/<id>/description).
  */
 export async function editMessage(
   w: BoardWrite,
@@ -467,19 +476,28 @@ export async function editMessage(
 ): Promise<MessageView> {
   const m = await readableMessage(w, n);
   if (m.deleted) fail("message_deleted", `#${n} was deleted.`);
-  if (!ownsMessage(w, m)) fail("forbidden", "Only the author may edit a message.");
+  const taskRoot = m.isTask && m.re === null;
+  if (taskRoot) need(w.caller, m.channel, "post");
+  else if (!ownsMessage(w, m)) fail("forbidden", "Only the author may edit a message.");
   if (input.revision !== undefined && input.revision !== m.revision) {
     fail("revision_conflict", `#${n} is at revision ${m.revision}, not ${input.revision}.`);
   }
   if (input.text === undefined && input.title === undefined && input.attachments === undefined)
     fail("invalid_request", "Send text, title or attachments to edit.");
+  if (taskRoot && input.text !== undefined) {
+    await writeDescription(w, n, {
+      text: input.text,
+      ...(input.attachments !== undefined ? { attachments: input.attachments } : {}),
+    });
+    if (input.title === undefined) return await viewAfter(w, m, n);
+    return await editMessage(w, n, { title: input.title });
+  }
   if (input.title !== undefined && m.re !== null)
     fail("invalid_request", "Replies cannot have a title.");
   const title = input.title === undefined ? undefined : check.title(input.title);
   const before = await attachedIds(w, n);
   const after = input.attachments ?? before;
   checkAttachmentList(after);
-  const taskRoot = m.isTask && m.re === null;
   if (input.text !== undefined)
     check.text(input.text, { allowEmpty: taskRoot || after.length > 0 });
   if (!taskRoot && after.length === 0 && (input.text ?? m.text).trim().length === 0) {
@@ -530,7 +548,11 @@ export async function deleteMessage(
   if (input.revision !== undefined && input.revision !== m.revision) {
     fail("revision_conflict", `#${n} is at revision ${m.revision}, not ${input.revision}.`);
   }
-  if (m.re === null && m.isTask) await onRootDeleted(w, n);
+  if (m.re === null && m.isTask) {
+    await onRootDeleted(w, n);
+    // Its description's history goes with it, so its files can go too.
+    await deleteDescriptionHistory(w, n);
+  }
   const seq = w.peekSeq();
   await w.db.patch("messages", m.id, {
     text: "",

@@ -56,6 +56,8 @@ vi.mock("~/lib/router", () => ({
 }));
 vi.mock("@tanstack/react-query", () => ({
   useQuery: (query: { kind?: string }) => ({ data: query.kind === "thread" ? thread : undefined }),
+  useQueryClient: () => ({}),
+  useInfiniteQuery: () => ({ data: undefined, isPending: true }),
 }));
 vi.mock("~/data/queries", () => ({
   useMe: () => me,
@@ -101,8 +103,9 @@ const baseTask: TaskView = {
   createdBy: "user:jonas",
   updatedAt: Date.UTC(2026, 11, 8, 13),
 };
-function root(task: TaskView, text = "Title\n\nBody"): MessageView {
+function root(task: TaskView, text = "Title\n\nBody", title?: string): MessageView {
   return {
+    ...(title ? { title } : {}),
     id: "17",
     board: "main",
     channel: null,
@@ -124,13 +127,18 @@ function root(task: TaskView, text = "Title\n\nBody"): MessageView {
 function panel(
   task = baseTask,
   text?: string,
-  options: { canEdit?: boolean; description?: ReactNode; runCard?: ReactNode } = {},
+  options: {
+    canEdit?: boolean;
+    description?: ReactNode;
+    runCard?: ReactNode;
+    title?: string;
+  } = {},
 ) {
   return renderToStaticMarkup(
     <TaskDetails
       board="main"
       canEdit={options.canEdit ?? false}
-      root={root(task, text)}
+      root={root(task, text, options.title)}
       task={task}
       {...(options.description !== undefined ? { description: options.description } : {})}
       {...(options.runCard !== undefined ? { runCard: options.runCard } : {})}
@@ -169,6 +177,20 @@ describe("task panel body", () => {
 
   it("leaves out an empty description", () => {
     expect(panel(baseTask, "")).not.toContain("Show more");
+  });
+
+  it("shows a titled task's description read-only to people who may not post", () => {
+    const html = panel(baseTask, "The **plan**", { title: "Ship it" });
+    expect(html).toContain("data-task-description");
+    expect(html).toContain("The **plan**");
+    expect(html).not.toContain('role="textbox"');
+    expect(panel(baseTask, "", { title: "Ship it" })).toContain("No description.");
+  });
+
+  it("offers the description for editing to people who may post", () => {
+    const html = panel(baseTask, "", { title: "Ship it", canEdit: true });
+    expect(html).toContain('role="textbox"');
+    expect(html).toContain("Add description…");
   });
 
   it("takes a description slot and a run card slot", () => {

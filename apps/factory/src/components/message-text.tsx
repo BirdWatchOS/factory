@@ -173,6 +173,8 @@ export function MessageText({
   me,
   preview = false,
   inline = false,
+  inlineFiles,
+  renderFileImage,
   className,
 }: {
   text: string;
@@ -188,6 +190,12 @@ export function MessageText({
    * heading marker. Pass the whole text so reference links defined below the title resolve.
    */
   inline?: boolean;
+  /**
+   * A task description's own files (D153): their images render inline with renderFileImage;
+   * every other image of the app's files stays a link.
+   */
+  inlineFiles?: ReadonlySet<string>;
+  renderFileImage?: (id: string, alt: string) => ReactNode;
   className?: string;
 }) {
   if (inline) {
@@ -224,6 +232,7 @@ export function MessageText({
       origin={appOrigin()}
       renderMention={renderMention}
       renderThreadLink={renderThreadLink}
+      {...(inlineFiles && renderFileImage ? { inlineFiles, renderFileImage } : {})}
     >
       {text}
     </Markdown>

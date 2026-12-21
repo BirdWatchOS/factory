@@ -101,6 +101,8 @@ export const taskViewV = z.strictObject({
   completedAt: z.union([z.number(), z.null()]),
   canceledAt: z.union([z.number(), z.null()]),
   updatedAt: z.number(),
+  /** The description's own revision (D153): what a description save starts from. */
+  descriptionRevision: z.number().optional(),
 });
 
 /** A file as message views, the upload finish and the file routes show it (lib/files.ts fileView). */
