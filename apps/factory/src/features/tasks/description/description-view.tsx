@@ -1,7 +1,8 @@
 // A task description, read-only (D153): for a deleted task, a reader who may not post in the task,
 // and the moment before the editor loads. Images of the task's own files show inline (a click opens
-// the media viewer); checklist boxes show but cannot be ticked; a #12 link shows the task's status
-// glyph.
+// the media viewer), in the line as the editor draws them, so the editor swaps in without the text
+// moving; any other file, such as one removed from the task, is a link, in the editor too.
+// Checklist boxes show but cannot be ticked; a #12 link shows the task's status glyph.
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
 
 import { MessageText } from "~/components/message-text";
@@ -43,7 +44,7 @@ export function DescriptionView({
     return (
       <button
         aria-label={`Open ${alt || "image"}`}
-        className="my-1 block max-w-full cursor-zoom-in rounded-md"
+        className="inline-block max-w-full cursor-zoom-in rounded-md align-baseline"
         onClick={(event) =>
           openViewer(
             images.map((file) => ({ file, author, at })),

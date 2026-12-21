@@ -4,7 +4,7 @@
 // selected task to it. Labels adds a label to every selected task, or removes it when they all
 // have it. S, A, P and L open the menus (task-keys.ts), Escape or Cancel clears the selection. At
 // phone width the bar is full width at the bottom edge of the screen, and its menus open above it
-// as wide as the screen, like bottom sheets.
+// as wide as the screen less a small margin, like bottom sheets.
 // An owned bar of the copied UI's buttons and separator (D92: nothing restyled).
 // After t3code@cba2f06 apps/web/src/components/chat/ComposerFooter.tsx (a row of compact
 // pickers in a floating bar).
@@ -102,8 +102,11 @@ export function SelectionBar({ board, className }: { board: string; className?: 
   const shown = roots.length > 0;
   useSelectionMenus(setMenu, shown);
   const phone = useMediaQuery("max-sm");
-  const bar = useRef<HTMLDivElement>(null);
-  const sheet = phone ? { side: "top" as const, anchor: bar } : {};
+  // At phone width the menus open above the bar, as wide as the screen less 0.5rem a side: the
+  // anchor is that wide, so a menu (at least as wide as its anchor) never makes the page scroll
+  // sideways.
+  const sheetAnchor = useRef<HTMLDivElement>(null);
+  const sheet = phone ? { side: "top" as const, anchor: sheetAnchor } : {};
 
   const people = (useQuery({ ...q.mentionables(board), enabled: shown }).data ?? [])
     .filter((option) => option.kind === "person" && !option.actor.includes("+"))
@@ -181,9 +184,13 @@ export function SelectionBar({ board, className }: { board: string; className?: 
         )}
       >
         <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-2 top-0 h-px"
+          ref={sheetAnchor}
+        />
+        <div
           aria-label={`Change ${what}`}
           className="pointer-events-auto flex max-w-full items-center gap-1 overflow-x-auto rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-lg max-sm:w-full max-sm:rounded-none max-sm:border-x-0 max-sm:border-b-0 max-sm:pb-[max(0.25rem,env(safe-area-inset-bottom))]"
-          ref={bar}
           role="toolbar"
         >
           <span aria-live="polite" className="shrink-0 px-2 font-medium text-sm tabular-nums">

@@ -18,12 +18,18 @@ import {
   textblockTypeInputRule,
 } from "@tiptap/core";
 import CodeBlock from "@tiptap/extension-code-block";
-import Image from "@tiptap/extension-image";
+import Image, { type ImageOptions } from "@tiptap/extension-image";
 import { TaskItem, TaskList } from "@tiptap/extension-list";
 import Paragraph from "@tiptap/extension-paragraph";
 import { Placeholder } from "@tiptap/extensions";
 import { Markdown } from "@tiptap/markdown";
-import { Fragment, type Node as PMNode, type Schema } from "@tiptap/pm/model";
+import {
+  type DOMOutputSpec,
+  DOMSerializer,
+  Fragment,
+  type Node as PMNode,
+  type Schema,
+} from "@tiptap/pm/model";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import StarterKit from "@tiptap/starter-kit";
@@ -54,29 +60,116 @@ export function fileIdOfSrc(src: unknown): string | null {
   return typeof src === "string" ? (FILE_SRC.exec(src)?.[1] ?? null) : null;
 }
 
+/** Whether the task carries file `id`: only then does its image show in the editor. */
+export type CarriedFile = (id: string) => boolean;
+
+/**
+ * How an image node looks: an image of one of the app's files the task carries; a file the task
+ * does not carry (removed from the task) as its name in link style, as the read-only view and
+ * History show it; any other address as its alt text, never loaded.
+ */
+function fileImageSpec(
+  HTMLAttributes: Record<string, unknown>,
+  extra: Record<string, unknown>,
+  carried: CarriedFile | null,
+): DOMOutputSpec {
+  const id = fileIdOfSrc(HTMLAttributes.src);
+  const alt = typeof HTMLAttributes.alt === "string" ? HTMLAttributes.alt : "";
+  if (!id) {
+    return [
+      "span",
+      { class: "description-image-blocked", title: String(HTMLAttributes.src) },
+      alt || "image",
+    ];
+  }
+  if (carried && !carried(id)) {
+    return ["span", { class: "description-image-removed", "data-file": id }, alt || "file"];
+  }
+  return [
+    "img",
+    mergeAttributes(extra, HTMLAttributes, {
+      src: fileUrl(id),
+      "data-file": id,
+      class: "description-image",
+    }),
+  ];
+}
+
+const fileImagesKey = new PluginKey<DecorationSet>("descriptionFileImages");
+
+/**
+ * Marks each image of an app file with whether the task carries it now. The marks change nothing
+ * on screen; a changed one makes the editor draw that image again (FileImage's node view).
+ */
+function fileImageMarks(doc: PMNode, carried: CarriedFile): DecorationSet {
+  const decorations: Decoration[] = [];
+  doc.descendants((node, pos) => {
+    if (node.type.name !== "image") return;
+    const id = fileIdOfSrc(node.attrs.src);
+    if (id) {
+      decorations.push(Decoration.node(pos, pos + node.nodeSize, {}, { carried: carried(id) }));
+    }
+  });
+  return DecorationSet.create(doc, decorations);
+}
+
+/** Draws the images again after the task's files changed (one was removed from the task). */
+export function refreshFileImages(editor: Editor): void {
+  editor.commands.command(({ tr }) => {
+    tr.setMeta(fileImagesKey, true).setMeta("addToHistory", false);
+    return true;
+  });
+}
+
 /**
  * Images, inline, only of the app's own files (/api/files/<id>): they load through the session
- * file route. Any other address stays in the text but shows as its alt text, never loaded.
+ * file route. With `carried` (the task panel's editor), a file the task no longer carries shows
+ * as its name, as the read-only view shows it, so the editor swaps in without the text changing.
+ * Copies and the Markdown keep the image as written.
  */
-const FileImage = Image.extend({
+const FileImage = Image.extend<ImageOptions & { carried: CarriedFile | null }>({
+  addOptions() {
+    return { ...this.parent!(), carried: null };
+  },
   renderHTML({ HTMLAttributes }) {
-    const id = fileIdOfSrc(HTMLAttributes.src);
-    const alt = typeof HTMLAttributes.alt === "string" ? HTMLAttributes.alt : "";
-    if (!id) {
-      return [
-        "span",
-        { class: "description-image-blocked", title: String(HTMLAttributes.src) },
-        alt || "image",
-      ];
-    }
+    return fileImageSpec(HTMLAttributes, this.options.HTMLAttributes, null);
+  },
+  addProseMirrorPlugins() {
+    const carried = this.options.carried;
+    if (!carried) return [];
     return [
-      "img",
-      mergeAttributes(this.options.HTMLAttributes, HTMLAttributes, {
-        src: fileUrl(id),
-        "data-file": id,
-        class: "description-image",
+      new Plugin<DecorationSet>({
+        key: fileImagesKey,
+        state: {
+          init: (_, state) => fileImageMarks(state.doc, carried),
+          apply: (tr, old) =>
+            tr.docChanged || tr.getMeta(fileImagesKey) ? fileImageMarks(tr.doc, carried) : old,
+        },
+        props: {
+          decorations(state) {
+            return this.getState(state);
+          },
+        },
       }),
     ];
+  },
+  addNodeView() {
+    const carried = this.options.carried;
+    const extra = this.options.HTMLAttributes;
+    if (!carried) return null;
+    return ({ node, HTMLAttributes }) => {
+      const id = fileIdOfSrc(node.attrs.src);
+      const shown = id ? carried(id) : false;
+      const { dom } = DOMSerializer.renderSpec(
+        document,
+        fileImageSpec(HTMLAttributes, extra, carried),
+      );
+      return {
+        dom,
+        // Drawn again (a new view) when the image changes, or the task gains or loses its file.
+        update: (next) => next === node && (id ? carried(id) : false) === shown,
+      };
+    };
   },
 }).configure({ inline: true, allowBase64: false });
 
@@ -380,6 +473,11 @@ export interface DescriptionExtensionConfig {
   trigger: TriggerStore;
   /** A task's status, for the glyph before each #12; none drawn without it. */
   taskStatus?: TaskStatusOf;
+  /**
+   * Whether the task carries a file (the task panel's editor): an image of a file it does not
+   * carry shows as the file's name. Without it, every image of the app's files shows.
+   */
+  carried?: CarriedFile;
 }
 
 /** The extensions of the description editor. */
@@ -401,7 +499,7 @@ export function descriptionExtensions(config: DescriptionExtensionConfig): Exten
     DescriptionCodeBlock,
     TaskList,
     TaskItem.configure({ nested: true }),
-    FileImage,
+    FileImage.configure({ carried: config.carried ?? null }),
     UploadPlaceholder,
     RawBlock,
     RawTable,

@@ -3,11 +3,12 @@
 // its way, live updates wait (data/live-updates.tsx), so a fetch never hides a change the server
 // has not stored yet. Once the last write answers, every backend query is fetched again
 // (the active ones at once, the rest when next shown), which replaces the optimistic results
-// with the server's.
+// with the server's; the tasks the writes moved (data/optimistic.ts) are forgotten then.
 import type { QueryClient, QueryKey } from "@tanstack/react-query";
 
 import { BOARD_QUERY } from "~/data/board-query";
 import { cacheStore, draftStore, type OptimisticLocalStore, type Saved } from "~/data/local-store";
+import { forgetMovedTasks } from "~/data/optimistic";
 
 interface Writes {
   running: number;
@@ -101,7 +102,10 @@ export async function runWrite<T>(
     writes.running -= 1;
     if (writes.running === 0) {
       for (const resolve of writes.waiting.splice(0)) resolve();
-      void refreshBoardQueries(queryClient);
+      // The tasks the changes moved are kept until the lists hold them as the server has them.
+      void refreshBoardQueries(queryClient).finally(() => {
+        if (writes.running === 0) forgetMovedTasks();
+      });
     }
   }
 }

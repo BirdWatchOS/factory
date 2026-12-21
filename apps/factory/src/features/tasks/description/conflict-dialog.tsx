@@ -68,6 +68,7 @@ export function TwoTexts({
   const [tab, setTab] = useState<"left" | "right">("left");
   return (
     <div className={cn("flex min-h-0 flex-1 flex-col gap-3", className)}>
+      {/* The outline toggles: the segmented ones' grey words on grey fall just short of 4.5:1. */}
       <ToggleGroup
         aria-label="Which text"
         className="sm:hidden"
@@ -75,7 +76,9 @@ export function TwoTexts({
           const next = value[0];
           if (next === "left" || next === "right") setTab(next);
         }}
+        size="sm"
         value={[tab]}
+        variant="outline"
       >
         <ToggleGroupItem value="left">{left.label}</ToggleGroupItem>
         <ToggleGroupItem value="right">{right.label}</ToggleGroupItem>

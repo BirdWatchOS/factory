@@ -74,6 +74,7 @@ import {
   looksLikeDescriptionMarkdown,
   normalizeDescription,
   parseDescription,
+  refreshFileImages,
   validDoc,
 } from "./extensions";
 import { createFileInserter, type FileInserter } from "./file-image";
@@ -665,6 +666,9 @@ export default function DescriptionEditor({
   const saver = useRef<DescriptionSaver | null>(null);
   const inserter = useRef<FileInserter | null>(null);
   const filesRef = useRef(files);
+  // Files uploaded in this editor: the task carries them once a save sends them, before its files
+  // list says so.
+  const uploadedHere = useRef(new Set<string>());
   const filesOn = useRef(filesEnabled);
   const lastHint = useRef(0);
   const dropAt = useRef<number | null>(null);
@@ -673,8 +677,16 @@ export default function DescriptionEditor({
   useEffect(() => {
     filesRef.current = files;
     filesOn.current = filesEnabled;
+    // The task's files changed (one was removed from the task): its images are drawn again. An
+    // edit during a composition draws them anyway.
+    const current = editorRef.current;
+    if (current && !current.isDestroyed && !current.view.composing) refreshFileImages(current);
   }, [files, filesEnabled]);
 
+  // An image of a file removed from the task shows as its name, as the read-only view shows it.
+  const carried = useStableCallback(
+    (file: string) => filesRef.current.includes(file) || uploadedHere.current.has(file),
+  );
   const status = useStableCallback(onStatus);
   const saved = useStableCallback(onSaved);
   const leave = useStableCallback(onLeave);
@@ -697,6 +709,7 @@ export default function DescriptionEditor({
         placeholder: () => "Add description…",
         trigger,
         taskStatus: (task) => cachedTaskStatus(queryClient, board, task),
+        carried,
       }),
       editorProps: {
         attributes: {
@@ -766,7 +779,10 @@ export default function DescriptionEditor({
         board,
         id,
         existing: () => filesRef.current,
-        onAdded: () => saver.current?.change(),
+        onAdded: () => {
+          for (const file of inserter.current?.added() ?? []) uploadedHere.current.add(file);
+          saver.current?.change();
+        },
       });
       saver.current = new DescriptionSaver({
         board,

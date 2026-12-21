@@ -32,7 +32,11 @@ export interface ConfirmDialogProps {
   /** The confirm button's words: "Delete message". */
   confirmLabel: string;
   cancelLabel?: string;
-  /** A red confirm button. On by default; turn it off for changes that destroy nothing. */
+  /**
+   * A red confirm button (red words on the dialog, the copied button's destructive-outline: white
+   * on the filled red is below the 4.5:1 text contrast). On by default; turn it off for changes
+   * that destroy nothing.
+   */
   destructive?: boolean;
   /**
    * Runs on confirm. When it returns a promise, the dialog waits for it with a spinner, closes
@@ -108,7 +112,7 @@ export function ConfirmDialog({
           <Button
             disabled={pending}
             onClick={() => void confirm()}
-            variant={destructive ? "destructive" : "default"}
+            variant={destructive ? "destructive-outline" : "default"}
             size="default"
           >
             {pending ? <Spinner className="size-4" /> : null}

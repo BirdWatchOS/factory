@@ -572,6 +572,15 @@
   object-fit: contain;
 }
 
+/* A file the task no longer carries: its name, as the read-only view's link shows it. */
+.description-editor .description-image-removed {
+  color: var(--info-foreground);
+  text-decoration-line: underline;
+  text-decoration-color: color-mix(in srgb, currentcolor 40%, transparent);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+}
+
 .description-editor .description-image-blocked,
 .description-editor .description-upload {
   border-radius: 0.25rem;

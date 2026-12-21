@@ -125,15 +125,15 @@ export function MenuList({
       ?.scrollIntoView({ block: "nearest" });
   }, [activeId]);
 
-  // The editor keeps focus, so it names the list and the highlighted row for screen readers.
+  // The editor keeps focus, so it names the list and the highlighted row for screen readers. The
+  // editors are textboxes (with aria-haspopup="listbox"), which may not carry aria-expanded, so
+  // the open list shows through aria-controls alone, and nothing stays once it closes.
   useEffect(() => {
     const dom = editor.view.dom;
-    dom.setAttribute("aria-expanded", "true");
     dom.setAttribute("aria-controls", listId);
     if (activeId === null) dom.removeAttribute("aria-activedescendant");
     else dom.setAttribute("aria-activedescendant", optionId(listId, activeId));
     return () => {
-      dom.setAttribute("aria-expanded", "false");
       dom.removeAttribute("aria-controls");
       dom.removeAttribute("aria-activedescendant");
     };

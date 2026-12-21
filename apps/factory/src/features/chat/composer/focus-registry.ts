@@ -42,6 +42,11 @@ function currentTarget(): Entry | null {
   return mounted.find(usable) ?? null;
 }
 
+/**
+ * Runs after the page's own key handlers (a listener on the window, not in the capture phase), so
+ * a key a shortcut took (C opens New task, which marks it handled) never moves focus to a
+ * composer behind the dialog it opens.
+ */
 function onKeyDown(event: KeyboardEvent) {
   if (!shouldTypeToFocusComposer(event)) return;
   const entry = currentTarget();
@@ -90,7 +95,7 @@ export function registerComposer(
   const entry: Entry = { editor, draftKey, flush, addFiles };
   mounted.push(entry);
   if (mounted.length === 1) {
-    window.addEventListener("keydown", onKeyDown, true);
+    window.addEventListener("keydown", onKeyDown);
     window.addEventListener("paste", onPaste);
   }
   return () => {
@@ -98,7 +103,7 @@ export function registerComposer(
     if (index !== -1) mounted.splice(index, 1);
     if (lastFocused === entry) lastFocused = null;
     if (mounted.length === 0) {
-      window.removeEventListener("keydown", onKeyDown, true);
+      window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("paste", onPaste);
     }
   };

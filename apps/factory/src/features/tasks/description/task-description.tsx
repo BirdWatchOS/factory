@@ -2,7 +2,8 @@
 // editor code and never moves focus. For people who may post in the task, the editor
 // (description-editor.tsx) loads on the first click, Tab or "/" in the description, or after the
 // panel has been idle for 2 s, and swaps in at the same place: the caret lands where the person
-// clicked, and keys typed while it loads are typed into it. Under it, one status line:
+// clicked, and keys typed while it loads are typed into it. Offline, the read-only view stays
+// until the browser is back online and the editor's code loads. Under it, one status line:
 // "Saving…", "Saved", "Edited 5 min ago by Maya" (which opens the history), "Offline — saved on
 // this device", "Maya is editing…", the Compare bar, or why a save was refused. The description
 // is fetched each time the panel opens (it is small), so a reopened task never shows text from
@@ -24,6 +25,7 @@ import { useActorNames } from "~/features/chat/queries";
 import type { FileView } from "~/features/files/file-urls";
 import { api } from "~/lib/api";
 import { errorText, type MessageView, type TaskView } from "~/lib/board";
+import { loadWhenOnline } from "~/lib/chunk-reload";
 
 import { ConflictDialog } from "./conflict-dialog";
 import type { DescriptionEditorHandle, DescriptionEntry } from "./description-editor";
@@ -38,7 +40,8 @@ import {
   type SaveStatus,
 } from "./use-description-save";
 
-const DescriptionEditor = lazy(() => import("./description-editor"));
+// Offline, the editor's code waits for the network, and the read-only view stays until it loads.
+const DescriptionEditor = lazy(() => loadWhenOnline(() => import("./description-editor")));
 
 /** The editor loads after the panel has been idle this long, for people who may edit. */
 export const IDLE_LOAD_MS = 2_000;

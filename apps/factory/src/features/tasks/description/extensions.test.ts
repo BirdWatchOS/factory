@@ -18,6 +18,7 @@ import {
   loadDescription,
   normalizeDescription,
   parseDescription,
+  refreshFileImages,
   refreshTaskReferences,
   taskReferencesIn,
   validDoc,
@@ -362,5 +363,40 @@ describe("#12 task links", () => {
     expect(glyphs()).toEqual(["task-12-done", "task-13-todo"]);
     // The glyph is drawn only: the Markdown keeps the plain reference.
     expect(getDescriptionMarkdown(editor)).toBe("See #12 and #13, not `#12`.");
+  });
+});
+
+describe("images of files removed from the task", () => {
+  it("are marked so the editor draws them as their names, and follow the task's files", () => {
+    const carried = new Set(["att_aaaaaaaaaaaaaaaa", "att_bbbbbbbbbbbbbbbb"]);
+    const editor = new Editor({
+      content: EMPTY_DOC,
+      extensions: descriptionExtensions({
+        placeholder: () => "",
+        trigger: createTriggerStore(),
+        carried: (file) => carried.has(file),
+      }),
+    });
+    open.push(editor);
+    editor.view.updateState(editor.state.reconfigure({ plugins: editor.extensionManager.plugins }));
+    const text =
+      "Before ![a.png](/api/files/att_aaaaaaaaaaaaaaaa) and ![b.png](/api/files/att_bbbbbbbbbbbbbbbb)";
+    loadDescription(editor, text);
+    // The editor runs headless here: what it draws is read from the marks' specs.
+    const marks = () => {
+      const plugin = editor.state.plugins.find((p) =>
+        (p as unknown as { key: string }).key.startsWith("descriptionFileImages"),
+      );
+      const set = plugin?.getState(editor.state) as DecorationSet | undefined;
+      return (set?.find() ?? []).map(
+        (decoration) => (decoration.spec as { carried: boolean }).carried,
+      );
+    };
+    expect(marks()).toEqual([true, true]);
+    carried.delete("att_bbbbbbbbbbbbbbbb");
+    refreshFileImages(editor);
+    expect(marks()).toEqual([true, false]);
+    // Only the look changes: the Markdown keeps the image as written.
+    expect(getDescriptionMarkdown(editor)).toBe(text);
   });
 });

@@ -149,6 +149,29 @@ describe("the selection's list", () => {
     useSelectionStore.getState().clear();
   });
 
+  it("keeps every task of a Shift+click range, also once no loaded list holds them", () => {
+    const store = useSelectionStore.getState();
+    store.enter("tasks:main:range");
+    // A click on 1, then a Shift+click on 3: the rows give only the two clicked tasks.
+    store.set(toggleRow(NO_SELECTION, "1"), [task("1")]);
+    useSelectionStore
+      .getState()
+      .set(selectRange(useSelectionStore.getState().selection, ["1", "2", "3"], "3"), [task("3")]);
+    // The list's next check sees all three in the cache and keeps their copies.
+    const cached = new Map(["1", "2", "3"].map((id) => [id, task(id)]));
+    useSelectionStore.getState().keep(() => true, cached);
+    expect(Object.keys(useSelectionStore.getState().known).toSorted()).toEqual(["1", "2", "3"]);
+    // A change moves them to In Review, where no list is loaded yet.
+    const moved = ["1", "2", "3"].map((id) => task(id, { status: "in_review" }));
+    useSelectionStore.getState().remember(moved);
+    const state = useSelectionStore.getState();
+    expect(state.known["2"]?.task?.status).toBe("in_review");
+    // Nothing new: the same object, so the bar does not draw again.
+    useSelectionStore.getState().keep(() => true, new Map());
+    expect(useSelectionStore.getState().known).toBe(state.known);
+    useSelectionStore.getState().clear();
+  });
+
   it("Escape (clear) empties it", () => {
     const store = useSelectionStore.getState();
     store.set(toggleRow(NO_SELECTION, "2"), [task("2")], true);

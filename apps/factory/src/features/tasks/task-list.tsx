@@ -304,8 +304,9 @@ class RowsSnapshot {
 }
 
 /**
- * While `on`, the loaded tasks that fit a group's first page (data/optimistic.ts cachedTasksFor),
- * kept in step with the cache: a group a change to many tasks just filled shows its rows at once.
+ * While `on`, the loaded tasks and the tasks a change just moved that fit a group's first page
+ * (data/optimistic.ts cachedTasksFor), kept in step with the cache: a group a change to many tasks
+ * just filled shows its rows at once, also when it was not on screen before.
  */
 function useCachedRows(board: string, args: TasksArgs, on: boolean): readonly TaskSummary[] {
   const queryClient = useQueryClient();
