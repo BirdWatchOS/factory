@@ -34,6 +34,8 @@ import {
 import { taskPriorityLabel } from "~/components/task-priority";
 import { taskStatusLabel } from "~/components/task-status";
 
+import { restoreFocusAfterUndo } from "./task-keys";
+
 /** What a person changes on one task from a menu or a key. */
 export interface TaskFields {
   status?: TaskStatus;
@@ -158,6 +160,21 @@ export function changedSinceBy(
   return event?.by?.actor ?? null;
 }
 
+/**
+ * What the toast says when a change of #id was refused: "You're offline. #12 was not changed."
+ * when the browser is offline or the request never reached the server, else the server's reason.
+ */
+export function changeErrorTitle(
+  id: string,
+  error: unknown,
+  online: boolean = typeof navigator === "undefined" || navigator.onLine,
+): string {
+  if (!online) return `You're offline. #${id} was not changed.`;
+  // fetch rejects with a TypeError when the request could not be sent at all.
+  if (error instanceof TypeError) return `Couldn't reach the server. #${id} was not changed.`;
+  return errorText(error);
+}
+
 /** The toast when Undo is refused because the task changed since: "Maya changed #12 since". */
 export function undoRefusedTitle(id: string, who: string | null): string {
   return `${who ?? "Someone"} changed #${id} since; not undone.`;
@@ -209,13 +226,23 @@ export function useUpdateTask(): (
     };
     let toast: string | null = null;
     if (undo) {
+      // What had focus before Undo was pressed (a press focuses the toast's button, or, in
+      // Safari, nothing), so focus goes back there and not to the page.
+      let focusedBefore: Element | null = null;
       toast = toastManager.add({
         type: "success",
         title: changeToastTitle(root.id, before, after, nameOf, me),
         timeout: UNDO_MS,
         actionProps: {
           children: "Undo",
+          onPointerDown: () => {
+            focusedBefore = document.activeElement;
+          },
+          onFocus: (event) => {
+            focusedBefore ??= event.relatedTarget;
+          },
           onClick: () => {
+            restoreFocusAfterUndo(focusedBefore, root.board, root.id);
             if (toast) toastManager.close(toast);
             send(undo).catch((error: unknown) => {
               toastManager.add({
@@ -223,7 +250,7 @@ export function useUpdateTask(): (
                 title:
                   errorCode(error) === "task_changed"
                     ? undoRefusedTitle(root.id, whoChanged())
-                    : errorText(error),
+                    : changeErrorTitle(root.id, error),
               });
             });
           },
@@ -232,7 +259,7 @@ export function useUpdateTask(): (
     }
     send(args).catch((error: unknown) => {
       if (toast) toastManager.close(toast);
-      toastManager.add({ type: "error", title: errorText(error) });
+      toastManager.add({ type: "error", title: changeErrorTitle(root.id, error) });
     });
   };
 }

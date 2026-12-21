@@ -34,6 +34,7 @@ import {
   countsArgs,
   emptyKind,
   emptyText,
+  filteredCounts,
   listGroups,
   NO_FILTERS,
   taskSummary,
@@ -65,7 +66,6 @@ export function TasksPage() {
     ...taskQueries.list(board, countsArgs(search)),
     placeholderData: keepPreviousData,
   });
-  const boardCounts = useQuery(taskQueries.counts(board));
   const actors: FilterActor[] = (useQuery(q.mentionables(board)).data ?? []).map((option) => ({
     actor: option.actor,
     name: option.name,
@@ -169,7 +169,9 @@ export function TasksPage() {
     >
       <PageHeading
         title="Tasks"
-        description={taskSummary(boardCounts.data?.counts)}
+        description={
+          counts.data ? taskSummary(filteredCounts(search, counts.data.counts)) : undefined
+        }
         className="mb-4"
       />
       <TaskToolbar

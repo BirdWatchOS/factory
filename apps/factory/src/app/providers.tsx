@@ -10,6 +10,7 @@ import { type ReactNode, Suspense, useEffect, useState } from "react";
 import { retryDelay, shouldRetry } from "~/data/retry";
 import { handleChunkLoadErrors } from "~/lib/chunk-reload";
 import { NavigationEvents } from "~/lib/router";
+import { toastPosition, useToastPlace } from "~/lib/toast-place";
 
 function newQueryClient(): QueryClient {
   return new QueryClient({
@@ -31,6 +32,12 @@ function newQueryClient(): QueryClient {
   });
 }
 
+/** The toasts, placed so they never cover the top bar or a page's toolbar (lib/toast-place.ts). */
+function AppToasts({ children }: { children: ReactNode }) {
+  const panelOpen = useToastPlace((state) => state.panelOpen);
+  return <ToastProvider position={toastPosition(panelOpen)}>{children}</ToastProvider>;
+}
+
 export function Providers({ children }: { children: ReactNode }) {
   // One query client for the life of the tab.
   const [queryClient] = useState(newQueryClient);
@@ -41,9 +48,9 @@ export function Providers({ children }: { children: ReactNode }) {
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>
         <SharedTooltipProvider>
-          <ToastProvider>
+          <AppToasts>
             <AnchoredToastProvider>{children}</AnchoredToastProvider>
-          </ToastProvider>
+          </AppToasts>
         </SharedTooltipProvider>
       </TooltipProvider>
       <Suspense fallback={null}>

@@ -13,7 +13,7 @@ vi.mock("~/components/avatar", () => ({
 }));
 vi.mock("~/components/time", () => ({ RelativeTime: () => <time>2h</time> }));
 
-import { historyWords, mergeTaskHistory, type TaskEvent } from "./task-history";
+import { convertedWas, historyWords, mergeTaskHistory, type TaskEvent } from "./task-history";
 import { TaskHistoryRow } from "./task-history-row";
 
 const names = new Map([
@@ -66,7 +66,46 @@ describe("historyWords", () => {
     );
     expect(
       words(event("task.status_changed", { from: null, to: "todo" }, 1, null, "converted")),
-    ).toBe("Status set to Todo when tasks got statuses");
+    ).toBe("Moved to Todo when tasks got statuses.");
+  });
+
+  it("says what a converted task was before tasks got statuses", () => {
+    const converted = (was: Record<string, unknown>, to = "todo") =>
+      historyWords(
+        event("task.status_changed", { from: null, to, was }, 1, null, "converted"),
+        nameOf,
+      );
+    // Task #13 on dev: it was ready, with nobody assigned.
+    expect(converted({ state: "ready", hold: null, reason: null, assignee: null })).toEqual({
+      sentence: "Moved to Todo when tasks got statuses. It was ready.",
+      system: true,
+    });
+    expect(
+      converted({ state: "failed", hold: null, reason: "The build broke", assignee: "user:maya" })
+        ?.sentence,
+    ).toBe(
+      "Moved to Todo when tasks got statuses. It was failed: The build broke, assigned to Maya.",
+    );
+    expect(
+      converted(
+        {
+          state: "blocked",
+          hold: { kind: "awaiting_approval", reason: "Check the plan", by: "user:toan" },
+          reason: null,
+          assignee: null,
+        },
+        "in_review",
+      )?.sentence,
+    ).toBe(
+      "Moved to In Review when tasks got statuses. It was waiting for approval: Check the plan.",
+    );
+    expect(converted({ state: "waiting" })?.sentence).toBe(
+      "Moved to Todo when tasks got statuses. It was waiting for its blockers.",
+    );
+    expect(convertedWas({ state: "failed", reason: "x".repeat(300) }, nameOf)).toHaveLength(
+      "failed: ".length + 120,
+    );
+    expect(convertedWas(null, nameOf)).toBeNull();
   });
 
   it("leaves out the task's creation, which the opening post shows", () => {

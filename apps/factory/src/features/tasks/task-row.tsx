@@ -2,7 +2,8 @@
 // linked threads, labels, the assignee and when it last changed. The priority icon, the status
 // glyph and the assignee avatar are buttons that open their menus; the rest of the row opens
 // the task. S, P, A and I act on the focused row (task-keys.ts). At phone width the row keeps
-// the priority, the status, the title and the assignee.
+// the priority, the status, the title and the assignee; on touch screens its buttons have 44 px
+// touch targets.
 // After t3code@cba2f06 apps/web/src/components/issue/IssueRow.tsx and
 // apps/web/src/components/pullRequest/PullRequestListRow.tsx (title, metadata, trailing signals).
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
@@ -73,7 +74,9 @@ export function TaskRow({ summary, selected }: { summary: TaskSummary; selected:
   return (
     <div
       className={cn(
-        "group/task relative flex h-10 items-center gap-1.5 px-2 sm:gap-2 sm:px-3",
+        // On touch screens the row is 44 px tall and its buttons sit 44 px apart, so each
+        // button's touch target (task-menus.tsx) is 44 px without overlapping the next.
+        "group/task relative flex h-10 items-center gap-1.5 px-2 sm:gap-2 sm:px-3 pointer-coarse:h-11 pointer-coarse:gap-5",
         selected
           ? "bg-selection-surface ring-1 ring-inset ring-primary/25 dark:ring-primary/35 [overflow-anchor:none]"
           : "hover:bg-accent/60",

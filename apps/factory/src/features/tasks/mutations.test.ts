@@ -4,6 +4,7 @@ import { newTaskView } from "~/data/optimistic";
 import type { TaskView } from "~/lib/board";
 
 import {
+  changeErrorTitle,
   changedFields,
   changedSinceBy,
   changeToastTitle,
@@ -113,5 +114,22 @@ describe("a refused Undo", () => {
       changedSinceBy([event(NOW - 10, "user:maya"), event(NOW + 5, null)], NOW, me),
     ).toBeNull();
     expect(undoRefusedTitle("12", null)).toBe("Someone changed #12 since; not undone.");
+  });
+});
+
+describe("a refused change", () => {
+  it("says the app is offline, not that something went wrong", () => {
+    expect(changeErrorTitle("12", new TypeError("Failed to fetch"), false)).toBe(
+      "You're offline. #12 was not changed.",
+    );
+    expect(changeErrorTitle("12", new Error("anything"), false)).toBe(
+      "You're offline. #12 was not changed.",
+    );
+    expect(changeErrorTitle("12", new TypeError("Failed to fetch"), true)).toBe(
+      "Couldn't reach the server. #12 was not changed.",
+    );
+    expect(changeErrorTitle("12", new Error("boom"), true)).toBe(
+      "Something went wrong. Try again.",
+    );
   });
 });

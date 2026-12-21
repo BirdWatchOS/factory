@@ -49,6 +49,69 @@ function list(value: unknown): string[] {
     : [];
 }
 
+/** The longest reason a converted task's history row quotes. */
+const REASON_MAX = 120;
+
+function shortReason(value: unknown): string | null {
+  const reason = text(value);
+  if (!reason) return null;
+  return reason.length > REASON_MAX ? `${reason.slice(0, REASON_MAX - 1).trimEnd()}…` : reason;
+}
+
+/** What an old hold meant, in words. */
+function holdWords(kind: string | null): string {
+  switch (kind) {
+    case "awaiting_approval":
+      return "waiting for approval";
+    case "needs_input":
+      return "waiting for an answer";
+    case "edited":
+      return "on hold after its brief was edited";
+    default:
+      return "on hold";
+  }
+}
+
+/**
+ * What a task was before tasks got statuses, from its converted event's `was` ({ state, hold,
+ * reason, assignee }): "ready", "failed: the build broke", "on hold, assigned to Maya". Null
+ * when the event says nothing.
+ */
+export function convertedWas(was: unknown, nameOf: (actor: string) => string): string | null {
+  if (!was || typeof was !== "object") return null;
+  const { state, hold, reason, assignee } = was as Record<string, unknown>;
+  const holdInfo = hold && typeof hold === "object" ? (hold as Record<string, unknown>) : null;
+  let words: string | null = null;
+  switch (text(state)) {
+    case null:
+      break;
+    case "waiting":
+      words = "waiting for its blockers";
+      break;
+    case "ready":
+      words = "ready";
+      break;
+    case "claimed":
+      words = "claimed";
+      break;
+    case "blocked":
+      words = holdWords(text(holdInfo?.kind));
+      break;
+    case "failed":
+      words = "failed";
+      break;
+    default:
+      words = text(state);
+  }
+  const why = shortReason(holdInfo?.reason) ?? shortReason(reason);
+  if (words && why && (text(state) === "failed" || text(state) === "blocked")) {
+    words = `${words}: ${why}`;
+  }
+  const who = text(assignee);
+  if (who) words = words ? `${words}, assigned to ${nameOf(who)}` : `assigned to ${nameOf(who)}`;
+  return words;
+}
+
 /** What a history row says: after the person's name, or a whole line when `system`. */
 export interface HistoryWords {
   sentence: string;
@@ -73,8 +136,9 @@ export function historyWords(
       const to = statusOf(payload.to);
       if (!to) return { sentence: system ? "Status changed" : "changed status", system };
       if (event.cause === "converted") {
+        const was = convertedWas(payload.was, nameOf);
         return {
-          sentence: `Status set to ${taskStatusLabel(to)} when tasks got statuses`,
+          sentence: `Moved to ${taskStatusLabel(to)} when tasks got statuses.${was ? ` It was ${was}.` : ""}`,
           system: true,
         };
       }
