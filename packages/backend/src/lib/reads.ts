@@ -964,7 +964,13 @@ export async function listTasks(
   const sort = sortOf(f.sort);
   const after = f.next ? decodeTaskCursor(f.next, sort.length) : null;
   const base = taskFilterSql(board, caller, f);
-  const byStatus = sql`t.status = any(${statuses}::text[])`;
+  // One status (each status group of the Tasks page) is an equality, so Postgres reads the page
+  // in order from that status's index (tasks_board_status_changed, migration 0013) and stops at
+  // the limit; with any() of a list it sorts every row of the status first.
+  const byStatus =
+    statuses.length === 1
+      ? sql`t.status = ${statuses[0]!}::text`
+      : sql`t.status = any(${statuses}::text[])`;
   const byPriority = priorities === null ? sql`true` : sql`t.priority = any(${priorities}::int[])`;
   const from = sql`from tasks t join messages m on m.board_id = t.board_id and m.n = t.n`;
   const order = sql.join(sort.map((c) => sql.raw(`${c.expr} ${c.desc ? "desc" : "asc"}`)));

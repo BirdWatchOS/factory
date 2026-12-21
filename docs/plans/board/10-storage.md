@@ -147,7 +147,10 @@ case-insensitive substring match on title or text ([P88](../../design/decisions.
 `0008_task_status.sql` adds `status`, `priority` and the person `assignee` to `tasks`, with
 `tasks_board_status` (`board_id`, `status`, `n`), `tasks_board_status_updated` and
 `tasks_board_priority` for the task lists and their sorts, and `tasks_board_assignee_status`
-(`board_id`, `assignee`, `status`) for the inbox's assigned tasks. `events_board_subject` serves a
+(`board_id`, `assignee`, `status`) for the inbox's assigned tasks. `0013_task_status_changed_index.sql`
+adds `tasks_board_status_changed` (`board_id`, `status`, the time of the last status change,
+`n`), so Done and Canceled read their newest finished tasks in order from the index. A list of one
+status asks for it with `=`, which lets Postgres use that order. `events_board_subject` serves a
 task's history. The same migration removed the stored claim token hashes from the log. Until
 `0012` drops them, the old `state`, `epoch`, `claim`, `hold`, `result`, `reason` and
 `assignee_principal` columns stay, unread and unwritten by the code, and the trigger
