@@ -12,8 +12,10 @@
 //   that session's conflict draft: its text is in the saved one.
 // - Every description save raises the root message's revision too, so an edit through
 //   PATCH messages/<id> or edit_message that names the revision it read conflicts as well.
-// - Squashing: a save by the same author within 10 minutes of the start of their open edit
-//   version, with no other version since, continues that version instead of adding one.
+// - Squashing: a save by the same author in the same editing session within 10 minutes of the
+//   start of their open edit version, with no other version and no refused draft of that session
+//   since, continues that version instead of adding one. Any other save adds a version, so every
+//   saved text stays in history (Keep mine after a conflict, the same person's other tab).
 // - A light save (lightSave) only continues the open version, with the same files and mentions:
 //   it locks the task's row, not the board, appends no event, keeps the root's version and sends
 //   only a description hint. Every other save is a board write (writeDescription): the board's
@@ -192,20 +194,40 @@ export async function getDescription(
   return viewOf(root, task, await openVersion(db, board, n));
 }
 
-/** Whether this save may continue the caller's open version. */
-function continues(
+/**
+ * Whether this save may continue the caller's open version, which overwrites that version's text.
+ * Only a save that saw that text may: the same author in the same editing session (an API caller
+ * sends none), within 10 minutes of its start, with no conflict draft of that session since it
+ * started. So the same person's other tab, or a Keep mine after a conflict, adds a version of its
+ * own and the text it replaces stays in history.
+ */
+async function continues(
+  db: Db,
+  board: Board,
+  n: number,
   open: TaskDescriptionVersion | null,
   actor: string,
   now: number,
   input: SaveInput,
-): open is TaskDescriptionVersion {
-  return (
-    !input.restoredFrom &&
-    open !== null &&
-    open.kind === "edit" &&
-    open.author === actor &&
-    now - open.startedAt < SQUASH_MS
+): Promise<boolean> {
+  if (
+    input.restoredFrom ||
+    open === null ||
+    open.kind !== "edit" ||
+    open.author !== actor ||
+    (open.editingSession ?? null) !== (input.session ?? null) ||
+    now - open.startedAt >= SQUASH_MS
+  ) {
+    return false;
+  }
+  const refused = await db.maybe<{ id: string }>(
+    sql`select id from task_description_versions
+        where board_id = ${board.id} and task_n = ${n} and kind = 'conflict_draft'
+          and author = ${actor} and editing_session is not distinct from ${input.session ?? null}::text
+          and saved_at >= ${open.startedAt}
+        limit 1`,
   );
+  return refused === null;
 }
 
 /**
@@ -372,6 +394,17 @@ async function ensureFirstVersion(
   });
 }
 
+/**
+ * Before a task root's files change outside a description save (Remove from task, or an edit of
+ * its files): a task with no history yet gets its first version, listing the files it has now, so
+ * a removed file stays while history lists it and a restore brings it back.
+ */
+export async function keepFilesInHistory(w: BoardWrite, n: number): Promise<void> {
+  const task = await findTaskRow(w.db, w.board, n);
+  const root = await findMessage(w.db, w.board, n);
+  await ensureFirstVersion(w.db, w.board, task, root, await rootFiles(w.db, w.board, n));
+}
+
 /** Writes the version this save makes or continues; returns its ID. */
 async function writeVersion(
   db: Db,
@@ -386,10 +419,11 @@ async function writeVersion(
   now: number,
 ): Promise<string> {
   const at = await nextSavedAt(db, board, n, now);
-  if (continues(open, actor, now, input)) {
+  if (open && (await continues(db, board, n, open, actor, now, input))) {
     await db.patch("task_description_versions", open.id, {
       text,
-      files: [...files],
+      // A version keeps the files it listed: one removed from the task meanwhile stays kept.
+      files: union(open.files, files),
       revision,
       savedAt: at,
     });
@@ -404,7 +438,8 @@ async function writeVersion(
     files: [...files],
     author: actor,
     editingSession: input.session ?? null,
-    startedAt: now,
+    // Not before the save it follows (a conflict draft in the same millisecond).
+    startedAt: at,
     savedAt: at,
     restoredFrom: input.restoredFrom ?? null,
   });
@@ -501,7 +536,11 @@ export async function lightSave(
     await clearSessionDraft(db, board, n, caller.actor, input.session);
     return { kind: "saved", description: viewOf(root, task, open), version: open?.id ?? "" };
   }
-  if (!sameSet(resolved.mentions, root.mentions) || !continues(open, caller.actor, now, input)) {
+  if (
+    !sameSet(resolved.mentions, root.mentions) ||
+    !open ||
+    !(await continues(db, board, n, open, caller.actor, now, input))
+  ) {
     return { kind: "board_write" };
   }
   const next = revision + 1;
@@ -511,7 +550,6 @@ export async function lightSave(
     revision: root.revision + 1,
   });
   await db.patch("tasks", task.id, { descriptionRevision: next });
-  await clearSessionDraft(db, board, n, caller.actor, input.session);
   const version = await writeVersion(
     db,
     board,
@@ -524,6 +562,7 @@ export async function lightSave(
     next,
     now,
   );
+  await clearSessionDraft(db, board, n, caller.actor, input.session);
   const hint: LiveHint = { kind: "description", task: String(n), revision: next, by: caller.actor };
   const topic = boardTopic(board.key);
   ctx.after(async () => await getRuntime().publishHint?.(topic, hint));

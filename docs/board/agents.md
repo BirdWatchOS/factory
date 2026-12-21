@@ -173,6 +173,7 @@ toward the upload limit. Over a limit the error is `429 rate_limited` with `retr
 | `create_task`           | Create with `title`, optional `description`, `status`, `assignee`, `priority`, `blockedBy`.  | `POST tasks`                                        |
 | `create_tasks`          | Up to 100 standalone tasks with titles, descriptions, links and blockers; no channel.        | `POST tasks/batch`                                  |
 | `update_task`           | Change a task's status, assignee, priority, title or blockers, only if it is as you read it. | `POST tasks/<id>/update`, `tasks/<id>/blockers`     |
+| `bulk_update_tasks`     | Change 1 to 100 tasks at once; one result per task, and some may fail while others change.   | `POST tasks/bulk`                                   |
 | `edit_task_description` | Replace a task's description, with the `revision` it started from.                           | `POST tasks/<id>/description`                       |
 | `link`                  | Link two roots with `from` and `to`.                                                         | `POST links`                                        |
 | `unlink`                | Remove a link with `from` and `to`.                                                          | `POST links/delete`                                 |

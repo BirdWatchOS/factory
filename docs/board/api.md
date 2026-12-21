@@ -506,8 +506,7 @@ Rules:
   and `label`), and labels with other fields also need `label`. The answer is `200` with one
   result per change, in the order sent: `{ "id", "ok": true, "task": Message }` or
   `{ "id", "ok": false, "error": { "code", "message", "task"? } }`. Some can fail while the
-  others change: a missing or unreadable task (`message_not_found`), a deleted one
-  (`message_deleted`), a refused right (`forbidden`), a bad assignee (`not_assignable`), an
+  others change: a missing, unreadable or deleted task (`not_found`), a refused right (`forbidden`), a bad assignee (`not_assignable`), an
   expect value that no longer holds (`task_changed`, with the task as it is now in
   `error.task`), or a label `if` that no longer holds (`label_conflict`). A failed change leaves
   its task as it was. Only a bad request fails the whole call, with nothing changed: no changes,

@@ -404,7 +404,15 @@ function MarkdownInput({
   if (type !== "checkbox") return <input type={type} {...props} />;
   return (
     <span className="markdown-task-checkbox">
-      <input {...props} checked={checked === true} className="sr-only" readOnly type="checkbox" />
+      <input
+        // A read-only box has no label of its own: name it, so it is not an unnamed control.
+        aria-label="Checklist item"
+        {...props}
+        checked={checked === true}
+        className="sr-only"
+        readOnly
+        type="checkbox"
+      />
       <CheckboxMark checked={checked === true} />
     </span>
   );

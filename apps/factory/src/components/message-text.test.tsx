@@ -300,7 +300,7 @@ describe("channel description mentions", () => {
     );
     expect(html.match(/data-slot="mention"/g)).toHaveLength(2);
     expect(html).toContain("bg-info/10 text-info-foreground");
-    expect(html).toContain("bg-warning/20 text-warning-foreground");
+    expect(html).toContain("bg-warning/20 text-foreground");
     expect(html).toContain("@sofia");
     expect(html).toContain("@avery");
     expect(html).not.toContain("<p");

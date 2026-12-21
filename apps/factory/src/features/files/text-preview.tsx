@@ -26,6 +26,7 @@ import { MessageText } from "~/components/message-text";
 import { FILE_ICONS, fileIconName, formatFileSize, languageFor, wrapsLines } from "./file-icons";
 import { downloadUrl, fetchFileLink, type FileView, openUrl } from "./file-urls";
 import { ATTACHMENT_GROUP, hoverActionLabels } from "./hover-actions";
+import { RemoveFileButton } from "./remove-file";
 import { useInView } from "./use-in-view";
 
 /** The bytes a text card reads: the first 64 KB. */
@@ -219,6 +220,7 @@ export function TextAttachment({
           >
             <DownloadIcon aria-hidden="true" className="size-3" />
           </SharedTooltipTrigger>
+          <RemoveFileButton file={file} />
         </span>
       </div>
       <div

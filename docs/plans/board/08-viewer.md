@@ -300,7 +300,7 @@ was opened), "board only" markers and the hover actions (OrcDev's video, 5:20)._
 - `@` opens actor completion from people and agents the person can see.
 - Attach by button, paste or drop.
 
-**Proposed (P109).** The reply composer lives only in thread and task panels. The New thread and New task dialogs reuse its editor. Enter sends and Shift+Enter adds a line
+**Proposed (P109).** The reply composer lives only in thread and task panels. The New thread dialog reuses its editor; the New task dialog uses the task description editor, without autosave. Enter sends and Shift+Enter adds a line
 break; on an empty quoted line it leaves the quote (on touch screens and in code blocks, Mod+Enter
 sends). Typing ` ``` ` or ` ```ts ` and then Enter starts a code block. It has `@` completion that makes
 chips, `:name` emoji completion, a formatting toolbar with shortcuts, and a 10,000-character

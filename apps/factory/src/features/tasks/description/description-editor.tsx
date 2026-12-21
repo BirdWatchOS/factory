@@ -12,7 +12,7 @@ import { SharedTooltipTrigger } from "@birdwatch/factory-ui/src/vendor/t3code/co
 import { Toggle } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/toggle";
 import { useMediaQuery } from "@birdwatch/factory-ui/src/vendor/t3code/hooks/useMediaQuery";
 import { useStableCallback } from "@birdwatch/factory-ui/src/vendor/t3code/hooks/useStableCallback";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Editor } from "@tiptap/core";
 import type { EditorView } from "@tiptap/pm/view";
 import { EditorContent, useEditor, useEditorState } from "@tiptap/react";
@@ -72,10 +72,15 @@ import {
   loadDescription,
   looksLikeDescriptionMarkdown,
   normalizeDescription,
+  parseDescription,
+  refreshTaskReferences,
+  taskReferencesIn,
+  validDoc,
 } from "./extensions";
 import { createFileInserter, type FileInserter } from "./file-image";
 import { mergeDescriptions } from "./merge";
 import { filterSlashItems, type SlashStorage } from "./slash-menu";
+import { cachedTaskStatus, hasTaskReference, useTaskStatuses } from "./task-ref-status";
 import { filterTasks } from "./task-ref-suggestion";
 import {
   clearStoredDraft,
@@ -131,18 +136,18 @@ export interface DescriptionEditorProps {
   fallback: ReactNode;
   /** Status changes, for the status line under the editor. */
   onStatus: (status: SaveStatus) => void;
-  /** A confirmed save. */
-  onSaved: (description: DescriptionView) => void;
+  /** A confirmed save; `files`: it changed the task's files (added ones, or a restore). */
+  onSaved: (description: DescriptionView, files: boolean) => void;
   /** Where focus goes after Escape, so a second Escape closes the panel. */
   onLeave: () => void;
   ref?: Ref<DescriptionEditorHandle>;
 }
 
-const EDITOR_CLASS =
+export const EDITOR_CLASS =
   "composer-tiptap description-editor block min-h-6 whitespace-pre-wrap wrap-break-word bg-transparent text-sm leading-6 text-foreground focus:outline-none max-sm:pointer-coarse:text-base";
 
 /** Tiptap puts the editor on its view's DOM node. */
-function editorOf(view: EditorView): Editor | null {
+export function editorOf(view: EditorView): Editor | null {
   return (view.dom as HTMLElement & { editor?: Editor }).editor ?? null;
 }
 
@@ -177,6 +182,52 @@ function replaceText(editor: Editor, markdown: string, onLater: () => void): voi
     }, 0);
   };
   dom.addEventListener("compositionend", done);
+}
+
+/**
+ * A paste into a description editor: files upload into the text (`inserter`, null with files
+ * turned off), and Markdown text is parsed. False leaves the paste to the editor.
+ */
+export function pasteIntoDescription(
+  view: EditorView,
+  event: ClipboardEvent,
+  { plain, inserter }: { plain: boolean; inserter: FileInserter | null },
+): boolean {
+  const data = event.clipboardData;
+  if (!data) return false;
+  // With files turned off, a pasted file is not taken; text still pastes.
+  if (data.files.length > 0 && inserter) {
+    const picked = takePastedFiles(data);
+    if (picked) {
+      event.preventDefault();
+      inserter.insert(picked, { pasted: true });
+      return true;
+    }
+  }
+  const text = data.getData("text/plain");
+  if (plain || insideCode(view) || data.getData("text/html") !== "") return false;
+  if (!looksLikeDescriptionMarkdown(text) && !hasTable(text)) return false;
+  const editor = editorOf(view);
+  if (!editor) return false;
+  event.preventDefault();
+  if (hasTable(text)) {
+    toastManager.add({ type: "info", title: "Tables aren't supported yet; kept as text." });
+  }
+  // Parsed and made valid here: TipTap would insert the parse unchecked (parseDescription).
+  return editor.commands.insertContent(parseDescription(editor, text).content);
+}
+
+/** Makes the first doc valid: Markdown can parse to content the schema refuses (validDoc). */
+export function repairFirstDoc(editor: Editor): void {
+  const first = editor.state.doc;
+  const valid = validDoc(editor.schema, first);
+  if (valid === first) return;
+  editor.view.dispatch(
+    editor.state.tr
+      .replaceWith(0, first.content.size, valid.content)
+      .setMeta("addToHistory", false)
+      .setMeta("preventUpdate", true),
+  );
 }
 
 /** Puts the caret where the person clicked (or at the end) and types what they typed meanwhile. */
@@ -296,7 +347,7 @@ function SlashMenu({
   );
 }
 
-function DescriptionMenus({
+export function DescriptionMenus({
   board,
   editor,
   trigger,
@@ -328,7 +379,7 @@ function DescriptionMenus({
  * Where the menus open: a strip at the caret's line, as wide as a menu, so they open just above
  * the text being typed. At phone width, the toolbar above the keyboard.
  */
-function useCaretAnchor(
+export function useCaretAnchor(
   editor: Editor | null,
   trigger: TriggerStore,
   box: HTMLElement | null,
@@ -452,7 +503,7 @@ function useActiveTools(editor: Editor, tools: readonly Tool[]): Record<string, 
 }
 
 /** Over selected text, on desktop: marks, a link, a heading and a checklist. */
-function SelectionToolbar({ editor, onLink }: { editor: Editor; onLink: () => void }) {
+export function SelectionToolbar({ editor, onLink }: { editor: Editor; onLink: () => void }) {
   const tools = [...MARK_TOOLS, ...BLOCK_TOOLS];
   const active = useActiveTools(editor, tools);
   return (
@@ -508,7 +559,7 @@ function useKeyboardInset(enabled: boolean): number {
 }
 
 /** At phone width, while the editor has focus: a toolbar fixed above the keyboard. */
-function PhoneToolbar({
+export function PhoneToolbar({
   editor,
   onImage,
   barRef,
@@ -584,6 +635,8 @@ export default function DescriptionEditor({
 }: DescriptionEditorProps) {
   const filesEnabled = useFilesEnabled();
   const phone = useMediaQuery("max-sm");
+  const queryClient = useQueryClient();
+  useTaskStatuses(board, hasTaskReference(server.text));
   const [trigger] = useState(createTriggerStore);
   const [session] = useState(newSession);
   const [box, setBox] = useState<HTMLDivElement | null>(null);
@@ -627,7 +680,11 @@ export default function DescriptionEditor({
   const [setup] = useState(() => {
     let plainPaste = false;
     return {
-      extensions: descriptionExtensions({ placeholder: () => "Add description…", trigger }),
+      extensions: descriptionExtensions({
+        placeholder: () => "Add description…",
+        trigger,
+        taskStatus: (task) => cachedTaskStatus(queryClient, board, task),
+      }),
       editorProps: {
         attributes: {
           class: EDITOR_CLASS,
@@ -665,27 +722,10 @@ export default function DescriptionEditor({
         handlePaste: (view: EditorView, event: ClipboardEvent) => {
           const plain = plainPaste;
           plainPaste = false;
-          const data = event.clipboardData;
-          if (!data) return false;
-          // With files turned off, a pasted file is not taken; text still pastes.
-          if (data.files.length > 0 && inserter.current && filesOn.current) {
-            const picked = takePastedFiles(data);
-            if (picked) {
-              event.preventDefault();
-              inserter.current.insert(picked, { pasted: true });
-              return true;
-            }
-          }
-          const text = data.getData("text/plain");
-          if (plain || insideCode(view) || data.getData("text/html") !== "") return false;
-          if (!looksLikeDescriptionMarkdown(text) && !hasTable(text)) return false;
-          const editor = editorOf(view);
-          if (!editor) return false;
-          event.preventDefault();
-          if (hasTable(text)) {
-            toastManager.add({ type: "info", title: "Tables aren't supported yet; kept as text." });
-          }
-          return editor.commands.insertContent(text, { contentType: "markdown" });
+          return pasteIntoDescription(view, event, {
+            plain,
+            inserter: filesOn.current ? inserter.current : null,
+          });
         },
       },
     };
@@ -701,6 +741,8 @@ export default function DescriptionEditor({
     editorProps: setup.editorProps,
     editable: offer === null,
     onCreate: ({ editor: created }) => {
+      // The stored text, made valid for the schema before anything edits it (validDoc).
+      repairFirstDoc(created);
       const storage = created.storage as unknown as { descriptionSlash?: SlashStorage };
       if (storage.descriptionSlash) {
         storage.descriptionSlash.actions = { openFilePicker: () => picker.open() };
@@ -739,7 +781,11 @@ export default function DescriptionEditor({
         },
         replaceText: (text) => replaceText(created, text, () => saver.current?.change()),
         onStatus: (next) => status(next),
-        onSaved: (answer) => saved(answer.description),
+        onSaved: (answer, sent) =>
+          saved(
+            answer.description,
+            (sent.addAttachments?.length ?? 0) > 0 || sent.restoredFrom !== undefined,
+          ),
       });
     },
     onUpdate: () => {
@@ -757,6 +803,31 @@ export default function DescriptionEditor({
   useEffect(() => {
     editorRef.current = editor;
   }, [editor]);
+
+  // A #12's glyph follows its task's status: drawn again when a status this text shows changes.
+  useEffect(() => {
+    if (!editor) return;
+    let last = "";
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const check = () => {
+      timer = null;
+      if (editor.isDestroyed) return;
+      const now = taskReferencesIn(editor.state.doc)
+        .map((task) => `${task}:${cachedTaskStatus(queryClient, board, task) ?? ""}`)
+        .join(",");
+      if (now === last) return;
+      last = now;
+      refreshTaskReferences(editor);
+    };
+    const unsubscribe = queryClient.getQueryCache().subscribe(() => {
+      timer ??= setTimeout(check, 250);
+    });
+    check();
+    return () => {
+      unsubscribe();
+      if (timer !== null) clearTimeout(timer);
+    };
+  }, [editor, queryClient, board]);
 
   // The person clicked or typed before the editor loaded: the caret goes there, once the editor
   // has drawn.

@@ -78,6 +78,7 @@ export function createFileInserter({
   id,
   existing,
   onAdded,
+  added: alreadyAdded = [],
 }: {
   editor: () => Editor | null;
   board: string;
@@ -85,10 +86,12 @@ export function createFileInserter({
   /** The task's files now. */
   existing: () => readonly string[];
   onAdded: () => void;
+  /** Files added before this editor (a New task draft that came back). */
+  added?: readonly string[];
 }): FileInserter {
   const tray = descriptionTray(board, id);
   const pending = new Map<string, true>();
-  let added: string[] = [];
+  let added: string[] = [...alreadyAdded];
 
   const settle = (item: UploadItem) => {
     const ed = editor();

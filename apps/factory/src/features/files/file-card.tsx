@@ -20,6 +20,7 @@ import {
   hoverActionSet,
   hoverActionsWidth,
 } from "./hover-actions";
+import { useRemoveFile } from "./remove-file";
 
 /** The card's accessible name: "Download report.zip, 4.1 MB ZIP" (or "Open … PDF"). */
 export function fileCardLabel(
@@ -49,9 +50,11 @@ export function FileCard({
   // The card itself downloads, or (a PDF) has its own Download button beside its Open.
   const ownDownload = true;
   const ownOpen = action === "open";
-  const overlay = actionCount(
-    hoverActionSet({ file, link: messageLink !== undefined, ownDownload, ownOpen }),
-  );
+  // Under a task's description the overlay also has Remove from task (remove-file.tsx).
+  const removable = useRemoveFile() !== null;
+  const overlay =
+    actionCount(hoverActionSet({ file, link: messageLink !== undefined, ownDownload, ownOpen })) +
+    (removable ? 1 : 0);
   return (
     <div
       className={cn(

@@ -133,14 +133,16 @@ describe("one call", () => {
       ],
     });
     expect(results.map((r) => (r.ok ? [r.id, "ok"] : [r.id, r.error.code]))).toEqual([
-      ["999", "message_not_found"],
+      ["999", "not_found"],
       [a, "ok"],
-      [b, "message_deleted"],
+      [b, "not_found"],
       [c, "task_changed"],
       [d, "not_assignable"],
     ]);
     const deleted = results[2]!;
     expect(!deleted.ok && deleted.error.message).toBe(`#${b} was deleted.`);
+    const unknown = results[0]!;
+    expect(!unknown.ok && unknown.error.message).toBe("No task #999.");
     const status = async (id: string) =>
       (await ana.query(api.board.thread, { board, id }))?.root.task?.status;
     expect(await status(a)).toBe("done");

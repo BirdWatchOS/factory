@@ -1,13 +1,17 @@
 // A task description, read-only (D153): for a deleted task, a reader who may not post in the task,
 // and the moment before the editor loads. Images of the task's own files show inline (a click opens
-// the media viewer); checklist boxes show but cannot be ticked.
+// the media viewer); checklist boxes show but cannot be ticked; a #12 link shows the task's status
+// glyph.
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
 
 import { MessageText } from "~/components/message-text";
 import { type FileView, previewUrl } from "~/features/files/file-urls";
 import { openViewer } from "~/features/files/media-viewer-store";
 
+import { hasTaskReference, TaskReferenceLink, useTaskStatuses } from "./task-ref-status";
+
 export function DescriptionView({
+  board,
   text,
   files,
   author,
@@ -15,6 +19,8 @@ export function DescriptionView({
   me,
   className,
 }: {
+  /** The task's board: its #12 links show the tasks' status glyphs. */
+  board: string;
   text: string;
   /** The task root's files: images of these show inline. */
   files: readonly FileView[];
@@ -24,6 +30,8 @@ export function DescriptionView({
   me: string | null;
   className?: string;
 }) {
+  const references = hasTaskReference(text);
+  useTaskStatuses(board, references);
   if (text.trim() === "") {
     return <p className={cn("text-sm text-muted-foreground", className)}>No description.</p>;
   }
@@ -60,6 +68,7 @@ export function DescriptionView({
       inlineFiles={inline}
       me={me}
       renderFileImage={renderFileImage}
+      renderThreadLink={(number) => <TaskReferenceLink board={board} number={number} />}
       text={text}
     />
   );

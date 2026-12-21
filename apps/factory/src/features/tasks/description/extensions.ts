@@ -1,8 +1,8 @@
 // The task description editor's extensions and Markdown helpers, without React (D153): the task
-// panel's editor and the tests build the same editor from here (the New task dialog still has its
-// own box). Text goes in and out as Markdown; headings, lists, checklists, code, quotes, dividers,
-// links, images of the task's own files, @mentions (stored as @[actor]), #task links, : emoji and
-// the / menu. Markdown the editor does not model (raw HTML, comments, tables, footnotes, link
+// panel's editor, the New task dialog's description and the tests build the same editor from here.
+// Text goes in and out as Markdown; headings, lists, checklists, code, quotes, dividers, links,
+// images of the task's own files, @mentions (stored as @[actor]), #task links (with the task's
+// status glyph), : emoji and the / menu. Markdown the editor does not model (raw HTML, comments, tables, footnotes, link
 // definitions) is kept exactly as written, shown read-only. Every Markdown shortcut types on here
 // (# , - , 1. , [] , ``` , > , --- , **b** ...); the reply composer keeps its own smaller set
 // (features/chat/composer/editor-core.ts INPUT_RULES).
@@ -15,16 +15,19 @@ import {
   type MarkdownToken,
   mergeAttributes,
   Node,
+  textblockTypeInputRule,
 } from "@tiptap/core";
+import CodeBlock from "@tiptap/extension-code-block";
 import Image from "@tiptap/extension-image";
 import { TaskItem, TaskList } from "@tiptap/extension-list";
 import { Placeholder } from "@tiptap/extensions";
 import { Markdown } from "@tiptap/markdown";
-import type { Node as PMNode } from "@tiptap/pm/model";
+import { Fragment, type Node as PMNode, type Schema } from "@tiptap/pm/model";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import StarterKit from "@tiptap/starter-kit";
 
+import { statusGlyphElement, type TaskStatus } from "~/components/task-status";
 import { createEmojiSuggestion } from "~/features/chat/composer/extensions/emoji-suggestion";
 import { createMention } from "~/features/chat/composer/extensions/mention";
 import { applyTidyEscaping, tidyMarkdown } from "~/features/chat/composer/markdown";
@@ -229,17 +232,47 @@ export const RawInline = Node.create({
 /** "#12" as a link-looking reference while editing; it stays plain text in the Markdown. */
 const TASK_REFERENCE = /(?<![\p{L}\p{N}_&#/@-])#(\d{1,9})(?![\p{L}\p{N}_])/gu;
 
-function referenceDecorations(doc: PMNode): DecorationSet {
+/** A task's status by its number, when this tab knows it. */
+export type TaskStatusOf = (id: string) => TaskStatus | undefined;
+
+/** The task numbers the text refers to (#12), outside code and links. */
+export function taskReferencesIn(doc: PMNode): string[] {
+  const found = new Set<string>();
+  doc.descendants((node) => {
+    if (!node.isText || !node.text) return;
+    if (node.marks.some((mark) => mark.type.name === "code" || mark.type.name === "link")) return;
+    for (const match of node.text.matchAll(TASK_REFERENCE)) found.add(match[1] ?? "");
+  });
+  return [...found];
+}
+
+function referenceDecorations(doc: PMNode, statusOf: TaskStatusOf): DecorationSet {
   const decorations: Decoration[] = [];
   doc.descendants((node, pos) => {
     if (!node.isText || !node.text) return;
     if (node.marks.some((mark) => mark.type.name === "code" || mark.type.name === "link")) return;
     for (const match of node.text.matchAll(TASK_REFERENCE)) {
       const from = pos + match.index;
+      const id = match[1] ?? "";
+      const status = statusOf(id);
+      // The task's status glyph before the number, as the read-only view shows it.
+      if (status) {
+        decorations.push(
+          Decoration.widget(
+            from,
+            () => {
+              const glyph = statusGlyphElement(status);
+              glyph.classList.add("description-task-glyph");
+              return glyph;
+            },
+            { side: -1, key: `task-${id}-${status}`, ignoreSelection: true },
+          ),
+        );
+      }
       decorations.push(
         Decoration.inline(from, from + match[0].length, {
           class: "description-task-ref",
-          "data-task": match[1] ?? "",
+          "data-task": id,
         }),
       );
     }
@@ -247,21 +280,60 @@ function referenceDecorations(doc: PMNode): DecorationSet {
   return DecorationSet.create(doc, decorations);
 }
 
-const TaskReferenceLook = Extension.create({
-  name: "descriptionTaskReferenceLook",
-  addProseMirrorPlugins() {
-    return [
-      new Plugin({
-        key: new PluginKey("descriptionTaskReferenceLook"),
-        state: {
-          init: (_, state) => referenceDecorations(state.doc),
-          apply: (tr, old) => (tr.docChanged ? referenceDecorations(tr.doc) : old),
-        },
-        props: {
-          decorations(state) {
-            return this.getState(state);
+const referenceLookKey = new PluginKey<DecorationSet>("descriptionTaskReferenceLook");
+
+/** Draws the #12 links again: a task's status changed (description-editor.tsx). */
+export function refreshTaskReferences(editor: Editor): void {
+  editor.commands.command(({ tr }) => {
+    tr.setMeta(referenceLookKey, true).setMeta("addToHistory", false);
+    return true;
+  });
+}
+
+function createTaskReferenceLook(statusOf: TaskStatusOf) {
+  return Extension.create({
+    name: "descriptionTaskReferenceLook",
+    addProseMirrorPlugins() {
+      return [
+        new Plugin({
+          key: referenceLookKey,
+          state: {
+            init: (_, state) => referenceDecorations(state.doc, statusOf),
+            apply: (tr, old) =>
+              tr.docChanged || tr.getMeta(referenceLookKey)
+                ? referenceDecorations(tr.doc, statusOf)
+                : old,
           },
-        },
+          props: {
+            decorations(state) {
+              return this.getState(state);
+            },
+          },
+        }),
+      ];
+    },
+  });
+}
+
+/**
+ * Code blocks start with ``` and a space, or ``` and Enter; a language is taken only with Enter
+ * (```ts then Enter). So ``` then "const x = 1;" never takes "const" as the language: the
+ * text stays as typed.
+ */
+const DescriptionCodeBlock = CodeBlock.extend({
+  addInputRules() {
+    return [
+      textblockTypeInputRule({ find: /^```[ \t]$/, type: this.type }),
+      textblockTypeInputRule({
+        find: /^```([a-z0-9+#-]+)?\n$/,
+        type: this.type,
+        getAttributes: (match) => ({ language: match[1] }),
+      }),
+      textblockTypeInputRule({ find: /^~~~[ \t]$/, type: this.type }),
+      textblockTypeInputRule({
+        find: /^~~~([a-z0-9+#-]+)?\n$/,
+        type: this.type,
+        getAttributes: (match) => ({ language: match[1] }),
       }),
     ];
   },
@@ -271,6 +343,8 @@ export interface DescriptionExtensionConfig {
   /** Read whenever the empty editor paints its placeholder. */
   placeholder: () => string;
   trigger: TriggerStore;
+  /** A task's status, for the glyph before each #12; none drawn without it. */
+  taskStatus?: TaskStatusOf;
 }
 
 /** The extensions of the description editor. */
@@ -279,6 +353,7 @@ export function descriptionExtensions(config: DescriptionExtensionConfig): Exten
     StarterKit.configure({
       heading: { levels: [1, 2, 3, 4, 5, 6] },
       underline: false,
+      codeBlock: false,
       link: {
         openOnClick: false,
         autolink: true,
@@ -286,6 +361,7 @@ export function descriptionExtensions(config: DescriptionExtensionConfig): Exten
         defaultProtocol: "https",
       },
     }),
+    DescriptionCodeBlock,
     TaskList,
     TaskItem.configure({ nested: true }),
     FileImage,
@@ -300,7 +376,7 @@ export function descriptionExtensions(config: DescriptionExtensionConfig): Exten
     createEmojiSuggestion(config.trigger),
     createTaskReference(config.trigger),
     createSlashCommand(config.trigger),
-    TaskReferenceLook,
+    createTaskReferenceLook(config.taskStatus ?? (() => undefined)),
   ];
 }
 
@@ -326,6 +402,68 @@ export function normalizeDescription(editor: Editor, markdown: string): string {
 }
 
 /**
+ * A node made valid for the schema. Markdown parses into JSON that ProseMirror takes without a
+ * check, and some of it does not fit: an image alone on its line comes out as a bare image beside
+ * the blocks (the paragraph's parser expects block images; here they are inline), and an empty
+ * list item or quote ("1. ", "> ") has no paragraph. Such a document breaks the next change made
+ * around it ("Called contentMatchAt on a node with invalid content", from a paste, a drop or the
+ * trailing paragraph). Runs of inline nodes among blocks go into paragraphs, and what a node
+ * needs but lacks is filled in.
+ */
+function repairNode(schema: Schema, node: PMNode): PMNode {
+  if (node.isText || node.isAtom) return node;
+  const children: PMNode[] = [];
+  node.content.forEach((child) => children.push(repairNode(schema, child)));
+  let content = Fragment.from(children);
+  if (!node.type.validContent(content)) {
+    if (node.type.inlineContent) {
+      content = Fragment.from(children.filter((child) => child.isInline));
+    } else {
+      const blocks: PMNode[] = [];
+      let run: PMNode[] = [];
+      const flush = () => {
+        if (run.length > 0) blocks.push(schema.nodes.paragraph!.create(null, run));
+        run = [];
+      };
+      for (const child of children) {
+        if (child.isInline) run.push(child);
+        else {
+          flush();
+          blocks.push(child);
+        }
+      }
+      flush();
+      content = Fragment.from(blocks);
+    }
+  }
+  if (node.type.validContent(content)) return node.type.create(node.attrs, content, node.marks);
+  return (
+    node.type.createAndFill(node.attrs, content, node.marks) ??
+    node.type.createAndFill(node.attrs, null, node.marks) ??
+    node
+  );
+}
+
+/** Markdown as a document that fits the editor's schema (repairNode). */
+export function parseDescription(editor: Editor, markdown: string): PMNode {
+  const manager = editor.markdown;
+  const doc = editor.schema.nodeFromJSON(
+    manager ? manager.parse(markdown) : { type: "doc", content: [{ type: "paragraph" }] },
+  );
+  return validDoc(editor.schema, doc);
+}
+
+/** The document itself when it fits the schema, else repaired (repairNode). */
+export function validDoc(schema: Schema, doc: PMNode): PMNode {
+  try {
+    doc.check();
+    return doc;
+  } catch {
+    return repairNode(schema, doc);
+  }
+}
+
+/**
  * Puts other text in the editor (someone else's save, or a merge) without counting it as the
  * person's change: only the part that differs is replaced, so the caret, the selection and what
  * the person typed keep their places, and Undo never takes the other text back out (it is kept
@@ -337,7 +475,7 @@ export function loadDescription(editor: Editor, markdown: string): void {
     editor.commands.setContent(markdown, { contentType: "markdown", emitUpdate: false });
     return;
   }
-  const next = editor.schema.nodeFromJSON(manager.parse(markdown));
+  const next = parseDescription(editor, markdown);
   editor.commands.command(({ tr, state }) => {
     const start = tr.doc.content.findDiffStart(next.content);
     if (start === null) return true;

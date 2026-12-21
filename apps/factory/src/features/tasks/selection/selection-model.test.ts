@@ -260,7 +260,7 @@ describe("one change and its Undo", () => {
 
 describe("what the toast says", () => {
   const nameOf = (actor: string) => (actor === "user:bo" ? "Bo" : actor);
-  const deleted = { id: "14", code: "message_deleted", message: "#14 was deleted." };
+  const deleted = { id: "14", code: "not_found", message: "#14 was deleted." };
 
   it("names the change and the tasks that failed", () => {
     expect(bulkToast({ status: "done" }, 9, [deleted], nameOf, me)).toEqual({

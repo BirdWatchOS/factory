@@ -88,10 +88,12 @@ export function TwoTexts({
           <section
             aria-label={side.label}
             className={cn(
-              "min-h-0 min-w-0 overflow-y-auto rounded-lg border border-border p-3",
+              "min-h-0 min-w-0 overflow-y-auto rounded-lg border border-border p-3 outline-none focus-visible:ring-2 focus-visible:ring-ring",
               tab !== key && "max-sm:hidden",
             )}
             key={key}
+            // A long text scrolls here: the keyboard reaches it too.
+            tabIndex={0}
           >
             <h3 className="mb-2 text-xs font-medium text-muted-foreground max-sm:hidden">
               {side.label}

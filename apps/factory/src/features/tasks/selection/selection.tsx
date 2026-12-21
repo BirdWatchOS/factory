@@ -360,6 +360,10 @@ export function useRowSelection(root: MessageView, enabled: boolean) {
         event.stopPropagation();
         range(event.currentTarget);
       },
+      onMouseDown: (event: MouseEvent<HTMLElement>) => {
+        // Shift+click selects rows, not the page's text between them.
+        if (enabled && event.shiftKey) event.preventDefault();
+      },
       onPointerDown: (event: PointerEvent<HTMLElement>) => {
         if (!enabled || event.pointerType !== "touch") return;
         cancelPress();
@@ -383,8 +387,8 @@ export function useRowSelection(root: MessageView, enabled: boolean) {
 }
 
 /**
- * A row's selection checkbox: shown on hover and focus, and on every row while any row is
- * selected. `group` is the row's Tailwind group name.
+ * A row's selection checkbox: shown on hover and focus, on every row while any row is selected,
+ * and always on a touch screen, which has no hover. `group` is the row's Tailwind group name.
  */
 export function SelectionCheckbox({
   label,
@@ -403,7 +407,9 @@ export function SelectionCheckbox({
     <span
       className={cn(
         "relative z-10 flex size-5 shrink-0 items-center justify-center",
-        !any && !selected && "opacity-0 group-hover/select:opacity-100 focus-within:opacity-100",
+        !any &&
+          !selected &&
+          "opacity-0 group-hover/select:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100",
         className,
       )}
     >

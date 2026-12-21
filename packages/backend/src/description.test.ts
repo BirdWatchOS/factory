@@ -264,6 +264,41 @@ describe("light saves and squashing", () => {
     expect((await versions(t, id)).map((v) => v.text)).toEqual(["First", "A1", "A2", "B1"]);
   });
 
+  test("Keep mine in the same person's other tab keeps the other text as a version", async () => {
+    const { t, ana, id } = await setup();
+    await save(ana, id, "Heading", { revision: 0, session: "tab1" });
+    // Tab two went offline at revision 1; tab one saves on.
+    await save(ana, id, "Heading A-version", { revision: 1, session: "tab1" });
+    const refused = await errorOf(
+      save(ana, id, "Heading B-version", { revision: 1, session: "tab2" }),
+    );
+    expect(refused.code).toBe("revision_conflict");
+    // Compare → Keep mine: tab two saves its text against the current revision.
+    await save(ana, id, "Heading B-version", { revision: 2, session: "tab2" });
+    expect((await versions(t, id)).map((v) => [v.kind, v.text])).toEqual([
+      ["created", "First"],
+      ["edit", "Heading A-version"],
+      ["edit", "Heading B-version"],
+    ]);
+    // Tab two's next saves continue its own version.
+    await save(ana, id, "Heading B-version, more", { revision: 3, session: "tab2" });
+    expect((await versions(t, id)).map((v) => v.text)).toEqual([
+      "First",
+      "Heading A-version",
+      "Heading B-version, more",
+    ]);
+  });
+
+  test("an API caller's save after its own refused draft adds a version", async () => {
+    const { t, ana, id } = await setup();
+    await save(ana, id, "From one script", { revision: 0 });
+    await errorOf(save(ana, id, "From another script", { revision: 0 }));
+    await save(ana, id, "From another script", { revision: 1 });
+    expect(
+      (await versions(t, id)).filter((v) => v.kind !== "conflict_draft").map((v) => v.text),
+    ).toEqual(["First", "From one script", "From another script"]);
+  });
+
   test("a newly mentioned person gets one Inbox mention, not one per save", async () => {
     const { t, ana, id } = await setup();
     await save(ana, id, "Ask @bo", { revision: 0 });
@@ -316,6 +351,45 @@ describe("history", () => {
     expect(thread?.root.attachments?.map((f) => f.id)).toEqual([file]);
     const latest = (await ana.query(api.taskDescription.versions, { board, id })).versions[0];
     expect(latest).toMatchObject({ kind: "restore", restoredFrom: withFile.id });
+  });
+
+  test("Remove from task keeps the file in history, also for a task with no history yet", async () => {
+    const { t, ana, bo } = await setup();
+    const file = await upload(t, ana, "made.txt");
+    const id = (
+      await ana.mutation(api.board.createTask, {
+        board,
+        title: "With a file",
+        description: "See ![made](/api/files/x)",
+        attachments: [file],
+      })
+    ).task.id;
+    // Any member may take a file off the task.
+    await bo.mutation(api.board.edit, { board, id, attachments: [] });
+    const state = async () =>
+      (
+        await t.run(
+          async (db) =>
+            await db.many<{ state: string }>(sql`select state from files where id = ${file}`),
+        )
+      )[0]?.state;
+    expect(await state()).toBe("ready");
+    expect(await versions(t, id)).toEqual([
+      expect.objectContaining({ kind: "created", files: [file] }),
+    ]);
+    const first = (await ana.query(api.taskDescription.versions, { board, id })).versions[0]!;
+    await save(ana, id, "See ![made](/api/files/x)", { revision: 0, restoredFrom: first.id });
+    const thread = await ana.query(api.board.thread, { board, id });
+    expect(thread?.root.attachments?.map((f) => f.id)).toEqual([file]);
+  });
+
+  test("a version continued after a file left the task keeps listing it", async () => {
+    const { t, ana, id } = await setup();
+    const file = await upload(t, ana, "pasted.txt");
+    await save(ana, id, "One", { revision: 0, session: "s", addAttachments: [file] });
+    await ana.mutation(api.board.edit, { board, id, attachments: [] });
+    await save(ana, id, "One two", { revision: 1, session: "s" });
+    expect((await versions(t, id)).at(-1)).toMatchObject({ text: "One two", files: [file] });
   });
 
   test("owners delete a version, with an audit row; never the first or the current", async () => {

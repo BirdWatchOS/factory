@@ -817,6 +817,22 @@ export function tasksListAfterUpdate(
 
 type TasksPage = { args: FunctionArgs<typeof api.board.tasks>; value: TasksData };
 
+/** Whether two `tasks` queries share the filters only the server can match: text and channel. */
+function sameServerFilters(a: TasksQueryArgs, b: TasksQueryArgs): boolean {
+  return (a.q?.trim() ?? "") === (b.q?.trim() ?? "") && (a.channel ?? null) === (b.channel ?? null);
+}
+
+/**
+ * A query's args for matching a changed task: with `known` (the server listed the task under the
+ * same text search and channel, which a change of status, assignee, priority or labels never
+ * changes), those filters are left out, so the rest decides.
+ */
+function decidableArgs<A extends TasksQueryArgs>(args: A, known: boolean): A {
+  if (!known || (!args.q?.trim() && !args.channel)) return args;
+  const { q: _q, channel: _channel, ...rest } = args;
+  return rest as A;
+}
+
 /** A `tasks` query's args without its page cursor: every page of one list shares it. */
 function listFamily(args: TasksQueryArgs): string {
   const { next: _next, ...rest } = args;
@@ -839,13 +855,17 @@ export function taskPagesAfterUpdate(
   before: MessageView | null,
   summary: Summary,
   me: Actor,
+  known = false,
 ): TasksData[] {
   const after = summary.root;
   const id = after.id;
   const first = pages.find((page) => !page.args.next);
   // Without its first page the chain is unknown: each page keeps to itself.
-  if (!first)
-    return pages.map((page) => tasksListAfterUpdate(page.value, page.args, before, summary, me));
+  if (!first) {
+    return pages.map((page) =>
+      tasksListAfterUpdate(page.value, decidableArgs(page.args, known), before, summary, me),
+    );
+  }
   const chain: TasksPage[] = [first];
   for (let page = first; page.value.next;) {
     const following = pages.find((other) => other.args.next === page.value.next);
@@ -857,7 +877,7 @@ export function taskPagesAfterUpdate(
   const shown = held
     ? { ...held.value.tasks.find((s) => s.root.id === id)!, root: after }
     : summary;
-  const fits = taskMatchesArgs(first.args, after, me);
+  const fits = taskMatchesArgs(decidableArgs(first.args, known), after, me);
   const place = fits === true || (fits === null && held !== undefined);
   const sort = first.args.sort;
   let target: TasksPage | undefined;
@@ -877,7 +897,13 @@ export function taskPagesAfterUpdate(
       // A page the chain does not reach keeps its row in place.
       tasks = insertSorted(tasks, shown, sort);
     }
-    const { counts, priorityCounts } = countsAfter(page.value, page.args, before, after, me);
+    const { counts, priorityCounts } = countsAfter(
+      page.value,
+      decidableArgs(page.args, known),
+      before,
+      after,
+      me,
+    );
     const same =
       tasks.length === page.value.tasks.length &&
       tasks.every((task, i) => task === page.value.tasks[i]) &&
@@ -885,6 +911,44 @@ export function taskPagesAfterUpdate(
       priorityCounts === page.value.priorityCounts;
     return same ? page.value : { ...page.value, tasks, counts, priorityCounts };
   });
+}
+
+/**
+ * The rows a `tasks` query not loaded yet would show, from the task lists already loaded: each
+ * task that fits its filters (the text search and channel only when the server listed the task
+ * under the same ones), the newest copy of each, in the query's order. A task group a change to
+ * many tasks at once just filled shows its rows from these while its own page loads.
+ */
+export function cachedTasksFor(
+  store: OptimisticLocalStore,
+  args: FunctionArgs<typeof api.board.tasks>,
+  me: Actor,
+): Summary[] {
+  const found = new Map<string, { summary: Summary; known: boolean }>();
+  for (const { args: listed, value } of store.getAllQueries(api.board.tasks)) {
+    if (!value || listed.board !== args.board) continue;
+    const same = sameServerFilters(listed, args);
+    for (const summary of value.tasks) {
+      const had = found.get(summary.root.id);
+      const newer =
+        !had ||
+        summary.root.version > had.summary.root.version ||
+        (summary.root.version === had.summary.root.version &&
+          summary.root.revision > had.summary.root.revision);
+      found.set(summary.root.id, {
+        summary: newer ? summary : had.summary,
+        known: same || (had?.known ?? false),
+      });
+    }
+  }
+  const rows = [...found.values()]
+    .filter(
+      ({ summary, known }) =>
+        taskMatchesArgs(decidableArgs(args, known), summary.root, me) === true,
+    )
+    .map(({ summary }) => summary)
+    .toSorted((a, b) => compareTasks(a, b, args.sort));
+  return args.limit === undefined ? rows : rows.slice(0, args.limit);
 }
 
 /** The summary the task lists show for a root: a loaded one when any list has it. */
@@ -970,13 +1034,18 @@ export function patchTaskEverywhere(
   const summary = summaryFor(store, board, after);
   // Each list with its "Show 50 more" pages together, so the task shows on one page only.
   const families = new Map<string, TasksPage[]>();
+  // The lists the server put the task in: it matches their text search and channel.
+  const listedIn: TasksQueryArgs[] = [];
   for (const { args, value } of store.getAllQueries(api.board.tasks)) {
     if (!value || args.board !== board) continue;
     const key = listFamily(args);
     families.set(key, [...(families.get(key) ?? []), { args, value }]);
+    if (value.tasks.some((s) => s.root.id === id)) listedIn.push(args);
   }
   for (const pages of families.values()) {
-    const updated = taskPagesAfterUpdate(pages, message, summary, me);
+    const args = pages[0]!.args;
+    const known = listedIn.some((listed) => sameServerFilters(listed, args));
+    const updated = taskPagesAfterUpdate(pages, message, summary, me, known);
     pages.forEach((page, i) => {
       const value = updated[i]!;
       if (value !== page.value) store.setQuery(api.board.tasks, page.args, value);

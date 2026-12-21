@@ -231,6 +231,7 @@ export function HistoryDialog({
                   body: (
                     <DescriptionView
                       at={at}
+                      board={board}
                       author={author}
                       files={files}
                       me={me}
