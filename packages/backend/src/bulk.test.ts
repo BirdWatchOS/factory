@@ -172,6 +172,61 @@ describe("one call", () => {
     expect((await taskEvents(t, ids[1]!)).map((e) => e.type)).toEqual(["task.created"]);
   });
 
+  test("labels alone need what one label change needs, and their events carry the bulk id", async () => {
+    const { t, ids } = await setup(2);
+    const token = await addToken(t, "service:labeler", "fsk_bulk-labeler", [
+      { channel: "*", can: ["read", "label"] },
+    ]);
+    const response = await postApi(token, "tasks/bulk", {
+      updates: ids.map((id) => ({ id, labels: { add: { area: "db" } } })),
+    });
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as { results: Array<{ ok: boolean }> };
+    expect(body.results.map((r) => r.ok)).toEqual([true, true]);
+    const events = await t.run((db) =>
+      db.many<{ payload: Record<string, unknown> }>(
+        sql`select payload from events where type = 'labels.changed' order by seq`,
+      ),
+    );
+    expect(events).toHaveLength(2);
+    expect(new Set(events.map((e) => e.payload.bulk)).size).toBe(1);
+    expect(events[0]?.payload.bulk).toEqual(expect.any(String));
+  });
+
+  test("a label Undo with if leaves alone a task whose label changed since", async () => {
+    const { ana, bo, ids } = await setup(2);
+    const [a, b] = ids as [string, string];
+    await ana.mutation(api.board.updateTasks, {
+      board,
+      updates: ids.map((id) => ({ id, labels: { add: { area: "db" } } })),
+    });
+    await bo.mutation(api.board.updateTasks, {
+      board,
+      updates: [{ id: b, labels: { add: { area: "api" } } }],
+    });
+    const undo = await ana.mutation(api.board.updateTasks, {
+      board,
+      updates: ids.map((id) => ({ id, labels: { remove: ["area"], if: { area: "db" } } })),
+    });
+    expect(undo.results.map((r) => (r.ok ? "ok" : r.error.code))).toEqual(["ok", "label_conflict"]);
+    const labels = async (id: string) =>
+      (await ana.query(api.board.thread, { board, id }))?.root.labels.area;
+    expect([await labels(a), await labels(b)]).toEqual([undefined, "api"]);
+  });
+
+  test("a task changed since comes back as it is now", async () => {
+    const { ana, bo, ids } = await setup(1);
+    await bo.mutation(api.board.updateTask, { board, id: ids[0]!, assignee: "user:bo" });
+    const { results } = await ana.mutation(api.board.updateTasks, {
+      board,
+      updates: [{ id: ids[0]!, status: "done", expectAssignee: null }],
+    });
+    const [result] = results;
+    if (!result || result.ok) throw new Error("Expected a failure.");
+    expect(result.error.code).toBe("task_changed");
+    expect(result.error.task?.task?.assignee).toBe("user:bo");
+  });
+
   test("a bad request fails the whole call with nothing changed", async () => {
     const { t, ana, ids } = await setup(2);
     const seq = async () =>

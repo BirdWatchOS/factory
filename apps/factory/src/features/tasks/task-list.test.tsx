@@ -26,6 +26,7 @@ vi.mock("@tanstack/react-query", () => ({
   },
 }));
 vi.mock("./selection/selection-bar", () => ({ SelectionBar: () => null }));
+vi.mock("~/data/queries", () => ({ useMe: () => ({ actor: "user:ana", principal: "user:ana" }) }));
 vi.mock("./task-row", () => ({
   TaskRow: ({ summary }: { summary: TaskSummary }) => <a data-task-row="">{summary.title}</a>,
 }));

@@ -383,11 +383,15 @@ export const bulkUpdateV = z.strictObject({
   /** A person's principal; null clears it. */
   assignee: z.union([z.string(), z.null()]).optional(),
   priority: taskPriorityV.optional(),
-  /** Labels to set (key: value) and keys to remove, on this task. */
+  /**
+   * Labels to set (key: value) and keys to remove, on this task; `if`: what each label must
+   * still be (null: unset), else label_conflict.
+   */
   labels: z
     .strictObject({
       add: z.record(z.string(), z.string()).optional(),
       remove: z.array(z.string()).optional(),
+      if: z.record(z.string(), z.union([z.string(), z.null()])).optional(),
     })
     .optional(),
   expectStatus: taskStatusV.optional(),
@@ -403,7 +407,12 @@ export const bulkResultV = z.strictObject({
       z.strictObject({
         id: z.string(),
         ok: z.literal(false),
-        error: z.strictObject({ code: z.string(), message: z.string() }),
+        /** `task`: the task as it is now, on task_changed. */
+        error: z.strictObject({
+          code: z.string(),
+          message: z.string(),
+          task: messageViewV.optional(),
+        }),
       }),
     ]),
   ),

@@ -447,7 +447,7 @@ Rules:
 | `tasks/batch`         | `{ tasks: [{ key?, title?, description? (or text?, brief?), labels?, status?, assignee?, priority?, blockedBy?, links? }], idempotencyKey? }` | `201 { tasks: [Message], replayed? }` |
 | `tasks/<id>/update`   | `{ status?, assignee?, priority?, title?, titleRevision?, expectStatus?, expectAssignee?, expectPriority? }`                                  | `{ task }`                            |
 | `tasks/<id>/blockers` | `{ add?, remove? }`                                                                                                                           | `{ task }`                            |
-| `tasks/bulk`          | `{ updates: [{ id, status?, assignee?, priority?, labels?: { add?, remove? }, expectStatus?, expectAssignee?, expectPriority? }] }`           | `{ results }`, one per change         |
+| `tasks/bulk`          | `{ updates: [{ id, status?, assignee?, priority?, labels?: { add?, remove?, if? }, expectStatus?, expectAssignee?, expectPriority? }] }`      | `{ results }`, one per change         |
 
 - A task stands alone. Making one needs `post` on tasks; labels also need `label` there. `title`
   follows the title rules above. `description` is the task's description, at most 10,000
@@ -487,19 +487,23 @@ Rules:
 - `tasks/<id>/blockers` adds and removes blockers; it never takes a full list. The rules of
   `blockedBy` apply.
 - `tasks/bulk` changes many tasks at once: 1 to 100 changes, each with the fields of
-  `tasks/<id>/update` (no title) and `labels`: `add` sets `{ "key": "value" }` labels and
-  `remove` takes label keys off. Labels also need `label` on tasks. Each change runs on its own
-  task with the rules of `tasks/<id>/update`, and the answer is `200` with one result per
-  change, in the order sent: `{ "id", "ok": true, "task": Message }` or
-  `{ "id", "ok": false, "error": { "code", "message" } }`. Some can fail while the others
-  change: a missing or unreadable task (`message_not_found`), a deleted one
-  (`message_deleted`), a refused right (`forbidden`), a bad assignee (`not_assignable`), or an
-  expect value that no longer holds (`task_changed`). A failed change leaves its task as it
-  was. Only a bad request fails the whole call, with nothing changed: no changes, more than
-  100, the same task twice, a bad label key, or an unknown field (`400 invalid_request`).
+  `tasks/<id>/update` (no title) and `labels`: `add` sets `{ "key": "value" }` labels, `remove`
+  takes label keys off, and `if` is `{ "key": "value" or null }`, the labels' expected values,
+  as on `messages/<id>/labels`. Each change runs on its own task with the rules of
+  `tasks/<id>/update`; a change of labels alone needs what `messages/<id>/labels` needs (`read`
+  and `label`), and labels with other fields also need `label`. The answer is `200` with one
+  result per change, in the order sent: `{ "id", "ok": true, "task": Message }` or
+  `{ "id", "ok": false, "error": { "code", "message", "task"? } }`. Some can fail while the
+  others change: a missing or unreadable task (`message_not_found`), a deleted one
+  (`message_deleted`), a refused right (`forbidden`), a bad assignee (`not_assignable`), an
+  expect value that no longer holds (`task_changed`, with the task as it is now in
+  `error.task`), or a label `if` that no longer holds (`label_conflict`). A failed change leaves
+  its task as it was. Only a bad request fails the whole call, with nothing changed: no changes,
+  more than 100, the same task twice, a bad label key, more than 16 label conditions, or an
+  unknown field (`400 invalid_request`).
 - The events of one `tasks/bulk` call (`task.status_changed`, `task.assigned`,
-  `task.priority_changed`) carry the call's id in `payload.bulk`. The board sends one live
-  update for the whole call.
+  `task.priority_changed`, `labels.changed`) carry the call's id in `payload.bulk`. The board
+  sends one live update for the whole call.
 - Deleting a task's root moves it to `canceled` (`cause: "deleted"`) and removes its blockers both
   ways.
 
@@ -1057,7 +1061,11 @@ curl -s -X POST "$API/boards/main/tasks/bulk" \
     {
       "id": "46",
       "ok": false,
-      "error": { "code": "task_changed", "message": "#46 changed since." }
+      "error": {
+        "code": "task_changed",
+        "message": "#46 changed since.",
+        "task": { "id": "46", "task": { "status": "in_review" } }
+      }
     }
   ]
 }

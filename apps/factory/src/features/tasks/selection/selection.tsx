@@ -4,15 +4,20 @@
 // range from the focused row, Mod+A for every loaded row, Escape to clear. On a touch screen a
 // long press selects a row. The selection belongs to one list (its scope: the Tasks page with its
 // view and filters, or the Inbox's Assigned tab); it survives scrolling and paging and clears when
-// the scope changes. Rows are read from the page in list order ([data-select-id]).
+// the scope changes. A task that leaves the list (a change moved it out of the view, or it was
+// deleted) leaves the selection, as in Linear. Rows are read from the page in list order
+// ([data-select-id]).
 // While rows are selected, S, A, P and L open the bar's menus (task-keys.ts), and Mod+Z runs the
 // Undo of the last change while its toast shows.
 import { Checkbox } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/checkbox";
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
+import { useQueryClient } from "@tanstack/react-query";
 import { type MouseEvent, type PointerEvent, type RefObject, useEffect, useRef } from "react";
 import { useHotkeys } from "react-hotkeys-hook";
 import { create } from "zustand";
 
+import { cacheStore } from "~/data/local-store";
+import { findMessages } from "~/data/optimistic";
 import type { MessageView } from "~/lib/board";
 import { isOverlayOpen } from "~/shell/shortcuts";
 
@@ -20,6 +25,7 @@ import { keyboardBusy } from "../list-keys";
 import type { TaskMenu } from "../task-keys";
 import {
   extendRange,
+  keepListed,
   NO_SELECTION,
   type Selection,
   selectAll,
@@ -37,6 +43,8 @@ interface SelectionState {
   allLoaded: boolean;
   enter: (scope: string | null) => void;
   set: (selection: Selection, roots?: readonly MessageView[], allLoaded?: boolean) => void;
+  /** Keeps only the selected tasks `listed` says are still in the list. */
+  keep: (listed: (id: string) => boolean) => void;
   clear: () => void;
 }
 
@@ -61,6 +69,14 @@ export const useSelectionStore = create<SelectionState>()((set) => ({
       }
       return { selection, known, allLoaded };
     }),
+  keep: (listed) =>
+    set((state) => {
+      const selection = keepListed(state.selection, listed);
+      if (selection === state.selection) return state;
+      const known: Record<string, MessageView> = {};
+      for (const id of selection.ids) if (state.known[id]) known[id] = state.known[id];
+      return { selection, known };
+    }),
   clear: () => set({ selection: NO_SELECTION, known: {}, allLoaded: false }),
 }));
 
@@ -81,6 +97,63 @@ export function useSelectionScope(scope: string | null): void {
       if (useSelectionStore.getState().scope === scope) enter(null);
     };
   }, [enter, scope]);
+}
+
+/**
+ * Drops from the selection the tasks that left the list inside `listRef`, after every change to
+ * its rows or to the cache: a task stays while its row is shown, or, for a task not shown (one
+ * "Select all matching tasks" loaded, or in a collapsed group), while `stillMatches` does not
+ * say no for its newest copy. A deleted task always leaves. Without `stillMatches`, only shown
+ * rows stay (the Inbox).
+ */
+export function useKeepListed(
+  listRef: RefObject<HTMLElement | null>,
+  board: string,
+  stillMatches?: (root: MessageView) => boolean | null,
+): void {
+  const queryClient = useQueryClient();
+  const any = useSelectionStore((state) => state.selection.ids.length > 0);
+  const matches = useRef(stillMatches);
+  useEffect(() => {
+    matches.current = stillMatches;
+  });
+  useEffect(() => {
+    const list = listRef.current;
+    if (!any || !list) return;
+    let frame: number | null = null;
+    const prune = () => {
+      frame = null;
+      const { selection, known, keep } = useSelectionStore.getState();
+      if (selection.ids.length === 0) return;
+      // The list may have been replaced since (an empty list shows its empty state instead).
+      const current = listRef.current;
+      const shown = new Set(current?.isConnected ? rowOrder(current) : []);
+      const copies = findMessages(cacheStore(queryClient), board, new Set(selection.ids));
+      keep((id) => {
+        const root = copies.get(id) ?? known[id];
+        if (!root?.task || root.deleted) return false;
+        if (shown.has(id)) return true;
+        return matches.current ? matches.current(root) !== false : false;
+      });
+    };
+    const schedule = () => {
+      if (frame === null) frame = window.requestAnimationFrame(prune);
+    };
+    const observer = new MutationObserver(schedule);
+    observer.observe(list, {
+      attributeFilter: ["data-select-id"],
+      attributes: true,
+      childList: true,
+      subtree: true,
+    });
+    const unsubscribe = queryClient.getQueryCache().subscribe(schedule);
+    schedule();
+    return () => {
+      observer.disconnect();
+      unsubscribe();
+      if (frame !== null) window.cancelAnimationFrame(frame);
+    };
+  }, [any, board, listRef, queryClient]);
 }
 
 /** The selectable rows inside `container`, in list order. */
@@ -163,15 +236,22 @@ const store = () => useSelectionStore.getState();
  */
 export function useSelectionKeys(
   listRef: RefObject<HTMLElement | null>,
+  board: string,
   options: { enabled?: boolean } = {},
 ): void {
+  const queryClient = useQueryClient();
   const enabled = options.enabled ?? true;
   const keys = { enabled, ignoreEventWhen: keyboardBusy };
+  // The rows' tasks as the cache holds them, kept with the selection (SelectionState.known).
+  const rootsOf = (selection: Selection) => [
+    ...findMessages(cacheStore(queryClient), board, new Set(selection.ids)).values(),
+  ];
   const toggle = (event: KeyboardEvent) => {
     const id = focusedRowId();
     if (!id || !listRef.current?.contains(document.activeElement)) return;
     event.preventDefault();
-    store().set(toggleRow(store().selection, id));
+    const next = toggleRow(store().selection, id);
+    store().set(next, rootsOf(next));
   };
   const extend = (step: 1 | -1) => (event: KeyboardEvent) => {
     const order = rowOrder(listRef.current);
@@ -180,7 +260,7 @@ export function useSelectionKeys(
     event.preventDefault();
     const next = extendRange(store().selection, order, focused, step);
     if (!next) return;
-    store().set(next.selection);
+    store().set(next.selection, rootsOf(next.selection));
     focusRow(listRef.current, next.focus);
   };
   useHotkeys("x", toggle, keys);
@@ -192,7 +272,8 @@ export function useSelectionKeys(
       const order = rowOrder(listRef.current);
       if (order.length === 0) return;
       event.preventDefault();
-      store().set(selectAll(store().selection, order), [], true);
+      const next = selectAll(store().selection, order);
+      store().set(next, rootsOf(next), true);
     },
     keys,
   );

@@ -320,7 +320,12 @@ export interface BulkUpdateInput {
   status?: unknown;
   assignee?: unknown;
   priority?: unknown;
-  labels?: { add?: Record<string, string>; remove?: string[] };
+  /** `if`: what each label must still be (null: unset), as on POST messages/<id>/labels. */
+  labels?: {
+    add?: Record<string, string>;
+    remove?: string[];
+    if?: Record<string, string | null>;
+  };
   expectStatus?: unknown;
   expectAssignee?: string | null;
   expectPriority?: unknown;
@@ -328,16 +333,22 @@ export interface BulkUpdateInput {
 
 export type BulkResult =
   | { id: string; ok: true; task: MessageView }
-  | { id: string; ok: false; error: { code: string; message: string } };
+  | {
+      id: string;
+      ok: false;
+      /** `task`: the task as it is now, on task_changed. */
+      error: { code: string; message: string; task?: MessageView };
+    };
 
 /**
  * Changes many tasks at once (docs/plans/board/04-tasks.md#changing-many-tasks-at-once): each
  * change runs updateTask's checks and moves for its own task, in a savepoint inside the one
- * board write, so a task that fails (deleted, not changeable, an expect value that no longer
- * holds) is left as it was while the others change. The answer has one result per change, in
- * input order. Only a bad request (no changes, more than 100, the same task twice, a bad label)
- * fails the whole call, with nothing changed. Status, assignee and priority events carry the
- * call's `bulk` id; the board publishes once, when the write commits.
+ * board write, so a task that fails (deleted, not changeable, an expect value or a label `if`
+ * that no longer holds) is left as it was while the others change. A change of labels alone
+ * needs what a label change on one task needs (changeLabels: read and label), not post. The
+ * answer has one result per change, in input order. Only a bad request (no changes, more than
+ * 100, the same task twice, a bad label) fails the whole call, with nothing changed. Every
+ * event it writes carries the call's `bulk` id; the board publishes once, when the write commits.
  */
 export async function updateTasks(
   w: BoardWrite,
@@ -354,7 +365,12 @@ export async function updateTasks(
       if (key in add)
         fail("invalid_request", `updates[${i}]: label "${key}" is both added and removed.`);
     }
-    return { n, update, add, remove };
+    const conditions = update.labels?.if ?? {};
+    if (Object.keys(conditions).length > check.LIMITS.labelConditions) {
+      fail("invalid_request", `updates[${i}]: at most 16 label conditions.`);
+    }
+    for (const key of Object.keys(conditions)) check.labelKey(key, { allowReserved: true });
+    return { n, update, add, remove, conditions };
   });
   const seen = new Set<number>();
   for (const { n } of items) {
@@ -363,29 +379,29 @@ export async function updateTasks(
   }
   const bulk = crypto.randomUUID();
   const results: BulkResult[] = [];
-  for (const { n, update, add, remove } of items) {
+  for (const { n, update, add, remove, conditions } of items) {
     const id = String(n);
     try {
       const task = await w.savepoint(async () => {
         const { id: _id, labels: _labels, ...fields } = update;
-        const labelled = Object.keys(add).length > 0 || remove.length > 0;
-        // Checked before anything changes, so a refused label leaves the task as it was.
+        const labelled =
+          Object.keys(add).length > 0 || remove.length > 0 || Object.keys(conditions).length > 0;
+        const moved = Object.values(fields).some((value) => value !== undefined);
+        let view: MessageView | null = null;
+        if (moved || !labelled) view = await updateTask(w, n, fields, { bulk });
+        else await loadTask(w, n);
+        // A refused label after a move throws, and the savepoint undoes the move too.
         if (labelled) {
-          const root = await changeableTask(w, n);
-          need(w.caller, root.channel, "label");
+          view = await changeLabels(w, n, { set: add, unset: remove, if: conditions }, { bulk });
         }
-        let view = await updateTask(w, n, fields, { bulk });
-        if (labelled) view = await changeLabels(w, n, { set: add, unset: remove });
-        return view;
+        return view!;
       });
       results.push({ id, ok: true, task });
     } catch (error) {
       if (!isBoardError(error)) throw error;
-      results.push({
-        id,
-        ok: false,
-        error: { code: error.data.code, message: error.data.message },
-      });
+      const { code, message, current } = error.data;
+      const now = code === "task_changed" && current ? { task: current as MessageView } : {};
+      results.push({ id, ok: false, error: { code, message, ...now } });
     }
   }
   return { results };

@@ -3,6 +3,7 @@
 // what the toast says. Pure, so it is tested; selection.tsx keeps the state and the keys, and
 // bulk-update.ts sends the change.
 import { applyTaskUpdate, type Actor } from "~/data/optimistic";
+import { undoArgs } from "~/features/tasks/mutations";
 import { taskPriorityLabel } from "~/components/task-priority";
 import { taskStatusLabel } from "~/components/task-status";
 import type { FunctionArgs } from "~/lib/api";
@@ -59,7 +60,9 @@ export function selectRange(selection: Selection, order: readonly string[], id: 
 
 /**
  * Shift+Up and Shift+Down (and Shift+k, Shift+j): extend or shrink the range from the focused
- * row by one row. Answers the selection and the row to focus, or null at the list's end.
+ * row by one row. A focused row inside the selection becomes the range's end (focus moved with
+ * j or k, or a Shift+click that left focus where it was), keeping its start; an unselected one
+ * starts a new range. Answers the selection and the row to focus, or null when nothing changes.
  */
 export function extendRange(
   selection: Selection,
@@ -70,18 +73,14 @@ export function extendRange(
   const inRange = (id: string | null): id is string => id !== null && order.includes(id);
   const fresh = !selection.ids.includes(focused) || !inRange(selection.head);
   const anchor = !fresh && inRange(selection.anchor) ? selection.anchor : focused;
-  const head = fresh ? focused : selection.head!;
-  const next = order[order.indexOf(head) + step];
-  if (next === undefined) {
-    return fresh
-      ? { selection: { ids: union(selection.ids, [focused]), anchor, head }, focus: head }
-      : null;
-  }
-  const old = new Set(rowsBetween(order, anchor, head));
+  const end = order[order.indexOf(focused) + step] ?? focused;
+  if (!fresh && end === focused && selection.head === focused) return null;
+  // The range as it was is replaced by the one from its start to the new end.
+  const old = new Set(fresh ? [] : rowsBetween(order, anchor, selection.head!));
   const kept = selection.ids.filter((id) => !old.has(id) || id === anchor);
   return {
-    selection: { ids: union(kept, rowsBetween(order, anchor, next)), anchor, head: next },
-    focus: next,
+    selection: { ids: union(kept, rowsBetween(order, anchor, end)), anchor, head: end },
+    focus: end,
   };
 }
 
@@ -113,18 +112,22 @@ export function selectedText(count: number): string {
   return `${count} selected`;
 }
 
-/** A label as the labels menu lists it: "area=db", or "urgent" for a label without a value. */
+/** A label as the labels menu lists it: "area=db". */
 export function labelPair(key: string, value: string): string {
-  return value ? `${key}=${value}` : key;
+  return `${key}=${value}`;
 }
 
-/** "area=db" as key and value; null when the key is not a label key the board takes. */
+/**
+ * "area=db" as key and value; null unless it is a label the board takes: a label key and a value
+ * of 1 to 256 characters (as the server's labelValue and lib/board.ts parseLabels require).
+ */
 export function parseLabelPair(text: string): { key: string; value: string } | null {
   const at = text.indexOf("=");
-  const key = (at < 0 ? text : text.slice(0, at)).trim().toLowerCase();
-  const value = at < 0 ? "" : text.slice(at + 1).trim();
+  if (at < 0) return null;
+  const key = text.slice(0, at).trim().toLowerCase();
+  const value = text.slice(at + 1).trim();
   if (!/^[a-z0-9][a-z0-9_.-]{0,63}$/.test(key) || key.startsWith("board.")) return null;
-  if (value.length > 256) return null;
+  if (value.length < 1 || value.length > 256) return null;
   return { key, value };
 }
 
@@ -149,14 +152,14 @@ export type BulkChange =
 
 export type BulkItem = FunctionArgs<typeof api.board.updateTasks>["updates"][number];
 
-/** One task in a change: what it was, what it becomes, what is sent and what Undo sends. */
+/** One task in a change: what it was, what the page shows it becomes, and what is sent. */
 export interface BulkPlan {
   id: string;
+  change: BulkChange;
   before: MessageView;
-  /** The task and its labels after the change, as the server makes them. */
+  /** The task and its labels after the change, as the page expects the server to make them. */
   after: MessageView;
   item: BulkItem;
-  undo: BulkItem;
 }
 
 function withLabels(
@@ -171,8 +174,7 @@ function withLabels(
 
 /**
  * What a change sends for each task it changes: tasks it leaves as they are (already Done, the
- * label already there) are left out. Undo sends each task's own earlier values, expecting what
- * the change set, so a task someone changed since is left alone (409 task_changed).
+ * label already there) are left out. Its Undo is built from the server's answer (undoFor).
  */
 export function planBulk(
   roots: readonly MessageView[],
@@ -193,13 +195,10 @@ export function planBulk(
       const after = { ...root, labels: withLabels(root.labels, add, unset) };
       plans.push({
         id: root.id,
+        change,
         before: root,
         after,
         item: { id: root.id, labels: remove ? { remove: unset } : { add } },
-        undo: {
-          id: root.id,
-          labels: current === undefined ? { remove: [key] } : { add: { [key]: current } },
-        },
       });
       continue;
     }
@@ -207,31 +206,55 @@ export function planBulk(
     if (task === before) continue;
     plans.push({
       id: root.id,
+      change,
       before: root,
       after: { ...root, task },
       item: { id: root.id, ...change },
-      undo: undoItem(root.id, before, task),
     });
   }
   return plans;
 }
 
-/** Undo of one task's change: its earlier values, each expected to still hold what was set. */
-export function undoItem(id: string, before: TaskView, after: TaskView): BulkItem {
-  const item: BulkItem = { id };
-  if (after.status !== before.status) {
-    item.status = before.status;
-    item.expectStatus = after.status;
+/**
+ * The Undo of one task's change, from the task as the server answered it (`server`): each field
+ * the change moved goes back to its earlier value, expecting what the server set (409
+ * task_changed when someone changed it since). A field the page expected to move but the server
+ * left alone (it assigns the mover only when nobody was assigned) is not undone. A label goes
+ * back to its earlier value only if it still holds what the change set (`if`, 409
+ * label_conflict). null: nothing to undo.
+ */
+export function undoFor(plan: BulkPlan, server: MessageView): BulkItem | null {
+  const { change, before } = plan;
+  if ("label" in change) {
+    const { key } = change.label;
+    const was = before.labels[key];
+    return {
+      id: plan.id,
+      labels: {
+        ...(was === undefined ? { remove: [key] } : { add: { [key]: was } }),
+        if: { [key]: server.labels[key] ?? null },
+      },
+    };
   }
-  if (after.assignee !== before.assignee) {
-    item.assignee = before.assignee;
-    item.expectAssignee = after.assignee;
+  const was = before.task;
+  const expected = plan.after.task;
+  const actual = server.task;
+  if (!was || !expected || !actual) return null;
+  const moved: TaskView = { ...was };
+  if (expected.status !== was.status && actual.status === expected.status) {
+    moved.status = actual.status;
   }
-  if (after.priority !== before.priority) {
-    item.priority = before.priority;
-    item.expectPriority = after.priority;
+  if (expected.assignee !== was.assignee && actual.assignee === expected.assignee) {
+    moved.assignee = actual.assignee;
   }
-  return item;
+  if (expected.priority !== was.priority && actual.priority === expected.priority) {
+    moved.priority = actual.priority;
+  }
+  const args = undoArgs(before.board, plan.id, was, moved);
+  if (!args) return null;
+  const { board: _board, ...item } = args;
+  // updateTask's args type statuses and priorities as strings; these came from TaskViews.
+  return { ...item, id: plan.id } as BulkItem;
 }
 
 /** Splits a change into calls of at most 100 tasks, sent one after another. */
@@ -319,10 +342,15 @@ export function bulkToast(
   return { title: failures.length > 0 ? `${title}. ${failureLine(failures)}` : title, ok: true };
 }
 
+/** A task, or one of its labels, that someone changed since the change it would undo. */
+function changedSince(failure: BulkFailure): boolean {
+  return failure.code === "task_changed" || failure.code === "label_conflict";
+}
+
 /** What the toast says after Undo: "Undone for 8 tasks. #16 changed since." */
 export function undoToast(okCount: number, failures: readonly BulkFailure[]): string {
-  const changed = failures.filter((f) => f.code === "task_changed").map((f) => `#${f.id}`);
-  const other = failures.filter((f) => f.code !== "task_changed");
+  const changed = failures.filter(changedSince).map((f) => `#${f.id}`);
+  const other = failures.filter((f) => !changedSince(f));
   const parts = [okCount === 0 ? "Nothing was undone." : `Undone for ${tasks(okCount)}.`];
   if (changed.length > 0) {
     const named = changed.slice(0, 3).join(", ");

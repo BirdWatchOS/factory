@@ -17,6 +17,7 @@ import {
   selectAll,
   selectRange,
   toggleRow,
+  undoFor,
   undoToast,
 } from "./selection-model";
 import { rowOrder, useSelectionStore } from "./selection";
@@ -86,6 +87,18 @@ describe("selecting rows", () => {
     expect(extendRange(step.selection, ORDER, "1", -1)).toBeNull();
   });
 
+  it("Shift+arrow goes on from the focused row after focus moved inside the range", () => {
+    // Shift+click row 1, then row 4; k twice puts focus on row 2.
+    const range = selectRange(toggleRow(NO_SELECTION, "1"), ORDER, "4");
+    expect(range.ids.toSorted()).toEqual(["1", "2", "3", "4"]);
+    const down = extendRange(range, ORDER, "2", 1)!;
+    expect(down.selection.ids.toSorted()).toEqual(["1", "2", "3"]);
+    expect(down.focus).toBe("3");
+    const up = extendRange(range, ORDER, "2", -1)!;
+    expect(up.selection.ids.toSorted()).toEqual(["1"]);
+    expect(up.focus).toBe("1");
+  });
+
   it("Shift+arrow keeps rows selected outside its range", () => {
     const picked = toggleRow(toggleRow(NO_SELECTION, "5"), "1");
     const step = extendRange(picked, ORDER, "1", 1)!;
@@ -121,6 +134,21 @@ describe("the selection's list", () => {
     expect(useSelectionStore.getState().known).toEqual({});
   });
 
+  it("drops the tasks that left the list, keeping the rest", () => {
+    const store = useSelectionStore.getState();
+    store.enter("tasks:main:keep");
+    store.set(selectAll(NO_SELECTION, ["1", "2", "3"]), [task("1"), task("2"), task("3")], true);
+    useSelectionStore.getState().keep((id) => id !== "2");
+    const state = useSelectionStore.getState();
+    expect(state.selection.ids).toEqual(["1", "3"]);
+    expect(Object.keys(state.known).toSorted()).toEqual(["1", "3"]);
+    // Nothing left the list: the selection is the same object.
+    const before = useSelectionStore.getState().selection;
+    useSelectionStore.getState().keep(() => true);
+    expect(useSelectionStore.getState().selection).toBe(before);
+    useSelectionStore.getState().clear();
+  });
+
   it("Escape (clear) empties it", () => {
     const store = useSelectionStore.getState();
     store.set(toggleRow(NO_SELECTION, "2"), [task("2")], true);
@@ -141,7 +169,10 @@ describe("the bar", () => {
 
   it("reads labels as key=value, and says whether all, some or none have one", () => {
     expect(parseLabelPair("Area=db")).toEqual({ key: "area", value: "db" });
-    expect(parseLabelPair("urgent")).toEqual({ key: "urgent", value: "" });
+    // A label needs a value of 1 to 256 characters, as the server says.
+    expect(parseLabelPair("urgent")).toBeNull();
+    expect(parseLabelPair("urgent=")).toBeNull();
+    expect(parseLabelPair(`area=${"x".repeat(257)}`)).toBeNull();
     expect(parseLabelPair("board.task=x")).toBeNull();
     expect(parseLabelPair("=x")).toBeNull();
     const roots = [task("1", {}, { area: "db" }), task("2", {}, { area: "ui" })];
@@ -161,15 +192,24 @@ describe("one change and its Undo", () => {
     const plans = planBulk(roots, { status: "done" }, me, 10);
     expect(plans.map((p) => p.id)).toEqual(["1", "3"]);
     expect(plans[0]!.item).toEqual({ id: "1", status: "done" });
-    expect(plans[0]!.undo).toEqual({ id: "1", status: "todo", expectStatus: "done" });
-    expect(plans[1]!.undo).toEqual({ id: "3", status: "in_review", expectStatus: "done" });
+    // Undo is built from the server's answer: here, what the page expected.
+    expect(undoFor(plans[0]!, plans[0]!.after)).toEqual({
+      id: "1",
+      status: "todo",
+      expectStatus: "done",
+    });
+    expect(undoFor(plans[1]!, plans[1]!.after)).toEqual({
+      id: "3",
+      status: "in_review",
+      expectStatus: "done",
+    });
   });
 
   it("assigns the mover when a move starts an unassigned task, and Undo clears it", () => {
     const [plan] = planBulk([task("1")], { status: "in_progress" }, me, 10);
     expect(plan!.item).toEqual({ id: "1", status: "in_progress" });
     expect(plan!.after.task?.assignee).toBe("user:ana");
-    expect(plan!.undo).toEqual({
+    expect(undoFor(plan!, plan!.after)).toEqual({
       id: "1",
       status: "todo",
       expectStatus: "in_progress",
@@ -178,24 +218,35 @@ describe("one change and its Undo", () => {
     });
   });
 
-  it("adds a label where it is missing and Undo takes it back off", () => {
+  it("does not undo an assignment the server did not make", () => {
+    // The page showed #1 unassigned, but the server already had Bo: it kept Bo.
+    const [plan] = planBulk([task("1")], { status: "in_progress" }, me, 10);
+    const server = task("1", { status: "in_progress", assignee: "user:bo" });
+    expect(undoFor(plan!, server)).toEqual({
+      id: "1",
+      status: "todo",
+      expectStatus: "in_progress",
+    });
+  });
+
+  it("adds a label where it is missing and Undo takes it back off, if it still holds", () => {
     const roots = [task("1"), task("2", {}, { area: "db" }), task("3", {}, { area: "ui" })];
     const plans = planBulk(roots, { label: { key: "area", value: "db", remove: false } }, me, 0);
-    expect(plans.map((p) => [p.item, p.undo])).toEqual([
+    expect(plans.map((p) => [p.item, undoFor(p, p.after)])).toEqual([
       [
         { id: "1", labels: { add: { area: "db" } } },
-        { id: "1", labels: { remove: ["area"] } },
+        { id: "1", labels: { remove: ["area"], if: { area: "db" } } },
       ],
       [
         { id: "3", labels: { add: { area: "db" } } },
-        { id: "3", labels: { add: { area: "ui" } } },
+        { id: "3", labels: { add: { area: "ui" }, if: { area: "db" } } },
       ],
     ]);
     const removed = planBulk(roots, { label: { key: "area", value: "db", remove: true } }, me, 0);
-    expect(removed.map((p) => [p.item, p.undo])).toEqual([
+    expect(removed.map((p) => [p.item, undoFor(p, p.after)])).toEqual([
       [
         { id: "2", labels: { remove: ["area"] } },
-        { id: "2", labels: { add: { area: "db" } } },
+        { id: "2", labels: { add: { area: "db" }, if: { area: null } } },
       ],
     ]);
     expect(removed[0]!.after.labels.area).toBeUndefined();
@@ -256,5 +307,8 @@ describe("what the toast says", () => {
       "Undone for 8 tasks. #16 changed since.",
     );
     expect(undoToast(3, [])).toBe("Undone for 3 tasks.");
+    expect(
+      undoToast(1, [{ id: "14", code: "label_conflict", message: 'Label "area" is "api".' }]),
+    ).toBe("Undone for 1 task. #14 changed since.");
   });
 });

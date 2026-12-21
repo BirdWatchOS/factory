@@ -5,6 +5,7 @@
 // Rows can be selected to change many at once (selection/): the bar shows at the list's bottom,
 // and after Mod+A a line offers to select every matching task, not only the loaded ones.
 // After t3code@cba2f06 apps/web/src/components/pullRequest/PullRequestListGroups.tsx.
+import { toastManager } from "@birdwatch/factory-ui/src/components/toast";
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
 import { Button } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/button";
 import { SharedTooltipTrigger } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/shared-tooltip";
@@ -17,13 +18,16 @@ import { ErrorState } from "~/components/error-state";
 import { RowSkeleton } from "~/components/row-skeleton";
 import { TaskPriorityIcon } from "~/components/task-priority";
 import { TaskStatusGlyph } from "~/components/task-status";
-import { rowKey } from "~/data/optimistic";
+import { rowKey, taskMatchesArgs } from "~/data/optimistic";
+import { useMe } from "~/data/queries";
+import { errorText } from "~/lib/board";
 
 import { useListKeys } from "./list-keys";
 import { type TasksArgs, TASKS_LIMIT, taskQueries } from "./queries";
 import { SelectionBar } from "./selection/selection-bar";
 import { selectAll } from "./selection/selection-model";
 import {
+  useKeepListed,
   useSelectedIds,
   useSelectionKeys,
   useSelectionScope,
@@ -60,7 +64,13 @@ export function TaskList({
   useListKeys(listRef, "a[data-task-row]");
   // The selection belongs to this view and its filters: changing either clears it.
   useSelectionScope(`tasks:${board}:${JSON.stringify(countsArgs(search))}`);
-  useSelectionKeys(listRef);
+  useSelectionKeys(listRef, board);
+  // A selected task the change moved out of this view leaves the selection; one not shown
+  // (loaded by "Select all matching tasks", or in a collapsed group) stays while it still fits.
+  const me = useMe();
+  useKeepListed(listRef, board, (root) =>
+    taskMatchesArgs({ board, ...countsArgs(search) }, root, me),
+  );
   useEffect(() => {
     void useTaskGroupsStore.persist?.rehydrate();
   }, []);
@@ -90,9 +100,6 @@ export function TaskList({
   );
 }
 
-/** At most this many tasks are selected by "Select all matching tasks". */
-export const SELECT_ALL_LIMIT = 1000;
-
 /**
  * After Mod+A selected every loaded row: "Select all 240 matching tasks", which loads the rest
  * of the rows that match the view and its filters, then selects them too.
@@ -111,7 +118,6 @@ function SelectAllMatching({
   const allLoaded = useSelectionStore((state) => state.allLoaded);
   const [loading, setLoading] = useState(false);
   if (!allLoaded || ids.length === 0 || total <= ids.length) return null;
-  const wanted = Math.min(total, SELECT_ALL_LIMIT);
   const load = async () => {
     setLoading(true);
     try {
@@ -126,10 +132,23 @@ function SelectAllMatching({
         const page = await queryClient.fetchQuery(taskQueries.list(board, args));
         roots.push(...page.tasks.map((summary) => summary.root));
         next = page.next;
-      } while (next && roots.length < wanted);
-      const order = roots.slice(0, wanted).map((root) => root.id);
+      } while (next);
+      const order = roots.map((root) => root.id);
       const { selection, set } = useSelectionStore.getState();
       set(selectAll(selection, order), roots);
+    } catch (error) {
+      let toastId: string | null = null;
+      toastId = toastManager.add({
+        type: "error",
+        title: `Couldn't select every matching task: ${errorText(error)}`,
+        actionProps: {
+          children: "Retry",
+          onClick: () => {
+            if (toastId) toastManager.close(toastId);
+            void load();
+          },
+        },
+      });
     } finally {
       setLoading(false);
     }
@@ -140,11 +159,7 @@ function SelectAllMatching({
         All {ids.length} loaded {ids.length === 1 ? "task is" : "tasks are"} selected.
       </span>
       <Button disabled={loading} onClick={() => void load()} size="xs" type="button" variant="link">
-        {loading
-          ? "Loading…"
-          : total > SELECT_ALL_LIMIT
-            ? `Select the first ${SELECT_ALL_LIMIT.toLocaleString("en-US")} of ${total.toLocaleString("en-US")} matching tasks`
-            : `Select all ${total.toLocaleString("en-US")} matching tasks`}
+        {loading ? "Loading…" : `Select all ${total.toLocaleString("en-US")} matching tasks`}
       </Button>
     </div>
   );

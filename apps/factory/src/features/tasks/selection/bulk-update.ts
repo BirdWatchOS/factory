@@ -2,8 +2,10 @@
 // every task changes at once on the page, the server answers one result per task, and the tasks
 // it refused go back to what they were while the toast names them. More than 100 tasks go in
 // calls of 100, one after another (data/call.ts keeps writes in order), with one toast for all.
-// The toast's Undo (or Mod+Z while it shows) sends each changed task's earlier values in one
-// change, leaving alone a task someone changed since.
+// The page then shows each task as the server answered it: the changed ones, and the refused
+// ones as they are now (a task changed since) or as they were. The toast's Undo (or Mod+Z while
+// the toast shows) sends each changed task's earlier values in one change, built from the
+// server's answer, leaving alone a task someone changed since.
 import { toastManager } from "@birdwatch/factory-ui/src/components/toast";
 import { useQueryClient } from "@tanstack/react-query";
 
@@ -23,6 +25,7 @@ import {
   bulkToast,
   chunks,
   planBulk,
+  undoFor,
   undoToast,
 } from "./selection-model";
 import { clearPendingUndo, setPendingUndo } from "./selection";
@@ -32,14 +35,16 @@ const UNDO_MS = 5000;
 type QueryClient = ReturnType<typeof useQueryClient>;
 
 interface Sent {
-  ok: Set<string>;
+  /** Each changed task as the server answered it. */
+  ok: Map<string, MessageView>;
   failures: BulkFailure[];
 }
 
 /**
  * Sends `items` in calls of 100, showing `shown` (each task as the change makes it) at once.
- * Answers which tasks changed and which failed; the failed ones are shown as in `rollback`.
- * A call that fails as a whole puts back what it showed and counts its tasks as failed.
+ * Answers which tasks changed, as the server made them, and which failed. A failed task is shown
+ * as the server says it is now (on task_changed), or else as in `rollback`. A call that fails as
+ * a whole puts back what it showed and counts its tasks as failed.
  */
 async function sendBulk(
   queryClient: QueryClient,
@@ -49,8 +54,9 @@ async function sendBulk(
   rollback: ReadonlyMap<string, MessageView>,
   me: Actor,
 ): Promise<Sent> {
-  const ok = new Set<string>();
+  const ok = new Map<string, MessageView>();
   const failures: BulkFailure[] = [];
+  const current: MessageView[] = [];
   const calls = chunks(items).map((updates) =>
     sendMutation(queryClient, api.board.updateTasks, { board, updates }, (store) =>
       setTasksEverywhere(
@@ -72,13 +78,20 @@ async function sendBulk(
   );
   for (const results of await Promise.all(calls)) {
     for (const result of results) {
-      if (result.ok) ok.add(result.id);
-      else failures.push({ id: result.id, code: result.error.code, message: result.error.message });
+      if (result.ok) {
+        ok.set(result.id, result.task);
+        current.push(result.task);
+        continue;
+      }
+      const { code, message } = result.error;
+      failures.push({ id: result.id, code, message });
+      const now = "task" in result.error ? result.error.task : undefined;
+      const back = now ?? rollback.get(result.id);
+      if (back) current.push(back);
     }
   }
-  const refused = failures.map((f) => rollback.get(f.id)).filter((v) => v !== undefined);
-  if (refused.length > 0)
-    setTasksEverywhere(cacheStore(queryClient), board, refused, me, Date.now());
+  if (current.length > 0)
+    setTasksEverywhere(cacheStore(queryClient), board, current, me, Date.now());
   return { ok, failures };
 }
 
@@ -96,10 +109,18 @@ export function useBulkUpdate(): (
   const names = useActorNames();
   const nameOf = (actor: string) => names.get(actor) ?? actorName(actor);
 
-  const undo = async (board: string, plans: readonly BulkPlan[]) => {
-    const items = plans.map((plan) => plan.undo);
-    const shown = new Map(plans.map((plan) => [plan.id, plan.before]));
-    const rollback = new Map(plans.map((plan) => [plan.id, plan.after]));
+  const undo = async (
+    board: string,
+    changed: readonly { plan: BulkPlan; server: MessageView }[],
+  ) => {
+    const undone = changed.flatMap(({ plan, server }) => {
+      const item = undoFor(plan, server);
+      return item ? [{ plan, server, item }] : [];
+    });
+    if (undone.length === 0) return;
+    const items = undone.map(({ item }) => item);
+    const shown = new Map(undone.map(({ plan }) => [plan.id, plan.before]));
+    const rollback = new Map(undone.map(({ plan, server }) => [plan.id, server]));
     const { ok, failures } = await sendBulk(queryClient, board, items, shown, rollback, me);
     toastManager.add({
       type: failures.length > 0 ? "info" : "success",
@@ -146,7 +167,10 @@ export function useBulkUpdate(): (
       });
       return;
     }
-    const changed = plans.filter((plan) => ok.has(plan.id));
+    const changed = plans.flatMap((plan) => {
+      const server = ok.get(plan.id);
+      return server ? [{ plan, server }] : [];
+    });
     let toastId: string | null = null;
     let done = false;
     const runUndo = () => {
@@ -156,6 +180,8 @@ export function useBulkUpdate(): (
       if (toastId) toastManager.close(toastId);
       void undo(board, changed);
     };
+    // The toast's own close ends the Undo, so Undo and Mod+Z work exactly while it shows: the
+    // toast pauses its timer while the pointer is on it or the window is in the background.
     const expire = () => {
       done = true;
       clearPendingUndo(runUndo);
@@ -168,7 +194,6 @@ export function useBulkUpdate(): (
       onClose: expire,
     });
     setPendingUndo(runUndo);
-    window.setTimeout(expire, UNDO_MS);
   };
 
   return (board, roots, change) => void run(board, roots, change, Date.now());

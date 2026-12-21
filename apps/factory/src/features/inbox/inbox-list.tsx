@@ -32,7 +32,7 @@ import { useMarkInboxRead, useMarkThreadRead } from "~/data/read-state";
 
 import { keyboardBusy, useListKeys } from "../tasks/list-keys";
 import { SelectionBar } from "../tasks/selection/selection-bar";
-import { useSelectionKeys, useSelectionScope } from "../tasks/selection/selection";
+import { useKeepListed, useSelectionKeys, useSelectionScope } from "../tasks/selection/selection";
 import { InboxRow } from "./inbox-row";
 import {
   type InboxItem,
@@ -90,7 +90,9 @@ export function InboxList({
   useListKeys(listRef, "a[data-inbox-row]");
   const selectable = tab === "assigned";
   useSelectionScope(selectable ? `inbox:${board}:assigned` : null);
-  useSelectionKeys(listRef, { enabled: selectable });
+  useSelectionKeys(listRef, board, { enabled: selectable });
+  // A selected task that leaves the Assigned tab (assigned to someone else) leaves the selection.
+  useKeepListed(listRef, board);
 
   const items = inbox.data ? inboxItems(inbox.data, tab) : [];
   const markRead = (item: InboxItem) =>

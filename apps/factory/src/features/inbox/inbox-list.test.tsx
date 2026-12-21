@@ -9,6 +9,7 @@ const state = vi.hoisted(() => ({
 }));
 vi.mock("@tanstack/react-query", () => ({
   keepPreviousData: (value: unknown) => value,
+  useQueryClient: () => ({}),
   useQuery: ({ queryKey }: { queryKey: string[] }) =>
     queryKey[0] === "mentionables" ? { data: [] } : { data: state.data },
 }));

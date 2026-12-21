@@ -96,7 +96,8 @@ export function SelectionBar({ board, className }: { board: string; className?: 
   const me = useMe();
   const names = useActorNames();
   const nameOf = (actor: string) => names.get(actor) ?? actorName(actor);
-  const shown = ids.length > 0;
+  // The bar counts the tasks a change acts on (useKeepListed drops the ones that left the list).
+  const shown = roots.length > 0;
   useSelectionMenus(setMenu, shown);
 
   const people = (useQuery({ ...q.mentionables(board), enabled: shown }).data ?? [])
@@ -114,7 +115,7 @@ export function SelectionBar({ board, className }: { board: string; className?: 
     open: menu === which,
     onOpenChange: (open: boolean) => setMenu(open ? which : null),
   });
-  const count = ids.length;
+  const count = roots.length;
   const what = `${count} selected ${count === 1 ? "task" : "tasks"}`;
 
   const assigneeOptions = assigneeMenuOptions({
