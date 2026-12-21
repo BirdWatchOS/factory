@@ -7,10 +7,8 @@
 import { api } from "@birdwatch/factory-backend/api";
 import { type Identity, runMutation, runQuery } from "@birdwatch/factory-backend/functions";
 import { runsEnabled } from "@birdwatch/factory-backend/lib/taskRuns";
-import { SUPERVISOR_VERSION } from "@birdwatch/factory-harness-provider/supervisor-files";
 
 import type {
-  ApiErrorCode,
   StartTaskRunResponse,
   StopTaskRunResponse,
   TaskRunMachine,
@@ -18,10 +16,16 @@ import type {
 } from "~/harness/api-types";
 import { type ChatRoute, parseAfter, parseTaskRunBody } from "~/harness/chat-request";
 import { missingMachineConfig } from "~/harness/machines/config";
-import { isFreshBeat, machineFacts, readLogins } from "~/harness/machines/machine-redis";
-import { readEvents } from "~/harness/redis";
+import { readEvents, runningTurn } from "~/harness/redis";
 import { taskRunHosts } from "~/harness/task-run";
 
+import {
+  forHost,
+  machineReadiness,
+  machineRefusal,
+  type Refusal,
+  STILL_STOPPING,
+} from "./task-run-checks";
 import { registerTaskRunHooks, stopSessionTurn } from "./task-runs";
 import { startTaskTurn } from "./task-run-turns";
 
@@ -29,66 +33,6 @@ type TaskRunRoute = Extract<
   ChatRoute,
   { kind: "taskRun" | "taskRunOptions" | "taskRunStop" | "taskRunEvents" }
 >;
-
-/** A refusal before anything started: the response's status, code and message. */
-export interface Refusal {
-  status: number;
-  code: ApiErrorCode;
-  message: string;
-}
-
-type Machine = NonNullable<Awaited<ReturnType<typeof forHost>>>;
-
-async function forHost(machineId: string) {
-  return await runQuery(api.machines.forHost, { machineId });
-}
-
-/** A machine's live facts for task runs: signed in to the subscription, and a current supervisor. */
-export async function machineReadiness(
-  machine: Machine,
-): Promise<Pick<TaskRunMachine, "upToDate" | "signedIn" | "ready" | "apiKeySession">> {
-  let signedIn = false;
-  let upToDate = true;
-  let apiKeySession = false;
-  try {
-    signedIn = (await readLogins(machine))["claude-code"]?.loggedIn === true;
-    const { beat } = await machineFacts(machine);
-    // A machine that is not running reports no version: its next boot installs this one.
-    if (isFreshBeat(beat, Date.now())) {
-      upToDate = beat.supervisorVersion === SUPERVISOR_VERSION;
-      apiKeySession = await runQuery(api.taskRuns.usesApiKey, {
-        sessionIds: beat.runners.map((r) => r.sessionId),
-      });
-    }
-  } catch (error) {
-    console.error(
-      `task runs, machine facts: ${error instanceof Error ? error.message : String(error)}`,
-    );
-  }
-  return { signedIn, upToDate, ready: signedIn && upToDate, apiKeySession };
-}
-
-/** Why a run cannot start on this machine, or null when it may (design 2.4). */
-export function machineRefusal(
-  name: string,
-  facts: Pick<TaskRunMachine, "upToDate" | "signedIn">,
-): Refusal | null {
-  if (!facts.signedIn) {
-    return {
-      status: 409,
-      code: "signed_out",
-      message: `Sign in to your Claude subscription on ${name} in Settings → Machines.`,
-    };
-  }
-  if (!facts.upToDate) {
-    return {
-      status: 409,
-      code: "supervisor_outdated",
-      message: `Restart ${name} to run tasks on it.`,
-    };
-  }
-  return null;
-}
 
 /** Serves one task run route. Throws the backend's errors for handleChatApi to answer. */
 export async function dispatchTaskRun(
@@ -177,6 +121,12 @@ export async function dispatchTaskRun(
     }
     const refusal = machineRefusal(host.name, await machineReadiness(machine));
     if (refusal) return refuse(refusal);
+    // Send carries on in the last run's session on this machine: never while a chat turn there
+    // still runs (the last run is still stopping), so no chat turn of an ended run meets this one.
+    const reuse = options.reuse?.machineId === host.machineId ? options.reuse.sessionId : null;
+    if (reuse !== null && (await runningTurn(reuse)) !== null) {
+      return refuse({ status: 409, code: "run_stopping", message: STILL_STOPPING });
+    }
     const started = await runMutation(
       api.taskRuns.start,
       {

@@ -601,10 +601,10 @@ API key. Only one run per task is open at a time.
 
 Each turn of a run gets a **run token** (`ftt_`), made by the chat turn's workflow run when it
 places the turn on the machine. It acts as `<sender>+task-run` (shown as "task-run via maya"),
-works only on its one task, ends 12 hours after it was made, and stops working when its run ends,
-when a newer turn replaces it, when its task moves to `done` or `canceled` or is deleted, or when
-its sender is deactivated (`401 run_ended`). Its rate limits are its own, keyed by its run.
-`X-Board-Profile` is ignored for it.
+works only on its one task, ends 12 hours after it was made, and stops working when its turn
+ends, when its run ends, when a newer runner start replaces it, when its task moves to `done` or
+`canceled` or is deleted, or when its sender is deactivated (`401 run_ended`). Its rate limits are
+its own, keyed by its run. `X-Board-Profile` is ignored for it.
 
 #### What a run may do
 
@@ -614,11 +614,11 @@ A run token is refused with `403 run_scope` on every route but these:
 | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `GET me`                                                              | Names its task: `task: { board, id, run }`.                                                                                                                  |
 | `GET threads/<id>`                                                    | Its own task, and the roots linked to it (links and blockers, both ways) that are not deleted and not in a private channel. Another root is `403 run_scope`. |
-| `POST messages`                                                       | A reply in its own task (`re`), no title, no labels. Text that looks like a key is `400 secret_in_text`.                                                     |
+| `POST messages`                                                       | A reply in its own task (`re`), no title, no labels. Text that looks like a key, also Base64-encoded, is `400 secret_in_text`.                               |
 | `POST messages/<id>/edit`, `POST messages/<id>/delete`                | Its own replies in its own task. Never the task's root or description, and never the sender's own messages or another profile's.                             |
 | `POST tasks/<id>/update`                                              | Its own task, `status` only, and only to `in_progress` or `in_review`. Done and canceled are for people.                                                     |
 | `POST tasks/<id>/ask`                                                 | Asks a person in its task's chat (below).                                                                                                                    |
-| `GET files`, `GET files/<id>`, `POST files`, `POST files/<id>/finish` | Files carried in a root it may read (`root` is required for `GET files`, and channels are refused), and files it uploaded itself.                            |
+| `GET files`, `GET files/<id>`, `POST files`, `POST files/<id>/finish` | Files carried in a root it may read (`root` is required for `GET files`, and channels are refused), and files its own run uploaded.                          |
 
 Everything else is refused: every other read (`boards`, `threads`, `tasks`, `search`, `inbox`,
 `activity`, `events`, channels), creating tasks, `tasks/bulk`, the description routes,
@@ -640,18 +640,18 @@ uses the sender's machine.
 
 #### Run states, history and moves
 
-A run is `starting`, then `working` or `waiting`, then ended with an `outcome`: `completed`,
-`stopped`, `failed`, `lost` (the runner stopped and could not be started again), `limit` (30
-turns, or the chat turn time limit with no automatic continue left) or `expired` (no reply in 7
-days). The history gets `task.run_started`, `task.run_asked` and `task.run_ended` events.
+A run is `starting` until its runner starts, then `working` or `waiting`, then ended with an
+`outcome`: `completed`, `stopped`, `failed`, `lost` (the runner stopped and could not be started
+again), `limit` (30 turns, or the chat turn time limit with no automatic continue left) or
+`expired` (no reply in 7 days). The history gets `task.run_started`, `task.run_asked` and `task.run_ended` events.
 
 The server moves the task's status for its run (`cause: agent_run`): to `in_progress` when the
 run starts from `backlog` or `todo`, assigning the sender when nobody is assigned; to `in_review`
 when the run completes; and back to where it was when the run fails, is lost, hits a limit or
 expires. It moves only while the run's own move is still the latest status change: a person's
-move always wins. A run that completes without one reply or task change on the board ends as
-`failed` ("The agent could not reach the board."). Moving the task to `done` or `canceled`, or
-deleting it, stops its open run. A stopped run keeps the status. Every end but `completed` posts
+move always wins. A run whose turn completes without one reply, question or status change in
+its own task during that turn ends as `failed` ("The agent could not reach the board."). Moving
+the task to `done` or `canceled`, or deleting it, stops its open run. A stopped run keeps the status. Every end but `completed` posts
 one reply in the task as the run, such as "Run failed: … Status is back to Todo."
 
 The server turns task runs on only when `TASK_RUNS_ENABLED=1`. A run has the chat's chat turn
@@ -989,9 +989,9 @@ path, the message contains only the Zod message.
 | 400    | `removed`           | A field the task routes no longer take: `claim`, `lease`, `token`, `for` or `needs`. The message names what to send instead.                                                                                                                                                                                           |
 | 400    | `reserved_label`    | A write to a `board.*` label.                                                                                                                                                                                                                                                                                          |
 | 400    | `message_deleted`   | A change to a tombstone.                                                                                                                                                                                                                                                                                               |
-| 400    | `secret_in_text`    | A run token's reply or edit holds what looks like a key (an `sk-ant-` key, or the start of one of the server's secrets).                                                                                                                                                                                               |
+| 400    | `secret_in_text`    | A run token's reply, edit, question, file name or uploaded file holds what looks like a key (an `sk-ant-` key, or the start of one of the server's secrets), as it is or Base64-encoded.                                                                                                                               |
 | 401    | `unauthorized`      | No token, or the token is unknown or revoked, or its person no longer has access.                                                                                                                                                                                                                                      |
-| 401    | `run_ended`         | A run token whose run ended, whose task is done, canceled or deleted, or that expired or was replaced.                                                                                                                                                                                                                 |
+| 401    | `run_ended`         | A run token whose turn or run ended, whose task is done, canceled or deleted, or that expired or was replaced.                                                                                                                                                                                                         |
 | 403    | `forbidden`         | You can read it, but lack the permission the message names. Also `tasks/<id>/ask` from anything but a run token.                                                                                                                                                                                                       |
 | 403    | `run_scope`         | A run token asked for something outside its task ([What a run may do](#what-a-run-may-do)).                                                                                                                                                                                                                            |
 | 404    | `not_found`         | An unknown route or unsupported method reaches the API handler.                                                                                                                                                                                                                                                        |

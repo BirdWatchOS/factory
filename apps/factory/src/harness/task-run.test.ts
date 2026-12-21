@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import { TIME_LIMIT_MESSAGE, turnEndOf } from "~/workflows/turn-check";
+import type { HarnessEvent } from "@birdwatch/factory-harness-provider";
+
+import { TIME_LIMIT_MESSAGE, turnEndIn, turnEndOf } from "~/workflows/turn-check";
 
 import { NOTE_MAX, matchRoute, parseTaskRunBody } from "./chat-request";
 import {
@@ -163,5 +165,39 @@ describe("a chat turn's end, as the task run reads it", () => {
       outcome: "completed",
       costUsd: 0.2,
     });
+  });
+});
+
+describe("finding a chat turn's own end among the session's events", () => {
+  const event = (seq: number, body: Record<string, unknown>) =>
+    ({ v: 1, at: "2026-12-21T00:00:00.000Z", sessionId: ID, seq, ...body }) as HarnessEvent;
+
+  it("finds the turn's turn.ended under newer chat turns' events", () => {
+    const events = [
+      event(1, { type: "turn.requested", turnId: "a", text: "go", by: "user:maya" }),
+      event(2, {
+        type: "turn.ended",
+        turnId: "a",
+        outcome: "failed",
+        error: { code: "unknown", message: TIME_LIMIT_MESSAGE },
+        usage: { costUsd: 0.4 },
+      }),
+      event(3, { type: "turn.requested", turnId: "b", text: "go on", by: "user:maya" }),
+      event(4, { type: "turn.ended", turnId: "b", outcome: "completed" }),
+    ];
+    expect(turnEndIn(events, "a")).toEqual({
+      kind: "ended",
+      ending: { outcome: "failed", message: TIME_LIMIT_MESSAGE, costUsd: 0.4 },
+    });
+    expect(turnEndIn(events, "b")).toEqual({ kind: "ended", ending: { outcome: "completed" } });
+  });
+
+  it("stops at the turn's own turn.requested, and asks for older events otherwise", () => {
+    const events = [
+      event(7, { type: "turn.requested", turnId: "c", text: "go", by: "user:maya" }),
+      event(8, { type: "turn.ended", turnId: "d", outcome: "completed" }),
+    ];
+    expect(turnEndIn(events, "c")).toEqual({ kind: "requested" });
+    expect(turnEndIn(events, "e")).toEqual({ kind: "more" });
   });
 });

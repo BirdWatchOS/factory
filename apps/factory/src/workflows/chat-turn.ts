@@ -70,8 +70,9 @@ export interface ChatTurnInput {
   authMethod?: AuthMethod;
   /**
    * A task run's chat turn (D150): its run. Each runner start gets a new run token, made inside
-   * the machine's start step (machine-start.ts), never a step argument. The end step applies the
-   * chat turn's end to the run (finishTaskRun).
+   * the machine's start step (machine-start.ts), never a step argument, and only while this chat
+   * turn is the run's current one. The end step applies this chat turn's end to that run
+   * (finishTaskRun), never to another run of the session.
    */
   taskRun?: { run: string };
 }
@@ -88,8 +89,11 @@ const STARTUP_MESSAGE_MAX = 300;
 
 export async function chatTurn(input: ChatTurnInput): Promise<void> {
   "use workflow";
-  // A task run's end step runs unless an automatic continue carries the run on (design 2.12).
+  // A task run's end step runs unless an automatic continue carries the run on (design 2.12):
+  // then the continued chat turn's own run applies its end. endedTurn is the chat turn whose end
+  // the step applies: this one, or a continue that took the run over and then could not start.
   let continued = false;
+  let endedTurn = input.turnId;
   try {
     const ending = await runTurn(input);
     // Before the idle stop, which then finds the new chat turn running and leaves the sandbox up.
@@ -97,10 +101,14 @@ export async function chatTurn(input: ChatTurnInput): Promise<void> {
     if (ending === "too_long") {
       const turnId = crypto.randomUUID();
       const n = await claimContinue(input, ending, turnId);
-      if (n !== null) continued = await launchContinue(input, turnId, n);
+      if (n !== null) {
+        const launched = await launchContinue(input, turnId, n);
+        continued = launched === "launched";
+        if (launched === "failed_after_handoff") endedTurn = turnId;
+      }
     }
   } finally {
-    if (input.taskRun) await finishTaskRun(input, continued);
+    if (input.taskRun && !continued) await finishTaskRun(input, endedTurn);
     // Also after a failed run, so a crashed chat turn still stops its sandbox on time. A machine's
     // supervisor stops the machine itself (D134).
     if (hostOf(input).kind === "sandbox") await stopWhenIdle(input);
@@ -401,19 +409,52 @@ async function claimContinue(
 }
 
 /**
- * Auto-continue, second half: starts the chatTurn run of the new chat turn that claimContinue
- * claimed, and records lastTurnAt. The run's hook token is tied to the chat turn, so a second run
- * of this step cannot start a second run for it: start throws HookConflictError while the first run
- * holds the token, and a chat turn that has ended needs no run. A run that could not be started
- * ends the chat turn as failed, which frees the turn lock. Errors are logged; this step never
- * throws.
+ * How launchContinue came out: launched (the new chat turn's run applies the task run's end),
+ * failed before a task run was handed over (this chat turn's end applies), or failed after it
+ * was (the new chat turn, ended failed, is the task run's current one, and its end applies).
  */
-async function launchContinue(input: ChatTurnInput, turnId: string, n: number): Promise<boolean> {
+type ContinueLaunch = "launched" | "failed" | "failed_after_handoff";
+
+/**
+ * Auto-continue, second half: starts the chatTurn run of the new chat turn that claimContinue
+ * claimed, and records lastTurnAt. A task run is handed over to the new chat turn first
+ * (taskRuns.turnContinued), so the new chat turn's runner gets a token and its end is the one
+ * the run takes. The run's hook token is tied to the chat turn, so a second run of this step
+ * cannot start a second run for it: start throws HookConflictError while the first run holds the
+ * token, and a chat turn that has ended needs no run. A run that could not be started ends the
+ * chat turn as failed, which frees the turn lock. Errors are logged; this step never throws.
+ */
+async function launchContinue(
+  input: ChatTurnInput,
+  turnId: string,
+  n: number,
+): Promise<ContinueLaunch> {
   "use step";
   const { sessionId } = input;
+  let handedOver = false;
+  const notStarted = async (): Promise<ContinueLaunch> => {
+    await finishTurn(sessionId, turnId, "failed", {
+      code: "startup",
+      message: "The automatic continue could not be started.",
+    }).catch((finishError: unknown) => logWarning("launchContinue end", sessionId, finishError));
+    return handedOver ? "failed_after_handoff" : "failed";
+  };
   try {
     // The person stopped the chat turn, or its run has already run it to its end.
-    if ((await turnFacts(sessionId, turnId)).done) return false;
+    if ((await turnFacts(sessionId, turnId)).done) return "failed";
+    if (input.taskRun) {
+      const [{ runMutation }, taskRuns] = await Promise.all([
+        import("@birdwatch/factory-backend/functions"),
+        import("@birdwatch/factory-backend/taskRuns"),
+      ]);
+      handedOver = await runMutation(taskRuns.turnContinued, {
+        run: input.taskRun.run,
+        from: input.turnId,
+        to: turnId,
+      });
+      // The run ended meanwhile (Stop, Done): nothing to continue.
+      if (!handedOver) return await notStarted();
+    }
     await start(
       chatTurn,
       [
@@ -435,11 +476,7 @@ async function launchContinue(input: ChatTurnInput, turnId: string, n: number): 
     // A conflict means an earlier run of this step started the chat turn's run.
     if (!HookConflictError.is(error)) {
       logWarning("launchContinue", sessionId, error);
-      await finishTurn(sessionId, turnId, "failed", {
-        code: "startup",
-        message: "The automatic continue could not be started.",
-      }).catch((finishError: unknown) => logWarning("launchContinue end", sessionId, finishError));
-      return false;
+      return await notStarted();
     }
   }
   // The chat turn runs either way; a missed lastTurnAt only moves the chat in the list.
@@ -452,29 +489,35 @@ async function launchContinue(input: ChatTurnInput, turnId: string, n: number): 
   } catch (error) {
     logWarning("launchContinue touch", sessionId, error);
   }
-  return true;
+  return "launched";
 }
 
 /**
- * A task run's end step (design 2.12): reads how this chat turn ended (its turn.ended) and applies
- * it to the run (taskRuns.turnEnded), which waits, ends the run, or answers the next chat turn
- * when a reply came while it worked; that one is started here. Errors are logged: the minute
- * job's backstop ends a run whose chat turns stopped.
+ * A task run's end step (design 2.12): reads how the chat turn `turnId` ended (its done key and
+ * its own turn.ended, harness/redis.ts turnEnding) and applies it to this chat turn's run
+ * (taskRuns.turnEnded), which waits, ends the run, or answers the next chat turn when a reply
+ * came while it worked; that one is started here. The backend ignores the end of any chat turn
+ * but the run's current one, so a run started since in the same session is never touched.
+ * Not run when an automatic continue took the run over. Errors are logged: the minute job's
+ * backstop ends a run whose chat turns stopped.
  */
-async function finishTaskRun(input: ChatTurnInput, continued: boolean): Promise<void> {
+async function finishTaskRun(input: ChatTurnInput, turnId: string): Promise<void> {
   "use step";
-  const { sessionId, turnId } = input;
+  const { sessionId } = input;
+  const run = input.taskRun?.run;
+  if (!run) return;
   try {
-    const [{ runMutation }, taskRuns, { lastTurnEnded }, { turnEndOf }] = await Promise.all([
+    const [{ runMutation }, taskRuns, { turnEnding }, { turnEndOf }] = await Promise.all([
       import("@birdwatch/factory-backend/functions"),
       import("@birdwatch/factory-backend/taskRuns"),
       import("../harness/redis"),
       import("./turn-check"),
     ]);
-    const ended = await lastTurnEnded(sessionId, turnId);
+    const ended = await turnEnding(sessionId, turnId);
     const { next } = await runMutation(taskRuns.turnEnded, {
-      sessionId,
-      turn: turnEndOf(ended, continued),
+      run,
+      turnId,
+      turn: turnEndOf(ended, false),
     });
     if (next) {
       const { startTaskTurn } = await import("../server/task-run-turns");

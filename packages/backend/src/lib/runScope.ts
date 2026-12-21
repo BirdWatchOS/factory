@@ -5,8 +5,8 @@
 // uploads and attaches its own files, moves the task between In Progress and In Review, and asks
 // a person. Everything else answers 403 run_scope. Three checks enforce it, each on its own: the
 // HTTP API's route allowlist (http.ts), the function allowlist (lib/functions.ts runScope) and
-// the root checks in the handlers (this file's helpers). A run's post that holds a secret is
-// refused (refuseSecrets).
+// the root checks in the handlers (this file's helpers). A run's post, question, file name or
+// uploaded file that holds a secret is refused (holdsSecret).
 import type { Board } from "../db/rows";
 import { type Db, sql } from "../db/sql";
 import { isTaskScope } from "./scope";
@@ -142,14 +142,36 @@ function serverSecretStarts(): string[] {
   return starts;
 }
 
+/** Runs of Base64 (or Base64url) at least this long are decoded and checked too. */
+const BASE64_RUN = /[A-Za-z0-9+/_-]{24,}={0,2}/g;
+/** Most Base64 runs one text gets decoded: enough for any reply, cheap for a large file. */
+const BASE64_RUNS_MAX = 2000;
+
+/** Does this plain text hold a key with Anthropic's prefix, or the start of a server secret? */
+function holdsSecretAsIs(text: string, starts: readonly string[]): boolean {
+  return SECRET_PATTERNS.some((p) => p.test(text)) || starts.some((s) => text.includes(s));
+}
+
 /**
  * Does this text hold a secret: a key with Anthropic's prefix, or the start of one of the
- * server's own secrets? Cheap, and not a full defence (the run scope and the hosts are).
+ * server's own secrets, as it is or Base64-encoded (from each of the four offsets, so a secret in
+ * the middle of an encoded text is found too)? Cheap, and not a full defence: another encoding, a
+ * split string or a compressed file gets past it (the run scope and the hosts are the defence).
  */
 export function holdsSecret(text: string): boolean {
-  return (
-    SECRET_PATTERNS.some((p) => p.test(text)) || serverSecretStarts().some((s) => text.includes(s))
-  );
+  const starts = serverSecretStarts();
+  if (holdsSecretAsIs(text, starts)) return true;
+  let runs = 0;
+  for (const match of text.matchAll(BASE64_RUN)) {
+    runs += 1;
+    if (runs > BASE64_RUNS_MAX) break;
+    const run = match[0].replace(/=+$/, "");
+    for (let offset = 0; offset < 4; offset += 1) {
+      const decoded = Buffer.from(run.slice(offset), "base64").toString("latin1");
+      if (holdsSecretAsIs(decoded, starts)) return true;
+    }
+  }
+  return false;
 }
 
 /** 400 secret_in_text when a task run's text holds a secret (holdsSecret). */
@@ -162,3 +184,17 @@ export function refuseSecrets(caller: Caller, text: string | undefined): void {
     );
   }
 }
+
+/** 400 secret_in_text when a task run's file name holds a secret (holdsSecret). */
+export function refuseSecretName(caller: Caller, name: string): void {
+  if (caller.onlyTask && holdsSecret(name)) {
+    fail(
+      "secret_in_text",
+      "This file name looks like it holds a secret key, so the upload was not started.",
+    );
+  }
+}
+
+/** The message of a task run's upload whose bytes hold a secret (files.ts finishFile). */
+export const SECRET_IN_FILE =
+  "This file looks like it holds a secret key, so it was not uploaded. Leave the key out.";

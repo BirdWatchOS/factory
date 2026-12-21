@@ -1584,15 +1584,19 @@ async function inboxRunRows(
 ): Promise<Array<{ run: TaskRun; task: Task; reason: "run_ended" | "waiting" }>> {
   if (!keepsReads(caller)) return [];
   const me = caller.principal;
+  // From the board's unseen ended runs (task_runs_unseen), never from every task: a board with
+  // no runs costs one index probe. Only a task's latest run counts.
   const ended = await db.many<TaskRun>(
-    sql`select r.* from tasks t
-        cross join lateral (
-          select * from task_runs r where r.board_id = t.board_id and r.task_n = t.n
-          order by r.started_at desc nulls last, r.id desc limit 1
-        ) r
-        where t.board_id = ${boardId} and ${readable(caller, boardId, "t.channel")}
-          and r.ended_at is not null and r.seen_at is null
+    sql`select r.* from task_runs r
+        join tasks t on t.board_id = r.board_id and t.n = r.task_n
+        where r.board_id = ${boardId} and r.ended_at is not null and r.seen_at is null
           and (r.sent_by = ${me} or t.assignee = ${me})
+          and not exists (
+            select 1 from task_runs later
+            where later.board_id = r.board_id and later.task_n = r.task_n
+              and (coalesce(later.started_at, -1), later.id)
+                > (coalesce(r.started_at, -1), r.id))
+          and ${readable(caller, boardId, "t.channel")}
         order by r.ended_at desc limit ${INBOX_RUNS}`,
   );
   const waiting = await db.many<TaskRun>(

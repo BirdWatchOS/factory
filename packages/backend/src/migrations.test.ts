@@ -736,6 +736,17 @@ describe("0011_task_runs.sql", () => {
       `select board_id, expires_at from tokens`,
     );
     expect(token.rows).toEqual([{ board_id: null, expires_at: null }]);
+    const added = await db.query<{ table_name: string; column_name: string; is_nullable: string }>(
+      `select table_name, column_name, is_nullable from information_schema.columns
+       where (table_name = 'files' and column_name = 'run_id')
+          or (table_name = 'task_runs' and column_name in ('turn_id', 'turn_started_at'))
+       order by table_name, column_name`,
+    );
+    expect(added.rows).toEqual([
+      { table_name: "files", column_name: "run_id", is_nullable: "YES" },
+      { table_name: "task_runs", column_name: "turn_id", is_nullable: "YES" },
+      { table_name: "task_runs", column_name: "turn_started_at", is_nullable: "YES" },
+    ]);
     await db.close();
   });
 

@@ -35,8 +35,8 @@ async function failRun(run: string, error: string): Promise<void> {
 export async function startTaskTurn(
   turn: RunTurn,
 ): Promise<{ turnId: string } | { error: string }> {
-  const { sessionId } = turn;
-  const turnId = crypto.randomUUID();
+  // The backend made the chat turn's ID with the run's turn (task_runs.turn_id).
+  const { sessionId, turnId } = turn;
   try {
     if (!(await lockTurn(sessionId, turnId))) {
       await failRun(turn.run, BUSY);

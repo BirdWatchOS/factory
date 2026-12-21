@@ -96,26 +96,30 @@ export function fileNotFound(id: string): never {
 
 /**
  * Whether the caller counts as a file's uploader: its principal started the upload, and for a
- * token (never the signed-in person in the web app) its own actor did. A service
+ * token (never the signed-in person in the web app) its own actor did, and for a task run's token
+ * its own run did (all of a sender's runs share one actor). A service
  * key counts only for files started since the key was made, so a later key of the same service
  * (made after the old one was revoked, perhaps with narrower grants) never inherits the old key's
  * uploads. A service caller with no key time (the system caller) uploads nothing.
  */
 export function isUploader(
   caller: Caller,
-  f: Pick<FileRow, "principal" | "createdAt" | "uploadedBy">,
+  f: Pick<FileRow, "principal" | "createdAt" | "uploadedBy" | "runId">,
 ): boolean {
   if (f.principal !== caller.principal) return false;
   // A token counts only for what its own actor uploaded (D150): a person's agent, or a task
   // run, never for the person's files elsewhere.
   if (caller.viewer !== true && f.uploadedBy !== caller.actor) return false;
+  if (caller.onlyTask && f.runId !== caller.onlyTask.runId) return false;
   if (caller.kind !== "service") return true;
   return caller.keySince !== undefined && f.createdAt >= caller.keySince;
 }
 
 /** isUploader as one SQL condition on a files row `f`. */
 function uploaderSql(caller: Caller): SqlQuery {
-  const actor = caller.viewer === true ? sql`true` : sql`f.uploaded_by = ${caller.actor}::text`;
+  const own = caller.viewer === true ? sql`true` : sql`f.uploaded_by = ${caller.actor}::text`;
+  const run = caller.onlyTask ? sql`f.run_id = ${caller.onlyTask.runId}::uuid` : sql`true`;
+  const actor = sql`(${own} and ${run})`;
   if (caller.kind !== "service") return sql`(f.principal = ${caller.principal} and ${actor})`;
   if (caller.keySince === undefined) return sql`false`;
   return sql`(f.principal = ${caller.principal} and ${actor}
@@ -373,6 +377,7 @@ export async function startRow(
     scan: "off",
     uploadedBy: caller.actor,
     principal: caller.principal,
+    runId: caller.onlyTask?.runId ?? null,
     clientKey: key,
     requestHash: hash,
     formExpiresAt: formEnd,

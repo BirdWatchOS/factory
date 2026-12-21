@@ -67,7 +67,7 @@ export async function startOnMachine(
       text: input.text,
       model: input.model ?? null,
       authMethod: input.authMethod ?? "api_key",
-      taskRun: input.taskRun !== undefined,
+      taskRun: input.taskRun?.run ?? null,
       requestId: crypto.randomUUID(),
       startedAt,
       lastReason,
@@ -98,8 +98,11 @@ interface MachineStepArgs {
   text: string;
   model: string | null;
   authMethod: AuthMethod;
-  /** A task run's chat turn: the order carries a new run token, made in the step. */
-  taskRun: boolean;
+  /**
+   * A task run's chat turn: its run's ID. The order carries a new run token, made in the step for
+   * this run and this chat turn only. Null for a /chat turn.
+   */
+  taskRun: string | null;
   /** The machine provider's idempotency key for this pass's changing call. */
   requestId: string;
   /** When the first pass ran, or null for the first pass. */
@@ -190,13 +193,13 @@ async function machineStartStep(args: MachineStepArgs): Promise<MachineStepResul
 
   const missing = config.missingMachineConfig();
   // A task run's text steers the agent: it never runs on the company's API key (D150).
-  if (args.taskRun && args.authMethod !== "subscription") {
+  if (args.taskRun !== null && args.authMethod !== "subscription") {
     return failedPass("A task run uses the sender's Claude subscription only.");
   }
   if (args.authMethod === "api_key" && !process.env.ANTHROPIC_API_KEY) {
     missing.push("ANTHROPIC_API_KEY");
   }
-  if (args.taskRun && !boardMcpUrl(process.env.SITE_URL)) missing.push("SITE_URL");
+  if (args.taskRun !== null && !boardMcpUrl(process.env.SITE_URL)) missing.push("SITE_URL");
   if (missing.length > 0) {
     return failedPass(`The server is missing these settings: ${missing.join(", ")}.`);
   }
@@ -210,8 +213,8 @@ async function machineStartStep(args: MachineStepArgs): Promise<MachineStepResul
     if (!orderPlaced) {
       // A task run's token is made for this order only, here inside the step, and sealed into it.
       let taskRun: { board: TurnBoard; token: string } | null = null;
-      if (args.taskRun) {
-        const minted = await mintRunToken(args.sessionId);
+      if (args.taskRun !== null) {
+        const minted = await mintRunToken(args.taskRun, args.turnId);
         if (typeof minted === "string") return failedPass(minted);
         taskRun = minted;
       }
@@ -226,7 +229,7 @@ async function machineStartStep(args: MachineStepArgs): Promise<MachineStepResul
           model: args.model,
           authMethod: args.authMethod,
         },
-        args.authMethod === "api_key" && !args.taskRun
+        args.authMethod === "api_key" && args.taskRun === null
           ? (process.env.ANTHROPIC_API_KEY ?? null)
           : null,
         taskRun,
@@ -241,18 +244,42 @@ async function machineStartStep(args: MachineStepArgs): Promise<MachineStepResul
     }
   }
   const report = facts.report?.orderKey === orderKey ? facts.report : null;
-  return decide(
+  const result = decide(
     { done: false, deleted: false, bringUp: brought, report, orderPlaced },
     brought.lastError,
   );
+  if (result.decision.kind === "launched" && args.taskRun !== null) {
+    await markRunWorking(args.taskRun, args.turnId);
+  }
+  return result;
 }
 
 /**
- * A new run token for the session's open task run, with the board field of its turn input, or
- * why there is none (the run ended). Called only inside machineStartStep.
+ * The runner of a task run's chat turn started: the run is working now (taskRuns.turnRunning).
+ * Errors are only logged: the run card then says Starting a little longer.
+ */
+async function markRunWorking(run: string, turnId: string): Promise<void> {
+  try {
+    const [{ runMutation }, taskRuns] = await Promise.all([
+      import("@birdwatch/factory-backend/functions"),
+      import("@birdwatch/factory-backend/taskRuns"),
+    ]);
+    await runMutation(taskRuns.turnRunning, { run, turnId });
+  } catch (error) {
+    console.warn(
+      `markRunWorking ${run}: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+}
+
+/**
+ * A new run token for this task run's chat turn, with the board field of its turn input, or why
+ * there is none (the run ended, or this chat turn is no longer the run's current one). Called
+ * only inside machineStartStep.
  */
 async function mintRunToken(
-  sessionId: string,
+  run: string,
+  turnId: string,
 ): Promise<{ board: TurnBoard; token: string } | string> {
   const [{ runMutation }, taskRuns, { isBoardError }] = await Promise.all([
     import("@birdwatch/factory-backend/functions"),
@@ -260,7 +287,7 @@ async function mintRunToken(
     import("@birdwatch/factory-backend/lib/errors"),
   ]);
   try {
-    const minted = await runMutation(taskRuns.mintToken, { sessionId });
+    const minted = await runMutation(taskRuns.mintToken, { run, turnId });
     const url = boardMcpUrl(process.env.SITE_URL)!;
     return {
       token: minted.token,

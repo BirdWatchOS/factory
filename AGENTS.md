@@ -227,7 +227,8 @@ apps/factory/            The web app (@birdwatch/factory-app, D67, D141): Next.j
                              and clears the browser's cache on sign-in and sign-out. chat-api.ts,
                              machines-api.ts and scheduled-job.ts handle their API requests.
                              task-runs-api.ts serves board task runs under /api/chat/task-runs
-                             (D150, machines only, O80); task-run-turns.ts starts a run's chat
+                             (D150, machines only, O80); task-run-checks.ts checks a machine
+                             before a run starts on it; task-run-turns.ts starts a run's chat
                              turn; task-runs.ts stops and continues runs and runs their backstop.
                              src/lib/router.tsx wraps Next.js links and navigation.
                              src/lib/theme-script.ts sets the theme before the first paint.

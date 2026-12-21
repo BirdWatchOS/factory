@@ -4,21 +4,22 @@
 // write commits (lib/taskRuns.ts setTaskRunHooks); registerTaskRunHooks runs once per process,
 // from every route that can write to the board (rpc, the HTTP API, the MCP server, the chat API and
 // the minute job).
-import { runMutation } from "@birdwatch/factory-backend/functions";
+import { runMutation, runQuery } from "@birdwatch/factory-backend/functions";
 import { setTaskRunHooks } from "@birdwatch/factory-backend/lib/taskRuns";
 import * as taskRuns from "@birdwatch/factory-backend/taskRuns";
 
 import {
   finishTurn,
   idleFacts,
-  lastTurnEnded,
   requestStop,
   runningTurn,
+  turnEnding,
   turnFacts,
 } from "~/harness/redis";
 import { QUIET_MS, turnEndOf } from "~/workflows/turn-check";
 
 import { startTaskTurn } from "./task-run-turns";
+import { forHost, machineReadiness, machineRefusal, STILL_STOPPING } from "./task-run-checks";
 
 function logError(where: string, error: unknown): void {
   console.error(`task runs, ${where}: ${error instanceof Error ? error.message : String(error)}`);
@@ -40,11 +41,37 @@ export async function stopSessionTurn(sessionId: string): Promise<void> {
   }
 }
 
-/** A reply in a task with a run: the backend decides (taskRuns.afterReply); a turn starts here. */
+/**
+ * A reply in a task with a run: the backend decides (taskRuns.afterReply); a turn starts here.
+ * A reply that would start a new run on the machine (after a completed run) is checked first as
+ * Send is: the machine's subscription login and supervisor version, and the session's turn lock,
+ * so nothing fails only after the run started. A refusal starts nothing.
+ */
 export async function afterTaskReply(reply: { board: string; task: number; n: number }) {
+  const restart = await runQuery(taskRuns.replyRestart, reply);
+  if (restart) {
+    const refused = await restartRefusal(restart);
+    if (refused) return { action: "refused" as const, message: refused };
+  }
   const action = await runMutation(taskRuns.afterReply, reply);
   if (action.action === "turn") await startTaskTurn(action.turn);
   return action;
+}
+
+/** Why a reply may not start a new run on this machine and session, or null. */
+async function restartRefusal(restart: {
+  machineId: string;
+  name: string;
+  sessionId: string;
+}): Promise<string | null> {
+  const machine = await forHost(restart.machineId);
+  if (!machine || machine.deletedAt !== null) {
+    return "The run's machine was deleted. Use Send to agent to start again.";
+  }
+  const refusal = machineRefusal(restart.name, await machineReadiness(machine));
+  if (refusal) return refusal.message;
+  if ((await runningTurn(restart.sessionId)) !== null) return STILL_STOPPING;
+  return null;
 }
 
 let registered = false;
@@ -64,20 +91,22 @@ export function registerTaskRunHooks(): void {
 /**
  * The task runs' backstop in the minute job (design 2.12): the backend ends runs that waited 7
  * days and revokes expired tokens, then lists the open runs whose sessions went quiet. A quiet
- * session with no turn lock and no event for QUIET_MS gets the end of its last chat turn applied
- * (or ends lost when there is none), as its end step would have. Errors are logged per run.
+ * session with no turn lock and no event for QUIET_MS gets the end of its run's current chat turn
+ * applied (or ends lost when that chat turn never ended), as its end step would have. Errors are
+ * logged per run.
  */
 export async function runTaskRunBackstop(): Promise<void> {
   registerTaskRunHooks();
   const { quiet } = await runMutation(taskRuns.backstop, {});
-  for (const { run, sessionId } of quiet) {
+  for (const { run, sessionId, turnId } of quiet) {
     try {
       const { running, latest } = await idleFacts(sessionId);
       if (running) continue;
       const at = latest ? Date.parse(latest.at) : 0;
       if (Date.now() - at < QUIET_MS) continue;
-      const ended = await lastTurnEnded(sessionId);
-      if (!ended) {
+      // Only the run's current chat turn: an older turn's end is never applied again.
+      const ended = turnId ? await turnEnding(sessionId, turnId) : null;
+      if (!turnId || !ended) {
         await runMutation(taskRuns.finish, {
           run,
           outcome: "lost",
@@ -86,7 +115,8 @@ export async function runTaskRunBackstop(): Promise<void> {
         continue;
       }
       const { next } = await runMutation(taskRuns.turnEnded, {
-        sessionId,
+        run,
+        turnId,
         turn: turnEndOf(ended, false),
       });
       if (next) await startTaskTurn(next);

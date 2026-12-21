@@ -61,6 +61,8 @@ export type ApiErrorCode =
   | "run_active"
   /** Task runs: the task is Done, Canceled or deleted. */
   | "task_finished"
+  /** Task runs: the last run's chat turn on this machine is still stopping. */
+  | "run_stopping"
   | "forbidden"
   | "internal";
 

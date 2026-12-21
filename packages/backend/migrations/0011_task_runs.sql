@@ -3,9 +3,9 @@
 -- A run is one or more chat turns of one harness session; its session has kind 'task' and is
 -- reached only through the task run routes, never /chat. Each runner start gets a task token of
 -- its own (tokens.kind 'task'), tied to the board, the task and the run, that ends 12 hours after
--- it was made and is revoked when the run ends. Times are milliseconds. Only new columns with
--- defaults or nulls, a new table and a wider token kind check, so the code deployed before it
--- keeps working.
+-- it was made and is revoked when a chat turn of the run ends. Times are milliseconds. Only new
+-- columns with defaults or nulls, a new table, a new index and a wider token kind check, so the
+-- code deployed before it keeps working.
 alter table harness_sessions
   add column kind text not null default 'chat' check (kind in ('chat', 'task'));
 
@@ -26,6 +26,8 @@ create table task_runs (
   asking boolean not null default false, -- the agent asked in the current turn
   pending_from bigint,                   -- first mentioning reply not yet given to a turn
   turns integer not null default 0,
+  turn_id text,                          -- the current chat turn, until its end is applied
+  turn_started_at bigint,                -- when the current chat turn was started
   status_before text,                    -- the task's status before the run moved it, or null
   moved_seq bigint,                      -- seq of the run's own task.status_changed, or null
   queued_at bigint,
@@ -42,6 +44,9 @@ create index task_runs_task on task_runs (board_id, task_n, started_at desc);
 create index task_runs_session on task_runs (session_id);
 create index task_runs_open_sender on task_runs (sent_by) where ended_at is null;
 create index task_runs_queue on task_runs (board_id, queued_at) where state = 'queued';
+-- The Inbox's Run ended reason: ended runs nobody opened since.
+create index task_runs_unseen on task_runs (board_id, task_n)
+  where ended_at is not null and seen_at is null;
 
 alter table tokens drop constraint tokens_kind_check;
 alter table tokens add constraint tokens_kind_check check (kind in ('person', 'service', 'task'));
@@ -51,3 +56,6 @@ alter table tokens
   add column run_id uuid references task_runs (id),
   add column expires_at bigint;
 create index tokens_run on tokens (run_id) where run_id is not null;
+
+-- The run that uploaded a file, so one run never attaches or reads another run's uploads.
+alter table files add column run_id uuid references task_runs (id);

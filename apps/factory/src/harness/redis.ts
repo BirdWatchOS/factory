@@ -15,6 +15,8 @@ import {
 } from "@birdwatch/factory-harness-provider";
 import { Redis } from "@upstash/redis";
 
+import { TURN_OUTCOMES, type TurnEndedFacts, turnEndIn } from "../workflows/turn-check";
+
 /** The most events one read returns. */
 export const READ_LIMIT = 500;
 
@@ -158,32 +160,49 @@ export async function turnFacts(
   return { done: Number(done) > 0, beat: beat ?? null, stop: stop ?? null };
 }
 
-/** How far back lastTurnEnded looks for the chat turn's turn.ended. */
-const LAST_ENDED_SCAN = 20;
+/** How many events each read of turnEnding takes, newest first. */
+const ENDING_PAGE = 200;
+/** Most reads turnEnding makes: a chat turn has far fewer events than this between its ends. */
+const ENDING_PAGES = 100;
+
+/** The seq of the oldest entry in a stream read, or null when it read nothing. */
+function oldestSeq(entries: unknown): number | null {
+  const ids = Array.isArray(entries)
+    ? entries.map((entry: unknown) => (Array.isArray(entry) ? entry[0] : null))
+    : entries && typeof entries === "object"
+      ? Object.keys(entries)
+      : [];
+  let oldest: number | null = null;
+  for (const id of ids) {
+    const match = typeof id === "string" ? /^(\d+)-\d+$/.exec(id) : null;
+    const seq = match ? Number(match[1]) : NaN;
+    if (Number.isSafeInteger(seq) && (oldest === null || seq < oldest)) oldest = seq;
+  }
+  return oldest;
+}
 
 /**
- * The chat turn's turn.ended (the newest one when turnId is absent), from the newest events of the
- * session's stream: its outcome, its error's message and the cost it reported. Null when there is
- * none among them.
+ * How this chat turn ended: its outcome, its error's message and the cost it reported. Reads its
+ * done key, then looks back through the session's stream, a page at a time, for its turn.ended,
+ * and stops at its turn.requested, so newer chat turns' events never hide it (turnEndIn). With a
+ * done key but no turn.ended found, the outcome alone. Null when the chat turn has not ended.
  */
-export async function lastTurnEnded(
+export async function turnEnding(
   sessionId: string,
-  turnId?: string,
-): Promise<{ outcome: TurnOutcome; message?: string; costUsd?: number } | null> {
-  const entries = await redisClient().xrevrange(
-    chatKeys.events(sessionId),
-    "+",
-    "-",
-    LAST_ENDED_SCAN,
-  );
-  for (const event of eventsFromEntries(entries).reverse()) {
-    if (event.type !== "turn.ended") continue;
-    if (turnId !== undefined && event.turnId !== turnId) continue;
-    return {
-      outcome: event.outcome,
-      ...(event.error ? { message: event.error.message } : {}),
-      ...(event.usage?.costUsd !== undefined ? { costUsd: event.usage.costUsd } : {}),
-    };
+  turnId: string,
+): Promise<TurnEndedFacts | null> {
+  const redis = redisClient();
+  const done = await redis.get<string>(chatKeys.done(sessionId, turnId));
+  const outcome = TURN_OUTCOMES.find((o) => o === done) ?? null;
+  let end = "+";
+  for (let page = 0; page < ENDING_PAGES; page += 1) {
+    const entries = await redis.xrevrange(chatKeys.events(sessionId), end, "-", ENDING_PAGE);
+    const found = turnEndIn(eventsFromEntries(entries), turnId);
+    if (found.kind === "ended") return found.ending;
+    if (found.kind === "requested") break;
+    const oldest = oldestSeq(entries);
+    if (oldest === null || oldest <= 1) break;
+    end = `${oldest - 1}-0`;
   }
-  return null;
+  return outcome ? { outcome } : null;
 }

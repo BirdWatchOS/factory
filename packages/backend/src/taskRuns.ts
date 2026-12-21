@@ -106,11 +106,18 @@ export const optionsV = z.strictObject({
   authors: z.array(z.string()),
   /** The linked roots, and whether the run may read each one (the run scope). */
   links: z.array(promptLinkV),
+  /**
+   * The session a Send on this machine would carry on (sessionFor), for the web app's server to
+   * check its turn lock first. Never sent to the browser.
+   */
+  reuse: z.union([z.strictObject({ machineId: z.string(), sessionId: z.string() }), z.null()]),
 });
 
 /** A chat turn to start: what the web app's server hands to its startTurn. */
 const turnV = z.strictObject({
   run: z.string(),
+  /** The chat turn's own ID, made with the run's turn (task_runs.turn_id). */
+  turnId: z.string(),
   sessionId: z.string(),
   conversationId: z.string(),
   owner: z.string(),
@@ -300,6 +307,10 @@ export const options = internalViewerQuery({
         : null,
       authors: await taskAuthors(ctx.db, board, root),
       links: await runLinks(ctx.db, board, n),
+      reuse:
+        last && last.host === "machine" && lastMachine
+          ? { machineId: lastMachine, sessionId: last.sessionId }
+          : null,
     };
   },
 });
@@ -307,7 +318,9 @@ export const options = internalViewerQuery({
 /**
  * The session a new run uses: the same session when the sender's latest run on this task used
  * the same machine and that machine is still live, so the folder and Claude Code's conversation
- * carry on; otherwise a new task session (kind task, continue limit 1).
+ * carry on; otherwise a new task session (kind task, continue limit 1). The web app's server
+ * refuses a Send first while that session's turn lock is held (options' reuse): the last run is
+ * still stopping.
  */
 async function sessionFor(
   ctx: MutationCtx,
@@ -363,6 +376,7 @@ function turnOf(
 ): z.output<typeof turnV> {
   return {
     run: run.id,
+    turnId: run.turnId!,
     sessionId: session.sessionId,
     conversationId: session.conversationId,
     owner: session.owner,
@@ -411,6 +425,8 @@ async function insertRun(
         asking: false,
         pendingFrom: null,
         turns: 1,
+        turnId: crypto.randomUUID(),
+        turnStartedAt: w.now,
         statusBefore: null,
         movedSeq: null,
         queuedAt: null,
@@ -590,13 +606,14 @@ export const finish = internalMutation({
 // ---------- the run token ----------
 
 /**
- * A run token for one runner start, made inside the workflow step (never a step argument or
- * return value): the run's earlier tokens are revoked first, and only the hash is stored.
- * Refused for a session with no open run. Returns the token with what the turn input's board
- * field carries (no secret).
+ * A run token for one runner start of the run's current chat turn, made inside the workflow step
+ * (never a step argument or return value): the run's earlier tokens are revoked first, and only
+ * the hash is stored. Refused for a run that has ended and for any chat turn but its current one,
+ * so an older chat turn's runner start never gets a token. Returns the token with what the turn
+ * input's board field carries (no secret).
  */
 export const mintToken = internalMutation({
-  args: { sessionId: z.string() },
+  args: { run: z.string(), turnId: z.string() },
   returns: z.strictObject({
     token: z.string(),
     runId: z.string(),
@@ -605,11 +622,13 @@ export const mintToken = internalMutation({
     rules: z.string(),
   }),
   handler: async (ctx, a) => {
-    const run = await ctx.db.maybe<TaskRun>(
-      sql`select * from task_runs where session_id = ${a.sessionId} and ended_at is null
-          order by started_at desc limit 1`,
-    );
+    const run = /^[0-9a-f-]{36}$/i.test(a.run)
+      ? await ctx.db.maybe<TaskRun>(
+          sql`select * from task_runs where id = ${a.run}::uuid and ended_at is null for update`,
+        )
+      : null;
     if (!run) fail("run_ended", "This task run has ended.");
+    if (run.turnId !== a.turnId) fail("run_ended", "This chat turn of the run has ended.");
     const board = await boardById(ctx.db, run.boardId);
     const now = Date.now();
     await ctx.db.exec(
@@ -712,7 +731,7 @@ async function nextTurn(w: BoardWrite, run: TaskRun): Promise<z.output<typeof tu
   );
   await w.db.exec(
     sql`update task_runs set state = 'working', turns = turns + 1, pending_from = null,
-          asking = false
+          asking = false, turn_id = ${crypto.randomUUID()}, turn_started_at = ${w.now}
         where id = ${run.id}::uuid`,
   );
   const session = (await w.db.maybe<HarnessSession>(
@@ -725,43 +744,57 @@ async function nextTurn(w: BoardWrite, run: TaskRun): Promise<z.output<typeof tu
   return turnOf(fresh, session, w.board, text);
 }
 
-/** Did the run's actor do anything on the board since the run started (a post, move or ask)? */
+/**
+ * Did the run's actor do anything in its task during the current chat turn (a reply, a status
+ * move or a question)? Only this task and this turn: the actor is the same for every run its
+ * sender has, on every task.
+ */
 async function boardActivity(db: Db, run: TaskRun): Promise<boolean> {
+  const since = run.turnStartedAt ?? run.startedAt ?? 0;
   const row = await db.maybe<{ any: boolean }>(
     sql`select exists (
           select 1 from events e
-          where e.board_id = ${run.boardId} and e.at >= ${run.startedAt ?? 0}
+          where e.board_id = ${run.boardId} and e.at >= ${since}
             and e.by->>'actor' = ${run.actor}
+            and (e.subject = ${run.taskN}::bigint or e.payload->>'re' = ${String(run.taskN)})
         ) as any`,
   );
   return row?.any ?? false;
 }
 
 /**
- * Applies a chat turn's end to its run (design 2.12's table). Returns the next turn to start, when
- * a pending reply continues the run, or null. A session with no open run does nothing.
+ * Applies a chat turn's end to its run (design 2.12's table), once: only the run's current chat
+ * turn (turn_id) counts, and applying its end clears turn_id, so an end step that runs again, an
+ * older chat turn's workflow run or the backstop reading an older turn changes nothing. Every
+ * applied end revokes the run's tokens: each runner start mints a fresh one. Returns the next
+ * turn to start, when a pending reply continues the run, or null.
  */
 export const turnEnded = internalMutation({
-  args: { sessionId: z.string(), turn: turnEndV },
+  args: { run: z.string(), turnId: z.string(), turn: turnEndV },
   returns: z.strictObject({ next: z.union([turnV, z.null()]) }),
   isolation: BOARD_WRITE,
   handler: async (ctx, a) => {
+    if (!/^[0-9a-f-]{36}$/i.test(a.run)) return { next: null };
     const open = await ctx.db.maybe<TaskRun>(
-      sql`select * from task_runs where session_id = ${a.sessionId} and ended_at is null
-          order by started_at desc limit 1`,
+      sql`select * from task_runs where id = ${a.run}::uuid and ended_at is null`,
     );
-    if (!open) return { next: null };
+    if (!open || open.turnId !== a.turnId) return { next: null };
     const next = await onRunBoard(ctx, open.boardId, async (w) => {
       const run = (await w.db.maybe<TaskRun>(
         sql`select * from task_runs where id = ${open.id}::uuid for update`,
       ))!;
-      if (run.endedAt !== null) return null;
+      if (run.endedAt !== null || run.turnId !== a.turnId) return null;
       const t = a.turn;
-      if (t.costUsd) {
-        await w.db.exec(
-          sql`update task_runs set cost_usd = cost_usd + ${t.costUsd} where id = ${run.id}::uuid`,
-        );
-      }
+      // An automatic continue carries the run on with its own chat turn (turnContinued).
+      if (t.outcome === "failed" && t.timeLimit && t.continued) return null;
+      await w.db.exec(
+        sql`update task_runs set turn_id = null, cost_usd = cost_usd + ${t.costUsd ?? 0}
+            where id = ${run.id}::uuid`,
+      );
+      await w.db.exec(
+        sql`update tokens set revoked_at = ${w.now}
+            where run_id = ${run.id}::uuid and revoked_at is null`,
+      );
       const end = async (outcome: z.output<typeof taskRunOutcomeV>, error?: string) => {
         await endRun(w, run.id, outcome, error ? { error } : {});
         return null;
@@ -789,7 +822,6 @@ export const turnEnded = internalMutation({
         case "interrupted":
           return await end("stopped", t.message);
         case "failed":
-          if (t.timeLimit && t.continued) return null;
           if (t.timeLimit) return await end("limit", "time");
           return await end("failed", t.message ?? "The chat turn failed.");
         case "lost":
@@ -799,6 +831,45 @@ export const turnEnded = internalMutation({
       }
     });
     return { next: next ?? null };
+  },
+});
+
+/**
+ * An automatic continue took over the run (the chat turn time limit): the new chat turn becomes
+ * the run's current one, so its end is the one turnEnded applies. turn_started_at stays: the
+ * board activity of the turn it continues counts for it. A step that runs again finds it done.
+ * False when the run has ended or another chat turn is current.
+ */
+export const turnContinued = internalMutation({
+  args: { run: z.string(), from: z.string(), to: z.string() },
+  returns: z.boolean(),
+  handler: async (ctx, a) => {
+    if (!/^[0-9a-f-]{36}$/i.test(a.run)) return false;
+    const changed = await ctx.db.exec(
+      sql`update task_runs set turn_id = ${a.to}
+          where id = ${a.run}::uuid and ended_at is null and turn_id in (${a.from}, ${a.to})`,
+    );
+    return changed > 0;
+  },
+});
+
+/**
+ * The runner of the run's current chat turn started (the machine's launch report): a starting
+ * run is working now, and the run card and the row chip say so.
+ */
+export const turnRunning = internalMutation({
+  args: { run: z.string(), turnId: z.string() },
+  returns: z.null(),
+  handler: async (ctx, a) => {
+    if (!/^[0-9a-f-]{36}$/i.test(a.run)) return null;
+    const run = await ctx.db.maybe<TaskRun>(
+      sql`update task_runs set state = 'working'
+          where id = ${a.run}::uuid and ended_at is null and state = 'starting'
+            and turn_id = ${a.turnId}
+          returning *`,
+    );
+    if (run) hintRun(ctx, await boardById(ctx.db, run.boardId), run);
+    return null;
   },
 });
 
@@ -816,12 +887,9 @@ export const afterReply = internalMutation({
   isolation: BOARD_WRITE,
   handler: async (ctx, a) => {
     const board = await lockBoard(ctx.db, a.board);
-    const message = await ctx.db.maybe<Message>(
-      sql`select * from messages where board_id = ${board.id} and n = ${a.n}`,
-    );
-    if (!message || message.re !== a.task || message.deleted) return { action: "none" as const };
-    const latest = await latestRunOf(ctx.db, board.id, a.task);
-    if (!latest || !message.mentions.includes(latest.actor)) return { action: "none" as const };
+    const found = await mentionedRun(ctx.db, board, a.task, a.n);
+    if (!found) return { action: "none" as const };
+    const { message, latest } = found;
     const w = new SystemWrite(ctx, board);
     let out: z.output<typeof replyActionV> = { action: "none" };
     if (latest.endedAt === null) {
@@ -845,6 +913,94 @@ export const afterReply = internalMutation({
   },
 });
 
+/** What a mentioning reply after a completed run would do (restartPlan). */
+type RestartPlan =
+  | { kind: "none" }
+  | { kind: "refused"; message: string }
+  | { kind: "go"; task: Task; session: HarnessSession; machine: Machine; person: Person };
+
+/**
+ * Whether a mentioning reply after a completed run starts a new run in the same session, by the
+ * replier: only on a live machine the replier owns, and on a task that is not finished.
+ */
+async function restartPlan(
+  db: Db,
+  board: Board,
+  latest: TaskRun,
+  message: Message,
+): Promise<RestartPlan> {
+  const replier = message.author.principal;
+  const refuse = (text: string) => ({ kind: "refused" as const, message: text });
+  if (!runsEnabled()) return refuse("Sending tasks to an agent is turned off.");
+  if (!replier.startsWith("user:")) return { kind: "none" };
+  const machine = latest.machineId
+    ? await db.maybe<Machine>(sql`select * from machines where id = ${latest.machineId}::uuid`)
+    : null;
+  if (!machine || machine.deletedAt !== null) {
+    return refuse("The run's machine was deleted. Use Send to agent to start again.");
+  }
+  if (machine.owner !== replier) {
+    const senderName = await personName(db, latest.sentBy);
+    return refuse(
+      `Only ${senderName} can continue on their machine. Use Send to agent to run it on your own machine.`,
+    );
+  }
+  const task = await findTask(db, board, latest.taskN);
+  if (!task || task.status === "done" || task.status === "canceled") return { kind: "none" };
+  const session = await db.maybe<HarnessSession>(
+    sql`select * from harness_sessions where session_id = ${latest.sessionId}`,
+  );
+  if (!session) return { kind: "none" };
+  const person = await db.maybe<Person>(
+    sql`select * from people where handle = ${replier.slice("user:".length)}`,
+  );
+  if (!person || person.disabledAt !== null) return { kind: "none" };
+  return { kind: "go", task, session, machine, person };
+}
+
+/** The reply and its task's latest run, when the reply mentions that run's actor. */
+async function mentionedRun(
+  db: Db,
+  board: Board,
+  task: number,
+  n: number,
+): Promise<{ message: Message; latest: TaskRun } | null> {
+  const message = await db.maybe<Message>(
+    sql`select * from messages where board_id = ${board.id} and n = ${n}`,
+  );
+  if (!message || message.re !== task || message.deleted) return null;
+  const latest = await latestRunOf(db, board.id, task);
+  if (!latest || !message.mentions.includes(latest.actor)) return null;
+  return { message, latest };
+}
+
+/**
+ * The machine and session a reply would start a new run on (after a completed run), for the web
+ * app's server to check the machine's live facts and the session's turn lock before afterReply,
+ * as it does for Send. Null when the reply would not start a new run.
+ */
+export const replyRestart = internalQuery({
+  args: { board: z.string(), task: z.number(), n: z.number() },
+  returns: z.union([
+    z.strictObject({ machineId: z.string(), name: z.string(), sessionId: z.string() }),
+    z.null(),
+  ]),
+  handler: async (ctx, a) => {
+    const board = await findBoard(ctx.db, a.board);
+    const found = await mentionedRun(ctx.db, board, a.task, a.n);
+    if (!found || found.latest.endedAt === null || found.latest.outcome !== "completed") {
+      return null;
+    }
+    const plan = await restartPlan(ctx.db, board, found.latest, found.message);
+    if (plan.kind !== "go") return null;
+    return {
+      machineId: plan.machine.machineId,
+      name: plan.machine.name,
+      sessionId: plan.session.sessionId,
+    };
+  },
+});
+
 /** A mentioning reply after a completed run: a new run in the same session, by the replier. */
 async function restart(
   ctx: MutationCtx,
@@ -853,32 +1009,11 @@ async function restart(
   latest: TaskRun,
   message: Message,
 ): Promise<z.output<typeof replyActionV>> {
+  const plan = await restartPlan(ctx.db, board, latest, message);
+  if (plan.kind === "none") return { action: "none" };
+  if (plan.kind === "refused") return { action: "refused", message: plan.message };
+  const { task, session, machine, person } = plan;
   const replier = message.author.principal;
-  const senderName = await personName(ctx.db, latest.sentBy);
-  const refuse = (text: string) => ({ action: "refused" as const, message: text });
-  if (!runsEnabled()) return refuse("Sending tasks to an agent is turned off.");
-  if (!replier.startsWith("user:")) return { action: "none" };
-  const machine = latest.machineId
-    ? await ctx.db.maybe<Machine>(sql`select * from machines where id = ${latest.machineId}::uuid`)
-    : null;
-  if (!machine || machine.deletedAt !== null) {
-    return refuse("The run's machine was deleted. Use Send to agent to start again.");
-  }
-  if (machine.owner !== replier) {
-    return refuse(
-      `Only ${senderName} can continue on their machine. Use Send to agent to run it on your own machine.`,
-    );
-  }
-  const task = await findTask(ctx.db, board, latest.taskN);
-  if (!task || task.status === "done" || task.status === "canceled") return { action: "none" };
-  const session = await ctx.db.maybe<HarnessSession>(
-    sql`select * from harness_sessions where session_id = ${latest.sessionId}`,
-  );
-  if (!session) return { action: "none" };
-  const person = await ctx.db.maybe<Person>(
-    sql`select * from people where handle = ${replier.slice("user:".length)}`,
-  );
-  if (!person || person.disabledAt !== null) return { action: "none" };
   const as = system.fork({ ...personCaller(person, null), access: systemAccess() });
   const prompt = sentAgainPrompt(
     String(latest.taskN),
@@ -901,14 +1036,21 @@ async function restart(
 
 /**
  * The minute job's backstop, its database half: ends runs that waited 7 days (expired), revokes
- * expired task tokens, and lists the starting and working runs quiet for 15 minutes, whose
- * sessions the web app's server checks in Redis (a turn lock, the last turn.ended).
+ * expired task tokens, and lists the starting and working runs quiet for 15 minutes with their
+ * current chat turns, which the web app's server checks in Redis (a turn lock, that chat turn's
+ * end).
  */
 export const backstop = internalMutation({
   args: {},
   returns: z.strictObject({
     expired: z.number(),
-    quiet: z.array(z.strictObject({ run: z.string(), sessionId: z.string() })),
+    quiet: z.array(
+      z.strictObject({
+        run: z.string(),
+        sessionId: z.string(),
+        turnId: z.union([z.string(), z.null()]),
+      }),
+    ),
   }),
   isolation: BOARD_WRITE,
   handler: async (ctx) => {
@@ -929,8 +1071,8 @@ export const backstop = internalMutation({
     for (const run of waiting) {
       await onRunBoard(ctx, run.boardId, (w) => endRun(w, run.id, "expired"));
     }
-    const quiet = await ctx.db.many<{ id: string; sessionId: string }>(
-      sql`select r.id, r.session_id from task_runs r
+    const quiet = await ctx.db.many<{ id: string; sessionId: string; turnId: string | null }>(
+      sql`select r.id, r.session_id, r.turn_id from task_runs r
           join harness_sessions s on s.session_id = r.session_id
           where r.ended_at is null and r.state in ('starting', 'working')
             and s.last_turn_at < ${now - QUIET_MAX_MS}
@@ -938,7 +1080,7 @@ export const backstop = internalMutation({
     );
     return {
       expired: waiting.length,
-      quiet: quiet.map((r) => ({ run: r.id, sessionId: r.sessionId })),
+      quiet: quiet.map((r) => ({ run: r.id, sessionId: r.sessionId, turnId: r.turnId })),
     };
   },
 });

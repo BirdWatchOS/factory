@@ -158,7 +158,10 @@ async function body(
 /** A started run and a token for it, as the workflow's start step makes one. */
 async function startedRun(s: Setup, extra: Record<string, unknown> = {}) {
   const started = await send(s, extra);
-  const minted = await s.t.mutation(api.taskRuns.mintToken, { sessionId: started.turn.sessionId });
+  const minted = await s.t.mutation(api.taskRuns.mintToken, {
+    run: started.turn.run,
+    turnId: started.turn.turnId,
+  });
   return { ...started, token: minted.token };
 }
 
@@ -250,7 +253,8 @@ describe("who may send", () => {
     const s = await setup();
     const started = await send(s);
     await s.t.mutation(api.taskRuns.turnEnded, {
-      sessionId: started.turn.sessionId,
+      run: started.turn.run,
+      turnId: started.turn.turnId,
       turn: { outcome: "completed", costUsd: 999 },
     });
     expect(await codeOf(send(s))).toBe(null);
@@ -273,7 +277,8 @@ describe("ending a run", () => {
     const replyCount = (await s.maya.query(api.board.thread, { board, id: s.task.id } as never))!
       .replies.length;
     const { next } = await s.t.mutation(api.taskRuns.turnEnded, {
-      sessionId: turn.sessionId,
+      run: turn.run,
+      turnId: turn.turnId,
       turn: { outcome: "completed", costUsd: 0.5 },
     });
     expect(next).toBe(null);
@@ -292,7 +297,8 @@ describe("ending a run", () => {
     const s = await setup();
     const { run, turn } = await startedRun(s);
     await s.t.mutation(api.taskRuns.turnEnded, {
-      sessionId: turn.sessionId,
+      run: turn.run,
+      turnId: turn.turnId,
       turn: { outcome: "completed" },
     });
     const row = await runRow(s.t, run.id);
@@ -315,7 +321,8 @@ describe("ending a run", () => {
       status: "in_review",
     } as never);
     await s.t.mutation(api.taskRuns.turnEnded, {
-      sessionId: turn.sessionId,
+      run: turn.run,
+      turnId: turn.turnId,
       turn: { outcome: "failed", message: "boom" },
     });
     expect((await taskOf(s)).status).toBe("in_review");
@@ -331,7 +338,8 @@ describe("ending a run", () => {
       status: "backlog",
     } as never);
     await s.t.mutation(api.taskRuns.turnEnded, {
-      sessionId: turn.sessionId,
+      run: turn.run,
+      turnId: turn.turnId,
       turn: { outcome: "completed" },
     });
     expect((await taskOf(s)).status).toBe("backlog");
@@ -356,7 +364,11 @@ describe("ending a run", () => {
     for (const [turn, outcome, error] of cases) {
       const s = await setup();
       const { run, turn: t0 } = await startedRun(s);
-      await s.t.mutation(api.taskRuns.turnEnded, { sessionId: t0.sessionId, turn: turn as never });
+      await s.t.mutation(api.taskRuns.turnEnded, {
+        run: t0.run,
+        turnId: t0.turnId,
+        turn: turn as never,
+      });
       const row = await runRow(s.t, run.id);
       expect([row.outcome, row.error]).toEqual([outcome, error]);
     }
@@ -366,7 +378,8 @@ describe("ending a run", () => {
     const s = await setup();
     const { run, turn } = await startedRun(s);
     await s.t.mutation(api.taskRuns.turnEnded, {
-      sessionId: turn.sessionId,
+      run: turn.run,
+      turnId: turn.turnId,
       turn: { outcome: "failed", timeLimit: true, continued: true },
     });
     expect((await runRow(s.t, run.id)).endedAt).toBe(null);
@@ -386,17 +399,168 @@ describe("ending a run", () => {
     const s = await setup();
     const { run, turn } = await startedRun(s);
     await s.t.mutation(api.taskRuns.finish, { run: run.id, outcome: "failed" });
-    expect(await codeOf(s.t.mutation(api.taskRuns.mintToken, { sessionId: turn.sessionId }))).toBe(
-      "run_ended",
-    );
+    expect(
+      await codeOf(
+        s.t.mutation(api.taskRuns.mintToken, {
+          run: turn.run,
+          turnId: turn.turnId,
+        }),
+      ),
+    ).toBe("run_ended");
   });
 
   test("a new mint revokes the run's earlier token", async () => {
     const s = await setup();
     const { turn, token } = await startedRun(s);
-    const second = await s.t.mutation(api.taskRuns.mintToken, { sessionId: turn.sessionId });
+    const second = await s.t.mutation(api.taskRuns.mintToken, {
+      run: turn.run,
+      turnId: turn.turnId,
+    });
     expect((await fetchApi("me", token)).status).toBe(401);
     expect((await fetchApi("me", second.token)).status).toBe(200);
+  });
+
+  test("an older run's chat turn never touches the run sent since in the same session", async () => {
+    const s = await setup();
+    const a = await startedRun(s);
+    // Stop ends run A at once; its workflow run only notices later.
+    await s.maya.mutation(api.taskRuns.stop, { run: a.run.id });
+    await s.t.mutation(api.taskRuns.finish, { run: a.run.id, outcome: "stopped" });
+    const b = await send(s);
+    expect(b.turn.sessionId).toBe(a.turn.sessionId);
+    // A's end step, and a heartbeat restart of A's runner.
+    const late = await s.t.mutation(api.taskRuns.turnEnded, {
+      run: a.turn.run,
+      turnId: a.turn.turnId,
+      turn: { outcome: "interrupted" },
+    });
+    expect(late.next).toBe(null);
+    expect(
+      await codeOf(
+        s.t.mutation(api.taskRuns.mintToken, { run: a.turn.run, turnId: a.turn.turnId }),
+      ),
+    ).toBe("run_ended");
+    // B's own run, with A's chat turn: refused too.
+    expect(
+      await codeOf(
+        s.t.mutation(api.taskRuns.mintToken, { run: b.turn.run, turnId: a.turn.turnId }),
+      ),
+    ).toBe("run_ended");
+    const row = await runRow(s.t, b.run.id);
+    expect([row.endedAt, row.state, row.turnId]).toEqual([null, "starting", b.turn.turnId]);
+    expect(
+      (await s.t.mutation(api.taskRuns.mintToken, { run: b.turn.run, turnId: b.turn.turnId }))
+        .runId,
+    ).toBe(b.run.id);
+  });
+
+  test("Send reports the session a Send would carry on, for the turn lock check", async () => {
+    const s = await setup();
+    const first = await startedRun(s);
+    await s.t.mutation(api.taskRuns.finish, { run: first.run.id, outcome: "failed" });
+    const options = await s.maya.query(api.taskRuns.options, { board, task: s.task.id });
+    expect(options.reuse).toEqual({ machineId: MACHINE, sessionId: first.turn.sessionId });
+  });
+
+  test("a chat turn's end revokes the run's token, also when the run waits", async () => {
+    const s = await setup();
+    const { run, turn, token } = await startedRun(s);
+    await fetchApi(`boards/${board}/tasks/${s.task.id}/ask`, token, {
+      method: "POST",
+      body: JSON.stringify({ question: "Which tone?" }),
+    });
+    await s.t.mutation(api.taskRuns.turnEnded, {
+      run: turn.run,
+      turnId: turn.turnId,
+      turn: { outcome: "completed" },
+    });
+    const row = await runRow(s.t, run.id);
+    expect([row.state, row.turnId]).toEqual(["waiting", null]);
+    expect((await fetchApi("me", token)).status).toBe(401);
+    // The same end applied again (a step that ran twice) changes nothing.
+    await s.t.mutation(api.taskRuns.turnEnded, {
+      run: turn.run,
+      turnId: turn.turnId,
+      turn: { outcome: "completed" },
+    });
+    expect((await runRow(s.t, run.id)).state).toBe("waiting");
+  });
+
+  test("the run is working once its runner started", async () => {
+    const s = await setup();
+    const { run, turn } = await startedRun(s);
+    await s.t.mutation(api.taskRuns.turnRunning, { run: turn.run, turnId: "another-turn" });
+    expect((await runRow(s.t, run.id)).state).toBe("starting");
+    await s.t.mutation(api.taskRuns.turnRunning, { run: turn.run, turnId: turn.turnId });
+    expect((await runRow(s.t, run.id)).state).toBe("working");
+  });
+
+  test("an automatic continue takes the run over: only its end counts", async () => {
+    const s = await setup();
+    const { run, turn, token } = await startedRun(s);
+    await postAsRun(s, token);
+    const next = "5d0f9a2e-7c1b-4f3a-9e8d-2b6c4a1f0e99";
+    expect(
+      await s.t.mutation(api.taskRuns.turnContinued, {
+        run: turn.run,
+        from: turn.turnId,
+        to: next,
+      }),
+    ).toBe(true);
+    // Again, as a step that ran twice.
+    expect(
+      await s.t.mutation(api.taskRuns.turnContinued, {
+        run: turn.run,
+        from: turn.turnId,
+        to: next,
+      }),
+    ).toBe(true);
+    await s.t.mutation(api.taskRuns.turnEnded, {
+      run: turn.run,
+      turnId: turn.turnId,
+      turn: { outcome: "failed", timeLimit: true, continued: false },
+    });
+    expect((await runRow(s.t, run.id)).endedAt).toBe(null);
+    // The continued turn's runner gets a token; the board activity of the turn it continues counts.
+    expect(
+      (await s.t.mutation(api.taskRuns.mintToken, { run: turn.run, turnId: next })).runId,
+    ).toBe(run.id);
+    await s.t.mutation(api.taskRuns.turnEnded, {
+      run: turn.run,
+      turnId: next,
+      turn: { outcome: "completed" },
+    });
+    expect((await runRow(s.t, run.id)).outcome).toBe("completed");
+  });
+
+  test("board activity counts only in the run's own task and its current turn", async () => {
+    const s = await setup();
+    const other = (await s.maya.mutation(api.board.createTask, { board, title: "Other" })).task;
+    const mine = await startedRun(s);
+    const theirs = await s.maya.mutation(api.taskRuns.start, {
+      board,
+      task: other.id,
+      machineId: MACHINE,
+    } as never);
+    const otherToken = (
+      await s.t.mutation(api.taskRuns.mintToken, {
+        run: theirs.turn.run,
+        turnId: theirs.turn.turnId,
+      })
+    ).token;
+    // The sender's other run posts in its own task: not this run's activity.
+    const posted = await fetchApi(`boards/${board}/messages`, otherToken, {
+      method: "POST",
+      body: JSON.stringify({ re: other.id, text: "Working on the other one." }),
+    });
+    expect(posted.status).toBe(201);
+    await s.t.mutation(api.taskRuns.turnEnded, {
+      run: mine.turn.run,
+      turnId: mine.turn.turnId,
+      turn: { outcome: "completed" },
+    });
+    const row = await runRow(s.t, mine.run.id);
+    expect([row.outcome, row.error]).toEqual(["failed", "The agent could not reach the board."]);
   });
 });
 
@@ -454,7 +618,8 @@ describe("asking and replies", () => {
     expect(message.text).toBe("@[user:maya] Which tone?");
     expect(message.author.actor).toBe("user:maya+task-run");
     await s.t.mutation(api.taskRuns.turnEnded, {
-      sessionId: turn.sessionId,
+      run: turn.run,
+      turnId: turn.turnId,
       turn: { outcome: "completed" },
     });
     expect((await runRow(s.t, run.id)).state).toBe("waiting");
@@ -494,7 +659,8 @@ describe("asking and replies", () => {
       body: JSON.stringify({ question: "Which tone?" }),
     });
     await s.t.mutation(api.taskRuns.turnEnded, {
-      sessionId: turn.sessionId,
+      run: turn.run,
+      turnId: turn.turnId,
       turn: { outcome: "completed" },
     });
     const n = await replyMentioning(s, s.maya);
@@ -515,11 +681,25 @@ describe("asking and replies", () => {
         .action,
     ).toBe("noted");
     expect((await runRow(s.t, run.id)).pendingFrom).toBe(n2);
+    if (waiting.action !== "turn") throw new Error("Expected a turn.");
+    // The first turn's end, applied again (a step that ran twice), changes nothing.
+    expect(
+      (
+        await s.t.mutation(api.taskRuns.turnEnded, {
+          run: turn.run,
+          turnId: turn.turnId,
+          turn: { outcome: "completed" },
+        })
+      ).next,
+    ).toBe(null);
+    expect((await runRow(s.t, run.id)).pendingFrom).toBe(n2);
     const { next } = await s.t.mutation(api.taskRuns.turnEnded, {
-      sessionId: turn.sessionId,
+      run: waiting.turn.run,
+      turnId: waiting.turn.turnId,
       turn: { outcome: "completed" },
     });
     expect(next?.text).toContain("Toan Nguyen");
+    expect(next?.turnId).not.toBe(waiting.turn.turnId);
 
     // A reply without the mention starts nothing.
     const n3 = await replyMentioning(s, s.toan, false);
@@ -537,7 +717,8 @@ describe("asking and replies", () => {
       body: JSON.stringify({ re: s.task.id, text: "Done." }),
     });
     await s.t.mutation(api.taskRuns.turnEnded, {
-      sessionId: turn.sessionId,
+      run: turn.run,
+      turnId: turn.turnId,
       turn: { outcome: "completed" },
     });
     const fromToan = await replyMentioning(s, s.toan);
@@ -565,6 +746,32 @@ describe("asking and replies", () => {
     }
   });
 
+  test("replyRestart names the machine and session a reply would start a new run on", async () => {
+    const s = await setup();
+    const { turn, token } = await startedRun(s);
+    await fetchApi(`boards/${board}/messages`, token, {
+      method: "POST",
+      body: JSON.stringify({ re: s.task.id, text: "Done." }),
+    });
+    await s.t.mutation(api.taskRuns.turnEnded, {
+      run: turn.run,
+      turnId: turn.turnId,
+      turn: { outcome: "completed" },
+    });
+    const fromMaya = await replyMentioning(s, s.maya);
+    expect(
+      await s.t.query(api.taskRuns.replyRestart, { board, task: Number(s.task.id), n: fromMaya }),
+    ).toEqual({ machineId: MACHINE, name: "Maya's box", sessionId: turn.sessionId });
+    const fromToan = await replyMentioning(s, s.toan);
+    expect(
+      await s.t.query(api.taskRuns.replyRestart, { board, task: Number(s.task.id), n: fromToan }),
+    ).toBe(null);
+    const plain = await replyMentioning(s, s.maya, false);
+    expect(
+      await s.t.query(api.taskRuns.replyRestart, { board, task: Number(s.task.id), n: plain }),
+    ).toBe(null);
+  });
+
   test("after a failed run a reply starts nothing", async () => {
     const s = await setup();
     const { run } = await startedRun(s);
@@ -584,7 +791,8 @@ describe("asking and replies", () => {
     const n = await replyMentioning(s, s.maya);
     await s.t.mutation(api.taskRuns.afterReply, { board, task: Number(s.task.id), n });
     await s.t.mutation(api.taskRuns.turnEnded, {
-      sessionId: turn.sessionId,
+      run: turn.run,
+      turnId: turn.turnId,
       turn: { outcome: "completed" },
     });
     const row = await runRow(s.t, run.id);
@@ -610,7 +818,8 @@ describe("the backstop and the Inbox", () => {
       body: JSON.stringify({ question: "?" }),
     });
     await s.t.mutation(api.taskRuns.turnEnded, {
-      sessionId: turn.sessionId,
+      run: turn.run,
+      turnId: turn.turnId,
       turn: { outcome: "completed" },
     });
     vi.setSystemTime(Date.now() + 8 * 24 * 60 * 60_000);
@@ -626,7 +835,7 @@ describe("the backstop and the Inbox", () => {
     const { run, turn } = await startedRun(s);
     vi.setSystemTime(Date.now() + 20 * 60_000);
     const result = await s.t.mutation(api.taskRuns.backstop, {});
-    expect(result.quiet).toEqual([{ run: run.id, sessionId: turn.sessionId }]);
+    expect(result.quiet).toEqual([{ run: run.id, sessionId: turn.sessionId, turnId: turn.turnId }]);
   });
 
   test("Run ended reaches the sender and the assignee until one opens the task", async () => {
@@ -652,6 +861,17 @@ describe("the backstop and the Inbox", () => {
     } as never);
     expect((await s.maya.query(api.board.inbox, { board } as never)).runs).toEqual([]);
     expect((await runRow(s.t, run.id)).seenAt).not.toBe(null);
+  });
+
+  test("Run ended counts only a task's latest run", async () => {
+    const s = await setup();
+    const first = await startedRun(s);
+    await s.t.mutation(api.taskRuns.finish, { run: first.run.id, outcome: "failed" });
+    expect((await s.maya.query(api.board.sidebar, { board } as never)).unreadRuns).toBe(1);
+    vi.setSystemTime(Date.now() + 60_000);
+    await send(s);
+    expect((await s.maya.query(api.board.inbox, { board } as never)).runs).toEqual([]);
+    expect((await s.maya.query(api.board.sidebar, { board } as never)).unreadRuns).toBe(0);
   });
 
   test("Agent running filters open runs", async () => {
@@ -917,6 +1137,86 @@ describe("the run token's scope", () => {
     expect(list.status).toBe(403);
     expect((await fetchApi(`boards/${board}/files?root=${s.task.id}`, s.token)).status).toBe(200);
     expect((await fetchApi(`boards/${board}/files?root=${s.other.id}`, s.token)).status).toBe(403);
+  });
+});
+
+describe("a task run's files and secrets", () => {
+  async function twoRuns() {
+    const s = await setup();
+    const other = (await s.maya.mutation(api.board.createTask, { board, title: "Other" })).task;
+    const a = await startedRun(s);
+    const b = await s.maya.mutation(api.taskRuns.start, {
+      board,
+      task: other.id,
+      machineId: MACHINE,
+    } as never);
+    const bToken = (
+      await s.t.mutation(api.taskRuns.mintToken, { run: b.turn.run, turnId: b.turn.turnId })
+    ).token;
+    return { ...s, a, other, bToken };
+  }
+
+  async function tokenUpload(s: Setup, token: string, name: string, text: string) {
+    const data = new TextEncoder().encode(text);
+    const start = await fetchApi(`boards/${board}/files`, token, {
+      method: "POST",
+      body: JSON.stringify({ name, type: "text/plain", size: data.length }),
+    });
+    if (start.status !== 201) return { start, finish: null, id: null };
+    const started = (await start.json()) as { id: string; fields: Record<string, string> };
+    await s.t.files.upload(started.fields, data);
+    const finish = await fetchApi(`boards/${board}/files/${started.id}/finish`, token, {
+      method: "POST",
+      body: "{}",
+    });
+    return { start, finish, id: started.id };
+  }
+
+  test("a run never attaches or reads an upload of the sender's other run", async () => {
+    const s = await twoRuns();
+    const up = await tokenUpload(s, s.bToken, "notes.txt", "plain notes");
+    expect(up.finish?.status).toBe(200);
+    const fromA = await fetchApi(`boards/${board}/messages`, s.a.token, {
+      method: "POST",
+      body: JSON.stringify({ re: s.task.id, text: "see", attachments: [up.id] }),
+    });
+    expect(fromA.status).toBe(404);
+    expect((await fetchApi(`boards/${board}/files/${up.id}`, s.a.token)).status).toBe(404);
+    const fromB = await fetchApi(`boards/${board}/messages`, s.bToken, {
+      method: "POST",
+      body: JSON.stringify({ re: s.other.id, text: "see", attachments: [up.id] }),
+    });
+    expect(fromB.status).toBe(201);
+  });
+
+  test("a run's upload whose name or bytes hold a secret is refused, as is Base64", async () => {
+    vi.stubEnv("UPSTASH_REDIS_REST_TOKEN", "AXk1ExampleRedisTokenValue0123456789abcdef");
+    const s = await twoRuns();
+    const named = await tokenUpload(s, s.a.token, "sk-ant-api03-abcdefghijklmnop.txt", "x");
+    expect(named.start.status).toBe(400);
+    expect((await body(named.start)).error?.code).toBe("secret_in_text");
+    const raw = await tokenUpload(
+      s,
+      s.a.token,
+      "environ.txt",
+      `${"padding ".repeat(10_000)}UPSTASH_REDIS_REST_TOKEN=AXk1ExampleRedisTokenValue0123456789abcdef`,
+    );
+    expect(raw.finish?.status).toBe(400);
+    expect((await body(raw.finish!)).error?.code).toBe("secret_in_text");
+    const encoded = Buffer.from(
+      "env: UPSTASH_REDIS_REST_TOKEN=AXk1ExampleRedisTokenValue0123456789abcdef",
+    ).toString("base64");
+    const b64 = await tokenUpload(s, s.a.token, "environ.b64", encoded);
+    expect(b64.finish?.status).toBe(400);
+    const post = await fetchApi(`boards/${board}/messages`, s.a.token, {
+      method: "POST",
+      body: JSON.stringify({ re: s.task.id, text: `here: ${encoded}` }),
+    });
+    expect(post.status).toBe(400);
+    expect((await body(post)).error?.code).toBe("secret_in_text");
+    // A plain file of the run is fine.
+    const fine = await tokenUpload(s, s.a.token, "notes.txt", "nothing secret here");
+    expect(fine.finish?.status).toBe(200);
   });
 });
 

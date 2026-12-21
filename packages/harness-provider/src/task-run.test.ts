@@ -186,6 +186,33 @@ describe("a machine's run order for a task run", () => {
     expect(file).not.toContain("ANTHROPIC_API_KEY");
   });
 
+  it("holds no company-wide secret but the Redis token, the one known exception (doc 17)", () => {
+    const file = runnerEnvFile({
+      redisUrl: "https://example.upstash.io",
+      redisToken: "redis",
+      apiKey: null,
+      boardToken: "ftt_board-token-value",
+    });
+    const names = file
+      .trim()
+      .split("\n")
+      .map((line) => line.slice(0, line.indexOf("=")));
+    // UPSTASH_REDIS_REST_TOKEN is the shared Redis token every runner on a machine holds today,
+    // and the agent can read it (design 2.9, doc 17's known limits). It stays the one exception
+    // until each machine gets its own Upstash user; task runs stay off on production until then.
+    // Any other secret added here fails this test.
+    expect(names.sort()).toEqual(
+      [
+        "CLAUDE_CONFIG_DIR",
+        "FACTORY_BOARD_TOKEN",
+        "HOME",
+        "PATH",
+        "UPSTASH_REDIS_REST_TOKEN",
+        "UPSTASH_REDIS_REST_URL",
+      ].sort(),
+    );
+  });
+
   it("never writes the API key into a task run's env file", () => {
     expect(() =>
       runnerEnvFile({

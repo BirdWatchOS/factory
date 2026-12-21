@@ -3,7 +3,11 @@
 // decideCheck what the chat turn is doing, decideContinue whether to start the next chat turn
 // itself after one that reached the chat turn time limit, and decideIdleStop whether to stop the
 // sandbox after the chat turn.
-import { TURN_LOCK_TTL_SECONDS } from "@birdwatch/factory-harness-provider";
+import {
+  type HarnessEvent,
+  TURN_LOCK_TTL_SECONDS,
+  type TurnOutcome,
+} from "@birdwatch/factory-harness-provider";
 
 /**
  * done: the chat turn has ended. alive: its runner beats. starting: its runner has not beaten yet
@@ -166,11 +170,40 @@ export function checkDelayMs(index: number): number {
   return index < FAST_CHECKS ? FAST_CHECK_MS : SLOW_CHECK_MS;
 }
 
-/** A chat turn's turn.ended, as a task run's end step reads it (harness/redis.ts lastTurnEnded). */
+/** A chat turn's end, as a task run's end step reads it (harness/redis.ts turnEnding). */
 export interface TurnEndedFacts {
-  outcome: "completed" | "interrupted" | "failed" | "lost";
+  outcome: TurnOutcome;
   message?: string;
   costUsd?: number;
+}
+
+/** Every chat turn outcome, as a done key holds it. */
+export const TURN_OUTCOMES: readonly TurnOutcome[] = ["completed", "interrupted", "failed", "lost"];
+
+/**
+ * Looks for this chat turn's turn.ended among a page of the session's events (any order): ended
+ * when found; requested when the page reaches the chat turn's own turn.requested first, so older
+ * events hold no end of it; otherwise more, read the page before.
+ */
+export function turnEndIn(
+  events: readonly HarnessEvent[],
+  turnId: string,
+): { kind: "ended"; ending: TurnEndedFacts } | { kind: "requested" } | { kind: "more" } {
+  const newestFirst = [...events].sort((a, b) => b.seq - a.seq);
+  for (const event of newestFirst) {
+    if (event.type === "turn.ended" && event.turnId === turnId) {
+      return {
+        kind: "ended",
+        ending: {
+          outcome: event.outcome,
+          ...(event.error ? { message: event.error.message } : {}),
+          ...(event.usage?.costUsd !== undefined ? { costUsd: event.usage.costUsd } : {}),
+        },
+      };
+    }
+    if (event.type === "turn.requested" && event.turnId === turnId) return { kind: "requested" };
+  }
+  return { kind: "more" };
 }
 
 /**

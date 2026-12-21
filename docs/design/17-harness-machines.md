@@ -515,13 +515,24 @@ task runs use machines only and no sandbox code is built for them.
   folder and conversation. The `task_runs` table keeps each run: its task, sender, session, state,
   outcome, turns and cost.
 - **The same chat turn path.** The web app's server takes the session's turn lock, writes
-  `turn.requested` and starts the `chatTurn` workflow run with the run's id, as the chat route
-  does. The heartbeat check, the 3 runner starts, the chat turn time limit and auto-continue work as
-  for a chat. When the chat turn ends, the workflow run's last step reports its end to the board
-  (`taskRuns.turnEnded`), which ends the run, makes it wait for a reply, or starts its next turn.
+  `turn.requested` and starts the `chatTurn` workflow run with the run's id and the chat turn the
+  board made for it (`task_runs.turn_id`), as the chat route does. The heartbeat check, the 3
+  runner starts, the chat turn time limit and auto-continue work as for a chat; an automatic
+  continue hands the run over to its new chat turn (`taskRuns.turnContinued`). The run is
+  `working` once the supervisor reports the runner started. When the chat turn ends, the workflow
+  run's last step reads that chat turn's own end (its done key, and its `turn.ended` found by its
+  chat turn ID) and reports it to the board for that run and chat turn (`taskRuns.turnEnded`),
+  which ends the run, makes it wait for a reply, or starts its next turn. The board applies only
+  the end of the run's current chat turn, once, so an older chat turn never changes a newer run
+  in the same session. The step is skipped when an automatic continue took the run over.
+- **One chat turn at a time in a session.** Send, or a reply that starts a new run after a
+  completed one, reuses the session only while no chat turn runs in it. Otherwise it is refused:
+  "The last run on this task is still stopping. Try again in a moment." A reply's new run is
+  checked as Send is (the subscription login and the supervisor's version) before it starts.
 - **The run token.** Each time the start step writes a new run order, it makes a run token for the
-  run (`taskRuns.mintToken`) and seals it in the order (`sealedBoardToken`) with the machine's
-  request key, as it seals the API key for a chat. A new token replaces the run's earlier one. The
+  run's current chat turn (`taskRuns.mintToken`, refused for any other chat turn) and seals it in
+  the order (`sealedBoardToken`) with the machine's request key, as it seals the API key for a
+  chat. A new token replaces the run's earlier one, and the end of each chat turn revokes it. The
   supervisor writes it to the runner's root-only env file as `FACTORY_BOARD_TOKEN`, never to the
   chat turn's input file. The runner gives it to Claude Code only as the `Authorization` header of
   the board's MCP server, `<SITE_URL>/mcp`, with Claude Code's settings files and other MCP servers
@@ -537,10 +548,15 @@ task runs use machines only and no sandbox code is built for them.
   agent can reach](#what-the-agent-can-reach)): the owner's other sessions, the owner's
   subscription login, the main Redis token and, while one of the owner's `/chat` sessions with the
   API key runs on that machine, the company's API key. The Send menu warns when such a session runs
-  there. Only the machine's owner sends tasks to it.
+  there. Only the machine's owner sends tasks to it. The main Redis token is in every runner's
+  environment, so a task's text can steer the agent into reading it; it stays the one known
+  exception until each machine has its own Upstash user. **Proposed:** `TASK_RUNS_ENABLED` stays
+  off on production until then. A run's replies, questions, file names and uploaded files (all of
+  a file up to 10 MB) are refused with `secret_in_text` when they hold a key, as they are or
+  Base64-encoded; that check is cheap, and another encoding gets past it.
 - **The backstop.** The minute job (`/api/cron/minute`) revokes ended tokens, ends runs that waited
   7 days for a reply, and ends a run whose session has been quiet for 15 minutes with no turn lock
-  and no event, from the chat turn's own end event when it has one.
+  and no event, from its current chat turn's own end when it has one, and `lost` otherwise.
 
 ## Machine idle stop
 
