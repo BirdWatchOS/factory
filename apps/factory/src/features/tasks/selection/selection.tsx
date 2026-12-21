@@ -23,10 +23,10 @@ import { isOverlayOpen } from "~/shell/shortcuts";
 
 import { keyboardBusy } from "../list-keys";
 import type { TaskMenu } from "../task-keys";
+import { NO_SELECTION } from "./empty";
 import {
   extendRange,
   keepListed,
-  NO_SELECTION,
   type Selection,
   selectAll,
   selectRange,

@@ -10,6 +10,8 @@ import type { FunctionArgs } from "~/lib/api";
 import type { api } from "~/lib/api";
 import type { MessageView, TaskPriority, TaskStatus, TaskView } from "~/lib/board";
 
+import { NO_SELECTION } from "./empty";
+
 // ---------- selecting ----------
 
 /**
@@ -22,7 +24,7 @@ export interface Selection {
   head: string | null;
 }
 
-export const NO_SELECTION: Selection = { ids: [], anchor: null, head: null };
+export { NO_SELECTION };
 
 /** x on a row, or a click on its checkbox: selects or unselects it, and starts ranges there. */
 export function toggleRow(selection: Selection, id: string): Selection {
