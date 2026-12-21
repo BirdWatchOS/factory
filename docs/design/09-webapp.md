@@ -40,7 +40,7 @@ and the data layer in `apps/factory/src/data`.
 | `src/data/board-query.ts`                                | Builds TanStack Query options. Prefetches and reads share a cache entry for each function and its arguments.                                                                               |
 | `src/data/call.ts`                                       | Sends one POST to `/api/rpc` for each board read or write, with the tab's build. It sends writes from the tab one at a time, in order.                                                     |
 | `src/data/writes.ts` and `src/data/local-store.ts`       | Apply optimistic changes to the cache at once and undo them if a write fails. After the last pending write answers, active backend queries fetch again and the rest fetch when next shown. |
-| `src/data/live-updates.tsx` and `src/data/connection.ts` | Listen for live updates and report when the stream is reconnecting (D127, P127).                                                                                                           |
+| `src/data/live-updates.tsx` and `src/data/connection.ts` | Listen for live updates and report when the stream is reconnecting or the browser is offline (D127, P127).                                                                                 |
 
 **Proposed (P127).** After a write commits, the backend publishes a
 `factory.changed` event through Upstash Realtime on the channels the write

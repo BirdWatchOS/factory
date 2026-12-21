@@ -8,6 +8,7 @@ import {
   countsArgs,
   emptyKind,
   emptyText,
+  filteredCounts,
   groupArgs,
   labelFilter,
   listGroups,
@@ -153,6 +154,17 @@ describe("queries", () => {
     });
   });
 
+  it("lists Done and Canceled newest finished first unless another sort is picked", () => {
+    const search = validateTasksSearch({ view: "all" });
+    const done = listGroups(search, counts).find((group) => group.key === "done")!;
+    const todo = listGroups(search, counts).find((group) => group.key === "todo")!;
+    // Moving into Done is when a task finished, so editing an old finished task keeps its place.
+    expect(groupArgs(search, done)).toEqual({ status: "done", sort: "status_changed", limit: 50 });
+    expect(groupArgs(search, todo)).toEqual({ status: "todo", limit: 50 });
+    const byPriority = validateTasksSearch({ view: "all", sort: "priority" });
+    expect(groupArgs(byPriority, done)).toEqual({ status: "done", sort: "priority", limit: 50 });
+  });
+
   it("asks a priority group for its priority within the view's statuses", () => {
     const search = validateTasksSearch({ group: "priority", view: "all" });
     const [group] = listGroups(search, counts);
@@ -248,6 +260,17 @@ describe("words", () => {
     expect(emptyText("all")).toBe("No tasks yet. Press C to create the first one.");
     expect(emptyText("filters")).toBe("No tasks match these filters.");
     expect(emptyText("mine")).toBe("Nothing is assigned to you.");
+  });
+});
+
+describe("the header line with filters", () => {
+  it("follows the Status filter, as the views do", () => {
+    expect(filteredCounts({}, counts.counts)).toBe(counts.counts);
+    const todoOnly = filteredCounts({ status: ["todo"] }, counts.counts);
+    expect(taskSummary(todoOnly)).toBe("5 active");
+    expect(taskSummary(filteredCounts({ status: ["in_review", "backlog"] }, counts.counts))).toBe(
+      "3 active · 3 in review · 4 backlog",
+    );
   });
 });
 

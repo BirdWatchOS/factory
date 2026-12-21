@@ -24,14 +24,28 @@ vi.mock("./mutations", () => ({
 }));
 vi.mock("~/features/chat/mutations", () => ({ useRemoveMutation: () => ({ mutate: vi.fn() }) }));
 
-import { rowFocusAfterPick, TASK_PANEL_KEYS, taskKeyTarget, taskTargetKey } from "./task-keys";
+import {
+  focusBeforeToast,
+  rowFocusAfterPick,
+  type RowFocusSeen,
+  rowFocusStep,
+  TASK_PANEL_KEYS,
+  taskKeyTarget,
+  taskTargetKey,
+} from "./task-keys";
 import { blockedLabel, TaskHeaderControls, taskLink } from "./task-header-controls";
 import {
   assigneeMenuOptions,
+  labelMenuOptions,
+  labelReplaces,
+  labelsAfterPick,
+  labelToCreate,
   optionForFilterKey,
   optionForKey,
   PRIORITY_OPTIONS,
+  skipsTriggerTypeahead,
   STATUS_OPTIONS,
+  stopTriggerTypeahead,
 } from "./task-menus";
 
 const task: TaskView = {
@@ -125,10 +139,212 @@ describe("menu keys", () => {
     expect(rowFocusAfterPick([], null, 0)).toBeNull();
   });
 
+  it("keeps a task key on a closed menu button from also picking an item by its letter", () => {
+    // On dev, L on the focused Priority button opened Labels and also set Low; I on the Status
+    // button set In Progress as well as toggling the assignee. Base UI's closed button picks the
+    // first item whose name starts with a typed letter, unless our handler stops it first.
+    const press = (key: string, mods: Partial<KeyboardEvent> = {}) => {
+      const event = {
+        key,
+        metaKey: false,
+        ctrlKey: false,
+        altKey: false,
+        ...mods,
+        preventBaseUIHandler: vi.fn(),
+      };
+      stopTriggerTypeahead(event);
+      return event.preventBaseUIHandler.mock.calls.length > 0;
+    };
+    for (const key of ["l", "L", "i", "I", "s", "p", "a", "3", "5"]) expect(press(key)).toBe(true);
+    // Keys that open the menu or move focus still reach the button.
+    for (const key of ["Enter", " ", "ArrowDown", "ArrowUp", "Tab", "Escape"]) {
+      expect(press(key)).toBe(false);
+    }
+    expect(press("l", { metaKey: true })).toBe(false);
+    expect(skipsTriggerTypeahead({ key: "k", metaKey: false, ctrlKey: true, altKey: false })).toBe(
+      false,
+    );
+  });
+
+  it("lets focus follow a task that moved to another group", () => {
+    const [a, b, c, moved] = ["a", "b", "c", "moved"].map(
+      (id) => ({ id }) as unknown as HTMLElement,
+    );
+    const seen = (over: Partial<RowFocusSeen>): RowFocusSeen => ({
+      closing: false,
+      lost: false,
+      onOwnRow: false,
+      onStandIn: false,
+      own: null,
+      links: [a!, b!, c!],
+      index: 1,
+      ...over,
+    });
+    // The menu is still closing: wait.
+    expect(rowFocusStep(seen({ closing: true }))).toMatchObject({ focus: null, done: false });
+    // The row left its group and its new group has not loaded it yet: the row now in its
+    // place stands in, and the watch goes on.
+    const standIn = rowFocusStep(seen({ lost: true }));
+    expect(standIn).toEqual({ focus: b, standIn: true, done: false });
+    expect(rowFocusStep(seen({ onStandIn: true }))).toEqual({
+      focus: null,
+      standIn: true,
+      done: false,
+    });
+    // The row shows in its new group (#58 in Urgent): focus goes to it, so j goes on from it.
+    expect(rowFocusStep(seen({ onStandIn: true, own: moved! }))).toEqual({
+      focus: moved,
+      standIn: false,
+      done: false,
+    });
+    expect(rowFocusStep(seen({ lost: true, own: moved! }))).toMatchObject({ focus: moved });
+    // On its own row: leave it there, and keep watching in case it moves again.
+    expect(rowFocusStep(seen({ onOwnRow: true, own: moved! }))).toEqual({
+      focus: null,
+      standIn: false,
+      done: false,
+    });
+    // The person moved focus (j, k, a click): stop.
+    expect(rowFocusStep(seen({ own: moved! }))).toEqual({
+      focus: null,
+      standIn: false,
+      done: true,
+    });
+  });
+
+  it("puts focus back where it was after Undo in a toast", () => {
+    const element = (isConnected: boolean, inToast = false) =>
+      ({
+        isConnected,
+        focus() {},
+        closest: (selector: string) => (inToast && selector.includes("toast-viewport") ? {} : null),
+      }) as unknown as HTMLElement;
+    const body = element(true);
+    const row = element(true);
+    const control = element(true);
+    const gone = element(false);
+    expect(focusBeforeToast([row], control, body)).toBe(row);
+    expect(focusBeforeToast([body], control, body)).toBe(control);
+    expect(focusBeforeToast([gone], control, body)).toBe(control);
+    expect(focusBeforeToast([null], null, body)).toBeNull();
+    // Shift+Tab from the toast's close button to Undo: the close button goes with the toast.
+    expect(focusBeforeToast([element(true, true)], control, body)).toBe(control);
+    // F6 then Tab to Undo from the panel's Priority button: Undo got focus from the toast, so
+    // focus goes back to the last control outside the toasts, not the panel's first control.
+    const priority = element(true);
+    expect(focusBeforeToast([element(true, true), priority], control, body)).toBe(priority);
+    expect(focusBeforeToast([null, priority], control, body)).toBe(priority);
+  });
+
   it("names key targets per surface, board and task", () => {
     expect(taskTargetKey("row", "main", "12")).toBe("row:main:12");
     expect(taskTargetKey("panel", "main", "12")).toBe("panel:main:12");
     expect(TASK_PANEL_KEYS).toBe("spail");
+  });
+});
+
+describe("labels menu", () => {
+  it("lists the task's labels first, then the board's, each once", () => {
+    const options = labelMenuOptions({ area: "db", "board.task": "todo" }, [
+      ["kind", "bug"],
+      ["area", "planning"],
+      ["area", "db"],
+      ["board.x", "y"],
+      ["urgent", ""],
+    ]);
+    expect(options.map((option) => option.value)).toEqual([
+      "area=db",
+      "area=planning",
+      "kind=bug",
+      "urgent",
+    ]);
+    expect(options[1]).toMatchObject({ key: "area", text: "planning", label: "area: planning" });
+  });
+
+  it("keeps each label in its place while the menu is open", () => {
+    const board: [string, string][] = [
+      ["kind", "bug"],
+      ["area", "db"],
+    ];
+    const opened = { area: "db" };
+    const values = (current: Record<string, string>) =>
+      labelMenuOptions(opened, board, current).map((option) => option.value);
+    // Picking kind=bug leaves it where it was; it does not jump to the top.
+    expect(values({ area: "db", kind: "bug" })).toEqual(["area=db", "kind=bug"]);
+    // Removing area=db by mistake keeps it in the list, to pick again.
+    expect(values({})).toEqual(["area=db", "kind=bug"]);
+    // A label just created shows at the end until the board's labels load it.
+    expect(values({ area: "db", team: "web" })).toEqual(["area=db", "kind=bug", "team=web"]);
+  });
+
+  it("offers Create label for key=value text that no label is", () => {
+    const options = labelMenuOptions({}, [["area", "planning"]]);
+    expect(labelToCreate("", options)).toBeNull();
+    expect(labelToCreate("area=planning", options)).toBeNull();
+    expect(labelToCreate("area = planning", options)).toBeNull();
+    const create = labelToCreate("e2e=status", options);
+    expect(create).toMatchObject({
+      option: { label: "Create label “e2e: status”", create: { e2e: "status" } },
+    });
+    expect(labelToCreate("planning", options)).toEqual({
+      error: 'Write labels as key: value, not "planning".',
+    });
+    expect(labelToCreate("board.task=done", options)).toEqual({
+      error: "Labels that start with board. belong to the board.",
+    });
+  });
+
+  it("takes labels as they are shown, key: value, as well as key=value", () => {
+    const options = labelMenuOptions({}, [["area", "planning"]]);
+    // The shown form of a listed label, with or without the space, names that label.
+    expect(labelToCreate("area: planning", options)).toBeNull();
+    expect(labelToCreate("area:planning", options)).toBeNull();
+    expect(labelToCreate("e2e: recheck", options)).toMatchObject({
+      option: { label: "Create label “e2e: recheck”", create: { e2e: "recheck" } },
+    });
+    // The first = or : splits: a value may hold either.
+    expect(labelToCreate("url=https://x.test", options)).toMatchObject({
+      option: { create: { url: "https://x.test" } },
+    });
+    expect(labelToCreate("note: a=b", options)).toMatchObject({
+      option: { create: { note: "a=b" } },
+    });
+    // A pasted web address is no label "https: //x.test"; under a key it is a value.
+    expect(labelToCreate("https://x.test", options)).toEqual({
+      error: 'Write labels as key: value, such as "link: https://x.test".',
+    });
+    expect(labelToCreate("link: https://x.test", options)).toMatchObject({
+      option: { create: { link: "https://x.test" } },
+    });
+  });
+
+  it("says when a pick would replace the task's other value of the key", () => {
+    const labels = { e2e: "status", kind: "bug" };
+    const create = labelToCreate("e2e: recheck", []);
+    expect(create && "option" in create && labelReplaces(create.option, labels)).toBe(
+      "Replaces e2e: status",
+    );
+    const [, planning, team] = labelMenuOptions({ e2e: "status" }, [
+      ["e2e", "planning"],
+      ["team", "web"],
+    ]);
+    expect(labelReplaces(planning!, labels)).toBe("Replaces e2e: status");
+    // A new key replaces nothing, and the label the task has is removed, not replaced.
+    expect(labelReplaces(team!, labels)).toBeNull();
+    expect(labelReplaces(labelMenuOptions({ e2e: "status" }, [])[0]!, labels)).toBeNull();
+  });
+
+  it("adds a label, replaces the key's other value, and removes a label the task has", () => {
+    const [db, planning] = labelMenuOptions({ area: "db" }, [["area", "planning"]]);
+    expect(labelsAfterPick({ area: "db", kind: "bug" }, planning!)).toEqual({
+      area: "planning",
+      kind: "bug",
+    });
+    expect(labelsAfterPick({ area: "db", kind: "bug" }, db!)).toEqual({ kind: "bug" });
+    const create = labelToCreate("e2e=status", []);
+    expect(create && "option" in create && labelsAfterPick({ kind: "bug" }, create.option)).toEqual(
+      { kind: "bug", e2e: "status" },
+    );
   });
 });
 
@@ -143,6 +359,21 @@ describe("task panel header", () => {
     expect(html).not.toContain("#4");
     expect(html).toContain('aria-label="Copy the link to task #12"');
     expect(html).not.toMatch(/claim|lease/i);
+  });
+
+  it("gives Priority and Assignee 44 px touch targets on touch phones, spaced apart", () => {
+    const html = renderToStaticMarkup(<TaskHeaderControls canEdit root={root} />);
+    const button = (label: string) =>
+      new RegExp(`<button[^>]*aria-label="${label.replace(/[.()]/g, "\\$&")}"[^>]*>`).exec(
+        html,
+      )![0];
+    const target = "max-sm:pointer-coarse:after:size-11";
+    expect(button("Priority: High. Set priority (P)")).toContain(target);
+    expect(button("Assign (A)")).toContain(target);
+    // Status shows its name and is wide enough already.
+    expect(button("Status: In Progress. Change status (S)")).not.toContain(target);
+    expect(html).toContain("max-sm:pointer-coarse:gap-x-4.5");
+    expect(html).toContain("max-sm:pointer-coarse:gap-y-2");
   });
 
   it("disables every control for someone who may not post", () => {

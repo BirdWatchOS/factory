@@ -369,6 +369,11 @@ export async function updateTask(ctx: WCtx, a: A<"updateTask">) {
   return await inBoard(ctx, a.board, (w) => tasks.updateTask(w, num(id), input));
 }
 
+/** Changes many tasks at once (D158): one result per change, in input order. */
+export async function updateTasks(ctx: WCtx, a: A<"updateTasks">) {
+  return await inBoard(ctx, a.board, (w) => tasks.updateTasks(w, a.updates));
+}
+
 export async function setBlockers(ctx: WCtx, a: A<"setBlockers">) {
   return await inBoard(ctx, a.board, (w) =>
     tasks.setBlockers(w, num(a.id), {
@@ -660,4 +665,15 @@ export async function link(ctx: WCtx, a: A<"link">) {
 }
 export async function unlink(ctx: WCtx, a: A<"unlink">) {
   return await inBoard(ctx, a.board, (w) => unlinkRoots(w, num(a.from), num(a.to)));
+}
+
+export async function linkSuggestions(ctx: RCtx, a: A<"linkSuggestions">) {
+  const { board, caller } = await boardFor(ctx, a.board);
+  return await reads.linkSuggestions(
+    ctx.db,
+    board,
+    caller,
+    a.root === undefined ? null : num(a.root),
+    (a.recent ?? []).map(num),
+  );
 }

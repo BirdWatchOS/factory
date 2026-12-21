@@ -217,22 +217,36 @@ export function countsArgs(search: TasksSearch): TasksArgs {
   };
 }
 
+/**
+ * The sort of a status group. Done and Canceled list the newest finished first, as in Linear,
+ * when the sort is Updated (the default): a task's status change into Done or Canceled is when it
+ * finished (completed_at, canceled_at), so editing an old finished task does not move it up.
+ */
+export function groupSort(search: TasksSearch, status: TaskStatus): TaskSort | undefined {
+  if (search.sort) return search.sort;
+  return status === "done" || status === "canceled" ? "status_changed" : undefined;
+}
+
 /** One group's first page: that status (or priority) with every other filter. */
 export function groupArgs(search: TasksSearch, group: TaskListGroup): TasksArgs {
   const statuses = shownStatuses(search);
-  return group.kind === "status"
-    ? {
-        status: group.key,
-        ...(search.priority ? { priority: search.priority.join(",") } : {}),
-        ...filterArgs(search),
-        limit: GROUP_PAGE,
-      }
-    : {
-        status: statusArg(statuses),
-        priority: group.key,
-        ...filterArgs(search),
-        limit: GROUP_PAGE,
-      };
+  if (group.kind === "status") {
+    const sort = groupSort(search, group.key);
+    const { sort: _sort, ...rest } = filterArgs(search);
+    return {
+      status: group.key,
+      ...(search.priority ? { priority: search.priority.join(",") } : {}),
+      ...rest,
+      ...(sort ? { sort } : {}),
+      limit: GROUP_PAGE,
+    };
+  }
+  return {
+    status: statusArg(statuses),
+    priority: group.key,
+    ...filterArgs(search),
+    limit: GROUP_PAGE,
+  };
 }
 
 /** Linear puts started work first: In Review, In Progress, Todo, Backlog, Done, Canceled. */
@@ -304,7 +318,24 @@ export function viewCounts(
   return { active: count("active"), backlog: count("backlog"), all: count("all") };
 }
 
-/** The header line: "12 active · 3 in review · 4 backlog", from the board's counts. */
+/**
+ * The counts the header line words, with the page's filters: the counts query applies every
+ * filter but status, so a Status filter on drops the statuses it leaves out, as the views do.
+ */
+export function filteredCounts(
+  search: Pick<TasksSearch, "status">,
+  counts: TasksPage["counts"],
+): TasksPage["counts"] {
+  if (!search.status) return counts;
+  const picked = search.status;
+  const next = { ...counts };
+  for (const status of TASK_STATUS_IDS) if (!picked.includes(status)) next[status] = 0;
+  next.active = VIEW_STATUSES.active.reduce((sum, status) => sum + next[status], 0);
+  next.all = TASK_STATUS_IDS.reduce((sum, status) => sum + next[status], 0);
+  return next;
+}
+
+/** The header line: "12 active · 3 in review · 4 backlog", from the counts it is given. */
 export function taskSummary(counts: TasksPage["counts"] | undefined): string | undefined {
   if (!counts) return undefined;
   if (counts.active === 0 && counts.backlog === 0) return "No active tasks";

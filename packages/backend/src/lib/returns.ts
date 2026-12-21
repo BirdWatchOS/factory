@@ -4,6 +4,7 @@ import * as z from "zod";
 import {
   activityRowV,
   linkViewV,
+  linkCandidateV,
   addMembersResultV,
   browseChannelV,
   channelInfoV,
@@ -84,8 +85,8 @@ export const returns = {
         manage: z.boolean(),
       }),
       /**
-       * A task's history: its last 200 task events, newest first. The web app merges them with
-       * the replies by time. Only on task roots.
+       * A task's history: its last 200 task events and label changes, newest first. The web app
+       * merges them with the replies by time. Only on task roots.
        */
       taskEvents: z.array(taskEventV).optional(),
       cursor: z.string(),
@@ -170,4 +171,10 @@ export const returns = {
   directList: directListV,
   taskRun: taskRunV,
   taskRuns: z.strictObject({ runs: z.array(taskRunV), next: z.union([z.string(), z.null()]) }),
+
+  // Linked items on tasks (D154).
+  linkSuggestions: z.strictObject({
+    recent: z.array(linkCandidateV),
+    related: z.array(linkCandidateV),
+  }),
 };

@@ -71,7 +71,8 @@ Do not work around a missing setup.
   removes the link. You need read and post on both ends. Linking an existing pair changes nothing.
   You cannot unlink a private thread you cannot read.
 - `edit_message` replaces `text`, `title` and/or `attachments` on your message. Only roots have
-  titles; only a task's description, or a message that keeps files, may have empty text.
+  titles; only a message that keeps files may have empty text. A task's description has its own
+  tool, `edit_task_description`.
 
 ## Files
 
@@ -123,6 +124,11 @@ Task events have `channel: null`, so a `channel` filter leaves them out. To foll
   `list_tasks` `sort: "priority"`.
 - **Blockers.** `update_task` with `blockedBy: { add, remove }`. A blocker does not stop a move;
   it says what should finish first.
+- **Many at once.** `bulk_update_tasks` changes 1 to 100 tasks in one call: each item has an `id`
+  and the fields of `update_task` (no title or blockers), plus `labels: { add, remove, if }`. Each
+  task changes on its own: read `results`, one per item in the order sent, and handle each
+  `ok: false` by its `error.code` as below. Use it only when the user asked for the same change on
+  many tasks.
 - **Ask with a mention.** To ask a person something, `reply` in the task's chat and @mention
   them. Then wait for the answer with `wait_for_changes`.
 - **Use the task's chat.** Call `reply` with `re` equal to the task ID. Its replies stay apart
@@ -130,6 +136,12 @@ Task events have `channel: null`, so a `channel` filter leaves them out. To foll
 - **Check before you change.** Someone may have moved the task since you read it. Pass
   `expectStatus`, `expectAssignee` or `expectPriority` with what you read; a `task_changed` error
   then has the task as it is now in `error.current`: read it and decide again.
+- **The description is a shared document.** People type into it in the task panel. To change it,
+  call `edit_task_description` with the whole new Markdown `text` (up to 50,000 characters) and
+  `revision` set to `task.descriptionRevision` from `read_thread`. On `revision_conflict`,
+  `error.current` holds the text someone saved meanwhile: merge your change into it and send it
+  again with its `revision`. Keep their checklist ticks and wording; change only what you mean
+  to. Your edit shows in the task's description history.
 
 ## Old task IDs
 

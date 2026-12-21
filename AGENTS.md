@@ -216,7 +216,10 @@ apps/factory/            The web app (@birdwatch/factory-app, D67, D141): Next.j
                              image viewer, video, audio, text and file cards; and the file
                              page with its full text view and PDF frame), direct (direct
                              messages between people: the sidebar section, the pages and the
-                             conversation's live channel, D152). src/data/:
+                             conversation's live channel, D152). features/tasks/description/ is
+                             the task description: the read-only view, the TipTap editor that
+                             loads on first use, saving as you type, the three-way merge, Compare
+                             and History (D153, P161). src/data/:
                              the app's data layer for TanStack Query, optimistic updates (D72)
                              and live updates (D127). src/server/: rpc.ts runs public backend
                              functions (P126). session.ts checks the session. files-api.ts
@@ -269,6 +272,10 @@ packages/backend/            The backend workspace (@birdwatch/factory-backend, 
                              rules the web app shares; lib/fileCheck.ts checks an upload's
                              bytes; lib/files.ts holds views, keys, the read rule and
                              attaching files to messages;
+                             lib/description.ts saves a task's description with its own
+                             revision and history (light saves lock only the task's row;
+                             migrations/0010), and taskDescription.ts serves it to the web app
+                             (P161);
                              lib/previews.ts makes previews with sharp. lib/audit.ts writes the audit log (P155):
                              security and admin actions, each in its change's transaction,
                              with the IP address and browser from lib/request.ts; audit.ts
@@ -276,7 +283,8 @@ packages/backend/            The backend workspace (@birdwatch/factory-backend, 
                              scheduled jobs (P129). timers.ts deletes old idempotency keys. seed.ts sets up the first owner and board.
                              loadBoard.ts seeds and removes the load-test board `load`
                              (P142).
-                             realtime.ts publishes live updates and serves the stream.
+                             realtime.ts publishes live updates and light hints (a description
+                             saved or being edited) and serves the stream.
                              realtime-channels.ts names the channels and realtimeAccess.ts
                              checks who can listen (P127). src/db/ holds database.ts (transactions),
                              sql.ts (the SQL tag), rows.ts (row types) and migrate.ts (the

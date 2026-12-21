@@ -148,6 +148,10 @@ Do not add `text-[Npx]` classes or force heights on copied components.
 - **The composer's editor**: `.composer-tiptap` styles Tiptap's paragraphs, lists and code,
   the placeholder (`.is-editor-empty` with `data-placeholder`) and the mention chip
   (`[data-type="mention"]` or `.composer-mention`).
+- **The task description editor**: it also has `.composer-tiptap`; `.description-editor` adds
+  checklists with tickable boxes, inline images of the task's files, the upload placeholder,
+  the `#12` look, and `.description-raw` (blocks) and `.description-raw-inline` for Markdown the
+  editor keeps as written.
 - **Jump to a message**: `animate-message-flash` (2.5 s) lights the row in the warning color
   and fades out.
 

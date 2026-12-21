@@ -61,6 +61,7 @@ import { TaskStatusGlyph } from "~/components/task-status";
 import { rootTitle, useOpenRoot } from "~/features/search/root-link";
 import { copyWithToast, taskLink } from "~/features/tasks/task-header-controls";
 import { openTask, runOnOpenTask, type TaskMenu } from "~/features/tasks/task-keys";
+import { selectionMenus, useSelectionStore } from "~/features/tasks/selection/selection";
 import { threadSearch } from "~/lib/navigation";
 import { useAppearance } from "~/lib/theme";
 
@@ -157,6 +158,10 @@ function SwitcherContent({
   const listMaxHeight = useListMaxHeight();
   // The task open in the right panel when the switcher opened, if you may change it.
   const [task] = useState(openTask);
+  // How many tasks are selected on the page when the switcher opened (features/tasks/selection).
+  const [selected] = useState(() =>
+    selectionMenus() ? useSelectionStore.getState().selection.ids.length : 0,
+  );
   const groups = buildSwitcherGroups({
     query,
     channels: shell.sidebar.channels,
@@ -164,6 +169,7 @@ function SwitcherContent({
     messages: search.results,
     recent: pickRecentRoots(activity?.rows ?? []),
     task: task?.id ?? null,
+    selected,
   });
 
   const openPage = (page: SwitcherPage) => {
@@ -203,6 +209,11 @@ function SwitcherContent({
   const run = (item: SwitcherItem) => {
     if (item.kind === "task-action") {
       runTaskAction(item.action);
+      return;
+    }
+    if (item.kind === "selection-action") {
+      const menu = item.menu;
+      onClose(() => selectionMenus()?.(menu));
       return;
     }
     onClose();
@@ -406,6 +417,13 @@ const TASK_ACTION_MENUS = {
   TaskMenu
 >;
 
+const SELECTION_ACTION_ICONS = {
+  status: CircleDotIcon,
+  priority: SignalHighIcon,
+  assignee: UserIcon,
+  labels: TagIcon,
+} as const satisfies Record<TaskMenu, unknown>;
+
 const TASK_ACTION_ICONS = {
   "task-status": CircleDotIcon,
   "task-priority": SignalHighIcon,
@@ -504,6 +522,16 @@ function SwitcherRow({ board, item, query }: { board: string; item: SwitcherItem
               {themeLabel(theme)} → {themeLabel(nextTheme(theme))}
             </CommandShortcut>
           ) : null}
+        </>
+      );
+    }
+    case "selection-action": {
+      const Icon = SELECTION_ACTION_ICONS[item.menu];
+      return (
+        <>
+          <Icon aria-hidden className="size-4" />
+          <span className="min-w-0 flex-1 truncate">{item.label}</span>
+          <CommandShortcut>{item.key}</CommandShortcut>
         </>
       );
     }

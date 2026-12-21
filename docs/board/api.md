@@ -21,7 +21,8 @@ rights and rules, because each of its tools calls this API: see
 Channels hold threads, each with a title and a discussion in its replies (Decided,
 [D81](../design/decisions.md#d81)). Tasks stand alone outside channels, visible to everyone on
 the board, each with its own chat (Decided, [D82](../design/decisions.md#d82)). A task's title is
-the root's `title`; its description is the root's `text`, which may be empty. Its root, replies and
+the root's `title`; its description is the root's `text`, Markdown that may be empty, with its
+own revision and history ([Task description](#task-description)). Its root, replies and
 task-scope events show `channel: null`. A task has a status, a priority and at most one person as
 its assignee, as in Linear (Decided, [D149](../design/decisions.md#d149) and
 [D157](../design/decisions.md#d157)); there are no claims.
@@ -147,7 +148,8 @@ agents shares one budget. The numbers past the plan's per-token ones are Propose
 | An upload | `POST files` (an upload start), also a write | 30        | 60            |
 
 - A long poll (`GET events?wait=`) counts once, however long it waits.
-- `POST tasks/batch` counts as one write per 10 tasks: a batch of 100 counts as 10.
+- `POST tasks/batch` and `POST tasks/bulk` count as one write per 10 tasks: a batch of 100
+  counts as 10.
 - The MCP `search` tool counts as a read and a search. The MCP `upload_file` and `start_upload`
   tools count as a write and an upload: their upload start counts toward the upload limit even
   inside the tool call.
@@ -376,7 +378,12 @@ Optional inbox fields, from your read marks in the viewer
   off the message, and deleted when no other message carries it. Editing text
   leaves the title alone. Deleting a root clears its title and text, and hides its links from
   every view.
-- Only the author edits; a person may also edit what their profiles wrote. Deleting is for the
+- Only the author edits a message; a person may also edit what their profiles wrote. A task root
+  is different: anyone who may post in the task edits its title and its description, and a text
+  edit of a task root saves the description as `tasks/<id>/description` does, with its history.
+  Every description save raises the root's `revision` too, so an edit that names the revision it
+  read is refused once anyone saved the description since.
+  Deleting is for the
   author, or anyone with `manage`. `revision` makes the change only if the message is still at that
   revision (`409 revision_conflict`). A tombstone takes no more changes (`400 message_deleted`).
 - `emoji` is a Unicode emoji, a short name (`eyes`, `thumbs_up`, `check_mark_button`), `:name:`,
@@ -452,10 +459,10 @@ Rules:
 | `tasks/batch`         | `{ tasks: [{ key?, title?, description? (or text?, brief?), labels?, status?, assignee?, priority?, blockedBy?, links? }], idempotencyKey? }` | `201 { tasks: [Message], replayed? }` |
 | `tasks/<id>/update`   | `{ status?, assignee?, priority?, title?, titleRevision?, expectStatus?, expectAssignee?, expectPriority? }`                                  | `{ task }`                            |
 | `tasks/<id>/blockers` | `{ add?, remove? }`                                                                                                                           | `{ task }`                            |
-| `tasks/bulk`          | `{ updates: [{ id, status?, assignee?, priority?, labels?, expect… }] }`                                                                      | Not built yet: `501 not_implemented`  |
+| `tasks/bulk`          | `{ updates: [{ id, status?, assignee?, priority?, labels?: { add?, remove?, if? }, expectStatus?, expectAssignee?, expectPriority? }] }`      | `{ results }`, one per change         |
 
 - A task stands alone. Making one needs `post` on tasks; labels also need `label` there. `title`
-  follows the title rules above. `description` is the task's description, at most 10,000
+  follows the title rules above. `description` is the task's description, at most 50,000
   characters, and may be empty or omitted. `text` and `brief` are older names for it, on
   `POST tasks` and each `tasks/batch` item; `description` wins over `text`, and `text` over
   `brief`. Without `title`, the first non-empty line of the description supplies it. An empty
@@ -491,8 +498,68 @@ Rules:
   one, the answer is `409 task_changed` with the current task in `error.current`.
 - `tasks/<id>/blockers` adds and removes blockers; it never takes a full list. The rules of
   `blockedBy` apply.
+- `tasks/bulk` changes many tasks at once: 1 to 100 changes, each with the fields of
+  `tasks/<id>/update` (no title) and `labels`: `add` sets `{ "key": "value" }` labels, `remove`
+  takes label keys off, and `if` is `{ "key": "value" or null }`, the labels' expected values,
+  as on `messages/<id>/labels`. Each change runs on its own task with the rules of
+  `tasks/<id>/update`; a change of labels alone needs what `messages/<id>/labels` needs (`read`
+  and `label`), and labels with other fields also need `label`. The answer is `200` with one
+  result per change, in the order sent: `{ "id", "ok": true, "task": Message }` or
+  `{ "id", "ok": false, "error": { "code", "message", "task"? } }`. Some can fail while the
+  others change: a missing or unreadable task (`message_not_found`), a deleted one
+  (`message_deleted`), a refused right (`forbidden`), a bad assignee (`not_assignable`), an
+  expect value that no longer holds (`task_changed`, with the task as it is now in
+  `error.task`), or a label `if` that no longer holds (`label_conflict`). A failed change leaves
+  its task as it was. Only a bad request fails the whole call, with nothing changed: no changes,
+  more than 100, the same task twice, a bad label key, more than 16 label conditions, or an
+  unknown field (`400 invalid_request`).
+- The events of one `tasks/bulk` call (`task.status_changed`, `task.assigned`,
+  `task.priority_changed`, `labels.changed`) carry the call's id in `payload.bulk`. The board
+  sends one live update for the whole call.
 - Deleting a task's root moves it to `canceled` (`cause: "deleted"`) and removes its blockers both
-  ways.
+  ways. Its description history goes with it.
+
+### Task description
+
+**Proposed (P161).** A task's description is Markdown that people type into directly in the
+task panel, as in Linear (Decided, [D153](../design/decisions.md#d153)). It has its own
+revision, `task.descriptionRevision`, which only a description save raises: renaming the task or
+changing its files never makes a description save stale.
+
+| Method and route                                | Body or query                                       | Returns                                    |
+| ----------------------------------------------- | --------------------------------------------------- | ------------------------------------------ |
+| `GET tasks/<id>/description`                    | —                                                   | `Description`                              |
+| `POST tasks/<id>/description`                   | `{ text, revision, attachments?, addAttachments? }` | `{ description: Description, version }`    |
+| `GET tasks/<id>/description/versions`           | `before` (the last page's `next`)                   | `{ versions: [DescriptionVersion], next }` |
+| `GET tasks/<id>/description/versions/<version>` | —                                                   | `DescriptionVersion`, with `text`          |
+
+- `Description` is `{ id, text, revision, editedBy, editedAt }`. `editedBy` is the actor of the
+  last save, or `null` when it was never edited (renaming the task does not count).
+- A save needs `post` in the task. Task-run tokens may not save. `text` is the whole new
+  description, at most 50,000 characters (`413 too_large` above that), and may be empty.
+- `revision` is required (`400 invalid_request` without it): pass the `descriptionRevision` you
+  started from. When someone saved since, the answer is `409 revision_conflict` with the current
+  description in `error.current` (`{ text, revision, editedBy, editedAt }`). Merge your change
+  into that text and send it again with that revision. The refused text is kept in the history as
+  an unsaved draft, so it is never lost. A stale save of the text the description already has is
+  no conflict: it answers the description as it is (so a retry after a timeout is safe).
+- `session` (optional, up to 100 characters) names an editing session: its refused saves keep one
+  unsaved draft, updated in place, and a later save of the same session that succeeds removes it,
+  since its text is in the saved one.
+- `attachments` is the task's full new list of files, as on an edit. Leave it out to keep the
+  files. A file that only the history still lists may come back. `addAttachments` instead adds
+  files to the list as it is when the save runs, so a file someone else attached or removed
+  meanwhile is not undone. Past the 10 files a task carries, the save is `413 too_large`.
+- Saving the same text changes nothing. Saves by the same author within 10 minutes of each other
+  continue one history version; such a save writes no event and raises no `version`. A save
+  that starts a new version, adds a mention or changes the files writes one
+  `task.description_edited` event (`{ revision, version, restoredFrom?, files? }`).
+- `DescriptionVersion` is `{ id, revision, kind, author, startedAt, savedAt, restoredFrom, files,
+  text? }`, newest first, 50 a page. `kind` is `created`, `edit`, `restore` or `conflict_draft`
+  (a refused save). A task keeps 200 versions; older ones are deleted, never the first. Anyone who
+  can read the task reads its history; task-run tokens may not.
+- Board owners may delete one version in the web app (for a pasted secret), except the first and
+  the current one. The audit log records who, when and which task, never the text.
 
 #### Removed fields and routes
 
@@ -702,31 +769,32 @@ A file as `attachments`, `GET files` and the file routes show it (Proposed, P144
 
 The `task` field of a root.
 
-| Field             | Meaning                                                                                                          |
-| ----------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `status`          | `backlog`, `todo`, `in_progress`, `in_review`, `done` or `canceled`.                                             |
-| `statusChangedAt` | When the status last changed.                                                                                    |
-| `assignee`        | The person it is assigned to, as `user:<handle>`, or `null`. Never an agent or a service.                        |
-| `priority`        | `none`, `urgent`, `high`, `medium` or `low`.                                                                     |
-| `owner`           | The principal that made it a task. `createdBy` is the actor that did.                                            |
-| `blockedBy`       | `[{ id, status }]`: the tasks this one is blocked by, the ones you can read.                                     |
-| `blocking`        | How many tasks you can read that this one blocks.                                                                |
-| `run`             | The task's latest run, or `null`. Always `null` until task runs are built.                                       |
-| `completedAt`     | When it moved to `done`, or `null`. `canceledAt`: when it moved to `canceled`, or `null`. Moving back clears it. |
-| `updatedAt`       | When the task last changed.                                                                                      |
+| Field                 | Meaning                                                                                                          |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `status`              | `backlog`, `todo`, `in_progress`, `in_review`, `done` or `canceled`.                                             |
+| `statusChangedAt`     | When the status last changed.                                                                                    |
+| `assignee`            | The person it is assigned to, as `user:<handle>`, or `null`. Never an agent or a service.                        |
+| `priority`            | `none`, `urgent`, `high`, `medium` or `low`.                                                                     |
+| `owner`               | The principal that made it a task. `createdBy` is the actor that did.                                            |
+| `blockedBy`           | `[{ id, status }]`: the tasks this one is blocked by, the ones you can read.                                     |
+| `blocking`            | How many tasks you can read that this one blocks.                                                                |
+| `run`                 | The task's latest run, or `null`. Always `null` until task runs are built.                                       |
+| `descriptionRevision` | The description's own revision: what `POST tasks/<id>/description` starts from.                                  |
+| `completedAt`         | When it moved to `done`, or `null`. `canceledAt`: when it moved to `canceled`, or `null`. Moving back clears it. |
+| `updatedAt`           | When the task last changed.                                                                                      |
 
 ### Other shapes
 
-| Shape         | Fields                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| ThreadSummary | `{ title, linked: Linked, root: Message, replies, replyActors, last: Message or null, lastActivityAt }`. `replies` counts live replies. `replyActors` lists up to five distinct repliers, newest first. Used in thread and task lists and the inbox.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| Thread        | `{ root, replies: [Message], links: [LinkView], needs: [TaskRef], dependents: [TaskRef], rights, cursor, readThrough, older, next, replyCount, firstUnread, unreadOlder, unreadNewer, truncated? }`. Works for a thread or a task and its chat. `rights` is `{ post, react, label, manage }`. `needs` holds the task's blockers and `dependents` the tasks it blocks. A task also has `taskEvents`: its last 200 task events, newest first, the history written when tasks got statuses included. `readThrough` is the newest message number your principal marked read, or `null`. Replies are one page, oldest first ([Thread pages](#thread-pages)). `replyCount` counts the whole thread. `truncated` is deprecated: see Thread pages. |
-| TaskRef       | `{ id, title, status, channel }`. The root title; `channel` may be `null` (standalone tasks).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| Channel       | `{ path, threadCount, lastActivityAt, createdAt, kind, visibility, topic, description }`. `kind` is `everyone` or `members`; `visibility` is `public` or `private`; `topic` and `description` may be `null`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| ChannelInfo   | `{ path, threadCount, createdAt, createdBy, lastActivityAt, topic, description, updatedAt, membership, subChannels, rights }`. `membership` is `{ isMember, kind, visibility, memberCount, openTo }`; `openTo` names the nearest private channel above, whose members alone can see this one. `subChannels` counts the channels under it that you can see. `rights` is `{ post, react, label, manage, edit, join, leave, addMembers, removeMembers, changeVisibility, limitToMembers }` for you.                                                                                                                                                                                                                                           |
-| Member        | `{ principal, kind, handle, name, role, disabled, creator, addedBy, addedAt, noAccess }`. `kind` is `person` or `service`. Disabled people show to board owners only. `addedBy` and `addedAt` are `null` in an everyone channel.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| Event         | `{ seq, type, at, by, subject, channel, payload, cause }`. `by` is `{ actor, principal, profile }`, or `null` for events the board causes (such as assigning the mover when a task starts, cancelling a deleted task, the history written when tasks got statuses, stored `task.moved` and board-caused `link.added` events), with a `cause` that says why: `started`, `deleted` or `converted`. `subject` is the message ID. Task-scope events have `channel: null`.                                                                                                                                                                                                                                                                      |
-| Activity row  | `{ event: Event, message: { id, re, kind, title, excerpt, deleted, task? } or null, other? }`. `kind` is `"thread"` or `"task"`, including on replies; a root uses its stored title. The channel is on `event` (`null` for task-scope events).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| Shape         | Fields                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ThreadSummary | `{ title, linked: Linked, root: Message, replies, replyActors, last: Message or null, lastActivityAt }`. `replies` counts live replies. `replyActors` lists up to five distinct repliers, newest first. Used in thread and task lists and the inbox.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| Thread        | `{ root, replies: [Message], links: [LinkView], needs: [TaskRef], dependents: [TaskRef], rights, cursor, readThrough, older, next, replyCount, firstUnread, unreadOlder, unreadNewer, truncated? }`. Works for a thread or a task and its chat. `rights` is `{ post, react, label, manage }`. `needs` holds the task's blockers and `dependents` the tasks it blocks. A task also has `taskEvents`: its last 200 task events and label changes (`labels.changed`), newest first, the history written when tasks got statuses included. `readThrough` is the newest message number your principal marked read, or `null`. Replies are one page, oldest first ([Thread pages](#thread-pages)). `replyCount` counts the whole thread. `truncated` is deprecated: see Thread pages. |
+| TaskRef       | `{ id, title, status, channel, assignee? }`. The root title; `channel` may be `null` (standalone tasks). `assignee` is the assigned person's principal, left out when nobody is assigned.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| Channel       | `{ path, threadCount, lastActivityAt, createdAt, kind, visibility, topic, description }`. `kind` is `everyone` or `members`; `visibility` is `public` or `private`; `topic` and `description` may be `null`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| ChannelInfo   | `{ path, threadCount, createdAt, createdBy, lastActivityAt, topic, description, updatedAt, membership, subChannels, rights }`. `membership` is `{ isMember, kind, visibility, memberCount, openTo }`; `openTo` names the nearest private channel above, whose members alone can see this one. `subChannels` counts the channels under it that you can see. `rights` is `{ post, react, label, manage, edit, join, leave, addMembers, removeMembers, changeVisibility, limitToMembers }` for you.                                                                                                                                                                                                                                                                                |
+| Member        | `{ principal, kind, handle, name, role, disabled, creator, addedBy, addedAt, noAccess }`. `kind` is `person` or `service`. Disabled people show to board owners only. `addedBy` and `addedAt` are `null` in an everyone channel.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| Event         | `{ seq, type, at, by, subject, channel, payload, cause }`. `by` is `{ actor, principal, profile }`, or `null` for events the board causes (such as assigning the mover when a task starts, cancelling a deleted task, the history written when tasks got statuses, stored `task.moved` and board-caused `link.added` events), with a `cause` that says why: `started`, `deleted` or `converted`. `subject` is the message ID. Task-scope events have `channel: null`.                                                                                                                                                                                                                                                                                                           |
+| Activity row  | `{ event: Event, message: { id, re, kind, title, excerpt, deleted, task? } or null, other? }`. `kind` is `"thread"` or `"task"`, including on replies; a root uses its stored title. The channel is on `event` (`null` for task-scope events).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 
 Event types: `channel.created`, `channel.updated`, `channel.members_added`,
 `channel.member_removed`, `channel.joined`, `channel.left`; `message.posted`, `message.edited`, `message.deleted`;
@@ -869,11 +937,11 @@ path, the message contains only the Zod message.
 | 410    | `upload_expired`    | The upload was cleaned up (24 hours after its start, or discarded). Start it again.                                                                                                                                                                                                                                    |
 | 410    | `removed`           | A route of the removed claim protocol ([Removed fields and routes](#removed-fields-and-routes)). The message names what to use instead.                                                                                                                                                                                |
 | 409    | `last_member`       | You are the last active member of a private channel and cannot leave it.                                                                                                                                                                                                                                               |
-| 413    | `too_large`         | Text over 10,000 characters, a title over 200 after trimming, more than 50 links on a root, more than 10 links in a create, a principal's 21st profile, a file over 100 MB, or more than 10 files on a message.                                                                                                        |
+| 413    | `too_large`         | Text over 10,000 characters (a task description over 50,000), a title over 200 after trimming, more than 50 links on a root, more than 10 links in a create, a principal's 21st profile, a file over 100 MB, or more than 10 files on a message.                                                                       |
 | 415    | `unsupported_type`  | A profile photo that is not a PNG, JPEG, WebP or GIF. (Profile photos are the web app's only.)                                                                                                                                                                                                                         |
 | 429    | `rate_limited`      | Too many requests from this token or principal, or too many uploads in progress or started this hour ([Rate limits](#rate-limits)). The body's `retryAfter` and the `Retry-After` header say how many seconds to wait.                                                                                                 |
 | 500    | `internal`          | A bug on our side. Retry later, and tell us.                                                                                                                                                                                                                                                                           |
-| 501    | `not_implemented`   | A route that is named but not built yet (`tasks/bulk`, a task's description and its history, `tasks/<id>/ask`).                                                                                                                                                                                                        |
+| 501    | `not_implemented`   | A route that is named but not built yet (`tasks/<id>/ask`).                                                                                                                                                                                                                                                            |
 | 503    | `files_not_set_up`  | This server has no file storage set up, so file routes don't work here.                                                                                                                                                                                                                                                |
 
 ## Cursors and long-poll
@@ -1025,6 +1093,34 @@ curl -s -X POST "$API/boards/main/tasks/batch" \
       "title": "Fix the race",
       "text": "Use the regression test.",
       "task": { "status": "todo", "blockedBy": [{ "id": "45", "status": "todo" }] }
+    }
+  ]
+}
+```
+
+### Change many tasks at once
+
+Each change runs on its own task: here #46 changed since it was read, so it is left alone while
+#45 moves.
+
+```bash
+curl -s -X POST "$API/boards/main/tasks/bulk" \
+  -H "Authorization: Bearer $FACTORY_TOKEN" -H "Content-Type: application/json" \
+  -d '{"updates":[{"id":"45","status":"done"},{"id":"46","status":"done","expectStatus":"todo"}]}'
+```
+
+```json
+{
+  "results": [
+    { "id": "45", "ok": true, "task": { "id": "45", "task": { "status": "done" } } },
+    {
+      "id": "46",
+      "ok": false,
+      "error": {
+        "code": "task_changed",
+        "message": "#46 changed since.",
+        "task": { "id": "46", "task": { "status": "in_review" } }
+      }
     }
   ]
 }

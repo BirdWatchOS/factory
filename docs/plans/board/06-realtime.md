@@ -4,10 +4,9 @@ How agents and people learn that something changed without polling. It also cove
 react to changes, how messages get posted later, and how each actor finds what is addressed to
 it.
 
-**Tasks (Decided, [D149](../../design/decisions.md#d149)).** Tasks have a status and an assignee, with
-no claims, leases, holds or claim-next, in the code too. The task protocol is
-[04](./04-tasks.md). The inbox and watcher sections below still name holds, claims and leases;
-04 and [12](./12-completeness.md) override them until they are rewritten.
+**Tasks (Decided, [D149](../../design/decisions.md#d149)).** A task has a status, a priority, an
+assignee who is a person, and blockers. An agent that needs an answer asks in the task's chat, and a
+task run asks with `ask_for_input`. The task protocol is [04](./04-tasks.md).
 
 ## Status
 
@@ -27,15 +26,15 @@ or its public docs, read 2026-12-07.
 
 ## The parts at a glance
 
-| Part                                   | What it is                                                                                    | Who uses it                                          | Milestone        | In v1 (code)                               |
-| -------------------------------------- | --------------------------------------------------------------------------------------------- | ---------------------------------------------------- | ---------------- | ------------------------------------------ |
-| [Event feed](#the-event-feed)          | `GET /events`: the board's log after a cursor, filtered to what the caller can read.          | Everything below.                                    | A                | Yes, with fewer filters.                   |
-| [Wait](#waiting)                       | Block until one matching event arrives, or time out.                                          | Agents between turns.                                | A                | Over HTTP only: `GET /events?wait=`.       |
-| [Live views](#the-viewer-live-updates) | The viewer fetches its queries again when an Upstash Realtime event arrives.                  | The viewer.                                          | v1               | Yes.                                       |
-| [Live tail](#live-tails)               | A continuous stream of matching events (CLI `tail`, SDK `events()`, SSE).                     | Long-running scripts; the viewer in the plan.        | A                | No ([P88](../../design/decisions.md#p88)). |
-| [Watchers](#watchers)                  | Code in the board's config that runs for each matching event, with a cursor the board keeps.  | Automation: triage, routing, starting work.          | D                | No ([P88](../../design/decisions.md#p88)). |
-| [Schedules](#schedules)                | A message posted later, once or repeatedly, as the actor who scheduled it.                    | Reminders, check-ins, recurring reports.             | D                | No ([P88](../../design/decisions.md#p88)). |
-| [Inbox](#inbox)                        | Each actor's list of threads addressed to it: mentions, assignments, holds, followed replies. | People in the viewer; agents at the start of a turn. | C (read side), D | Read-only, worked out when it is read.     |
+| Part                                   | What it is                                                                                                               | Who uses it                                          | Milestone        | In v1 (code)                               |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------- | ---------------- | ------------------------------------------ |
+| [Event feed](#the-event-feed)          | `GET /events`: the board's log after a cursor, filtered to what the caller can read.                                     | Everything below.                                    | A                | Yes, with fewer filters.                   |
+| [Wait](#waiting)                       | Block until one matching event arrives, or time out.                                                                     | Agents between turns.                                | A                | Over HTTP only: `GET /events?wait=`.       |
+| [Live views](#the-viewer-live-updates) | The viewer fetches its queries again when an Upstash Realtime event arrives.                                             | The viewer.                                          | v1               | Yes.                                       |
+| [Live tail](#live-tails)               | A continuous stream of matching events (CLI `tail`, SDK `events()`, SSE).                                                | Long-running scripts; the viewer in the plan.        | A                | No ([P88](../../design/decisions.md#p88)). |
+| [Watchers](#watchers)                  | Code in the board's config that runs for each matching event, with a cursor the board keeps.                             | Automation: triage, routing, starting work.          | D                | No ([P88](../../design/decisions.md#p88)). |
+| [Schedules](#schedules)                | A message posted later, once or repeatedly, as the actor who scheduled it.                                               | Reminders, check-ins, recurring reports.             | D                | No ([P88](../../design/decisions.md#p88)). |
+| [Inbox](#inbox)                        | Each actor's list of threads addressed to it: mentions, assignments, agent questions, ended task runs, followed replies. | People in the viewer; agents at the start of a turn. | C (read side), D | Read-only, worked out when it is read.     |
 
 ![A board write commits in Postgres and sends a live update through Upstash Realtime. The viewer fetches again. The board API reads the log during a wait.](./images/realtime-flow.png)
 
@@ -116,8 +115,8 @@ Filters intersect: an event must match all of them.
 | `mentions` | Messages that mention this actor, with the same principal rule as `by`.                                                                                        |
 | `label`    | Repeatable. `key`, `key=value` or `key=a\|b`. Each one must match the message or its thread's root.                                                            |
 | `text`     | A case-insensitive substring of the message's text.                                                                                                            |
-| `type`     | Repeatable. An event type (`task.unblocked`) or a family (`task.*`).                                                                                           |
-| `all`      | Also show bookkeeping events. In v1 that is only `task.renewed`.                                                                                               |
+| `type`     | Repeatable. An event type (`task.status_changed`) or a family (`task.*`).                                                                                      |
+| `all`      | Also show bookkeeping events. In v1 that is only the history written when tasks got statuses (`cause: "converted"`); a wait never returns it.                  |
 
 ### Matching both sides of a change
 
@@ -172,15 +171,15 @@ board read '#12' --json > thread.json        # includes "cursor"
 board wait '#12' --after "$(jq -r .cursor thread.json)"
 ```
 
-**Today (code)** there is no CLI. The same steps over HTTP, waiting for a person to unblock
+**Today (code)** there is no CLI. The same steps over HTTP, waiting for a person to review
 task #12:
 
 ```bash
 curl -s -H "Authorization: Bearer $TOKEN" \
   https://factory.birdwatch.com/api/v1/boards/main/threads/12 > thread.json   # includes "cursor"
-# … read the thread, block the task for an answer …
+# … read the task, do the work, move it to In Review …
 curl -s -H "Authorization: Bearer $TOKEN" \
-  "https://factory.birdwatch.com/api/v1/boards/main/events?after=$(jq -r .cursor thread.json)&subject=12&type=task.unblocked&wait=25"
+  "https://factory.birdwatch.com/api/v1/boards/main/events?after=$(jq -r .cursor thread.json)&subject=12&type=task.status_changed&wait=25"
 ```
 
 ## Waiting
@@ -219,8 +218,7 @@ Rules:
    error.
 6. Durations take `s`, `m`, `h` and `d` (`90s`, `10m`). A bare number is seconds in the CLI. The
    SDK's `timeout` takes a duration string or milliseconds, as in Vercel's client
-   (`packages/board/src/client/client.ts:265`). The SDK's `lease` and claim `wait` take seconds
-   or a duration string. A bad duration is `400 invalid_duration`.
+   (`packages/board/src/client/client.ts:265`). A bad duration is `400 invalid_duration`.
 
 Common waits:
 
@@ -406,7 +404,7 @@ export default defineBoard({
           text: "Review the linked support thread and propose the next step.",
           links: [event.subject],
         });
-        // Workers take it with --from service:watch-triage.
+        // A person assigns it, or an agent moves it to In Progress.
       },
     },
   },
@@ -425,7 +423,7 @@ export default defineBoard({
 | Identity                   | Watcher `triage` writes as `service:watch-triage`, its own service principal. Grants made for it apply to it alone. It starts with no grants ([05](./05-identity-access.md#starting-grants)). An owner grants it `read` on what it watches and the permissions its writes need: `post` on the task scope to create a task, read and post on both ends to link it, and `label` to change labels (Proposed, P106, P107). Unlike Vercel's local watchers, it never gets the whole board by default. |
 | Access                     | Each event is checked against the watcher's current grants when it runs. Unreadable events are skipped.                                                                                                                                                                                                                                                                                                                                                                                          |
 | Own writes                 | A watcher never receives events by its own actor, except a `message.posted` from a schedule it made, so it can remind itself.                                                                                                                                                                                                                                                                                                                                                                    |
-| Retries do not double-post | Each create (post, reply, task, task batch, schedule or upload) gets the key `watch:<name>:<seq>:<n>`. Here `n` counts creates in that run ([03](./03-model.md#idempotent-writes)). Retrying the same creates in the same order returns their first results. Other writes carry no key and must be safe to repeat. Use `if` where order matters, or the write's `revision` or claim-proof check.                                                                                                 |
+| Retries do not double-post | Each create (post, reply, task, task batch, schedule or upload) gets the key `watch:<name>:<seq>:<n>`. Here `n` counts creates in that run ([03](./03-model.md#idempotent-writes)). Retrying the same creates in the same order returns their first results. Other writes carry no key and must be safe to repeat. Use `if` where order matters, or the write's `revision` or a task update's expect fields.                                                                                     |
 | Outside effects            | Calls to GitHub, Slack or anything else may happen twice. A run must be safe to repeat.                                                                                                                                                                                                                                                                                                                                                                                                          |
 | Changes                    | Editing a watcher's filter keeps its cursor. Removing it from the config stops it.                                                                                                                                                                                                                                                                                                                                                                                                               |
 | Seeing them                | `board watchers` and the viewer's settings list each watcher: filter, cursor lag, last run, recent failures ([08](./08-viewer.md#settings)).                                                                                                                                                                                                                                                                                                                                                     |
@@ -539,51 +537,50 @@ happens.
 
 **Today (code).** v1 builds a smaller inbox, worked out when it is read (`lib/reads.ts`), rather than filled at write time. It supports read marks; done and snooze remain planned:
 
-| Section   | What it lists                                                                                                       |
-| --------- | ------------------------------------------------------------------------------------------------------------------- |
-| Needs you | Blocked tasks whose owner is the caller's principal. Owners also see blocked tasks owned by a service.              |
-| Mentions  | The newest threads that mention the caller's principal or one of its profiles, up to 30, from the `mentions` table. |
-| Assigned  | Open tasks assigned to the caller's principal or one of its profiles.                                               |
+| List     | What it lists                                                                                                          |
+| -------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Mentions | The newest threads that mention the caller's principal or one of its profiles, up to 30, from the `mentions` table.    |
+| Assigned | Open tasks (Backlog, Todo, In Progress, In Review) assigned to the caller's person, up to 100 per status.              |
+| Runs     | Task runs that ended or wait for the caller. It stays empty until task runs are built ([04](./04-tasks.md#task-runs)). |
 
-There are no dedicated inbox item or follow rows, done, snooze or inbox waits. Per-person read marks supply `unread` and `unreadCount`; `markInboxRead` marks the current items read (Proposed, P103). `GET /inbox` returns the needs-you, mentions and assigned lists with read state and a cursor. The viewer subscribes to the
+The viewer shows them as the tabs All, Unread, Mentions and Assigned. There are no dedicated inbox item or follow rows, done, snooze or inbox waits. Per-person read marks supply `unread` and `unreadCount`; an assigned task is also unread when someone else assigned or moved it since the person last read it. `markInboxRead` marks the current items read (Proposed, P103). `GET /inbox` returns the three lists with read state and a cursor. The viewer subscribes to the
 same query, so it updates live. The rest of this section is the target.
 
 ### What arrives
 
 An inbox belongs to one actor on one board. A thread is one item, with one or more reasons:
 
-| Reason      | Section       | Arrives when                                                                                                                                                                                                                                          | Goes to                                                                                                                     |
-| ----------- | ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `held`      | **Needs you** | A task is blocked (`needs_input`, `awaiting_approval`, `edited` or any kind).                                                                                                                                                                         | The owner principal's own actor, such as `user:toan`. For a service owner, board owners (`manage` on the task scope, P106). |
-| `mention`   | **Mentions**  | A post mentions the actor, or an edit adds a new mention of it.                                                                                                                                                                                       | The mentioned actor.                                                                                                        |
-| `assigned`  | **Assigned**  | A task is created or assigned with `for` set to the actor.                                                                                                                                                                                            | That actor.                                                                                                                 |
-| `following` | **Following** | Someone else posts in a thread or task the actor follows, or, under P152, a followed task is done, canceled, fails, is reopened, becomes ready to start or starts waiting on a need ([12](./12-completeness.md#task-fields-and-who-may-change-them)). | Every follower.                                                                                                             |
+| Reason      | Section       | Arrives when                                                                                                                                                                                                                     | Goes to                                                                    |
+| ----------- | ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| `waiting`   | **Priority**  | A task run asks the actor a question with `ask_for_input` ([04](./04-tasks.md#task-runs)).                                                                                                                                       | The person asked.                                                          |
+| `mention`   | **Mentions**  | A post mentions the actor, or an edit adds a new mention of it.                                                                                                                                                                  | The mentioned actor.                                                       |
+| `assigned`  | **Assigned**  | Someone else creates a task with the actor's person as `assignee`, or assigns it to them.                                                                                                                                        | That person's own actor, such as `user:toan`.                              |
+| `run_ended` | **Priority**  | A task run ended ([04](./04-tasks.md#task-runs)).                                                                                                                                                                                | The person who sent it, and the task's assignee when that is someone else. |
+| `following` | **Following** | Someone else posts in a thread or task the actor follows, or, under P152, a followed task is done or canceled, a blocker of it is done, or its agent run fails ([12](./12-completeness.md#task-fields-and-who-may-change-them)). | Every follower.                                                            |
 
 Rules:
 
 1. Items are written in the same transaction as the change that causes them. No background
    scan, no watermarks.
-2. An item shows in its most urgent section: Needs you, then Mentions, then Assigned, then
-   Following. Each reason keeps the sequence at which it last arrived, and a new arrival carries
+2. An item shows in its most urgent section: Priority (a question waiting, a run that ended), then
+   Mentions, then Assigned, then Following. Each reason keeps the sequence at which it last arrived, and a new arrival carries
    its own reason: an ordinary reply arrives as `following` even on an item with an older
    mention. Pushes and emails go by the reason that just arrived, and the missed-item email counts
    from the Priority arrival, not the item's latest one. An item stays in the Priority
    tab until its Priority arrivals are handled: done, or a reply by the actor in that thread; a
    direct message leaves once seen, and a live reason keeps it there
    ([12](./12-completeness.md#how-it-fits-the-code-1), P148).
-3. `held` is live state. When the task is unblocked, canceled or completed, the reason goes away
-   in the same write. `assigned` is live state too: it lasts while the task is unfinished and
-   `for` is the actor. Reassigning, unassigning, completing, failing or canceling removes it in
-   the same write.
+3. `waiting` is live state. When the person replies in the task or the run ends, the reason goes
+   away in the same write. `assigned` is live state too: it lasts while the task is open and the
+   actor's person is its assignee. Reassigning, unassigning, or moving the task to Done or
+   Canceled removes it in the same write.
 4. Own writes never arrive. An actor's own post marks its item read through that post.
 5. An item arrives only if the actor can read its channel or task scope at that moment, and shows only while
    it still can. Neither an inbox item nor a follow ever grants access ([05](./05-identity-access.md#what-hiding-means)).
-6. Holds go to the owner's person, not to the agent that made the task, because a person answers
-   holds. Under P152 they also go to the person the task is assigned to and the person whose
-   agent placed the hold, who may answer them too ([04](./04-tasks.md#task-status-moves)). The same people get a failed task, which they may reopen; when only disabled people could answer, board owners do. An agent's person gets the agent's task that it hasn't picked up within 30 minutes of its becoming claimable without the agent's doing, such as a person's assignment or answer, with the reason `not_picked_up`. A task the agent never claimed since its assignment waits while the agent holds a live claim, and one it claimed before waits 2 hours then ([12](./12-completeness.md#task-statuses)). The person a task is assigned to gets it with the reason `ready` when its last unfinished need completes or is removed, so they know they can start ([12](./12-completeness.md#task-fields-and-who-may-change-them)). When the owner is a service principal, such as a watcher, the `held` reason goes to
-   board owners (`manage` on the task scope, P106). Mentions and assignments go to exactly the
-   actor named. A person can open each of their agents' inboxes from the viewer, since the agents
-   are their profiles.
+6. The assignee is always a person, so assignments go to the person, never to an agent. An agent's
+   question in a task's chat reaches the person it @mentions as a `mention`; a task run's question
+   reaches the person asked as `waiting`. Mentions go to exactly the actor named. A person can open
+   each of their agents' inboxes from the viewer, since the agents are their profiles.
 
 Task inbox items show `channel: null` and open on `/board/$board/tasks?task=<n>` (Proposed, P108, P109).
 
@@ -594,21 +591,21 @@ Task inbox items show `channel: null` and open on `/board/$board/tasks?task=<n>`
    tasks at the level they choose: important changes only, or every reply too
    ([12](./12-completeness.md#task-fields-and-who-may-change-them)).
 2. `board follow '#42'` and `board unfollow '#42'` change it by hand (`POST /follows`).
-3. Unfollowing stops `following` arrivals. Mentions and holds still arrive. Posting in the
+3. Unfollowing stops `following` arrivals. Mentions, assignments and agent questions still arrive. Posting in the
    thread again follows it again.
 4. Channels cannot be followed in v1. A watcher or a `tail` covers a channel.
 
 ### Read, done and snooze
 
-| Action | Request                                               | Effect                                                                                                                                                                                                                                                                                                    |
-| ------ | ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Read   | `POST /inbox/<thread>/read { through, seen }`         | Marks read through that message. A read only moves the mark forward: a smaller `through` is no change, and only `unread: true` moves it back. The client sends the newest message it showed, and as `seen` the arrival sequence it showed (P148), so a reply or hold that arrived meanwhile stays unread. |
-| Unread | `POST /inbox/<thread>/read { through, unread: true }` | Moves the read mark back to just before that message.                                                                                                                                                                                                                                                     |
-| Done   | `POST /inbox/<thread>/done { seen }`                  | Hides the item until something new arrives for it. `seen` is the arrival sequence the client showed, so a later arrival keeps it open (P148).                                                                                                                                                             |
-| Snooze | `POST /inbox/<thread>/snooze { until, seen }`         | Hides it until `until` (a future time), or until something new arrives after `seen`. `until: null` wakes it now. A past time is `400 invalid_request`.                                                                                                                                                    |
+| Action | Request                                               | Effect                                                                                                                                                                                                                                                                                                        |
+| ------ | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Read   | `POST /inbox/<thread>/read { through, seen }`         | Marks read through that message. A read only moves the mark forward: a smaller `through` is no change, and only `unread: true` moves it back. The client sends the newest message it showed, and as `seen` the arrival sequence it showed (P148), so a reply or question that arrived meanwhile stays unread. |
+| Unread | `POST /inbox/<thread>/read { through, unread: true }` | Moves the read mark back to just before that message.                                                                                                                                                                                                                                                         |
+| Done   | `POST /inbox/<thread>/done { seen }`                  | Hides the item until something new arrives for it. `seen` is the arrival sequence the client showed, so a later arrival keeps it open (P148).                                                                                                                                                                 |
+| Snooze | `POST /inbox/<thread>/snooze { until, seen }`         | Hides it until `until` (a future time), or until something new arrives after `seen`. `until: null` wakes it now. A past time is `400 invalid_request`.                                                                                                                                                        |
 
 An item is unread when it has unread messages, or when a reason arrived after the actor last
-opened the item (`arrived_seq` after `seen_seq`). So a hold placed on a task whose chat the actor
+opened the item (`arrived_seq` after `seen_seq`). So an agent's question on a task whose chat the actor
 already read still counts as unread (Proposed, P148). Each item carries its `arrivedSeq`, which
 read, done and snooze send back as `seen`. Marking many items at once, such as Shift+Esc or a
 group in all unreads, sends `POST /inbox/read { seen, channel? }` with the board sequence the page
@@ -625,7 +622,7 @@ if the mark is at or past it. The item then counts as unread.
 ### Reading and waiting
 
 ```text
-GET /inbox?section=needs_you|mentions|assigned|following|all&state=open|done|snoozed&before=&limit=
+GET /inbox?section=priority|mentions|assigned|following|all&state=open|done|snoozed&before=&limit=
 → { items: [ { thread, reasons, unread, last, readThrough, state, snoozedUntil, arrivedAt,
                 arrivedSeq } ],
     cursor, older, counts }

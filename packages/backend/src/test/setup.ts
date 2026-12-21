@@ -93,7 +93,7 @@ export interface Test extends TestClient {
   withIdentity(identity: { subject: string; name?: string }): TestClient;
   /** Every live update published so far, one entry per write. */
   published: Array<{ channels: string[]; origin: string | null }>;
-  /** Every light hint published so far (runtime.publishHint). */
+  /** Every light hint sent so far (runtime.publishHint), once the after-commit work ran. */
   hints: Array<{ channel: string; hint: LiveHint }>;
   /** Waits until the work queued with ctx.after (emails and the like) has finished. */
   finishAfterWork(): Promise<void>;

@@ -1,7 +1,10 @@
 // Markdown for board messages: Streamdown with the hardened config from
 // docs/webapp/libraries.md#streamdown-markdown (D58). Images from other origins and data: images
 // are blocked. Images of the app's own files (/api/files/...) show as plain links: files belong
-// in a message's attachments, so a file only in text never shows inline for anyone. Links open without a confirm step; links to other sites open in a new tab.
+// in a message's attachments, so a file only in text never shows inline for anyone. The one
+// exception is `inlineFiles` (a task description, D153): images of those files, which the task
+// carries, render inline with `renderFileImage`. Links open without a confirm step; links to
+// other sites open in a new tab.
 // Mentions written as @[actor-id] render as chips, and #12 becomes a link to thread 12, except
 // inside code and links. The app passes the renderers, so this file needs no router.
 // Most chat messages are a plain line, so text with no Markdown or HTML syntax skips the parser
@@ -48,6 +51,7 @@ interface HastParent {
 
 const MENTION_TAG = "board-mention";
 const THREAD_TAG = "board-thread";
+const FILE_IMAGE_TAG = "board-file-image";
 
 // Text inside these elements stays as written.
 const VERBATIM = new Set(["a", "code", "pre", "kbd", "samp", "script", "style"]);
@@ -145,7 +149,20 @@ export function fileImageHref(src: unknown, origin: string): string | null {
   }
 }
 
-/** Turns images of the app's own files into links (their alt text inside a link). */
+/** The file ID in a file route path ("/api/files/att_x?preview=1"), or "". */
+function fileIdOf(href: string): string {
+  const rest = href.slice(FILE_PATH.length).split(/[?#]/)[0] ?? "";
+  try {
+    return decodeURIComponent(rest.split("/")[0] ?? "");
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * Turns images of the app's own files into file image elements (FileImageElement): a link with
+ * their alt text, or the image itself for a file in `inlineFiles`. Inside a link, only the text.
+ */
 function linkFileImages(parent: HastParent, origin: string, inLink: boolean): void {
   parent.children = parent.children.map((child) => {
     if (!isElement(child)) {
@@ -161,7 +178,9 @@ function linkFileImages(parent: HastParent, origin: string, inLink: boolean): vo
         typeof child.properties.alt === "string" && child.properties.alt
           ? child.properties.alt
           : href;
-      return inLink ? { type: "text", value: label } : element("a", { href }, label);
+      return inLink
+        ? { type: "text", value: label }
+        : element(FILE_IMAGE_TAG, { dataHref: href, dataFile: fileIdOf(href) }, label);
     }
     linkFileImages(child, origin, inLink || child.tagName === "a");
     return child;
@@ -215,6 +234,8 @@ interface Renderers {
   origin: string;
   renderMention: (actor: string) => ReactNode;
   renderThreadLink: (number: number) => ReactNode;
+  inlineFiles?: ReadonlySet<string> | undefined;
+  renderFileImage?: ((id: string, alt: string) => ReactNode) | undefined;
 }
 
 function defaultThreadLink(number: number): ReactNode {
@@ -260,6 +281,16 @@ function MentionElement(props: Record<string, unknown>) {
   const { renderMention } = use(RenderersContext);
   const actor = props["data-actor"];
   return typeof actor === "string" ? <>{renderMention(actor)}</> : null;
+}
+
+/** An image of one of the app's own files: inline when it is in inlineFiles, else a link. */
+function FileImageElement(props: Record<string, unknown>) {
+  const { inlineFiles, renderFileImage } = use(RenderersContext);
+  const href = String(props["data-href"] ?? "");
+  const id = String(props["data-file"] ?? "");
+  const alt = typeof props.children === "string" ? props.children : href;
+  if (id && renderFileImage && inlineFiles?.has(id)) return <>{renderFileImage(id, alt)}</>;
+  return <a href={href}>{props.children as ReactNode}</a>;
 }
 
 function ThreadElement(props: Record<string, unknown>) {
@@ -387,6 +418,7 @@ const COMPONENTS: Components = {
   th: MarkdownHeaderCell,
   [MENTION_TAG]: MentionElement,
   [THREAD_TAG]: ThreadElement,
+  [FILE_IMAGE_TAG]: FileImageElement,
 };
 
 export interface MarkdownProps {
@@ -400,6 +432,13 @@ export interface MarkdownProps {
    * link to ?thread=12.
    */
   renderThreadLink?: (number: number) => ReactNode;
+  /**
+   * Files whose images render inline (a task description's own files, D153); every other image
+   * of the app's files stays a link. Needs renderFileImage.
+   */
+  inlineFiles?: ReadonlySet<string>;
+  /** Renders an inline image of one of inlineFiles. */
+  renderFileImage?: (id: string, alt: string) => ReactNode;
   className?: string;
 }
 
@@ -414,10 +453,14 @@ export function RichMarkdown({
   origin,
   renderMention,
   renderThreadLink = defaultThreadLink,
+  inlineFiles,
+  renderFileImage,
   className,
 }: MarkdownProps) {
   return (
-    <RenderersContext value={{ origin, renderMention, renderThreadLink }}>
+    <RenderersContext
+      value={{ origin, renderMention, renderThreadLink, inlineFiles, renderFileImage }}
+    >
       <Streamdown
         className={cn("chat-markdown", MARKDOWN_RHYTHM, className)}
         mode="static"

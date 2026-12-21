@@ -5,11 +5,22 @@ import type { LinkView, ReadableLink } from "~/data/queries";
 import type { SearchResult } from "~/features/search/queries";
 
 import {
+  addRelations,
+  finishedLast,
+  focusIndexAfterRemove,
+  linkedCount,
+  linkedGroups,
   mergeCandidates,
+  mergeGroups,
+  pickedLink,
+  pickedRef,
+  pickerExclude,
+  relatedIds,
   rootNumber,
   searchCandidates,
   sortLinks,
   type PickedRoot,
+  unavailableReason,
 } from "./link-model";
 
 const link = (
@@ -102,5 +113,122 @@ describe("picker candidates", () => {
     expect(rootNumber("12")).toBe("12");
     for (const text of ["#0", "0", "12abc", "-12", "1.2", "#", "9007199254740993"])
       expect(rootNumber(text)).toBeNull();
+  });
+});
+
+describe("a task's Linked groups", () => {
+  const ref = (id: string, status: "todo" | "done" = "todo") => ({
+    id,
+    title: `Task ${id}`,
+    status,
+    channel: null,
+  });
+  const relations = { blockedBy: [ref("9")], blocking: [ref("12"), ref("13")] };
+
+  it("orders Blocked by, Blocking, Related tasks, Threads and leaves out empty groups", () => {
+    const privateRow: LinkView = { kind: "thread", private: true };
+    const groups = linkedGroups(
+      [link("21", "task"), link("30", "thread"), privateRow, link("31", "thread")],
+      relations,
+    );
+    expect(groups.map((group) => [group.label, group.rows.length])).toEqual([
+      ["Blocked by", 1],
+      ["Blocking", 2],
+      ["Related tasks", 1],
+      ["Threads", 3],
+    ]);
+    expect(linkedCount(groups)).toBe(7);
+    expect(linkedGroups([], { blockedBy: [], blocking: [ref("12")] }).map((g) => g.label)).toEqual([
+      "Blocking",
+    ]);
+  });
+
+  it("keeps a thread's links as one group with no heading, in the server's order", () => {
+    const groups = linkedGroups([link("21", "task"), link("30", "thread")], null);
+    expect(groups).toHaveLength(1);
+    expect(groups[0]?.label).toBe("");
+    expect(linkedGroups([], null)).toEqual([]);
+  });
+
+  it("offers blockers only on tasks, and marks what is already related each way", () => {
+    expect(addRelations(true)).toEqual(["thread", "task", "blockedBy", "blocking"]);
+    expect(addRelations(false)).toEqual(["thread", "task"]);
+    const links = [link("21", "task"), { kind: "thread", private: true } as LinkView];
+    expect(relatedIds("blockedBy", links, relations)).toEqual(["9"]);
+    expect(relatedIds("blocking", links, relations)).toEqual(["12", "13"]);
+    expect(relatedIds("task", links, relations)).toEqual(["21"]);
+    expect(relatedIds("blockedBy", links, null)).toEqual([]);
+  });
+
+  it("offers no Blocking on a Canceled task, which the server never takes as a blocker", () => {
+    expect(addRelations(true, "canceled")).toEqual(["thread", "task", "blockedBy"]);
+    expect(addRelations(true, "done")).toEqual(["thread", "task", "blockedBy", "blocking"]);
+    expect(addRelations(false, "canceled")).toEqual(["thread", "task"]);
+  });
+
+  it("leaves the root and the opposite relation's tasks out of a blocker picker", () => {
+    // #9 blocks the root, which blocks #12 and #13: each opposite pick would be a cycle.
+    expect(pickerExclude("blockedBy", "14", relations)).toEqual(["14", "12", "13"]);
+    expect(pickerExclude("blocking", "14", relations)).toEqual(["14", "9"]);
+    expect(pickerExclude("task", "14", relations)).toEqual(["14"]);
+    expect(pickerExclude("thread", "5", null)).toEqual(["5"]);
+  });
+
+  it("disables a Canceled task as a new blocker, and nothing else", () => {
+    const canceled = { ...pick("3", "task"), status: "canceled" as const };
+    expect(unavailableReason("blockedBy", canceled)).toBe("Canceled");
+    expect(unavailableReason("blockedBy", { ...canceled, status: "done" })).toBeNull();
+    expect(unavailableReason("blocking", canceled)).toBeNull();
+    expect(unavailableReason("task", canceled)).toBeNull();
+  });
+
+  it("turns rows back into picked roots for Undo", () => {
+    expect(pickedRef(ref("9"))).toEqual({
+      id: "9",
+      kind: "task",
+      title: "Task 9",
+      channel: null,
+      status: "todo",
+    });
+    expect(pickedLink(link("30", "thread"))).toEqual({
+      id: "30",
+      kind: "thread",
+      title: "30",
+      channel: "eng",
+    });
+  });
+});
+
+describe("picker groups", () => {
+  it("lists finished tasks last, keeping each part's order", () => {
+    const roots = [
+      { ...pick("1", "task"), status: "done" as const },
+      { ...pick("2", "task"), status: "todo" as const },
+      { ...pick("3", "task"), status: "canceled" as const },
+      pick("4"),
+    ];
+    expect(finishedLast(roots).map((root) => root.id)).toEqual(["2", "4", "1", "3"]);
+  });
+
+  it("shows each root once, in its first group, and drops empty groups", () => {
+    const groups = mergeGroups(
+      [
+        { label: "Recent", roots: [pick("1"), pick("2", "task")] },
+        { label: "From linked threads", roots: [pick("2", "task"), pick("5", "task")] },
+        { label: "Open tasks", roots: [pick("5", "task")] },
+      ],
+      ["task"],
+      ["9"],
+    );
+    expect(groups.map((group) => [group.label, group.roots.map((root) => root.id)])).toEqual([
+      ["Recent", ["2"]],
+      ["From linked threads", ["5"]],
+    ]);
+  });
+
+  it("moves focus to the row that takes a removed row's place", () => {
+    expect(focusIndexAfterRemove(0, 3)).toBe(0);
+    expect(focusIndexAfterRemove(2, 3)).toBe(1);
+    expect(focusIndexAfterRemove(0, 1)).toBeNull();
   });
 });

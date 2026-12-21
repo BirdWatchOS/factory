@@ -12,9 +12,10 @@ is the protocol: the statuses and who may move them, priority (Decided
 the order the work is built in. What people see is in
 [12: Tasks](./12-completeness.md#tasks).
 
-Everything here is **Proposed** unless it says otherwise. Today's code still runs the claim
-protocol (`packages/backend/src/lib/tasks.ts`, [docs/board/api.md](../../board/api.md#tasks));
-this doc describes the target that replaces it.
+Everything here is **Proposed** unless it says otherwise. The code has the statuses, priority,
+assignees, blockers and the conversion (`packages/backend/src/lib/tasks.ts`,
+[docs/board/api.md](../../board/api.md#tasks)); task runs, the description's save and history,
+the Linked section and changing many tasks at once are still to build.
 
 ## What a task is
 
@@ -165,7 +166,7 @@ board, not deleted and not itself. A cycle, or a check that reaches more than 50
 **Decided ([D153](../../design/decisions.md#d153)); details Proposed
 ([P161](../../design/decisions.md#p161)).** The description is Markdown in the root's `text`.
 
-- `POST /tasks/<id>/description { text, revision, files? }` (MCP `edit_task_description`) saves it.
+- `POST /tasks/<id>/description { text, revision, attachments? }` (MCP `edit_task_description`) saves it.
   `revision` is the `descriptionRevision` the editor started from, and it is required. Title edits
   and file changes never change it.
 - A stale revision answers `409 revision_conflict` with
@@ -297,14 +298,16 @@ selection.
 ```
 
 - `POST /tasks/bulk` (MCP `bulk_update_tasks`): 1–100 updates, each with the fields of `update`
-  (`status`, `assignee`, `priority`, the expect fields) and `labels: { add, remove }`.
+  (`status`, `assignee`, `priority`, the expect fields) and `labels: { add, remove, if }`, where
+  `if` holds the labels' expected values (`label_conflict` when one no longer holds).
 - Each task is checked and changed **on its own**, under one board lock, so some can fail while the
   others change. The answer lists one result per task in input order: `{ id, ok: true, task }` or
   `{ id, ok: false, error }`. Only a bad request (no updates, more than 100, the same id twice, an
   unknown field) fails the whole call, with nothing changed.
 - Each changed task gets its own events, carrying the call's `bulk` id; the board publishes once.
-- The web app's Undo is one more call with each task's previous values and, as expect values, what
-  the change set, so a task someone changed since stays as it is and is named in the toast.
+- The web app's Undo is one more call with each task's previous values and, as expect values (or
+  label `if` values), what the change set, so a task someone changed since stays as it is and is
+  named in the toast.
 - A run token may not call it.
 
 ## Edits and deletes
@@ -329,7 +332,8 @@ selection.
 | `task.run_ended`          | `run`, `outcome`, `costUsd?`, `error?`, `stoppedBy?` | the run's end                               |
 | `task.canceled`           | cause `deleted`                                      | deleting the root                           |
 
-Status, assignee and priority events written by `POST /tasks/bulk` also carry its `bulk` id.
+Status, assignee, priority and label events written by `POST /tasks/bulk` also carry its `bulk`
+id.
 Events with cause `converted` (the switch from claims) never count as unread, stay out of
 Activity's default view and never wake an event wait. The task panel shows each task's events as
 quiet history rows in its chat.
@@ -478,7 +482,7 @@ reloads. The release note tells people to reload. Every later release reloads ol
 - **Agents as assignees.** The assignee is always a person; the agent working shows as the run.
 - **Holds.** Questions are replies with a mention; review is In Review.
 - **Cross-board tasks and moving threads.** As before, out of scope.
-- **Ownership transfer.** There is no task owner any more; reassigning covers it.
+- **Ownership transfer.** Tasks have no owner; reassigning covers it.
 - **A run that sets Done.** A person closes the task; an owner setting may allow it later.
 - **Live co-editing of the description.** One person at a time (D153); merges make collisions rare.
 - **Spend limits for task runs.** None for now (D156); the kill switch, the time and continue

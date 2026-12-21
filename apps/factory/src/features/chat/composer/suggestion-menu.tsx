@@ -1,4 +1,5 @@
-// The @ and : menus, docked above the composer card. The editor keeps focus; the arrows, Ctrl+N/P,
+// The @ and : menus, docked above the composer card. The task description's # and / menus
+// (features/tasks/description) use the same list. The editor keeps focus; the arrows, Ctrl+N/P,
 // Enter and Tab reach the menu through the Suggestion plugin (use-trigger-state.ts).
 // After t3code@cba2f06 apps/web/src/components/chat/ComposerCommandMenu.tsx.
 import { ComposerBanner } from "@birdwatch/factory-ui/src/vendor/t3code/components/chat/ComposerBanner";
@@ -39,7 +40,7 @@ export type MentionScope =
   | { board: string; channel: string }
   | { members: readonly string[]; label: string; peopleOnly: true };
 
-interface MenuEntry {
+export interface MenuEntry {
   id: string;
   group: string | null;
   content: ReactNode;
@@ -50,7 +51,7 @@ function optionId(listId: string, itemId: string): string {
 }
 
 /** Hands the menu's keys to the editor's Suggestion plugin while the menu shows items. */
-function useMenuKeys(
+export function useMenuKeys(
   trigger: TriggerStore,
   ids: string[],
   activeId: string | null,
@@ -79,7 +80,7 @@ function useMenuKeys(
 }
 
 /** The highlighted row: kept while the query stays the same, else the first row. */
-function useHighlight(query: string, ids: string[]) {
+export function useHighlight(query: string, ids: string[]) {
   const [highlight, setHighlight] = useState<{ id: string | null; query: string }>({
     id: null,
     query,
@@ -94,7 +95,7 @@ function useHighlight(query: string, ids: string[]) {
   return { activeId, setActive };
 }
 
-function MenuList({
+export function MenuList({
   editor,
   anchor,
   label,
@@ -394,5 +395,6 @@ export function SuggestionMenu({
       <MentionMenu anchor={anchor} editor={editor} key="mention" state={state} trigger={trigger} />
     );
   }
+  if (state.kind !== "emoji") return null;
   return <EmojiMenu anchor={anchor} editor={editor} key="emoji" state={state} trigger={trigger} />;
 }

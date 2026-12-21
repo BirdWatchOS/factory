@@ -3,7 +3,7 @@
 // https://factory.birdwatch.com/api/v1/... with Authorization: Bearer <token>.
 // apps/factory/src/app/api/auth/[[...all]]/route.ts serves Better Auth's /api/auth routes.
 // Each request is charged once to its token's rate limits (src/rateLimits.ts) before it routes;
-// a task batch weighs one write per 10 tasks.
+// a task batch, and a change to many tasks at once, weighs one write per 10 tasks.
 // The MCP server (apps/factory/src/lib/mcp.ts) charges each tool call itself and calls this API
 // in process with { preCharged: true }, so a tool that makes several calls counts once; a search
 // still counts toward the search limit, and an upload start toward the upload limit. Only that
@@ -267,6 +267,20 @@ async function get(auth: Auth, board: string, parts: string[], q: URLSearchParam
     }
   }
   if (head === "inbox" && !id) return await runQuery(b.inbox, { auth, board });
+  if (head === "tasks" && id && parts[2] === "description") {
+    const task = id.replace(/^#/, "");
+    if (parts.length === 3) return await runQuery(b.description, { auth, board, id: task });
+    if (parts[3] === "versions" && parts.length === 4) {
+      return await runQuery(
+        b.descriptionVersions,
+        defined({ auth, board, id: task, before: str(q, "before") }),
+      );
+    }
+    if (parts[3] === "versions" && parts.length === 5) {
+      return await runQuery(b.descriptionVersion, { auth, board, id: task, version: parts[4]! });
+    }
+    return undefined;
+  }
   if (head === "files" && !id) {
     return await runQuery(
       b.listFiles,
@@ -467,6 +481,16 @@ async function post(
   if (head === "tasks" && id && verb === "blockers") {
     return ok({ task: await call(b.setBlockers, { id: id.replace(/^#/, "") }) });
   }
+  if (head === "tasks" && id && verb === "description" && parts.length === 3) {
+    const { auth: _auth, board: _board, id: _id, ...save } = body;
+    return ok(
+      await runAction(
+        b.saveDescription,
+        defined({ ...save, auth, board, id: id.replace(/^#/, "") }) as never,
+        opts,
+      ),
+    );
+  }
   return undefined;
 }
 
@@ -516,22 +540,23 @@ function chargesFor(method: string, parts: string[], preCharged: boolean): Charg
   return charges;
 }
 
-/** POST boards/<b>/tasks/batch, which weighs one write per TASKS_PER_WRITE tasks. */
-function isTaskBatch(method: string, parts: string[]): boolean {
-  return (
-    method === "POST" &&
-    parts[0] === "boards" &&
-    parts[2] === "tasks" &&
-    parts[3] === "batch" &&
-    parts.length === 4
-  );
+/**
+ * POST boards/<b>/tasks/batch or tasks/bulk, which weigh one write per TASKS_PER_WRITE tasks:
+ * the field that lists them, or null for any other route.
+ */
+function taskBatchField(method: string, parts: string[]): "tasks" | "updates" | null {
+  if (method !== "POST" || parts[0] !== "boards" || parts[2] !== "tasks" || parts.length !== 4) {
+    return null;
+  }
+  return parts[3] === "batch" ? "tasks" : parts[3] === "bulk" ? "updates" : null;
 }
 
 /** How many tasks a batch body lists; 1 when it is not valid, which the route then refuses. */
-function taskCount(text: string): number {
+function taskCount(text: string, field: "tasks" | "updates"): number {
   try {
-    const body = JSON.parse(text) as { tasks?: unknown } | null;
-    return Array.isArray(body?.tasks) ? body.tasks.length : 1;
+    const body = JSON.parse(text) as Record<string, unknown> | null;
+    const list = body?.[field];
+    return Array.isArray(list) ? list.length : 1;
   } catch {
     return 1;
   }
@@ -564,7 +589,8 @@ async function answerBoardApi(request: Request, preCharged: boolean): Promise<Re
     const text = request.method === "GET" ? "" : await request.text();
     const charges = chargesFor(request.method, parts, preCharged);
     if (charges.length > 0) {
-      const cost = isTaskBatch(request.method, parts) ? batchWrites(taskCount(text)) : 1;
+      const field = taskBatchField(request.method, parts);
+      const cost = field ? batchWrites(taskCount(text, field)) : 1;
       const refused = await chargeToken(auth.token, charges, cost);
       if (refused) throw refused;
     }

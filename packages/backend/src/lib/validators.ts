@@ -101,6 +101,8 @@ export const taskViewV = z.strictObject({
   completedAt: z.union([z.number(), z.null()]),
   canceledAt: z.union([z.number(), z.null()]),
   updatedAt: z.number(),
+  /** The description's own revision (D153): what a description save starts from. */
+  descriptionRevision: z.number().optional(),
 });
 
 /** A file as message views, the upload finish and the file routes show it (lib/files.ts fileView). */
@@ -376,6 +378,8 @@ export const taskRefV = z.strictObject({
   title: z.string(),
   status: taskStatusV,
   channel: nullableString,
+  /** The task's assignee (a person's principal), when it has one. */
+  assignee: z.string().optional(),
 });
 
 /** One change in a call that changes many tasks at once (D158): the same fields as updateTask. */
@@ -385,11 +389,15 @@ export const bulkUpdateV = z.strictObject({
   /** A person's principal; null clears it. */
   assignee: z.union([z.string(), z.null()]).optional(),
   priority: taskPriorityV.optional(),
-  /** Labels to set (key: value) and keys to remove, on this task. */
+  /**
+   * Labels to set (key: value) and keys to remove, on this task; `if`: what each label must
+   * still be (null: unset), else label_conflict.
+   */
   labels: z
     .strictObject({
       add: z.record(z.string(), z.string()).optional(),
       remove: z.array(z.string()).optional(),
+      if: z.record(z.string(), z.union([z.string(), z.null()])).optional(),
     })
     .optional(),
   expectStatus: taskStatusV.optional(),
@@ -405,7 +413,12 @@ export const bulkResultV = z.strictObject({
       z.strictObject({
         id: z.string(),
         ok: z.literal(false),
-        error: z.strictObject({ code: z.string(), message: z.string() }),
+        /** `task`: the task as it is now, on task_changed. */
+        error: z.strictObject({
+          code: z.string(),
+          message: z.string(),
+          task: messageViewV.optional(),
+        }),
       }),
     ]),
   ),
@@ -652,4 +665,15 @@ export const taskRunV = z.strictObject({
   stoppedBy: nullableString,
   error: nullableString,
   costUsd: z.number(),
+});
+
+// ---------- link suggestions (D154) ----------
+
+/** A root the link picker suggests (board.linkSuggestions): a thread, or a task with its status. */
+export const linkCandidateV = z.strictObject({
+  id: z.string(),
+  kind: z.union([z.literal("thread"), z.literal("task")]),
+  title: z.string(),
+  channel: nullableString,
+  status: taskStatusV.optional(),
 });

@@ -4,9 +4,10 @@
 // tokens, the list of boards and chats. Each signed-in page listens to its board's channel and
 // the people channel over one stream (/api/realtime), and fetches its backend queries again when
 // something changed. Events say only that something changed, never what.
-// A board page also listens to your own channel. It carries light hints (factory.hint), such as
-// "a direct message conversation changed" (D152). Each hint kind has one handler, registered
-// with onLiveHint, that fetches only what the hint names.
+// A board page also listens to your own channel. Both carry light hints (factory.hint). Each
+// hint goes two ways: a kind with a handler registered with onLiveHint (a direct message
+// conversation changed, someone is typing, D152) fetches only what the hint names, and the
+// listeners in live-hints.ts get every hint (a task's description saved or being edited, D153).
 import type { realtimeSchema } from "@birdwatch/factory-backend/realtime";
 import {
   boardChannel,
@@ -22,6 +23,7 @@ import { RealtimeProvider, useRealtime } from "@upstash/realtime/client";
 import { type ReactNode, useEffect, useRef } from "react";
 
 import { tabOrigin } from "~/data/call";
+import { emitLiveHint } from "~/data/live-hints";
 import { refreshBoardQueries, writesRunning } from "~/data/writes";
 import { useSession } from "~/lib/session";
 
@@ -92,6 +94,7 @@ export function useLiveUpdates(board: string | null, person: string | null = nul
     onData: (message) => {
       if (message.event === HINT_EVENT) {
         dispatchLiveHint(queryClient, message.data);
+        if (board !== null) emitLiveHint(message.data, board);
         return;
       }
       const { data } = message;

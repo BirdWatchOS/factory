@@ -10,9 +10,9 @@
 // Its people are load-test people (people.load_board_id, lib/people.ts listedOn): listed only on
 // this board, with addresses under .invalid that never receive email and no password, so nobody
 // can sign in as them. Their agents are profiles ltbot-NN of lt-00NN. The board also holds the
-// cases that make each cap show: the thread with 5,000 replies, the task 1,200 others need,
-// 1,500 ready tasks ltbot-01 may not take that are older than the one it may, and the search
-// word `quasar`, whose strongest hits sit in private channels.
+// cases that make each cap show: the thread with 5,000 replies, the task 1,200 others are
+// blocked by, and the search word `quasar`, whose strongest hits sit in private channels. Its
+// 20,000 tasks are 12,000 Done, 1,500 Canceled, 300 In Review, 200 In Progress and 6,000 Todo.
 import { base64urlnopad } from "@scure/base";
 import { randomBytes } from "@noble/hashes/utils.js";
 

@@ -1,7 +1,11 @@
-// A shared thread/task picker. Number searches resolve replies to their root.
+// A shared thread/task picker. Number searches resolve replies to their root. Before you type it
+// suggests, in groups: Recent (the roots you opened last), the tasks of the threads this root
+// links to, the board's open tasks and the channel's active threads (D154).
 // After t3code@cba2f06 apps/web/src/components/ThreadLinkPicker.tsx (Command rows and states).
 import {
   Command,
+  CommandGroup,
+  CommandGroupLabel,
   CommandInput,
   CommandItem,
   CommandList,
@@ -18,13 +22,16 @@ import { taskQueries } from "~/features/tasks/queries";
 import { titleOf } from "~/lib/board";
 
 import {
-  mergeCandidates,
+  type CandidateGroup,
+  finishedLast as finishedLastOf,
+  mergeGroups,
   pickedThread,
   type PickedRoot,
   rootNumber,
   searchCandidates,
 } from "./link-model";
 import { linkQueries } from "./queries";
+import { useRecentRootIds } from "./recent-roots";
 export type { PickedRoot } from "./link-model";
 
 export interface RootPickerProps {
@@ -34,7 +41,19 @@ export interface RootPickerProps {
   linkedIds: readonly string[];
   onSelect: (root: PickedRoot) => void;
   pending?: boolean;
-  suggestions: { channel: string | null };
+  /**
+   * channel: the channel whose active threads are suggested. root: the thread or task being
+   * linked from, whose linked threads' tasks are suggested.
+   */
+  suggestions: { channel: string | null; root?: string | null };
+  /** List finished tasks (Done, Canceled) last, as the blocker pickers do. */
+  finishedLast?: boolean;
+  /** The picker's name for screen readers. */
+  label?: string;
+  /** The word beside a root already related this way. */
+  linkedLabel?: string;
+  /** Why a root cannot be picked (shown beside it, disabled), or null when it can. */
+  unavailable?: (root: PickedRoot) => string | null;
 }
 
 export function RootPicker({
@@ -45,6 +64,10 @@ export function RootPicker({
   onSelect,
   pending = false,
   suggestions,
+  finishedLast = false,
+  label = "Choose a thread or task",
+  linkedLabel = "Linked",
+  unavailable,
 }: RootPickerProps) {
   const [query, setQuery] = useState("");
   const text = query.trim();
@@ -56,98 +79,127 @@ export function RootPicker({
     ...linkQueries.recentThreads(board, suggestions.channel ?? ""),
     enabled: text === "" && kinds.includes("thread") && suggestions.channel !== null,
   });
-  const suggested: PickedRoot[] = [
-    ...(tasks.data?.tasks ?? []).flatMap((item): PickedRoot[] =>
-      item.root.task
-        ? [
-            {
-              id: item.root.id,
-              kind: "task",
-              title: item.title ?? titleOf(item.root.text),
-              channel: item.root.channel,
-              status: item.root.task.status,
-            },
-          ]
-        : [],
-    ),
-    ...(recent.data?.threads ?? []).map((item): PickedRoot => ({
-      id: item.root.id,
-      kind: "thread",
-      title: item.title ?? titleOf(item.root.text),
-      channel: item.root.channel,
-    })),
-  ];
-  const candidates = mergeCandidates(
-    [
-      number !== null && exact.data && !exact.data.root.deleted ? [pickedThread(exact.data)] : [],
-      text === ""
-        ? suggested
-        : text.length >= 2 && number === null
-          ? searchCandidates(search.results)
-          : [],
-    ],
+  const recentIds = useRecentRootIds(board);
+  const root = suggestions.root ?? null;
+  const suggesting = text === "" && (root !== null || recentIds.length > 0);
+  const suggestedRoots = useQuery({
+    ...linkQueries.suggestions(board, root, recentIds),
+    enabled: suggesting,
+  });
+  const openTasks = (tasks.data?.tasks ?? []).flatMap((item): PickedRoot[] =>
+    item.root.task
+      ? [
+          {
+            id: item.root.id,
+            kind: "task",
+            title: item.title ?? titleOf(item.root.text),
+            channel: item.root.channel,
+            status: item.root.task.status,
+          },
+        ]
+      : [],
+  );
+  const channelThreads = (recent.data?.threads ?? []).map((item): PickedRoot => ({
+    id: item.root.id,
+    kind: "thread",
+    title: item.title ?? titleOf(item.root.text),
+    channel: item.root.channel,
+  }));
+  const order = (roots: PickedRoot[]) => (finishedLast ? finishedLastOf(roots) : roots);
+  const groups = mergeGroups(
+    text === ""
+      ? [
+          { label: "Recent", roots: order(suggestedRoots.data?.recent ?? []) },
+          { label: "From linked threads", roots: order(suggestedRoots.data?.related ?? []) },
+          { label: "Open tasks", roots: openTasks },
+          {
+            label: suggestions.channel ? `Threads in #${suggestions.channel}` : "Threads",
+            roots: channelThreads,
+          },
+        ]
+      : [
+          {
+            label: "",
+            roots: order([
+              ...(number !== null && exact.data && !exact.data.root.deleted
+                ? [pickedThread(exact.data)]
+                : []),
+              ...(text.length >= 2 && number === null ? searchCandidates(search.results) : []),
+            ]),
+          },
+        ],
     kinds,
     exclude,
   );
+  const empty = groups.length === 0;
   const searching =
     number !== null
       ? exact.isPending
       : text === ""
         ? (kinds.includes("task") && tasks.isPending) ||
-          (kinds.includes("thread") && suggestions.channel !== null && recent.isPending)
+          (kinds.includes("thread") && suggestions.channel !== null && recent.isPending) ||
+          (suggesting && suggestedRoots.isPending)
         : search.pending;
   const failed =
-    number !== null ? exact.isError : text === "" ? tasks.isError || recent.isError : search.failed;
+    number !== null
+      ? exact.isError
+      : text === ""
+        ? tasks.isError || recent.isError || (suggesting && suggestedRoots.isError)
+        : search.failed;
+  const row = (candidate: PickedRoot) => {
+    const linked = linkedIds.includes(candidate.id);
+    const reason = linked ? null : (unavailable?.(candidate) ?? null);
+    return (
+      <CommandItem
+        key={candidate.id}
+        value={candidate.id}
+        disabled={pending || linked || reason !== null}
+        onClick={() => onSelect(candidate)}
+      >
+        <PickerRowContent
+          icon={
+            candidate.kind === "thread" ? (
+              <MessagesSquareIcon aria-hidden className="size-4 text-muted-foreground" />
+            ) : candidate.status ? (
+              <TaskStatusGlyph status={candidate.status} tooltip={false} />
+            ) : (
+              <ListTodoIcon aria-hidden className="size-4 text-muted-foreground" />
+            )
+          }
+          title={<span className="truncate">{candidate.title || "Untitled thread"}</span>}
+          description={
+            <span className="truncate text-xs text-muted-foreground">
+              {candidate.kind === "thread"
+                ? `#${candidate.channel ?? ""}`
+                : candidate.status
+                  ? `Task · ${taskStatusLabel(candidate.status)}`
+                  : "Task"}
+            </span>
+          }
+        />
+        <span className="text-xs text-muted-foreground tabular-nums">#{candidate.id}</span>
+        {linked ? (
+          <>
+            <CheckIcon aria-hidden className="size-3.5" />
+            <span className="text-xs text-muted-foreground">{linkedLabel}</span>
+          </>
+        ) : reason ? (
+          <span className="text-xs text-muted-foreground">{reason}</span>
+        ) : null}
+      </CommandItem>
+    );
+  };
   return (
-    <Command
-      aria-label="Choose a thread or task"
-      mode="none"
-      value={query}
-      onValueChange={setQuery}
-    >
+    <Command aria-label={label} mode="none" value={query} onValueChange={setQuery}>
       <CommandInput disabled={pending} placeholder="Search by title or #number" />
       <CommandList scrollAreaClassName="max-h-80">
-        {candidates.map((root) => {
-          const linked = linkedIds.includes(root.id);
-          return (
-            <CommandItem
-              key={root.id}
-              value={root.id}
-              disabled={pending || linked}
-              onClick={() => onSelect(root)}
-            >
-              <PickerRowContent
-                icon={
-                  root.kind === "thread" ? (
-                    <MessagesSquareIcon aria-hidden className="size-4 text-muted-foreground" />
-                  ) : root.status ? (
-                    <TaskStatusGlyph status={root.status} tooltip={false} />
-                  ) : (
-                    <ListTodoIcon aria-hidden className="size-4 text-muted-foreground" />
-                  )
-                }
-                title={<span className="truncate">{root.title || "Untitled thread"}</span>}
-                description={
-                  <span className="truncate text-xs text-muted-foreground">
-                    {root.kind === "thread"
-                      ? `#${root.channel ?? ""}`
-                      : root.status
-                        ? `Task · ${taskStatusLabel(root.status)}`
-                        : "Task"}
-                  </span>
-                }
-              />
-              <span className="text-xs text-muted-foreground tabular-nums">#{root.id}</span>
-              {linked ? (
-                <>
-                  <CheckIcon aria-hidden className="size-3.5" />
-                  <span className="text-xs text-muted-foreground">Linked</span>
-                </>
-              ) : null}
-            </CommandItem>
-          );
-        })}
-        {candidates.length === 0 ? (
+        {groups.map((group: CandidateGroup) => (
+          <CommandGroup key={group.label || "results"}>
+            {group.label ? <CommandGroupLabel>{group.label}</CommandGroupLabel> : null}
+            {group.roots.map(row)}
+          </CommandGroup>
+        ))}
+        {empty ? (
           <div role="status" className="px-3 py-6 text-center text-sm text-muted-foreground">
             {searching
               ? text === ""

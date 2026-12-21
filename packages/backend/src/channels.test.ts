@@ -628,6 +628,34 @@ describe("a private channel leaks nothing", () => {
       labels: (x) => v(x).mutation(api.board.labels, { board, id: x.root.id, set: { a: "b" } }),
       link: (x) => v(x).mutation(api.board.link, { board, from: x.open.id, to: x.root.id }),
       unlink: (x) => v(x).mutation(api.board.unlink, { board, from: x.open.id, to: x.root.id }),
+      // Through the private thread linked to a public task, and the private roots as recent.
+      // Then from the private thread itself, which links to a public thread with a public task.
+      linkSuggestions: async (x) => {
+        const out = await v(x).query(api.board.linkSuggestions, {
+          board,
+          root: x.open.id,
+          recent: [x.root.id, x.reply.id, x.task.id],
+        });
+        expect(out).toEqual({ recent: [], related: [] });
+        const middle = (
+          await x.ana.mutation(api.board.post, { board, channel: "general", text: "Middle" })
+        ).message;
+        await x.ana.mutation(api.board.link, { board, from: x.root.id, to: middle.id });
+        await x.ana.mutation(api.board.createTask, {
+          board,
+          title: "Linked to the middle",
+          links: [middle.id],
+        });
+        expect(
+          (await x.ana.query(api.board.linkSuggestions, { board, root: x.root.id })).related,
+        ).toHaveLength(1);
+        const fromPrivate = await v(x).query(api.board.linkSuggestions, {
+          board,
+          root: x.root.id,
+        });
+        expect(fromPrivate).toEqual({ recent: [], related: [] });
+        return fromPrivate;
+      },
       createTask: (x) =>
         v(x).mutation(api.board.createTask, { board, title: "x", links: [x.root.id] }),
       updateTask: (x) =>
@@ -721,8 +749,15 @@ describe("a private channel leaks nothing", () => {
           board,
           updates: [{ id: x.task.id, status: "done" }],
         }),
+      description: (x) => x.t.query(b.description, { auth: auth(x), board, id: x.task.id }),
       saveDescription: (x) =>
-        x.t.mutation(b.saveDescription, { auth: auth(x), board, id: x.task.id, text: "x" }),
+        x.t.action(b.saveDescription, {
+          auth: auth(x),
+          board,
+          id: x.task.id,
+          text: "x",
+          revision: 0,
+        }),
       descriptionVersions: (x) =>
         x.t.query(b.descriptionVersions, { auth: auth(x), board, id: x.task.id }),
       descriptionVersion: (x) =>
@@ -811,15 +846,19 @@ describe("a private channel leaks nothing", () => {
     createTask: "message_not_found",
     createBatch: "message_not_found",
     updateTask: "message_not_found",
-    updateTasks: "not_implemented",
   };
 
   /** The HTTP API's contract stubs, which answer not_implemented until they are built. */
   const API_STUBS = {
-    saveDescription: "not_implemented",
-    descriptionVersions: "not_implemented",
-    descriptionVersion: "not_implemented",
     ask: "not_implemented",
+  };
+
+  /** The task description's routes (D153): a hidden task reads as missing. */
+  const DESCRIPTION = {
+    description: "message_not_found",
+    saveDescription: "message_not_found",
+    descriptionVersions: "message_not_found",
+    descriptionVersion: "message_not_found",
   };
 
   test("covers every public viewer function and every HTTP API function", () => {
@@ -885,6 +924,7 @@ describe("a private channel leaks nothing", () => {
     ).toEqual({
       ...HIDDEN_WRITES,
       ...API_STUBS,
+      ...DESCRIPTION,
       setBlockers: "invalid_needs",
       finishUpload: "file_not_found",
       fileLink: "file_not_found",
@@ -904,6 +944,7 @@ describe("a private channel leaks nothing", () => {
     ).toEqual({
       ...HIDDEN_WRITES,
       ...API_STUBS,
+      ...DESCRIPTION,
       setBlockers: "invalid_needs",
       finishUpload: "file_not_found",
       fileLink: "file_not_found",

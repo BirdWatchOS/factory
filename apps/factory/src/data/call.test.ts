@@ -77,6 +77,28 @@ describe("call", () => {
     expect((error as BoardError).data).toMatchObject({ code: "internal", status: 504 });
   });
 
+  it("throws a network board error when the request never reached the server", async () => {
+    server.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    const error: unknown = await call("mutation", api.board.labels, {
+      board: "main",
+      id: "12",
+    }).catch((thrown: unknown) => thrown);
+    expect(error).toBeInstanceOf(BoardError);
+    expect((error as BoardError).data).toMatchObject({
+      code: "network",
+      message: "Couldn't reach the server. Try again.",
+    });
+    vi.stubGlobal("navigator", { onLine: false });
+    server.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    const offline: unknown = await call("query", api.board.me, {}).catch(
+      (thrown: unknown) => thrown,
+    );
+    vi.stubGlobal("navigator", globalThis.navigator);
+    expect((offline as BoardError).data.message).toBe(
+      "You're offline. Try again when you're back online.",
+    );
+  });
+
   it("sends writes one at a time, in order, even after a failure", async () => {
     const first = deferred();
     server.mockReturnValueOnce(first.promise).mockResolvedValueOnce({ ok: true, value: "second" });

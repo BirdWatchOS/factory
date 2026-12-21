@@ -373,6 +373,21 @@ describe("images of the app's own files", () => {
     expect(linked).toContain(">logo</a>");
   });
 
+  it("show inline only for the files in inlineFiles (a task description)", () => {
+    const html = renderToStaticMarkup(
+      <RichMarkdown
+        {...renderers}
+        inlineFiles={new Set(["att_aaaaaaaaaaaaaaaa"])}
+        renderFileImage={(id, alt) => <img alt={alt} data-file={id} />}
+      >
+        {"![shot](/api/files/att_aaaaaaaaaaaaaaaa) and ![other](/api/files/att_bbbbbbbbbbbbbbbb)"}
+      </RichMarkdown>,
+    );
+    expect(html).toContain('<img alt="shot" data-file="att_aaaaaaaaaaaaaaaa"/>');
+    expect(html).toContain('href="/api/files/att_bbbbbbbbbbbbbbbb"');
+    expect(html).not.toContain('data-file="att_bbbbbbbbbbbbbbbb"');
+  });
+
   it("leaves other same-origin images alone", () => {
     expect(rich("![x](/emoji/smile.png)")).toContain("<img");
     expect(fileImageHref("https://other.test/api/files/att_x", "https://factory.test")).toBe(null);

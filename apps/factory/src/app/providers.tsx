@@ -1,6 +1,7 @@
 "use client";
 // What every page shares: the query client (TanStack Query, with the app's data layer in
-// src/data/), tooltips, toasts and the pending navigation (lib/router.tsx).
+// src/data/), tooltips, toasts (in the corner lib/toast-place.ts picks) and the pending
+// navigation (lib/router.tsx).
 import { AnchoredToastProvider, ToastProvider } from "@birdwatch/factory-ui/src/components/toast";
 import { SharedTooltipProvider } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/shared-tooltip";
 import { TooltipProvider } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/tooltip";
@@ -10,6 +11,7 @@ import { type ReactNode, Suspense, useEffect, useState } from "react";
 import { retryDelay, shouldRetry } from "~/data/retry";
 import { handleChunkLoadErrors } from "~/lib/chunk-reload";
 import { NavigationEvents } from "~/lib/router";
+import { useToastCorner } from "~/lib/toast-place";
 
 function newQueryClient(): QueryClient {
   return new QueryClient({
@@ -34,6 +36,7 @@ function newQueryClient(): QueryClient {
 export function Providers({ children }: { children: ReactNode }) {
   // One query client for the life of the tab.
   const [queryClient] = useState(newQueryClient);
+  const toastCorner = useToastCorner();
   useEffect(() => {
     handleChunkLoadErrors();
   }, []);
@@ -41,7 +44,7 @@ export function Providers({ children }: { children: ReactNode }) {
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>
         <SharedTooltipProvider>
-          <ToastProvider>
+          <ToastProvider position={toastCorner}>
             <AnchoredToastProvider>{children}</AnchoredToastProvider>
           </ToastProvider>
         </SharedTooltipProvider>

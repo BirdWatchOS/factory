@@ -30,6 +30,7 @@ import { useEditingStore } from "~/features/chat/composer/editing-store";
 import { useMessageMutations } from "~/features/chat/mutations";
 import { useActorNames } from "~/features/chat/queries";
 import { actorParts, type MessageView } from "~/lib/board";
+import { taskHeading } from "~/features/tasks/task-title";
 import { useNavigate } from "~/lib/router";
 import { messageAddress, taskSearch, threadSearch } from "~/lib/navigation";
 
@@ -207,7 +208,12 @@ export function TimelineActionsProvider({
     },
     reacted,
     canReact: (message) => rights.react && settled(message),
-    canEdit: (message) => settled(message) && isOwn(message, me),
+    // A titled task's description is edited in place in the task panel (D153), not as a
+    // message. An old task whose title is its text's first line keeps "Edit message".
+    canEdit: (message) =>
+      settled(message) &&
+      isOwn(message, me) &&
+      !(message.task && message.re === null && !taskHeading(message).legacy),
     canDelete: (message) => settled(message) && (isOwn(message, me) || rights.manage),
     linkTo: linkTo ?? ((message) => messageAddress(appOrigin(), board, message)),
     plainText: (message) => mentionsAsNames(message.text),
@@ -355,7 +361,7 @@ function LabelsDialog({
         <DialogHeader>
           <DialogTitle>Labels on #{message.id}</DialogTitle>
           <DialogDescription>
-            Labels are key=value pairs. Agents and task filters read them.
+            Labels are written key: value, such as kind: bug. Agents and task filters read them.
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>

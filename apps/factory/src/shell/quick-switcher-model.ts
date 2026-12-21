@@ -29,6 +29,9 @@ export type SwitcherTaskAction =
   | "task-label"
   | "task-copy-link";
 
+/** Actions on the tasks selected on the Tasks page or the Inbox (features/tasks/selection). */
+export type SwitcherSelectionMenu = "status" | "priority" | "assignee" | "labels";
+
 export interface RecentRoot {
   id: string;
   channel: string | null;
@@ -69,7 +72,14 @@ export type SwitcherItem =
   | { kind: "message"; value: string; person: Mentionable }
   | { kind: "direct"; value: string; result: SearchResult }
   | { kind: "action"; value: string; action: SwitcherAction; label: string }
-  | { kind: "task-action"; value: string; action: SwitcherTaskAction; label: string; key?: string };
+  | { kind: "task-action"; value: string; action: SwitcherTaskAction; label: string; key?: string }
+  | {
+      kind: "selection-action";
+      value: string;
+      menu: SwitcherSelectionMenu;
+      label: string;
+      key: string;
+    };
 
 export interface SwitcherGroup {
   /** A stable id for the group. */
@@ -110,6 +120,24 @@ export const SWITCHER_TASK_ACTIONS: readonly {
   { action: "task-label", label: "Add label…", key: "L" },
   { action: "task-copy-link", label: "Copy task link" },
 ];
+
+/** "Change status of 3 tasks…": shown while tasks are selected, with the key that does the same. */
+export function selectionActions(count: number): SwitcherItem[] {
+  const tasks = count === 1 ? "1 task" : `${count} tasks`;
+  const items: Array<{ menu: SwitcherSelectionMenu; label: string; key: string }> = [
+    { menu: "status", label: `Change status of ${tasks}…`, key: "S" },
+    { menu: "priority", label: `Set priority of ${tasks}…`, key: "P" },
+    { menu: "assignee", label: `Assign ${tasks} to…`, key: "A" },
+    { menu: "labels", label: `Add or remove a label on ${tasks}…`, key: "L" },
+  ];
+  return items.map(({ menu, label, key }) => ({
+    kind: "selection-action",
+    value: `selection-action:${menu}`,
+    menu,
+    label,
+    key,
+  }));
+}
 
 const MAX_CHANNELS = 8;
 const MAX_PEOPLE = 6;
@@ -180,8 +208,8 @@ const directItem = (result: SearchResult): SwitcherItem => ({
  * pages and actions. Typed: the thread for "#12", then matching channels, people and agents, pages,
  * threads and tasks (from the server) and actions. A page or action named exactly what was typed
  * moves to the front, unless a channel path, a person's handle or an agent profile equals it too.
- * While a task you may change is open, its actions come first ("Task #12"). Empty groups are
- * left out.
+ * While tasks are selected, their actions come first ("3 selected"); while a task you may
+ * change is open, its actions come next ("Task #12"). Empty groups are left out.
  */
 export function buildSwitcherGroups({
   query,
@@ -190,6 +218,7 @@ export function buildSwitcherGroups({
   messages,
   recent = [],
   task = null,
+  selected = 0,
 }: {
   query: string;
   channels: readonly SidebarChannel[];
@@ -198,6 +227,8 @@ export function buildSwitcherGroups({
   recent?: readonly RecentRoot[];
   /** The open task's number, when you may change it. */
   task?: string | null;
+  /** How many tasks are selected on the page (features/tasks/selection). */
+  selected?: number;
 }): SwitcherGroup[] {
   const text = query.trim();
   const groups: SwitcherGroup[] = [];
@@ -206,7 +237,9 @@ export function buildSwitcherGroups({
   };
 
   const taskLabel = task ? `Task #${task}` : "";
+  const selectionLabel = `${selected} selected`;
   if (!text) {
+    if (selected > 0) add("selection", selectionLabel, selectionActions(selected));
     if (task) add("task", taskLabel, SWITCHER_TASK_ACTIONS.map(taskActionItem));
     add(
       "recent",
@@ -221,6 +254,15 @@ export function buildSwitcherGroups({
     return groups;
   }
 
+  if (selected > 0) {
+    add(
+      "selection",
+      selectionLabel,
+      matchSorter(selectionActions(selected), text, {
+        keys: [(item) => (item.kind === "selection-action" ? item.label : "")],
+      }),
+    );
+  }
   if (task) {
     add(
       "task",

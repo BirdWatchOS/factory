@@ -1,8 +1,9 @@
 // A task's history in its chat, as in Linear: quiet one-line rows between the replies, in time
 // order ("Maya changed status from Todo to In Progress", "Maya assigned Toan", "Maya set
-// priority to High"). getThread returns the task's last 200 task events (taskEvents) beside the
-// replies; the panel merges them by time here. More than 3 status changes in a row by one person
+// priority to High", "Maya added the label area: db"). getThread returns the task's last 200 task
+// events and label changes (taskEvents) beside the replies; the panel merges them by time here. More than 3 status changes in a row by one person
 // within 5 minutes collapse to one row ("Maya changed status 4 times") that opens to show them.
+import { labelText } from "~/components/label-chips";
 import { PRIORITY_LIST_ORDER, taskPriorityLabel } from "~/components/task-priority";
 import { taskStatusLabel } from "~/components/task-status";
 import type { ThreadData } from "~/data/optimistic";
@@ -49,6 +50,69 @@ function list(value: unknown): string[] {
     : [];
 }
 
+/** The longest reason a converted task's history row quotes. */
+const REASON_MAX = 120;
+
+function shortReason(value: unknown): string | null {
+  const reason = text(value);
+  if (!reason) return null;
+  return reason.length > REASON_MAX ? `${reason.slice(0, REASON_MAX - 1).trimEnd()}…` : reason;
+}
+
+/** What an old hold meant, in words. */
+function holdWords(kind: string | null): string {
+  switch (kind) {
+    case "awaiting_approval":
+      return "waiting for approval";
+    case "needs_input":
+      return "waiting for an answer";
+    case "edited":
+      return "on hold after its brief was edited";
+    default:
+      return "on hold";
+  }
+}
+
+/**
+ * What a task was before tasks got statuses, from its converted event's `was` ({ state, hold,
+ * reason, assignee }): "ready", "failed: the build broke", "on hold, assigned to Maya". Null
+ * when the event says nothing.
+ */
+export function convertedWas(was: unknown, nameOf: (actor: string) => string): string | null {
+  if (!was || typeof was !== "object") return null;
+  const { state, hold, reason, assignee } = was as Record<string, unknown>;
+  const holdInfo = hold && typeof hold === "object" ? (hold as Record<string, unknown>) : null;
+  let words: string | null = null;
+  switch (text(state)) {
+    case null:
+      break;
+    case "waiting":
+      words = "waiting for its blockers";
+      break;
+    case "ready":
+      words = "ready";
+      break;
+    case "claimed":
+      words = "claimed";
+      break;
+    case "blocked":
+      words = holdWords(text(holdInfo?.kind));
+      break;
+    case "failed":
+      words = "failed";
+      break;
+    default:
+      words = text(state);
+  }
+  const why = shortReason(holdInfo?.reason) ?? shortReason(reason);
+  if (words && why && (text(state) === "failed" || text(state) === "blocked")) {
+    words = `${words}: ${why}`;
+  }
+  const who = text(assignee);
+  if (who) words = words ? `${words}, assigned to ${nameOf(who)}` : `assigned to ${nameOf(who)}`;
+  return words;
+}
+
 /** What a history row says: after the person's name, or a whole line when `system`. */
 export interface HistoryWords {
   sentence: string;
@@ -73,8 +137,9 @@ export function historyWords(
       const to = statusOf(payload.to);
       if (!to) return { sentence: system ? "Status changed" : "changed status", system };
       if (event.cause === "converted") {
+        const was = convertedWas(payload.was, nameOf);
         return {
-          sentence: `Status set to ${taskStatusLabel(to)} when tasks got statuses`,
+          sentence: `Moved to ${taskStatusLabel(to)} when tasks got statuses.${was ? ` It was ${was}.` : ""}`,
           system: true,
         };
       }
@@ -121,12 +186,40 @@ export function historyWords(
     }
     case "task.description_edited":
       return { sentence: "edited the description", system };
+    case "labels.changed":
+      return labelWords(payload, system);
     default: {
       // Everything else in the Activity feed's words, about "the task".
       const words = eventWords({ event: { ...event, subject: null }, message: null });
       return words.quiet ? null : { sentence: words.sentence, system: words.system };
     }
   }
+}
+
+/**
+ * A label change's words: "added the label area: db", "removed the label kind", or both in one
+ * line. Labels under board.* belong to the board and are left out; null when nothing is left.
+ */
+function labelWords(payload: Record<string, unknown>, system: boolean): HistoryWords | null {
+  const set =
+    payload.set && typeof payload.set === "object"
+      ? Object.entries(payload.set as Record<string, unknown>)
+          .filter(([key]) => !key.startsWith("board."))
+          .map(([key, value]) => labelText(key, typeof value === "string" ? value : ""))
+      : [];
+  const unset = list(payload.unset).filter((key) => !key.startsWith("board."));
+  const words = (verb: string, labels: string[]) =>
+    `${verb} the ${labels.length === 1 ? "label" : "labels"} ${labels.join(", ")}`;
+  const parts = [
+    ...(set.length > 0 ? [words("added", set)] : []),
+    ...(unset.length > 0 ? [words("removed", unset)] : []),
+  ];
+  if (parts.length === 0) return null;
+  const sentence = parts.join(" and ");
+  return {
+    sentence: system ? `${sentence.charAt(0).toUpperCase()}${sentence.slice(1)}` : sentence,
+    system,
+  };
 }
 
 function actorOf(event: TaskEvent): string | null {

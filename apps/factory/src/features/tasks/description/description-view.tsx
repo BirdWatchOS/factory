@@ -1,0 +1,66 @@
+// A task description, read-only (D153): for a deleted task, a reader who may not post in the task,
+// and the moment before the editor loads. Images of the task's own files show inline (a click opens
+// the media viewer); checklist boxes show but cannot be ticked.
+import { cn } from "@birdwatch/factory-ui/src/lib/utils";
+
+import { MessageText } from "~/components/message-text";
+import { type FileView, previewUrl } from "~/features/files/file-urls";
+import { openViewer } from "~/features/files/media-viewer-store";
+
+export function DescriptionView({
+  text,
+  files,
+  author,
+  at,
+  me,
+  className,
+}: {
+  text: string;
+  /** The task root's files: images of these show inline. */
+  files: readonly FileView[];
+  /** The task's author and creation time, shown in the media viewer. */
+  author: string;
+  at: number;
+  me: string | null;
+  className?: string;
+}) {
+  if (text.trim() === "") {
+    return <p className={cn("text-sm text-muted-foreground", className)}>No description.</p>;
+  }
+  const inline = new Set(files.map((file) => file.id));
+  const images = files.filter((file) => file.type.startsWith("image/"));
+  const renderFileImage = (id: string, alt: string) => {
+    const index = images.findIndex((file) => file.id === id);
+    if (index < 0) return <a href={`/api/files/${encodeURIComponent(id)}`}>{alt}</a>;
+    return (
+      <button
+        aria-label={`Open ${alt || "image"}`}
+        className="my-1 block max-w-full cursor-zoom-in rounded-md"
+        onClick={(event) =>
+          openViewer(
+            images.map((file) => ({ file, author, at })),
+            index,
+            event.currentTarget,
+          )
+        }
+        type="button"
+      >
+        <img
+          alt={alt}
+          className="max-h-96 max-w-full rounded-md border border-border object-contain"
+          loading="lazy"
+          src={previewUrl(id)}
+        />
+      </button>
+    );
+  };
+  return (
+    <MessageText
+      className={cn("text-sm leading-6 text-foreground", className)}
+      inlineFiles={inline}
+      me={me}
+      renderFileImage={renderFileImage}
+      text={text}
+    />
+  );
+}

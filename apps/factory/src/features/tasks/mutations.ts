@@ -6,6 +6,7 @@
 import { toastManager } from "@birdwatch/factory-ui/src/components/toast";
 import { useQueryClient } from "@tanstack/react-query";
 
+import { NETWORK } from "~/data/call";
 import { cacheStore } from "~/data/local-store";
 import { sendMutation, useBoardMutation } from "~/data/mutations";
 import {
@@ -33,6 +34,8 @@ import {
 } from "~/lib/board";
 import { taskPriorityLabel } from "~/components/task-priority";
 import { taskStatusLabel } from "~/components/task-status";
+
+import { restoreFocusAfterUndo, trackFocusOutsideToasts } from "./task-keys";
 
 /** What a person changes on one task from a menu or a key. */
 export interface TaskFields {
@@ -145,7 +148,8 @@ type TaskEvent = NonNullable<FunctionReturnType<typeof api.board.thread>>["taskE
 
 /**
  * Who changed a task after `since`, from its history: the newest task event someone else wrote
- * at or after that time, or null when the history does not say.
+ * at or after that time (label changes left out: they never stop an Undo), or null when the
+ * history does not say.
  */
 export function changedSinceBy(
   events: readonly TaskEvent[],
@@ -153,9 +157,28 @@ export function changedSinceBy(
   me: Actor,
 ): string | null {
   const event = events.find(
-    (each) => each.at >= since && each.by !== null && each.by.principal !== me.principal,
+    (each) =>
+      each.type.startsWith("task.") &&
+      each.at >= since &&
+      each.by !== null &&
+      each.by.principal !== me.principal,
   );
   return event?.by?.actor ?? null;
+}
+
+/**
+ * What the toast says when a change of #id was refused: "You're offline. #12 was not changed."
+ * when the browser is offline, "Couldn't reach the server…" when the request never reached it
+ * (data/call.ts throws those with the code network), else the server's reason.
+ */
+export function changeErrorTitle(
+  id: string,
+  error: unknown,
+  online: boolean = typeof navigator === "undefined" || navigator.onLine,
+): string {
+  if (!online) return `You're offline. #${id} was not changed.`;
+  if (errorCode(error) === NETWORK) return `Couldn't reach the server. #${id} was not changed.`;
+  return errorText(error);
 }
 
 /** The toast when Undo is refused because the task changed since: "Maya changed #12 since". */
@@ -209,13 +232,25 @@ export function useUpdateTask(): (
     };
     let toast: string | null = null;
     if (undo) {
+      // What had focus before Undo was pressed (a press focuses the toast's button, or, in
+      // Safari, nothing), so focus goes back there and not to the page. F6 into the toasts
+      // gives Undo focus from the toast itself: then the last control outside the toasts.
+      trackFocusOutsideToasts();
+      let focusedBefore: Element | null = null;
       toast = toastManager.add({
         type: "success",
         title: changeToastTitle(root.id, before, after, nameOf, me),
         timeout: UNDO_MS,
         actionProps: {
           children: "Undo",
+          onPointerDown: () => {
+            focusedBefore = document.activeElement;
+          },
+          onFocus: (event) => {
+            focusedBefore ??= event.relatedTarget;
+          },
           onClick: () => {
+            restoreFocusAfterUndo(focusedBefore, root.board, root.id);
             if (toast) toastManager.close(toast);
             send(undo).catch((error: unknown) => {
               toastManager.add({
@@ -223,7 +258,7 @@ export function useUpdateTask(): (
                 title:
                   errorCode(error) === "task_changed"
                     ? undoRefusedTitle(root.id, whoChanged())
-                    : errorText(error),
+                    : changeErrorTitle(root.id, error),
               });
             });
           },
@@ -232,7 +267,7 @@ export function useUpdateTask(): (
     }
     send(args).catch((error: unknown) => {
       if (toast) toastManager.close(toast);
-      toastManager.add({ type: "error", title: errorText(error) });
+      toastManager.add({ type: "error", title: changeErrorTitle(root.id, error) });
     });
   };
 }
@@ -246,25 +281,6 @@ export function useRenameTask(): (root: MessageView, title: string) => void {
       api.board.updateTask,
       { board: root.board, id: root.id, title },
       (store) => patchMessageEverywhere(store, root.board, root.id, (m) => ({ ...m, title })),
-    ).catch((error: unknown) => toastManager.add({ type: "error", title: errorText(error) }));
-  };
-}
-
-/** Sets a task's blockers to `ids`: adds and removes what changed, shown at once. */
-export function useSetBlockers(): (root: MessageView, ids: readonly string[]) => void {
-  const queryClient = useQueryClient();
-  const me = useMe();
-  return (root, ids) => {
-    const current = root.task?.blockedBy.map((b) => b.id) ?? [];
-    const add = ids.filter((id) => !current.includes(id));
-    const remove = current.filter((id) => !ids.includes(id));
-    if (add.length === 0 && remove.length === 0) return;
-    sendMutation(
-      queryClient,
-      api.board.setBlockers,
-      { board: root.board, id: root.id, add, remove },
-      (store) =>
-        patchTaskEverywhere(store, root.board, root.id, { blockedBy: ids }, me, Date.now()),
     ).catch((error: unknown) => toastManager.add({ type: "error", title: errorText(error) }));
   };
 }
@@ -346,12 +362,15 @@ export function useCreateTask() {
 
 /** Sets and removes a message's labels, shown at once. */
 export function useSetLabels() {
-  return useBoardMutation(api.board.labels, (store, args) =>
-    patchMessageEverywhere(store, args.board, args.id, (m) =>
-      labelledMessage(m, {
-        ...(args.set ? { set: args.set } : {}),
-        ...(args.unset ? { unset: args.unset } : {}),
-      }),
-    ),
+  return useBoardMutation(
+    api.board.labels,
+    (store, args) =>
+      patchMessageEverywhere(store, args.board, args.id, (m) =>
+        labelledMessage(m, {
+          ...(args.set ? { set: args.set } : {}),
+          ...(args.unset ? { unset: args.unset } : {}),
+        }),
+      ),
+    { errorToast: (error, args) => changeErrorTitle(args.id, error) },
   );
 }

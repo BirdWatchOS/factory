@@ -2,9 +2,11 @@
 // and a dot. The row opens its thread in the side panel; buttons inside it act without opening
 // anything. An assigned task's status glyph is its status menu, its row actions hold its priority
 // and assignee menus, and S, P, A and I change it while the row has focus
-// (features/tasks/task-keys.ts).
+// (features/tasks/task-keys.ts). On the Assigned tab a checkbox selects it, to change many tasks
+// at once (features/tasks/selection).
 // After t3code@cba2f06 apps/web/src/components/workflows/WorkflowInbox.tsx (one decision per
 // item, acted on in place).
+import { cn } from "@birdwatch/factory-ui/src/lib/utils";
 import { Button } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/button";
 import { SharedTooltipTrigger } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/shared-tooltip";
 import { Link } from "~/lib/router";
@@ -26,6 +28,7 @@ import { taskSearch, threadSearch } from "~/lib/navigation";
 
 import { STORY_LINK, StoryActor, StoryRow } from "../activity/story-row";
 import { restorePreviewMentions } from "../activity/story-text";
+import { SelectionCheckbox, useRowSelection } from "../tasks/selection/selection";
 import { taskTargetKey } from "../tasks/task-keys";
 import { AssigneeMenu, PriorityMenu, StatusMenu, useTaskMenus } from "../tasks/task-menus";
 import { newestInThread, type InboxItem } from "./queries";
@@ -75,12 +78,15 @@ export function InboxRow({
   selected,
   onMarkRead,
   mentionActors,
+  selectable = false,
 }: {
   item: InboxItem;
   mentionActors: readonly string[];
   me: Me;
   selected: boolean;
   onMarkRead: (item: InboxItem) => void;
+  /** The Assigned tab: a checkbox selects the task, to change many at once. */
+  selectable?: boolean;
 }) {
   const markThread = useMarkThreadRead();
   const markChannel = useMarkChannelRead();
@@ -100,6 +106,8 @@ export function InboxRow({
   const who = item.kind === "mention" ? item.mention.by : null;
   const editable = item.kind === "assigned" && Boolean(task) && !root.deleted;
   const { change, control } = useTaskMenus(root, "row", editable);
+  const canSelect = selectable && editable;
+  const selection = useRowSelection(root, canSelect);
 
   return (
     <StoryRow
@@ -201,6 +209,16 @@ export function InboxRow({
         </>
       }
       at={item.at}
+      className={cn("group/select", selection.selected && "bg-accent/70")}
+      rowProps={
+        canSelect
+          ? {
+              ...selection.row,
+              "data-checked": selection.selected || undefined,
+              "data-select-id": root.id,
+            }
+          : undefined
+      }
       avatar={
         who ? (
           <Avatar actor={who} className="size-6" size="sm" />
@@ -228,6 +246,14 @@ export function InboxRow({
       selected={selected}
       subject={
         <>
+          {canSelect ? (
+            <SelectionCheckbox
+              any={selection.any}
+              label={`Select #${root.id} (X)`}
+              onClick={selection.checkbox.onClick}
+              selected={selection.selected}
+            />
+          ) : null}
           {task ? (
             <TaskStatusGlyph className="size-3.5" status={task.status} />
           ) : (
