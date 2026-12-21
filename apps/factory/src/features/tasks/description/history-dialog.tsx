@@ -132,7 +132,13 @@ export function HistoryDialog({
 
   const restore = async () => {
     if (!selected || selectedText === undefined) return;
-    await onRestore(selectedText, selected.id);
+    try {
+      await onRestore(selectedText, selected.id);
+    } catch (error) {
+      // Unsaved changes that could not be saved first: nothing was restored.
+      toastManager.add({ type: "error", title: errorText(error) });
+      return;
+    }
     await queryClient.invalidateQueries({ queryKey: historyKey(board, id) });
     setPicked(null);
     onOpenChange(false);
@@ -274,7 +280,7 @@ export function HistoryDialog({
       </footer>
       <ConfirmDialog
         confirmLabel="Restore"
-        description="Your unsaved changes stay in history."
+        description="Your unsaved changes are saved first, so they stay in history."
         destructive={false}
         onConfirm={restore}
         onOpenChange={setConfirmRestore}

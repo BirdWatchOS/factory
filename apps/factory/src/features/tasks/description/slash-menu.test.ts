@@ -34,6 +34,11 @@ describe("the / menu", () => {
     expect(filterSlashItems("image").map((item) => item.id)).toEqual(["file"]);
     expect(filterSlashItems("zzz")).toEqual([]);
   });
+
+  it("leaves out Image or file when files are turned off", () => {
+    expect(filterSlashItems("", { files: false }).map((item) => item.id)).not.toContain("file");
+    expect(filterSlashItems("image", { files: false })).toEqual([]);
+  });
 });
 
 describe("the # task picker", () => {

@@ -1,19 +1,22 @@
 // The task panel's description (D153). It opens as the read-only view, so opening a task loads no
 // editor code and never moves focus. For people who may post in the task, the editor
 // (description-editor.tsx) loads on the first click, Tab or "/" in the description, or after the
-// panel has been idle for 2 s, and swaps in at the same place. Under it, one status line:
-// "Saving…", "Saved", "Edited 5 min ago by Maya", "Offline — saved on this device", "Maya is
-// editing…", the Compare bar, or why a save was refused. Live hints keep the text fresh: another
-// person's save refetches only this description.
+// panel has been idle for 2 s, and swaps in at the same place: the caret lands where the person
+// clicked, and keys typed while it loads are typed into it. Under it, one status line:
+// "Saving…", "Saved", "Edited 5 min ago by Maya" (which opens the history), "Offline — saved on
+// this device", "Maya is editing…", the Compare bar, or why a save was refused. The description
+// is fetched each time the panel opens (it is small), so a reopened task never shows text from
+// before someone's autosave; live hints refetch it while the panel is open.
 import { toastManager } from "@birdwatch/factory-ui/src/components/toast";
+import { cn } from "@birdwatch/factory-ui/src/lib/utils";
 import { InlineButton } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/button";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 
 import { authorDisplay } from "~/components/actor-name";
 import { CopyButton } from "~/components/copy-button";
 import { RelativeTime } from "~/components/time";
-import { boardQuery } from "~/data/board-query";
+import { boardQuery, boardQueryKey } from "~/data/board-query";
 import { call } from "~/data/call";
 import { onLiveHint } from "~/data/live-hints";
 import { q } from "~/data/queries";
@@ -23,13 +26,15 @@ import { api } from "~/lib/api";
 import { errorText, type MessageView, type TaskView } from "~/lib/board";
 
 import { ConflictDialog } from "./conflict-dialog";
-import type { DescriptionEditorHandle } from "./description-editor";
+import type { DescriptionEditorHandle, DescriptionEntry } from "./description-editor";
 import { DescriptionView } from "./description-view";
 import { HistoryDialog } from "./history-dialog";
 import { closeDescriptionHistory, openDescriptionHistory, useHistoryOpen } from "./history-store";
 import {
   type DescriptionView as Description,
+  pruneStoredDrafts,
   readStoredDraft,
+  type RefusedReason,
   type SaveStatus,
 } from "./use-description-save";
 
@@ -59,11 +64,23 @@ export function statusLine(
 }
 
 /** Section 14's lines for a refused save. */
-export const REFUSED_TEXT = {
+export const REFUSED_TEXT: Record<RefusedReason, string> = {
   forbidden: "You can't edit this description any more. Your text is kept on this device.",
   deleted: "This task was deleted. Your text is kept on this device.",
   too_large: "The description is over 50,000 characters. Shorten it to save.",
-} as const;
+  stale:
+    "This tab is out of date, so it can't save. Reload the page; your text is kept on this device.",
+};
+
+/** Old drafts on this device are forgotten once a page (the first task opened). */
+let pruned = false;
+
+/** A key typed before the editor loaded, to type into it: one character, no shortcut. */
+function typedKey(event: { key: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean }) {
+  return event.key.length === 1 && !event.metaKey && !event.ctrlKey && !event.altKey
+    ? event.key
+    : null;
+}
 
 export function TaskDescription({
   board,
@@ -86,32 +103,65 @@ export function TaskDescription({
   const names = useActorNames();
   const id = root.id;
   const editable = canEdit && !root.deleted;
+  // The description, fetched each time the panel opens and after a hint: the thread's copy can
+  // be older than the last autosave, and only this read knows who edited the text last.
+  const descriptionQuery = boardQuery(
+    api.taskDescription.get,
+    root.deleted ? "skip" : { board, id },
+  );
+  const { data: fetched, isError } = useQuery({
+    ...descriptionQuery,
+    staleTime: 0,
+    refetchOnMount: "always",
+    retry: false,
+  });
   const fromThread: Description = {
     id,
     text: root.text,
     revision: task.descriptionRevision ?? 0,
-    editedBy: root.editedAt ? root.author.actor : null,
-    editedAt: root.editedAt ?? null,
+    editedBy: null,
+    editedAt: null,
   };
-  const [fetched, setFetched] = useState<Description | null>(null);
-  // The newer of the thread's copy and a copy fetched after a hint.
-  const server = fetched && fetched.revision > fromThread.revision ? fetched : fromThread;
-  const [wanted, setWanted] = useState<"idle" | "focus" | null>(null);
+  // The newer of the thread's copy and the fetched one.
+  const server = fetched && fetched.revision >= fromThread.revision ? fetched : fromThread;
+  const [wanted, setWanted] = useState<"idle" | DescriptionEntry | null>(null);
   const [status, setStatus] = useState<SaveStatus>({ kind: "idle" });
   const [editing, setEditing] = useState<{ by: string; until: number } | null>(null);
-  const [compare, setCompare] = useState(false);
+  const [compare, setCompare] = useState<string | null>(null);
   const editor = useRef<DescriptionEditorHandle>(null);
   const leaveTo = useRef<HTMLSpanElement>(null);
+  const entryButton = useRef<HTMLButtonElement>(null);
+  // Keys typed while the editor's code loads; they are typed into it once it is there.
+  const pending = useRef<DescriptionEntry | null>(null);
   const historyOpen = useHistoryOpen(board, id);
   const files: readonly FileView[] = root.deleted ? [] : (root.attachments ?? []);
   const fileIds = files.map((file) => file.id);
 
-  // Idle for 2 s with the panel open: load the editor without moving focus.
+  useEffect(() => {
+    if (pruned) return;
+    pruned = true;
+    pruneStoredDrafts(Date.now());
+  }, []);
+
+  // Idle for 2 s with the panel open: load the editor without moving focus. It waits for the
+  // fetched description, whose revision a save starts from.
+  const ready = fetched !== undefined || isError;
   useEffect(() => {
     if (!editable || wanted) return;
     const timer = setTimeout(() => setWanted((current) => current ?? "idle"), IDLE_LOAD_MS);
     return () => clearTimeout(timer);
   }, [editable, wanted]);
+
+  // The fetched text is newer than the thread's copy: the thread keeps it for other views.
+  const fetchedText = fetched?.text;
+  useEffect(() => {
+    if (fetchedText === undefined) return;
+    queryClient.setQueryData(q.thread(board, id).queryKey, (old) =>
+      old && old.root.text !== fetchedText
+        ? { ...old, root: { ...old.root, text: fetchedText } }
+        : old,
+    );
+  }, [board, id, fetchedText, queryClient]);
 
   // Hints for this task: someone saved it (refetch only this description) or is typing in it.
   const revision = server.revision;
@@ -130,8 +180,7 @@ export function TaskDescription({
         if (hint.kind !== "description" || hint.revision <= latest.current) return;
         setEditing(null);
         void queryClient
-          .fetchQuery({ ...boardQuery(api.taskDescription.get, { board, id }), staleTime: 0 })
-          .then((description) => setFetched(description))
+          .refetchQueries({ queryKey: boardQueryKey(api.taskDescription.get, { board, id }) })
           .catch(() => {});
       }),
     [board, id, me, queryClient],
@@ -142,9 +191,9 @@ export function TaskDescription({
     return () => clearTimeout(timer);
   }, [editing]);
 
-  // A confirmed save: the thread's copy of the root keeps the text for the next time it opens.
+  // A confirmed save: this description and the thread's copy of the root keep the text.
   const onSaved = (description: Description) => {
-    setFetched(description);
+    queryClient.setQueryData(boardQueryKey(api.taskDescription.get, { board, id }), description);
     queryClient.setQueryData(q.thread(board, id).queryKey, (old) =>
       old
         ? {
@@ -152,7 +201,6 @@ export function TaskDescription({
             root: {
               ...old.root,
               text: description.text,
-              editedAt: description.editedAt,
               ...(old.root.task
                 ? { task: { ...old.root.task, descriptionRevision: description.revision } }
                 : {}),
@@ -160,6 +208,12 @@ export function TaskDescription({
           }
         : old,
     );
+  };
+
+  /** The person came in: load the editor with the caret where they clicked. */
+  const enter = (entry: DescriptionEntry) => {
+    pending.current = entry;
+    setWanted(entry);
   };
 
   const restoreWithoutEditor = async (text: string, version: string) => {
@@ -178,6 +232,12 @@ export function TaskDescription({
   };
 
   const who = (actor: string | null) => (actor ? authorDisplay(actor, names).name : "Someone");
+  const keepFailed = (error: unknown) =>
+    toastManager.add({
+      type: "error",
+      title: "Your draft could not be kept in history, so nothing changed",
+      description: errorText(error),
+    });
   const edited =
     server.editedBy && server.editedAt ? { by: server.editedBy, at: server.editedAt } : null;
   const line = statusLine(status, edited);
@@ -190,53 +250,82 @@ export function TaskDescription({
       text={server.text}
     />
   );
+  const loaded = editable && wanted !== null && ready;
+  // Clicking anywhere in it loads the editor with the caret there.
+  const readView = (
+    <div
+      className="cursor-text"
+      onClick={(event) => {
+        // A link or an image inside keeps its own click.
+        if ((event.target as HTMLElement).closest("a, button")) return;
+        enter({ at: { x: event.clientX, y: event.clientY }, typed: "" });
+        // Focus waits here, so keys typed while the editor loads are not lost.
+        entryButton.current?.focus({ preventScroll: true });
+      }}
+    >
+      {server.text.trim() === "" ? (
+        <p className="text-sm text-muted-foreground">Add description…</p>
+      ) : (
+        view
+      )}
+    </div>
+  );
 
   return (
     <div className="flex flex-col gap-1" data-task-description="">
-      {editable && wanted ? (
-        <Suspense fallback={view}>
-          <DescriptionEditor
-            board={board}
-            files={fileIds}
-            focus={wanted === "focus"}
-            id={id}
-            onLeave={() => leaveTo.current?.focus({ preventScroll: true })}
-            onSaved={onSaved}
-            onStatus={(next) => {
-              setStatus(next);
-              if (next.kind === "conflict") setCompare(false);
-            }}
-            ref={editor}
-            server={server}
-          />
-          {/* Escape in the editor moves focus here, so a second Escape closes the panel. */}
-          <span aria-hidden="true" ref={leaveTo} tabIndex={-1} />
-        </Suspense>
-      ) : editable ? (
+      {editable ? (
         <div
-          aria-label="Description, press Enter to edit"
-          className="cursor-text rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          onClick={(event) => {
-            // A link or an image inside keeps its own click.
-            if ((event.target as HTMLElement).closest("a, button")) return;
-            setWanted("focus");
-          }}
-          onFocus={(event) => {
-            if (event.target === event.currentTarget) setWanted("focus");
-          }}
+          className="relative rounded-sm has-[[data-edit-description]:focus-visible]:ring-2 has-[[data-edit-description]:focus-visible]:ring-ring"
           onKeyDown={(event) => {
-            if (event.key === "/" || event.key === "Enter") {
-              event.preventDefault();
-              setWanted("focus");
-            }
+            // Until the editor is there, keys typed in the description wait for it. A link's
+            // or a button's own keys stay theirs.
+            const target = event.target as HTMLElement;
+            if (!target.closest("[data-edit-description]")) return;
+            if (editor.current?.ready()) return;
+            const key = typedKey(event);
+            if (key === null && event.key !== "Enter") return;
+            event.preventDefault();
+            const entry = pending.current ?? { at: null, typed: "" };
+            enter({ ...entry, typed: entry.typed + (key ?? "") });
           }}
-          role="textbox"
-          tabIndex={0}
         >
-          {server.text.trim() === "" ? (
-            <p className="text-sm text-muted-foreground">Add description…</p>
+          {/* The way in for the keyboard: Tab here loads the editor. The text itself stays plain
+              content that screen readers read as it is. It keeps focus while the editor loads. */}
+          <button
+            className="sr-only"
+            data-edit-description=""
+            ref={entryButton}
+            onFocus={() => {
+              if (editor.current?.ready()) editor.current.focus();
+              else enter(pending.current ?? { at: null, typed: "" });
+            }}
+            tabIndex={loaded ? -1 : 0}
+            type="button"
+          >
+            Edit description
+          </button>
+          {loaded ? (
+            <Suspense fallback={readView}>
+              <DescriptionEditor
+                board={board}
+                entry={wanted === "idle" ? null : wanted}
+                fallback={readView}
+                files={fileIds}
+                id={id}
+                onLeave={() => leaveTo.current?.focus({ preventScroll: true })}
+                onSaved={onSaved}
+                onStatus={(next) => {
+                  setStatus(next);
+                  if (next.kind === "conflict") setCompare(null);
+                }}
+                ref={editor}
+                server={server}
+              />
+              {/* Escape in the editor moves focus here, so a second Escape closes the panel. */}
+              <span aria-hidden="true" ref={leaveTo} tabIndex={-1} />
+            </Suspense>
           ) : (
-            view
+            readView
           )}
         </div>
       ) : (
@@ -246,7 +335,7 @@ export function TaskDescription({
       <DescriptionStatus
         board={board}
         id={id}
-        compare={() => setCompare(true)}
+        compare={() => setCompare(editor.current?.draft() ?? "")}
         edited={edited}
         editing={editing ? who(editing.by) : null}
         line={line}
@@ -257,21 +346,23 @@ export function TaskDescription({
 
       {status.kind === "conflict" ? (
         <ConflictDialog
-          mine={status.mine}
+          mine={compare ?? status.mine}
           onEditTheirs={() => {
-            setCompare(false);
-            editor.current?.editTheirs();
+            setCompare(null);
+            void editor.current?.editTheirs().catch(keepFailed);
           }}
           onKeepMine={() => {
-            setCompare(false);
+            setCompare(null);
             editor.current?.keepMine();
           }}
-          onOpenChange={setCompare}
-          onUseTheirs={() => {
-            setCompare(false);
-            editor.current?.useTheirs();
+          onOpenChange={(open) => {
+            if (!open) setCompare(null);
           }}
-          open={compare}
+          onUseTheirs={() => {
+            setCompare(null);
+            void editor.current?.useTheirs().catch(keepFailed);
+          }}
+          open={compare !== null}
           theirs={status.theirs.text}
           who={who(status.theirs.editedBy)}
         />
@@ -349,26 +440,30 @@ function DescriptionStatus({
       </p>
     );
   }
-  if (editing) {
-    return (
-      <p aria-live="polite" className={muted}>
-        {editing} is editing…
-      </p>
-    );
-  }
+  // Only going offline is announced; "Saving…" and "Saved" change on every pause in typing.
   return (
-    <p aria-live="polite" className={muted}>
-      {line === "saving" ? (
-        "Saving…"
-      ) : line === "saved" ? (
-        "Saved"
-      ) : line === "offline" ? (
-        "Offline — saved on this device"
-      ) : line === "edited" && edited ? (
-        <InlineButton onClick={onHistory} tone="muted">
-          Edited <RelativeTime at={edited.at} tooltip={false} /> by {who(edited.by)}
-        </InlineButton>
-      ) : null}
+    <p className={cn("flex items-center gap-2", muted)}>
+      <span aria-live="polite" className="sr-only">
+        {line === "offline" && !editing ? "Offline. Your changes are saved on this device." : ""}
+      </span>
+      <span className="min-w-0 flex-1">
+        {editing ? (
+          `${editing} is editing…`
+        ) : line === "saving" ? (
+          "Saving…"
+        ) : line === "saved" ? (
+          "Saved"
+        ) : line === "offline" ? (
+          "Offline — saved on this device"
+        ) : line === "edited" && edited ? (
+          <InlineButton onClick={onHistory} tone="muted">
+            Edited <RelativeTime at={edited.at} tooltip={false} /> by {who(edited.by)}
+          </InlineButton>
+        ) : null}
+      </span>
+      <InlineButton onClick={onHistory} tone="muted">
+        History
+      </InlineButton>
     </p>
   );
 }

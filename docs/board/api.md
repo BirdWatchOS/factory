@@ -374,6 +374,8 @@ Optional inbox fields, from your read marks in the viewer
 - Only the author edits a message; a person may also edit what their profiles wrote. A task root
   is different: anyone who may post in the task edits its title and its description, and a text
   edit of a task root saves the description as `tasks/<id>/description` does, with its history.
+  Every description save raises the root's `revision` too, so an edit that names the revision it
+  read is refused once anyone saved the description since.
   Deleting is for the
   author, or anyone with `manage`. `revision` makes the change only if the message is still at that
   revision (`409 revision_conflict`). A tombstone takes no more changes (`400 message_deleted`).
@@ -499,24 +501,30 @@ task panel, as in Linear (Decided, [D153](../design/decisions.md#d153)). It has 
 revision, `task.descriptionRevision`, which only a description save raises: renaming the task or
 changing its files never makes a description save stale.
 
-| Method and route                                | Body or query                      | Returns                                    |
-| ----------------------------------------------- | ---------------------------------- | ------------------------------------------ |
-| `GET tasks/<id>/description`                    | —                                  | `Description`                              |
-| `POST tasks/<id>/description`                   | `{ text, revision, attachments? }` | `{ description: Description, version }`    |
-| `GET tasks/<id>/description/versions`           | `before` (the last page's `next`)  | `{ versions: [DescriptionVersion], next }` |
-| `GET tasks/<id>/description/versions/<version>` | —                                  | `DescriptionVersion`, with `text`          |
+| Method and route                                | Body or query                                       | Returns                                    |
+| ----------------------------------------------- | --------------------------------------------------- | ------------------------------------------ |
+| `GET tasks/<id>/description`                    | —                                                   | `Description`                              |
+| `POST tasks/<id>/description`                   | `{ text, revision, attachments?, addAttachments? }` | `{ description: Description, version }`    |
+| `GET tasks/<id>/description/versions`           | `before` (the last page's `next`)                   | `{ versions: [DescriptionVersion], next }` |
+| `GET tasks/<id>/description/versions/<version>` | —                                                   | `DescriptionVersion`, with `text`          |
 
 - `Description` is `{ id, text, revision, editedBy, editedAt }`. `editedBy` is the actor of the
-  last save, or `null` when it was never edited.
+  last save, or `null` when it was never edited (renaming the task does not count).
 - A save needs `post` in the task. Task-run tokens may not save. `text` is the whole new
   description, at most 50,000 characters (`413 too_large` above that), and may be empty.
 - `revision` is required (`400 invalid_request` without it): pass the `descriptionRevision` you
   started from. When someone saved since, the answer is `409 revision_conflict` with the current
   description in `error.current` (`{ text, revision, editedBy, editedAt }`). Merge your change
   into that text and send it again with that revision. The refused text is kept in the history as
-  an unsaved draft, so it is never lost.
+  an unsaved draft, so it is never lost. A stale save of the text the description already has is
+  no conflict: it answers the description as it is (so a retry after a timeout is safe).
+- `session` (optional, up to 100 characters) names an editing session: its refused saves keep one
+  unsaved draft, updated in place, and a later save of the same session that succeeds removes it,
+  since its text is in the saved one.
 - `attachments` is the task's full new list of files, as on an edit. Leave it out to keep the
-  files. A file that only the history still lists may come back.
+  files. A file that only the history still lists may come back. `addAttachments` instead adds
+  files to the list as it is when the save runs, so a file someone else attached or removed
+  meanwhile is not undone. Past the 10 files a task carries, the save is `413 too_large`.
 - Saving the same text changes nothing. Saves by the same author within 10 minutes of each other
   continue one history version; such a save writes no event and raises no `version`. A save
   that starts a new version, adds a mention or changes the files writes one

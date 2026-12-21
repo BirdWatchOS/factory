@@ -13,7 +13,10 @@ import { type ReactNode, useState } from "react";
 
 import { wordChanges, type WordChange } from "./merge";
 
-/** Words added (marked) and removed (struck through), as plain text that keeps its lines. */
+/**
+ * Words added (marked) and removed (struck through), as plain text that keeps its lines. Screen
+ * readers hear "added" and "removed" around each change, which <ins> and <del> alone do not say.
+ */
 export function WordDiff({ changes, className }: { changes: WordChange[]; className?: string }) {
   return (
     <pre
@@ -29,7 +32,9 @@ export function WordDiff({ changes, className }: { changes: WordChange[]; classN
             // oxlint-disable-next-line react/no-array-index-key -- a diff's parts have no other identity
             key={index}
           >
+            <span className="sr-only">[added: </span>
             {change.text}
+            <span className="sr-only">]</span>
           </ins>
         ) : change.kind === "removed" ? (
           <del
@@ -37,7 +42,9 @@ export function WordDiff({ changes, className }: { changes: WordChange[]; classN
             // oxlint-disable-next-line react/no-array-index-key -- a diff's parts have no other identity
             key={index}
           >
+            <span className="sr-only">[removed: </span>
             {change.text}
+            <span className="sr-only">]</span>
           </del>
         ) : (
           // oxlint-disable-next-line react/no-array-index-key -- a diff's parts have no other identity

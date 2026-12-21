@@ -8,6 +8,8 @@ import { Suggestion } from "@tiptap/suggestion";
 import { allowOutsideCode } from "~/features/chat/composer/extensions/mention";
 import { suggestionRenderer, type TriggerStore } from "~/features/chat/composer/use-trigger-state";
 
+import { allowTaskPickerAt } from "./task-ref-suggestion";
+
 export type SlashItemId =
   | "heading1"
   | "heading2"
@@ -46,11 +48,15 @@ export const SLASH_ITEMS: readonly SlashItem[] = [
   { id: "task", label: "Link a task", keywords: ["#", "issue", "reference"], hint: "#" },
 ];
 
-/** The items whose label or keywords start with a word of the query, in menu order. */
-export function filterSlashItems(query: string): SlashItem[] {
+/**
+ * The items whose label or keywords start with a word of the query, in menu order. With files
+ * turned off on the server, "Image or file" is left out.
+ */
+export function filterSlashItems(query: string, { files = true } = {}): SlashItem[] {
   const q = query.trim().toLowerCase();
-  if (q === "") return [...SLASH_ITEMS];
-  return SLASH_ITEMS.filter((item) =>
+  const items = files ? SLASH_ITEMS : SLASH_ITEMS.filter((item) => item.id !== "file");
+  if (q === "") return [...items];
+  return items.filter((item) =>
     [item.label, ...item.keywords].some(
       (word) =>
         word
@@ -111,10 +117,12 @@ export function runSlashItem(
       actions.openFilePicker();
       return;
     case "mention":
-      chain.insertContent("@").run();
+      chain.insertContent({ type: "text", text: "@" }).run();
       return;
     case "task":
-      chain.insertContent("#").run();
+      // The # picker opens here even at the start of a line, where "# " is otherwise a heading.
+      allowTaskPickerAt(editor, range.from);
+      chain.insertContent({ type: "text", text: "#" }).run();
       return;
   }
 }

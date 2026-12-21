@@ -2,8 +2,10 @@
 // board's upload queue (features/files/upload-store.ts) under the description's own tray. While
 // it uploads, a placeholder sits where it will go. When it is ready, the placeholder becomes the
 // image (![name](/api/files/<id>)) or a link ([name](/api/files/<id>)), and the file joins the
-// task's files with the next save. A failed upload removes its placeholder and says why.
+// task's files with the next save. A failed upload removes its placeholder and says why. A task
+// carries up to 10 files (FILE_LIMITS.perMessage): files past that are refused before they upload.
 import { toastManager } from "@birdwatch/factory-ui/src/components/toast";
+import { FILE_LIMITS } from "@birdwatch/factory-backend/lib/fileRules";
 import type { Editor } from "@tiptap/core";
 import type { Node as PMNode } from "@tiptap/pm/model";
 
@@ -61,6 +63,8 @@ export interface FileInserter {
   added: () => readonly string[];
   /** A save carried these files. */
   saved: (files: readonly string[]) => void;
+  /** The server refused the added files: they are not sent again (their text stays). */
+  drop: () => void;
   destroy: () => void;
 }
 
@@ -72,11 +76,14 @@ export function createFileInserter({
   editor,
   board,
   id,
+  existing,
   onAdded,
 }: {
   editor: () => Editor | null;
   board: string;
   id: string;
+  /** The task's files now. */
+  existing: () => readonly string[];
   onAdded: () => void;
 }): FileInserter {
   const tray = descriptionTray(board, id);
@@ -135,6 +142,21 @@ export function createFileInserter({
     insert(picked, options = {}) {
       const ed = editor();
       if (!ed || ed.isDestroyed) return;
+      // The task's files, those this editor added and those still uploading count to the limit.
+      const carried = new Set([...existing(), ...added]).size + pending.size;
+      const room = Math.max(0, FILE_LIMITS.perMessage - carried);
+      if (picked.files.length > room) {
+        toastManager.add({
+          type: "error",
+          title: `A task can carry up to ${FILE_LIMITS.perMessage} files.`,
+          description:
+            room === 0
+              ? "Remove a file from the task to add another."
+              : `Only the first ${room} were added.`,
+        });
+        picked = { ...picked, files: picked.files.slice(0, room) };
+        if (picked.files.length === 0) return;
+      }
       const before = new Set(uploads.list(tray).map((item) => item.localId));
       uploads.attach(tray, board, picked, { pasted: options.pasted ?? false });
       const notice = uploads.getState().notices[tray];
@@ -159,6 +181,9 @@ export function createFileInserter({
     saved(files) {
       const sent = new Set(files);
       added = added.filter((file) => !sent.has(file));
+    },
+    drop() {
+      added = [];
     },
     destroy() {
       unsubscribe();

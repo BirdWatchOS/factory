@@ -41,6 +41,7 @@ function saveInput(a: SaveArgs): SaveInput {
     text: a.text,
     ...(a.revision !== undefined ? { revision: a.revision } : {}),
     ...(a.attachments !== undefined ? { attachments: a.attachments } : {}),
+    ...(a.addAttachments !== undefined ? { addAttachments: a.addAttachments } : {}),
     ...(a.session !== undefined ? { session: a.session } : {}),
     ...(a.restoredFrom !== undefined ? { restoredFrom: a.restoredFrom } : {}),
   };

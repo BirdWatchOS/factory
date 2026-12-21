@@ -52,6 +52,7 @@ const save = (
     revision?: number;
     session?: string;
     attachments?: string[];
+    addAttachments?: string[];
     restoredFrom?: string;
   } = {},
 ) => client.action(api.taskDescription.save, { board, id, text, ...extra });
@@ -132,6 +133,59 @@ describe("saving", () => {
     ]);
     // The text itself is unchanged.
     expect((await ana.query(api.taskDescription.get, { board, id })).text).toBe("Ana's");
+  });
+
+  test("a stale save of the text it already has is no conflict (a retry, a save sent twice)", async () => {
+    const { t, ana, id } = await setup();
+    await save(ana, id, "Sent twice", { revision: 0, session: "s1" });
+    const again = await save(ana, id, "Sent twice", { revision: 0, session: "s1" });
+    expect(again.description).toMatchObject({ text: "Sent twice", revision: 1 });
+    expect((await versions(t, id)).filter((v) => v.kind === "conflict_draft")).toEqual([]);
+  });
+
+  test("a save that succeeds clears its session's conflict draft, not another's", async () => {
+    const { t, ana, bo, id } = await setup();
+    await save(ana, id, "Ana's", { revision: 0 });
+    await errorOf(save(bo, id, "Bo's draft", { revision: 0, session: "s1" }));
+    await errorOf(save(bo, id, "Bo's other tab", { revision: 0, session: "s2" }));
+    // The merge in session s1 saved: its draft is in the saved text.
+    await save(bo, id, "Ana's\n\nBo's draft", { revision: 1, session: "s1" });
+    expect(
+      (await versions(t, id)).filter((v) => v.kind === "conflict_draft").map((v) => v.text),
+    ).toEqual(["Bo's other tab"]);
+  });
+
+  test("files to add join the task's files as they are then", async () => {
+    const { t, ana, bo, id } = await setup();
+    const mayas = await upload(t, ana, "ana.txt");
+    const bos = await upload(t, bo, "bo.txt");
+    await save(ana, id, "With Ana's file", { revision: 0, addAttachments: [mayas] });
+    // Bo's tab never saw Ana's file; adding his own keeps hers.
+    await save(bo, id, "With both", { revision: 1, addAttachments: [bos] });
+    const thread = await ana.query(api.board.thread, { board, id });
+    expect(thread?.root.attachments?.map((f) => f.id)).toEqual([mayas, bos]);
+  });
+
+  test("past the task's file limit, adding a file is refused with the file limit's words", async () => {
+    const { t, ana, id } = await setup();
+    const ten = [];
+    for (let i = 0; i < 10; i++) ten.push(await upload(t, ana, `f${i}.txt`));
+    await save(ana, id, "Ten files", { revision: 0, attachments: ten });
+    const extra = await upload(t, ana, "extra.txt");
+    const over = await errorOf(save(ana, id, "Eleven", { revision: 1, addAttachments: [extra] }));
+    expect(over).toMatchObject({ code: "too_large", status: 413 });
+    expect(over.message).toMatch(/files/);
+  });
+
+  test("who edited it last comes from its history, not a rename or the creator", async () => {
+    const { ana, bo, id } = await setup();
+    await ana.mutation(api.board.updateTask, { board, id, title: "Renamed" });
+    expect(await ana.query(api.taskDescription.get, { board, id })).toMatchObject({
+      editedBy: null,
+      editedAt: null,
+    });
+    await save(bo, id, "Bo's words", { revision: 0 });
+    expect((await ana.query(api.taskDescription.get, { board, id })).editedBy).toBe("user:bo");
   });
 
   test("the limit is 50,000 characters", async () => {
@@ -331,6 +385,19 @@ describe("editing a task root's text", () => {
       ["edit", "user:bo"],
     ]);
     expect(await eventTypes(t, id)).toContain("task.description_edited");
+  });
+
+  test("an edit naming the revision it read conflicts once the description was saved", async () => {
+    const { ana, bo, id } = await setup();
+    const read = (await bo.query(api.board.thread, { board, id }))!.root.revision;
+    // Ana types for a while: light saves, then more.
+    await save(ana, id, "Ana's work", { revision: 0, session: "s1" });
+    await save(ana, id, "Ana's work, more", { revision: 1, session: "s1" });
+    const refused = await errorOf(
+      bo.mutation(api.board.edit, { board, id, text: "Bo's old text", revision: read }),
+    );
+    expect(refused.code).toBe("revision_conflict");
+    expect((await ana.query(api.taskDescription.get, { board, id })).text).toBe("Ana's work, more");
   });
 });
 

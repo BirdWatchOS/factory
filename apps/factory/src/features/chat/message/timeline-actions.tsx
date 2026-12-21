@@ -30,6 +30,7 @@ import { useEditingStore } from "~/features/chat/composer/editing-store";
 import { useMessageMutations } from "~/features/chat/mutations";
 import { useActorNames } from "~/features/chat/queries";
 import { actorParts, type MessageView } from "~/lib/board";
+import { taskHeading } from "~/features/tasks/task-title";
 import { useNavigate } from "~/lib/router";
 import { messageAddress, taskSearch, threadSearch } from "~/lib/navigation";
 
@@ -204,9 +205,12 @@ export function TimelineActionsProvider({
     },
     reacted,
     canReact: (message) => rights.react && settled(message),
-    // A task's description is edited in place in the task panel (D153), not as a message.
+    // A titled task's description is edited in place in the task panel (D153), not as a
+    // message. An old task whose title is its text's first line keeps "Edit message".
     canEdit: (message) =>
-      settled(message) && isOwn(message, me) && !(message.task && message.re === null),
+      settled(message) &&
+      isOwn(message, me) &&
+      !(message.task && message.re === null && !taskHeading(message).legacy),
     canDelete: (message) => settled(message) && (isOwn(message, me) || rights.manage),
     linkTo: (message) => messageAddress(appOrigin(), board, message),
     plainText: (message) => mentionsAsNames(message.text),

@@ -1,7 +1,7 @@
 // "#" in a task description opens a picker of the board's open tasks (D153); picking one types
 // "#12 ", the plain reference every message understands (a link when it shows). Drawn by the
 // description editor with the composer's menu list.
-import { Extension } from "@tiptap/core";
+import { type Editor, Extension } from "@tiptap/core";
 import { PluginKey } from "@tiptap/pm/state";
 import { Suggestion } from "@tiptap/suggestion";
 
@@ -43,25 +43,50 @@ export function filterTasks<T extends { n: number; title: string }>(
     .map(({ task }) => task);
 }
 
+/** Where the / menu's "Link a task" put a "#": the picker opens there even at a line's start. */
+interface TaskReferenceStorage {
+  allowAt: number | null;
+}
+
+function storageOf(editor: Editor): TaskReferenceStorage | undefined {
+  return (editor.storage as unknown as { descriptionTaskReference?: TaskReferenceStorage })
+    .descriptionTaskReference;
+}
+
+/** Lets the # picker open for a "#" about to be typed at `pos` (the / menu's "Link a task"). */
+export function allowTaskPickerAt(editor: Editor, pos: number): void {
+  const storage = storageOf(editor);
+  if (storage) storage.allowAt = pos;
+}
+
 export function createTaskReference(trigger: TriggerStore) {
   return Extension.create({
     name: "descriptionTaskReference",
     priority: 200,
+    addStorage(): TaskReferenceStorage {
+      return { allowAt: null };
+    },
     addProseMirrorPlugins() {
+      const storage = this.storage as TaskReferenceStorage;
       return [
         Suggestion<unknown, TaskPick>({
           editor: this.editor,
           char: "#",
           pluginKey: new PluginKey("descriptionTaskReference"),
           allowedPrefixes: [" ", "\u00a0", "("],
-          // Not at the start of a line, where "# " is a heading shortcut.
+          // Not at the start of a line, where "# " is a heading shortcut, unless the / menu's
+          // "Link a task" put the "#" there.
           allow: (props) => {
             if (!allowOutsideCode(props)) return false;
             const $from = props.state.doc.resolve(props.range.from);
-            return $from.parentOffset > 0;
+            if ($from.parentOffset > 0) return true;
+            if (storage.allowAt === props.range.from) return true;
+            storage.allowAt = null;
+            return false;
           },
           items: () => [],
           command: ({ editor, range, props }) => {
+            storage.allowAt = null;
             editor.chain().focus().insertContentAt(range, taskReferenceText(props.n)).run();
           },
           render: suggestionRenderer(trigger, "task"),

@@ -183,13 +183,15 @@ describe("task panel body", () => {
     const html = panel(baseTask, "The **plan**", { title: "Ship it" });
     expect(html).toContain("data-task-description");
     expect(html).toContain("The **plan**");
-    expect(html).not.toContain('role="textbox"');
+    expect(html).not.toContain("Edit description");
     expect(panel(baseTask, "", { title: "Ship it" })).toContain("No description.");
   });
 
   it("offers the description for editing to people who may post", () => {
     const html = panel(baseTask, "", { title: "Ship it", canEdit: true });
-    expect(html).toContain('role="textbox"');
+    // A button for the keyboard and screen readers; the text itself is not a text box.
+    expect(html).toContain("Edit description");
+    expect(html).not.toContain('role="textbox"');
     expect(html).toContain("Add description…");
   });
 

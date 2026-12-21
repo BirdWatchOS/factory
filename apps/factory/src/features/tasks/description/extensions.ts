@@ -1,11 +1,21 @@
-// The task description editor's extensions and Markdown helpers, without React (D153): the
-// editor, the New task dialog and the tests build the same editor from here. Text goes in and out
-// as Markdown; headings 1-3, lists, checklists, code, quotes, dividers, links, images of the
-// task's own files, @mentions (stored as @[actor]), #task links, : emoji and the / menu. Every
-// Markdown shortcut types on here (# , - , 1. , [] , ``` , > , --- , **b** ...); the reply
-// composer keeps its own smaller set (features/chat/composer/editor-core.ts INPUT_RULES).
+// The task description editor's extensions and Markdown helpers, without React (D153): the task
+// panel's editor and the tests build the same editor from here (the New task dialog still has its
+// own box). Text goes in and out as Markdown; headings, lists, checklists, code, quotes, dividers,
+// links, images of the task's own files, @mentions (stored as @[actor]), #task links, : emoji and
+// the / menu. Markdown the editor does not model (raw HTML, comments, tables, footnotes, link
+// definitions) is kept exactly as written, shown read-only. Every Markdown shortcut types on here
+// (# , - , 1. , [] , ``` , > , --- , **b** ...); the reply composer keeps its own smaller set
+// (features/chat/composer/editor-core.ts INPUT_RULES).
 // After t3code@cba2f06 apps/web/src/components/ComposerPromptEditorTiptap.tsx.
-import { type Editor, Extension, type Extensions, mergeAttributes, Node } from "@tiptap/core";
+import {
+  type Editor,
+  Extension,
+  type Extensions,
+  type JSONContent,
+  type MarkdownToken,
+  mergeAttributes,
+  Node,
+} from "@tiptap/core";
 import Image from "@tiptap/extension-image";
 import { TaskItem, TaskList } from "@tiptap/extension-list";
 import { Placeholder } from "@tiptap/extensions";
@@ -94,6 +104,128 @@ export const UploadPlaceholder = Node.create({
   renderMarkdown: () => "",
 });
 
+// ---------- Markdown kept as written ----------
+
+/** Text the editor does not model, kept exactly as written. */
+function sourceOf(value: unknown): string {
+  return typeof value === "string" ? value : "";
+}
+
+/**
+ * A block of Markdown the editor does not model: raw HTML (<details>, comments), a table, link
+ * or footnote definitions. It is shown read-only, as its text, and written back unchanged, so an
+ * edit elsewhere never rewrites it. It can be deleted whole.
+ */
+export const RawBlock = Node.create({
+  name: "descriptionRaw",
+  group: "block",
+  atom: true,
+  selectable: true,
+  markdownTokenName: "html",
+  addAttributes() {
+    return { source: { default: "" } };
+  },
+  parseHTML: () => [
+    {
+      tag: "pre[data-description-raw]",
+      getAttrs: (element) => ({ source: (element as HTMLElement).textContent ?? "" }),
+    },
+  ],
+  renderHTML({ node }) {
+    return [
+      "pre",
+      { "data-description-raw": "", class: "description-raw", contenteditable: "false" },
+      sourceOf(node.attrs.source),
+    ];
+  },
+  parseMarkdown: (token: MarkdownToken) => rawBlock(token),
+  renderMarkdown: (node: { attrs?: { source?: unknown } }) => sourceOf(node.attrs?.source),
+});
+
+function rawBlock(token: MarkdownToken): JSONContent[] {
+  const source = sourceOf(token.raw).replace(/\s+$/, "");
+  return source === "" ? [] : [{ type: "descriptionRaw", attrs: { source } }];
+}
+
+/** Tables are not in this release: a table is kept as written (RawBlock). */
+const RawTable = Extension.create({
+  name: "descriptionRawTable",
+  markdownTokenName: "table",
+  parseMarkdown: (token: MarkdownToken) => rawBlock(token),
+});
+
+/** Link and footnote definitions, one or more lines in a row: "[ref]: url", "[^1]: note". */
+const DEFINITIONS = /^(?: {0,3}\[[^\]\n]+\]:[^\n]*(?:\n(?: {2,}|\t)[^\n]*)*(?:\n|$))+/;
+
+/**
+ * Definitions are kept as written (RawBlock). Taken before Markdown reads them, so a reference
+ * ("[doc][ref]", "[^1]") is never rewritten into an inline link.
+ */
+const RawDefinitions = Extension.create({
+  name: "descriptionRawDefinitions",
+  markdownTokenName: "descriptionDefinitions",
+  markdownTokenizer: {
+    name: "descriptionDefinitions",
+    level: "block",
+    // Only where a block starts, never in the middle of a paragraph.
+    start: (src: string) => (DEFINITIONS.test(src) ? 0 : -1),
+    tokenize: (src: string) => {
+      const match = DEFINITIONS.exec(src);
+      return match ? { type: "descriptionDefinitions", raw: match[0] } : undefined;
+    },
+  },
+  parseMarkdown: (token: MarkdownToken) => rawBlock(token),
+});
+
+/**
+ * Inline text the editor does not model: an HTML tag or comment (<kbd>, <u>, <!-- -->), an
+ * autolink ("<https://…>"), a footnote reference ("[^1]") or a reference link ("[doc][ref]").
+ * Shown read-only, written back unchanged.
+ */
+const INLINE_RAW =
+  /^(?:<[A-Za-z][A-Za-z0-9+.-]{1,31}:[^\s<>]*>|<[^\s<>@]+@[^\s<>@]+>|<!--[\s\S]*?-->|<\/?[A-Za-z][A-Za-z0-9-]*(?:\s+[A-Za-z_:][\w.:-]*(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))?)*\s*\/?>|\[\^[^\]\s]+\]|\[[^\]\n]*\]\[[^\]\n]*\])/;
+
+export const RawInline = Node.create({
+  name: "descriptionRawInline",
+  group: "inline",
+  inline: true,
+  atom: true,
+  selectable: true,
+  addAttributes() {
+    return { source: { default: "" } };
+  },
+  parseHTML: () => [
+    {
+      tag: "span[data-description-raw]",
+      getAttrs: (element) => ({ source: (element as HTMLElement).textContent ?? "" }),
+    },
+  ],
+  renderHTML({ node }) {
+    return [
+      "span",
+      { "data-description-raw": "", class: "description-raw-inline", contenteditable: "false" },
+      sourceOf(node.attrs.source),
+    ];
+  },
+  markdownTokenizer: {
+    name: "descriptionRawInline",
+    level: "inline",
+    start: (src: string) => {
+      const match = /<|\[/.exec(src);
+      return match ? match.index : -1;
+    },
+    tokenize: (src: string) => {
+      const match = INLINE_RAW.exec(src);
+      return match ? { type: "descriptionRawInline", raw: match[0] } : undefined;
+    },
+  },
+  parseMarkdown: (token: MarkdownToken) => ({
+    type: "descriptionRawInline",
+    attrs: { source: sourceOf(token.raw) },
+  }),
+  renderMarkdown: (node: { attrs?: { source?: unknown } }) => sourceOf(node.attrs?.source),
+});
+
 /** "#12" as a link-looking reference while editing; it stays plain text in the Markdown. */
 const TASK_REFERENCE = /(?<![\p{L}\p{N}_&#/@-])#(\d{1,9})(?![\p{L}\p{N}_])/gu;
 
@@ -145,7 +277,7 @@ export interface DescriptionExtensionConfig {
 export function descriptionExtensions(config: DescriptionExtensionConfig): Extensions {
   return [
     StarterKit.configure({
-      heading: { levels: [1, 2, 3] },
+      heading: { levels: [1, 2, 3, 4, 5, 6] },
       underline: false,
       link: {
         openOnClick: false,
@@ -158,6 +290,10 @@ export function descriptionExtensions(config: DescriptionExtensionConfig): Exten
     TaskItem.configure({ nested: true }),
     FileImage,
     UploadPlaceholder,
+    RawBlock,
+    RawTable,
+    RawDefinitions,
+    RawInline,
     DescriptionMarkdown,
     Placeholder.configure({ placeholder: () => config.placeholder() }),
     createMention(config.trigger),
@@ -171,43 +307,9 @@ export function descriptionExtensions(config: DescriptionExtensionConfig): Exten
 /** A GFM table's delimiter row: "| --- | :-: |". */
 const TABLE_DELIMITER = /^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)+\|?\s*$/;
 
-/** Whether Markdown text has a table, which the editor cannot hold yet. */
+/** Whether Markdown text has a table, which the editor keeps as written. */
 export function hasTable(markdown: string): boolean {
   return markdown.split("\n").some((line) => TABLE_DELIMITER.test(line));
-}
-
-/**
- * Tables are not in this release: each table (its header, delimiter and rows) is kept as text in
- * a code block, so nothing is dropped. Fenced code is left alone.
- */
-export function tablesAsCode(markdown: string): string {
-  const lines = markdown.split("\n");
-  const out: string[] = [];
-  let fence: string | null = null;
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i]!;
-    const marker = /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1];
-    if (fence) {
-      out.push(line);
-      if (marker && marker[0] === fence[0] && marker.length >= fence.length) fence = null;
-      continue;
-    }
-    if (marker) {
-      fence = marker;
-      out.push(line);
-      continue;
-    }
-    const next = lines[i + 1];
-    if (line.includes("|") && next !== undefined && TABLE_DELIMITER.test(next)) {
-      let end = i + 2;
-      while (end < lines.length && lines[end]!.includes("|") && lines[end]!.trim() !== "") end++;
-      out.push("```", ...lines.slice(i, end), "```");
-      i = end - 1;
-      continue;
-    }
-    out.push(line);
-  }
-  return out.join("\n");
 }
 
 /** The editor's text, ready to save. */
@@ -219,15 +321,40 @@ export function getDescriptionMarkdown(editor: Editor): string {
 export function normalizeDescription(editor: Editor, markdown: string): string {
   const manager = editor.markdown;
   return manager
-    ? tidyMarkdown(manager.serialize(manager.parse(tablesAsCode(markdown))))
+    ? tidyMarkdown(manager.serialize(manager.parse(markdown)))
     : tidyMarkdown(markdown);
 }
 
-/** Replaces the text without counting it as a change. */
+/**
+ * Puts other text in the editor (someone else's save, or a merge) without counting it as the
+ * person's change: only the part that differs is replaced, so the caret, the selection and what
+ * the person typed keep their places, and Undo never takes the other text back out (it is kept
+ * out of the undo history).
+ */
 export function loadDescription(editor: Editor, markdown: string): void {
-  editor.commands.setContent(tablesAsCode(markdown), {
-    contentType: "markdown",
-    emitUpdate: false,
+  const manager = editor.markdown;
+  if (!manager) {
+    editor.commands.setContent(markdown, { contentType: "markdown", emitUpdate: false });
+    return;
+  }
+  const next = editor.schema.nodeFromJSON(manager.parse(markdown));
+  editor.commands.command(({ tr, state }) => {
+    const start = tr.doc.content.findDiffStart(next.content);
+    if (start === null) return true;
+    const ends = tr.doc.content.findDiffEnd(next.content);
+    let endA = ends?.a ?? tr.doc.content.size;
+    let endB = ends?.b ?? next.content.size;
+    // Repeated text can make the two ends cross: move both past the start.
+    const overlap = start - Math.min(endA, endB);
+    if (overlap > 0) {
+      endA += overlap;
+      endB += overlap;
+    }
+    tr.replace(start, endA, next.slice(start, endB));
+    tr.setMeta("addToHistory", false);
+    tr.setMeta("preventUpdate", true);
+    if (state.storedMarks) tr.setStoredMarks(state.storedMarks);
+    return true;
   });
 }
 

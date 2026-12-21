@@ -1,5 +1,7 @@
 // The description editor's Markdown: every block it holds comes back out as the Markdown it came
-// in as, and the shortcuts type the blocks. The editor runs headless, as in the composer's tests.
+// in as, Markdown it does not model comes back exactly as written, other people's text loads
+// without joining the undo history, and the shortcuts type the blocks. The editor runs headless,
+// as in the composer's tests.
 import { Editor, type JSONContent } from "@tiptap/core";
 import { Selection } from "@tiptap/pm/state";
 import { afterEach, describe, expect, it } from "vitest";
@@ -13,9 +15,9 @@ import {
   hasTable,
   loadDescription,
   normalizeDescription,
-  tablesAsCode,
 } from "./extensions";
 import { fileContent } from "./file-image";
+import { runSlashItem } from "./slash-menu";
 
 const EMPTY_DOC: JSONContent = { type: "doc", content: [{ type: "paragraph" }] };
 const open: Editor[] = [];
@@ -67,9 +69,46 @@ const ROUND_TRIP: Array<[string, string]> = [
   ["file link", "[notes.txt](/api/files/att_abcdefghijklmnop)"],
 ];
 
+/** What agents write that the editor does not model: it must come back exactly. */
+const KEPT_AS_WRITTEN: Array<[string, string]> = [
+  ["heading 4", "#### Acceptance criteria"],
+  ["headings 5 and 6", "##### Five\n\n###### Six"],
+  ["details block", "<details><summary>More</summary>\n\nInside\n\n</details>"],
+  ["one-piece details block", "<details>\n<summary>More</summary>\nInside\n</details>"],
+  ["hidden comment", "<!-- note for agents -->"],
+  ["inline HTML", "Use <kbd>Ctrl</kbd> to <u>pick</u>."],
+  ["footnote", "Note[^1].\n\n[^1]: footnote"],
+  ["footnotes in a row", "One[^1] two[^2].\n\n[^1]: one\n[^2]: two\n    more"],
+  ["table", "| a | b |\n| --- | --- |\n| 1 | 2 |"],
+  ["table between paragraphs", "Before\n\n| a | b |\n| --- | --- |\n| 1 | 2 |\n\nAfter"],
+  ["reference link", "See [the doc][ref].\n\n[ref]: https://example.com"],
+  ["autolink", "Mail <me@example.com> or see <https://example.com>."],
+  ["HTML in a list", "- item <b>bold</b>\n- two"],
+  ["HTML in code", "`<kbd>` and\n\n```html\n<div>\n```"],
+];
+
 describe("the description's Markdown", () => {
   it.each(ROUND_TRIP)("keeps a %s", (_name, markdown) => {
     expect(getDescriptionMarkdown(makeEditor(markdown))).toBe(markdown);
+  });
+
+  it.each(KEPT_AS_WRITTEN)("keeps a %s exactly as written", (_name, markdown) => {
+    expect(getDescriptionMarkdown(makeEditor(markdown))).toBe(markdown);
+  });
+
+  it("keeps what it does not model when the person edits elsewhere", () => {
+    const markdown =
+      "#### Acceptance criteria\n\n- [ ] one\n\n<details>\n<summary>x</summary>\ny\n</details>\n\n| a |\n| - |\n| 1 |";
+    const editor = makeEditor(markdown);
+    let at = -1;
+    editor.state.doc.descendants((node, pos) => {
+      if (node.type.name === "taskItem") at = pos;
+    });
+    editor.commands.command(({ tr }) => {
+      tr.setNodeAttribute(at, "checked", true);
+      return true;
+    });
+    expect(getDescriptionMarkdown(editor)).toBe(markdown.replace("- [ ] one", "- [x] one"));
   });
 
   it("normalizes stored text the way the editor writes it", () => {
@@ -77,14 +116,9 @@ describe("the description's Markdown", () => {
     expect(normalizeDescription(editor, "* one\n* two")).toBe("- one\n- two");
   });
 
-  it("keeps a table as text in a code block", () => {
-    const table = "| a | b |\n| --- | --- |\n| 1 | 2 |";
-    expect(hasTable(table)).toBe(true);
-    expect(tablesAsCode(`Before\n\n${table}\n\nAfter`)).toBe(
-      `Before\n\n\`\`\`\n${table}\n\`\`\`\n\nAfter`,
-    );
-    expect(tablesAsCode("```\n| a |\n| - |\n```")).toBe("```\n| a |\n| - |\n```");
-    expect(getDescriptionMarkdown(makeEditor(table))).toBe(`\`\`\`\n${table}\n\`\`\``);
+  it("finds a pasted table, which it keeps as written", () => {
+    expect(hasTable("| a | b |\n| --- | --- |\n| 1 | 2 |")).toBe(true);
+    expect(hasTable("a | b")).toBe(false);
   });
 
   it("writes no Markdown for an upload in progress", () => {
@@ -115,6 +149,57 @@ describe("the description's Markdown", () => {
     expect(fileIdOfSrc("/api/files/att_abcdefghijklmnop?s=x")).toBe("att_abcdefghijklmnop");
     expect(fileIdOfSrc("https://evil.example/a.png")).toBeNull();
     expect(fileIdOfSrc("/api/files/../secret")).toBeNull();
+  });
+});
+
+describe("other people's text", () => {
+  function typeAtEnd(editor: Editor, text: string) {
+    editor.commands.setTextSelection(Selection.atEnd(editor.state.doc).from);
+    editor.commands.command(({ tr }) => {
+      tr.insertText(text);
+      return true;
+    });
+  }
+
+  it("loads in place without joining the undo history", () => {
+    const editor = makeEditor("Mine");
+    typeAtEnd(editor, " word");
+    loadDescription(editor, "Theirs\n\nMine word");
+    expect(getDescriptionMarkdown(editor)).toBe("Theirs\n\nMine word");
+    // Undo takes back the person's own word, never the other person's paragraph.
+    editor.commands.undo();
+    expect(getDescriptionMarkdown(editor)).toBe("Theirs\n\nMine");
+  });
+
+  it("keeps the caret on the same text when lines are added above it", () => {
+    const editor = makeEditor("First\n\nSecond line");
+    typeAtEnd(editor, "!");
+    const { from } = editor.state.selection;
+    expect(editor.state.doc.textBetween(from - 5, from)).toBe("line!");
+    loadDescription(editor, "New top\n\nFirst\n\nSecond line!");
+    const after = editor.state.selection.from;
+    expect(editor.state.doc.textBetween(after - 5, after)).toBe("line!");
+  });
+
+  it("changes nothing when the text is the same", () => {
+    const editor = makeEditor("Same");
+    const before = editor.state.doc;
+    loadDescription(editor, "Same");
+    expect(editor.state.doc).toBe(before);
+  });
+});
+
+describe("the / menu's Link a task", () => {
+  it("opens the # picker at the start of a line", () => {
+    const editor = makeEditor();
+    runSlashItem(editor, { from: 1, to: 1 }, "task", { openFilePicker: () => {} });
+    const picker = editor.state.plugins.find((plugin) =>
+      (plugin.spec.key as { key?: string } | undefined)?.key?.startsWith(
+        "descriptionTaskReference",
+      ),
+    );
+    expect(editor.state.doc.textContent).toBe("#");
+    expect((picker?.getState(editor.state) as { active?: boolean } | undefined)?.active).toBe(true);
   });
 });
 

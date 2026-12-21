@@ -466,8 +466,9 @@ function sameList(a: readonly string[], b: readonly string[]): boolean {
  *
  * A task root is the task's description (D153): anyone who may post in the task edits it, as in
  * Linear, and new text goes through the description's save (lib/description.ts), with its
- * history. `revision` here is the message's, as before; the description's own revision is
- * checked by its own route (POST tasks/<id>/description).
+ * history. `revision` here is the message's: every description save raises it too, so an edit
+ * that names the revision it read conflicts when anyone saved the description since. The
+ * description's own revision is checked by its own route (POST tasks/<id>/description).
  */
 export async function editMessage(
   w: BoardWrite,

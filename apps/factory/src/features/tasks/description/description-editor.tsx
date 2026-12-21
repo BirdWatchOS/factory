@@ -2,7 +2,9 @@
 // (use-description-save.ts), with a / menu, # task links, @mentions, checklists, images and files.
 // Loaded lazily by task-description.tsx, so opening a task loads no editor code. On desktop a
 // small toolbar floats over selected text; at phone width a fixed toolbar sits above the
-// keyboard instead and the / menu opens above it. Escape leaves the editor and saves.
+// keyboard instead and the / menu opens above it. Escape leaves the editor and saves. Other
+// people's text comes in as a change of only the part that differs (extensions.ts
+// loadDescription), so the caret stays put and Undo never takes their text out.
 // After t3code@cba2f06 apps/web/src/components/ComposerPromptEditorTiptap.tsx.
 import { toastManager } from "@birdwatch/factory-ui/src/components/toast";
 import { Button } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/button";
@@ -31,6 +33,7 @@ import {
 } from "lucide-react";
 import {
   type CSSProperties,
+  type ReactNode,
   type Ref,
   useEffect,
   useImperativeHandle,
@@ -57,7 +60,7 @@ import {
 import { useAttachPicker } from "~/features/files/attach-button";
 import { useFileDrop } from "~/features/files/drop-target";
 import { useFilesEnabled } from "~/features/files/files-settings";
-import { takePastedFiles } from "~/features/files/intake";
+import { type Picked, takePastedFiles } from "~/features/files/intake";
 import { taskQueries } from "~/features/tasks/queries";
 import { taskTitle } from "~/features/tasks/task-title";
 import { api } from "~/lib/api";
@@ -69,9 +72,9 @@ import {
   loadDescription,
   looksLikeDescriptionMarkdown,
   normalizeDescription,
-  tablesAsCode,
 } from "./extensions";
 import { createFileInserter, type FileInserter } from "./file-image";
+import { mergeDescriptions } from "./merge";
 import { filterSlashItems, type SlashStorage } from "./slash-menu";
 import { filterTasks } from "./task-ref-suggestion";
 import {
@@ -93,12 +96,26 @@ export interface DescriptionEditorHandle {
   dirty: () => boolean;
   /** Puts a history version's text in and saves it as a restore. */
   restore: (text: string, version: string) => Promise<void>;
+  /** Whether the editor is there to type in. */
+  ready: () => boolean;
+  /** Puts the caret in the editor. */
+  focus: () => void;
+  /** The editor's text now (Compare shows it as yours). */
+  draft: () => string;
   /** Compare → Keep mine. */
   keepMine: () => void;
-  /** Compare → Use theirs. */
-  useTheirs: () => void;
+  /** Compare → Use theirs. Throws when the draft could not be kept in history. */
+  useTheirs: () => Promise<void>;
   /** Compare → Edit theirs: their text in the editor, the draft beside it to copy from. */
-  editTheirs: () => void;
+  editTheirs: () => Promise<void>;
+}
+
+/** How the person came in before the editor loaded: where they clicked, and what they typed. */
+export interface DescriptionEntry {
+  /** The click's place in the window, or null for the end of the text (Tab, Enter). */
+  at: { x: number; y: number } | null;
+  /** Keys typed while the editor loaded ("/" opens the menu). */
+  typed: string;
 }
 
 export interface DescriptionEditorProps {
@@ -106,10 +123,12 @@ export interface DescriptionEditorProps {
   id: string;
   /** The server's description: the editor takes a newer one when it has nothing unsaved. */
   server: DescriptionView;
-  /** The task root's files, sent with a save that adds one. */
+  /** The task root's files, so a new one is refused past the task's file limit. */
   files: readonly string[];
-  /** Put the caret in at once (the person clicked or tabbed in). */
-  focus: boolean;
+  /** Put the caret in at once (the person clicked or tabbed in), or null to load quietly. */
+  entry: DescriptionEntry | null;
+  /** Shown until the editor has drawn its first frame (the read-only view). */
+  fallback: ReactNode;
   /** Status changes, for the status line under the editor. */
   onStatus: (status: SaveStatus) => void;
   /** A confirmed save. */
@@ -134,12 +153,43 @@ function insideCode(view: EditorView): boolean {
   return code !== undefined && code.isInSet(view.state.storedMarks ?? $from.marks()) !== undefined;
 }
 
-/** Keeps the caret at the same text offset when the whole text is replaced. */
-function replaceKeepingCaret(editor: Editor, markdown: string): void {
-  const at = editor.state.selection.from;
-  loadDescription(editor, markdown);
-  const max = editor.state.doc.content.size;
-  editor.commands.setTextSelection(Math.max(0, Math.min(at, max - 1)));
+/**
+ * Puts other text in the editor (extensions.ts loadDescription). Mid-composition (an IME), it
+ * waits for the composition to end, then merges what was composed meanwhile and reports it as a
+ * change (`onLater`).
+ */
+function replaceText(editor: Editor, markdown: string, onLater: () => void): void {
+  if (editor.isDestroyed) return;
+  if (!editor.view.composing) {
+    loadDescription(editor, markdown);
+    return;
+  }
+  const before = getDescriptionMarkdown(editor);
+  const dom = editor.view.dom;
+  const done = () => {
+    dom.removeEventListener("compositionend", done);
+    // After the composition's own change.
+    setTimeout(() => {
+      if (editor.isDestroyed) return;
+      const merged = mergeDescriptions(before, markdown, getDescriptionMarkdown(editor));
+      loadDescription(editor, merged.ok ? merged.text : markdown);
+      onLater();
+    }, 0);
+  };
+  dom.addEventListener("compositionend", done);
+}
+
+/** Puts the caret where the person clicked (or at the end) and types what they typed meanwhile. */
+function enter(editor: Editor, entry: DescriptionEntry): void {
+  if (editor.isDestroyed) return;
+  const pos = entry.at ? editor.view.posAtCoords({ left: entry.at.x, top: entry.at.y }) : null;
+  if (pos) editor.chain().focus().setTextSelection(pos.pos).run();
+  else editor.commands.focus("end");
+  if (entry.typed !== "") {
+    // Typed as text input, so the / and # menus open as they would.
+    const { from, to } = editor.state.selection;
+    editor.view.dispatch(editor.state.tr.insertText(entry.typed, from, to));
+  }
 }
 
 /** A session ID for this editor: the server keeps one conflict draft per session. */
@@ -205,13 +255,15 @@ function SlashMenu({
   trigger,
   editor,
   anchor,
+  files,
 }: {
   state: TriggerState;
   trigger: TriggerStore;
   editor: Editor;
   anchor: HTMLElement | null;
+  files: boolean;
 }) {
-  const items = filterSlashItems(state.query);
+  const items = filterSlashItems(state.query, { files });
   const ids = items.map((item) => item.id);
   const { activeId, setActive } = useHighlight(state.query, ids);
   const pick = (id: string) => state.pick({ id });
@@ -249,11 +301,13 @@ function DescriptionMenus({
   editor,
   trigger,
   anchor,
+  files,
 }: {
   board: string;
   editor: Editor;
   trigger: TriggerStore;
   anchor: HTMLElement | null;
+  files: boolean;
 }) {
   const state = useTriggerState(trigger);
   if (!state) return null;
@@ -263,7 +317,9 @@ function DescriptionMenus({
     );
   }
   if (state.kind === "slash") {
-    return <SlashMenu anchor={anchor} editor={editor} state={state} trigger={trigger} />;
+    return (
+      <SlashMenu anchor={anchor} editor={editor} files={files} state={state} trigger={trigger} />
+    );
   }
   return <SuggestionMenu anchor={anchor} editor={editor} trigger={trigger} />;
 }
@@ -519,7 +575,8 @@ export default function DescriptionEditor({
   id,
   server,
   files,
-  focus,
+  entry,
+  fallback,
   onStatus,
   onSaved,
   onLeave,
@@ -542,18 +599,22 @@ export default function DescriptionEditor({
   const saver = useRef<DescriptionSaver | null>(null);
   const inserter = useRef<FileInserter | null>(null);
   const filesRef = useRef(files);
+  const filesOn = useRef(filesEnabled);
   const lastHint = useRef(0);
   const dropAt = useRef<number | null>(null);
+  const entered = useRef(false);
+  const editorRef = useRef<Editor | null>(null);
   useEffect(() => {
     filesRef.current = files;
-  }, [files]);
+    filesOn.current = filesEnabled;
+  }, [files, filesEnabled]);
 
   const status = useStableCallback(onStatus);
   const saved = useStableCallback(onSaved);
   const leave = useStableCallback(onLeave);
 
   const picker = useAttachPicker((picked) =>
-    inserter.current?.insert({ files: picked, folders: [] }),
+    inserter.current?.insert({ files: picked, folders: [] } satisfies Picked),
   );
 
   const sendEditingHint = useStableCallback(() => {
@@ -606,7 +667,8 @@ export default function DescriptionEditor({
           plainPaste = false;
           const data = event.clipboardData;
           if (!data) return false;
-          if (data.files.length > 0 && inserter.current) {
+          // With files turned off, a pasted file is not taken; text still pastes.
+          if (data.files.length > 0 && inserter.current && filesOn.current) {
             const picked = takePastedFiles(data);
             if (picked) {
               event.preventDefault();
@@ -620,8 +682,10 @@ export default function DescriptionEditor({
           const editor = editorOf(view);
           if (!editor) return false;
           event.preventDefault();
-          if (hasTable(text)) toastManager.add({ type: "info", title: "Tables are kept as text." });
-          return editor.commands.insertContent(tablesAsCode(text), { contentType: "markdown" });
+          if (hasTable(text)) {
+            toastManager.add({ type: "info", title: "Tables aren't supported yet; kept as text." });
+          }
+          return editor.commands.insertContent(text, { contentType: "markdown" });
         },
       },
     };
@@ -631,7 +695,7 @@ export default function DescriptionEditor({
     immediatelyRender: false,
     shouldRerenderOnTransaction: false,
     autofocus: false,
-    content: tablesAsCode(server.text),
+    content: server.text,
     contentType: "markdown",
     extensions: setup.extensions,
     editorProps: setup.editorProps,
@@ -641,39 +705,46 @@ export default function DescriptionEditor({
       if (storage.descriptionSlash) {
         storage.descriptionSlash.actions = { openFilePicker: () => picker.open() };
       }
-      if (hasTable(server.text)) {
-        toastManager.add({ type: "info", title: "Tables in this description are kept as text." });
-      }
       const normalize = (text: string) => normalizeDescription(created, text);
       inserter.current = createFileInserter({
         editor: () => created,
         board,
         id,
-        onAdded: () => saver.current?.change(getDescriptionMarkdown(created)),
+        existing: () => filesRef.current,
+        onAdded: () => saver.current?.change(),
       });
       saver.current = new DescriptionSaver({
         board,
         id,
         session,
+        newSession,
         base: { text: getDescriptionMarkdown(created), revision: server.revision },
         normalize,
+        read: () => getDescriptionMarkdown(created),
         send: (args) => call("action", api.taskDescription.save, args),
         sendOnLeave: (args) => callOnLeave("action", api.taskDescription.save, args),
-        files: () => {
+        // Only the files to add: the server adds them to the task's list as it is then.
+        addFiles: () => {
           const added = inserter.current?.added() ?? [];
-          if (added.length === 0) return undefined;
-          return [...new Set([...filesRef.current, ...added])];
+          return added.length === 0 ? undefined : [...added];
         },
         onFilesSaved: (sent) => inserter.current?.saved(sent),
-        replaceText: (text) => replaceKeepingCaret(created, text),
+        onFilesRefused: (message) => {
+          inserter.current?.drop();
+          toastManager.add({
+            type: "error",
+            title: "The file was not added to the task",
+            description: message,
+          });
+        },
+        replaceText: (text) => replaceText(created, text, () => saver.current?.change()),
         onStatus: (next) => status(next),
         onSaved: (answer) => saved(answer.description),
       });
-      if (focus) requestAnimationFrame(() => created.commands.focus("end"));
     },
-    onUpdate: ({ editor: updated }) => {
-      const text = getDescriptionMarkdown(updated);
-      saver.current?.change(text);
+    onUpdate: () => {
+      // Marked as changed; the Markdown is read when a save needs it.
+      saver.current?.change();
       sendEditingHint();
     },
     onFocus: () => setFocused(true),
@@ -683,10 +754,24 @@ export default function DescriptionEditor({
     },
   });
 
-  // The page going away: save with keepalive (a big one stays in the stored draft).
+  useEffect(() => {
+    editorRef.current = editor;
+  }, [editor]);
+
+  // The person clicked or typed before the editor loaded: the caret goes there, once the editor
+  // has drawn.
+  useEffect(() => {
+    if (!editor || !entry || entered.current) return;
+    entered.current = true;
+    const frame = requestAnimationFrame(() => enter(editor, entry));
+    return () => cancelAnimationFrame(frame);
+  }, [editor, entry]);
+
+  // The tab hidden: save now. The page going away: save with keepalive (a big one stays in the
+  // stored draft).
   useEffect(() => {
     const hidden = () => {
-      if (document.visibilityState === "hidden") saver.current?.leave();
+      if (document.visibilityState === "hidden") void saver.current?.flush();
     };
     const pagehide = () => saver.current?.leave();
     document.addEventListener("visibilitychange", hidden);
@@ -711,7 +796,7 @@ export default function DescriptionEditor({
   useEffect(() => {
     if (!editor || !saver.current) return;
     const text = saver.current.serverChanged(server);
-    if (text !== null) replaceKeepingCaret(editor, text);
+    if (text !== null) replaceText(editor, text, () => saver.current?.change());
   }, [editor, server]);
 
   useImperativeHandle(
@@ -721,13 +806,20 @@ export default function DescriptionEditor({
       restore: async (text: string, version: string) => {
         await saver.current?.restore(text, version);
       },
+      ready: () => editorRef.current !== null && !editorRef.current.isDestroyed,
+      focus: () => editorRef.current?.commands.focus(),
+      draft: () => saver.current?.text ?? "",
       keepMine: () => saver.current?.keepMine(),
-      useTheirs: () => saver.current?.useTheirs(),
-      editTheirs: () => {
-        const current = saver.current?.current;
-        if (current?.kind !== "conflict") return;
-        setTheirsDraft(current.mine);
-        saver.current?.useTheirs();
+      useTheirs: async () => {
+        await saver.current?.useTheirs();
+      },
+      editTheirs: async () => {
+        const current = saver.current;
+        if (current?.current.kind !== "conflict") return;
+        // What was typed since the conflict too.
+        const mine = current.text;
+        await current.useTheirs();
+        setTheirsDraft(mine);
       },
     }),
     [],
@@ -782,6 +874,7 @@ export default function DescriptionEditor({
           </Button>
         </div>
       ) : null}
+      {editor ? null : fallback}
       <EditorContent editor={editor} />
       <div
         aria-hidden="true"
@@ -794,9 +887,10 @@ export default function DescriptionEditor({
       {editor ? (
         <>
           <DescriptionMenus
-            board={board}
             anchor={phone && toolbar ? toolbar : caret}
+            board={board}
             editor={editor}
+            files={filesEnabled}
             trigger={trigger}
           />
           {phone ? null : (

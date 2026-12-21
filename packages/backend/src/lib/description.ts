@@ -6,7 +6,12 @@
 //   edit or a file change never makes a description save conflict.
 // - A save sends the revision its draft started from. A stale one is refused (409
 //   revision_conflict, with the current text), and the refused draft is kept as a conflict_draft
-//   version first, so nothing is lost; one per editing session, updated in place.
+//   version first, so nothing is lost; one per editing session, updated in place. A stale save
+//   of the text the description already has is no conflict (a retry, or a save sent twice as the
+//   page went away). A later save of the same session that succeeds (a merge, Keep mine) clears
+//   that session's conflict draft: its text is in the saved one.
+// - Every description save raises the root message's revision too, so an edit through
+//   PATCH messages/<id> or edit_message that names the revision it read conflicts as well.
 // - Squashing: a save by the same author within 10 minutes of the start of their open edit
 //   version, with no other version since, continues that version instead of adding one.
 // - A light save (lightSave) only continues the open version, with the same files and mentions:
@@ -72,6 +77,11 @@ export interface SaveInput {
   revision?: number;
   /** The task root's files after the save, in order. Left out, they stay as they are. */
   attachments?: string[];
+  /**
+   * Files to add to the task root's list as it is when the save runs (the web editor's new
+   * images), so a file someone else attached or removed meanwhile is not undone.
+   */
+  addAttachments?: string[];
   /** The editor's session: one conflict draft per session. */
   session?: string | null;
   /** Restores this version: a new restore version, with its files back on the task. */
@@ -153,13 +163,12 @@ async function openVersion(
   );
 }
 
+/**
+ * Who edited the description last comes from its history only: the root's editedAt also moves
+ * when the task is renamed, and its author is the task's creator.
+ */
 function viewOf(root: Message, task: Task, open: TaskDescriptionVersion | null): DescriptionView {
-  const edited =
-    open && open.kind !== "created"
-      ? { by: open.author, at: open.savedAt }
-      : root.editedAt !== null
-        ? { by: root.author.actor, at: root.editedAt }
-        : null;
+  const edited = open && open.kind !== "created" ? { by: open.author, at: open.savedAt } : null;
   return {
     id: String(root.n),
     text: root.text,
@@ -259,6 +268,28 @@ async function keepConflictDraft(
     restoredFrom: null,
   });
   await prune(db, board, n, null);
+}
+
+/** A save that succeeded clears its session's conflict draft: its text is in the saved one. */
+async function clearSessionDraft(
+  db: Db,
+  board: Board,
+  n: number,
+  actor: string,
+  session: string | null | undefined,
+): Promise<void> {
+  if (!session) return;
+  await db.exec(
+    sql`delete from task_description_versions
+        where board_id = ${board.id} and task_n = ${n} and kind = 'conflict_draft'
+          and author = ${actor} and editing_session = ${session}`,
+  );
+}
+
+/** The root's files after a save: the full list sent, or the current list plus those added. */
+function filesAfter(files: readonly string[], input: SaveInput): string[] {
+  if (input.attachments !== undefined) return input.attachments;
+  return input.addAttachments ? union(files, input.addAttachments) : [...files];
 }
 
 function conflict(current: DescriptionView, revision: number): SaveOutcome {
@@ -455,25 +486,32 @@ export async function lightSave(
   const text = checkText(input.text);
   const now = Date.now();
   const files = await rootFiles(db, board, n);
-  const after = input.attachments ?? files;
+  const after = filesAfter(files, input);
   checkAttachmentList(after);
   const open = await openVersion(db, board, n);
   const revision = task.descriptionRevision ?? 0;
-  if (input.revision !== undefined && input.revision !== revision) {
+  const unchanged = text === root.text && sameList(after, files) && !input.restoredFrom;
+  if (input.revision !== undefined && input.revision !== revision && !unchanged) {
     await keepConflictDraft(db, board, n, caller.actor, { ...input, text }, after, now);
     return conflict(viewOf(root, task, open), input.revision);
   }
   if (!sameList(after, files) || input.restoredFrom) return { kind: "board_write" };
   const resolved = await resolveMentions({ db, board }, text, check.LIMITS.taskDescription);
   if (resolved.text === root.text) {
+    await clearSessionDraft(db, board, n, caller.actor, input.session);
     return { kind: "saved", description: viewOf(root, task, open), version: open?.id ?? "" };
   }
   if (!sameSet(resolved.mentions, root.mentions) || !continues(open, caller.actor, now, input)) {
     return { kind: "board_write" };
   }
   const next = revision + 1;
-  await db.patch("messages", root.id, { text: resolved.text, editedAt: now });
+  await db.patch("messages", root.id, {
+    text: resolved.text,
+    editedAt: now,
+    revision: root.revision + 1,
+  });
   await db.patch("tasks", task.id, { descriptionRevision: next });
+  await clearSessionDraft(db, board, n, caller.actor, input.session);
   const version = await writeVersion(
     db,
     board,
@@ -521,11 +559,15 @@ export async function writeDescription(
   const restored = input.restoredFrom
     ? await restoredVersion(db, w.board, n, input.restoredFrom)
     : null;
-  const after = input.attachments ?? (restored ? union(files, restored.files) : files);
+  const current = restored ? union(files, restored.files) : files;
+  const after =
+    input.attachments ??
+    (input.addAttachments ? union(current, input.addAttachments) : [...current]);
   checkAttachmentList(after);
   const open = await openVersion(db, w.board, n);
   const revision = task.descriptionRevision ?? 0;
-  if (input.revision !== undefined && input.revision !== revision) {
+  const unchanged = text === root.text && sameList(after, files) && !restored;
+  if (input.revision !== undefined && input.revision !== revision && !unchanged) {
     await keepConflictDraft(db, w.board, n, w.caller.actor, { ...input, text }, after, w.now);
     return conflict(viewOf(root, task, open), input.revision);
   }
@@ -539,6 +581,7 @@ export async function writeDescription(
   }
   const resolved = await resolveMentions(w, text, check.LIMITS.taskDescription);
   if (resolved.text === root.text && !filesChanged && !restored) {
+    await clearSessionDraft(db, w.board, n, w.caller.actor, input.session);
     return { kind: "saved", description: viewOf(root, task, open), version: open?.id ?? "" };
   }
   await ensureFirstVersion(db, w.board, task, root, files);
@@ -548,6 +591,7 @@ export async function writeDescription(
     text: resolved.text,
     mentions: resolved.mentions,
     editedAt: w.now,
+    revision: root.revision + 1,
     version: seq,
   });
   await db.patch("tasks", task.id, { descriptionRevision: next, updatedAt: w.now });
@@ -575,6 +619,7 @@ export async function writeDescription(
   });
   if (filesChanged) await markFilesDeleted(w.ctx, await replaceMessageFiles(w, root, after));
   await syncMentions(w, { n, root: n, channel: root.channel }, resolved.mentions);
+  await clearSessionDraft(db, w.board, n, w.caller.actor, input.session);
   await prune(db, w.board, n, w.ctx);
   return {
     kind: "saved",

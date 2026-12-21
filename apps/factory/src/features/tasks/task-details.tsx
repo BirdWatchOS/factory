@@ -1,5 +1,7 @@
 // The task panel's body above its links and chat, in named slots: the description with its
-// files (description/task-description.tsx: typed into directly, with history, D153), the files shared in the chat, the run card (the agent working on the task), and the
+// files (description/task-description.tsx: typed into directly, with history, D153; an old task
+// whose title is its text's first line keeps its read-only brief and the message's "Edit
+// message"), the files shared in the chat, the run card (the agent working on the task), and the
 // collapsible Details (blockers, what it blocks, the creator and when it was made). Status,
 // priority, assignee and labels live in the panel header (task-header-controls.tsx). Every
 // change shows at once (optimistic).
