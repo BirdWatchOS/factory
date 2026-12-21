@@ -58,15 +58,34 @@ before you break it.
   Server functions run in `cle1`, near the database (P130).
   Backend database tests use PGlite (P131).
 - **Proposed (P94–P109).** The board plan covers the chat, channel, sign-in,
-  settings, font, thread, task and link details. **Open (O45).** Which other
-  Slack features should the board include?
+  settings, font, thread, task and link details. **Open (O45).** Should
+  direct messages have threads, and people an online dot?
+- **Decided (D149–D154).** Tasks have Linear's status and assignee, with no
+  claims (D149). Send to agent starts Claude Code on a task (D150; where it
+  runs: Open, O80). The board's sidebar
+  has no Chat item; `/chat` is for testing (D151). Direct messages are for people only: one to one,
+  groups of up to 9 people, and notes to yourself (D152). The task description
+  is a rich editor with autosave and history, one person at a time (D153). A
+  task manages its linked items like a thread, with blocked by, blocking and
+  related in one section (D154). **Proposed (P151, P147, P160–P164)** covers
+  how; the build order is in [board 04](docs/plans/board/04-tasks.md#build-order).
+- **Decided (D155–D161).** Every board member who has a machine set up may
+  send a task to an agent (D155). Task runs have no spend limits for now
+  (D156). Task priority (D157) and changing many tasks at once (D158) are in
+  this release; email and desktop notifications are not (D159).
+  Checks that need two people use a second test person made in the dev
+  database, and nobody looks at the production database (D160). The task
+  status work goes to production in one release, the reload for old tabs
+  included (D161). **Open (O80).** Does the sandbox stay in the Send to agent
+  menu, or do task runs use only the sender's own machines?
 - **Decided (D77).** Coding agents reach the board through a hosted MCP server
   at <https://factory.birdwatch.com/mcp>. The Factory plugin for Claude Code
   and Codex bundles the MCP server configuration with the board skill.
   Setup is in [docs/board/agents.md](docs/board/agents.md).
   The details are **Proposed** (P93).
-- **Decided (D8, D61, D123).** Running coding agents is built only as the
-  simple chat at `/chat`. The user is reworking the architecture. Do not
+- **Decided (D8, D61, D123, D150, D151).** Running coding agents is built as
+  the simple chat at `/chat`, for testing, and as Send to agent on a task,
+  which uses the same parts. The user is reworking the architecture. Do not
   design architecture beyond the board and the chat unless the user asks.
 - **Decided (D115, D116).** We build our own harness provider for
   [harnesses](docs/design/decisions.md#d115). The
@@ -151,7 +170,11 @@ before you break it.
   Settings as a full page with a section to manage machines (D138), Google
   Cloud calls through `@googleapis/compute` (D139), the subscription auth
   method always available on a machine (D140), and static Next.js pages that
-  load data from the app's API in the browser (D141).
+  load data from the app's API in the browser (D141), Linear's task status and
+  assignee with no claims (D149), Send to agent (D150), no Chat item in the
+  board's sidebar (D151), direct messages for people only (D152), a task
+  description like Linear's (D153), and linked items on tasks like a thread's
+  (D154).
   See [decisions.md](docs/design/decisions.md) for the full list.
 - The docs describe the target. The code describes today. When they disagree,
   say which one you mean.

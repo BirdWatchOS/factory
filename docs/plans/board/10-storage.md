@@ -3,6 +3,10 @@
 Where the board keeps its data, how a write stays atomic, how claims expire, and what is
 backed up.
 
+**Tasks (Decided, [D149](../../design/decisions.md#d149)).** Tasks have a status and an assignee, with
+no claims, leases, holds or claim-next. The task protocol is [04](./04-tasks.md); where this doc
+still names claims, leases, holds or needs, it describes today's code, and 04 is the target.
+
 ## Status
 
 - **Decided ([D126](../../design/decisions.md#d126), [D128](../../design/decisions.md#d128)):**
@@ -150,7 +154,7 @@ case-insensitive substring match on title or text ([P88](../../design/decisions.
 `tasks_claim_until`, an index on the lease end for claimed tasks ([Lease expiry](#lease-expiry)).
 
 The stored `task.claimed` payload includes `tokenSha256`. Every public event view strips the
-hash. Task views show neither the token nor its hash ([04](./04-tasks.md#claims-and-leases)).
+hash. Task views show neither the token nor its hash ([04](./04-tasks.md#left-out-on-purpose)).
 
 ### Writes and access
 
@@ -230,7 +234,7 @@ writes per second one board can sustain and how retries affect throughput.
   `409 duplicate_id`. A replay skips the write's own checks, such as `after`.
 - The stored response never holds a claim token. So a create that also claims, sent with a
   key, must bring its own token: 32 random bytes as 43 base64url characters
-  ([04](./04-tasks.md#claims-and-leases)). Its replay returns `replayed: true` and no token.
+  ([04](./04-tasks.md#left-out-on-purpose)). Its replay returns `replayed: true` and no token.
 - Keys are kept for at least 7 days. The daily job calls `forgetIdempotencyKeys` in
   `packages/backend/src/timers.ts` through `packages/backend/src/jobs.ts`. It runs at
   04:00 UTC over `/api/cron/daily` ([P129](../../design/decisions.md#p129)). It deletes keys
