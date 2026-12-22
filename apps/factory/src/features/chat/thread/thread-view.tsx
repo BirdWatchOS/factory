@@ -523,8 +523,14 @@ function ThreadBody({
   const caughtUp = pages.unreadOlder === 0;
   const newAfter = caughtUp ? pages.newAfter : null;
   const rows = useMemo(
-    () => buildTimeline(replies, { timeZone: zone, newAfter, me: me.actor }),
-    [replies, zone, newAfter, me.actor],
+    () =>
+      buildTimeline(replies, {
+        timeZone: zone,
+        newAfter,
+        me: me.actor,
+        ownNewThrough: pages.ownNewThrough,
+      }),
+    [replies, zone, newAfter, me.actor, pages.ownNewThrough],
   );
   // The task's history between the loaded replies: from the first loaded reply (or the start,
   // with the opening post loaded) to the last (or now, at the live end).
@@ -897,14 +903,15 @@ function ThreadBody({
     }
   }, [newest, replies, me.actor, names, atLiveEnd]);
 
-  const markUnread = (message: { id: string }) => {
+  // Stable, so the rows' actions (TimelineActionsProvider) stay the same object across renders.
+  const markUnread = useStableCallback((message: { id: string }) => {
     const n = Number(message.id);
     if (!Number.isInteger(n) || rootN === null) return;
     cancelMark();
     markThreadRead({ board, root: rootN, through: n, unread: true });
-    pages.setNewAfter(n - 1);
+    pages.markNewFrom(n);
     setHoldRead(true);
-  };
+  });
 
   // The header's scroll border belongs to this thread's list; the next thread starts without it.
   useEffect(() => () => onScrolledChange(false), [onScrolledChange]);

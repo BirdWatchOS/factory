@@ -224,9 +224,14 @@ export function TextAttachment({
         </span>
       </div>
       <div
+        // Expanded, the body scrolls, so the keyboard can reach and scroll it too.
+        {...(expanded
+          ? { "aria-label": `Lines of ${file.name}`, role: "region", tabIndex: 0 }
+          : {})}
         className={cn(
           "file-text-body relative overflow-hidden",
-          expanded && "max-h-[60vh] overflow-y-auto",
+          expanded &&
+            "max-h-[60vh] overflow-y-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
         )}
         data-wrap={wrap ? "" : undefined}
         ref={body}

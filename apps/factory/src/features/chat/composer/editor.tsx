@@ -4,7 +4,7 @@
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
 import type { Editor } from "@tiptap/core";
 import type { EditorView } from "@tiptap/pm/view";
-import { EditorContent, useEditor } from "@tiptap/react";
+import { EditorContent, useEditor, useEditorState } from "@tiptap/react";
 import { useEffect, useRef, useState } from "react";
 
 import { type Picked, takePastedFiles } from "~/features/files/intake";
@@ -25,6 +25,12 @@ export interface ComposerEditorConfig {
   placeholder: () => string;
   ariaLabel: string;
   autoFocus: boolean;
+  /**
+   * Autofocus even while the page is marked as behind a popup. For an editor the person opened
+   * themselves (Edit, or Up in a message box): a menu that is still closing must not keep the
+   * cursor out of it. Without it, an editor behind an open dialog leaves focus in the dialog.
+   */
+  focusBehindPopup?: boolean;
   /** Height limits and the like, added to EDITOR_CLASS. */
   className: string;
   trigger: TriggerStore;
@@ -74,6 +80,7 @@ export function useComposerEditor(config: ComposerEditorConfig): Editor | null {
     return {
       content: config.initialMarkdown,
       autofocus: config.autoFocus && !coarsePointer(),
+      focusBehindPopup: config.focusBehindPopup === true,
       extensions: composerExtensions({
         placeholder: config.placeholder,
         trigger: config.trigger,
@@ -149,7 +156,8 @@ export function useComposerEditor(config: ComposerEditorConfig): Editor | null {
     onCreate: ({ editor }) => {
       if (setup.autofocus) {
         requestAnimationFrame(() => {
-          if (!editor.isDestroyed && !behindModal(editor.view.dom)) editor.commands.focus("end");
+          if (editor.isDestroyed) return;
+          if (setup.focusBehindPopup || !behindModal(editor.view.dom)) editor.commands.focus("end");
         });
       }
       config.onCreate?.(editor);
@@ -167,6 +175,15 @@ export function useComposerEditor(config: ComposerEditorConfig): Editor | null {
     editor.view.dispatch(editor.state.tr.setMeta("addToHistory", false));
   }, [editor, ariaLabel]);
   return editor;
+}
+
+/**
+ * Whether the editor is empty, kept current. useEditorState's snapshot holds no editor until the
+ * first transaction after the editor is created, so the selector reads `editor` itself: an editor
+ * that opens on text (a draft, or a message to edit) never reads as empty meanwhile.
+ */
+export function useEditorIsEmpty(editor: Editor | null): boolean {
+  return useEditorState({ editor, selector: () => editor?.isEmpty ?? true }) ?? true;
 }
 
 /** True while `element` sits in the inert background of an open modal dialog. */

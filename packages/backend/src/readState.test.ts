@@ -184,6 +184,24 @@ test("mentions: the channel pill, inbox unread, thread marks and mark all read",
   expect((await ana.query(api.board.sidebar, { board })).unreadMentions).toBe(0);
 });
 
+test("mentioning yourself makes no Inbox item; mentioning someone else still does", async () => {
+  const { t, toan, ana } = await setup();
+  const { message: root } = await toan.mutation(api.board.post, {
+    board,
+    channel: "general",
+    text: "@toan note to self",
+  });
+  await toan.mutation(api.board.post, { board, re: root.id, text: "@toan and @ana, a reply" });
+  const rows = await t.run(
+    async (db) => await db.many<{ actor: string }>(sql`select actor from mentions order by actor`),
+  );
+  expect(rows.map((row) => row.actor)).toEqual(["user:ana"]);
+  const mine = await toan.query(api.board.inbox, { board });
+  expect(mine.mentions).toEqual([]);
+  expect(mine.unreadCount).toBe(0);
+  expect((await ana.query(api.board.inbox, { board })).mentions).toHaveLength(1);
+});
+
 test("replying moves your own thread mark; marking unread moves it back", async () => {
   const { t, toan, ana } = await setup();
   const { message: root } = await toan.mutation(api.board.post, {

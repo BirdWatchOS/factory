@@ -461,7 +461,9 @@ export function UploadStatus() {
         )}
         <span
           className={cn(
-            "max-sm:sr-only",
+            // In a narrow header (a phone, or beside the right panel) the ring alone shows, so the
+            // page's title keeps its room; the button's name still says it all.
+            "max-sm:sr-only @max-3xl/page-header:sr-only",
             status.failed ? "text-destructive-foreground" : "text-muted-foreground",
           )}
         >

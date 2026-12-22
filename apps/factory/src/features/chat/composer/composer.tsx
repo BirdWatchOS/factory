@@ -35,7 +35,6 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "~/lib/router";
 import type { Editor } from "@tiptap/core";
 import type { Node as PMNode } from "@tiptap/pm/model";
-import { useEditorState } from "@tiptap/react";
 import { ALargeSmall, AtSignIcon, LockIcon, SmileIcon } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 
@@ -66,6 +65,7 @@ import {
   loadMarkdown,
   serializeDoc,
   useComposerEditor,
+  useEditorIsEmpty,
 } from "./editor";
 import { isEditorShown, useEditingStore } from "./editing-store";
 import { noteComposerFocus, registerComposer } from "./focus-registry";
@@ -393,7 +393,7 @@ function LiveComposer({
     onAttach: openPicker,
     messageBox: true,
   });
-  const isEmpty = useEditorState({ editor, selector: ({ editor: e }) => e?.isEmpty ?? true });
+  const isEmpty = useEditorIsEmpty(editor);
   const pickerTip = useSharedTooltip(ADD_EMOJI_TIP, !!editor);
 
   // Typing or pasting with nothing focused comes here; Edit on a failed send focuses it. A send

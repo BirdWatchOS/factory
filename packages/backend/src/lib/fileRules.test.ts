@@ -8,6 +8,7 @@ import {
   cleanFileName,
   fileKind,
   formSeconds,
+  keyFileName,
   newFileId,
   normalizeType,
 } from "./fileRules";
@@ -26,6 +27,15 @@ test("file IDs are att_ and 16 base32 characters", () => {
   const ids = new Set(Array.from({ length: 100 }, () => newFileId()));
   expect(ids.size).toBe(100);
   for (const id of ids) expect(id).toMatch(ATTACHMENT_ID);
+});
+
+test("a stored key ends in the name, without the characters S3 advises against", () => {
+  expect(keyFileName("e2e-final-b.pdf")).toBe("e2e-final-b.pdf");
+  expect(keyFileName("Bericht über Ärger.pdf")).toBe("Bericht über Ärger.pdf");
+  expect(keyFileName('a#b%c[1]{2}<x>|y~z^`q".pdf')).toBe("a-b-c-1--2--x--y-z--q-.pdf");
+  // A name too long for the key keeps its extension.
+  expect(keyFileName(cleanFileName(`${"é".repeat(250)}.pdf`))).toBe("file.pdf");
+  expect(keyFileName("x".repeat(300))).toBe("file");
 });
 
 test("names keep the last path part, without control characters, at most 255 characters", () => {

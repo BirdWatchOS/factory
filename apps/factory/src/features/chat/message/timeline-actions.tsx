@@ -204,7 +204,7 @@ export function TimelineActionsProvider({
     editingId,
     react: (message, emoji) => {
       if (!settled(message) || !rights.react) return;
-      mutations.react.mutate({ board, id: message.id, emoji, remove: reacted(message, emoji) });
+      mutations.react({ board, id: message.id, emoji, remove: reacted(message, emoji) });
     },
     reacted,
     canReact: (message) => rights.react && settled(message),
@@ -243,7 +243,7 @@ export function TimelineActionsProvider({
         me={me}
         names={names}
         onClose={() => closeDialog(() => setDeleting(null))}
-        onConfirm={(message) => mutations.remove.mutate({ board, id: message.id })}
+        onConfirm={(message) => mutations.remove({ board, id: message.id })}
         onGone={onDialogGone}
       />
       <LabelsDialog
@@ -252,7 +252,7 @@ export function TimelineActionsProvider({
         message={labelling}
         onClose={() => closeDialog(() => setLabelling(null))}
         onGone={onDialogGone}
-        onSave={(message, change) => mutations.labels.mutate({ board, id: message.id, ...change })}
+        onSave={(message, change) => mutations.labels({ board, id: message.id, ...change })}
       />
     </TimelineActionsContext>
   );

@@ -176,6 +176,21 @@ describe("counting and marks", () => {
     expect(firstNewIndex(messages, 15, "user:toan")).toBe(-1);
   });
 
+  it("puts the line above your own row when you marked unread from it, but not a later send", () => {
+    // Marked unread from #12 (yours): the mark is 11, and rows through 15 were there.
+    expect(firstNewIndex(messages, 11, "user:toan", 15)).toBe(1);
+    // A reply you send after that (#16) never counts under the line by itself.
+    const later = [msg("10", "user:ana", T0), msg("16", "user:toan", T0 + MINUTE)];
+    expect(firstNewIndex(later, 15, "user:toan", 15)).toBe(-1);
+    const rows = buildTimeline(messages, {
+      timeZone: "UTC",
+      newAfter: 11,
+      me: "user:toan",
+      ownNewThrough: 15,
+    });
+    expect(rows.map((row) => row.unread)).toEqual([false, true, false, false]);
+  });
+
   it("finds the newest stored number", () => {
     expect(newestNumber(messages)).toBe(15);
     expect(newestNumber([pending("k", "user:toan", T0)])).toBeNull();

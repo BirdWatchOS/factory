@@ -319,6 +319,26 @@
   padding: 0.5rem 0.75rem;
   font-size: 0.75rem;
   line-height: 1.25rem;
+  /* The card's body shows or scrolls the lines; the block never scrolls up and down by itself
+     (Streamdown sets its max-height inline). */
+  max-height: none !important;
+  overflow-y: hidden;
+}
+
+/* Wrapped lines never scroll sideways, so the block is no scroll region at all. */
+.file-text-body[data-wrap] .chat-markdown [data-streamdown="code-block-body"] {
+  overflow: visible;
+}
+
+/* A wrapped line goes on under its text, not under its number: the number is an inline block
+   1.5rem wide with 1rem after it (Streamdown's line classes). */
+.file-text-body[data-wrap] .chat-markdown [data-streamdown="code-block-body"] code > span {
+  padding-inline-start: 2.5rem;
+  text-indent: -2.5rem;
+}
+
+.file-text-body[data-wrap] .chat-markdown [data-streamdown="code-block-body"] code > span::before {
+  text-indent: 0;
 }
 
 .file-text-body .chat-markdown pre,

@@ -199,8 +199,8 @@ export async function resolveMentions(
 }
 
 /**
- * Writes a mention row (an inbox item) for each mentioned actor who can see the channel; none on
- * a direct board.
+ * Writes a mention row (an inbox item) for each mentioned actor who can see the channel, except
+ * the writer; none on a direct board.
  * In a private channel, actors whose principal is not a member get none; they are returned,
  * so the writer can be told. Checks are point reads, one per private channel on the path. The
  * writer has already loaded the path (BoardWrite.see).
@@ -217,6 +217,8 @@ async function recordMentions(
   const guarded = privateOnPath(w.caller.access!, where.channel).length > 0;
   const passes = new Map<string, boolean>();
   for (const actor of mentions) {
+    // Mentioning yourself is no news to you: it never makes an Inbox item, as in Slack.
+    if (actor === w.caller.actor) continue;
     if (guarded) {
       const principal = principalOf(actor);
       let ok = passes.get(principal);

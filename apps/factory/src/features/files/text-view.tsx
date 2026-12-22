@@ -198,7 +198,7 @@ function BlockRows({ lines, start, end, tokens, gutter }: BlockProps) {
       <div className="flex min-h-5" key={index}>
         <span
           aria-hidden="true"
-          className="sticky start-0 shrink-0 bg-card ps-3 pe-3 text-end text-muted-foreground/70 tabular-nums select-none"
+          className="sticky start-0 shrink-0 bg-card ps-3 pe-3 text-end text-muted-foreground tabular-nums select-none"
           data-line-number={index + 1}
           style={{ width: gutter }}
         >

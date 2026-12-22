@@ -5,8 +5,8 @@
 // functions are in src/files.ts; previews in lib/previews.ts; the cleanup jobs in src/fileJobs.ts.
 //
 // Keys: incoming/<board id>/<file id> (photos: incoming/people/<file id>) while uploading, then the
-// final key (attachment/<board id>/<file id>, avatar/<person id>/<file id>), which no upload form
-// ever names, and preview/<file id>.webp.
+// final key (attachment/<board id>/<file id>/<name>, avatar/<person id>/<file id>/<name>), which
+// no upload form ever names, and preview/<file id>.webp.
 import * as z from "zod";
 
 import type { Board, FileRow, FilePurpose, Message } from "../db/rows";
@@ -23,6 +23,7 @@ import type { FileStore } from "./fileStore";
 import {
   ATTACHMENT_ID,
   cleanFileName,
+  keyFileName,
   FILE_LIMITS,
   formSeconds,
   isTextType,
@@ -293,7 +294,7 @@ export interface StartInput {
   purpose: FilePurpose;
   /** The board, for an attachment; null for a profile photo. */
   board: Pick<Board, "id" | "key"> | null;
-  /** Where the final copy goes: attachment/<board id>/<id> or avatar/<person id>/<id>. */
+  /** Where the final copy goes, before /<id>/<name>: attachment/<board id> or avatar/<person id>. */
   keyPrefix: string;
   /** The route name in the idempotency hash, so a photo start never replays an attachment's. */
   route: string;
@@ -356,7 +357,7 @@ export async function startRow(
     id,
     boardId: input.board?.id ?? null,
     purpose: input.purpose,
-    key: `${input.keyPrefix}/${id}`,
+    key: `${input.keyPrefix}/${id}/${keyFileName(name)}`,
     name,
     declaredType: type,
     type: null,

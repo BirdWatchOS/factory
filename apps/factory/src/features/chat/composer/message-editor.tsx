@@ -10,7 +10,6 @@ import { Spinner } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/s
 import { useStableCallback } from "@birdwatch/factory-ui/src/vendor/t3code/hooks/useStableCallback";
 import { useDebouncer } from "@tanstack/react-pacer";
 import type { Editor } from "@tiptap/core";
-import { useEditorState } from "@tiptap/react";
 import { useEffect, useRef, useState } from "react";
 
 import { ConfirmDialog } from "~/components/confirm-dialog";
@@ -42,6 +41,7 @@ import {
   getComposerMarkdown,
   normalizeMarkdown,
   useComposerEditor,
+  useEditorIsEmpty,
 } from "./editor";
 import { noteEditorShown, reopenEditor, useEditingStore } from "./editing-store";
 import { focusComposer } from "./focus-registry";
@@ -258,6 +258,8 @@ export function MessageEditor({ message, onDone }: MessageEditorProps) {
     placeholder,
     ariaLabel: "Edit message",
     autoFocus: true,
+    // You opened it (Edit, or Up in a message box), unless a refused save opened it again.
+    focusBehindPopup: reopen === null,
     className: EDITOR_HEIGHT,
     trigger,
     keys: { submit: save, cancel },
@@ -275,7 +277,7 @@ export function MessageEditor({ message, onDone }: MessageEditorProps) {
       if (result === "ready" && editor) save(editor);
     });
   }, [waiting, tray, save, editor]);
-  const isEmpty = useEditorState({ editor, selector: ({ editor: e }) => e?.isEmpty ?? true });
+  const isEmpty = useEditorIsEmpty(editor);
   const tooLong = isTooLong(length);
   const nothingLeft = isEmpty && files.items.length === 0 && !briefOfTask;
   const failed = files.summary.failed;
