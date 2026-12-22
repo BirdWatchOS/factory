@@ -2,7 +2,7 @@
 // Toggling keeps the parent where it is, instead of letting the thread follow its end.
 import { InlineButton } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/button";
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
-import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { type ReactNode, useId, useLayoutEffect, useRef, useState } from "react";
 
 import { useHoldScrollPosition } from "./hold-scroll-position";
 
@@ -12,7 +12,9 @@ export function CollapsibleBody({ children }: { children: ReactNode }) {
   const [expanded, setExpanded] = useState(false);
   const [hasHiddenContent, setHasHiddenContent] = useState(false);
   const holdPosition = useHoldScrollPosition(content);
-  useEffect(() => {
+  // Measured before the first paint, so a tall opening post opens clipped instead of shrinking
+  // into place a frame later and moving the replies under it.
+  useLayoutEffect(() => {
     const node = content.current;
     if (!node) return;
     const measure = () => {

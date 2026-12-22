@@ -67,7 +67,6 @@ import { useWaitingSends } from "~/features/files/waiting-sends";
 import { TimelineDivider } from "~/features/chat/timeline/day-divider";
 import { FailedRow } from "~/features/chat/message/failed-row";
 import { MessageRow } from "~/features/chat/message/message-row";
-import { noteListScroll } from "~/features/chat/message/scroll-hover";
 import { authorDisplay, namesLoading } from "~/components/actor-name";
 import { TimelineActionsProvider } from "~/features/chat/message/timeline-actions";
 import { useActorNames } from "~/features/chat/queries";
@@ -120,8 +119,8 @@ import { PanelScrollPill } from "./panel-scroll-pill";
 import { UnreadAboveBar } from "./unread-above-bar";
 import { type ThreadPages, useThreadPages } from "./use-thread-pages";
 
-/** How long a linked message (?message=) stays highlighted. */
-const FLASH_MS = 2600;
+/** How long a linked message (?message=) stays highlighted: animate-message-flash's 4s. */
+const FLASH_MS = 4100;
 
 // A row showing its hover toolbar marks its item (data-row-tools, message-row.tsx), so the item
 // paints past its box and the toolbar above the row is not clipped.
@@ -260,6 +259,21 @@ function newestOf(rootN: number | null, replies: readonly TimelineMessage[]): nu
   // and skipping ThreadBody re-rendered every row on each scroll step.
   const newest = Math.max(rootN ?? 0, newestNumber(replies) ?? 0);
   return newest === 0 ? null : newest;
+}
+
+/**
+ * Marks the list's items on screen to keep rendering (data-keep-rendered) when the rest go back to
+ * rendering only near the screen. Chrome draws an item that takes content-visibility: auto while
+ * on screen blank for a frame, then lays it out again, which counts as a layout shift.
+ */
+function keepShownRendered(port: HTMLElement | null, list: HTMLElement | null): void {
+  if (!port || !list) return;
+  const view = port.getBoundingClientRect();
+  for (const node of list.children) {
+    if (!(node instanceof HTMLElement)) continue;
+    const box = node.getBoundingClientRect();
+    if (box.bottom > view.top && box.top < view.bottom) node.dataset.keepRendered = "";
+  }
 }
 
 /** The list item for a scroller key, among the list's own children. */
@@ -722,8 +736,9 @@ function ThreadBody({
   useEffect(() => {
     if (!anchorArmed && highlight !== undefined && targetKey === null) openAt(highlight);
   }, [anchorArmed, highlight, targetKey, openAt]);
+  // It lights up once the list stands at its place, so the light is not spent before it shows.
   const [flashKey, setFlashKey] = useState<string | null>(null);
-  if (targetKey !== null && flashKey !== targetKey && highlight !== undefined)
+  if (targetKey !== null && flashKey !== targetKey && highlight !== undefined && !anchorArmed)
     setFlashKey(targetKey);
   const nudgeFrame = useRef(0);
   const nudgeLabels = useStableCallback(() => {
@@ -775,7 +790,9 @@ function ThreadBody({
       const maxScroll = Math.max(0, port.scrollHeight - port.clientHeight);
       const top = openingScrollTopWithoutParent({
         anchorTop: anchor ? offset(anchor) : null,
+        ...(anchor ? { anchorHeight: anchor.offsetHeight } : {}),
         height: port.clientHeight,
+        bottomInset: PANEL_BOTTOM_FADE_PX,
         maxScroll,
         linked,
       });
@@ -854,20 +871,26 @@ function ThreadBody({
   const focus = pages.window?.focus ?? "auto";
   useEffect(() => {
     if (!anchorArmed) return;
-    let second = 0;
-    const first = requestAnimationFrame(() => {
-      second = requestAnimationFrame(() => {
-        if (focus === "latest" && targetKey === null) scrollToEnd();
-        else if (focus === "start" && targetKey === null) scrollToStart();
-        else positionThread(anchorKey, targetKey !== null);
-        if (targetKey !== null) scrolledFor.current = targetKey;
+    let frame = 0;
+    const afterFrames = (count: number, run: () => void) => {
+      frame = requestAnimationFrame(() => (count > 1 ? afterFrames(count - 1, run) : run()));
+    };
+    afterFrames(2, () => {
+      if (focus === "latest" && targetKey === null) scrollToEnd();
+      else if (focus === "start" && targetKey === null) scrollToStart();
+      else positionThread(anchorKey, targetKey !== null);
+      if (targetKey !== null) scrolledFor.current = targetKey;
+      // While armed, every row renders, so the opening place is measured true. The scroller lands
+      // its jump a frame later and the labels' nudge two frames after that; then the rows go
+      // back to rendering only near the screen. The rows on screen keep rendering
+      // (keepShownRendered): a row that took content-visibility: auto while on screen drew blank
+      // for a frame and then jumped in (a layout shift of 0.18 on a long thread).
+      afterFrames(3, () => {
+        keepShownRendered(viewport.current, content.current);
         setAnchorArmed(false);
       });
     });
-    return () => {
-      cancelAnimationFrame(first);
-      cancelAnimationFrame(second);
-    };
+    return () => cancelAnimationFrame(frame);
   }, [anchorArmed, anchorKey, targetKey, positionThread, focus, scrollToEnd, scrollToStart]);
 
   // A page loads only when you scroll toward an edge of the shown replies and come within
@@ -892,8 +915,6 @@ function ThreadBody({
     else if (load === "newer") loadNewer();
   };
   const onListScroll = (port: HTMLElement) => {
-    // Rows the list moves under a resting pointer wait for it to move before showing their toolbar.
-    noteListScroll();
     onScrolledChange(port.scrollTop > 0);
     if (!anchorArmed) checkEdges(port, false);
   };
@@ -1135,7 +1156,7 @@ function ThreadBody({
                 aria-busy={loading || undefined}
                 aria-label={direct ? "Direct messages" : "Thread messages"}
                 className={cn(
-                  "justify-start gap-0 pt-3 after:hidden",
+                  "justify-start gap-0 pt-3 after:hidden [&>[data-keep-rendered]]:[content-visibility:visible]",
                   anchorArmed &&
                     "[&>[data-slot=message-scroller-item]]:[content-visibility:visible]",
                 )}

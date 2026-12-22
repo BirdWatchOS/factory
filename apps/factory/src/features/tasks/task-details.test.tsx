@@ -72,6 +72,8 @@ vi.mock("@birdwatch/factory-ui/src/vendor/t3code/hooks/useNowSecond", () => ({
   useNowSecond: () => Date.UTC(2026, 11, 8, 13),
 }));
 vi.mock("@birdwatch/factory-ui/src/vendor/t3code/components/ui/shared-tooltip", () => ({
+  // No provider: ListTooltipTrigger (components/list-tooltip.tsx) falls back to the trigger below.
+  useSharedTooltip: () => null,
   SharedTooltipTrigger: ({
     render,
     children,

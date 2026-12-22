@@ -2,7 +2,7 @@
 // player, which loads nothing until it is played. The source refreshes its link like a video's,
 // and a file the browser can't play (or that is gone) says so in the player's place.
 import { middleTruncateAttachmentName } from "@birdwatch/factory-ui/src/vendor/t3code/components/composerInlineChip";
-import { SharedTooltipTrigger } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/shared-tooltip";
+import { ListTooltipTrigger } from "~/components/list-tooltip";
 
 import { FILE_ICONS, fileIconName, formatDuration, formatFileSize, typeLabel } from "./file-icons";
 import { downloadUrl, type FileView } from "./file-urls";
@@ -33,12 +33,12 @@ export function AudioAttachment({
           <Icon aria-hidden="true" className="size-5" />
         </span>
         <span className="flex min-w-0 flex-col">
-          <SharedTooltipTrigger
+          <ListTooltipTrigger
             label={file.name}
             render={<span className="truncate text-sm leading-5 font-medium text-foreground" />}
           >
             {middleTruncateAttachmentName(file.name, 40)}
-          </SharedTooltipTrigger>
+          </ListTooltipTrigger>
           <span className="truncate text-xs leading-4 text-muted-foreground">
             {typeLabel(file)} · {formatFileSize(file.size)}
             {file.durationMs !== null ? ` · ${formatDuration(file.durationMs)}` : ""}

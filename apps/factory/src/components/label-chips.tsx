@@ -1,6 +1,6 @@
 // A message's labels as small chips. Keys under board.* are the board's own and stay hidden.
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
-import { SharedTooltipTrigger } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/shared-tooltip";
+import { ListTooltipTrigger } from "~/components/list-tooltip";
 
 import { Chip } from "~/components/chip";
 
@@ -39,7 +39,7 @@ export function LabelChips({
         </Chip>
       ))}
       {hidden.length > 0 ? (
-        <SharedTooltipTrigger
+        <ListTooltipTrigger
           label={hidden.map(([key, value]) => labelText(key, value)).join(", ")}
           render={
             <Chip
@@ -51,7 +51,7 @@ export function LabelChips({
           }
         >
           +{hidden.length}
-        </SharedTooltipTrigger>
+        </ListTooltipTrigger>
       ) : null}
     </span>
   );

@@ -4,15 +4,29 @@
 // a toolbar's worth of new elements on every scroll step of a long thread. So a row takes such an
 // entry as hover only while the list scrolls. Once the scroll settles, the one row still under
 // the pointer gets its toolbar (whenScrollSettles): one row render per scroll, not one per step.
+// A tooltip in the list opens nothing on such an entry, as in Slack; it opens once the pointer
+// moves (components/list-tooltip.tsx).
+//
+// Any wheel turn or scroll in the page counts. The wheel event comes first: the browser tells
+// the new row the pointer entered it before the list's scroll event, so the scroll event alone
+// came too late for a single wheel step.
 
 /** How long after a scroll a pointer event that did not move counts as the list moving. */
 export const SCROLL_HOVER_MS = 250;
 
 let scrolledAt = Number.NEGATIVE_INFINITY;
 
-/** A list of message rows scrolled (its scroll event). */
+/** Something scrolled, or a wheel turned that may scroll it. */
 export function noteListScroll(now: number = performance.now()): void {
   scrolledAt = now;
+}
+
+if (typeof window !== "undefined") {
+  const note = () => noteListScroll();
+  // Capture, so a list's own scroll event (which does not bubble) counts too. Passive: never
+  // delays the scroll.
+  window.addEventListener("wheel", note, { capture: true, passive: true });
+  document.addEventListener("scroll", note, { capture: true, passive: true });
 }
 
 /**

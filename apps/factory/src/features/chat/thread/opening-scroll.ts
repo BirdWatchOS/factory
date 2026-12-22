@@ -21,6 +21,17 @@ export interface OpeningGeometry {
   task?: boolean;
 }
 
+/**
+ * Where a linked message (a search result, a link to a reply) puts the list: the message in the
+ * middle of what shows under `covered`, as Slack's jump does. One taller than that starts 12px
+ * under `covered` instead, so its first line shows.
+ */
+function linkedTop(anchorTop: number, size: number, shown: number, covered: number): number {
+  const room = shown - covered;
+  if (size >= room - 2 * LINKED_GAP_PX) return anchorTop - LINKED_GAP_PX - covered;
+  return anchorTop - covered - Math.round((room - size) / 2);
+}
+
 export function openingScrollTop(geometry: OpeningGeometry): number {
   const {
     parentTop,
@@ -46,10 +57,15 @@ export function openingScrollTop(geometry: OpeningGeometry): number {
         ? parentPosition
         : linked
           ? (() => {
-              const plain = anchorTop - LINKED_GAP_PX;
+              const size = anchorBottom === null ? 0 : anchorBottom - anchorTop;
+              const plain = linkedTop(anchorTop, size, height - bottomInset, 0);
               // Same rule as the strip: it shows once what is left of the opening would sit under it.
               const covered = plain + CONTEXT_STRIP_PX >= openingBottom;
-              return clamp(plain - (covered ? CONTEXT_STRIP_PX : 0));
+              return clamp(
+                covered
+                  ? linkedTop(anchorTop, size, height - bottomInset, CONTEXT_STRIP_PX)
+                  : plain,
+              );
             })()
           : clamp(anchorTop - Math.round(height / 3));
   // A parent near the top edge either stays fully visible or leaves its entire author above it.
@@ -67,19 +83,23 @@ export function openingScrollTop(geometry: OpeningGeometry): number {
 
 /**
  * Where a thread opens while its opening post is not loaded (a long thread, opened past its first
- * page): a linked message just under the context strip, an unread reply a third of the way down,
- * else the end.
+ * page): a linked message in the middle of what shows under the context strip, an unread reply a
+ * third of the way down, else the end.
  */
 export function openingScrollTopWithoutParent(geometry: {
   anchorTop: number | null;
+  /** The linked message's height. */
+  anchorHeight?: number;
   height: number;
+  /** Keep the message above the viewport's bottom mask. */
+  bottomInset?: number;
   maxScroll: number;
   linked: boolean;
 }): number {
-  const { anchorTop, height, maxScroll, linked } = geometry;
+  const { anchorTop, anchorHeight = 0, height, bottomInset = 0, maxScroll, linked } = geometry;
   if (anchorTop === null) return maxScroll;
   const top = linked
-    ? anchorTop - LINKED_GAP_PX - CONTEXT_STRIP_PX
+    ? linkedTop(anchorTop, anchorHeight, height - bottomInset, CONTEXT_STRIP_PX)
     : anchorTop - Math.round(height / 3);
   return Math.max(0, Math.min(top, maxScroll));
 }

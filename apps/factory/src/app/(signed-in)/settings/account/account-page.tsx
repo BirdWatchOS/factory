@@ -43,14 +43,14 @@ export function AccountPage() {
     <>
       <SettingsSection description="How people see you on the board." title="Profile">
         <SettingsRow
-          control={<PhotoEditor actor={me.actor} />}
+          control={<PhotoEditor actor={me.actor} name={me.name} />}
           description="Shown wherever your avatar is. A PNG, JPEG, WebP or GIF up to 10 MB."
           title="Photo"
         />
         <SettingsRow
           control={
             <NameEditor
-              avatar={<Avatar actor={me.actor} kind="person" size="md" />}
+              avatar={<Avatar actor={me.actor} displayName={me.name} kind="person" size="md" />}
               name={me.name}
             />
           }

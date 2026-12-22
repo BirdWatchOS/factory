@@ -7,7 +7,7 @@
 // too.
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
 import { Button } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/button";
-import { SharedTooltipTrigger } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/shared-tooltip";
+import { ListTooltipTrigger } from "~/components/list-tooltip";
 import { DownloadIcon, ExternalLinkIcon, LinkIcon } from "lucide-react";
 
 import { CopyButton } from "~/components/copy-button";
@@ -103,7 +103,7 @@ export function HoverActions({
       data-attachment-actions=""
     >
       {set.download ? (
-        <SharedTooltipTrigger
+        <ListTooltipTrigger
           label="Download"
           render={
             <Button
@@ -116,10 +116,10 @@ export function HoverActions({
           }
         >
           <DownloadIcon aria-hidden="true" className="size-3" />
-        </SharedTooltipTrigger>
+        </ListTooltipTrigger>
       ) : null}
       {set.open ? (
-        <SharedTooltipTrigger
+        <ListTooltipTrigger
           label="Open"
           render={
             <Button
@@ -132,7 +132,7 @@ export function HoverActions({
           }
         >
           <ExternalLinkIcon aria-hidden="true" className="size-3" />
-        </SharedTooltipTrigger>
+        </ListTooltipTrigger>
       ) : null}
       {set.copy && messageLink ? (
         <span className={cn("inline-flex", touchHidden)}>

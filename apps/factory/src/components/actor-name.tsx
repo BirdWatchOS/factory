@@ -2,7 +2,7 @@
 // It looks up display names itself, so every caller shows the same name and never a raw ID.
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
 import { Badge } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/badge";
-import { SharedTooltipTrigger } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/shared-tooltip";
+import { ListTooltipTrigger } from "~/components/list-tooltip";
 import type { ReactNode } from "react";
 
 import { NAMES_LOADING } from "~/features/chat/names-loading";
@@ -193,7 +193,7 @@ export function ActorName({
     </span>
   );
   return author.via ? (
-    <SharedTooltipTrigger label={`${author.name} (agent) via ${author.via}`} render={identity} />
+    <ListTooltipTrigger label={`${author.name} (agent) via ${author.via}`} render={identity} />
   ) : (
     identity
   );

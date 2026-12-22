@@ -6,7 +6,7 @@
 // filter's grid of 96 px tiles.
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
 import { Button } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/button";
-import { SharedTooltipTrigger } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/shared-tooltip";
+import { ListTooltipTrigger } from "~/components/list-tooltip";
 import { DownloadIcon, MessageSquareTextIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
@@ -165,7 +165,7 @@ export function FileRowItem({
         </a>
       )}
       {onOpenInThread ? (
-        <SharedTooltipTrigger
+        <ListTooltipTrigger
           label="Open in thread"
           render={
             <Button
@@ -179,10 +179,10 @@ export function FileRowItem({
           }
         >
           <MessageSquareTextIcon aria-hidden="true" className="size-4" />
-        </SharedTooltipTrigger>
+        </ListTooltipTrigger>
       ) : null}
       {download ? (
-        <SharedTooltipTrigger
+        <ListTooltipTrigger
           label="Download"
           render={
             <Button
@@ -194,7 +194,7 @@ export function FileRowItem({
           }
         >
           <DownloadIcon aria-hidden="true" className="size-4" />
-        </SharedTooltipTrigger>
+        </ListTooltipTrigger>
       ) : null}
     </li>
   );

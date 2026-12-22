@@ -135,6 +135,28 @@ Do not add `text-[Npx]` classes or force heights on copied components.
 | Base UI            | Suppress focus rings on menu, select and popover popups; stack modal backdrops (`[data-base-ui-inert]:has(+ [data-slot$="-positioner"])`)                                                                                                                         |
 | Theme switching    | `.no-transitions` turns transitions off while the theme changes, so colors do not fade                                                                                                                                                                            |
 
+## Selectors that restyle the whole page
+
+Chrome restyles every child of a parent whose last child changes, with all they hold, when the
+stylesheet has a rule that tests an element's place from the end (`:last-child`, `:only-child`,
+`:last-of-type`, `:nth-last-child()`) on an element other than the one the rule styles, such as
+`.a > :last-child > .b`. A test of the styled element itself (`.a > :last-child`) is fine.
+
+- `styles/selectors.test.ts` builds `app.css` with Tailwind and fails on such a rule.
+- Three corner rules of the copied `ComposerBanner` are such rules. They match nothing in the app,
+  so `app.css` leaves them out with `@source not inline(...)`. That costs nothing.
+- On a test page with the app as the body's last child, opened as a file in headless Chrome,
+  adding a `<div>` to the body took 10-22 ms of style and layout with those rules and about 1 ms or less
+  without them. The real page never has the app last: Next.js keeps its inline `<script>` tags in
+  the body and adds `<next-route-announcer>` after them. With those added to the same test page,
+  adding a `<div>` took about 1 ms or less even with the rules.
+
+**Open.** On dev, on a 600-reply thread, adding a tooltip (or a plain `<div>`) to the body costs
+about 50 ms of style work, and long scrolls drop frames when a tooltip opens or closes. The cause
+is still unknown; the three rules above are not it. Finding it needs a copy of the real page
+(`document.documentElement.outerHTML`, with the body's children in their real order) opened with
+the built CSS, then the CSS cut in halves until the cost goes.
+
 ## Chat text and the composer
 
 `chat.css` is after `t3code@cba2f06 apps/web/src/index.css` (its `.chat-markdown`,
@@ -152,8 +174,8 @@ Do not add `text-[Npx]` classes or force heights on copied components.
   checklists with tickable boxes, inline images of the task's files, the upload placeholder,
   the `#12` look, and `.description-raw` (blocks) and `.description-raw-inline` for Markdown the
   editor keeps as written.
-- **Jump to a message**: `animate-message-flash` (2.5 s) lights the row in the warning color
-  and fades out.
+- **Jump to a message**: `animate-message-flash` (4 s) lights the row in the warning color,
+  holds it for the first 40% and fades out, as Slack's jump does.
 
 ## Avatars (Proposed, P96)
 
@@ -161,7 +183,12 @@ Do not add `text-[Npx]` classes or force heights on copied components.
 actor ID. Agents and services share a bot icon on a rounded-square tile (8px radius at 32px).
 Their name selects a stable tint from lime through fuchsia, avoiding error-like red and amber.
 
-Initials use weight 600, line-height 1 and cap-height trimming where supported. The 16, 20,
+A person's initial is the first letter of their display name ("Q" for QA Tester), not of their
+handle. On board pages the names come from the board's people (the board layout fills
+`AvatarNamesContext`), and until they load the circle shows no letter. Elsewhere (Settings, the
+chat, file pages) an avatar takes the name its caller passes (`displayName`: Settings → People,
+Account and the user menu do), or else the handle's first letter at once. Initials use weight 600,
+line-height 1 and cap-height trimming where supported. The 16, 20,
 24, 32 and 40px avatars use 10, 10, 11, 12 and 14px text. Stacks overlap by 6px, with a 2px
 ring matching `--row-bg` or the page background. They show up to three faces by default,
 then a neutral +N disc of the same size that touches the last face without overlapping it, so
