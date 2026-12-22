@@ -59,6 +59,7 @@ import {
 } from "./toolbar-reach";
 import {
   FIRST_ROW_ROOM_CLASS,
+  FULL_TOOLBAR,
   measureToolbarPlace,
   NAME_TIP_ABOVE,
   placeRow,
@@ -124,15 +125,6 @@ export interface MessageRowProps {
   first?: boolean;
 }
 
-/**
- * Whether focus goes back to the row after Mark unread: it sits on something inside the row (the
- * control Base UI fell back to), or on nothing. Not when it already moved somewhere else.
- */
-export function returnsFocusToRow(row: Element, active: Element | null, body: Element | null) {
-  if (active === row) return false;
-  return active === null || active === body || row.contains(active);
-}
-
 export function MessageRow({
   message,
   grouped = false,
@@ -178,6 +170,7 @@ export function MessageRow({
   const [rowPlace, setRowPlace] = useState<RowPlacement | null>(null);
   if (!tools && rowPlace !== null) setRowPlace(null);
   const place = rowPlace?.place ?? "above";
+  const shape = rowPlace?.shape ?? FULL_TOOLBAR;
   const nameTip = rowPlace?.tip ?? NAME_TIP_ABOVE;
   const mentioned =
     message.mentions.includes(actions.me.actor) && message.author.actor !== actions.me.actor;
@@ -203,35 +196,17 @@ export function MessageRow({
   const quiet = useRef(false);
   // The row took focus that way: focus on the row alone then keeps no toolbar once the pointer goes.
   const quietFocus = useRef(false);
-  // The menu closed after Mark unread: focus that lands inside the row goes to the row itself.
-  const returningFocus = useRef(false);
   const onMarkedUnread = () => {
     quiet.current = true;
     setEngaged(false);
     return row.current;
   };
+  // The toolbar unmounts with its menu, so focus cannot go back to its More actions button: the
+  // menu focuses the row itself as it closes (message-menu.tsx returnFocusTo), and the row keeps
+  // no toolbar for that focus. A keyboard user keeps their place.
   const onPopupChange = (open: boolean) => {
     setPopupOpen(open);
-    if (open) return;
-    if (!quiet.current) {
-      setLingering(true);
-      return;
-    }
-    // The toolbar unmounts with its menu, so the menu cannot hand focus back to its More actions
-    // button: Base UI then focuses the nearest control instead, such as the row's reaction chip,
-    // where Enter or Space would toggle a reaction. The row takes focus (without showing the
-    // toolbar) from wherever in it focus lands meanwhile, or from nowhere, two frames on, after
-    // the menu's own focus return; a keyboard user keeps their place.
-    returningFocus.current = true;
-    window.requestAnimationFrame(() =>
-      window.requestAnimationFrame(() => {
-        returningFocus.current = false;
-        const target = row.current;
-        if (target && returnsFocusToRow(target, document.activeElement, document.body)) {
-          target.focus({ preventScroll: true });
-        }
-      }),
-    );
+    if (!open && !quiet.current) setLingering(true);
   };
   // An edit that ends under a resting pointer (Save or Escape with the mouse still) gives the row
   // its hover toolbar back at once, as Slack does, instead of waiting for the pointer to move. A
@@ -427,10 +402,6 @@ export function MessageRow({
       data-timeline-row=""
       onBlur={onBlur}
       onFocus={(event) => {
-        if (returningFocus.current && event.target !== event.currentTarget) {
-          event.currentTarget.focus({ preventScroll: true });
-          return;
-        }
         if (!quiet.current) setEngaged(true);
         else if (event.target === event.currentTarget) quietFocus.current = true;
       }}
@@ -578,6 +549,7 @@ export function MessageRow({
           onPopupChange={onPopupChange}
           place={place}
           ref={placeToolbar}
+          shape={shape}
         />
       ) : null}
       {actions.coarsePointer && settled ? (

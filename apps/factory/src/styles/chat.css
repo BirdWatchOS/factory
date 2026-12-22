@@ -302,6 +302,13 @@
   padding-block: 0;
 }
 
+/* RichMarkdown's own status line says "Copied" after a code block's Copy (markdown.tsx). Streamdown
+   adds its own "Copied" region beside the button, so a screen reader that reads it would say it
+   twice. */
+.chat-markdown [data-streamdown="code-block-copy-button"] + output {
+  display: none;
+}
+
 :is(.chat-markdown, .description-editor) [data-streamdown="code-block-body"] {
   border: none;
   border-radius: 0 0 0.5rem 0.5rem;

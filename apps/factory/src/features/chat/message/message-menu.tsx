@@ -53,6 +53,20 @@ export async function copyWithToast(text: string, anchor: HTMLElement | null): P
   }
 }
 
+/**
+ * Focuses `target` as the menu closes, and returns false so Base UI focuses nothing after it.
+ * Base UI moves focus to the element finalFocus returns only when it is a tab stop; otherwise to
+ * its first tab stop inside. A row is not one (tabIndex -1, outside the list's own tab stop), so
+ * its first control would take focus instead: its reaction chip, where Enter or Space would toggle
+ * a reaction. A keyboard close shows the focus ring, as Base UI's own return does.
+ */
+export function returnFocusTo(target: HTMLElement, keyboard: boolean): false {
+  const options: FocusOptions & { focusVisible?: boolean } = { preventScroll: true };
+  if (keyboard) options.focusVisible = true;
+  target.focus(options);
+  return false;
+}
+
 export function MessageMenu({
   message,
   open,
@@ -77,7 +91,7 @@ export function MessageMenu({
   /**
    * After "Mark unread from here": the element focus goes to when the menu closes (the row),
    * instead of the button that opened it, so the row's toolbar does not stay over the new "New"
-   * label.
+   * label. The menu focuses it itself (returnFocusTo).
    */
   onMarkedUnread?: () => HTMLElement | null;
 }) {
@@ -97,10 +111,10 @@ export function MessageMenu({
       <MenuPopup
         align="end"
         className="min-w-52"
-        finalFocus={() => {
+        finalFocus={(closeType) => {
           const target = focusAfter.current;
           focusAfter.current = undefined;
-          return target ?? true;
+          return target ? returnFocusTo(target, closeType === "keyboard") : true;
         }}
       >
         {touch && canReact ? (

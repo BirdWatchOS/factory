@@ -412,11 +412,12 @@ export const SWITCHER_CUT_HEIGHT = 32;
 /**
  * What the line under the list says when the server found more messages than it sent: the
  * switcher shows one page, and the app has no full search view to open, so it says how many
- * matched (the line adds how to narrow them). Null when every match is shown.
+ * matched (the line adds how to narrow them). The server counts up to 1,000; `capped` says more
+ * match ("1,000+"). Null when every match is shown.
  */
-export function searchCutText(shown: number, total: number): string | null {
-  if (shown <= 0 || total <= shown) return null;
-  return `${shown} of ${total} matching messages shown.`;
+export function searchCutText(shown: number, total: number, capped = false): string | null {
+  if (shown <= 0 || (total <= shown && !capped)) return null;
+  return `${shown} of ${total.toLocaleString("en-US")}${capped ? "+" : ""} matching messages shown.`;
 }
 
 /**

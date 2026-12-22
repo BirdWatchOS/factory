@@ -1,6 +1,6 @@
 // The message fast path: plain text renders the same markup with or without the Markdown parser,
-// and the lazy code highlighter matches the real one. No DOM package is installed, so markup is
-// compared with react-dom/server.
+// and the lazy code highlighter matches the real one. Markup is compared with react-dom/server;
+// a code block's Copy is tested in a DOM in markdown-copy.test.tsx.
 import {
   fileImageHref,
   InlineMarkdown,

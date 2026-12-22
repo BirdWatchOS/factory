@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { MessageView } from "~/lib/board";
 
-import { MessageRow, returnsFocusToRow } from "./message-row";
+import { MessageRow } from "./message-row";
 import { FIRST_ROW_ATTRIBUTE, FIRST_ROW_ROOM_CLASS } from "./toolbar-place";
 
 const { names, actions } = vi.hoisted(() => {
@@ -172,23 +172,5 @@ describe("hovering a row", () => {
     // And says so, so its toolbar stays on its top edge.
     expect(first).toContain(`${FIRST_ROW_ATTRIBUTE}=""`);
     expect(later).not.toContain(FIRST_ROW_ATTRIBUTE);
-  });
-});
-
-describe("focus after Mark unread from here", () => {
-  const row = { contains: (node: unknown) => node === chip || node === row } as unknown as Element;
-  const chip = {} as Element;
-  const body = {} as Element;
-  const elsewhere = {} as Element;
-
-  it("goes back to the row from the control Base UI fell back to, or from nowhere", () => {
-    expect(returnsFocusToRow(row, chip, body)).toBe(true);
-    expect(returnsFocusToRow(row, body, body)).toBe(true);
-    expect(returnsFocusToRow(row, null, body)).toBe(true);
-  });
-
-  it("stays where it is on the row itself, or outside the row", () => {
-    expect(returnsFocusToRow(row, row, body)).toBe(false);
-    expect(returnsFocusToRow(row, elsewhere, body)).toBe(false);
   });
 });

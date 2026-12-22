@@ -560,6 +560,10 @@ describe("searchCutText", () => {
     expect(searchCutText(20, 57)).toBe("20 of 57 matching messages shown.");
   });
 
+  it("says the server stopped counting at 1,000", () => {
+    expect(searchCutText(20, 1000, true)).toBe("20 of 1,000+ matching messages shown.");
+  });
+
   it("says nothing when every match is shown, or none is", () => {
     expect(searchCutText(20, 20)).toBeNull();
     expect(searchCutText(3, 3)).toBeNull();

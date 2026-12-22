@@ -307,8 +307,12 @@ function SwitcherContent({
   )?.value;
   const typed = query.trim().length > 0;
   // One page of hits shows; when the server found more, a line under the list says how many,
-  // and the list gives up its height so the popup still ends on a whole row.
-  const cut = groups.length > 0 ? searchCutText(search.results.length, search.total) : null;
+  // and the list gives up its height so the popup still ends on a whole row. While the next
+  // query loads, the count on screen is the last query's, so the line says nothing.
+  const cut =
+    groups.length > 0 && !search.pending
+      ? searchCutText(search.results.length, search.total, search.totalCapped)
+      : null;
   return (
     <CommandPaletteContent
       items={groups}
@@ -370,7 +374,7 @@ function SwitcherContent({
         </div>
       ) : null}
       <div className="shrink-0">
-        {cut ? <SearchCutNote text={cut} /> : null}
+        {typed ? <SearchCutNote text={cut} /> : null}
         <SearchStatus
           empty={groups.length === 0}
           failed={search.failed}
@@ -383,18 +387,28 @@ function SwitcherContent({
 }
 
 /**
- * "20 of 57 matching messages shown.", read out politely when the count changes. The hint to
- * narrow the search leaves the line at phone width, so the count always fits.
+ * "20 of 57 matching messages shown.", read out politely. The status line stays mounted, empty,
+ * while a query is typed, and the text fills it: screen readers skip a live region that appears
+ * with its text, so the count is read the first time too. The hint to narrow the search leaves
+ * the line at phone width, so the count always fits.
  */
-export function SearchCutNote({ text }: { text: string }) {
+export function SearchCutNote({ text }: { text: string | null }) {
   return (
     <p
-      className="h-8 truncate border-t border-border/60 px-4 text-muted-foreground text-xs leading-8"
+      className={
+        text
+          ? "h-8 truncate border-t border-border/60 px-4 text-muted-foreground text-xs leading-8"
+          : "sr-only"
+      }
       data-search-cut=""
       role="status"
     >
-      {text}
-      <span className="max-sm:hidden"> Add a word to narrow the search.</span>
+      {text ? (
+        <>
+          {text}
+          <span className="max-sm:hidden"> Add a word to narrow the search.</span>
+        </>
+      ) : null}
     </p>
   );
 }

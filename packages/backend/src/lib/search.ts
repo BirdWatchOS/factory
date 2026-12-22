@@ -240,15 +240,27 @@ export interface SearchInput {
    * the board; their hits carry kind "direct" and the conversation's key as `board`.
    */
   direct?: readonly Board[];
-  /** Also count every hit from the cursor on (`total`), in the same query (the quick switcher). */
+  /**
+   * Also count the hits from the cursor on (`total`, the quick switcher), up to
+   * SEARCH_COUNT_CAP; `totalCapped` says there are more.
+   */
   count?: boolean;
 }
+
+/**
+ * The most hits a search counts. The count is a second, cheaper read: with no cursor it reads only
+ * which rows match, never their rank or their columns, and it stops one past the cap. A count in
+ * the page's own query (a window over every hit) would hold every matching row, all its columns
+ * included, before the first one returned: a two-letter prefix on a big board wrote hundreds of
+ * megabytes to disk.
+ */
+export const SEARCH_COUNT_CAP = 1000;
 
 /**
  * A page of hits, open work first and then best match first, and the cursor for the next page
  * (null at the end). On a direct board (a search in one conversation), every hit is a direct
  * message. With `count`, `total` is how many hits there are from the cursor on, this page's
- * included.
+ * included, up to SEARCH_COUNT_CAP, and `totalCapped` is true when there are more.
  */
 export async function searchMessages(db: Reader, board: Board, caller: Caller, input: SearchInput) {
   const direct = input.direct ?? [];
@@ -263,7 +275,9 @@ export async function searchMessages(db: Reader, board: Board, caller: Caller, i
   const scope = check.channelScope(input.channel);
   const after = input.next === undefined || input.next === "" ? null : decodeCursor(input.next);
   const { tsquery, words, required } = parseSearch(q);
-  if (tsquery === null) return { results: [], next: null, ...(input.count ? { total: 0 } : {}) };
+  if (tsquery === null) {
+    return { results: [], next: null, ...(input.count ? { total: 0, totalCapped: false } : {}) };
+  }
 
   // One query: the matches in channels the caller may read, ranked, then one page. The readable
   // set (lib/access.ts) is checked before the limit, so hidden hits never take a page's places.
@@ -301,12 +315,14 @@ export async function searchMessages(db: Reader, board: Board, caller: Caller, i
       : spans
         ? sql`(hit.rank, hit.n, hit.board_id) < (${after.r}::real, ${after.n}::bigint, ${after.b ?? "ffffffff-ffff-ffff-ffff-ffffffffffff"}::uuid)`
         : sql`(hit.rank, hit.n) < (${after.r}::real, ${after.n}::bigint)`;
-  // The window counts every hit the where clause keeps, before the limit: the same ranked set,
-  // so the count costs no second search.
-  const hits = await db.many<Message & { rankKey: string; closed: boolean; total?: string }>(
-    sql`select hit.*, hit.rank::float8::text as rank_key${
-      input.count ? sql`, count(*) over () as total` : sql.empty
-    } from (
+  const afterCursor =
+    after === null
+      ? sql.empty
+      : afterClosed
+        ? sql`where hit.closed and ${below}`
+        : sql`where hit.closed or ${below}`;
+  const hits = await db.many<Message & { rankKey: string; closed: boolean }>(
+    sql`select hit.*, hit.rank::float8::text as rank_key from (
           select m.*, ${ranked}, ${closed} from messages m where ${onBoard}
           ${
             spans
@@ -316,16 +332,36 @@ export async function searchMessages(db: Reader, board: Board, caller: Caller, i
               : sql.empty
           }
         ) hit
-        ${
-          after === null
-            ? sql.empty
-            : afterClosed
-              ? sql`where hit.closed and ${below}`
-              : sql`where hit.closed or ${below}`
-        }
+        ${afterCursor}
         order by hit.closed, hit.rank desc, hit.n desc${boardOrder}
         limit ${limit + 1}`,
   );
+  // The count reads the same matches, stopping one past the cap. Only a cursor needs each hit's
+  // rank and group (closed or open), to count from the cursor on.
+  let counted = 0;
+  if (input.count) {
+    const row = await db.one<{ total: number }>(
+      sql`select count(*)::int as total from (
+            select 1 from (
+              select ${after === null ? sql`1` : sql`m.n, ${ranked}, ${closed}`}${
+                spans ? sql`, m.board_id` : sql.empty
+              } from messages m where ${onBoard}
+              ${
+                spans
+                  ? sql`union all
+                        select ${after === null ? sql`1` : sql`m.n, ${ranked}, false as closed`},
+                          m.board_id
+                        from messages m
+                        where m.board_id = any(${directIds}::uuid[]) and m.re is not null and ${match}`
+                  : sql.empty
+              }
+            ) hit
+            ${afterCursor}
+            limit ${SEARCH_COUNT_CAP + 1}
+          ) capped`,
+    );
+    counted = row.total;
+  }
   const shown = hits.slice(0, limit);
   const last = shown.at(-1);
   const next =
@@ -400,5 +436,10 @@ export async function searchMessages(db: Reader, board: Board, caller: Caller, i
     };
   });
   if (!input.count) return { results, next };
-  return { results, next, total: hits.length > 0 ? Number(hits[0]!.total) : 0 };
+  return {
+    results,
+    next,
+    total: Math.min(counted, SEARCH_COUNT_CAP),
+    totalCapped: counted > SEARCH_COUNT_CAP,
+  };
 }

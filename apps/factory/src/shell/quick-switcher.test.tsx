@@ -60,4 +60,9 @@ describe("Mod+K's cut search list", () => {
     expect(html).toContain("20 of 57 matching messages shown.");
     expect(html).toContain('<span class="max-sm:hidden"> Add a word to narrow the search.</span>');
   });
+
+  it("keeps an empty status line mounted, so the count's first text is read out", () => {
+    const html = renderToStaticMarkup(<SearchCutNote text={null} />);
+    expect(html).toBe('<p class="sr-only" data-search-cut="" role="status"></p>');
+  });
 });
