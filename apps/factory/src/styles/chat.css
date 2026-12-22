@@ -308,6 +308,9 @@
   border: none;
   border-radius: 0;
   background: transparent;
+  /* Streamdown sets content-visibility: auto inline on this wrapper. Its paint containment clips the
+     wide block to the wrapper, so the card's body would have nothing to scroll sideways. */
+  content-visibility: visible !important;
 }
 
 .file-text-body .chat-markdown [data-streamdown="code-block-header"],
