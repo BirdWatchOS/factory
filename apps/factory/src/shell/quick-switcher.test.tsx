@@ -44,4 +44,11 @@ describe("Mod+K's Send to agent…", () => {
     expect(reason?.[1]?.split(" ")).toContain("truncate");
     expect(html).not.toContain("max-sm:flex-col");
   });
+
+  it("hides the key hint at phone width, so the reason has room", () => {
+    const html = renderRow({ enabled: true, missing: [], machines: [] });
+    expect(html).toMatch(
+      /<span class="ms-auto max-sm:hidden"><kbd[^>]*>Ctrl\+Shift\+Enter<\/kbd><\/span>/,
+    );
+  });
 });
