@@ -15,20 +15,21 @@ import { EllipsisIcon } from "lucide-react";
 import {
   type FocusEvent,
   type KeyboardEvent,
-  lazy,
   type PointerEvent,
-  Suspense,
   useEffect,
   useRef,
   useState,
 } from "react";
 
-import { ActorName, authorDisplay, shortName } from "~/components/actor-name";
+import { ActorName, authorDisplay, nameText, namesLoading } from "~/components/actor-name";
 import { Avatar } from "~/components/avatar";
 import { EmojiPicker } from "~/components/emoji-picker";
 import { visibleLabels, LabelChips } from "~/components/label-chips";
 import { MessageText } from "~/components/message-text";
 import { isPendingId } from "~/data/optimistic";
+// Loaded with the row, not lazily: the thread's reply box already loads Tiptap, and a lazy editor
+// opened ~300 ms after Up the first time, so letters typed at once went into the reply box.
+import { MessageEditor } from "~/features/chat/composer";
 import { AttachmentList } from "~/features/files/attachment-list";
 import { attachmentsLabel } from "~/features/files/attachments";
 import { type MessageView, titleOf } from "~/lib/board";
@@ -41,13 +42,6 @@ import { MessageToolbar } from "./message-toolbar";
 import { PENDING_BODY_CLASS, PendingGutter, PendingStatus } from "./pending-row";
 import { Reactions } from "./reactions";
 import { useTimelineActions } from "./timeline-actions";
-
-// Tiptap and ProseMirror are large; a row only needs them while its message is being edited.
-const MessageEditor = lazy(() =>
-  import("~/features/chat/composer/message-editor").then((module) => ({
-    default: module.MessageEditor,
-  })),
-);
 
 /**
  * How long the toolbar stays after one of its popups closes. Long enough for the popup's closing
@@ -136,9 +130,31 @@ export function MessageRow({
   // Claims the row's letter keys, so typing them on a focused row does not jump to the composer.
   const shortcuts = [canEdit ? "E" : null, canOpenThread ? "T" : null].filter(Boolean).join(" ");
 
+  // "Mark unread from here" puts the "New" line right above this row, where the toolbar floats:
+  // the row lets go of its toolbar, and takes focus without showing it again, until the pointer
+  // comes back or focus moves on.
+  const row = useRef<HTMLDivElement>(null);
+  const quiet = useRef(false);
+  // The row took focus that way: focus on the row alone then keeps no toolbar once the pointer goes.
+  const quietFocus = useRef(false);
+  const onMarkedUnread = () => {
+    quiet.current = true;
+    setEngaged(false);
+    return row.current;
+  };
   const onPopupChange = (open: boolean) => {
     setPopupOpen(open);
-    if (!open) setLingering(true);
+    if (open) return;
+    if (!quiet.current) {
+      setLingering(true);
+      return;
+    }
+    // The toolbar unmounts with its menu, so the menu may not get to hand focus back: the row
+    // takes it (without showing the toolbar), and a keyboard user keeps their place.
+    window.requestAnimationFrame(() => {
+      const target = row.current;
+      if (target && !target.contains(document.activeElement)) target.focus({ preventScroll: true });
+    });
   };
   useEffect(() => {
     if (!lingering) return;
@@ -147,6 +163,8 @@ export function MessageRow({
   }, [lingering]);
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    quiet.current = false;
+    quietFocus.current = false;
     if (event.target !== event.currentTarget || event.altKey || event.ctrlKey || event.metaKey) {
       return;
     }
@@ -164,12 +182,17 @@ export function MessageRow({
 
   const onPointerLeave = (event: PointerEvent<HTMLDivElement>) => {
     // Keep the toolbar while focus is inside it, so a keyboard user does not lose their place.
-    if (!event.currentTarget.contains(document.activeElement)) setEngaged(false);
+    const focused = document.activeElement;
+    const quietRow = quietFocus.current && focused === event.currentTarget;
+    if (quietRow || !event.currentTarget.contains(focused)) setEngaged(false);
   };
 
   const onBlur = (event: FocusEvent<HTMLDivElement>) => {
     const next = event.relatedTarget;
-    if (!(next instanceof Node) || !event.currentTarget.contains(next)) setEngaged(false);
+    if (next instanceof Node && event.currentTarget.contains(next)) return;
+    quiet.current = false;
+    quietFocus.current = false;
+    setEngaged(false);
   };
 
   const timestamp = pending ? (
@@ -214,12 +237,18 @@ export function MessageRow({
       data-row-id={message.id}
       data-timeline-row=""
       onBlur={onBlur}
-      onFocus={() => setEngaged(true)}
+      onFocus={(event) => {
+        if (!quiet.current) setEngaged(true);
+        else if (event.target === event.currentTarget) quietFocus.current = true;
+      }}
       onKeyDown={onKeyDown}
       onPointerEnter={(event) => {
-        if (event.pointerType !== "touch") setEngaged(true);
+        if (event.pointerType === "touch") return;
+        quiet.current = false;
+        setEngaged(true);
       }}
       onPointerLeave={onPointerLeave}
+      ref={row}
       role="article"
       tabIndex={tabStop ? 0 : -1}
     >
@@ -260,7 +289,11 @@ export function MessageRow({
                   ·
                 </span>
                 <SharedTooltipTrigger
-                  label={`${author.name} (agent) via ${author.via}`}
+                  label={
+                    namesLoading(actions.names)
+                      ? `${author.name} (agent)`
+                      : `${author.name} (agent) via ${author.via}`
+                  }
                   render={
                     <span
                       tabIndex={0}
@@ -268,7 +301,7 @@ export function MessageRow({
                     />
                   }
                 >
-                  via {shortName(author.via ?? "")}
+                  via {nameText(actions.names, message.author.actor, { part: "via", short: true })}
                 </SharedTooltipTrigger>
                 <span aria-hidden className="shrink-0 text-xs leading-4 text-muted-foreground">
                   ·
@@ -290,17 +323,7 @@ export function MessageRow({
         {deleted ? (
           <DeletedBody />
         ) : editing ? (
-          <Suspense
-            fallback={
-              <MessageText
-                className="chat-markdown text-sm leading-5 text-foreground/90"
-                me={actions.me.actor}
-                text={message.text}
-              />
-            }
-          >
-            <MessageEditor message={message} onDone={actions.stopEditing} />
-          </Suspense>
+          <MessageEditor message={message} onDone={actions.stopEditing} />
         ) : hideBody ? null : (
           <div className={cn("text-sm", pending && PENDING_BODY_CLASS)}>
             {collapsible ? (
@@ -336,7 +359,13 @@ export function MessageRow({
           <Reactions className={collapsible ? "mt-1.5" : undefined} message={message} />
         )}
       </div>
-      {tools ? <MessageToolbar message={message} onPopupChange={onPopupChange} /> : null}
+      {tools ? (
+        <MessageToolbar
+          message={message}
+          onMarkedUnread={onMarkedUnread}
+          onPopupChange={onPopupChange}
+        />
+      ) : null}
       {actions.coarsePointer && settled ? (
         <>
           <MessageMenu

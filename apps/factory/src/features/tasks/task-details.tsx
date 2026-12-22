@@ -14,7 +14,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarIcon, ChevronRightIcon, type LucideIcon, UserRoundIcon } from "lucide-react";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 
-import { authorDisplay } from "~/components/actor-name";
+import { authorDisplay, nameText } from "~/components/actor-name";
 import { Avatar } from "~/components/avatar";
 import { ConfirmDialog } from "~/components/confirm-dialog";
 import { appOrigin, MessageText } from "~/components/message-text";
@@ -327,9 +327,11 @@ function AssigneeIdentity({
   return (
     <span className="-ml-2 inline-flex min-h-7 min-w-0 max-w-full items-center gap-1.5 rounded-md px-2">
       <Avatar actor={actor} size="xs" />
-      <span className="min-w-0 truncate">{author.name}</span>
+      <span className="min-w-0 truncate">{nameText(names, actor)}</span>
       {showVia && author.via ? (
-        <span className="text-xs text-muted-foreground">via {author.via}</span>
+        <span className="text-xs text-muted-foreground">
+          via {nameText(names, actor, { part: "via" })}
+        </span>
       ) : null}
     </span>
   );

@@ -141,24 +141,37 @@ export async function setChannelRead(
 
 /**
  * Sets a thread mark. Forward only unless force. Returns whether it wrote. The caller
- * publishes the board's live update channel when it did.
+ * publishes the board's live update channel when it did. Force is Mark unread: it also sets
+ * marked_unread, which a move forward keeps only while live replies remain after the new mark.
  */
 export async function setThreadRead(
   db: Writer,
   input: MarkInput & { root: number },
 ): Promise<boolean> {
   const through = Math.max(0, input.through);
+  const flag = input.force
+    ? sql`true`
+    : sql`thread_reads.marked_unread and exists (
+        select 1 from messages m
+        where m.board_id = excluded.board_id and m.re = excluded.root
+          and m.n > excluded.read_through_n and not m.deleted)`;
+  // Mark unread at the mark it already has still marks the thread unread.
+  const when = input.force
+    ? sql`(${moves("thread_reads", true)} or not thread_reads.marked_unread)`
+    : moves("thread_reads", false);
   const rows = await db.many<{ id: string }>(
     sql`insert into thread_reads ${sql.values({
       boardId: input.boardId,
       principal: input.principal,
       root: input.root,
       readThroughN: through,
+      markedUnread: input.force,
       updatedAt: input.now,
     })}
         on conflict (principal, board_id, root) do update
-          set read_through_n = excluded.read_through_n, updated_at = excluded.updated_at
-          where ${moves("thread_reads", input.force)}
+          set read_through_n = excluded.read_through_n, updated_at = excluded.updated_at,
+            marked_unread = ${flag}
+          where ${when}
         returning id`,
   );
   return rows.length > 0;

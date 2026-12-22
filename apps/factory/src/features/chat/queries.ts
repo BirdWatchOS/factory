@@ -8,6 +8,8 @@ import { asYouType } from "~/features/search/queries";
 import { useParams } from "~/lib/router";
 import { api, type FunctionReturnType } from "~/lib/api";
 
+import { NAMES_LOADING } from "./names-loading";
+
 /** How many results the channel search shows. */
 export const CHANNEL_SEARCH_LIMIT = 20;
 
@@ -34,14 +36,19 @@ export type SearchResult = FunctionReturnType<typeof api.board.search>[number];
 
 /**
  * Display names by actor ("Toan Nguyen", "claude via Toan Nguyen"), from the mentionables list.
- * Empty until it loads; rows fall back to the handle in the actor ID.
+ * NAMES_LOADING until it loads: text falls back to the handle in the actor ID, and ActorName
+ * shows a placeholder instead.
  */
 export function useActorNames(): ReadonlyMap<string, string> {
-  const { data } = useQuery({ ...q.mentionables(useParams().board), select: namesByActor });
-  return data ?? EMPTY_NAMES;
+  const { data, isError } = useQuery({
+    ...q.mentionables(useParams().board),
+    select: namesByActor,
+  });
+  // A list that failed to load leaves the handles: a placeholder would never go.
+  return data ?? (isError ? NO_NAMES : NAMES_LOADING);
 }
 
-const EMPTY_NAMES: ReadonlyMap<string, string> = new Map();
+const NO_NAMES: ReadonlyMap<string, string> = new Map();
 
 function namesByActor(
   list: FunctionReturnType<typeof api.board.mentionables>,

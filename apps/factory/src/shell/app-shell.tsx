@@ -22,7 +22,7 @@ import {
   useSidebar,
   useSidebarVisibility,
 } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/sidebar";
-import { useSuspenseQuery } from "@tanstack/react-query";
+import { usePrefetchQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { usePathname } from "next/navigation";
 import {
   type CSSProperties,
@@ -154,6 +154,9 @@ export function routeSection(pathname: string): {
 }
 
 function ShellProvider({ board, me, children }: { board: string; me: Me; children: ReactNode }) {
+  // The board's people load beside the sidebar, not after the page's rows ask for them, so names
+  // are there with the first rows instead of replacing handles a moment later.
+  usePrefetchQuery(q.mentionables(board));
   const { data: sidebar } = useSuspenseQuery(q.sidebar(board));
   const { section, channel, direct } = routeSection(usePathname());
   const conversations = useDirectConversations();
@@ -427,12 +430,8 @@ function ShellMain({ children }: { children: ReactNode }) {
             <PageChromeProvider
               banner={<ConnectionBanner />}
               leading={<HistoryButtons />}
-              controls={
-                <>
-                  <UploadStatus />
-                  <PanelToggles />
-                </>
-              }
+              status={<UploadStatus />}
+              controls={<PanelToggles />}
             >
               {children}
             </PageChromeProvider>

@@ -105,6 +105,13 @@ export function useToastCorner(): ToastCorner {
 /** The right panel when it is a sheet over the page (shell/right-panel.tsx). */
 const PANEL_SHEET = '[data-panel-placement="sheet"]';
 
+/** The left edge of the header's controls: the status when it shows, else the actions. */
+function actionsStart(status: Element | null, actions: Element | null): number | null {
+  const shown = status?.getBoundingClientRect();
+  if (shown && shown.width > 0) return shown.left;
+  return actions ? actions.getBoundingClientRect().left : null;
+}
+
 /**
  * Keeps the toasts clear of the page's controls while `ref`'s element (the page's toolbar) is on
  * the page (toastPlace): measured when it mounts and again when the page, its buttons or the
@@ -118,6 +125,8 @@ export function useToastPlace(ref: RefObject<HTMLElement | null>): void {
     const root = document.documentElement;
     const page = element.closest("[data-page]") ?? element;
     const actions = page.querySelector("[data-page-actions]");
+    // The uploads' status sits before the actions while it shows.
+    const status = page.querySelector("[data-page-status]");
     const place = () => {
       const lastCrumb = page.querySelector("nav ol > li:last-child");
       const sheet = document.querySelector<HTMLElement>(PANEL_SHEET);
@@ -125,7 +134,7 @@ export function useToastPlace(ref: RefObject<HTMLElement | null>): void {
       const pageBox = page.getBoundingClientRect();
       const spot = toastPlace({
         crumbsEnd: lastCrumb ? lastCrumb.getBoundingClientRect().right : null,
-        actionsStart: actions ? actions.getBoundingClientRect().left : null,
+        actionsStart: actionsStart(status, actions),
         pageLeft: pageBox.left,
         pageRight: pageBox.right,
         // The sheet sits at the window's right edge. Its width, unlike its box, does not move
@@ -152,6 +161,7 @@ export function useToastPlace(ref: RefObject<HTMLElement | null>): void {
     resizes?.observe(element);
     resizes?.observe(page);
     if (actions) resizes?.observe(actions);
+    if (status) resizes?.observe(status);
     // Popups (the sheet, menus, toasts) each add a portal of their own right under the body.
     const portals =
       typeof MutationObserver === "undefined" ? null : new MutationObserver(placeSoon);

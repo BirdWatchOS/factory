@@ -3,8 +3,8 @@
 // and its callers (breadcrumb title, actions on the right, no subtitle).
 //
 // The app shell fills in what every header shares through PageChromeProvider: the history
-// buttons before the breadcrumb, panel toggles after the page actions, and the reconnecting
-// banner under the header. Pages never pass these themselves. Every page also shows the new
+// buttons before the breadcrumb, the uploads' status before the page actions, panel toggles
+// after them, and the reconnecting banner under the header. Pages never pass these themselves. Every page also shows the new
 // version bar under the header once the tab is out of date (components/new-version-bar.tsx).
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
 import {
@@ -51,6 +51,11 @@ export interface PageCrumb {
 export interface PageChrome {
   /** Before the breadcrumb, such as the back and forward buttons. */
   leading?: ReactNode;
+  /**
+   * Before the page actions, such as the uploads' status. It gives up its room before the page's
+   * title is cut, so a phone keeps the whole title while an upload runs.
+   */
+  status?: ReactNode;
   /** Global layout toggles, grouped after page actions. */
   controls?: ReactNode;
   /** Under the header, such as the reconnecting banner. Renders nothing when it has nothing. */
@@ -62,11 +67,14 @@ const PageChromeContext = createContext<PageChrome>({});
 /** Gives every Page below it the shell's header controls. The board layout renders this once. */
 export function PageChromeProvider({
   leading,
+  status,
   controls,
   banner,
   children,
 }: PageChrome & { children: ReactNode }) {
-  return <PageChromeContext value={{ leading, controls, banner }}>{children}</PageChromeContext>;
+  return (
+    <PageChromeContext value={{ leading, status, controls, banner }}>{children}</PageChromeContext>
+  );
 }
 
 const CRUMB_LINK_CLASS =
@@ -143,7 +151,8 @@ export function Page({
         {chrome.leading ? (
           <div className="-ms-1 flex shrink-0 items-center gap-1">{chrome.leading}</div>
         ) : null}
-        <WorkspaceBreadcrumb ariaLabel="Breadcrumb" className="flex-1 [&>ol]:gap-0">
+        {/* Sized from its words (not from zero), so the status beside it shrinks first. */}
+        <WorkspaceBreadcrumb ariaLabel="Breadcrumb" className="flex-[1_1_auto] [&>ol]:gap-0">
           {crumbs.map((crumb, index) => (
             <Crumbs
               crumb={crumb}
@@ -154,6 +163,18 @@ export function Page({
             />
           ))}
         </WorkspaceBreadcrumb>
+        {chrome.status ? (
+          // Shown while it has a button. When the title needs the room, the button wraps onto a
+          // second line that is cut off, so it goes whole instead of half. data-page-status:
+          // lib/toast-place.ts keeps toasts clear of it.
+          <div
+            className="hidden h-8 min-w-0 shrink-[1000] flex-wrap items-center justify-end overflow-hidden has-[button]:flex"
+            data-page-status=""
+          >
+            <span aria-hidden="true" className="h-8 w-0" />
+            {chrome.status}
+          </div>
+        ) : null}
         {actions || chrome.controls ? (
           // data-page-actions: lib/toast-place.ts places toasts beside them.
           <div className="flex shrink-0 items-center gap-1" data-page-actions="">

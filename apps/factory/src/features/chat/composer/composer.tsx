@@ -67,7 +67,13 @@ import {
   useComposerEditor,
   useEditorIsEmpty,
 } from "./editor";
-import { isEditorShown, useEditingStore } from "./editing-store";
+import {
+  holdTyping,
+  holdTypingFor,
+  isEditorShown,
+  releaseHeldTyping,
+  useEditingStore,
+} from "./editing-store";
 import { noteComposerFocus, registerComposer } from "./focus-registry";
 import { FormattingToolbar } from "./formatting-toolbar";
 import { fetchLastOwnMessage, lastOwnMessageInCache } from "./last-message";
@@ -244,6 +250,22 @@ function newerId(a: string | null, b: string | null): string | null {
   return Number(b) > Number(a) ? b : a;
 }
 
+/**
+ * Puts text held for an edit that never took it back into message box `box`. It takes focus back
+ * only when nothing else has it, so an edit box that opens late keeps its focus.
+ */
+function giveBackTo(box: Editor) {
+  return (text: string) => {
+    if (box.isDestroyed) return;
+    const active = document.activeElement;
+    const elsewhere =
+      active instanceof HTMLElement && active !== document.body && !box.view.dom.contains(active);
+    const chain = box.chain();
+    if (!elsewhere) chain.focus("end");
+    chain.insertContent({ type: "text", text }).run();
+  };
+}
+
 function LiveComposer({
   target,
   draftKey,
@@ -332,7 +354,9 @@ function LiveComposer({
   });
 
   /** Opens message `id` for editing; goes to it when no row on screen draws the editor. */
-  const editMessage = useStableCallback((id: string) => {
+  const editMessage = useStableCallback((id: string, box: Editor) => {
+    // Letters typed before the editor takes focus edit the message; none are lost to this box.
+    if (!holdTypingFor(id) && !isEditorShown(id)) holdTyping(id, giveBackTo(box));
     startEditing(id);
     // Rows draw the editor on their next render: look two frames later. A row that is on
     // screen but still loading the editor counts as shown.
@@ -348,17 +372,20 @@ function LiveComposer({
     );
   });
 
-  const editLast = useStableCallback((): boolean => {
+  const editLast = useStableCallback((box: Editor): boolean => {
     const id = newerId(lastOwnMessageInCache(queryClient, target, me.actor), lastSentId(draftKey));
     if (id) {
-      editMessage(id);
+      editMessage(id, box);
       return true;
     }
+    // Typing waits from now, while the last message is looked for, not only once it is found.
+    holdTyping(null, giveBackTo(box));
     fetchLastOwnMessage(queryClient, target, me.actor).then(
       (found) => {
-        if (found) editMessage(found);
+        if (found) editMessage(found, box);
+        else releaseHeldTyping();
       },
-      () => {},
+      () => releaseHeldTyping(),
     );
     return true;
   });

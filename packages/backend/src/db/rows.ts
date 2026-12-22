@@ -272,6 +272,11 @@ export interface ThreadRead {
   principal: string;
   root: number;
   readThroughN: number;
+  /**
+   * The mark was moved back by Mark unread, and replies after it are still unread: the topic
+   * card counts them. Moving the mark forward past the last live reply clears it.
+   */
+  markedUnread: boolean;
   updatedAt: number;
 }
 

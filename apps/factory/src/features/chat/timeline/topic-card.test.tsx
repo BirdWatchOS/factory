@@ -73,6 +73,14 @@ describe("topic card navigation", () => {
     expect(html).not.toContain("data-tone");
     expect(html.match(/>·<\/span>/g)).toHaveLength(2);
   });
+  it("shows your new replies beside the reply count, and nothing when there are none", () => {
+    const row = thread();
+    const html = render({ ...row, replies: 6, newReplies: 2, last: row.root });
+    expect(html).toContain("6 replies");
+    expect(html).toMatch(/data-topic-new-replies="true">2 new replies</);
+    expect(render({ ...row, replies: 6, last: row.root })).not.toContain("new repl");
+  });
+
   it("shows task numbers and titles, with links before replies", () => {
     const row = thread();
     const html = render({

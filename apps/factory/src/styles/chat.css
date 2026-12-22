@@ -350,6 +350,31 @@
   min-width: 100%;
 }
 
+/* When the body scrolls sideways, the line numbers stay put, as on the file's own page: each
+   number sticks to the body's start edge, over the card's colour, and reaches back over the
+   block's start padding so no code shows beside it. The width and gap stay as Streamdown's
+   (1.5rem and 1rem after it). */
+.file-text-body:not([data-wrap])
+  .chat-markdown
+  [data-streamdown="code-block-body"]
+  code
+  > span::before {
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 1;
+  box-sizing: content-box;
+  width: 1.5rem;
+  margin-inline: -0.75rem 0;
+  padding-inline: 0.75rem 1rem;
+  background: var(--card);
+}
+
+/* A number sticks within the nearest scroll container, which must be the body: the code's own
+   pre (a scroll container for plain fenced code) does not scroll here. */
+.file-text-body .chat-markdown [data-streamdown="code-block-body"] pre {
+  overflow: visible;
+}
+
 /* A wrapped line goes on under its text, not under its number: the number is an inline block
    1.5rem wide with 1rem after it (Streamdown's line classes). */
 .file-text-body[data-wrap] .chat-markdown [data-streamdown="code-block-body"] code > span {

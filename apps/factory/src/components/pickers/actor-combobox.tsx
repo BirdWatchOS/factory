@@ -152,7 +152,8 @@ export function ActorCombobox({
           }
         />
       </ComboboxTrigger>
-      <ComboboxPopup align={align} className="w-64">
+      {/* The popup holds the search field, so it is a dialog, and a dialog needs a name. */}
+      <ComboboxPopup align={align} aria-label={label} className="w-64">
         <ComboboxSearchInput
           aria-label={`Search ${label.toLowerCase()}`}
           onChange={(event) => setQuery(event.target.value)}
