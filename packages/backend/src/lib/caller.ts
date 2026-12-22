@@ -17,6 +17,7 @@ import { isTaskScope } from "./scope";
 import { type ChannelAccess, emptyAccess, hiddenBy, loadPaths } from "./access";
 import { fail } from "./errors";
 import { sha256Hex } from "./hash";
+import { type RunScope, refuseRun, runRoots, TASK_RUN_PROFILE } from "./runScope";
 import { profileName } from "./validate";
 
 export type Perm = "read" | "post" | "react" | "label" | "manage";
@@ -51,6 +52,12 @@ export interface Caller {
    * messages are open to these callers only (withAccess).
    */
   viewer?: boolean;
+  /**
+   * For a task run's token only (D150): the run's board, task and run, and once the caller is
+   * built for that board, the roots it may read. Everything else answers 403 run_scope
+   * (lib/runScope.ts).
+   */
+  onlyTask?: RunScope;
   /**
    * The per-call cache of the private channels on the paths this call checks, and the caller's
    * memberships in them (lib/access.ts). Made empty once the board is found (withAccess); can()
@@ -106,6 +113,12 @@ export async function withAccess(
   const gated = board.kind === "direct" ? await directGate(db, board, caller) : caller;
   const access = emptyAccess(board.id, caller.principal);
   await loadPaths(db, access, paths);
+  const scope = gated.onlyTask;
+  if (scope) {
+    // A task run works on its own board only, and reads only its task and its open linked roots.
+    if (scope.boardId !== board.id) refuseRun(scope);
+    return { ...gated, access, onlyTask: { ...scope, roots: await runRoots(db, board, scope.n) } };
+  }
   return { ...gated, access };
 }
 
@@ -169,6 +182,43 @@ export async function viewerPerson(ctx: {
   return person && person.disabledAt === null ? person : null;
 }
 
+/** Why a task run's token no longer works (401 run_ended). */
+const RUN_ENDED = "This task run has ended, so its token no longer works.";
+
+/**
+ * A task run's caller (D150): the sender as the reserved task-run profile, on the run's task only.
+ * Its X-Board-Profile header is ignored. Refused with 401 when the token expired or was revoked,
+ * when the sender is disabled, and (run_ended) when the run ended or its task is finished or
+ * deleted.
+ */
+async function taskCaller(db: Reader, token: Token): Promise<Caller> {
+  if (token.revokedAt !== null || (token.expiresAt ?? 0) <= Date.now())
+    fail("run_ended", RUN_ENDED);
+  const run = await db.maybe<{ endedAt: number | null; taskN: number; boardId: string }>(
+    sql`select ended_at, task_n, board_id from task_runs where id = ${token.runId ?? null}::uuid`,
+  );
+  if (!run || run.endedAt !== null || !token.boardId || token.taskN == null) {
+    fail("run_ended", RUN_ENDED);
+  }
+  const task = await db.maybe<{ status: string; deleted: boolean }>(
+    sql`select t.status, m.deleted from tasks t
+        join messages m on m.board_id = t.board_id and m.n = t.n
+        where t.board_id = ${token.boardId}::uuid and t.n = ${token.taskN}::bigint`,
+  );
+  if (!task || task.deleted || task.status === "done" || task.status === "canceled") {
+    fail("run_ended", RUN_ENDED);
+  }
+  const handle = token.principal.slice("user:".length);
+  const person = await db.maybe<Person>(sql`select * from people where handle = ${handle}`);
+  if (!person || person.disabledAt !== null) {
+    fail("unauthorized", "The token's person has no access.");
+  }
+  return {
+    ...personCaller(person, TASK_RUN_PROFILE),
+    onlyTask: { boardId: token.boardId, n: token.taskN, runId: token.runId! },
+  };
+}
+
 /** A caller from an API token (Authorization: Bearer) and an optional X-Board-Profile. */
 export async function tokenCaller(
   db: Reader,
@@ -177,6 +227,7 @@ export async function tokenCaller(
   const token = await db.maybe<Token>(
     sql`select * from tokens where hash = ${sha256Hex(auth.token)}`,
   );
+  if (token?.kind === "task") return { caller: await taskCaller(db, token), token };
   if (!token || token.revokedAt !== null) {
     fail("unauthorized", "The token is not valid or was revoked.");
   }

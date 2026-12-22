@@ -17,7 +17,8 @@ import { args, boardArg } from "./lib/args";
 import { findBoard } from "./lib/board";
 import { withAccess } from "./lib/caller";
 import { getDescription, getVersion, listVersions } from "./lib/description";
-import { fail, notImplemented } from "./lib/errors";
+import { sql } from "./db/sql";
+import { fail } from "./lib/errors";
 import {
   fileNotFound,
   fileRow,
@@ -29,11 +30,13 @@ import {
 import { apiAction, apiMutation, apiQuery, boardApiMutation } from "./lib/functions";
 import * as ops from "./lib/ops";
 import { returns } from "./lib/returns";
+import { refuseRun, runMayRead } from "./lib/runScope";
 import * as check from "./lib/validate";
 import { fileListV, finishUploadResultV, startUploadResultV } from "./lib/validators";
 import { boardSaveFor, lightSaveFor, runSave } from "./taskDescription";
 
 export const me = apiQuery({
+  runScope: true,
   args: {},
   returns: z.strictObject({
     actor: z.string(),
@@ -41,14 +44,28 @@ export const me = apiQuery({
     profile: z.union([z.string(), z.null()]),
     kind: z.union([z.literal("person"), z.literal("service")]),
     handle: z.string(),
+    /** A task run's token only (D150): the one task it works on. */
+    task: z.strictObject({ board: z.string(), id: z.string(), run: z.string() }).optional(),
   }),
-  handler: async (ctx) => ({
-    actor: ctx.caller.actor,
-    principal: ctx.caller.principal,
-    profile: ctx.caller.profile,
-    kind: ctx.caller.kind,
-    handle: ctx.caller.handle,
-  }),
+  handler: async (ctx) => {
+    const scope = ctx.caller.onlyTask;
+    const board = scope
+      ? await ctx.db.maybe<{ name: string }>(
+          sql`select name from boards where id = ${scope.boardId}::uuid`,
+        )
+      : null;
+    return {
+      actor: ctx.caller.actor,
+      principal: ctx.caller.principal,
+      profile: ctx.caller.profile,
+      // A task run acts as its sender, so its kind is the person's.
+      kind: ctx.caller.kind,
+      handle: ctx.caller.handle,
+      ...(scope && board
+        ? { task: { board: board.name, id: String(scope.n), run: scope.runId } }
+        : {}),
+    };
+  },
 });
 
 export const boards = apiQuery({
@@ -112,18 +129,21 @@ export const channelMembers = apiQuery({
 });
 
 export const post = boardApiMutation({
+  runScope: true,
   args: args.post,
   returns: returns.post,
   handler: async (ctx, a) => await ops.post(ctx, a),
 });
 
 export const edit = boardApiMutation({
+  runScope: true,
   args: args.edit,
   returns: returns.message,
   handler: async (ctx, a) => await ops.edit(ctx, a),
 });
 
 export const remove = boardApiMutation({
+  runScope: true,
   args: args.remove,
   returns: returns.message,
   handler: async (ctx, a) => await ops.remove(ctx, a),
@@ -154,6 +174,7 @@ export const createBatch = boardApiMutation({
 });
 
 export const updateTask = boardApiMutation({
+  runScope: true,
   args: args.updateTask,
   returns: returns.updateTask,
   handler: async (ctx, a) => await ops.updateTask(ctx, a),
@@ -231,9 +252,10 @@ export const descriptionVersion = apiQuery({
 
 /** POST tasks/<id>/ask: a task run asks a person and waits (D150); run tokens only. */
 export const ask = boardApiMutation({
+  runScope: true,
   args: args.ask,
   returns: returns.ask,
-  handler: async () => notImplemented("ask"),
+  handler: async (ctx, a) => await ops.ask(ctx, a),
 });
 
 export const channels = apiQuery({
@@ -249,6 +271,7 @@ export const threads = apiQuery({
 });
 
 export const thread = apiQuery({
+  runScope: true,
   args: args.thread,
   returns: returns.thread,
   handler: async (ctx, a) => await ops.thread(ctx, a),
@@ -301,6 +324,7 @@ export const unlink = boardApiMutation({
 
 /** The upload start's write for a token: always an attachment, with the same checks and caps. */
 const startUploadRow = apiMutation({
+  runScope: true,
   args: startArgs,
   isolation: "read committed",
   handler: async (ctx, a) => {
@@ -324,6 +348,7 @@ export const startUpload = apiAction({
 
 /** The token's own attachment on this board, to finish; file_not_found for any other. */
 const fileForFinish = apiQuery({
+  runScope: true,
   args: { board: z.string(), id: z.string() },
   handler: async (ctx, a): Promise<FileRow> => {
     fileStore();
@@ -358,6 +383,7 @@ export const finishUpload = apiAction({
  * before any other check, and so is a profile photo (it has no board): tokens don't read photos.
  */
 export const fileLink = apiQuery({
+  runScope: true,
   args: { board: z.string(), id: z.string() },
   handler: async (ctx, a): Promise<FileAccess> => {
     fileStore();
@@ -370,12 +396,18 @@ export const fileLink = apiQuery({
 
 /** GET /boards/<b>/files: the Files list, as the signed-in person's (src/files.ts listFiles). */
 export const listFiles = apiQuery({
+  runScope: true,
   args: listFilesArgs,
   returns: fileListV,
   handler: async (ctx, a) => {
     const board = await findBoard(ctx.db, a.board);
     const caller = await withAccess(ctx.db, board, ctx.caller);
     const { board: _board, ...filters } = a;
+    // A task run lists only the files of a root it may read (lib/runScope.ts).
+    if (caller.onlyTask) {
+      const root = a.root === undefined ? NaN : check.messageNumber(a.root);
+      if (a.channel !== undefined || !runMayRead(caller, root)) refuseRun(caller.onlyTask);
+    }
     return await listBoardFiles(ctx.db, board, caller, filters);
   },
 });

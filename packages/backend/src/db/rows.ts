@@ -389,6 +389,10 @@ export interface TaskRun {
   /** The first mentioning reply not yet given to a turn. */
   pendingFrom: number | null;
   turns: number;
+  /** The current chat turn's turnId, until its end is applied (taskRuns.turnEnded). */
+  turnId: string | null;
+  /** When the current chat turn was started. */
+  turnStartedAt: number | null;
   /** The task's status before the run moved it, or null. */
   statusBefore: string | null;
   /** The seq of the run's own task.status_changed, or null. */
@@ -482,6 +486,8 @@ export interface FileRow {
   uploadedBy: string;
   /** That actor's principal. */
   principal: string;
+  /** The task run that started the upload (its token's run), or null. */
+  runId: string | null;
   /** The upload start's idempotency key and request hash. */
   clientKey: string | null;
   requestHash: string | null;

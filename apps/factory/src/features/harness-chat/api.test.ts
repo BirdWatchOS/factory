@@ -1,6 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { ChatApiError, chatApi } from "~/features/harness-chat/api";
+import { ChatApiError, chatApi, createErrorText, sendErrorText } from "~/features/harness-chat/api";
 
 /** The tab's out-of-date state (lib/new-version.ts), which the test reads and resets. */
 const version = vi.hoisted(() => ({ ready: false, servers: [] as (string | null)[] }));
@@ -63,5 +63,15 @@ describe("chatApi in an out-of-date tab", () => {
     server.mockReturnValueOnce(Response.json({ events: [] }));
     await expect(chatApi.events(SID, 0)).resolves.toEqual({ events: [] });
     expect(fetchStub).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("an API key chat refused beside a task run (design 2.9)", () => {
+  it("shows the server's reason as it is, when sending and when creating the chat", () => {
+    const message =
+      "A task run is working on maya-box. Use your Claude subscription, or wait until the run ends: a chat that uses the company's API key never runs beside a task run.";
+    const error = new ChatApiError(409, "task_run_open", message, SID);
+    expect(sendErrorText(error)).toBe(message);
+    expect(createErrorText(error)).toBe(message);
   });
 });

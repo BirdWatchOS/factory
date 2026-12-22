@@ -1,9 +1,11 @@
 // A task's history in its chat, as in Linear: quiet one-line rows between the replies, in time
 // order ("Maya changed status from Todo to In Progress", "Maya assigned Toan", "Maya set
-// priority to High", "Maya added the label area: db"). getThread returns the task's last 200 task
+// priority to High", "Maya added the label area: db", "Maya sent this to Claude (Maya's box,
+// Sonnet)", "Claude via Maya finished"). getThread returns the task's last 200 task
 // events and label changes (taskEvents) beside the replies; the panel merges them by time here. More than 3 status changes in a row by one person
 // within 5 minutes collapse to one row ("Maya changed status 4 times") that opens to show them.
 import { labelText } from "~/components/label-chips";
+import { CHAT_HARNESS } from "~/features/harness-chat/model-menu";
 import { PRIORITY_LIST_ORDER, taskPriorityLabel } from "~/components/task-priority";
 import { taskStatusLabel } from "~/components/task-status";
 import type { ThreadData } from "~/data/optimistic";
@@ -186,6 +188,10 @@ export function historyWords(
     }
     case "task.description_edited":
       return { sentence: "edited the description", system };
+    case "task.run_started":
+    case "task.run_asked":
+    case "task.run_ended":
+      return runWords(event.type, payload, nameOf, system);
     case "labels.changed":
       return labelWords(payload, system);
     default: {
@@ -193,6 +199,55 @@ export function historyWords(
       const words = eventWords({ event: { ...event, subject: null }, message: null });
       return words.quiet ? null : { sentence: words.sentence, system: words.system };
     }
+  }
+}
+
+/** "Sonnet" for a known model, "the default model" for the harness's default. */
+function modelWords(model: string | null): string | null {
+  if (!model) return null;
+  if (model === "default") return "the default model";
+  return CHAT_HARNESS.models.find((entry) => entry.id === model)?.label ?? model;
+}
+
+/**
+ * A task run's history rows (Send to agent, D150): "Maya sent this to Claude (Maya's box,
+ * Sonnet)", "Claude via Maya is waiting for Toan", "Claude via Maya finished", "Claude via Maya
+ * was stopped by Toan", "Claude via Maya failed: The runner could not start".
+ */
+function runWords(
+  type: "task.run_started" | "task.run_asked" | "task.run_ended",
+  payload: Record<string, unknown>,
+  nameOf: (actor: string) => string,
+  system: boolean,
+): HistoryWords {
+  if (type === "task.run_started") {
+    const where = [text(payload.machine), modelWords(text(payload.model))].filter(Boolean);
+    const detail = where.length > 0 ? ` (${where.join(", ")})` : "";
+    return { sentence: `${system ? "Sent to Claude" : "sent this to Claude"}${detail}`, system };
+  }
+  if (type === "task.run_asked") {
+    const asked = text(payload.asked);
+    return {
+      sentence: asked ? `is waiting for ${nameOf(asked)}` : "is waiting for a reply",
+      system,
+    };
+  }
+  const error = shortReason(payload.error);
+  switch (text(payload.outcome)) {
+    case "completed":
+      return { sentence: "finished", system };
+    case "stopped": {
+      const by = text(payload.stoppedBy);
+      return { sentence: by ? `was stopped by ${nameOf(by)}` : "was stopped", system };
+    }
+    case "limit":
+      return { sentence: "stopped at a limit", system };
+    case "expired":
+      return { sentence: "stopped: no reply in 7 days", system };
+    case "lost":
+      return { sentence: "stopped: its runner was lost", system };
+    default:
+      return { sentence: error ? `failed: ${error}` : "failed", system };
   }
 }
 

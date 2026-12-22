@@ -3,7 +3,11 @@
 // decideCheck what the chat turn is doing, decideContinue whether to start the next chat turn
 // itself after one that reached the chat turn time limit, and decideIdleStop whether to stop the
 // sandbox after the chat turn.
-import { TURN_LOCK_TTL_SECONDS } from "@birdwatch/factory-harness-provider";
+import {
+  type HarnessEvent,
+  TURN_LOCK_TTL_SECONDS,
+  type TurnOutcome,
+} from "@birdwatch/factory-harness-provider";
 
 /**
  * done: the chat turn has ended. alive: its runner beats. starting: its runner has not beaten yet
@@ -165,3 +169,86 @@ export function decideIdleStop(facts: IdleFacts): IdleDecision {
 export function checkDelayMs(index: number): number {
   return index < FAST_CHECKS ? FAST_CHECK_MS : SLOW_CHECK_MS;
 }
+
+/** A chat turn's end, as a task run's end step reads it (harness/redis.ts turnEnding). */
+export interface TurnEndedFacts {
+  outcome: TurnOutcome;
+  message?: string;
+  costUsd?: number;
+}
+
+/** Every chat turn outcome, as a done key holds it. */
+export const TURN_OUTCOMES: readonly TurnOutcome[] = ["completed", "interrupted", "failed", "lost"];
+
+/**
+ * Looks for this chat turn's turn.ended among a page of the session's events (any order): ended
+ * when found; requested when the page reaches the chat turn's own turn.requested first, so older
+ * events hold no end of it; otherwise more, read the page before.
+ */
+export function turnEndIn(
+  events: readonly HarnessEvent[],
+  turnId: string,
+): { kind: "ended"; ending: TurnEndedFacts } | { kind: "requested" } | { kind: "more" } {
+  const newestFirst = [...events].sort((a, b) => b.seq - a.seq);
+  for (const event of newestFirst) {
+    if (event.type === "turn.ended" && event.turnId === turnId) {
+      return {
+        kind: "ended",
+        ending: {
+          outcome: event.outcome,
+          ...(event.error ? { message: event.error.message } : {}),
+          ...(event.usage?.costUsd !== undefined ? { costUsd: event.usage.costUsd } : {}),
+        },
+      };
+    }
+    if (event.type === "turn.requested" && event.turnId === turnId) return { kind: "requested" };
+  }
+  return { kind: "more" };
+}
+
+/**
+ * A task run's current tool, for its run card (design 2.10): among a page of the session's
+ * events (any order), the newest tool call of this chat turn that has not finished, by the
+ * harness's own name. Null when none runs, or when the page reaches the chat turn's own
+ * turn.requested first.
+ */
+export function currentToolIn(events: readonly HarnessEvent[], turnId: string): string | null {
+  const newestFirst = [...events].sort((a, b) => b.seq - a.seq);
+  const finished = new Set<string>();
+  for (const event of newestFirst) {
+    if (event.type === "turn.requested" && event.turnId === turnId) return null;
+    if (event.type !== "item.started" && event.type !== "item.completed") continue;
+    if (event.turnId !== turnId || event.item.kind !== "tool") continue;
+    if (event.type === "item.completed") finished.add(event.item.id);
+    else if (!finished.has(event.item.id)) return event.item.name;
+  }
+  return null;
+}
+
+/**
+ * What a task run's end step tells the backend (taskRuns.turnEnded) about the chat turn's end:
+ * its outcome, its error message, its cost, and whether it reached the chat turn time limit and
+ * an automatic continue carries the run on. No turn.ended at all: none.
+ */
+export function turnEndOf(
+  ended: TurnEndedFacts | null,
+  continued: boolean,
+): {
+  outcome: TurnEndedFacts["outcome"] | "none";
+  message?: string;
+  costUsd?: number;
+  continued?: boolean;
+  timeLimit?: boolean;
+} {
+  if (!ended) return { outcome: "none" };
+  const timeLimit = ended.outcome === "failed" && ended.message === TIME_LIMIT_MESSAGE;
+  return {
+    outcome: ended.outcome,
+    ...(ended.message !== undefined ? { message: ended.message } : {}),
+    ...(ended.costUsd !== undefined ? { costUsd: ended.costUsd } : {}),
+    ...(timeLimit ? { timeLimit, continued } : {}),
+  };
+}
+
+/** A task run's session counts as quiet after this long with no turn lock and no event. */
+export const QUIET_MS = 15 * 60_000;

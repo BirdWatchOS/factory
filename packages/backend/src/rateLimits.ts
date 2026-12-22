@@ -172,7 +172,10 @@ function remember(cache: Map<string, Remembered>, hash: string, entry: Remembere
   cache.set(hash, entry);
 }
 
-/** The principal of a live token by its hash, or null for an unknown or revoked token. */
+/**
+ * The principal bucket's key of a live token by its hash (its principal, or task:<run> for a
+ * task run's token), or null for an unknown or revoked token.
+ */
 async function principalOf(hash: string): Promise<string | null> {
   const { database } = getRuntime();
   let caches = principals.get(database);
@@ -183,11 +186,18 @@ async function principalOf(hash: string): Promise<string | null> {
     if (remembered && now - remembered.at < PRINCIPAL_TTL_MS) return remembered.principal;
   }
   const row = await database.read((db) =>
-    db.maybe<Pick<Token, "principal" | "revokedAt">>(
-      sql`select principal, revoked_at from tokens where hash = ${hash}`,
+    db.maybe<Pick<Token, "principal" | "revokedAt" | "kind" | "runId">>(
+      sql`select principal, revoked_at, kind, run_id from tokens where hash = ${hash}`,
     ),
   );
-  const principal = row && row.revokedAt === null ? row.principal : null;
+  // A task run's token has a bucket of its own, so a busy run never uses up its sender's
+  // allowance (D150).
+  const principal =
+    row && row.revokedAt === null
+      ? row.kind === "task" && row.runId
+        ? `task:${row.runId}`
+        : row.principal
+      : null;
   remember(principal ? caches.live : caches.dead, hash, { principal, at: now });
   (principal ? caches.dead : caches.live).delete(hash);
   return principal;

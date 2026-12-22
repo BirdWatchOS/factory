@@ -52,6 +52,13 @@ export const LINK_SHORTCUT = {
   label: "Link a thread or task, or add a blocker, in the open panel",
 } as const satisfies Shortcut;
 
+/** Opens the open task's Send to agent menu (features/tasks/agent-run). Enter is the same on every layout. */
+export const SEND_TO_AGENT_SHORTCUT = {
+  hotkey: "mod+shift+enter",
+  keys: ["mod", "shift", "enter"],
+  label: "Send the open task to an agent",
+} as const satisfies Shortcut;
+
 /**
  * On the Tasks page, and on a focused task row or the open task panel (features/tasks/task-keys.ts).
  * With tasks selected, S, A, P and L act on every selected task (features/tasks/selection).
@@ -73,6 +80,7 @@ export const TASK_SHORTCUTS: readonly Pick<Shortcut, "keys" | "label">[] = [
   { keys: ["esc"], label: "Clear the selection" },
   { keys: ["mod", "z"], label: "Undo a change to many tasks, while its toast shows" },
   { keys: LINK_SHORTCUT.keys, label: LINK_SHORTCUT.label },
+  { keys: SEND_TO_AGENT_SHORTCUT.keys, label: SEND_TO_AGENT_SHORTCUT.label },
   { keys: ["up", "down"], label: "Move between linked items, in the Linked section" },
   { keys: ["backspace"], label: "Unlink the focused linked item" },
 ];

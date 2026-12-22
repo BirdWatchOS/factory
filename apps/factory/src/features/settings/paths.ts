@@ -8,6 +8,7 @@ export const SETTINGS_SECTIONS = [
   "machines",
   "people",
   "service-keys",
+  "agent-runs",
   "connect",
 ] as const;
 

@@ -27,6 +27,7 @@ export type SwitcherTaskAction =
   | "task-assign"
   | "task-assign-me"
   | "task-label"
+  | "task-send"
   | "task-copy-link";
 
 /** Actions on the tasks selected on the Tasks page or the Inbox (features/tasks/selection). */
@@ -120,6 +121,23 @@ export const SWITCHER_TASK_ACTIONS: readonly {
   { action: "task-label", label: "Add label…", key: "L" },
   { action: "task-copy-link", label: "Copy task link" },
 ];
+
+/** Shown with the open task's actions while its panel shows Send to agent (features/tasks/agent-run). */
+export const SWITCHER_SEND_ACTION: (typeof SWITCHER_TASK_ACTIONS)[number] = {
+  action: "task-send",
+  label: "Send to agent…",
+};
+
+/** The open task's actions: Send to agent… after Add label… when the task can be sent. */
+export function taskActions(sendable: boolean): (typeof SWITCHER_TASK_ACTIONS)[number][] {
+  if (!sendable) return [...SWITCHER_TASK_ACTIONS];
+  const at = SWITCHER_TASK_ACTIONS.findIndex((item) => item.action === "task-label") + 1;
+  return [
+    ...SWITCHER_TASK_ACTIONS.slice(0, at),
+    SWITCHER_SEND_ACTION,
+    ...SWITCHER_TASK_ACTIONS.slice(at),
+  ];
+}
 
 /** "Change status of 3 tasks…": shown while tasks are selected, with the key that does the same. */
 export function selectionActions(count: number): SwitcherItem[] {
@@ -218,6 +236,7 @@ export function buildSwitcherGroups({
   messages,
   recent = [],
   task = null,
+  sendable = false,
   selected = 0,
 }: {
   query: string;
@@ -227,6 +246,8 @@ export function buildSwitcherGroups({
   recent?: readonly RecentRoot[];
   /** The open task's number, when you may change it. */
   task?: string | null;
+  /** The open task's panel shows Send to agent: its actions include "Send to agent…". */
+  sendable?: boolean;
   /** How many tasks are selected on the page (features/tasks/selection). */
   selected?: number;
 }): SwitcherGroup[] {
@@ -240,7 +261,7 @@ export function buildSwitcherGroups({
   const selectionLabel = `${selected} selected`;
   if (!text) {
     if (selected > 0) add("selection", selectionLabel, selectionActions(selected));
-    if (task) add("task", taskLabel, SWITCHER_TASK_ACTIONS.map(taskActionItem));
+    if (task) add("task", taskLabel, taskActions(sendable).map(taskActionItem));
     add(
       "recent",
       "Recent",
@@ -267,7 +288,7 @@ export function buildSwitcherGroups({
     add(
       "task",
       taskLabel,
-      matchSorter([...SWITCHER_TASK_ACTIONS], text, { keys: ["label"] }).map(taskActionItem),
+      matchSorter(taskActions(sendable), text, { keys: ["label"] }).map(taskActionItem),
     );
   }
   const thread = threadNumber(text);

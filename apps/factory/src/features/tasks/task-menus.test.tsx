@@ -3,6 +3,13 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { MessageView, TaskView } from "~/lib/board";
 
+// Send to agent loads its own queries; these tests cover the row and the menus.
+vi.mock("./agent-run/send-to-agent", () => ({
+  SendToAgent: () => null,
+  openSendMenu: () => {},
+  sendMenuAvailable: () => false,
+}));
+vi.mock("./agent-run/runs-list", () => ({ AgentRunsDialog: () => null }));
 vi.mock("@tanstack/react-query", () => ({
   useQuery: () => ({
     data: [

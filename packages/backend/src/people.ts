@@ -44,6 +44,7 @@ import {
   viewerQuery,
 } from "./lib/functions";
 import { sha256Hex } from "./lib/hash";
+import { stopRunsOf } from "./lib/taskRuns";
 import { dropMemberships, liveServiceKey } from "./lib/members";
 import {
   insertPersonRow,
@@ -208,11 +209,13 @@ export const setDisabled = viewerMutation({
       await ctx.db.patch("people", p.id, { disabledAt: now });
       const invitesRevoked = await revokeInvitesBy(ctx.db, `user:${p.handle}`, now);
       const sessionsEnded = await endSessions(ctx.db, p.authUserId);
+      // Their task runs stop too: a run acts as its sender (D150).
+      const runsStopped = await stopRunsOf(ctx, `user:${p.handle}`);
       await audit(ctx, {
         actor: ctx.caller.actor,
         action: "person.disabled",
         target: `user:${p.handle}`,
-        details: { invitesRevoked, sessionsEnded },
+        details: { invitesRevoked, sessionsEnded, ...(runsStopped > 0 ? { runsStopped } : {}) },
       });
       ctx.changed(peopleTopic());
     } else if (!a.disabled && p.disabledAt !== null) {
@@ -689,7 +692,7 @@ export const tokens = viewerQuery({
   returns: z.array(tokenV),
   handler: async (ctx) => {
     const mine = await ctx.db.many<Token>(
-      sql`select * from tokens where principal = ${ctx.caller.principal}
+      sql`select * from tokens where principal = ${ctx.caller.principal} and kind <> 'task'
           order by created_at, id limit 200`,
     );
     const services =

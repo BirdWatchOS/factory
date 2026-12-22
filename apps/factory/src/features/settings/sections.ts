@@ -2,6 +2,7 @@
 // section is a page in app/(signed-in)/settings/<section>/, its name in SETTINGS_SECTIONS
 // (paths.ts) and a link in SETTINGS_GROUPS.
 import {
+  BotIcon,
   CircleUserRoundIcon,
   KeyRoundIcon,
   type LucideIcon,
@@ -40,6 +41,7 @@ export const SETTINGS_GROUPS: readonly {
     links: [
       { to: "/settings/people", label: "People", icon: UsersIcon },
       { to: "/settings/service-keys", label: "Service keys", icon: ServerCogIcon, ownerOnly: true },
+      { to: "/settings/agent-runs", label: "Agent runs", icon: BotIcon, ownerOnly: true },
     ],
   },
   {

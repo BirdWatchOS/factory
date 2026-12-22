@@ -663,6 +663,8 @@ export const taskRunV = z.strictObject({
   model: z.string(),
   authMethod: z.union([z.literal("api_key"), z.literal("subscription")]),
   note: nullableString,
+  /** The run's first message as sent: Show instructions on the run card, for everyone on the task. */
+  prompt: z.string(),
   turns: z.number(),
   stoppedBy: nullableString,
   error: nullableString,

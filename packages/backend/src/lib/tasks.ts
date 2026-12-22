@@ -21,6 +21,8 @@ import { changeLabels, postMessage } from "./content";
 import { fail, failWith, isBoardError } from "./errors";
 import { messageFiles } from "./files";
 import { listedOn } from "./people";
+import { refuseRun } from "./runScope";
+import { stopOpenRun } from "./taskRuns";
 import {
   isTaskPriority,
   isTaskStatus,
@@ -264,7 +266,11 @@ export async function updateTask(
 ): Promise<MessageView> {
   // Events written by changing many tasks at once carry the call's id (updateTasks).
   const tag = opts.bulk ? { bulk: opts.bulk } : {};
+  checkRunUpdate(w, n, input);
   const task = await changeableTask(w, n);
+  if (w.caller.onlyTask && (task.status === "done" || task.status === "canceled")) {
+    refuseRun(w.caller.onlyTask);
+  }
   const status = input.status === undefined ? undefined : parseStatus(input.status);
   const priority = input.priority === undefined ? undefined : parsePriority(input.priority);
   const assignee =
@@ -283,6 +289,10 @@ export async function updateTask(
   if (status !== undefined && status !== task.status) {
     fresh = await patchTask(w, fresh, { status, ...statusTimes(status, w.now) });
     await taskEvent(w, fresh, "task.status_changed", { from: task.status, to: status, ...tag });
+    // A person who moves the task to Done or Canceled stops its open run (D150).
+    if (status === "done" || status === "canceled") {
+      await stopOpenRun(w, n, `#${n} was moved to ${status === "done" ? "Done" : "Canceled"}.`);
+    }
   }
   if (assignee !== undefined) {
     if (assignee !== fresh.assignee) {
@@ -295,7 +305,8 @@ export async function updateTask(
     status !== task.status &&
     STARTED_STATUSES.includes(status) &&
     fresh.assignee === null &&
-    w.caller.principal.startsWith("user:")
+    w.caller.principal.startsWith("user:") &&
+    !w.caller.onlyTask
   ) {
     fresh = await patchTask(w, fresh, { assignee: w.caller.principal });
     await taskEvent(
@@ -316,6 +327,71 @@ export async function updateTask(
     });
   }
   return await rootView(w, fresh);
+}
+
+/** The statuses a task run may set: it never sets Done or Canceled (a person does). */
+const RUN_STATUSES: readonly TaskStatus[] = ["in_progress", "in_review"];
+
+/**
+ * The run scope on a task write (lib/runScope.ts): a task run changes only its own task's status,
+ * only to In Progress or In Review, and nothing else about it.
+ */
+function checkRunUpdate(w: BoardWrite, n: number, input: UpdateTaskInput): void {
+  const scope = w.caller.onlyTask;
+  if (!scope) return;
+  const { status, ...rest } = input;
+  if (
+    scope.n !== n ||
+    Object.values(rest).some((value) => value !== undefined) ||
+    !RUN_STATUSES.includes(status as TaskStatus)
+  ) {
+    refuseRun(scope);
+  }
+}
+
+/**
+ * A move the server makes (docs/plans/board/04-tasks.md#moves-the-server-makes): the status, with
+ * by: null and the cause. Returns the event's seq, or null when the task already had it.
+ */
+export async function serverStatusMove(
+  w: BoardWrite,
+  task: Task,
+  to: TaskStatus,
+  cause: string,
+): Promise<number | null> {
+  if (task.status === to) return null;
+  const fresh = await patchTask(w, task, { status: to, ...statusTimes(to, w.now) });
+  return await taskEvent(
+    w,
+    fresh,
+    "task.status_changed",
+    { from: task.status, to },
+    { cause, system: true },
+  );
+}
+
+/** The server assigns a person to a task that has nobody (by: null, with the cause). */
+export async function serverAssign(
+  w: BoardWrite,
+  task: Task,
+  to: string,
+  cause: string,
+): Promise<void> {
+  if (task.assignee !== null) return;
+  const fresh = await patchTask(w, task, { assignee: to });
+  await taskEvent(w, fresh, "task.assigned", { from: null, to }, { cause, system: true });
+}
+
+/** Appends a task event to task #n as the write's caller, raising its root's version. */
+export async function appendTaskEvent(
+  w: BoardWrite,
+  n: number,
+  type: string,
+  payload: Record<string, unknown>,
+): Promise<number> {
+  const task = await findTask(w.db, w.board, n);
+  if (!task) throw new Error(`#${n} is not a task.`);
+  return await taskEvent(w, task, type, payload);
 }
 
 // ---------- many tasks at once ----------
@@ -701,6 +777,7 @@ export async function onRootDeleted(w: BoardWrite, n: number): Promise<void> {
     fresh = await patchTask(w, fresh, { status: "canceled", ...statusTimes("canceled", w.now) });
     await taskEvent(w, fresh, "task.canceled", { from }, { cause: "deleted", system: true });
   }
+  await stopOpenRun(w, n, `#${n} was deleted.`);
 }
 
 export const TASK_CHANNEL_ERROR =

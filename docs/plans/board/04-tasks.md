@@ -209,18 +209,20 @@ company's API key. Whether the sandbox stays is Open
 **The run token.** A token of kind `task`, made by the server for each runner start, never shown
 to anyone: principal the sender, the reserved profile `task-run` (no other caller may use it), so
 its posts read "Claude via Maya", and limited to one board, one task and one run. It expires 12 hours
-after it was made and is revoked when the run ends. It is refused once its run has ended, its task
-is finished or deleted, or its sender is disabled. It has its own rate-limit bucket.
+after it was made and is revoked when its chat turn ends. It is made only for the run's current
+chat turn, and refused once its run has ended, its task is finished or deleted, or its sender is
+disabled. It has its own rate-limit bucket.
 
-**What a run may do.** Read its task and the roots linked to it that every member can read (not in
-a private channel, never a direct message); download their files; reply in its own task and attach
-files it uploaded; edit or delete its own replies there; move its task to In Progress or In Review;
-and ask a person with `ask_for_input` (`POST /tasks/<id>/ask { question, to? }`). Everything else
-answers `403 run_scope`. It never sets Done, changes the assignee, title, description, labels or
-blockers, creates anything but replies and files, or reads the event stream. A post whose text
-holds a secret pattern is refused with `400 secret_in_text`. Its MCP tool list is exactly:
-`whoami`, `read_thread`, `reply`, `edit_message`, `delete_message`, `download_file`, `list_files`,
-`upload_file`, `start_upload`, `finish_upload`, `update_task` (status only) and `ask_for_input`.
+**What a run may do.** Read its task and the roots linked to it that every member can read (not in a
+private channel, never a direct message); download their files; reply in its own task and attach
+files its own run uploaded; edit or delete its own replies there; move its task to In Progress or In
+Review; and ask a person with `ask_for_input` (`POST /tasks/<id>/ask { question, to? }`). Everything
+else answers `403 run_scope`. It never sets Done, changes the assignee, title, description, labels
+or blockers, creates anything but replies and files, or reads the event stream. A post, question,
+file name or uploaded file that holds a secret pattern, as it is or Base64-encoded, is refused with
+`400 secret_in_text`. Its MCP tool list is exactly: `whoami`, `read_thread`, `reply`,
+`edit_message`, `delete_message`, `download_file`, `list_files`, `upload_file`, `start_upload`,
+`finish_upload`, `update_task` (status only) and `ask_for_input`.
 
 **Talking to the run.** A run is `queued`, `starting`, `working`, `waiting` or `ended`. When the
 agent asks, its turn ends and the run waits; the status stays In Progress. A reply in the task that
@@ -235,8 +237,13 @@ status. Limits: one open run per task; the chat turn time limit with one auto-co
 [D156](../../design/decisions.md#d156)).
 
 **On a machine**, the run can read what the machine's other sessions hold (17): their folders, the
-owner's subscription login, the main Redis token, and the company's API key when another session on
-that machine uses it at the same time.
+owner's subscription login and the main Redis token. It never runs at the same time as the
+company's API key: a run does not start or continue while one of the owner's `/chat` chats with the
+API key runs on that machine ("Stop your API key chat on <machine> first."), and such a chat does
+not start there while a run is open, the refusal naming the run's task (17). Code a run leaves on
+the machine can still run in a later API key chat there; API key chats load no Claude Code
+settings or `CLAUDE.md` files, which closes some of those ways in, and the rest is Open
+([O81](../../design/decisions.md#o81)).
 
 **On a sandbox, only if the user keeps it (O80)**, a network policy allows only Anthropic's API, the
 site and package registries; the API key is set by that policy outside the sandbox; the runner
@@ -378,12 +385,13 @@ group's count always matches its rows.
 | `task_finished`       | 409  | Send to agent on a Done or Canceled task                                      |
 | `run_active`          | 409  | A run is already open on the task                                             |
 | `run_scope`           | 403  | A run token outside its scope                                                 |
-| `run_ended`           | 401  | A run token whose run ended, or whose task is finished                        |
+| `run_ended`           | 401  | A run token whose turn or run ended, or whose task is finished                |
 | `runs_disabled`       | 403  | The kill switch is off                                                        |
 | `no_machine`          | 403  | The sender has no machine of their own                                        |
 | `too_many_runs`       | 429  | Only with the sandbox: the board's sandbox queue is full                      |
 | `supervisor_outdated` | 409  | The machine's supervisor predates task runs                                   |
-| `secret_in_text`      | 400  | A run's post holds a secret pattern                                           |
+| `run_stopping`        | 409  | Send to agent while the last run's chat turn in the session is still stopping |
+| `secret_in_text`      | 400  | A run's post, question, file name or file holds a secret pattern              |
 | `stale_client`        | 409  | A browser tab from an older build; it reloads                                 |
 
 The claim routes (`tasks/claim`, `tasks/<id>/claim`, `renew`, `release`, `complete`, `fail`,

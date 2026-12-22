@@ -1,10 +1,11 @@
 // One row of the Tasks page, as in Linear: a selection checkbox, priority, number, status, title,
-// the Blocked flag, linked threads, labels, the assignee and when it last changed. The priority
+// the Blocked flag, linked threads, the run chip (agent-run/run-chip.tsx), labels, Send to agent
+// on hover, the assignee and when it last changed. The priority
 // icon, the status glyph and the assignee avatar are buttons that open their menus; the rest of
 // the row opens the task. S, P, A and I act on the focused row (task-keys.ts), or on every
 // selected row while any is selected (selection/selection.tsx). At phone width the row keeps the
-// priority, the status, the title and the assignee; on a touch phone its buttons have 44 px
-// touch targets.
+// priority, the status, the title and the assignee, and the run chip shrinks to a dot; on a
+// touch phone its buttons have 44 px touch targets.
 // After t3code@cba2f06 apps/web/src/components/issue/IssueRow.tsx and
 // apps/web/src/components/pullRequest/PullRequestListRow.tsx (title, metadata, trailing signals).
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
@@ -20,6 +21,9 @@ import { taskSearch } from "~/lib/navigation";
 import { Link } from "~/lib/router";
 import { formatClock, useTimeZone } from "~/lib/time";
 
+import { RunChip } from "./agent-run/run-chip";
+import { runChip } from "./agent-run/run-model";
+import { SendToAgent } from "./agent-run/send-to-agent";
 import type { TaskSummary } from "./queries";
 import { taskTargetKey } from "./task-keys";
 import { taskRowFlag, taskRowReason } from "./task-list-model";
@@ -37,6 +41,8 @@ export function rowDescription(summary: TaskSummary, assigneeName: string | null
   parts.push(assigneeName ? `assigned to ${assigneeName}` : "no assignee");
   const reason = taskRowReason(root);
   if (reason) parts.push(reason.toLowerCase());
+  const chip = runChip(root.task?.run);
+  if (chip) parts.push(chip.label);
   const threads = (summary.linked?.threadCount ?? 0) + (summary.linked?.privateCount ?? 0);
   if (threads > 0) parts.push(`${threads} linked ${threads === 1 ? "thread" : "threads"}`);
   if (summary.replies > 0) {
@@ -157,9 +163,11 @@ export function TaskRow({ summary, selected }: { summary: TaskSummary; selected:
           {threads} {threads === 1 ? "thread" : "threads"}
         </span>
       ) : null}
+      <RunChip dotOnPhone run={task.run} />
       <span aria-hidden="true" className="flex min-w-0 shrink justify-end max-md:hidden">
         <LabelChips className="flex-nowrap overflow-hidden" labels={root.labels} max={2} />
       </span>
+      {editable ? <SendToAgent canPost place="row" root={root} /> : null}
       <AssigneeMenu
         assignee={assignee}
         board={root.board}

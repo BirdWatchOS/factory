@@ -3,7 +3,7 @@
 import type * as z from "zod";
 
 import type { Board } from "../db/rows";
-import { sql } from "../db/sql";
+import { type Db, sql } from "../db/sql";
 import type { ArgsOut, MutationCtx, QueryCtx } from "../functions";
 import { boardTopic, peopleTopic } from "../realtime";
 import { linkRoots, unlinkRoots, linkViews } from "./links";
@@ -36,6 +36,8 @@ import * as reads from "./reads";
 import { keepsReads, setChannelRead, setThreadRead } from "./readState";
 import { searchMessages } from "./search";
 import * as tasks from "./tasks";
+import { noRuns, ownTaskOnly, refuseRun, refuseSecrets } from "./runScope";
+import { markAsking } from "./taskRuns";
 import * as check from "./validate";
 import type { args } from "./args";
 import { audit } from "./audit";
@@ -239,9 +241,40 @@ async function onMessage<T>(
   });
 }
 
+/**
+ * The run scope's root checks on a post (lib/runScope.ts): a task run replies in its own task
+ * only, with no title or labels, and never with a secret in the text.
+ */
+async function checkRunPost(w: BoardWrite, a: A<"post">): Promise<void> {
+  const scope = w.caller.onlyTask;
+  if (!scope) return;
+  if (a.channel !== undefined || a.re === undefined || a.title !== undefined) refuseRun(scope);
+  if (Object.keys(check.labelMap(a.labels)).length > 0) refuseRun(scope);
+  const target = await w.db.maybe<{ n: number; re: number | null }>(
+    sql`select n, re from messages where board_id = ${w.board.id} and n = ${num(a.re)}::bigint`,
+  );
+  if (!target || (target.re ?? target.n) !== scope.n) refuseRun(scope);
+  refuseSecrets(w.caller, a.text);
+}
+
+/**
+ * The run scope's root checks on an edit or a delete: a task run changes only its own replies,
+ * in its own task, and never puts a secret in one.
+ */
+async function checkRunChange(w: BoardWrite, n: number, text?: string): Promise<void> {
+  const scope = w.caller.onlyTask;
+  if (!scope) return;
+  const m = await w.db.maybe<{ re: number | null; author: { actor: string } }>(
+    sql`select re, author from messages where board_id = ${w.board.id} and n = ${n}::bigint`,
+  );
+  if (!m || m.re !== scope.n || m.author.actor !== w.caller.actor) refuseRun(scope);
+  refuseSecrets(w.caller, text);
+}
+
 export async function post(ctx: WCtx, a: A<"post">): Promise<z.infer<typeof postResultV>> {
   return await inBoardOrDirect(ctx, a.board, (w) =>
     once(w, `post ${a.board}`, a, async () => {
+      await checkRunPost(w, a);
       checkDirectPost(w, { ...a, labels: check.labelMap(a.labels) });
       const posted = await content.postMessage(w, {
         ...(a.channel !== undefined ? { channel: a.channel } : {}),
@@ -264,23 +297,31 @@ export async function post(ctx: WCtx, a: A<"post">): Promise<z.infer<typeof post
 }
 
 export async function edit(ctx: WCtx, a: A<"edit">) {
-  return await onMessage(ctx, a.board, a.id, (w) =>
-    content.editMessage(w, num(a.id), {
+  return await onMessage(ctx, a.board, a.id, async (w) => {
+    // Before the task root's description routing (content.editMessage).
+    await checkRunChange(w, num(a.id), a.text ?? a.title);
+    return await content.editMessage(w, num(a.id), {
       ...(a.text !== undefined ? { text: a.text } : {}),
       ...(a.title !== undefined ? { title: a.title } : {}),
       ...(a.revision !== undefined ? { revision: a.revision } : {}),
       ...(a.attachments !== undefined ? { attachments: a.attachments } : {}),
-    }),
-  );
+    });
+  });
 }
 
 export async function remove(ctx: WCtx, a: A<"remove">) {
-  return await onMessage(ctx, a.board, a.id, (w) =>
-    content.deleteMessage(w, num(a.id), a.revision !== undefined ? { revision: a.revision } : {}),
-  );
+  return await onMessage(ctx, a.board, a.id, async (w) => {
+    await checkRunChange(w, num(a.id));
+    return await content.deleteMessage(
+      w,
+      num(a.id),
+      a.revision !== undefined ? { revision: a.revision } : {},
+    );
+  });
 }
 
 export async function react(ctx: WCtx, a: A<"react">) {
+  noRuns(ctx.caller);
   return await onMessage(ctx, a.board, a.id, (w) =>
     content.react(w, num(a.id), {
       emoji: a.emoji,
@@ -290,6 +331,7 @@ export async function react(ctx: WCtx, a: A<"react">) {
 }
 
 export async function labels(ctx: WCtx, a: A<"labels">) {
+  noRuns(ctx.caller);
   return await inBoard(ctx, a.board, (w) =>
     content.changeLabels(w, num(a.id), {
       ...(a.set ? { set: a.set } : {}),
@@ -362,6 +404,49 @@ export async function createBatch(ctx: WCtx, a: A<"createBatch">) {
       }),
     ),
   );
+}
+
+/**
+ * A task run asks a person (ask_for_input, POST tasks/<n>/ask; run tokens only): the question
+ * is a reply by the run's actor that mentions the person asked (the sender unless `to` names a
+ * listed person), and the run waits once its turn ends (taskRuns.turnEnded).
+ */
+export async function ask(ctx: WCtx, a: A<"ask">) {
+  const scope = ctx.caller.onlyTask;
+  if (!scope) fail("forbidden", "Only a task run asks for input.");
+  return await inBoard(ctx, a.board, async (w) => {
+    ownTaskOnly(w.caller, num(a.id));
+    const question = check.text(a.question);
+    if (question.trim().length === 0) fail("invalid_request", "Ask a question.");
+    refuseSecrets(w.caller, question);
+    const run = await w.db.maybe<{ id: string; sentBy: string }>(
+      sql`select id, sent_by from task_runs where id = ${scope.runId}::uuid and ended_at is null`,
+    );
+    if (!run) fail("run_ended", "This task run has ended.");
+    let asked = run.sentBy;
+    if (a.to !== undefined) {
+      const handle = a.to
+        .replace(/^@/, "")
+        .replace(/^user:/, "")
+        .toLowerCase();
+      const person = await w.db.maybe<{ handle: string; loadBoardId: string | null }>(
+        sql`select handle, load_board_id from people
+            where handle = ${handle} and disabled_at is null`,
+      );
+      if (!person || (person.loadBoardId !== null && person.loadBoardId !== w.board.id)) {
+        fail("not_found", `No person @${handle} on this board.`);
+      }
+      asked = `user:${person.handle}`;
+    }
+    const posted = await content.postMessage(w, { re: scope.n, text: `@[${asked}] ${question}` });
+    await tasks.appendTaskEvent(w, scope.n, "task.run_asked", {
+      run: run.id,
+      asked,
+      message: String(posted.message.n),
+    });
+    await markAsking(w, run.id);
+    return await reads.viewOf(w.db, w.board, posted.message, w.now, w.caller);
+  });
 }
 
 export async function updateTask(ctx: WCtx, a: A<"updateTask">) {
@@ -605,7 +690,8 @@ export async function markThreadRead(ctx: WCtx, a: A<"markThreadRead">) {
     now: Date.now(),
   });
   const touched = a.unread ? false : await touchMoved(ctx, boardId, caller, [root]);
-  if (moved || touched) ctx.changed(topic);
+  const seen = a.unread ? false : await seeRuns(ctx.db, boardId, caller, [root]);
+  if (moved || touched || seen) ctx.changed(topic);
   if (kind === "direct" && moved) {
     await afterDirectRead(
       { ...ctx, caller },
@@ -647,8 +733,27 @@ export async function markInboxRead(ctx: WCtx, a: A<"markInboxRead">) {
     moved ||= wrote;
   }
   if (await touchMoved(ctx, boardId, caller, roots)) moved = true;
+  if (await seeRuns(ctx.db, boardId, caller, roots)) moved = true;
   if (moved) ctx.changed(topic);
   return null;
+}
+
+/**
+ * The sender or the assignee opened these tasks: their ended runs are seen (task_runs.seen_at),
+ * which clears the Inbox's Run ended item and the list's failed run chip (D150).
+ */
+async function seeRuns(db: Db, boardId: string, caller: Caller, roots: number[]): Promise<boolean> {
+  if (!keepsReads(caller) || caller.profile !== null || roots.length === 0) return false;
+  const rows = await db.many<{ id: string }>(
+    sql`update task_runs r set seen_at = ${Date.now()}
+        from tasks t
+        where r.board_id = ${boardId}::uuid and r.task_n = any(${roots}::bigint[])
+          and t.board_id = r.board_id and t.n = r.task_n
+          and r.ended_at is not null and r.seen_at is null
+          and (r.sent_by = ${caller.principal} or t.assignee = ${caller.principal})
+        returning r.id`,
+  );
+  return rows.length > 0;
 }
 
 export async function link(ctx: WCtx, a: A<"link">) {

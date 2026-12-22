@@ -2,7 +2,15 @@
 // that the viewer and the HTTP API return.
 import type * as z from "zod";
 
-import type { Board, FileRow, IdempotencyKey, Message, Task, TaskStatus } from "../db/rows";
+import type {
+  Board,
+  FileRow,
+  IdempotencyKey,
+  Message,
+  Task,
+  TaskRun,
+  TaskStatus,
+} from "../db/rows";
 import { type Db, sql } from "../db/sql";
 import type { MutationCtx } from "../functions";
 import { boardTopic, personTopic } from "../realtime";
@@ -203,6 +211,22 @@ export class BoardWrite {
       this.nextMessage = nextMessage;
       throw error;
     }
+  }
+
+  /**
+   * The same write as another caller, on the board's counters as they are now: for what the
+   * server writes as a task run's actor inside a person's or the system's write (lib/taskRuns.ts).
+   * Call join() with it afterwards, so this write's counters move past what it took.
+   */
+  fork(caller: Caller): BoardWrite {
+    const board = { ...this.board, nextSeq: this.seq, nextMessage: this.nextMessage };
+    return new BoardWrite(this.ctx, board, caller);
+  }
+
+  /** Takes back the counters of a fork(): its events and messages are part of this write. */
+  join(fork: BoardWrite): void {
+    this.seq = fork.seq;
+    this.nextMessage = fork.nextMessage;
   }
 
   async commit(): Promise<void> {
@@ -418,10 +442,45 @@ export interface NeedCache {
   readonly status: Map<string, TaskStatus | null>;
   readonly hidden: Map<string, TaskStatus>;
   readonly blocking: Map<number, number>;
+  /** Each task's latest run (D150), or null when it has none. */
+  readonly runs: Map<number, TaskView["run"]>;
 }
 
 export function needCache(): NeedCache {
-  return { status: new Map(), hidden: new Map(), blocking: new Map() };
+  return { status: new Map(), hidden: new Map(), blocking: new Map(), runs: new Map() };
+}
+
+/**
+ * The latest run of each of these tasks, in one query, into the cache (lib/taskRuns.ts
+ * runSummary has the same shape): what the run chip and the run card start from.
+ */
+export async function loadRuns(
+  db: Reader,
+  board: Pick<Board, "id">,
+  ns: readonly number[],
+  cache: NeedCache,
+): Promise<void> {
+  const missing = [...new Set(ns)].filter((n) => Number.isSafeInteger(n) && !cache.runs.has(n));
+  if (missing.length === 0) return;
+  const rows = await db.many<TaskRun>(
+    sql`select distinct on (task_n) * from task_runs
+        where board_id = ${board.id}::uuid and task_n = any(${missing}::bigint[])
+        order by task_n, started_at desc nulls last, id desc`,
+  );
+  for (const n of missing) cache.runs.set(n, null);
+  for (const run of rows) {
+    cache.runs.set(run.taskN, {
+      id: run.id,
+      state: run.state,
+      outcome: run.outcome,
+      sender: run.sentBy,
+      actor: run.actor,
+      host: run.host,
+      startedAt: run.startedAt,
+      endedAt: run.endedAt,
+      seenAt: run.seenAt,
+    });
+  }
 }
 
 /**
@@ -528,6 +587,7 @@ export async function withRelations<V extends { task?: TaskView }>(
   const needs = task.needs.map(String);
   const blockedBy = await readableBlockers(db, board, caller, needs, cache);
   await loadBlocking(db, board, caller, [task.n], cache);
+  await loadRuns(db, board, [task.n], cache);
   const privateBlockers = openHiddenBlockers(cache, needs);
   return {
     ...view,
@@ -535,6 +595,7 @@ export async function withRelations<V extends { task?: TaskView }>(
       ...view.task,
       blockedBy,
       blocking: cache.blocking.get(task.n) ?? 0,
+      run: cache.runs.get(task.n) ?? null,
       ...(privateBlockers > 0 ? { privateBlockers } : {}),
     },
   };

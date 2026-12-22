@@ -23,6 +23,7 @@ import { fail } from "./lib/errors";
 import { checkFile, CHECK_BYTES } from "./lib/fileCheck";
 import { FileChanged, FileMissing } from "./lib/fileStore";
 import { FILE_LIMITS, fileLimits, formSeconds, PREVIEW_TYPES } from "./lib/fileRules";
+import { holdsSecret, refuseSecretName, SECRET_IN_FILE } from "./lib/runScope";
 import {
   carrierOf,
   checkSize,
@@ -98,6 +99,7 @@ export async function startAttachment(
   const board = await findBoard(ctx.db, a.board, reach);
   const caller = await withAccess(ctx.db, board, ctx.caller);
   if (!mayPostOnBoard(caller)) fail("forbidden", `You can't post on ${board.name}.`);
+  refuseSecretName(caller, a.name);
   const limits = fileLimits(board);
   const size = checkSize(a.size, limits.fileBytes, "Files can be up to 100 MB.");
   return await startRow(
@@ -257,6 +259,9 @@ export const finishUploadRow = internalMutation({
   },
 });
 
+/** A task run's upload held a secret: the finish gives up its claim and refuses. */
+class SecretInFile extends Error {}
+
 function expired(): never {
   fail("upload_expired", "This upload expired. Start it again.");
 }
@@ -266,6 +271,22 @@ function incomplete(message: string): never {
 }
 
 const NOT_UPLOADED = "The file isn't uploaded yet. Upload it, then finish.";
+/**
+ * How much of a task run's upload is checked for secrets (holdsSecret): all of a file up to this
+ * size, and the first CHECK_BYTES of a larger one.
+ */
+export const RUN_SECRET_CHECK_BYTES = 10 * 1024 * 1024;
+
+/** Do a task run's uploaded bytes hold a secret, as text (holdsSecret)? */
+async function runUploadHoldsSecret(
+  read: (end: number) => Promise<Uint8Array>,
+  first: Uint8Array,
+  size: number,
+): Promise<boolean> {
+  const bytes =
+    size > first.length && size <= RUN_SECRET_CHECK_BYTES ? await read(size - 1) : first;
+  return holdsSecret(new TextDecoder("utf-8", { fatal: false }).decode(bytes));
+}
 const CHANGED = "The file changed while it was checked. Upload it again.";
 
 /**
@@ -299,6 +320,17 @@ export async function finishFile(ctx: ActionCtx, loaded: FileRow): Promise<FileR
   let etag: string;
   try {
     const bytes = await store.getRange(incoming, { end: CHECK_BYTES - 1, ifMatch: head.etag });
+    // A task run's upload may carry what the agent read on its machine (design 2.9).
+    if (
+      loaded.runId !== null &&
+      (await runUploadHoldsSecret(
+        (end) => store.getRange(incoming, { end, ifMatch: head.etag }),
+        bytes,
+        loaded.size,
+      ))
+    ) {
+      throw new SecretInFile();
+    }
     checked = await checkFile({
       bytes,
       size: loaded.size,
@@ -318,6 +350,7 @@ export async function finishFile(ctx: ActionCtx, loaded: FileRow): Promise<FileR
     // Gone: a finish beside this one made the file and removed the upload, or the cleanup ran.
     if (error instanceof FileMissing) return await settle(NOT_UPLOADED);
     if (error instanceof FileChanged) incomplete(CHANGED);
+    if (error instanceof SecretInFile) fail("secret_in_text", SECRET_IN_FILE);
     throw error;
   }
   const saved = await ctx.runMutation(finishUploadRow, {

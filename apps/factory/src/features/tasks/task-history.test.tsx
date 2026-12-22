@@ -133,6 +133,35 @@ describe("historyWords", () => {
   });
 });
 
+describe("task run history", () => {
+  const words = (e: TaskEvent) => historyWords(e, nameOf)?.sentence;
+  const agent = "user:maya+task-run";
+
+  it("says who sent the task to Claude, on which machine and model", () => {
+    expect(
+      words(event("task.run_started", { run: "r1", machine: "maya-box", model: "sonnet" }, 1)),
+    ).toBe("sent this to Claude (maya-box, Claude Sonnet)");
+    expect(words(event("task.run_started", { run: "r1" }, 1))).toBe("sent this to Claude");
+  });
+
+  it("says who the run waits for", () => {
+    expect(words(event("task.run_asked", { run: "r1", asked: "user:toan" }, 1, agent))).toBe(
+      "is waiting for Toan",
+    );
+  });
+
+  it("says how the run ended", () => {
+    const ended = (payload: Record<string, unknown>) =>
+      words(event("task.run_ended", { run: "r1", ...payload }, 1, agent));
+    expect(ended({ outcome: "completed" })).toBe("finished");
+    expect(ended({ outcome: "stopped", stoppedBy: "user:toan" })).toBe("was stopped by Toan");
+    expect(ended({ outcome: "failed", error: "The runner could not start." })).toBe(
+      "failed: The runner could not start.",
+    );
+    expect(ended({ outcome: "expired" })).toBe("stopped: no reply in 7 days");
+  });
+});
+
 describe("mergeTaskHistory", () => {
   it("puts history rows between the replies by time", () => {
     const items = mergeTaskHistory(

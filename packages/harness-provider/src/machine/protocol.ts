@@ -6,7 +6,7 @@
  *
  * This file imports nothing from npm: the supervisor runs it as is with Node's type stripping.
  */
-import type { AuthMethod } from "../generic/types.ts";
+import type { AuthMethod, TurnBoard } from "../generic/types.ts";
 import { runOrderKey, stopOrderKey } from "./keys.ts";
 
 export const MACHINE_PROTOCOL = 1;
@@ -40,6 +40,10 @@ export interface RunOrder {
   runnerVersion: string;
   /** The model provider's API key, sealed with the machine's seal key and the orderKey (sealSecret). Only for the API key auth method. */
   sealedApiKey?: string;
+  /** A task run's chat turn only (D150): the board its runner reaches (no secret). */
+  board?: TurnBoard;
+  /** The task run's token, sealed like the API key. Only with board, which never has the API key. */
+  sealedBoardToken?: string;
 }
 
 /** Stop the session's runner when it still runs this chat turn. Signed with the machine's req key. */
@@ -181,6 +185,7 @@ export function parseMachineOrder(value: unknown): MachineOrder | null {
   }
   if (value.kind !== "run") return null;
   const { attempt, conversationId, text, model, authMethod, runnerVersion, sealedApiKey } = value;
+  const { board, sealedBoardToken } = value;
   if (attempt !== 1 && attempt !== 2 && attempt !== 3) return null;
   if (orderKey !== runOrderKey(turnId, attempt)) return null;
   if (!isUuid(conversationId)) return null;
@@ -194,6 +199,14 @@ export function parseMachineOrder(value: unknown): MachineOrder | null {
     // A subscription order never carries a key.
     if (authMethod !== "api_key" || !isBase64Url(sealedApiKey, SEALED_MAX)) return null;
   }
+  const turnBoard = board === undefined ? undefined : parseOrderBoard(board);
+  if (turnBoard === null) return null;
+  if ((turnBoard === undefined) !== (sealedBoardToken === undefined)) return null;
+  if (turnBoard !== undefined) {
+    // A task run's order uses the subscription and never carries the API key.
+    if (authMethod !== "subscription" || sealedApiKey !== undefined) return null;
+    if (!isBase64Url(sealedBoardToken, SEALED_MAX)) return null;
+  }
   return {
     ...base,
     kind: "run",
@@ -204,7 +217,23 @@ export function parseMachineOrder(value: unknown): MachineOrder | null {
     authMethod,
     runnerVersion,
     ...(sealedApiKey !== undefined ? { sealedApiKey } : {}),
+    ...(turnBoard !== undefined
+      ? { board: turnBoard, sealedBoardToken: sealedBoardToken as string }
+      : {}),
   };
+}
+
+/** Most characters of a task run's rules in an order. */
+const BOARD_RULES_MAX = 4000;
+
+/** A run order's board field, or null when it is not one. */
+function parseOrderBoard(value: unknown): TurnBoard | null {
+  if (!isRecord(value)) return null;
+  const { url, profile, rules, runId } = value;
+  if (typeof url !== "string" || url.length > 500 || !/^https?:\/\/[^\s]+$/.test(url)) return null;
+  if (profile !== "task-run" || !isUuid(runId)) return null;
+  if (typeof rules !== "string" || rules.length > BOARD_RULES_MAX) return null;
+  return { url, profile, rules, runId };
 }
 
 export function parseLaunchReport(value: unknown): LaunchReport | null {

@@ -32,7 +32,12 @@ export function turnPrompt(input: TurnInput, open: TurnContext["open"]): string 
 }
 
 /** Env variables Claude Code must not see. */
-const HIDDEN_ENV = ["UPSTASH_REDIS_REST_URL", "UPSTASH_REDIS_REST_TOKEN", "FACTORY_TURN"];
+const HIDDEN_ENV = [
+  "UPSTASH_REDIS_REST_URL",
+  "UPSTASH_REDIS_REST_TOKEN",
+  "FACTORY_TURN",
+  "FACTORY_BOARD_TOKEN",
+];
 
 /**
  * Env variables that would make Claude Code sign in some other way than the subscription login on
@@ -58,10 +63,64 @@ export function harnessEnv(
 ): Record<string, string | undefined> {
   const result: Record<string, string | undefined> = { ...env };
   for (const name of HIDDEN_ENV) delete result[name];
-  if (input.authMethod === "subscription") {
+  // A task run's text is written by many people and steers the agent (D150), so no model
+  // provider key is ever in its env, whatever the auth method says.
+  if (input.authMethod === "subscription" || input.board) {
     for (const name of SUBSCRIPTION_HIDDEN_ENV) delete result[name];
   }
   return result;
+}
+
+/** A turn whose Claude Code env holds a model provider's key: the API key auth method, not a task run. */
+function holdsApiKey(input: TurnInput): boolean {
+  return input.authMethod !== "subscription" && !input.board;
+}
+
+/**
+ * The Claude Agent SDK options of a chat turn beyond the defaults.
+ *
+ * A task run's chat turn (input.board set): the board's MCP server with the run token, and nothing
+ * else from disk or settings, so no other server or setting joins the run; the run's rules
+ * appended to the system prompt. The SDK sends the MCP settings to Claude Code on stdin
+ * (mcpServersDelivery "initialize", the default), never in its command line.
+ *
+ * A turn with the API key auth method loads no settings files, CLAUDE.md files or MCP servers
+ * from disk either. On a machine every session runs as one Linux user, so a task run could have
+ * written a hook or an MCP server into those files earlier, and Claude Code would run it here with
+ * the API key in its env (design 2.9, doc 17's known limits).
+ *
+ * A /chat turn with the subscription keeps Claude Code's defaults.
+ */
+export function turnOptions(
+  input: TurnInput,
+  boardToken: string | undefined,
+): {
+  mcpServers?: Record<string, { type: "http"; url: string; headers: Record<string, string> }>;
+  strictMcpConfig?: boolean;
+  settingSources?: [];
+  systemPrompt: { type: "preset"; preset: "claude_code"; append?: string };
+} {
+  if (!input.board) {
+    if (!holdsApiKey(input)) return { systemPrompt: { type: "preset", preset: "claude_code" } };
+    return {
+      strictMcpConfig: true,
+      settingSources: [],
+      systemPrompt: { type: "preset", preset: "claude_code" },
+    };
+  }
+  if (!boardToken) throw new Error("A task run's chat turn needs its board token.");
+  return {
+    mcpServers: {
+      factory: {
+        type: "http",
+        url: input.board.url,
+        headers: { authorization: `Bearer ${boardToken}` },
+      },
+    },
+    strictMcpConfig: true,
+    settingSources: [],
+    systemPrompt: { type: "preset", preset: "claude_code", append: input.board.rules },
+  };
 }
 
 export function createClaudeCodeProvider(): Provider {
@@ -80,6 +139,7 @@ async function runTurn(ctx: TurnContext): Promise<TurnResult> {
   else ctx.signal.addEventListener("abort", onAbort, { once: true });
 
   const env = harnessEnv(process.env, input);
+  const options = turnOptions(input, ctx.boardToken);
 
   const prompt = turnPrompt(input, ctx.open);
   const state = createMapState(input.turnId);
@@ -92,7 +152,7 @@ async function runTurn(ctx: TurnContext): Promise<TurnResult> {
         abortController,
         permissionMode: "bypassPermissions",
         allowDangerouslySkipPermissions: true,
-        systemPrompt: { type: "preset", preset: "claude_code" },
+        ...options,
         env,
         ...(input.model ? { model: input.model } : {}),
         ...(ctx.open === "new"

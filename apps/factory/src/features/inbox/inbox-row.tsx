@@ -1,5 +1,6 @@
-// One Inbox item: a mention of you, or a task assigned to you. Unread items have a semibold title
-// and a dot. The row opens its thread in the side panel; buttons inside it act without opening
+// One Inbox item: a mention of you, a task assigned to you, or a task run: "Run ended" (a run you
+// sent, or one on a task assigned to you, ended) or "Waiting for you" (a run asked you; it has no
+// Mark read, since it clears when you reply). Unread items have a semibold title and a dot. The row opens its thread in the side panel; buttons inside it act without opening
 // anything. An assigned task's status glyph is its status menu, its row actions hold its priority
 // and assignee menus, and S, P, A and I change it while the row has focus
 // (features/tasks/task-keys.ts). On the Assigned tab a checkbox selects it, to change many tasks
@@ -31,11 +32,18 @@ import { restorePreviewMentions } from "../activity/story-text";
 import { SelectionCheckbox, useRowSelection } from "../tasks/selection/selection";
 import { taskTargetKey } from "../tasks/task-keys";
 import { AssigneeMenu, PriorityMenu, StatusMenu, useTaskMenus } from "../tasks/task-menus";
-import { newestInThread, type InboxItem } from "./queries";
+import { clearsOnReply, newestInThread, type InboxItem } from "./queries";
 import { RootLink, rootOpenLabel, rootTitle } from "../search/root-link";
+import { outcomeLabel } from "../tasks/agent-run/runs-list";
 
 function rootOf(item: InboxItem): MessageView {
-  return item.kind === "mention" ? item.mention.thread.root : item.thread.root;
+  return summaryOf(item).root;
+}
+
+function summaryOf(item: InboxItem) {
+  if (item.kind === "mention") return item.mention.thread;
+  if (item.kind === "run") return item.run.thread;
+  return item.thread;
 }
 
 /**
@@ -57,6 +65,26 @@ function Headline({ item }: { item: InboxItem }) {
         <span className="text-muted-foreground">
           mentioned you{where(rootOf(item), " in a task")}
         </span>
+      </>
+    );
+  }
+  if (item.kind === "run") {
+    const { run, reason } = item.run;
+    if (reason === "waiting") {
+      return (
+        <>
+          <span className="font-medium text-foreground">Waiting for you</span>
+          <span className="text-muted-foreground">
+            {" "}
+            · Claude asked you a question. It clears when you reply.
+          </span>
+        </>
+      );
+    }
+    return (
+      <>
+        <span className="font-medium text-foreground">Run ended</span>
+        <span className="text-muted-foreground"> · {outcomeLabel(run).text}</span>
       </>
     );
   }
@@ -92,7 +120,7 @@ export function InboxRow({
   const markChannel = useMarkChannelRead();
   const root = rootOf(item);
   const task = root.task;
-  const summary = item.kind === "mention" ? item.mention.thread : item.thread;
+  const summary = summaryOf(item);
   const title = rootTitle(root, summary.title);
   const message = item.kind === "mention" ? item.mention.message : undefined;
   const body =
@@ -103,7 +131,8 @@ export function InboxRow({
           ? item.mention.thread.last.text
           : restorePreviewMentions(item.mention.excerpt ?? "", mentionActors)
       : null;
-  const who = item.kind === "mention" ? item.mention.by : null;
+  const who =
+    item.kind === "mention" ? item.mention.by : item.kind === "run" ? item.run.run.actor : null;
   const editable = item.kind === "assigned" && Boolean(task) && !root.deleted;
   const { change, control } = useTaskMenus(root, "row", editable);
   const canSelect = selectable && editable;
@@ -130,45 +159,49 @@ export function InboxRow({
               />
             </>
           ) : null}
-          <SharedTooltipTrigger
-            label={item.unread ? "Mark read (E)" : "Mark unread"}
-            render={
-              <Button
-                aria-label={`Mark #${root.id} ${item.unread ? "read" : "unread"}`}
-                className="relative z-10"
-                onClick={(event) => {
-                  event.stopPropagation();
-                  if (item.unread) onMarkRead(item);
-                  else {
-                    const through =
-                      item.kind === "mention" ? Number(item.mention.message) : newestInThread(item);
-                    markThread({
-                      board: root.board,
-                      root: Number(item.root),
-                      through,
-                      unread: true,
-                    });
-                    if (
-                      item.kind === "mention" &&
-                      item.mention.message === item.root &&
-                      typeof root.channel === "string"
-                    ) {
-                      markChannel({
+          {clearsOnReply(item) ? null : (
+            <SharedTooltipTrigger
+              label={item.unread ? "Mark read (E)" : "Mark unread"}
+              render={
+                <Button
+                  aria-label={`Mark #${root.id} ${item.unread ? "read" : "unread"}`}
+                  className="relative z-10"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    if (item.unread) onMarkRead(item);
+                    else {
+                      const through =
+                        item.kind === "mention"
+                          ? Number(item.mention.message)
+                          : newestInThread(item);
+                      markThread({
                         board: root.board,
-                        channel: root.channel,
-                        through: Number(item.root),
+                        root: Number(item.root),
+                        through,
                         unread: true,
                       });
+                      if (
+                        item.kind === "mention" &&
+                        item.mention.message === item.root &&
+                        typeof root.channel === "string"
+                      ) {
+                        markChannel({
+                          board: root.board,
+                          channel: root.channel,
+                          through: Number(item.root),
+                          unread: true,
+                        });
+                      }
                     }
-                  }
-                }}
-                size="icon-xs"
-                variant="ghost-muted"
-              />
-            }
-          >
-            {item.unread ? <CheckIcon aria-hidden="true" /> : <MailIcon aria-hidden="true" />}
-          </SharedTooltipTrigger>
+                  }}
+                  size="icon-xs"
+                  variant="ghost-muted"
+                />
+              }
+            >
+              {item.unread ? <CheckIcon aria-hidden="true" /> : <MailIcon aria-hidden="true" />}
+            </SharedTooltipTrigger>
+          )}
           <SharedTooltipTrigger
             label="Open in panel"
             render={

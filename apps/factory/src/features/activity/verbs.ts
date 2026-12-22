@@ -184,6 +184,19 @@ export function eventWords(
         // Ready right after it was created or unblocked is not news of its own.
         quiet: event.cause === "created" || event.cause === "unblocked",
       };
+    case "task.run_started":
+      return { ...base, sentence: `sent ${task} to Claude` };
+    case "task.run_asked":
+      return { ...base, sentence: `asked a question in ${task}`, quiet: true };
+    case "task.run_ended":
+      switch (text(payload.outcome)) {
+        case "completed":
+          return { ...base, sentence: `finished working on ${task}` };
+        case "stopped":
+          return { ...base, sentence: `stopped working on ${task}` };
+        default:
+          return { ...base, sentence: `could not finish ${task}` };
+      }
     case "task.needs_changed": {
       const needs = list(payload.needs);
       return needs.length > 0

@@ -35,6 +35,8 @@ import { actorListedOn } from "./people";
 import { advanceOwnReads } from "./readState";
 import { deleteDescriptionHistory, keepFilesInHistory, writeDescription } from "./description";
 import { onRootDeleted } from "./tasks";
+import { TASK_RUN_PROFILE } from "./runScope";
+import { taskRunHooks } from "./taskRuns";
 import * as check from "./validate";
 
 /** What a new channel starts with, beyond its path. */
@@ -423,7 +425,38 @@ export async function postMessage(w: BoardWrite, input: PostInput): Promise<Post
   }
   const notInChannel = await recordMentions(w, { n, root: re ?? n, channel }, resolved.mentions);
   await advanceOwnReads(w, { channel, root: re ?? n, n });
+  if (
+    root &&
+    w.caller.kind === "person" &&
+    !w.caller.onlyTask &&
+    w.caller.profile !== TASK_RUN_PROFILE
+  ) {
+    await afterTaskReply(w, root.n, n);
+  }
   return { message, warnings: resolved.warnings, notInChannel };
+}
+
+/**
+ * A person replied in a task (D150): when the task has a run, the web app's server acts on the
+ * reply once the post commits (taskRuns.afterReply: continue, note or start again, by the stored
+ * message's mentions). Never a run's own reply, and never a service.
+ */
+async function afterTaskReply(w: BoardWrite, task: number, n: number): Promise<void> {
+  const replied = taskRunHooks().replied;
+  if (!replied) return;
+  const has = await w.db.maybe<{ id: string }>(
+    sql`select id from task_runs where board_id = ${w.board.id}::uuid and task_n = ${task}::bigint
+        limit 1`,
+  );
+  if (!has) return;
+  const board = w.board.key;
+  w.ctx.after(async () => {
+    try {
+      await replied({ board, task, n });
+    } catch (error) {
+      console.error("task run reply", error);
+    }
+  });
 }
 
 // ---------- edit and delete ----------

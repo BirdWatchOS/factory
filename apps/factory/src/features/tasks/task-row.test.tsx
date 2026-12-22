@@ -5,6 +5,12 @@ import { describe, expect, it, vi } from "vitest";
 import type { TaskSummary } from "./queries";
 import { rowDescription, TaskRow } from "./task-row";
 
+// Send to agent loads its own queries; these tests cover the row and the menus.
+vi.mock("./agent-run/send-to-agent", () => ({
+  SendToAgent: () => null,
+  openSendMenu: () => {},
+  sendMenuAvailable: () => false,
+}));
 vi.mock("@tanstack/react-query", () => ({
   useQuery: () => ({
     data: [{ actor: "user:jonas", name: "Jonas Weber", handle: "jonas", kind: "person" }],
@@ -106,6 +112,28 @@ describe("task rows", () => {
     expect(html).toContain('aria-label="Assignee: Jonas Weber. Change assignee (A)"');
     expect(html).toContain('data-task-target="row:main:17"');
     expect(html).not.toMatch(/claim|lease|Start/i);
+  });
+
+  it("shows the run chip while an agent works, and a dot at phone width", () => {
+    const run = {
+      id: "r1",
+      state: "working",
+      outcome: null,
+      sender: "user:avery",
+      actor: "user:avery+task-run",
+      host: "machine",
+      startedAt: 1,
+      endedAt: null,
+      seenAt: null,
+    };
+    const html = renderToStaticMarkup(
+      <TaskRow selected={false} summary={summary({ run } as never)} />,
+    );
+    expect(html).toContain("Claude · working");
+    expect(html).toContain('aria-label="Claude · working"');
+    expect(renderToStaticMarkup(<TaskRow selected={false} summary={summary()} />)).not.toContain(
+      "Claude ·",
+    );
   });
 
   it("shows a dashed empty avatar when nobody is assigned", () => {

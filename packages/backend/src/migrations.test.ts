@@ -1,7 +1,8 @@
 // The task status conversion (migrations/0008_task_status.sql) on PGlite: a database at 0007 with
 // tasks in every old state, claim and hold, then 0008 over it. Each guard is broken on purpose and
 // rolls the whole migration back. The trigger keeps status right while the old build still writes
-// state, and a task written with only the new columns reads back with their defaults.
+// state, and a task written with only the new columns reads back with their defaults. The task
+// runs' migration (0011_task_runs.sql) is additive: old rows keep working.
 import { PGlite } from "@electric-sql/pglite";
 import { describe, expect, test } from "vitest";
 
@@ -694,4 +695,102 @@ test("a task the new build creates reads back with its status, priority and hist
     ),
   );
   expect(row).toEqual({ state: null, epoch: 0 });
+});
+
+describe("0011_task_runs.sql", () => {
+  /** A database migrated up to 0010, with a /chat session and a person token, then 0011. */
+  async function at0010() {
+    const db = new PGlite({ parsers });
+    const target = {
+      exec: async (text: string) => {
+        await db.exec(text, { onNotice: () => undefined });
+      },
+      rows: async (text: string) => (await db.query<Record<string, unknown>>(text)).rows,
+    };
+    const all = await loadMigrations();
+    const upTo = all.findIndex((m) => m.name.startsWith("0011_"));
+    expect(upTo).toBeGreaterThan(0);
+    await migrate(target, all.slice(0, upTo));
+    // The constraint 0011 drops by name is the default one Postgres gave 0001's check.
+    const named = await db.query<{ conname: string }>(
+      `select conname from pg_constraint where conname = 'tokens_kind_check'`,
+    );
+    expect(named.rows).toHaveLength(1);
+    await db.exec(`
+      insert into harness_sessions (session_id, owner, title, sandbox_name, conversation_id,
+        created_at, last_turn_at, continue_limit, host, harness, model_provider, auth_method)
+      values ('${A}', 'user:ana', 'Old chat', 'factory-chat-${A}', '${A}', 1, 1, 3, 'sandbox',
+        'claude-code', 'anthropic', 'api_key');
+      insert into tokens (kind, name, principal, hash, hint, created_by, created_at)
+      values ('person', 'laptop', 'user:ana', 'h1', 'abcd', 'user:ana', 1);
+    `);
+    await migrate(target, all.slice(upTo));
+    return db;
+  }
+
+  test("is additive: old rows keep working and read their defaults", async () => {
+    const db = await at0010();
+    const session = await db.query<{ kind: string }>(`select kind from harness_sessions`);
+    expect(session.rows).toEqual([{ kind: "chat" }]);
+    const token = await db.query<{ board_id: string | null; expires_at: number | null }>(
+      `select board_id, expires_at from tokens`,
+    );
+    expect(token.rows).toEqual([{ board_id: null, expires_at: null }]);
+    const added = await db.query<{ table_name: string; column_name: string; is_nullable: string }>(
+      `select table_name, column_name, is_nullable from information_schema.columns
+       where (table_name = 'files' and column_name = 'run_id')
+          or (table_name = 'task_runs' and column_name in ('turn_id', 'turn_started_at'))
+       order by table_name, column_name`,
+    );
+    expect(added.rows).toEqual([
+      { table_name: "files", column_name: "run_id", is_nullable: "YES" },
+      { table_name: "task_runs", column_name: "turn_id", is_nullable: "YES" },
+      { table_name: "task_runs", column_name: "turn_started_at", is_nullable: "YES" },
+    ]);
+    await db.close();
+  });
+
+  test("task tokens are allowed, and one open run per task", async () => {
+    const db = await at0010();
+    await db.exec(`
+      insert into boards (id, name, key, next_message, next_seq, created_at, created_by)
+      values ('${B}', 'main', 'main', 2, 1, 1, 'user:ana');
+      insert into machines (machine_id, owner, name, machine_provider, instance, zone,
+        created_by, created_at)
+      values ('${A}', 'user:ana', 'Box', 'google-cloud', 'factory-${A}', 'us-central1-a',
+        'user:ana', 1);
+      insert into harness_sessions (session_id, owner, title, conversation_id, created_at,
+        last_turn_at, continue_limit, host, machine_id, harness, model_provider, auth_method, kind)
+      values ('${C}', 'user:ana', '#1 Task', '${C}', 1, 1, 1, 'machine', '${A}', 'claude-code',
+        'anthropic', 'subscription', 'task');
+    `);
+    const run = (fields = "") =>
+      db.exec(`
+        insert into task_runs (board_id, task_n, session_id, sent_by, actor, host, model,
+          auth_method, prompt, state${fields ? ", ended_at" : ""})
+        values ('${B}', 1, '${C}', 'user:ana', 'user:ana+task-run', 'machine', 'default',
+          'subscription', 'Work on #1.', 'starting'${fields})
+      `);
+    await run(", 5");
+    await run();
+    await expect(run()).rejects.toThrow(/task_runs_one_open/);
+    const id = (await db.query<{ id: string }>(`select id from task_runs where ended_at is null`))
+      .rows[0]!.id;
+    await db.exec(`
+      insert into tokens (kind, name, principal, hash, hint, created_by, created_at, board_id,
+        task_n, run_id, expires_at)
+      values ('task', 'Task run on #1', 'user:ana', 'h2', 'wxyz', 'user:ana', 1, '${B}', 1,
+        '${id}', 99)
+    `);
+    await expect(
+      db.exec(`
+        insert into tokens (kind, name, principal, hash, hint, created_by, created_at)
+        values ('robot', 'x', 'user:ana', 'h3', 'x', 'user:ana', 1)
+      `),
+    ).rejects.toThrow(/tokens_kind_check/);
+    await expect(
+      db.exec(`update harness_sessions set kind = 'other' where session_id = '${C}'`),
+    ).rejects.toThrow();
+    await db.close();
+  });
 });

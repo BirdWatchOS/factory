@@ -75,7 +75,7 @@ import { isTooLong, LengthCounter, lengthError } from "./length-counter";
 import { type LinkDraft, linkDraftAt, LinkPopover } from "./link-popover";
 import { dismissMentionWarnings, lastSentId, pruneSends, useSend } from "./send";
 import { SendButton } from "./send-button";
-import { type MentionScope, SuggestionMenu } from "./suggestion-menu";
+import { type MentionScope, resolveMentionScope, SuggestionMenu } from "./suggestion-menu";
 import { createTriggerStore } from "./use-trigger-state";
 
 export interface ComposerProps {
@@ -270,8 +270,7 @@ function LiveComposer({
   const [anchor, setAnchor] = useState<HTMLDivElement | null>(null);
   const [linkDraft, setLinkDraft] = useState<LinkDraft | null>(null);
   const [emojiOpen, setEmojiOpen] = useState(false);
-  const scope: MentionScope | null =
-    mentionScope ?? (channel ? { board: target.board, channel } : null);
+  const scope = resolveMentionScope(mentionScope, target.board, channel);
   const files = useComposerFiles(draftKey, target.board);
   const sendBanners = useComposerBanners({ draftKey });
   const banners = files.notice ? [files.notice, ...sendBanners] : sendBanners;
