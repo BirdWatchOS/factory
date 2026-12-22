@@ -60,6 +60,23 @@ function sameRange(
   return a[0] === b[0] && a[1] === b[1];
 }
 
+/** Two lists hold the same items in the same order. */
+function sameItems<T>(a: readonly T[], b: readonly T[]): boolean {
+  return a.length === b.length && a.every((item, index) => item === b[index]);
+}
+
+/**
+ * `list`, or the list kept before while it holds the same items. A page whose read mark moves is
+ * a new object with the same replies, so the merge runs again; this keeps its replies list, and
+ * the rows built from it, as they were.
+ */
+function useSameItems<T>(list: readonly T[]): readonly T[] {
+  const [kept, setKept] = useState(list);
+  const same = kept === list || sameItems(kept, list);
+  if (!same) setKept(list);
+  return same ? kept : list;
+}
+
 /** The newest message number in a page: its root or its last stored reply. */
 function newestIn(page: ThreadData): number | null {
   return Math.max(messageNumber(page.root) ?? 0, newestNumber(page.replies) ?? 0) || null;
@@ -127,6 +144,8 @@ export function useThreadPages({
     const [first, last] = shownSpan(stored, windowSlots(stored));
     return mergeThreadPages(pages.slice(first, last + 1));
   }, [stored, pages]);
+  // Moving the read mark makes new page objects with the same replies (useMarkThreadRead).
+  const replies = useSameItems(merged.replies);
   const [from, to] = current === null ? [0, -1] : shownSpan(current, slots);
   const loading = pending.slice(from, to + 1).some(Boolean);
   // A shown page at an edge that failed to load: the panel offers to ask for it again.
@@ -252,7 +271,7 @@ export function useThreadPages({
     window: current,
     /** True once the window's opening page has loaded. */
     ready: current !== null && openingPage !== undefined,
-    replies: merged.replies,
+    replies,
     older: merged.older,
     next: merged.next,
     unreadOlder: merged.unreadOlder,
@@ -270,7 +289,7 @@ export function useThreadPages({
     /** "Mark unread from here": the line moves above reply `n`, yours or not, as in Slack. */
     markNewFrom: (n: number) => {
       setNewAfter(n - 1);
-      setOwnNewThrough(Math.max(n, newestNumber(merged.replies) ?? 0));
+      setOwnNewThrough(Math.max(n, newestNumber(replies) ?? 0));
     },
     showRange,
     loadOlder,

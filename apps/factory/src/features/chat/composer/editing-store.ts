@@ -23,18 +23,29 @@ interface EditingState {
 
 /** How long text typed after Up waits for the editor before it goes back to the message box. */
 export const HOLD_TYPING_MS = 1500;
+/** The longest it waits while the edit is still opening (the list goes to the message first). */
+export const HOLD_TYPING_MAX_MS = 6000;
 
-interface HeldTyping {
-  id: string;
+/** What a message box held for the opening editor. */
+export interface HeldText {
   text: string;
+  /** Enter was pressed after the text: the editor saves once it has it. */
+  submit: boolean;
+}
+
+interface HeldTyping extends HeldText {
+  /** The message opening, or null while Up is still looking for your last message. */
+  id: string | null;
   giveBack: (text: string) => void;
+  since: number;
   timer: ReturnType<typeof setTimeout>;
 }
 
 /**
  * Text typed into a message box after Up opened message `id` for editing, before its editor took
- * focus (it mounts and focuses a frame or two later). Typing on at once edits the message, as in
- * Slack, instead of landing in the message box.
+ * focus (it mounts and focuses a frame or two later, or later still when Up has to look for your
+ * last message, or the list has to go to it). Typing on at once edits the message, as in Slack,
+ * instead of landing in the message box.
  */
 let held: HeldTyping | null = null;
 
@@ -51,10 +62,39 @@ export const useEditingStore = create<EditingState>()((set) => ({
   },
 }));
 
-/** Up in a message box opened `id`: hold what is typed there until its editor takes focus. */
-export function holdTyping(id: string, giveBack: (text: string) => void) {
+/**
+ * Up in a message box: hold what is typed there until the editor for `id` takes focus. `id` is
+ * null while the message is not known yet; holdTypingFor names it.
+ */
+export function holdTyping(id: string | null, giveBack: (text: string) => void) {
   giveBackHeld();
-  held = { id, text: "", giveBack, timer: setTimeout(giveBackHeld, HOLD_TYPING_MS) };
+  held = {
+    id,
+    text: "",
+    submit: false,
+    giveBack,
+    since: Date.now(),
+    timer: setTimeout(holdExpired, HOLD_TYPING_MS),
+  };
+}
+
+/** Up found the message to edit: a hold still waiting for it now waits for its editor. */
+export function holdTypingFor(id: string): boolean {
+  if (held === null || held.id !== null) return false;
+  held.id = id;
+  clearTimeout(held.timer);
+  held.timer = setTimeout(holdExpired, HOLD_TYPING_MS);
+  return true;
+}
+
+/** Up found no message to edit: what was held goes back to the message box. */
+export function releaseHeldTyping() {
+  giveBackHeld();
+}
+
+/** Whether a message box is holding what is typed for an opening editor. */
+export function isHoldingTyping(): boolean {
+  return held !== null;
 }
 
 /** Text typed into a message box: held for the opening editor. Returns whether it was held. */
@@ -64,13 +104,39 @@ export function holdTyped(text: string): boolean {
   return true;
 }
 
+/**
+ * A key pressed in a message box while it holds: Backspace takes back the last held character,
+ * Enter saves the edit once it opens and Shift+Enter is dropped. None reaches the message box, so
+ * Enter never sends it. Returns whether the key was taken.
+ */
+export function holdKey(key: "Backspace" | "Enter" | "Shift+Enter"): boolean {
+  if (held === null) return false;
+  if (key === "Backspace") held.text = Array.from(held.text).slice(0, -1).join("");
+  else if (key === "Enter") held.submit = true;
+  return true;
+}
+
 /** The editor for `id` took focus: it takes the text typed since Up. */
-export function takeHeldTyping(id: string): string {
-  if (held === null || held.id !== id) return "";
-  const { text, timer } = held;
+export function takeHeldTyping(id: string): HeldText {
+  if (held === null || held.id !== id) return { text: "", submit: false };
+  const { text, submit, timer } = held;
   clearTimeout(timer);
   held = null;
-  return text;
+  return { text, submit };
+}
+
+/** No editor took the text in time. While the edit is still opening, it waits a little longer. */
+function holdExpired() {
+  if (held === null) return;
+  const opening =
+    held.id !== null &&
+    useEditingStore.getState().editingId === held.id &&
+    !shownEditors.has(held.id);
+  if (opening && Date.now() - held.since < HOLD_TYPING_MAX_MS) {
+    held.timer = setTimeout(holdExpired, HOLD_TYPING_MS);
+    return;
+  }
+  giveBackHeld();
 }
 
 /** No editor took the held text: it goes back to the message box it was typed in. */

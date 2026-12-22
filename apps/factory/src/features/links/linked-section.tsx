@@ -44,7 +44,7 @@ import {
   useState,
 } from "react";
 
-import { authorDisplay } from "~/components/actor-name";
+import { nameText } from "~/components/actor-name";
 import { Avatar } from "~/components/avatar";
 import { TaskStatusGlyph, taskStatusLabel } from "~/components/task-status";
 import type { LinkView } from "~/data/queries";
@@ -579,7 +579,7 @@ function LinkRow({
                 <>
                   {item.status ? <span aria-hidden="true">·</span> : null}
                   <Avatar actor={actor} size="2xs" />
-                  <span className="min-w-0 truncate">{authorDisplay(actor, names).name}</span>
+                  <span className="min-w-0 truncate">{nameText(names, actor)}</span>
                 </>
               ) : null}
             </>

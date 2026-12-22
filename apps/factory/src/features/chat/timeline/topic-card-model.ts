@@ -257,7 +257,7 @@ export function repliesText(n: number): string {
   return n === 0 ? "" : `${n} ${n === 1 ? "reply" : "replies"}`;
 }
 
-/** "2 new replies": replies after your read mark in a thread you have read (as Slack's cards). */
+/** "2 new replies": the replies after your mark in a thread you marked unread (reads.ts). */
 export function newRepliesText(n: number | undefined): string {
   return !n ? "" : `${n} new ${n === 1 ? "reply" : "replies"}`;
 }

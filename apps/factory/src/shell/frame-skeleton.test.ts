@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { FRAME_SCRIPT } from "./frame-skeleton";
+import { FRAME_SCRIPT, frameMarks } from "./frame-skeleton";
 
 /** Runs the frame script on a page at `url`, with these cookies and window width. */
 function run(url: string, cookies: string, innerWidth = 1440) {
@@ -58,5 +58,30 @@ describe("the frame script", () => {
     expect(narrow.style.get("--frame-panel-width")).toBe("384px");
     // Too narrow for an inline panel: the real one is a sheet, so no panel shape.
     expect(run("/board/main/c/qa?thread=1", "", 1100).dataset.framePanel).toBeUndefined();
+  });
+});
+
+describe("frameMarks, for the pages you move to", () => {
+  const cases: Array<[string, string, number?]> = [
+    ["/settings/account", ""],
+    ["/board/main/c/general", ""],
+    ["/board/main", "factory_sidebar_open=false"],
+    ["/board/main/tasks?task=12", ""],
+    ["/board/main/c/qa?thread=107", "factory_thread_width=520; factory_sidebar_width=300"],
+    ["/board/main/c/qa?thread=1", "factory_thread_width=700", 1280],
+    ["/board/main/c/qa?thread=1", "", 1100],
+    ["/board/main/dm/new?thread=4", "factory_sidebar_open=0; factory_sidebar_width=50", 900],
+  ];
+
+  it("marks what the frame script marks on the first load", () => {
+    for (const [url, cookies, innerWidth = 1440] of cases) {
+      const { pathname, search } = new URL(url, "https://factory.test");
+      const script = run(url, cookies, innerWidth);
+      const marks = frameMarks(pathname, search, cookies, innerWidth);
+      const { sidebarWidth, panelWidth, ...dataset } = marks;
+      expect(dataset).toEqual(script.dataset);
+      expect(sidebarWidth).toBe(script.style.get("--frame-sidebar-width"));
+      expect(panelWidth).toBe(script.style.get("--frame-panel-width"));
+    }
   });
 });

@@ -21,7 +21,7 @@ import {
   useState,
 } from "react";
 
-import { ActorName, authorDisplay, shortName } from "~/components/actor-name";
+import { ActorName, authorDisplay, nameText, namesLoading } from "~/components/actor-name";
 import { Avatar } from "~/components/avatar";
 import { EmojiPicker } from "~/components/emoji-picker";
 import { visibleLabels, LabelChips } from "~/components/label-chips";
@@ -289,7 +289,11 @@ export function MessageRow({
                   ·
                 </span>
                 <SharedTooltipTrigger
-                  label={`${author.name} (agent) via ${author.via}`}
+                  label={
+                    namesLoading(actions.names)
+                      ? `${author.name} (agent)`
+                      : `${author.name} (agent) via ${author.via}`
+                  }
                   render={
                     <span
                       tabIndex={0}
@@ -297,7 +301,7 @@ export function MessageRow({
                     />
                   }
                 >
-                  via {shortName(author.via ?? "")}
+                  via {nameText(actions.names, message.author.actor, { part: "via", short: true })}
                 </SharedTooltipTrigger>
                 <span aria-hidden className="shrink-0 text-xs leading-4 text-muted-foreground">
                   ·

@@ -9,6 +9,9 @@
 // On a channel page it marks that too, and the page shows the channel's own shapes instead of
 // generic rows: the name and topic, then topic cards in the centered lane, where they will land.
 // It only shapes the wait: the page's content still comes once the app's code has loaded.
+// The same frame is the signed-in layout's loading fallback, which can show again while you move
+// between pages, so FrameMarksSync (frame-marks.tsx) sets the marks again for each page (frameMarks, the script's rules
+// in TypeScript).
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
 import { Skeleton } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/skeleton";
 
@@ -35,6 +38,54 @@ const width = (value: string) => `(${value}>0&&${value}<1e4)`;
 
 // Kept tiny and dependency free, like the theme script (lib/theme-script.ts).
 export const FRAME_SCRIPT = `(function(){if(!/^\\/board\\//.test(location.pathname))return;var d=document.documentElement,o=${cookie(UI_COOKIES.sidebarOpen)},w=Number(${cookie(UI_COOKIES.sidebarWidth)}),t=Number(${cookie(UI_COOKIES.threadWidth)}),open=!(o==="0"||o==="false"),s=${DEFAULT_WIDTH},q=new URLSearchParams(location.search),r;d.dataset.frame=open?"open":"closed";if(/^\\/board\\/[^/]+\\/c\\//.test(location.pathname))d.dataset.framePage="channel";if(${width("w")}){s=Math.max(${MIN_WIDTH},Math.min(Math.round(w),innerWidth-${MAIN_MIN_WIDTH}));d.style.setProperty("--frame-sidebar-width",s+"px")}if(!q.get("thread")&&!q.get("task"))return;r=innerWidth-(open&&innerWidth>=${MD}?s:0);if(r-${PANEL_MIN_WIDTH}<${PAGE_MIN_WIDTH})return;d.dataset.framePanel="";d.style.setProperty("--frame-panel-width",Math.min(Math.max(${PANEL_MIN_WIDTH},Math.min(${PANEL_MAX_WIDTH},Math.floor(r-${PAGE_MIN_WIDTH}))),Math.max(${PANEL_MIN_WIDTH},Math.round(${width("t")}?t:${PANEL_DEFAULT_WIDTH})))+"px")})();`;
+
+/** What FRAME_SCRIPT marks on the html element for a page: its data attributes and widths. */
+export interface FrameMarks {
+  frame?: "open" | "closed";
+  framePage?: "channel";
+  framePanel?: "";
+  sidebarWidth?: string;
+  panelWidth?: string;
+}
+
+function cookieValue(cookies: string, name: string): string | undefined {
+  return new RegExp(`(?:^|;\\s*)${name}=([^;]*)`).exec(cookies)?.[1];
+}
+
+const isWidth = (value: number) => value > 0 && value < 1e4;
+
+/** FRAME_SCRIPT's rules, for the browser to apply again as you move between pages. */
+export function frameMarks(
+  pathname: string,
+  search: string,
+  cookies: string,
+  innerWidth: number,
+): FrameMarks {
+  if (!/^\/board\//.test(pathname)) return {};
+  const o = cookieValue(cookies, UI_COOKIES.sidebarOpen);
+  const w = Number(cookieValue(cookies, UI_COOKIES.sidebarWidth));
+  const t = Number(cookieValue(cookies, UI_COOKIES.threadWidth));
+  const open = !(o === "0" || o === "false");
+  const marks: FrameMarks = { frame: open ? "open" : "closed" };
+  if (/^\/board\/[^/]+\/c\//.test(pathname)) marks.framePage = "channel";
+  let sidebar = DEFAULT_WIDTH;
+  if (isWidth(w)) {
+    sidebar = Math.max(MIN_WIDTH, Math.min(Math.round(w), innerWidth - MAIN_MIN_WIDTH));
+    marks.sidebarWidth = `${sidebar}px`;
+  }
+  const query = new URLSearchParams(search);
+  if (!query.get("thread") && !query.get("task")) return marks;
+  const room = innerWidth - (open && innerWidth >= MD ? sidebar : 0);
+  if (room - PANEL_MIN_WIDTH < PAGE_MIN_WIDTH) return marks;
+  marks.framePanel = "";
+  const fits = Math.max(
+    PANEL_MIN_WIDTH,
+    Math.min(PANEL_MAX_WIDTH, Math.floor(room - PAGE_MIN_WIDTH)),
+  );
+  const wanted = Math.max(PANEL_MIN_WIDTH, Math.round(isWidth(t) ? t : PANEL_DEFAULT_WIDTH));
+  marks.panelWidth = `${Math.min(fits, wanted)}px`;
+  return marks;
+}
 
 function SidebarRows({ count, label = false }: { count: number; label?: boolean }) {
   return (

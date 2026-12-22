@@ -40,6 +40,7 @@ import { useNavigate } from "~/lib/router";
 import { MessageSquareOffIcon } from "lucide-react";
 import {
   type KeyboardEvent,
+  memo,
   type ReactNode,
   useEffect,
   useId,
@@ -66,7 +67,7 @@ import { useWaitingSends } from "~/features/files/waiting-sends";
 import { TimelineDivider } from "~/features/chat/timeline/day-divider";
 import { FailedRow } from "~/features/chat/message/failed-row";
 import { MessageRow } from "~/features/chat/message/message-row";
-import { authorDisplay } from "~/components/actor-name";
+import { authorDisplay, namesLoading } from "~/components/actor-name";
 import { TimelineActionsProvider } from "~/features/chat/message/timeline-actions";
 import { useActorNames } from "~/features/chat/queries";
 import { SCROLL_EDGE_PX } from "~/features/chat/timeline/jump-to-latest";
@@ -92,7 +93,7 @@ import { mergeTaskHistory } from "~/features/tasks/task-history";
 import { TaskHistoryRow } from "~/features/tasks/task-history-row";
 import { TASK_PANEL_KEYS, taskTargetKey } from "~/features/tasks/task-keys";
 import { taskTitle } from "~/features/tasks/task-title";
-import { titleOf } from "~/lib/board";
+import { type MessageView, titleOf } from "~/lib/board";
 import { taskSearch, threadSearch } from "~/lib/navigation";
 import { useTimeZone } from "~/lib/time";
 import { PANEL_INSET_CLASS } from "~/shell/panel-width";
@@ -171,6 +172,39 @@ function PageRetryRow({ side, onRetry }: { side: "older" | "newer"; onRetry: () 
     </div>
   );
 }
+
+/**
+ * One reply in the list. Memoized on plain props, so a list that rebuilds (a reply arrives, a page
+ * loads) renders again only the rows whose reply or place changed.
+ */
+const ReplyItem = memo(function ReplyItem({
+  className,
+  flash,
+  grouped,
+  message,
+  messageId,
+  tabStop,
+  unread,
+}: {
+  className: string;
+  flash: boolean;
+  grouped: boolean;
+  message: MessageView;
+  messageId: string;
+  tabStop: boolean;
+  unread: boolean;
+}) {
+  return (
+    <MessageScrollerItem className={className} messageId={messageId}>
+      {unread ? (
+        <div className="scroll-mt-11" data-panel-section-label="new">
+          <UnreadDivider />
+        </div>
+      ) : null}
+      <MessageRow flash={flash} grouped={grouped} message={message} tabStop={tabStop} />
+    </MessageScrollerItem>
+  );
+});
 
 function isEditable(target: EventTarget): boolean {
   return (
@@ -1143,7 +1177,7 @@ function ThreadBody({
                   // A history row breaks a group: the next reply shows its author again.
                   const grouped = row.grouped && previous?.kind !== "history";
                   return (
-                    <MessageScrollerItem
+                    <ReplyItem
                       className={cn(
                         ROW_ITEM,
                         grouped
@@ -1154,21 +1188,14 @@ function ThreadBody({
                             : "pt-0.5"
                           : !row.unread && index > 0 && "pt-3",
                       )}
+                      flash={flashKey === row.key}
+                      grouped={grouped}
                       key={row.key}
+                      message={row.message}
                       messageId={row.key}
-                    >
-                      {row.unread ? (
-                        <div className="scroll-mt-11" data-panel-section-label="new">
-                          <UnreadDivider />
-                        </div>
-                      ) : null}
-                      <MessageRow
-                        flash={flashKey === row.key}
-                        grouped={grouped}
-                        message={row.message}
-                        tabStop={row.key === lastKey}
-                      />
-                    </MessageScrollerItem>
+                      tabStop={row.key === lastKey}
+                      unread={row.unread}
+                    />
                   );
                 }),
                 // One list with the replies, so a waiting send's item stays mounted when its
@@ -1227,7 +1254,9 @@ function ThreadBody({
                 : {
                     kind: "thread",
                     actor: root.author.actor,
-                    author: authorDisplay(root.author.actor, names).name,
+                    author: namesLoading(names)
+                      ? null
+                      : authorDisplay(root.author.actor, names).name,
                     preview: titleOf(root.text),
                   }
             }

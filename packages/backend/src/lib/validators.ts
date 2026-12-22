@@ -190,8 +190,8 @@ export const threadSummaryV = z.strictObject({
   root: messageViewV,
   replies: z.number(),
   /**
-   * In thread lists: the live replies after your read mark, in a thread you have read before
-   * (a topic card's "2 new replies"). Left out when there are none, and for agents.
+   * In thread lists: the live replies after your read mark, in a thread you marked unread (a
+   * topic card's "2 new replies"). Left out when there are none, and for agents.
    */
   newReplies: z.number().optional(),
   last: z.union([messageViewV, z.null()]),

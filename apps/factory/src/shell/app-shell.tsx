@@ -430,12 +430,8 @@ function ShellMain({ children }: { children: ReactNode }) {
             <PageChromeProvider
               banner={<ConnectionBanner />}
               leading={<HistoryButtons />}
-              controls={
-                <>
-                  <UploadStatus />
-                  <PanelToggles />
-                </>
-              }
+              status={<UploadStatus />}
+              controls={<PanelToggles />}
             >
               {children}
             </PageChromeProvider>

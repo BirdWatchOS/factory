@@ -252,10 +252,12 @@ export function MessageEditor({ message, onDone }: MessageEditorProps) {
       ? normalizeMarkdown(editor, message.text)
       : getComposerMarkdown(editor);
   });
-  // Up in a message box opened this editor: what was typed there since goes in after the text.
+  // Up in a message box opened this editor: what was typed there since goes in after the text,
+  // and an Enter pressed there saves it.
   const onFocus = useStableCallback((editor: Editor) => {
     const typed = takeHeldTyping(message.id);
-    if (typed !== "") editor.commands.insertContent({ type: "text", text: typed });
+    if (typed.text !== "") editor.commands.insertContent({ type: "text", text: typed.text });
+    if (typed.submit) save(editor);
   });
   const placeholder = useStableCallback(() => "Edit message");
 

@@ -41,7 +41,7 @@ function compile(path: string): CompilerEvent[] {
 
 /** The files on the scroll path of the channel and thread lists, and what each must compile. */
 const HOT_PATH: Record<string, string[]> = {
-  "./thread/thread-view.tsx": ["ThreadView", "ThreadBody"],
+  "./thread/thread-view.tsx": ["ThreadView", "ThreadBody", "ReplyItem"],
   "./thread/use-thread-pages.ts": ["useThreadPages"],
   "./thread/panel-scroll-pill.tsx": ["PanelScrollPill"],
   "./timeline/channel-timeline.tsx": ["ChannelTimeline", "ChannelTimelineBody"],
@@ -66,6 +66,7 @@ describe("React Compiler on the chat's scroll path", () => {
         .filter((event) => event.kind === "CompileSuccess")
         .map((event) => event.fnName);
       expect(compiled).toEqual(expect.arrayContaining(names));
-    });
+      // Compiling a large file takes seconds while the whole suite runs at once.
+    }, 60_000);
   }
 });

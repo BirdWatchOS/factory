@@ -527,11 +527,12 @@ export async function listThreads(
 }
 
 /**
- * The live replies after the caller's thread mark, by root, in the threads they have a mark for
- * (a topic card's "N new replies", as Slack shows on threads you follow). A thread with no mark
- * was never opened, so it counts nothing. Your own replies count here: your posts move your mark
- * past them, so one of yours after the mark is there only because you marked unread from it.
- * Agent profiles keep no marks of their own, and get none.
+ * The live replies after the caller's thread mark, by root, in the threads they marked unread
+ * (a topic card's "N new replies"). Only Mark unread sets that (thread_reads.marked_unread);
+ * opening a thread or posting in it never does, and reading on past its last live reply clears
+ * it. Your own replies count here: your posts move your mark past them, so one of yours after
+ * the mark is there only because you marked unread from it. Agent profiles keep no marks of
+ * their own, and get none.
  */
 async function newRepliesOf(
   db: Reader,
@@ -547,7 +548,7 @@ async function newRepliesOf(
         join messages m
           on m.board_id = r.board_id and m.re = r.root and m.n > r.read_through_n and not m.deleted
         where r.board_id = ${board.id} and r.principal = ${caller.principal}
-          and r.root = any(${roots}::bigint[])
+          and r.marked_unread and r.root = any(${roots}::bigint[])
         group by r.root`,
   );
   for (const row of rows) counts.set(Number(row.root), row.count);

@@ -9,7 +9,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { type Picked, takePastedFiles } from "~/features/files/intake";
 
-import { holdTyped } from "./editing-store";
+import { holdKey, holdTyped } from "./editing-store";
 import { composerExtensions, INPUT_RULES } from "./editor-core";
 import { coarsePointer, type SubmitKeyHandlers } from "./extensions/submit-keys";
 import { looksLikeMarkdown } from "./markdown";
@@ -100,6 +100,20 @@ export function useComposerEditor(config: ComposerEditorConfig): Editor | null {
           ...(config.messageBox ? { "data-message-box": "" } : {}),
         }),
         handleKeyDown: (_view: EditorView, event: KeyboardEvent) => {
+          // While the box holds typing for an opening edit (editing-store.ts holdTyping),
+          // Backspace and Enter go to that edit too: Enter never sends what is in this box.
+          if (
+            config.messageBox === true &&
+            !event.isComposing &&
+            !event.metaKey &&
+            !event.ctrlKey &&
+            !event.altKey &&
+            (event.key === "Backspace" || event.key === "Enter") &&
+            holdKey(event.key === "Enter" && event.shiftKey ? "Shift+Enter" : event.key)
+          ) {
+            event.preventDefault();
+            return true;
+          }
           if (
             (event.metaKey || event.ctrlKey) &&
             !event.shiftKey &&

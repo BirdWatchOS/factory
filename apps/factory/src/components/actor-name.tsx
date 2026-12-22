@@ -37,6 +37,38 @@ export function shortName(name: string): string {
   return name.trim().split(/\s+/u)[0] ?? "";
 }
 
+/** Whether `names` (useActorNames) is still loading: a name shown now would be the handle. */
+export function namesLoading(names: ReadonlyMap<string, string>): boolean {
+  return names === NAMES_LOADING;
+}
+
+/**
+ * An actor's name as plain text, for spots that do not use ActorName: the name, or with
+ * `part: "via"` the person an agent acts for, and with `short` only its first word ("via
+ * Jonas"). While the board's people load, it waits as ActorName's grey bar, so a handle never
+ * shows first and then changes into the name.
+ */
+export function nameText(
+  names: ReadonlyMap<string, string>,
+  actor: string,
+  { part = "name", short = false }: { part?: "name" | "via"; short?: boolean } = {},
+): ReactNode {
+  const author = authorDisplay(actor, names);
+  const full = part === "via" ? (author.via ?? "") : author.name;
+  const text = short ? shortName(full) : full;
+  // An agent's own name comes from its handle, so only a person's name, or "via", waits.
+  const waits = namesLoading(names) && (part === "via" ? author.via !== null : !author.via);
+  if (!waits) return text;
+  return (
+    <>
+      <NamePlaceholder
+        className={cn("align-middle", part === "via" || short ? "h-2.5 w-14" : "h-3 w-20")}
+      />
+      <span className="sr-only">{text}</span>
+    </>
+  );
+}
+
 export const IDENTITY_BADGE_CLASS = "self-center";
 
 export function IdentityBadge({
@@ -96,7 +128,7 @@ export function ActorName({
   const author = authorDisplay(actor, names, name);
   // While the board's people load, the name (or an agent's "via" name) waits as a grey bar, so a
   // handle never shows first and then changes into the name.
-  const loading = names === NAMES_LOADING;
+  const loading = namesLoading(names);
   const nameLoading = loading && !author.via && !name?.trim();
   const viaLoading = loading && author.via !== null;
   if (nameLoading) {
