@@ -9,6 +9,7 @@ import {
   growWindow,
   LOAD_MARGIN_PX,
   livePages,
+  sameScreenEffect,
   mergeThreadPages,
   openingFor,
   openWindow,
@@ -406,6 +407,24 @@ describe("the shown pages", () => {
     const fiveTrimmed = trimWindow(five, fivePages, [4390, 4410]);
     expect(fiveTrimmed?.shown).toEqual({ first: "before:4200", last: "around:4700" });
     expect(shownCount(fiveTrimmed!)).toBe(SHOWN_PAGES + 1);
+  });
+  it("tells a scroll step inside the same pages from one that changes what is live or trimmed", () => {
+    const window: ThreadWindow = {
+      ...openWindow({ around: "4700" }),
+      older: ["4600", "4400"],
+      newer: ["4799"],
+    };
+    const pages = loadAll(window, read);
+    // Inside 4800-4999 the whole way: the same pages stay live and the same one would go.
+    expect(sameScreenEffect(window, pages, [4850, 4870], [4880, 4900])).toBe(true);
+    // Into 4600-4799: the far page stays live no longer, and the trim changes.
+    expect(sameScreenEffect(window, pages, [4850, 4870], [4650, 4670])).toBe(false);
+    // Across two pages, where nothing trims, then inside one, where a page goes.
+    expect(sameScreenEffect(window, pages, [4590, 4610], [4650, 4670])).toBe(false);
+    // The screen becoming known, or unknown, always counts.
+    expect(sameScreenEffect(window, pages, null, [4850, 4870])).toBe(false);
+    expect(sameScreenEffect(window, pages, [4850, 4870], null)).toBe(false);
+    expect(sameScreenEffect(window, pages, null, null)).toBe(true);
   });
   it("trims nothing before the screen is known, while a page loads, or at three pages", () => {
     const window: ThreadWindow = {

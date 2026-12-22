@@ -189,6 +189,8 @@ export function newlyFailed(state: UploadState, previous: UploadState): UploadIt
 /** What the top bar says, and whether it is a failure (red, with no ring). */
 export interface TopBarStatus {
   label: string;
+  /** How many files or messages the label counts: all a narrow header shows beside the icon. */
+  count: number;
   failed: boolean;
 }
 
@@ -204,11 +206,12 @@ export function topBarStatus(
   uploading: number,
   sends: readonly Pick<WaitingSend, "status">[],
 ): TopBarStatus | null {
-  if (uploading > 0) return { label: uploadingLabel(uploading), failed: false };
+  if (uploading > 0) return { label: uploadingLabel(uploading), count: uploading, failed: false };
   const waiting = sends.filter((send) => send.status === "waiting").length;
-  if (waiting > 0) return { label: `${messages(waiting)} waiting to send`, failed: false };
+  if (waiting > 0)
+    return { label: `${messages(waiting)} waiting to send`, count: waiting, failed: false };
   const failed = sends.filter((send) => send.status === "failed").length;
-  if (failed > 0) return { label: `${messages(failed)} not sent`, failed: true };
+  if (failed > 0) return { label: `${messages(failed)} not sent`, count: failed, failed: true };
   return null;
 }
 
@@ -304,6 +307,48 @@ function ProgressRing({ fraction }: { fraction: number }) {
       />
     </svg>
   );
+}
+
+/** The controls a keyboard reaches in the header. */
+const HEADER_CONTROLS =
+  "a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex='-1'])";
+
+/** Where focus goes from a control that is going: the next control after it, else the one before. */
+export function nearestControl<T>(before: readonly T[], after: readonly T[]): T | null {
+  return after[0] ?? before.at(-1) ?? null;
+}
+
+/**
+ * The uploads button's ref. When the button goes (the last upload finished) while it or its list
+ * has focus, focus moves to the header control beside it (New thread, the page's title) instead
+ * of falling to the page's body. React calls the cleanup just before it takes the button out of
+ * the page, while focus is still there to see; the move waits until the button is really gone.
+ */
+function keepFocusInHeader(button: HTMLButtonElement | null) {
+  if (!button) return;
+  return () => {
+    const focused = document.activeElement;
+    const had =
+      focused !== null &&
+      (button.contains(focused) || focused.closest("[data-uploads-popup]") !== null);
+    const slot = button.closest("[data-page-status]");
+    const header = slot?.closest("header");
+    if (!had || !slot || !header) return;
+    queueMicrotask(() => {
+      const now = document.activeElement;
+      if (button.isConnected || (now !== null && now !== document.body)) return;
+      const controls = Array.from(header.querySelectorAll<HTMLElement>(HEADER_CONTROLS)).filter(
+        (control) => !slot.contains(control) && control.checkVisibility(),
+      );
+      const before = controls.filter(
+        (control) => slot.compareDocumentPosition(control) & Node.DOCUMENT_POSITION_PRECEDING,
+      );
+      const after = controls.filter(
+        (control) => slot.compareDocumentPosition(control) & Node.DOCUMENT_POSITION_FOLLOWING,
+      );
+      nearestControl(before, after)?.focus({ preventScroll: true });
+    });
+  };
 }
 
 /** The uploads to list: on their way, or failed inside a waiting send. */
@@ -448,6 +493,7 @@ export function UploadStatus() {
         render={
           <Button
             aria-label={`${status.label} Show uploads`}
+            ref={keepFocusInHeader}
             size="sm"
             type="button"
             variant="ghost"
@@ -459,10 +505,22 @@ export function UploadStatus() {
         ) : (
           <ProgressRing fraction={percent / 100} />
         )}
+        {/* Where the words are hidden, the count still shows beside the icon. The button's name
+            says it all for screen readers. */}
+        <span
+          aria-hidden="true"
+          className={cn(
+            "hidden text-xs tabular-nums max-sm:inline @max-3xl/page-header:inline",
+            status.failed ? "text-destructive-foreground" : "text-muted-foreground",
+          )}
+          data-upload-count=""
+        >
+          {status.count}
+        </span>
         <span
           className={cn(
-            // In a narrow header (a phone, or beside the right panel) the ring alone shows, so the
-            // page's title keeps its room; the button's name still says it all.
+            // In a narrow header (a phone, or beside the right panel) the ring and the count show,
+            // so the page's title keeps its room; the button's name still says it all.
             "max-sm:sr-only @max-3xl/page-header:sr-only",
             status.failed ? "text-destructive-foreground" : "text-muted-foreground",
           )}
@@ -470,7 +528,12 @@ export function UploadStatus() {
           {status.label}
         </span>
       </PopoverTrigger>
-      <PopoverPopup align="end" className="w-[min(24rem,calc(100vw-2rem))]" padding="none">
+      <PopoverPopup
+        align="end"
+        className="w-[min(24rem,calc(100vw-2rem))]"
+        data-uploads-popup=""
+        padding="none"
+      >
         {popoverOpen ? <UploadRows canOpen={canOpen} go={go} /> : null}
       </PopoverPopup>
     </Popover>

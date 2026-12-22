@@ -9,6 +9,7 @@ import {
   boardOfPath,
   failureToast,
   leaveFileIds,
+  nearestControl,
   newlyFailed,
   placeOf,
   postFailureToast,
@@ -154,23 +155,35 @@ describe("a waiting send's refused post", () => {
 
 describe("the top bar's status", () => {
   it("says uploads first, then messages waiting, then messages not sent", () => {
-    expect(topBarStatus(2, [send])).toEqual({ label: "Uploading 2 files…", failed: false });
+    expect(topBarStatus(2, [send])).toEqual({
+      label: "Uploading 2 files…",
+      count: 2,
+      failed: false,
+    });
     expect(topBarStatus(0, [send])).toEqual({
       label: "1 message waiting to send",
+      count: 1,
       failed: false,
     });
     expect(topBarStatus(0, [{ ...send, status: "failed" }])).toEqual({
       label: "1 message not sent",
+      count: 1,
       failed: true,
     });
     expect(
       topBarStatus(0, [
         { ...send, status: "failed" },
         { ...send, status: "failed" },
-      ])?.label,
-    ).toBe("2 messages not sent");
+      ]),
+    ).toMatchObject({ label: "2 messages not sent", count: 2 });
     expect(topBarStatus(0, [{ ...send, status: "sending" }])).toBeNull();
     expect(topBarStatus(0, [])).toBeNull();
+  });
+
+  it("hands focus to the next header control when the button goes, else the one before", () => {
+    expect(nearestControl(["title"], ["new thread", "search"])).toBe("new thread");
+    expect(nearestControl(["back", "title"], [])).toBe("title");
+    expect(nearestControl([], [])).toBeNull();
   });
 
   it("discards unfinished uploads and the files of unsent messages as the page goes", () => {

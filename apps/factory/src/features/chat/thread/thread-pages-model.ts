@@ -318,6 +318,32 @@ export function trimWindow(
   return top === 0 && bottom === 0 ? null : showSpan(window, slots, from + top, to - bottom);
 }
 
+/** Two trims show the same pages, or neither trims. */
+function sameTrim(a: ThreadWindow | null, b: ThreadWindow | null): boolean {
+  if (a === null || b === null) return a === b;
+  return a.shown?.first === b.shown?.first && a.shown?.last === b.shown?.last;
+}
+
+/**
+ * Whether the screen's range moving from `previous` to `next` changes nothing the window does
+ * with it: the same pages stay live, and the same pages would stop showing. A scroll step inside
+ * the same pages then sets no state, so the panel does not render again for it.
+ */
+export function sameScreenEffect(
+  window: ThreadWindow,
+  pages: ReadonlyArray<ThreadData | undefined>,
+  previous: readonly [number, number] | null,
+  next: readonly [number, number] | null,
+): boolean {
+  if (previous === null || next === null) return previous === next;
+  const before = livePages(pages, previous);
+  const after = livePages(pages, next);
+  return (
+    before.every((live, index) => live === after[index]) &&
+    sameTrim(trimWindow(window, pages, previous), trimWindow(window, pages, next))
+  );
+}
+
 /** The first and last of `pages` holding the screen's replies (the nearest when none does). */
 function screenPages(
   pages: readonly ThreadData[],

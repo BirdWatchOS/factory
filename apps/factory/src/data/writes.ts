@@ -77,6 +77,24 @@ function restore(queryClient: QueryClient, saved: Map<string, Saved>): void {
 }
 
 /**
+ * Shows an optimistic change at once and holds it, as a write on its way would, until the
+ * answered `end` is called: end(true) keeps it until the next fetch replaces it, end(false) puts
+ * back what it replaced. Live updates wait meanwhile. For a change shown before its write can go:
+ * an Undo pressed while the change it undoes is still being saved (features/tasks/undo.ts).
+ */
+export function holdOptimistic(
+  queryClient: QueryClient,
+  update: (store: OptimisticLocalStore) => void,
+): (keep: boolean) => void {
+  let end: (keep: boolean) => void = () => {};
+  const ended = new Promise<boolean>((resolve) => (end = resolve));
+  void runWrite(queryClient, update, async () => {
+    if (!(await ended)) throw new Error("put back");
+  }).catch(() => undefined);
+  return end;
+}
+
+/**
  * Runs one write: `send` is called at once (data/call.ts keeps writes in order), while the
  * optimistic update, if any, shows its change. A failure undoes the change and rethrows.
  */

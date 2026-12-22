@@ -194,7 +194,7 @@ export const TopicCard = memo(function TopicCard({
           </Badge>
         </div>
       ) : null}
-      {files.badge ? (
+      {files.thumbnails.length > 0 || files.badge ? (
         <div className="mt-2 flex min-w-0 items-center gap-1.5" data-topic-files>
           {files.thumbnails.map((file, index) => (
             <TopicThumbnail
@@ -210,14 +210,16 @@ export const TopicCard = memo(function TopicCard({
               }
             />
           ))}
-          <Badge className="min-w-0 max-w-60 shrink" size="control" variant="outline">
-            {files.badge.icon === "image" ? (
-              <ImageIcon aria-hidden className="text-muted-foreground" />
-            ) : (
-              <PaperclipIcon aria-hidden className="text-muted-foreground" />
-            )}
-            <span className="min-w-0 truncate text-muted-foreground">{files.badge.text}</span>
-          </Badge>
+          {files.badge ? (
+            <Badge className="min-w-0 max-w-60 shrink" size="control" variant="outline">
+              {files.badge.icon === "image" ? (
+                <ImageIcon aria-hidden className="text-muted-foreground" />
+              ) : (
+                <PaperclipIcon aria-hidden className="text-muted-foreground" />
+              )}
+              <span className="min-w-0 truncate text-muted-foreground">{files.badge.text}</span>
+            </Badge>
+          ) : null}
         </div>
       ) : null}
       {hasLinks ? (

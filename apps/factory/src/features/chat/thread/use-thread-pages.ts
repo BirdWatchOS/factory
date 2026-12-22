@@ -21,6 +21,7 @@ import {
   openingFor,
   openWindow,
   pinOf,
+  sameScreenEffect,
   shownSpan,
   type ThreadCursor,
   type ThreadWindow,
@@ -186,12 +187,16 @@ export function useThreadPages({
   const liveNow = livePages(pages, visible);
   const idleNow = slots.filter((_, index) => !liveNow[index]).map((slot) => slot.key);
   if (idleNow.join() !== [...idle].join()) setIdle(idleNow.length === 0 ? NONE : new Set(idleNow));
-  const showRange = useStableCallback((range: readonly [number, number] | null) => {
-    if (!sameRange(range, visible)) setVisible(range);
-  });
   // Pages far off screen stop showing once the reader settles (thread-view.tsx keeps the screen
   // still while they go).
   const trimmed = current === null ? null : trimWindow(current, pages, visible);
+  // The screen's range matters only through the pages it keeps live and the pages it trims, so a
+  // scroll step inside the same pages re-renders nothing.
+  const showRange = useStableCallback((range: readonly [number, number] | null) => {
+    if (sameRange(range, visible)) return;
+    if (current !== null && sameScreenEffect(current, pages, visible, range)) return;
+    setVisible(range);
+  });
   const trim = useStableCallback(() => {
     if (trimmed !== null) setWindow(trimmed);
   });

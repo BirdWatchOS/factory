@@ -144,6 +144,14 @@ describe("checklists", () => {
     expect(html).toContain('aria-label="nested"');
   });
 
+  it("put no space between a box and its text, so the gap is the editor's", () => {
+    for (const text of ["- [ ] first item", "- [ ] first item\n\n- [x] loose"]) {
+      const html = rich(text);
+      expect(html).toMatch(/<\/span>first item/);
+      expect(html).not.toMatch(/<\/span>\s+first item/);
+    }
+  });
+
   it("split a list where its items turn into checklist items, as the editor holds them", () => {
     for (const text of ["- a\n- b\n\n- [ ] c\n- [x] d", "- a\n- [ ] c\n- b"]) {
       const html = rich(text);

@@ -67,6 +67,7 @@ import { useWaitingSends } from "~/features/files/waiting-sends";
 import { TimelineDivider } from "~/features/chat/timeline/day-divider";
 import { FailedRow } from "~/features/chat/message/failed-row";
 import { MessageRow } from "~/features/chat/message/message-row";
+import { noteListScroll } from "~/features/chat/message/scroll-hover";
 import { authorDisplay, namesLoading } from "~/components/actor-name";
 import { TimelineActionsProvider } from "~/features/chat/message/timeline-actions";
 import { useActorNames } from "~/features/chat/queries";
@@ -122,8 +123,10 @@ import { type ThreadPages, useThreadPages } from "./use-thread-pages";
 /** How long a linked message (?message=) stays highlighted. */
 const FLASH_MS = 2600;
 
+// A row showing its hover toolbar marks its item (data-row-tools, message-row.tsx), so the item
+// paints past its box and the toolbar above the row is not clipped.
 const ROW_ITEM = cn(
-  "min-w-0 [contain-intrinsic-size:auto_3.5rem] has-[[data-engaged]]:[content-visibility:visible]",
+  "min-w-0 [contain-intrinsic-size:auto_3.5rem] data-[row-tools]:[content-visibility:visible]",
   PANEL_INSET_CLASS,
 );
 
@@ -180,6 +183,7 @@ function PageRetryRow({ side, onRetry }: { side: "older" | "newer"; onRetry: () 
  */
 const ReplyItem = memo(function ReplyItem({
   className,
+  first,
   flash,
   grouped,
   message,
@@ -188,6 +192,8 @@ const ReplyItem = memo(function ReplyItem({
   unread,
 }: {
   className: string;
+  /** The list's first item: nothing above it for the hover toolbar to rise over. */
+  first: boolean;
   flash: boolean;
   grouped: boolean;
   message: MessageView;
@@ -202,7 +208,13 @@ const ReplyItem = memo(function ReplyItem({
           <UnreadDivider />
         </div>
       ) : null}
-      <MessageRow flash={flash} grouped={grouped} message={message} tabStop={tabStop} />
+      <MessageRow
+        first={first && !unread}
+        flash={flash}
+        grouped={grouped}
+        message={message}
+        tabStop={tabStop}
+      />
     </MessageScrollerItem>
   );
 });
@@ -361,7 +373,9 @@ export function ThreadView({
     <section
       // A conversation's page has no header, so its heading is not there to name the section.
       {...(direct ? { "aria-label": direct.label } : { "aria-labelledby": headingId })}
-      className="relative flex h-full min-h-0 w-full min-w-0 flex-col bg-background"
+      // No grain here: a code block's line numbers paint the page colour alone under the block
+      // (chat.css).
+      className="relative flex h-full min-h-0 w-full min-w-0 flex-col bg-background [--code-block-under:var(--background)]"
       onKeyDown={onKeyDown}
       ref={panel}
       {...taskKeys}
@@ -878,6 +892,8 @@ function ThreadBody({
     else if (load === "newer") loadNewer();
   };
   const onListScroll = (port: HTMLElement) => {
+    // Rows the list moves under a resting pointer wait for it to move before showing their toolbar.
+    noteListScroll();
     onScrolledChange(port.scrollTop > 0);
     if (!anchorArmed) checkEdges(port, false);
   };
@@ -901,32 +917,48 @@ function ThreadBody({
   // Pages far off screen stop showing once you settle. The reply at the top of the screen keeps
   // its place while the pages above it go: the layout effect runs after every commit and acts only
   // on the one that let them go.
+  // The reply's place is read in an animation frame, with the frame's own layout, rather than in
+  // the effect right after a commit, where it forced one. A new reply at the top cancels the
+  // frame, so at most one trim is asked for per frame.
   const keepAt = useRef<{ key: string; top: number } | null>(null);
   const firstOnScreen = visibility.visibleMessageIds[0];
   useEffect(() => {
     if (anchorArmed || !canTrim) return;
-    const port = viewport.current;
-    const node = firstOnScreen === undefined ? undefined : itemFor(content.current, firstOnScreen);
-    keepAt.current =
-      port && node && firstOnScreen !== undefined
-        ? {
-            key: firstOnScreen,
-            top: node.getBoundingClientRect().top - port.getBoundingClientRect().top,
-          }
-        : null;
-    trim();
+    const frame = requestAnimationFrame(() => {
+      const port = viewport.current;
+      const node =
+        firstOnScreen === undefined ? undefined : itemFor(content.current, firstOnScreen);
+      keepAt.current =
+        port && node && firstOnScreen !== undefined
+          ? {
+              key: firstOnScreen,
+              top: node.getBoundingClientRect().top - port.getBoundingClientRect().top,
+            }
+          : null;
+      trim();
+    });
+    return () => cancelAnimationFrame(frame);
   }, [anchorArmed, canTrim, trim, firstOnScreen]);
+  // All reads first, then the one write: the edges' sample is worked out from the values read,
+  // not read again after the scroll moved.
   useLayoutEffect(() => {
     const keep = keepAt.current;
     const port = viewport.current;
     if (keep === null || !port) return;
     keepAt.current = null;
     const node = itemFor(content.current, keep.key);
-    if (node) {
-      const shift = node.getBoundingClientRect().top - port.getBoundingClientRect().top - keep.top;
-      if (Math.abs(shift) >= 1) port.scrollTop += shift;
-    }
-    edges.current = rebaseEdges(edges.current, scrollSample(port));
+    const shift = node
+      ? node.getBoundingClientRect().top - port.getBoundingClientRect().top - keep.top
+      : 0;
+    const { scrollTop, scrollHeight, clientHeight } = port;
+    const maxScroll = Math.max(0, scrollHeight - clientHeight);
+    const top =
+      Math.abs(shift) >= 1 ? Math.min(maxScroll, Math.max(0, scrollTop + shift)) : scrollTop;
+    if (top !== scrollTop) port.scrollTop = top;
+    edges.current = rebaseEdges(edges.current, {
+      top,
+      bottom: Math.max(0, scrollHeight - top - clientHeight),
+    });
   });
 
   // "N unread replies above" is spoken once when it appears.
@@ -991,19 +1023,18 @@ function ThreadBody({
     );
     if (!port || !opening) return;
     // A sliver of the opening post that would sit under the strip counts as hidden, so the strip
-    // covers it instead of leaving half a row at the top edge.
-    const update = () => {
-      setOpeningHidden(
-        opening.getBoundingClientRect().bottom <=
-          port.getBoundingClientRect().top + CONTEXT_STRIP_PX,
-      );
-    };
-    const observer = new IntersectionObserver(update, {
-      root: port,
-      rootMargin: `-${CONTEXT_STRIP_PX}px 0px 0px 0px`,
-    });
+    // covers it instead of leaving half a row at the top edge. The observer's own boxes say so
+    // (its root box starts under the strip): measured with the frame's layout, never forced.
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries.at(-1);
+        const edge = entry?.rootBounds?.top;
+        if (entry && edge !== undefined) setOpeningHidden(entry.boundingClientRect.bottom <= edge);
+      },
+      // 0.01 as well: a post that only touched the edge (ratio 0) reports again once it shows.
+      { root: port, rootMargin: `-${CONTEXT_STRIP_PX}px 0px 0px 0px`, threshold: [0, 0.01] },
+    );
     observer.observe(opening);
-    update();
     return () => observer.disconnect();
   }, [openingKey, showOpening]);
 
@@ -1014,23 +1045,26 @@ function ThreadBody({
       '[data-panel-section-label="linked"]',
     );
     if (!port || !label) return;
-    const update = () => {
-      setLinkedLabelVisible(
-        sectionVisibleBelowStrip(label.getBoundingClientRect(), port.getBoundingClientRect()),
-      );
-    };
-    const observer = new IntersectionObserver(update, {
-      root: port,
-      rootMargin: `-${CONTEXT_STRIP_PX}px 0px 0px 0px`,
-      threshold: 0,
-    });
+    // The observer reports each time the label crosses the strip's edge or the bottom, which is
+    // each time the answer changes, with boxes from the frame's own layout (0.01 as well: a label
+    // that only touched an edge reports again once it shows). Reading the boxes on every scroll
+    // event instead forced a layout there.
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries.at(-1);
+        const root = entry?.rootBounds;
+        if (!entry || !root) return;
+        setLinkedLabelVisible(
+          sectionVisibleBelowStrip(entry.boundingClientRect, {
+            top: root.top - CONTEXT_STRIP_PX,
+            bottom: root.bottom,
+          }),
+        );
+      },
+      { root: port, rootMargin: `-${CONTEXT_STRIP_PX}px 0px 0px 0px`, threshold: [0, 0.01] },
+    );
     observer.observe(label);
-    port.addEventListener("scroll", update, { passive: true });
-    update();
-    return () => {
-      observer.disconnect();
-      port.removeEventListener("scroll", update);
-    };
+    return () => observer.disconnect();
   }, [linkedTotal, showOpening]);
 
   const jumpToLinked = () => {
@@ -1075,7 +1109,11 @@ function ThreadBody({
             // Panels have no top fade (the header's border marks the scroll) and a 12px bottom fade.
             // The shared viewport's scroll-driven fade animations (theme.css) only feed the mask
             // this replaces, so they are off: they would restyle the viewport on every scroll frame.
+            // The context strip covers the list's top: focus scrolling (ArrowUp through the
+            // replies) stops under it, and a row's hover toolbar treats it as covered
+            // (toolbar-place.ts).
             style={{
+              scrollPaddingTop: stripShown ? CONTEXT_STRIP_PX : 0,
               scrollPaddingBottom: PANEL_END_PADDING_PX,
               scrollbarGutter: "stable",
               maskImage: scrollMask,
@@ -1156,6 +1194,7 @@ function ThreadBody({
                   <MessageScrollerItem className={ROW_ITEM} messageId="root">
                     <MessageRow
                       collapsible
+                      first={!failedOlder}
                       flash={flashKey === "root"}
                       message={root}
                       tabStop={lastKey === undefined}
@@ -1214,6 +1253,7 @@ function ThreadBody({
                               : "pt-0.5"
                             : !row.unread && index > 0 && "pt-3",
                         )}
+                        first={index === 0 && !showOpening && !failedOlder}
                         flash={flashKey === row.key}
                         grouped={grouped}
                         key={row.key}
