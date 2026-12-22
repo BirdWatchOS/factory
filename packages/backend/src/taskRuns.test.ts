@@ -1337,22 +1337,39 @@ test("the run summary in every task view", async () => {
   expect(row.root.task?.run).toMatchObject({ id: run.id, state: "starting" });
 });
 
-test("usesApiKey: the Send menu's warning when an API key session runs on the machine", async () => {
+test("keyUse: a machine's API key chats, its task run sessions and whether a run is open", async () => {
   const s = await setup();
-  const { turn } = await send(s);
-  expect(await s.t.query(api.taskRuns.usesApiKey, { sessionIds: [turn.sessionId] })).toBe(false);
-  await s.t.run(async (db) => {
-    await db.exec(sql`
-      insert into harness_sessions (session_id, owner, title, sandbox_name, conversation_id,
-        created_at, last_turn_at, continue_limit, host, harness, model_provider, auth_method)
-      values ('9f1b8d3e-58a1-4a8e-9a63-0a0b8e8f1c13', 'user:maya', 'Chat', 'factory-chat-x',
-        '9f1b8d3e-58a1-4a8e-9a63-0a0b8e8f1c13', 1, 1, 3, 'sandbox', 'claude-code', 'anthropic',
-        'api_key')`);
+  await addMachine(s.t, "user:toan", OTHER_MACHINE, "Toan's box");
+  const empty = await s.t.query(api.taskRuns.keyUse, { machineId: MACHINE });
+  expect(empty).toEqual({ apiKeyChats: [], taskSessions: [], openRun: false });
+  const { run, turn } = await send(s);
+  const chat = async (sessionId: string, owner: string, machineId: string, auth: string) =>
+    await s.t.run(async (db) => {
+      await db.exec(sql`
+        insert into harness_sessions (session_id, owner, title, sandbox_name, conversation_id,
+          created_at, last_turn_at, continue_limit, host, machine_id, harness, model_provider,
+          auth_method)
+        values (${sessionId}, ${owner}, 'Chat', null, ${sessionId}, 1, 1, 3, 'machine',
+          ${machineId}, 'claude-code', 'anthropic', ${auth})`);
+    });
+  await chat("9f1b8d3e-58a1-4a8e-9a63-0a0b8e8f1c13", "user:maya", MACHINE, "api_key");
+  await chat("9f1b8d3e-58a1-4a8e-9a63-0a0b8e8f1c14", "user:maya", MACHINE, "subscription");
+  await chat("9f1b8d3e-58a1-4a8e-9a63-0a0b8e8f1c15", "user:toan", OTHER_MACHINE, "api_key");
+  expect(await s.t.query(api.taskRuns.keyUse, { machineId: MACHINE })).toEqual({
+    apiKeyChats: ["9f1b8d3e-58a1-4a8e-9a63-0a0b8e8f1c13"],
+    taskSessions: [turn.sessionId],
+    openRun: true,
   });
-  expect(
-    await s.t.query(api.taskRuns.usesApiKey, {
-      sessionIds: [turn.sessionId, "9f1b8d3e-58a1-4a8e-9a63-0a0b8e8f1c13"],
-    }),
-  ).toBe(true);
-  expect(await s.t.query(api.taskRuns.usesApiKey, { sessionIds: [] })).toBe(false);
+  expect(await s.t.query(api.taskRuns.keyUse, { machineId: OTHER_MACHINE })).toEqual({
+    apiKeyChats: ["9f1b8d3e-58a1-4a8e-9a63-0a0b8e8f1c15"],
+    taskSessions: [],
+    openRun: false,
+  });
+  // Once the run ends, an API key chat may start there again; its session stays listed, so the
+  // web app's server still sees a chat turn of it that is only now stopping.
+  await s.t.mutation(api.taskRuns.finish, { run: run.id, outcome: "completed" });
+  expect(await s.t.query(api.taskRuns.keyUse, { machineId: MACHINE })).toMatchObject({
+    taskSessions: [turn.sessionId],
+    openRun: false,
+  });
 });

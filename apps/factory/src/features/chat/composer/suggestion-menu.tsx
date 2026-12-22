@@ -38,10 +38,55 @@ const MAX_ITEMS = MAX_MENTIONS;
  * conversation (D152), whose menu lists people only, its members first.
  */
 export type MentionScope =
-  | { board: string; channel: string }
+  | { board: string; channel: string; agent?: string | undefined }
   | { members: readonly string[]; label: string; peopleOnly: true }
-  /** A task with a run (D150): "Claude (agent on this task)", the run's actor, comes first. */
+  /**
+   * A task that has or had a run (D150): "Claude (agent on this task)", the run's actor, comes
+   * first, and everyone the menu offered before follows, ranked as before. With a channel too,
+   * the channel's variant above carries `agent`.
+   */
   | { agent: string };
+
+/**
+ * The @ menu's scope for a reply box: the box's own scope (a direct message's members, or a
+ * task's agent) on top of the root's channel. A task's agent keeps the channel's ranking.
+ */
+export function resolveMentionScope(
+  own: MentionScope | undefined,
+  board: string,
+  channel: string | null,
+): MentionScope | null {
+  const base: MentionScope | null = channel ? { board, channel } : null;
+  if (!own) return base;
+  if ("agent" in own && !("channel" in own) && base) return { ...base, agent: own.agent };
+  return own;
+}
+
+/**
+ * The @ menu's rows: the task's agent first when the query reaches it, then the people, agents
+ * and services the menu offers anyway (rankMentionables), the agent's own row left out of them.
+ */
+export function mentionChoices({
+  list,
+  query,
+  members = null,
+  peopleOnly = false,
+  agent = null,
+}: {
+  list: readonly Mentionable[];
+  query: string;
+  members?: ReadonlySet<string> | null;
+  peopleOnly?: boolean;
+  agent?: string | null;
+}): { agentId: string | null; items: Mentionable[] } {
+  const shown = list.filter(
+    (m) => (!peopleOnly || m.kind === "person") && (agent === null || m.actor !== agent),
+  );
+  return {
+    agentId: agent !== null && !peopleOnly && agentMatches(query) ? agent : null,
+    items: rankMentionables(shown, query, members),
+  };
+}
 
 /** The @ menu's row for a task's agent. */
 export const TASK_AGENT_LABEL = "Claude (agent on this task)";
@@ -278,7 +323,14 @@ function ChannelMentionMenu({
   ...props
 }: MentionMenuProps & { scope: Extract<MentionScope, { channel: string }> }) {
   const { data } = useQuery(channelQueries.members(scope.board, scope.channel));
-  return <MentionMenu {...props} channel={`#${scope.channel}`} members={memberPrincipals(data)} />;
+  return (
+    <MentionMenu
+      {...props}
+      agent={scope.agent ?? null}
+      channel={`#${scope.channel}`}
+      members={memberPrincipals(data)}
+    />
+  );
 }
 
 function MentionMenu({
@@ -299,13 +351,13 @@ function MentionMenu({
   agent?: string | null;
 }) {
   const { data, isPending } = useQuery(q.mentionables(useParams().board));
-  const list = peopleOnly ? (data ?? []).filter((m) => m.kind === "person") : (data ?? []);
-  const items = rankMentionables(
-    agent ? list.filter((m) => m.actor !== agent) : list,
-    state.query,
+  const { agentId, items } = mentionChoices({
+    list: data ?? [],
+    query: state.query,
     members,
-  );
-  const agentId = agent !== null && agentMatches(state.query) ? agent : null;
+    peopleOnly,
+    agent,
+  });
   const ids = [...(agentId ? [agentId] : []), ...items.map((m) => m.actor)];
   const { activeId, setActive } = useHighlight(state.query, ids);
   const pick = (id: string) => {
@@ -422,7 +474,7 @@ export function SuggestionMenu({
   const state = useTriggerState(trigger);
   if (!state || !editor) return null;
   if (state.kind === "mention") {
-    if (scope && "agent" in scope) {
+    if (scope && "agent" in scope && !("channel" in scope)) {
       return (
         <MentionMenu
           agent={scope.agent}

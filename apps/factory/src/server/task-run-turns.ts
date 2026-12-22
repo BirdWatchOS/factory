@@ -1,15 +1,21 @@
 // Starting a task run's chat turn (D150): the run's first turn (the start route), a turn a reply
 // started (the reply hook) and the next turn the end step was told to start. Each takes the
 // session's turn lock, records the turn's message and starts the chatTurn workflow on the run's
-// machine, as /chat's startTurn does (server/chat-api.ts). When it cannot start, the run ends
-// failed with the reason, so nothing is left waiting.
-import { runMutation } from "@birdwatch/factory-backend/functions";
+// machine, as /chat's startTurn does (server/chat-api.ts). No turn starts while one of the
+// owner's API key chats runs on the machine (design 2.9, server/key-use.ts): the check comes after
+// the run's row exists, so an API key chat starting at the same moment sees the run. When a turn
+// cannot start, the run ends failed with the reason, so nothing is left waiting.
+import { api } from "@birdwatch/factory-backend/api";
+import { runMutation, runQuery } from "@birdwatch/factory-backend/functions";
 import * as harnessSessions from "@birdwatch/factory-backend/harnessSessions";
 import * as taskRuns from "@birdwatch/factory-backend/taskRuns";
 import { start } from "workflow/api";
 
-import { appendEvents, finishTurn, lockTurn } from "~/harness/redis";
+import { apiKeyChatRefusal } from "~/harness/key-separation";
+import { appendEvents, finishTurn, lockTurn, releaseTurn } from "~/harness/redis";
 import { chatTurn } from "~/workflows/chat-turn";
+
+import { keyUseOn } from "./key-use";
 
 /** A chat turn of a task run, as the backend answers it (taskRuns.start, afterReply, turnEnded). */
 export type RunTurn = taskRuns.RunTurn;
@@ -26,6 +32,21 @@ async function failRun(run: string, error: string): Promise<void> {
   await runMutation(taskRuns.finish, { run, outcome: "failed", error }).catch((e: unknown) =>
     logError("end the run", e),
   );
+}
+
+/**
+ * Why no turn of a task run may start on this machine now: one of the owner's API key chats runs
+ * there, or the machine could not be checked. Null when it may.
+ */
+async function apiKeyChatBeside(machineId: string): Promise<string | null> {
+  try {
+    const machine = await runQuery(api.machines.forHost, { machineId });
+    if (!machine) return NOT_STARTED;
+    return (await keyUseOn(machine)).apiKeyChat ? apiKeyChatRefusal(machine.name) : null;
+  } catch (error) {
+    logError("check the machine's API key chats", error);
+    return NOT_STARTED;
+  }
 }
 
 /**
@@ -46,6 +67,12 @@ export async function startTaskTurn(
     logError("lock the turn", error);
     await failRun(turn.run, NOT_STARTED);
     return { error: NOT_STARTED };
+  }
+  const beside = await apiKeyChatBeside(turn.machineId);
+  if (beside !== null) {
+    await releaseTurn(sessionId, turnId).catch((error: unknown) => logError("release", error));
+    await failRun(turn.run, beside);
+    return { error: beside };
   }
   try {
     await appendEvents(sessionId, [

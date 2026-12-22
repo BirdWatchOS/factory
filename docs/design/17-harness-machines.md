@@ -534,7 +534,8 @@ task runs use machines only and no sandbox code is built for them.
 - **One chat turn at a time in a session.** Send, or a reply that starts a new run after a
   completed one, reuses the session only while no chat turn runs in it. Otherwise it is refused:
   "The last run on this task is still stopping. Try again in a moment." A reply's new run is
-  checked as Send is (the subscription login and the supervisor's version) before it starts.
+  checked as Send is (the subscription login, the supervisor's version and no API key chat running
+  on the machine) before it starts.
 - **The run token.** Each time the start step writes a new run order, it makes a run token for the
   run's current chat turn (`taskRuns.mintToken`, refused for any other chat turn) and seals it in
   the order (`sealedBoardToken`) with the machine's request key, as it seals the API key for a
@@ -562,14 +563,26 @@ task runs use machines only and no sandbox code is built for them.
   `POST /api/chat/task-runs/<run>/stop`.
 - **What a run's agent can reach on the machine.** The same as any session's agent ([What the
   agent can reach](#what-the-agent-can-reach)): the owner's other sessions, the owner's
-  subscription login, the main Redis token and, while one of the owner's `/chat` sessions with the
-  API key runs on that machine, the company's API key. The Send menu warns when such a session runs
-  there. Only the machine's owner sends tasks to it. The main Redis token is in every runner's
-  environment, so a task's text can steer the agent into reading it; it stays the one known
-  exception until each machine has its own Upstash user. **Proposed:** `TASK_RUNS_ENABLED` stays
-  off on production until then. A run's replies, questions, file names and uploaded files (all of
-  a file up to 10 MB) are refused with `secret_in_text` when they hold a key, as they are or
-  Base64-encoded; that check is cheap, and another encoding gets past it.
+  subscription login and the main Redis token. Only the machine's owner sends tasks to it. The
+  main Redis token is in every runner's environment, so a task's text can steer the agent into
+  reading it; it stays the one known exception until each machine has its own Upstash user.
+  **Proposed:** `TASK_RUNS_ENABLED` stays off on production until then. A run's replies,
+  questions, file names and uploaded files (all of a file up to 10 MB) are refused with
+  `secret_in_text` when they hold a key, as they are or Base64-encoded; that check is cheap, and
+  another encoding gets past it.
+- **Never beside the company's API key.** An agent can read another session's API key on the same
+  machine, so a task run and one of the owner's `/chat` sessions with the API key never run there
+  at the same time (`harness/key-separation.ts`, `server/key-use.ts`). An API key chat counts as
+  running while it holds a turn lock or its runner shows in the machine's heartbeat; a task run
+  counts while it is open, or while its chat turn is still stopping after it ended. Send and a
+  reply's new run are refused with `api_key_chat`, "Stop your API key chat on <machine> first.",
+  and the Send menu greys the machine out with the same line. Every chat turn of a run checks again
+  after the run's row exists; a turn that would start beside such a chat ends the run `failed`
+  with that line. A `/chat` message with the API key on that machine is refused with
+  `task_run_open`, "A task run is working on <machine>.", checked after the chat turn's lock is
+  taken, so two starts at the same moment always see each other. An API key chat's automatic
+  continue is checked the same way and ends its chat turn `failed` with that line. A chat with the
+  subscription runs beside a task run.
 - **The backstop.** The minute job (`/api/cron/minute`) revokes ended tokens, ends runs that waited
   7 days for a reply, and ends a run whose session has been quiet for 15 minutes with no turn lock
   and no event, from its current chat turn's own end when it has one, and `lost` otherwise.

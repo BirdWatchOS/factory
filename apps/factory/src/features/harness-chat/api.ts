@@ -177,6 +177,7 @@ export function sendErrorText(error: unknown): string {
     case "invalid":
     case "signed_out":
     case "stale_client":
+    case "task_run_open":
       return error.message;
     default:
       return `Couldn't start the chat turn: ${error.message}`;

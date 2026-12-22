@@ -41,7 +41,7 @@ import { Skeleton } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/
 import { Textarea } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/textarea";
 import { useMediaQuery } from "@birdwatch/factory-ui/src/vendor/t3code/hooks/useMediaQuery";
 import { useQuery } from "@tanstack/react-query";
-import { BotIcon, KeyRoundIcon, ServerIcon, TriangleAlertIcon } from "lucide-react";
+import { BotIcon, KeyRoundIcon, ServerIcon } from "lucide-react";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { useHotkeys } from "react-hotkeys-hook";
 
@@ -61,10 +61,10 @@ import { availabilityQuery, optionsQuery } from "./api";
 import { RunChip } from "./run-chip";
 import "./run-hints";
 import {
-  apiKeyWarning,
   footerLine,
   isOpenRun,
   machineNote,
+  machineProblem,
   NOTE_MAX,
   pickMachine,
   powerLine,
@@ -377,7 +377,7 @@ function SendForm({
   const machine = pickMachine(options.machines, remembered, options.last?.machineId ?? null);
   const block = menuBlock(options);
   const canSend = block === null && machine !== null && machine.ready;
-  const warning = apiKeyWarning(machine);
+  const problem = machine ? machineProblem(machine) : null;
   const task = root.task!;
 
   const power = machine ? (powers.get(machine.machineId) ?? null) : null;
@@ -420,17 +420,15 @@ function SendForm({
           </span>
         </div>
       ) : null}
-      {machine && !block ? (
-        machineNote(machine) ? (
-          <p className="text-warning-foreground text-xs">
-            {machine.signedIn
-              ? `Restart ${machine.name} to run tasks on it.`
-              : `Sign in to your Claude subscription on ${machine.name} in Settings → Machines.`}{" "}
+      {problem && !block ? (
+        <p className="text-warning-foreground text-xs" role="status">
+          {problem.text}{" "}
+          {problem.settings ? (
             <Link className="underline underline-offset-2" to="/settings/machines">
               Open Settings → Machines
             </Link>
-          </p>
-        ) : null
+          ) : null}
+        </p>
       ) : null}
       <label className="flex flex-col gap-1" htmlFor={noteId}>
         <span className="font-medium text-xs">Note for the agent</span>
@@ -456,12 +454,6 @@ function SendForm({
       <div className="flex flex-col gap-1.5 text-muted-foreground text-xs">
         <p>{steersLine(options.authors, nameOf)}</p>
         <p>{readsLine(options.task.id, options.links)}</p>
-        {warning ? (
-          <p className="flex items-start gap-1.5 text-warning-foreground">
-            <TriangleAlertIcon aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
-            {warning}
-          </p>
-        ) : null}
         <p>{footerLine(machine, task)}</p>
         {machine && power ? <PowerLine name={machine.name} power={power} /> : null}
       </div>

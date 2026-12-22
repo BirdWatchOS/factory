@@ -114,6 +114,15 @@ export async function runningTurn(sessionId: string): Promise<string | null> {
   return (await redisClient().get<string>(chatKeys.turn(sessionId))) ?? null;
 }
 
+/** Which of these sessions hold a turn lock (a chat turn of theirs runs or starts), in one read. */
+export async function lockedSessions(sessionIds: readonly string[]): Promise<Set<string>> {
+  if (sessionIds.length === 0) return new Set();
+  const turns = await redisClient().mget<Array<string | null>>(
+    ...sessionIds.map((id) => chatKeys.turn(id)),
+  );
+  return new Set(sessionIds.filter((_, i) => turns[i] !== null && turns[i] !== undefined));
+}
+
 /** Asks the runner of this chat turn to stop. It reads the stop key with every beat. */
 export async function requestStop(sessionId: string, turnId: string): Promise<void> {
   await redisClient().set(chatKeys.stop(sessionId), turnId, { ex: STOP_TTL_SECONDS });

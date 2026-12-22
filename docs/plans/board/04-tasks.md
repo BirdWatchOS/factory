@@ -237,8 +237,10 @@ status. Limits: one open run per task; the chat turn time limit with one auto-co
 [D156](../../design/decisions.md#d156)).
 
 **On a machine**, the run can read what the machine's other sessions hold (17): their folders, the
-owner's subscription login, the main Redis token, and the company's API key when another session on
-that machine uses it at the same time.
+owner's subscription login and the main Redis token. It never runs beside the company's API key: a
+run does not start or continue while one of the owner's `/chat` chats with the API key runs on that
+machine ("Stop your API key chat on <machine> first."), and such a chat does not start there while a
+run is open (17).
 
 **On a sandbox, only if the user keeps it (O80)**, a network policy allows only Anthropic's API, the
 site and package registries; the API key is set by that policy outside the sandbox; the runner

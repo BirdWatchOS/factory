@@ -1234,21 +1234,43 @@ export const openForSession = internalQuery({
   },
 });
 
+/** How many of a machine's sessions of one kind keyUse lists, the newest first. */
+const KEY_USE_SESSIONS = 100;
+
 /**
- * Whether any of these sessions (a machine's running runners, from its heartbeat) uses the API key
- * auth method: a task run on that machine could then reach the company's key (design 2.9), and
- * the Send menu says so.
+ * What keeps the company's API key and task runs apart on one machine (design 2.9): its owner's
+ * /chat sessions there that use the API key auth method, its task run sessions, and whether a
+ * task run there is open. The web app's server checks the sessions' turn locks and the machine's
+ * runners in Redis: a task run never starts or continues while an API key chat runs there, and an
+ * API key chat never starts while a task run is open there.
  */
-export const usesApiKey = internalQuery({
-  args: { sessionIds: z.array(z.string()).max(200) },
-  returns: z.boolean(),
+export const keyUse = internalQuery({
+  args: { machineId: z.string() },
+  returns: z.strictObject({
+    apiKeyChats: z.array(z.string()),
+    taskSessions: z.array(z.string()),
+    openRun: z.boolean(),
+  }),
   handler: async (ctx, a) => {
-    if (a.sessionIds.length === 0) return false;
-    const row = await ctx.db.maybe<{ n: number }>(
-      sql`select 1 as n from harness_sessions
-          where session_id = any(${a.sessionIds}::text[]) and auth_method = 'api_key' limit 1`,
+    const sessions = await ctx.db.many<{ sessionId: string; kind: string }>(
+      sql`(select session_id, kind from harness_sessions
+           where host = 'machine' and machine_id = ${a.machineId} and kind = 'chat'
+             and auth_method = 'api_key'
+           order by last_turn_at desc limit ${KEY_USE_SESSIONS})
+          union all
+          (select session_id, kind from harness_sessions
+           where host = 'machine' and machine_id = ${a.machineId} and kind = 'task'
+           order by last_turn_at desc limit ${KEY_USE_SESSIONS})`,
     );
-    return row !== null;
+    const open = await ctx.db.maybe<{ n: number }>(
+      sql`select 1 as n from task_runs r join machines m on m.id = r.machine_id
+          where m.machine_id = ${a.machineId} and r.ended_at is null limit 1`,
+    );
+    return {
+      apiKeyChats: sessions.filter((x) => x.kind === "chat").map((x) => x.sessionId),
+      taskSessions: sessions.filter((x) => x.kind === "task").map((x) => x.sessionId),
+      openRun: open !== null,
+    };
   },
 });
 

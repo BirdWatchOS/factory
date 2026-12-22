@@ -486,6 +486,29 @@ async function launchContinue(
   try {
     // The person stopped the chat turn, or its run has already run it to its end.
     if ((await turnFacts(sessionId, turnId)).done) return "failed";
+    // An API key chat on a machine never continues beside a task run there (design 2.9): asked
+    // after claimContinue took the new chat turn's lock, as /chat's send does.
+    const { host } = input;
+    if (
+      !input.taskRun &&
+      host?.kind === "machine" &&
+      (input.authMethod ?? "api_key") === "api_key"
+    ) {
+      const [{ runQuery }, machines, { keyUseOn }, { taskRunOpenRefusal }] = await Promise.all([
+        import("@birdwatch/factory-backend/functions"),
+        import("@birdwatch/factory-backend/machines"),
+        import("../server/key-use"),
+        import("../harness/key-separation"),
+      ]);
+      const machine = await runQuery(machines.forHost, { machineId: host.machineId });
+      if (!machine || (await keyUseOn(machine)).taskRun) {
+        await finishTurn(sessionId, turnId, "failed", {
+          code: "startup",
+          message: taskRunOpenRefusal(machine?.name ?? "this machine"),
+        });
+        return "failed";
+      }
+    }
     if (input.taskRun) {
       const [{ runMutation }, taskRuns] = await Promise.all([
         import("@birdwatch/factory-backend/functions"),

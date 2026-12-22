@@ -600,7 +600,8 @@ A person sends a task to Claude Code on one of their own machines from the task 
 The web app starts the run, not this API; the [chat API](../design/17-harness-machines.md)
 serves its start, stop and the run's events. A run is a chat session of its own (`kind: task`)
 that never shows in `/chat`. It uses the sender's Claude subscription on their machine, never an
-API key. Only one run per task is open at a time.
+API key, and it never runs on a machine while one of the sender's `/chat` chats with the company's
+API key runs there. Only one run per task is open at a time.
 
 Each turn of a run gets a **run token** (`ftt_`), made by the chat turn's workflow run when it
 places the turn on the machine. It acts as `<sender>+task-run` (the web app shows it as "Claude via Maya"),

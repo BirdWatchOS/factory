@@ -6,12 +6,13 @@ import type { TaskRunMachine } from "~/harness/api-types";
 
 import {
   agentMention,
-  apiKeyWarning,
   askedOf,
   costText,
   elapsedText,
   footerLine,
   isOpenRun,
+  machineNote,
+  machineProblem,
   moveBackStatus,
   moveBackTitle,
   namesList,
@@ -263,12 +264,25 @@ describe("the company's API key stays out of a task's reach (design 2.9)", () =>
     });
   });
 
-  it("warns when another session on the machine uses the company's API key", () => {
-    expect(apiKeyWarning(machine({ apiKeySession: true }))).toBe(
-      "Another session on maya-box uses the company's API key; this task's text could reach it.",
+  it("says to stop the API key chat first when one runs on the machine, and never picks it", () => {
+    const busy = machine({ apiKeySession: true, ready: false });
+    expect(machineProblem(busy)).toEqual({
+      text: "Stop your API key chat on maya-box first. A task run never runs beside a chat that uses the company's API key.",
+      settings: false,
+    });
+    expect(machineNote(busy)).toBe("Stop its API key chat first");
+    expect(machineProblem(machine())).toBeNull();
+    expect(machineNote(machine())).toBeNull();
+    expect(pickMachine([busy, machine({ machineId: "m2", name: "other" })], null)?.name).toBe(
+      "other",
     );
-    expect(apiKeyWarning(machine())).toBeNull();
-    expect(apiKeyWarning(null)).toBeNull();
+  });
+
+  it("puts signing in and restarting before the API key chat", () => {
+    expect(machineProblem(machine({ signedIn: false, apiKeySession: true }))?.settings).toBe(true);
+    expect(machineProblem(machine({ upToDate: false }))?.text).toBe(
+      "Restart maya-box to run tasks on it.",
+    );
   });
 
   it("keeps the note within the server's limit", () => {

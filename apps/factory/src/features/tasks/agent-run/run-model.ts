@@ -3,13 +3,14 @@
 // task panel's header, the run card's state line, why Send is disabled, what the Send menu says
 // about who steers the run and what it can read, the refusals' toasts, and the body Send posts.
 // Runs use only the sender's own machines with their Claude subscription (O80 is Open; no sandbox
-// and no API key is offered).
+// and no API key is offered), and never on a machine where an API key chat runs (design 2.9).
 import { taskStatusLabel } from "~/components/task-status";
 import type {
   TaskRunAvailability,
   TaskRunMachine,
   TaskRunOptionsResponse,
 } from "~/harness/api-types";
+import { apiKeyChatRefusal } from "~/harness/key-separation";
 import type { MachineView } from "~/harness/machine-api-types";
 import type { api, FunctionReturnType } from "~/lib/api";
 import { TASK_STATUS_IDS, type TaskStatus, type TaskView } from "~/lib/board";
@@ -215,6 +216,24 @@ export function pickMachine(
 export function machineNote(machine: TaskRunMachine): string | null {
   if (!machine.signedIn) return "Sign in to run tasks";
   if (!machine.upToDate) return "Restart to run tasks";
+  if (machine.apiKeySession) return "Stop its API key chat first";
+  return null;
+}
+
+/**
+ * The line under the menu when the picked machine cannot run the task: sign in, restart, or stop
+ * the API key chat running there (design 2.9). `settings`: Settings → Machines fixes it.
+ */
+export function machineProblem(machine: TaskRunMachine): SendBlock | null {
+  if (!machine.signedIn) {
+    return {
+      text: `Sign in to your Claude subscription on ${machine.name} in Settings → Machines.`,
+      settings: true,
+    };
+  }
+  if (!machine.upToDate)
+    return { text: `Restart ${machine.name} to run tasks on it.`, settings: true };
+  if (machine.apiKeySession) return { text: apiKeyChatRefusal(machine.name), settings: false };
   return null;
 }
 
@@ -291,13 +310,6 @@ export function footerLine(
     );
   }
   return parts.join(" ");
-}
-
-/** The warning when another session on the machine uses the company's API key (design 2.9). */
-export function apiKeyWarning(machine: TaskRunMachine | null): string | null {
-  return machine?.apiKeySession
-    ? `Another session on ${machine.name} uses the company's API key; this task's text could reach it.`
-    : null;
 }
 
 /** The longest note for the agent, as the server takes it. */

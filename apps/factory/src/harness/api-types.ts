@@ -63,6 +63,10 @@ export type ApiErrorCode =
   | "task_finished"
   /** Task runs: the last run's chat turn on this machine is still stopping. */
   | "run_stopping"
+  /** Task runs: an API key chat of the owner's runs on the machine (design 2.9). */
+  | "api_key_chat"
+  /** /chat: an API key chat cannot start on a machine while a task run is open there (2.9). */
+  | "task_run_open"
   | "forbidden"
   | "internal";
 
@@ -86,11 +90,12 @@ export interface TaskRunMachine {
   upToDate: boolean;
   /** Its Claude subscription is signed in: else "Sign in to run tasks". */
   signedIn: boolean;
-  /** It may be picked: up to date and signed in. */
+  /** It may be picked: up to date, signed in, and no API key chat runs on it. */
   ready: boolean;
   /**
-   * One of the owner's sessions running on it now uses the company's API key, which a task's text
-   * could steer the run into reading (design 2.9). The Send menu warns.
+   * One of the owner's /chat sessions running on it now uses the company's API key, which a
+   * task's text could steer the run into reading (design 2.9). The Send menu says to stop that
+   * chat first, and the server refuses to start or continue a run there.
    */
   apiKeySession: boolean;
 }
