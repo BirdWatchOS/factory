@@ -9,7 +9,7 @@ import { PageHeading } from "~/components/page-heading";
 import { InboxHeaderActions, InboxList } from "~/features/inbox/inbox-list";
 import { inboxCounts, inboxQuery, validateInboxSearch } from "~/features/inbox/queries";
 import { validateBoardSearch } from "~/lib/board-search";
-import { Link, useNavigate, useParams, type Search, useSearch } from "~/lib/router";
+import { Link, useNavigate, useBoardParams, type Search, useSearch } from "~/lib/router";
 
 /** The page's own search, and the board's (?task=, ?thread=, ?message=). */
 function validateSearch(search: Search) {
@@ -17,7 +17,7 @@ function validateSearch(search: Search) {
 }
 
 export function InboxPage() {
-  const board = useParams().board ?? "";
+  const board = useBoardParams().board ?? "";
   const search = useSearch(validateSearch);
   const { data } = useQuery(inboxQuery(board));
   const unread = data ? inboxCounts(data).unread : 0;

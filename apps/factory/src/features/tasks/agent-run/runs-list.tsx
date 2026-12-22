@@ -10,8 +10,9 @@ import {
   DialogPopup,
   DialogTitle,
 } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/dialog";
-import { useInfiniteQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { BotIcon } from "lucide-react";
+import { useId } from "react";
 
 import { authorDisplay } from "~/components/actor-name";
 import { Avatar } from "~/components/avatar";
@@ -24,9 +25,10 @@ import { api } from "~/lib/api";
 import { taskSearch } from "~/lib/navigation";
 import { Link } from "~/lib/router";
 
-import { taskRunKeys } from "./api";
-import { costText, elapsedText, isOpenRun, type TaskRunView } from "./run-model";
+import { availabilityQuery, taskRunKeys } from "./api";
+import { costText, elapsedText, isOpenRun, sendBlock, type TaskRunView } from "./run-model";
 import { openSendMenuFor } from "./send-menu";
+import { BlockLine } from "./block-line";
 
 /** How a run ended (or that it is still going), in one word or two. */
 export function outcomeLabel(run: Pick<TaskRunView, "state" | "outcome" | "endedAt">): {
@@ -111,6 +113,32 @@ export function RunsList({
   );
 }
 
+/**
+ * The empty list's Send to agent, in the same state as the header's button: disabled, with its
+ * reason, for a person with no machine or none signed in. A click still opens the menu, which says
+ * the same.
+ */
+function DialogSendButton({ onSend }: { onSend: () => void }) {
+  const reasonId = useId();
+  const availability = useQuery(availabilityQuery()).data;
+  const block = availability ? sendBlock(availability) : null;
+  return (
+    <>
+      <Button
+        {...(block ? { "aria-disabled": true, "aria-describedby": reasonId } : {})}
+        onClick={onSend}
+        size="sm"
+        type="button"
+        variant="outline"
+      >
+        <BotIcon aria-hidden="true" />
+        <span className={block ? "text-muted-foreground" : undefined}>Send to agent</span>
+      </Button>
+      {block ? <BlockLine block={block} id={reasonId} /> : null}
+    </>
+  );
+}
+
 /** The task's runs: the "..." menu's Agent runs. */
 export function AgentRunsDialog({
   board,
@@ -160,17 +188,12 @@ export function AgentRunsDialog({
               <BotIcon aria-hidden="true" className="size-5 text-muted-foreground" />
               <p className="text-muted-foreground text-sm">No agent has worked on this task yet.</p>
               {canSend ? (
-                <Button
-                  onClick={() => {
+                <DialogSendButton
+                  onSend={() => {
                     onOpenChange(false);
                     openSendMenuFor(board, task);
                   }}
-                  size="sm"
-                  type="button"
-                  variant="outline"
-                >
-                  Send to agent
-                </Button>
+                />
               ) : null}
             </div>
           ) : (

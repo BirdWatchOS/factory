@@ -21,6 +21,7 @@ import {
   useEffect,
   useEffectEvent,
   useMemo,
+  useState,
   useSyncExternalStore,
 } from "react";
 
@@ -219,6 +220,28 @@ export function useParams(): Record<string, string | undefined> {
     else out[key] = Array.isArray(value) ? value.join("/") : value;
   }
   return out;
+}
+
+/**
+ * A board page's params. Next.js keeps a page it left mounted and hidden, and renders it again
+ * with the next route's params: after a move from the board into Settings, it has no board. Such
+ * a page keeps the params it last had with a board, so it never asks the server about an empty
+ * board.
+ */
+export function useBoardParams(): Record<string, string | undefined> {
+  const params = useParams();
+  const [kept, setKept] = useState(params);
+  const onBoard = params.board !== undefined && params.board !== "";
+  if (onBoard && !sameParams(params, kept)) setKept(params);
+  return onBoard ? params : kept;
+}
+
+function sameParams(
+  a: Record<string, string | undefined>,
+  b: Record<string, string | undefined>,
+): boolean {
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length && keys.every((key) => a[key] === b[key]);
 }
 
 /** The URL's search, checked by `validate` when given (each route's own validateSearch). */

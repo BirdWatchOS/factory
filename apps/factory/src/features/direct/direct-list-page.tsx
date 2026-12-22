@@ -19,7 +19,7 @@ import { PageHeading } from "~/components/page-heading";
 import { RowSkeleton } from "~/components/row-skeleton";
 import { RelativeTime } from "~/components/time";
 import { useMe } from "~/data/queries";
-import { Link, useParams } from "~/lib/router";
+import { Link, useBoardParams } from "~/lib/router";
 
 import { ConversationAvatar } from "./direct-sidebar-section";
 import { conversationName, unreadOf } from "./direct-model";
@@ -27,7 +27,7 @@ import { DIRECT_ROUTE, NEW_DIRECT_ROUTE } from "./paths";
 import { directQueries } from "./queries";
 
 export function DirectListPage() {
-  const board = useParams().board ?? "";
+  const board = useBoardParams().board ?? "";
   // Each "Show more" adds the next page's cursor.
   const [cursors, setCursors] = useState<Array<string | undefined>>([undefined]);
   return (

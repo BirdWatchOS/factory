@@ -24,7 +24,7 @@ import {
   validateActivitySearch,
 } from "~/features/activity/queries";
 import { validateBoardSearch } from "~/lib/board-search";
-import { Link, useNavigate, useParams, type Search, useSearch } from "~/lib/router";
+import { Link, useNavigate, useBoardParams, type Search, useSearch } from "~/lib/router";
 
 const KIND_LABELS: Record<ActivityKind | "all", string> = {
   all: "All",
@@ -38,7 +38,7 @@ function validateSearch(search: Search) {
 }
 
 export function ActivityPage() {
-  const board = useParams().board ?? "";
+  const board = useBoardParams().board ?? "";
   const [filter, setFilter] = useState<ActivityFilter>();
   const search = useSearch(validateSearch);
   const zone = useTimeZone();

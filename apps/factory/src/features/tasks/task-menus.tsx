@@ -742,7 +742,8 @@ export function LabelsMenu({
         ) : (
           <>
             <TagIcon aria-hidden="true" />
-            <span className="text-muted-foreground">Label</span>
+            {/* The icon alone at phone width, so the second line has room (task-header-controls.tsx). */}
+            <span className="text-muted-foreground max-sm:hidden">Label</span>
           </>
         )}
       </SharedTooltipTrigger>

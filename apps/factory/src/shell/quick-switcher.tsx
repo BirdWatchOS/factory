@@ -78,6 +78,7 @@ import {
   type SwitcherTaskAction,
 } from "./quick-switcher-model";
 import { useShell } from "./shell-context";
+import { shortcutText, useIsMac } from "./shortcuts";
 import { nextTheme, themeLabel } from "./theme-choice";
 
 export function QuickSwitcher({
@@ -445,6 +446,7 @@ const TASK_ACTION_ICONS = {
 
 function SwitcherRow({ board, item, query }: { board: string; item: SwitcherItem; query: string }) {
   const { theme } = useAppearance();
+  const mac = useIsMac();
   switch (item.kind) {
     case "recent":
       return <RecentRow board={board} root={item.root} />;
@@ -551,7 +553,11 @@ function SwitcherRow({ board, item, query }: { board: string; item: SwitcherItem
         <>
           <Icon aria-hidden className="size-4" />
           <span className="min-w-0 flex-1 truncate">{item.label}</span>
-          {item.key ? <CommandShortcut>{item.key}</CommandShortcut> : null}
+          {item.key ? (
+            <CommandShortcut>{item.key}</CommandShortcut>
+          ) : item.keys ? (
+            <CommandShortcut>{shortcutText(item.keys, mac)}</CommandShortcut>
+          ) : null}
         </>
       );
     }
