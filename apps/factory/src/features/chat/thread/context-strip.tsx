@@ -1,9 +1,10 @@
 // The 36px row under the panel header while the opening post (or the task details) is scrolled
 // out of view: quiet jumps back to it and to the Linked section. It overlays the list, so showing
-// it never moves the replies.
+// it never moves the replies, and hands a mouse wheel on to the list, which scrolls under it.
 // After t3code@cba2f06 apps/web/src/components/settings/SettingsSidebarNav.tsx (stock row controls).
 import { Button } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/button";
 import { ChevronUpIcon } from "lucide-react";
+import type { WheelEvent } from "react";
 
 import { Avatar } from "~/components/avatar";
 import { TaskStatusGlyph } from "~/components/task-status";
@@ -25,16 +26,20 @@ export function ContextStrip({
   showLinked,
   onOpening,
   onLinked,
+  onWheel,
 }: {
   opening: OpeningContext;
   linkCount: number;
   showLinked: boolean;
   onOpening: () => void;
   onLinked: () => void;
+  /** A wheel over the strip: the list under it scrolls (lib/wheel.ts passWheel). */
+  onWheel?: (event: WheelEvent<HTMLElement>) => void;
 }) {
   return (
     <nav
       aria-label="Panel context"
+      onWheel={onWheel}
       className="absolute inset-x-0 top-0 z-10 flex h-9 items-center border-b border-border bg-background surface-grain pe-3 has-[[data-context-row-main]:hover]:bg-accent transition-opacity duration-150 ease-out starting:opacity-0 motion-reduce:transition-none"
     >
       <Button

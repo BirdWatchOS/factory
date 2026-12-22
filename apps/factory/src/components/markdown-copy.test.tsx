@@ -1,7 +1,12 @@
 // @vitest-environment jsdom
 // A code block's Copy in a DOM (RichMarkdown, packages/ui/src/components/markdown.tsx): the click
-// reaches Streamdown's onCopy, and the status line that is always there says "Copied". A
-// Streamdown upgrade that renames or drops onCopy fails here.
+// reaches Streamdown's onCopy, and the status line that is always there says "Copied", the only
+// "Copied" left in the accessibility tree. A Streamdown upgrade that renames or drops onCopy, or
+// moves its own "Copied" region out of chat.css's reach, fails here.
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
 import { RichMarkdown } from "@birdwatch/factory-ui/src/components/markdown";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -10,6 +15,14 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
 }
+
+/** chat.css's rules that hide Streamdown's own "Copied" region: each rule naming the Copy button. */
+const copyRules = readFileSync(
+  join(dirname(fileURLToPath(import.meta.url)), "../styles/chat.css"),
+  "utf8",
+)
+  .replaceAll(/\/\*[\s\S]*?\*\//g, "")
+  .match(/[^{}]*code-block-copy-button[^{}]*\{[^}]*\}/g);
 
 let root: Root | null = null;
 let host: HTMLElement | null = null;
@@ -72,4 +85,37 @@ it("says Copied in the status line after a code block's Copy", async () => {
   await until(() => (writeText.mock.calls.length > 0 ? true : null));
   expect(writeText).toHaveBeenCalledWith("const a = 1;\n");
   await until(() => (status?.textContent === "Copied" ? true : null));
+});
+
+it("leaves only the status line's Copied in the accessibility tree", async () => {
+  expect(copyRules).toHaveLength(1);
+  const style = document.createElement("style");
+  style.textContent = copyRules!.join("\n");
+  document.head.append(style);
+  try {
+    root = createRoot(host!);
+    act(() =>
+      root!.render(
+        <RichMarkdown origin="https://factory.test" renderMention={(actor) => `@${actor}`}>
+          {"```ts\nconst a = 1;\n```"}
+        </RichMarkdown>,
+      ),
+    );
+    const copy = await until(() =>
+      host!.querySelector<HTMLButtonElement>('[data-streamdown="code-block-copy-button"]'),
+    );
+    await act(async () => copy.click());
+    // Streamdown's own region still comes right after its button, where chat.css finds it.
+    const own = await until(() => host!.querySelector("output"));
+    expect(own.previousElementSibling).toBe(copy);
+    expect(own.getAttribute("aria-live")).toBe("polite");
+    expect(own.textContent).toBe("Copied");
+    expect(getComputedStyle(own).display).toBe("none");
+    const spoken = [...host!.querySelectorAll<HTMLElement>("[aria-live], [role=status]")].filter(
+      (region) => region.textContent === "Copied" && getComputedStyle(region).display !== "none",
+    );
+    expect(spoken.map((region) => region.dataset.codeCopied)).toEqual([""]);
+  } finally {
+    style.remove();
+  }
 });

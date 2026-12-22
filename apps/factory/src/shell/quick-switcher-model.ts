@@ -401,11 +401,17 @@ export function isMessageCommand(query: string, label: string): boolean {
   );
 }
 
-/** Heights the switcher renders: a group heading and one result row (quick-switcher.tsx). */
+/**
+ * Heights the switcher renders: a group heading and one result row (quick-switcher.tsx). A row
+ * can wrap to two lines at phone width (a person's name, handle and role); the list then measures
+ * its real rows (SwitcherListLayout).
+ */
 export const SWITCHER_LABEL_HEIGHT = 36;
 export const SWITCHER_ROW_HEIGHT = 32;
 /** Room above each group's top rule, so a list cut after a whole group never shows the next rule. */
 export const SWITCHER_GROUP_GAP = 8;
+/** The list's padding, above its first group and below its last row (CommandList's p-2). */
+export const SWITCHER_LIST_PADDING = 16;
 /** The line under the list that says the search's hits were cut ("20 of 57 shown"). */
 export const SWITCHER_CUT_HEIGHT = 32;
 
@@ -420,19 +426,26 @@ export function searchCutText(shown: number, total: number, capped = false): str
   return `${shown} of ${total.toLocaleString("en-US")}${capped ? "+" : ""} matches shown.`;
 }
 
+/** The switcher's list as laid out: each group's heading height and its rows' heights. */
+export type SwitcherListLayout = ReadonlyArray<{ label: number; rows: readonly number[] }>;
+
 /**
- * End the initial viewport after a whole group. When whole groups would leave most of the space
- * empty, end after a complete row instead, never after a group heading.
+ * Where the list ends, so its last row shows whole: after a whole group when that leaves less
+ * than three rows of room empty, otherwise after the last row that fits, never after a group
+ * heading. Worked out from the rows' real heights, so a row that wraps to two lines moves the end
+ * with it.
  */
-export function switcherListHeight(groups: readonly SwitcherGroup[], maxHeight = 480): number {
-  let height = 16;
+export function switcherListEnd(layout: SwitcherListLayout, maxHeight = 480): number {
+  let height = SWITCHER_LIST_PADDING;
   let lastResult = height;
   let lastGroup = height;
-  for (const [index, group] of groups.entries()) {
-    height += (index > 0 ? SWITCHER_GROUP_GAP : 0) + SWITCHER_LABEL_HEIGHT;
-    for (const _item of group.items) {
-      height += SWITCHER_ROW_HEIGHT;
-      if (height > maxHeight) return lastGroup >= maxHeight * 0.6 ? lastGroup : lastResult;
+  for (const [index, group] of layout.entries()) {
+    height += (index > 0 ? SWITCHER_GROUP_GAP : 0) + group.label;
+    for (const row of group.rows) {
+      height += row;
+      if (height > maxHeight) {
+        return maxHeight - lastGroup < 3 * SWITCHER_ROW_HEIGHT ? lastGroup : lastResult;
+      }
       lastResult = height;
     }
     lastGroup = height;

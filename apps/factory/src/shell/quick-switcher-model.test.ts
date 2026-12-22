@@ -10,7 +10,10 @@ import {
   isMessageCommand,
   pickRecentRoots,
   searchCutText,
-  switcherListHeight,
+  SWITCHER_LABEL_HEIGHT,
+  switcherListEnd,
+  SWITCHER_ROW_HEIGHT,
+  type SwitcherGroup,
   threadNumber,
 } from "./quick-switcher-model";
 
@@ -383,7 +386,16 @@ describe("buildSwitcherGroups", () => {
   });
 });
 
-describe("switcherListHeight", () => {
+/** Where the list ends when no row wraps: every heading 36px, every row 32px. */
+function switcherListHeight(groups: readonly SwitcherGroup[], maxHeight?: number): number {
+  const layout = groups.map((group) => ({
+    label: SWITCHER_LABEL_HEIGHT,
+    rows: group.items.map(() => SWITCHER_ROW_HEIGHT),
+  }));
+  return switcherListEnd(layout, maxHeight);
+}
+
+describe("where the switcher's list ends", () => {
   it("gives every result 32px and stays below its cap", () => {
     const groups = [
       {
@@ -438,6 +450,34 @@ describe("switcherListHeight", () => {
     ];
     expect(switcherListHeight(groups, 400)).toBe(16 + 36 + 32 + 8 + 36 + 8 * 32);
   });
+  it("ends on a whole row when a person's row wraps to two lines at phone width", () => {
+    // "e2e" at 375 by 667: Channels (2 rows), People and agents (the third row wraps to 44px),
+    // Threads; 409px of room once the count line takes its 32px.
+    const layout = [
+      { label: 36, rows: [32, 32] },
+      { label: 36, rows: [32, 32, 44] },
+      { label: 36, rows: Array.from({ length: 14 }, () => 32) },
+    ];
+    const end = switcherListEnd(layout, 409);
+    // The rows fill the room down to the count line: the whole groups would leave 141px empty.
+    expect(end).toBe(16 + 36 + 64 + 8 + 36 + 64 + 44 + 8 + 36 + 3 * 32);
+    expect(end).toBeLessThanOrEqual(409);
+    // At 375 by 812 (440px of room) the fourth thread row would be cut by the wrapped row's 12px.
+    expect(switcherListEnd(layout, 440)).toBe(16 + 36 + 64 + 8 + 36 + 64 + 44 + 8 + 36 + 4 * 32);
+  });
+
+  it("ends after a whole group only when that leaves less than three rows of room", () => {
+    const layout = [
+      { label: 36, rows: [32, 32, 32] },
+      { label: 36, rows: Array.from({ length: 10 }, () => 32) },
+    ];
+    const group = 16 + 36 + 3 * 32;
+    // 95px of room left past the first group: it ends there.
+    expect(switcherListEnd(layout, group + 95)).toBe(group);
+    // 96px (three rows' worth): the next group's heading and the row that fits under it show.
+    expect(switcherListEnd(layout, group + 96)).toBe(group + 8 + 36 + 32);
+  });
+
   it("keeps a complete first result after a heading and shrinks short lists", () => {
     expect(
       switcherListHeight([

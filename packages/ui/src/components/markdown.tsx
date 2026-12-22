@@ -622,8 +622,9 @@ export function RichMarkdown({
   const code = CODE_BLOCK.test(children);
   useCodeScrollRegions(regions, code);
   // A code block's Copy only swaps its icon, and Streamdown's own "Copied" region mounts with its
-  // text, which screen readers do not read. So a status line that is always there says "Copied"
-  // politely, again on each copy (a new text node each time), and empties after 2s.
+  // text, which most screen readers do not read (and chat.css hides it, so none do). So a status
+  // line that is always there says "Copied" politely, again on each copy (a new text node each
+  // time), and empties after 2s.
   const [copies, setCopies] = useState(0);
   useEffect(() => {
     if (copies === 0) return;

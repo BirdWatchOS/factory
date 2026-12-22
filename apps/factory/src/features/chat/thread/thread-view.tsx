@@ -96,6 +96,7 @@ import { taskTitle } from "~/features/tasks/task-title";
 import { type MessageView, titleOf } from "~/lib/board";
 import { taskSearch, threadSearch } from "~/lib/navigation";
 import { useTimeZone } from "~/lib/time";
+import { passWheel } from "~/lib/wheel";
 import { PANEL_INSET_CLASS } from "~/shell/panel-width";
 
 import { openingScrollTop, openingScrollTopWithoutParent } from "./opening-scroll";
@@ -1328,6 +1329,7 @@ function ThreadBody({
         <UnreadAboveBar
           count={pages.unreadOlder}
           onJump={pages.jumpToUnread}
+          onWheel={(event) => passWheel(event, viewport.current)}
           top={stripShown ? CONTEXT_STRIP_PX : 0}
         />
         {stripShown ? (
@@ -1356,6 +1358,7 @@ function ThreadBody({
               focusHeading();
             }}
             onLinked={showOpening ? jumpToLinked : pages.jumpToStart}
+            onWheel={(event) => passWheel(event, viewport.current)}
           />
         ) : null}
       </div>
