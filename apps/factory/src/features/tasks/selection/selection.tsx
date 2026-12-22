@@ -7,8 +7,8 @@
 // the scope changes. A task that leaves the list (a change moved it out of the view, or it was
 // deleted) leaves the selection, as in Linear. Rows are read from the page in list order
 // ([data-select-id]).
-// While rows are selected, S, A, P and L open the bar's menus (task-keys.ts), and Mod+Z runs the
-// Undo of the last change while it is being saved and while its toast shows.
+// While rows are selected, S, A, P and L open the bar's menus (task-keys.ts). Mod+Z runs the Undo
+// of the last change (../undo.ts useUndoKey).
 import { Checkbox } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/checkbox";
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
 import { useQueryClient } from "@tanstack/react-query";
@@ -202,7 +202,7 @@ export function rowOrder(container: ParentNode | null): string[] {
 }
 
 /** The selectable row that has focus (its link, or anything inside it). */
-function focusedRowId(): string | null {
+export function focusedRowId(): string | null {
   const row = document.activeElement?.closest<HTMLElement>("[data-select-id]");
   return row?.dataset.selectId ?? null;
 }
@@ -214,7 +214,7 @@ function focusRow(container: ParentNode | null, id: string) {
   link?.scrollIntoView({ block: "nearest" });
 }
 
-// ---------- the bar's menus and the last Undo, for the keys ----------
+// ---------- the bar's menus, for the keys ----------
 
 let openSelectionMenu: ((menu: TaskMenu) => void) | null = null;
 
@@ -242,34 +242,12 @@ export function useSelectionMenus(open: (menu: TaskMenu) => void, shown: boolean
   }, [shown]);
 }
 
-let pendingUndo: (() => void) | null = null;
-
-/** Makes `undo` what Mod+Z runs, until a newer change replaces it or it is cleared. */
-export function setPendingUndo(undo: () => void): void {
-  pendingUndo = undo;
-}
-
-/** Clears `undo` from Mod+Z, unless a newer change has replaced it already. */
-export function clearPendingUndo(undo: () => void): void {
-  if (pendingUndo === undo) pendingUndo = null;
-}
-
-/** Runs the pending Undo, if any. True when there was one. */
-export function runPendingUndo(): boolean {
-  const undo = pendingUndo;
-  if (!undo) return false;
-  pendingUndo = null;
-  undo();
-  return true;
-}
-
 // ---------- keys ----------
 
 const store = () => useSelectionStore.getState();
 
 /**
- * x, Shift+Up/Down (Shift+k/j), Mod+A and Escape for the rows inside `listRef`, and Mod+Z for the
- * last change's Undo. Keys are ignored while you type, and while a dialog or menu is open.
+ * x, Shift+Up/Down (Shift+k/j), Mod+A and Escape for the rows inside `listRef`. Keys are ignored while you type, and while a dialog or menu is open.
  */
 export function useSelectionKeys(
   listRef: RefObject<HTMLElement | null>,
@@ -311,13 +289,6 @@ export function useSelectionKeys(
       event.preventDefault();
       const next = selectAll(store().selection, order);
       store().set(next, rootsOf(next), true);
-    },
-    keys,
-  );
-  useHotkeys(
-    "mod+z",
-    (event) => {
-      if (runPendingUndo()) event.preventDefault();
     },
     keys,
   );

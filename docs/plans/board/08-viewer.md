@@ -272,7 +272,12 @@ A person or an agent who needs an answer asks in the task's chat and @mentions s
 review goes to In Review, and a person moves it to Done or back to In Progress with a reply.
 
 The target task panel uses the header, Linked section and task chat described above (Proposed,
-P109). Every change shows at once and offers Undo. Pressing Undo shows the earlier values at once.
+P109). Every change shows at once and offers Undo, and Mod+Z undoes the latest change while its
+toast shows, on one task or many, as in Linear (never while you type in a text field), also in
+the task panel when it opens as a sheet in a narrow window. One change toast shows at a time: a
+newer change closes the older one's, with its Undo, and so does a change without an Undo of its
+own (a label change, a rename). Pressing Undo shows
+the earlier values at once, and a notice says what it did ("Undone for #12.").
 Its call waits for the change to be saved and puts back what the server saved, once however often
 it is pressed. Undo is refused when someone changed the task since (`409 task_changed`): the
 change shows again, and a notice says so. A newer Undo's notice replaces an older one only when

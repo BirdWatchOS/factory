@@ -604,6 +604,8 @@ export function descriptionExtensions(config: DescriptionExtensionConfig): Exten
     StarterKit.configure({
       heading: { levels: [1, 2, 3, 4, 5, 6] },
       underline: false,
+      // Code is never spell-checked; a code block's pre says so in code-block-view.tsx.
+      code: { HTMLAttributes: { spellcheck: "false" } },
       codeBlock: false,
       paragraph: false,
       bulletList: false,

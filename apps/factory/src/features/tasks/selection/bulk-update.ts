@@ -3,11 +3,11 @@
 // it refused go back to what they were while the toast names them. More than 100 tasks go in
 // calls of 100, one after another (data/call.ts keeps writes in order), with one toast for all.
 // The page then shows each task as the server answered it: the changed ones, and the refused
-// ones as they are now (a task changed since) or as they were. The toast's Undo (or Mod+Z while
-// the change is saved and its toast shows) shows the tasks' earlier values at once, and sends
+// ones as they are now (a task changed since) or as they were. The notice's Undo (or Mod+Z while
+// the change is saved and its notice shows) shows the tasks' earlier values at once, and sends
 // each changed task's earlier values in one change, built from the server's answer, leaving
 // alone a task someone changed since; it waits for the save, runs once, and its result shows in
-// an Undo notice (../undo.ts).
+// an Undo notice (../undo.ts). After an Undo, focus goes back to the list's row.
 import { toastManager } from "@birdwatch/factory-ui/src/components/toast";
 import { useQueryClient } from "@tanstack/react-query";
 
@@ -31,10 +31,9 @@ import {
   undoFor,
   undoToast,
 } from "./selection-model";
-import { createUndo, holdUndoNotices, type UndoOutcome } from "../undo";
-import { clearPendingUndo, setPendingUndo, useSelectionStore } from "./selection";
-
-const UNDO_MS = 5000;
+import { restoreFocusAfterUndo, trackFocusOutsideToasts } from "../task-keys";
+import { createUndo, startTaskChange, type UndoOutcome } from "../undo";
+import { focusedRowId, useSelectionStore } from "./selection";
 
 type QueryClient = ReturnType<typeof useQueryClient>;
 
@@ -192,19 +191,22 @@ export function useBulkUpdate(): (
     const undoing = createUndo(saving, (answer) => undo(board, plans, answer), {
       show: showBefore,
     });
-    let toastId: string | null = null;
-    const runUndo = () => {
-      clearPendingUndo(runUndo);
-      if (toastId) toastManager.close(toastId);
-      void undoing.run();
-    };
+    // The row focus goes back to after Undo when nothing better is known: the focused row the
+    // change moved, else the first task it changed.
+    trackFocusOutsideToasts();
+    const focusedId = focusedRowId();
+    const fallbackId = plans.some((plan) => plan.id === focusedId) ? focusedId! : plans[0]!.id;
     // Mod+Z undoes this change at once, also before the server has answered: the Undo waits
-    // for the save.
-    setPendingUndo(runUndo);
+    // for the save. A newer change closes this one's notice (undo.ts startTaskChange).
+    const notice = startTaskChange((_by, before) => {
+      if (undoing.started()) return;
+      restoreFocusAfterUndo(before, board, fallbackId);
+      void undoing.run();
+    });
     const { ok, failures } = await saving;
     const toast = bulkToast(change, ok.size, failures, nameOf, me);
     if (!toast.ok) {
-      clearPendingUndo(runUndo);
+      notice.end();
       // Undone while it was being saved: a Retry would make the change the person undid.
       if (undoing.started()) {
         toastManager.add({ type: "error", title: toast.title });
@@ -237,20 +239,7 @@ export function useBulkUpdate(): (
     }
     // Undone while it was being saved: the Undo's notice is the only one.
     if (undoing.started()) return;
-    // The toast's close ends Mod+Z, so it works exactly while the toast shows: the toast pauses
-    // its timer while the pointer is on it or the window is in the background. Its button
-    // still undoes while the toast fades out, so a press that lands as time runs out counts.
-    const release = holdUndoNotices();
-    toastId = toastManager.add({
-      type: failures.length > 0 ? "info" : "success",
-      title: toast.title,
-      timeout: UNDO_MS,
-      actionProps: { children: "Undo", onClick: runUndo },
-      onClose: () => {
-        clearPendingUndo(runUndo);
-        release();
-      },
-    });
+    notice.show({ type: failures.length > 0 ? "info" : "success", title: toast.title });
   };
 
   return (board, roots, change) => void run(board, roots, change, Date.now());

@@ -1,20 +1,27 @@
-// The Undo of one task change: the toast's Undo button, and Mod+Z after changing many tasks at
-// once. An Undo runs once, however often it is pressed (a double click, the button and Mod+Z).
-// Its press puts the earlier values on the page at once (show). What it sends waits for the
-// change to be saved, so a press while the change is still on its way is never refused, and it
-// is built from what the server saved, not from what the page expected. A change that was not
-// saved has nothing to undo: its own error notice says so.
+// The Undo of a task change: the change notice's Undo button, and Mod+Z while that notice shows
+// (or, for many tasks, while the change is still being saved), for a change to one task or to
+// many, as in Linear. An Undo runs once, however often it is pressed (a double click, the button
+// and Mod+Z). Its press puts the earlier values on the page at once (show). What it sends waits
+// for the change to be saved, so a press while the change is still on its way is never refused,
+// and it is built from what the server saved, not from what the page expected. A change that was
+// not saved has nothing to undo: its own error notice says so.
+//
+// One change notice shows at a time (startTaskChange): a newer change closes the older one's
+// notice, and its Undo goes with it, so Mod+Z and the Undo on screen always mean the same change.
 //
 // What an Undo did shows in a notice. A newer notice replaces an older one only when they say
 // the same kind of thing: a success replaces a success, and a refusal or an error is replaced
 // only by the same words, so a refusal stays until it is read. A replaced notice closes and a
 // new one opens, so a screen reader announces it again even when its words repeat. While a
-// change toast with Undo shows (holdUndoNotices), notices wait until it closes: a new toast goes
+// change notice with Undo shows (holdUndoNotices), notices wait until it closes: a new toast goes
 // in front of the stack and hides the Undo button of the toast behind it, which on a touch
 // screen cannot be reached until the stack expands.
 import { toastManager } from "@birdwatch/factory-ui/src/components/toast";
+import { useHotkeys } from "react-hotkeys-hook";
 
 import { errorText } from "~/lib/board";
+
+import { taskKeysBusy } from "./task-keys";
 
 /** What an Undo did, for its notice. */
 export interface UndoNotice {
@@ -148,4 +155,132 @@ export function createUndo<Saved>(
     return running;
   };
   return { run, started: () => running !== null };
+}
+
+// ---------- the change notice and Mod+Z ----------
+
+/** How long a change notice with Undo shows. */
+export const CHANGE_NOTICE_MS = 5000;
+
+/** How an Undo was asked for: Mod+Z, or the notice's Undo button. */
+export type UndoBy = "key" | "button";
+
+/** What the notice of one task change can do. */
+export interface TaskChangeNotice {
+  /**
+   * Shows the change's notice with its Undo button, for CHANGE_NOTICE_MS. Does nothing once the
+   * change has ended (undone, or replaced by a newer change).
+   */
+  show: (notice: { type: "success" | "info"; title: string }) => void;
+  /** Ends the change: its notice closes, and Mod+Z no longer undoes it. */
+  end: () => void;
+}
+
+/** The change whose Undo Mod+Z runs, and that the change notice on screen belongs to. */
+let latestChange: { key: () => void; replace: () => void } | null = null;
+
+/**
+ * A task change is made (to one task or to many): the earlier change's notice closes with its
+ * Undo, and Mod+Z runs `undo` from now, until the change's notice closes or a newer change
+ * replaces it. `undo` gets how it was asked for and what had focus before: the element focused
+ * before the press on Undo (a press focuses the button, or, in Safari, nothing), or what has
+ * focus at Mod+Z.
+ */
+export function startTaskChange(
+  undo: (by: UndoBy, before: Element | null) => void,
+): TaskChangeNotice {
+  latestChange?.replace();
+  let toastId: string | null = null;
+  let release: (() => void) | null = null;
+  let ended = false;
+  // A newer change took its place: its Undo button, still fading out, does nothing.
+  let replaced = false;
+  let focusedBefore: Element | null = null;
+  const end = () => {
+    if (latestChange === change) latestChange = null;
+    if (ended) return;
+    ended = true;
+    if (toastId) toastManager.close(toastId);
+    release?.();
+    release = null;
+  };
+  const run = (by: UndoBy, before: Element | null) => {
+    end();
+    undo(by, before);
+  };
+  const change = {
+    key: () => run("key", typeof document === "undefined" ? null : document.activeElement),
+    replace: () => {
+      replaced = true;
+      end();
+    },
+  };
+  latestChange = change;
+  return {
+    show: ({ type, title }) => {
+      if (ended) return;
+      release = holdUndoNotices();
+      toastId = toastManager.add({
+        type,
+        title,
+        timeout: CHANGE_NOTICE_MS,
+        actionProps: {
+          children: "Undo",
+          onPointerDown: () => {
+            focusedBefore = document.activeElement;
+          },
+          onFocus: (event) => {
+            focusedBefore ??= event.relatedTarget;
+          },
+          // A press that lands while the notice fades out (its time ran out on the way) still
+          // undoes; the Undo itself runs once.
+          onClick: () => {
+            if (!replaced) run("button", focusedBefore);
+          },
+        },
+        // Its close (its time ran out, or it was dismissed) ends Mod+Z for it, so Mod+Z works
+        // exactly while it shows: the notice pauses its timer while the pointer is on it or the
+        // window is in the background.
+        onClose: () => {
+          toastId = null;
+          end();
+        },
+      });
+    },
+    end,
+  };
+}
+
+/**
+ * A task change without an Undo of its own is made (a label change, a rename, or a change made
+ * with { undo: false }): the earlier change's notice closes with its Undo, so Mod+Z never undoes
+ * a change older than the latest one.
+ */
+export function endTaskChange(): void {
+  latestChange?.replace();
+}
+
+/** Runs the Undo of the latest task change while Mod+Z may (see startTaskChange). True: it ran. */
+export function runLatestUndo(): boolean {
+  const change = latestChange;
+  if (!change) return false;
+  change.key();
+  return true;
+}
+
+/**
+ * Mod+Z on the board's pages: undoes the latest task change while its notice shows. Never while
+ * you type in a text field or the description (react-hotkeys-hook leaves form fields and
+ * editable text alone), nor while a dialog or menu has the keyboard. The right panel is no such
+ * dialog, also when it opens as a sheet in a narrow window: Mod+Z works there as the task keys
+ * do (taskKeysBusy).
+ */
+export function useUndoKey(): void {
+  useHotkeys(
+    "mod+z",
+    (event) => {
+      if (runLatestUndo()) event.preventDefault();
+    },
+    { ignoreEventWhen: taskKeysBusy },
+  );
 }

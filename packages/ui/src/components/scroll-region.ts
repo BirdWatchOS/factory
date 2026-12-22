@@ -1,7 +1,8 @@
 // A code block whose lines are wider than the block scrolls sideways, and a keyboard must be able
 // to scroll it too (WCAG 2.1.1; axe's scrollable-region-focusable). While its content overflows,
-// the element that scrolls gets tabindex 0, the region role and a name ("Code, ts"; with the part
-// of the screen it is in where several blocks show side by side, "Code, ts, Before"), so Tab
+// the element that scrolls gets tabindex 0, the region role and a name of its own on the page
+// ("Code, ts"; with the part of the screen it is in, such as a side of the description history or
+// a chat message, "Code, ts, Before"; numbered when that is not enough, "Code 2, ts"), so Tab
 // reaches it and the arrow keys scroll it; once everything fits, it loses them again, so a short
 // block is no extra tab stop. Streamdown draws its code blocks itself, with no way to pass these
 // to the element that scrolls, so markdown.tsx marks them once they are near the screen
@@ -38,9 +39,9 @@ export function scrolls(metrics: ScrollMetrics): boolean {
 
 /**
  * A code block region's name: "Code, ts", or "Code" without a language. Where several are on one
- * screen, as the description history's two versions side by side, each gets a name of its own:
- * `place` names the part of the screen it is in ("Code, ts, Before"), and `number` counts the
- * blocks of one language there, from 1, when there is more than one ("Code 2, ts, Before").
+ * screen each gets a name of its own: `place` names the part of the screen it is in ("Code, ts,
+ * Before"), and `number` counts the blocks of one language in places of that name, from 1, when
+ * there is more than one ("Code 2, ts, Before").
  */
 export function codeRegionLabel(
   language: string | null | undefined,
@@ -120,21 +121,28 @@ function languageOf(element: Element): string | null {
   return element.closest("[data-language]")?.getAttribute("data-language") ?? null;
 }
 
+/** The name of the part of the screen an element is in (codeRegionLabel's place), or null. */
+function placeOf(element: Element): string | null {
+  return element.closest(`[${CODE_PLACE_ATTRIBUTE}]`)?.getAttribute(CODE_PLACE_ATTRIBUTE) ?? null;
+}
+
 /**
- * The region name of a code block's scroller: its language, and within a part of the screen that
- * names its code blocks ([data-code-place]) that part's name, and the block's number among the
- * blocks of its language there when there are several. Reads no sizes.
+ * The region name of a code block's scroller, unique on the page: its language, the name of the
+ * part of the screen it is in ([data-code-place], such as "Before" or a chat message's author and
+ * time), and the block's number among the page's blocks of its language in places of that name
+ * (or in no place) when there are several. Reads no sizes. A block named while it was the only
+ * one keeps its name when another comes: the newer one is numbered, so the names stay apart.
  */
-function regionLabelOf(element: Element): string {
+export function regionLabelOf(element: Element): string {
   const language = languageOf(element);
-  const placed = element.closest(`[${CODE_PLACE_ATTRIBUTE}]`);
-  if (!placed) return codeRegionLabel(language);
+  const place = placeOf(element);
   const block = element.closest(CODE_BLOCK) ?? element;
-  const same = [...placed.querySelectorAll(CODE_BLOCK)].filter(
-    (each) => each.getAttribute("data-language") === block.getAttribute("data-language"),
+  const kind = block.getAttribute("data-language");
+  const same = [...element.ownerDocument.querySelectorAll(CODE_BLOCK)].filter(
+    (each) => each.getAttribute("data-language") === kind && placeOf(each) === place,
   );
   const number = same.length > 1 ? same.indexOf(block) + 1 : undefined;
-  return codeRegionLabel(language, placed.getAttribute(CODE_PLACE_ATTRIBUTE), number || undefined);
+  return codeRegionLabel(language, place, number || undefined);
 }
 
 /** Which of a code block's scrollers an element is, to find its stand-in when it is drawn again. */

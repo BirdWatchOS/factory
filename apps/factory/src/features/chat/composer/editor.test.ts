@@ -175,6 +175,15 @@ describe("typing", () => {
     expect(getComposerMarkdown(editor)).toBe("see [docs](https://x.dev)");
   });
 
+  it("never spell-checks code", () => {
+    const { schema } = makeEditor();
+    // What the editor draws for inline code and a code block (the browser's DOM is not here).
+    const code = schema.marks.code!.spec.toDOM!(schema.marks.code!.create(), true);
+    const block = schema.nodes.codeBlock!.spec.toDOM!(schema.nodes.codeBlock!.create());
+    expect(JSON.stringify(code)).toContain('"spellcheck":"false"');
+    expect(JSON.stringify(block)).toMatch(/^\["pre",\{[^}]*"spellcheck":"false"/);
+  });
+
   it("starts a code block from ``` and a space", () => {
     const editor = makeEditor();
     typeText(editor, "``` const a = 1;");
