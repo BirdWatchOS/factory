@@ -255,6 +255,42 @@ describe("keepRowFocus", () => {
   });
 });
 
+/** A button on the bar for changing many tasks (data-row-focus-hold). */
+class FakeBarButton extends FakeElement {
+  override closest(selector: string): FakeElement | null {
+    return selector.includes("data-row-focus-hold") ? this : null;
+  }
+}
+
+describe("keepRowFocus after a change from the bar for changing many tasks", () => {
+  it("waits while the bar's button has focus, then takes the row's place when the bar goes", () => {
+    // On a touch screen the tapped button keeps focus while the menu is open and after the pick.
+    const rows = [row(1), row(2), row(57), row(58), row(3)];
+    page.rows = rows;
+    const status = new FakeBarButton("status");
+    page.active = status;
+    keepRowFocus("row:main:57");
+    vi.advanceTimersByTime(100);
+    expect(page.active).toBe(status);
+    // #57 and #58 leave the view, and the bar goes with its button: focus falls to the page.
+    page.rows = [rows[0]!, rows[1]!, rows[4]!];
+    page.active = null;
+    vi.advanceTimersByTime(100);
+    // The row now where #57 was takes focus, never the page.
+    expect(page.active).toBe(rows[4]!.link);
+  });
+
+  it("leaves focus on the bar's button while the bar stays", () => {
+    const rows = [row(1), row(57), row(2)];
+    page.rows = rows;
+    const priority = new FakeBarButton("priority");
+    page.active = priority;
+    keepRowFocus("row:main:57");
+    vi.advanceTimersByTime(5000);
+    expect(page.active).toBe(priority);
+  });
+});
+
 describe("keepRowFocus with a page left earlier, kept hidden", () => {
   it("moves focus only within the page that shows, and to its empty list last", () => {
     // The Inbox, left earlier and hidden, lists the same task's row first.

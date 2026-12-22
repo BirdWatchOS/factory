@@ -331,17 +331,21 @@ selection.
   Undo's call waits for the answer), until its notice closes. The notice's Undo button still works
   while the notice fades out. When Mod+Z comes while the change is being saved and the server then
   saves none of it, the failure shows without Retry. One change notice shows at a time, for one
-  task or many: a newer change takes the older one's place in place, and its Undo goes with it. A
+  task or many: a newer change takes the older one's place, and its Undo goes with it. A
   change with no notice of its own (a label change, a rename) closes it, so Mod+Z never undoes a
   change older than the latest one.
-- Focus after a change from the bar or its keys: the bar's menu hands focus to the row the change
-  keeps focus on (the row a key opened the menu on, else the first changed row), never back to the
-  bar's button, which goes with the bar when the change moves every selected row out of the view.
-  That row keeps focus wherever it moves; when it leaves the view, the row that took its place
+- Focus after a change from the bar or its keys: when the change moves every selected row out of
+  the view, the bar goes with its button, so the bar's menu hands focus to the row the change keeps
+  focus on (the row a key opened the menu on, else the first changed row in the list). When some
+  selected rows stay, the bar stays, and focus goes back to the bar's button (or to the row a key
+  opened the menu on), so a second change is one Tab away. While focus is still in the bar, the
+  row's watch waits, so when the bar goes a moment later (on a touch screen the tapped button keeps
+  focus) focus still lands on the row, never on the page. That row keeps focus wherever it moves; when it leaves the view, the row that took its place
   takes focus, or the list itself when it is empty, with a visible ring. This holds however the
   rows were picked (J and X, Mod+A, the checkboxes) and however the change was made (S then a
   number, the bar's menus). After an Undo, focus goes back to the list's row; when the change had
-  emptied the list, the list keeps focus until Undo brings the row back, then the row takes it.
+  emptied the list, the list keeps focus until Undo brings the rows back, then the first of them
+  in the list takes it.
 - A run token may not call it.
 
 ## Edits and deletes

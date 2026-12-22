@@ -197,7 +197,7 @@ export function useBulkUpdate(): (
       );
     };
     // The row focus goes back to after Undo when nothing better is known: the focused row the
-    // change moved, else the first task it changed.
+    // change moved, else the first task it changed (the bar sends them in the list's order).
     trackFocusOutsideToasts();
     const focusedId = focusedRowId();
     const fallbackId = plans.some((plan) => plan.id === focusedId) ? focusedId! : plans[0]!.id;

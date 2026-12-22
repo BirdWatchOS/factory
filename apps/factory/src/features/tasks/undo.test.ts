@@ -1,9 +1,10 @@
 import { BoardError } from "@birdwatch/factory-backend/lib/errors";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("@birdwatch/factory-ui/src/components/toast", async () => ({
-  toastManager: (await import("./fake-toasts")).fakeToasts.manager,
-}));
+vi.mock("@birdwatch/factory-ui/src/components/toast", async () => {
+  const { fakeToasts } = await import("./fake-toasts");
+  return { toastManager: fakeToasts.manager, frontToastId: fakeToasts.frontId };
+});
 /** The keys useHotkeys was given, newest last. */
 const hotkeys = vi.hoisted(
   () =>
@@ -235,6 +236,75 @@ describe("the change notice", () => {
     expect(older).not.toHaveBeenCalled();
     fakeToasts.press();
     expect(newer).toHaveBeenCalledOnce();
+  });
+
+  it("opens Undoing… in front when another toast opened in front of the notice", async () => {
+    vi.useFakeTimers();
+    const { answer } = slowUndoneChange();
+    // Copy link's toast opens in front: the stack hides the notice's words behind it.
+    fakeToasts.manager.add({ type: "success", title: "Copied", timeout: 2000 });
+    expect(runLatestUndo()).toBe(true);
+    // "Undoing…" opens in front, as the hidden notice goes.
+    expect(fakeToasts.titles()).toEqual(["Copied", "Undoing the change to #163…"]);
+    expect(fakeToasts.front()).toMatchObject({ type: "loading", actionProps: undefined });
+    answer();
+    await vi.advanceTimersByTimeAsync(UNDO_NOTICE_MIN_MS);
+    // In front now, the result takes its words in place.
+    expect(fakeToasts.front()?.title).toBe("Undid the change to #163.");
+    expect(fakeToasts.titles()).toEqual(["Copied", "Undid the change to #163."]);
+  });
+
+  it("shows a newer change's Undo in front when an older change's failure opened there", () => {
+    const older = startTaskChange(() => {});
+    older.show({ type: "success", title: "Moved 3 tasks to Done" });
+    const newer = vi.fn();
+    const newerChange = startTaskChange(newer);
+    newerChange.show({ type: "success", title: "Set the priority of #162 to High" });
+    const retry = vi.fn();
+    older.fail({
+      type: "error",
+      title: "Nothing changed: #12: offline.",
+      action: { children: "Retry", onClick: retry },
+    });
+    // The failure opens a toast of its own, in front of the newer notice.
+    expect(fakeToasts.front()?.title).toBe("Nothing changed: #12: offline.");
+    // The newer change's words open in front again when they change.
+    newerChange.show({ type: "info", title: "Set the priority of 1 of 2 tasks to High" });
+    expect(fakeToasts.front()?.title).toBe("Set the priority of 1 of 2 tasks to High");
+    fakeToasts.press();
+    expect(newer).toHaveBeenCalledOnce();
+  });
+
+  it("closes an older change's failure when its Retry is pressed", () => {
+    const older = startTaskChange(() => {});
+    older.show({ type: "success", title: "Moved 3 tasks to Done" });
+    startTaskChange(() => {}).show({ type: "success", title: "Set the priority of #162 to High" });
+    const retry = vi.fn();
+    older.fail({
+      type: "error",
+      title: "Nothing changed: #12: offline.",
+      action: { children: "Retry", onClick: retry },
+    });
+    fakeToasts.press();
+    expect(retry).toHaveBeenCalledOnce();
+    // Base UI's toast button leaves its toast open: the failure closes itself.
+    expect(fakeToasts.titles()).toEqual(["Set the priority of #162 to High"]);
+  });
+
+  it("opens a newer change with the same words as a new toast, so it is heard", () => {
+    const older = vi.fn();
+    startTaskChange(older).show({ type: "success", title: "Moved 3 tasks to Backlog" });
+    const newer = vi.fn();
+    startTaskChange(newer).show({ type: "success", title: "Moved 3 tasks to Backlog" });
+    // The live region announces only a text that changes: an update in place with the same
+    // words says nothing, so the newer notice opens as a toast of its own as the older one goes.
+    expect(fakeToasts.titles()).toEqual(["Moved 3 tasks to Backlog"]);
+    expect(new Set(fakeToasts.shown.map((each) => each.id)).size).toBe(2);
+    expect(fakeToasts.front()?.actionProps?.children).toBe("Undo");
+    // The older toast's close ends nothing: Mod+Z undoes the newer change.
+    expect(runLatestUndo()).toBe(true);
+    expect(newer).toHaveBeenCalledOnce();
+    expect(older).not.toHaveBeenCalled();
   });
 
   it("starts its time again when a newer change takes it over", () => {

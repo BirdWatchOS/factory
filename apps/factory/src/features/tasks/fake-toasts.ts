@@ -1,6 +1,8 @@
 // A stand-in for the toast manager in tests. Like Base UI's toast manager, it adds a toast, updates
 // one in place (a toast that closed ignores updates) and closes one, running its onClose. It keeps
-// every text each toast showed, in order, so a test reads what a person saw.
+// every text each toast showed, in order, so a test reads what a person saw, and which toast is in
+// front (the newest that shows), as the copied toast look hides the words of the ones behind it.
+// It has no animation and no live region.
 import { vi } from "vitest";
 
 export interface FakeToast {
@@ -58,6 +60,13 @@ function createFakeToasts() {
     manager,
     open,
     shown,
+    /**
+     * The id of the toast in front, as frontToastId answers it: the newest that shows (one added
+     * with the id of a toast that shows changes that toast in place, keeping its place).
+     */
+    frontId: (): string | undefined => [...open.keys()].at(-1),
+    /** The toast in front: the only one whose words can be read while the stack is collapsed. */
+    front: (): FakeToast | undefined => [...open.values()].at(-1),
     /** The titles of the toasts that show now, oldest first. */
     titles: () => [...open.values()].map((toast) => toast.title),
     /** The toasts that show now, oldest first. */

@@ -12,13 +12,17 @@
 // own Undo, so there is never a moment with no notice and the Undo on screen and Mod+Z always
 // mean the latest change. The toast never closes and opens again between these: it neither
 // slides out and in nor goes blank, and a screen reader hears each new text once, as the toasts'
-// live region announces a text change. "Undoing…" shows for at least UNDO_NOTICE_MIN_MS before
-// the result replaces it: a notice that flashes by is not read.
+// live region announces a text change. Two cases open the new text as a fresh toast in front
+// instead, closing the old one: another toast (Copied, a link error, a failure of an older
+// change) opened in front of the notice, which the stack then hides; and a newer notice with the
+// same words ("Moved 3 tasks to Backlog" twice), which a screen reader would not hear as a
+// change. "Undoing…" shows for at least UNDO_NOTICE_MIN_MS before the result replaces it: a
+// notice that flashes by is not read.
 //
 // A refusal or an error stays until it is read: a newer change then opens a toast of its own in
 // front of it instead of taking its place. An Undo whose change notice a newer change took over
 // keeps its result waiting until that notice closes, so it never covers the newer Undo button.
-import { toastManager } from "@birdwatch/factory-ui/src/components/toast";
+import { frontToastId, toastManager } from "@birdwatch/factory-ui/src/components/toast";
 import { useHotkeys } from "react-hotkeys-hook";
 
 import { errorText } from "~/lib/board";
@@ -81,12 +85,16 @@ interface Slot {
   owner: object;
   /** What it shows now (putNotice's answer). */
   shows: object;
+  /** Its words now. */
+  title: string;
   busy: boolean;
   keep: boolean;
 }
 
 let slot: Slot | null = null;
 let noticeCount = 0;
+/** What toasts showed that closed only for their next words to open in front: no onClose. */
+const reopened = new WeakSet<object>();
 /** The Undo results waiting for the change notice to close, in order. */
 const waitingNotices: UndoNotice[] = [];
 
@@ -96,9 +104,20 @@ function mayShow(owner: object): boolean {
 }
 
 /**
+ * Whether the change notice can take `content` in place: it shows nothing that must stay, it is
+ * the toast in front (the stack hides the words of the toasts behind it), and the new words are
+ * not another notice's same words (the live region announces only a text that changes).
+ */
+function changesInPlace(current: Slot, owner: object, content: NoticeContent): boolean {
+  if (current.keep || frontToastId() !== current.id) return false;
+  return current.owner === owner || current.title !== content.title;
+}
+
+/**
  * Shows `content` in the change notice for `owner`: in place of what it shows, or in a new toast
- * when none shows or what shows must stay (a refusal or an error). Answers a token for this
- * content: the slot still shows it while slot.shows is that token.
+ * in front when none shows, what shows must stay (a refusal or an error), or it could not be read
+ * or heard in place (changesInPlace). Answers a token for this content: the slot still shows it
+ * while slot.shows is that token.
  */
 function putNotice(owner: object, content: NoticeContent): object {
   const shows = {};
@@ -108,17 +127,30 @@ function putNotice(owner: object, content: NoticeContent): object {
     timeout: content.timeout,
     actionProps: content.action,
     onClose: () => {
+      if (reopened.has(shows)) return;
       const current = slot?.shows === shows;
       if (current) slot = null;
       content.onClose?.();
       if (current) showWaitingNotices();
     },
   };
-  const state = { owner, shows, busy: content.busy ?? false, keep: content.keep ?? false };
-  if (slot && !slot.keep) {
+  const state = {
+    owner,
+    shows,
+    title: content.title,
+    busy: content.busy ?? false,
+    keep: content.keep ?? false,
+  };
+  if (slot && changesInPlace(slot, owner, content)) {
     Object.assign(slot, state);
     toastManager.update(slot.id, options);
   } else {
+    if (slot && !slot.keep) {
+      // Its new words open in front instead: the old toast goes as an update would replace it,
+      // without its onClose.
+      reopened.add(slot.shows);
+      toastManager.close(slot.id);
+    }
     noticeCount += 1;
     const id = `${CHANGE_NOTICE_ID_PREFIX}${noticeCount}`;
     slot = { id, ...state };
@@ -172,7 +204,7 @@ export function showUndoNotice(notice: UndoNotice): void {
   showResult({}, notice);
 }
 
-/** The "Undoing #12…" notice: wait until it has shown long enough, or close it. */
+/** The "Undoing the change to #12…" notice: wait until it has shown long enough, or close it. */
 export interface PendingNotice {
   /** Answers once the notice has shown for UNDO_NOTICE_MIN_MS, or at once when it is gone. */
   shown: () => Promise<void>;
@@ -230,7 +262,10 @@ export interface UndoOptions {
    * keep them (true) or put back what they replaced (false).
    */
   show?: () => (keep: boolean) => void;
-  /** What the notice says while the Undo is on its way ("Undoing #12…"). None: no such notice. */
+  /**
+   * What the notice says while the Undo is on its way ("Undoing the change to #12…"). None: no
+   * such notice.
+   */
   pending?: string;
   /** Where its notices show: the change's notice (startTaskChange). Default: a notice of its own. */
   notices?: UndoNotices;
@@ -318,7 +353,7 @@ let latestChange: { key: () => void; replace: (close: boolean) => void } | null 
 export function startTaskChange(
   undo: (by: UndoBy, before: Element | null) => void,
 ): TaskChangeNotice {
-  // The newer change's notice takes the older one's place, in place.
+  // The newer change's notice takes the older one's place (putNotice).
   latestChange?.replace(false);
   const owner = {};
   let shown: object | null = null;
@@ -388,11 +423,18 @@ export function startTaskChange(
         };
         const failed = putNotice(owner, resultContent(notice, press));
       } else {
-        toastManager.add({
+        // Its button (Retry) closes it: Base UI's toast button leaves its toast open.
+        const id = toastManager.add({
           type: notice.type,
           title: notice.title,
           timeout: RESULT_NOTICE_MS,
-          actionProps: action,
+          actionProps: action && {
+            ...action,
+            onClick: (event) => {
+              toastManager.close(id);
+              action.onClick?.(event);
+            },
+          },
         });
       }
     },

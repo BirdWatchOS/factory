@@ -277,7 +277,10 @@ notice shows, on one task or many, as in Linear (never while you type in a text 
 the task panel when it opens as a sheet in a narrow window. One change notice shows at a time,
 and its words change in place: it never closes and opens again, so it never slides out and in
 and there is no moment without a notice. A newer change takes the older one's place with its own
-Undo, at once, also for a change to many tasks still being saved. A change without an Undo of its
+Undo, at once, also for a change to many tasks still being saved. Two cases open the new words as
+a fresh notice in front instead, as the old one goes: another toast (such as "Copied") opened in
+front of the notice, which hides its words, and a newer change whose notice has the same words
+("Moved 3 tasks to Backlog" twice), so a screen reader still hears it. A change without an Undo of its
 own (a label change, a rename) closes it. Pressing Undo shows the earlier values at once, and the
 notice says "Undoing the change to #12…" ("Undoing the change to 3 tasks…") in place of the
 change, then what it did ("Undid the change to #12.", "Undid the change to 3 tasks."), never

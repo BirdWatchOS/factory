@@ -10,9 +10,10 @@ const patches = vi.hoisted(() => [] as Record<string, unknown>[]);
 /** How each Undo press's earlier values ended: kept (true) or put back (false). */
 const ends = vi.hoisted(() => [] as boolean[]);
 
-vi.mock("@birdwatch/factory-ui/src/components/toast", async () => ({
-  toastManager: (await import("./fake-toasts")).fakeToasts.manager,
-}));
+vi.mock("@birdwatch/factory-ui/src/components/toast", async () => {
+  const { fakeToasts } = await import("./fake-toasts");
+  return { toastManager: fakeToasts.manager, frontToastId: fakeToasts.frontId };
+});
 vi.mock("@tanstack/react-query", () => ({ useQueryClient: () => ({}) }));
 vi.mock("~/data/mutations", () => ({
   sendMutation,

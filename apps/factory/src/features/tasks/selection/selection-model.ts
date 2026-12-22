@@ -98,6 +98,58 @@ export function keepListed(selection: Selection, known: (id: string) => boolean)
   return ids.length === selection.ids.length ? selection : { ...selection, ids };
 }
 
+// ---------- focus after a change from the bar ----------
+
+/**
+ * The changed tasks in the list's order (`order`, the row ids as the list shows them), the ones
+ * the list does not show last: the first is the row focus keeps after the change, and after its
+ * Undo.
+ */
+export function inListOrder<T extends { id: string }>(
+  roots: readonly T[],
+  order: readonly string[],
+): T[] {
+  const place = new Map(order.map((id, index) => [id, index]));
+  const at = (root: T) => place.get(root.id) ?? order.length;
+  return roots.toSorted((a, b) => at(a) - at(b));
+}
+
+/**
+ * The row whose place focus keeps after a change from the bar: the selected row a key opened the
+ * menu on (S, A, P or L with focus on a row), else the first changed row in the list (rows picked
+ * with Mod+A or the checkboxes, or a menu opened with a click on the bar).
+ */
+export function keptRow(
+  openedOn: string | null,
+  order: readonly string[],
+  changed: ReadonlySet<string>,
+): string | null {
+  return openedOn ?? order.find((id) => changed.has(id)) ?? null;
+}
+
+/**
+ * Where the bar's menu sends focus when it closes: the bar's button (Base UI's choice, which is
+ * the row a key opened the menu on) while the bar stays, so a second change is one Tab away; the
+ * kept row when the change takes the bar away (it moved every changed row out of the view, or
+ * the bar is gone already). No change, or no kept row: the button.
+ */
+export function barFocusAfterChange({
+  kept,
+  barShown,
+  listed,
+  changed,
+}: {
+  kept: string | null;
+  barShown: boolean;
+  /** The row ids the list shows now. */
+  listed: readonly string[];
+  changed: ReadonlySet<string>;
+}): "button" | "row" {
+  if (kept === null) return "button";
+  if (barShown && listed.some((id) => changed.has(id))) return "button";
+  return "row";
+}
+
 // ---------- the bar ----------
 
 export const MIXED = Symbol("mixed");

@@ -10,9 +10,10 @@ const ends = vi.hoisted(() => [] as boolean[]);
 /** Where each Undo put focus back: what had focus before, the board and the task. */
 const focusBack = vi.hoisted(() => [] as unknown[][]);
 
-vi.mock("@birdwatch/factory-ui/src/components/toast", async () => ({
-  toastManager: (await import("../fake-toasts")).fakeToasts.manager,
-}));
+vi.mock("@birdwatch/factory-ui/src/components/toast", async () => {
+  const { fakeToasts } = await import("../fake-toasts");
+  return { toastManager: fakeToasts.manager, frontToastId: fakeToasts.frontId };
+});
 vi.mock("@tanstack/react-query", () => ({ useQueryClient: () => ({}) }));
 vi.mock("~/data/mutations", () => ({ sendMutation }));
 vi.mock("~/data/local-store", () => ({ cacheStore: () => ({}) }));

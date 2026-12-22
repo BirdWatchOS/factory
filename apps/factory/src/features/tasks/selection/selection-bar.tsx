@@ -38,7 +38,10 @@ import {
 } from "../task-menus";
 import { useBulkUpdate } from "./bulk-update";
 import {
+  barFocusAfterChange,
   commonValue,
+  inListOrder,
+  keptRow,
   labelPair,
   labelState,
   labelToAdd,
@@ -105,8 +108,9 @@ export function SelectionBar({ board, className }: { board: string; className?: 
   // The selected row that had focus when a menu opened (S, A, P or L on it): a change that
   // moves the selected rows to another group keeps focus on it, wherever it goes.
   const openedOn = useRef<string | null>(null);
-  // The row whose place focus keeps after a change from the bar's open menu; null: no change.
-  const kept = useRef<string | null>(null);
+  // The row whose place focus keeps after a change from the bar's open menu, and the rows the
+  // change made; null: no change.
+  const kept = useRef<{ row: string; changed: ReadonlySet<string> } | null>(null);
   const openMenu = (which: TaskMenu | null) => {
     if (which !== null) {
       openedOn.current = focusedRowId();
@@ -115,25 +119,35 @@ export function SelectionBar({ board, className }: { board: string; className?: 
     setMenu(which);
   };
   // With focus on no row (Mod+A, clicks on the checkboxes, a click on the bar), the first changed
-  // row in the bar's own list is the one whose place focus keeps: when the change moves every
-  // selected row out of the view, focus goes to the row that took its place, else to the empty
-  // list, never to the page. The bar's own list, not the page: Next.js keeps pages left earlier,
-  // hidden, with rows.
+  // row in the bar's own list is the one whose place focus keeps (keptRow): when the change moves
+  // every selected row out of the view, focus goes to the row that took its place, else to the
+  // empty list, never to the page. The bar's own list, not the page: Next.js keeps pages left
+  // earlier, hidden, with rows. The change gets the tasks in the list's order, so after its Undo
+  // the first of them in the list takes focus back from the empty list.
   const update: typeof bulkUpdate = (changeBoard, changed, change) => {
     const ids = new Set(changed.map((root) => root.id));
-    const list = sheetAnchor.current?.closest("[data-select-list]") ?? null;
-    const row = openedOn.current ?? rowOrder(list).find((id) => ids.has(id)) ?? null;
-    kept.current = row;
-    bulkUpdate(changeBoard, changed, change);
+    const order = rowOrder(sheetAnchor.current?.closest("[data-select-list]") ?? null);
+    const row = keptRow(openedOn.current, order, ids);
+    kept.current = row === null ? null : { row, changed: ids };
+    bulkUpdate(changeBoard, inListOrder(changed, order), change);
     if (row !== null) keepRowFocus(taskTargetKey("row", changeBoard, row));
   };
-  // A menu that closes on a change hands focus to that row, never back to the bar's button: the
-  // change can move every selected row out of the view, and the bar goes then, with its button.
-  // When the row has gone already, focus waits for keepRowFocus, which puts it on the row that
+  // A menu that closes on a change gives focus back to the bar's button while the bar stays
+  // (barFocusAfterChange), so the next change is one Tab away. When the change moved every
+  // selected row out of the view, the bar goes with its button, so focus goes to the kept row;
+  // when that row has gone already, focus waits for keepRowFocus, which puts it on the row that
   // took its place, or on the empty list (never Base UI's fallback, the top bar's Back).
   const focusAfterChange: MenuFinalFocus = () => {
-    if (kept.current === null) return true;
-    return rowLink(taskTargetKey("row", board, kept.current)) ?? false;
+    const current = kept.current;
+    const anchor = sheetAnchor.current;
+    const where = barFocusAfterChange({
+      kept: current?.row ?? null,
+      barShown: anchor?.isConnected ?? false,
+      listed: rowOrder(anchor?.closest("[data-select-list]") ?? null),
+      changed: current?.changed ?? new Set(),
+    });
+    if (where === "button" || current === null) return true;
+    return rowLink(taskTargetKey("row", board, current.row)) ?? false;
   };
   const me = useMe();
   const names = useActorNames();
@@ -232,6 +246,10 @@ export function SelectionBar({ board, className }: { board: string; className?: 
         <div
           aria-label={`Change ${what}`}
           className="pointer-events-auto flex max-w-full items-center gap-1 overflow-x-auto rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-lg max-sm:w-full max-sm:rounded-none max-sm:border-x-0 max-sm:border-b-0 max-sm:pb-[max(0.25rem,env(safe-area-inset-bottom))]"
+          // Focus on the bar (its button, after a change from its menu, or the tapped button on
+          // a touch screen) keeps keepRowFocus waiting: when the change takes the bar away a
+          // moment later, focus goes to the kept row, never to the page.
+          data-row-focus-hold=""
           role="toolbar"
         >
           <span aria-live="polite" className="shrink-0 px-2 font-medium text-sm tabular-nums">

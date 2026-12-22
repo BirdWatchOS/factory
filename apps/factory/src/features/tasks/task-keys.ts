@@ -402,7 +402,10 @@ export function rowFocusAfterPick(
 
 /** What one check of keepRowFocus sees. */
 export interface RowFocusSeen {
-  /** Focus is still inside the menu that is closing. */
+  /**
+   * Focus is still inside the menu that is closing, or on what the change came from and may take
+   * away in a moment (the bar for changing many tasks, ROW_FOCUS_HOLD).
+   */
   closing: boolean;
   /** Nothing has focus (the page body): the focused row left the page. */
   lost: boolean;
@@ -451,6 +454,13 @@ export function rowFocusStep(seen: RowFocusSeen): RowFocusStep {
  * Tasks list, and its empty state.
  */
 const ROW_FOCUS_FALLBACK = "data-row-focus-fallback";
+
+/**
+ * Marks what keepRowFocus waits on while it has focus: the bar for changing many tasks. Its
+ * button keeps focus after a change from its menu (and a tap on a touch screen never moves focus
+ * into the menu), and the change can take the bar away a moment later, leaving focus on the page.
+ */
+const ROW_FOCUS_HOLD = "data-row-focus-hold";
 
 /** The fallback on the page that shows, or null. */
 function rowFocusFallback(): HTMLElement | null {
@@ -537,7 +547,7 @@ export function keepRowFocus(target: string, standInNow: HTMLElement | null = nu
     const active = document.activeElement;
     const row = shownRow(target);
     const step = rowFocusStep({
-      closing: active?.closest('[data-slot="combobox-popup"]') != null,
+      closing: active?.closest(`[data-slot="combobox-popup"], [${ROW_FOCUS_HOLD}]`) != null,
       lost: !active || active === document.body,
       onOwnRow: active !== null && (row?.contains(active) ?? false),
       onStandIn: standIn !== null && active === standIn,
