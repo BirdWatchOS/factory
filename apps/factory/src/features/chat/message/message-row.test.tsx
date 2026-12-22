@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { MessageView } from "~/lib/board";
 
 import { MessageRow } from "./message-row";
+import { FIRST_ROW_ROOM_CLASS } from "./toolbar-place";
 
 const { names, actions } = vi.hoisted(() => {
   const names = new Map([["user:jonas", "Jonas Weber"]]);
@@ -99,12 +100,12 @@ describe("panel message attribution", () => {
     expect(html).toContain("bg-warning/5");
     expect(html).toContain("shadow-[inset_2px_0_0_var(--warning)]");
     expect(html).toContain("dark:bg-warning/10");
-    expect(html).toContain("dark:hover:bg-warning/10");
+    expect(html).toContain("dark:pointer-hover:bg-warning/10");
     expect(html).toContain(
       "dark:[--row-bg:color-mix(in_oklab,var(--warning)_10%,var(--background))]",
     );
     expect(html).toContain(
-      "dark:hover:[--row-bg:color-mix(in_oklab,var(--warning)_10%,var(--background))]",
+      "dark:pointer-hover:[--row-bg:color-mix(in_oklab,var(--warning)_10%,var(--background))]",
     );
   });
 
@@ -146,5 +147,27 @@ describe("message attachments", () => {
     );
     expect(html).toContain('aria-label="Jonas Weber, 8:47 PM: 1 attachment: report.pdf"');
     expect(html).toContain('aria-label="Open report.pdf, 2 KB PDF"');
+  });
+});
+
+describe("hovering a row", () => {
+  it("shows the hover color for any pointer but a finger, without waiting for the toolbar", () => {
+    const html = renderToStaticMarkup(<MessageRow message={message("user:jonas")} />);
+    const classes = /role="article"/.test(html)
+      ? (/class="(group\/timeline-row[^"]*)"/.exec(html)?.[1]?.split(" ") ?? [])
+      : [];
+    expect(classes).toContain("pointer-hover:bg-accent");
+    expect(classes).toContain("pointer-hover:[--row-bg:var(--accent)]");
+    // Tailwind's hover: needs (hover: hover), which some browsers never report.
+    expect(classes.some((name) => name.startsWith("hover:"))).toBe(false);
+    // Nothing engaged it yet: the toolbar's own color comes later, with the toolbar.
+    expect(html).not.toContain("data-engaged");
+  });
+
+  it("leaves room above the row that starts its list for its toolbar", () => {
+    const first = renderToStaticMarkup(<MessageRow first message={message("user:jonas")} />);
+    const later = renderToStaticMarkup(<MessageRow message={message("user:jonas")} />);
+    expect(first).toContain(FIRST_ROW_ROOM_CLASS);
+    expect(later).not.toContain(FIRST_ROW_ROOM_CLASS);
   });
 });

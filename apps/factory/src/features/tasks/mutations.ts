@@ -220,6 +220,11 @@ export function undoneTitle(id: string): string {
   return `Undone for #${id}.`;
 }
 
+/** The notice while an Undo of one task's change is on its way: "Undoing #12…" */
+export function undoingTitle(id: string): string {
+  return `Undoing #${id}…`;
+}
+
 /** The notice when the server moved nothing, so an Undo has nothing to put back. */
 export function nothingToUndoTitle(id: string): string {
   return `Nothing to undo: #${id} was not changed.`;
@@ -303,7 +308,10 @@ export function useUpdateTask(): (
         }
       },
       // The earlier values show when Undo is pressed, also while the change is being saved.
-      { show: () => holdOptimistic(queryClient, (store) => optimistic(store, undoable)) },
+      {
+        show: () => holdOptimistic(queryClient, (store) => optimistic(store, undoable)),
+        pending: undoingTitle(root.id),
+      },
     );
     // Mod+Z and the notice's Undo put focus back where it was, and keep it with the task's row
     // as Undo moves it. F6 into the toasts gives Undo focus from the toast itself: then the

@@ -39,7 +39,11 @@ click outside or the close button keep the title and description, and the next N
 with the same links shows them again. A title the dialog opened with (New linked task fills in
 the thread's title) is not a draft on its own. Once the title or description differs from what
 the dialog opened with, its **Discard** button takes the place of **Cancel** and throws the
-draft away.
+draft away. However it closes, focus goes back to what opened it: the **New task** button, a
+group's **+**, or the list row you were on. Opened from a menu or the quick switcher, which
+close as the dialog opens, it goes back to the menu's button (the Linked section's **+**) or to
+what had focus before the quick switcher. Opened from an upload notice that has closed since,
+focus goes where Base UI (the dialog library) puts it.
 
 **Proposed ([P108](../../design/decisions.md#p108)).** The API is `POST /tasks` with `title`,
 `description` (Markdown, may be empty; `text` is accepted as the same field), and optional

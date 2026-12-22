@@ -194,13 +194,30 @@ export function usePathEffect(effect: (pathname: string) => void): void {
 }
 
 /** Goes to a target, keeping the scroll position when only the search changes. */
+/**
+ * What a navigation to `href` does, given the window's address and the navigation still on its way
+ * (if any). It is skipped only when it would land where things are already going. Going back to the
+ * window's own address while another navigation is on its way still navigates, so the newer one
+ * wins (typing "bugs" then deleting back to "bug" must not leave the address at "bugs"), and then
+ * nothing is left pending, because the address will not change.
+ */
+export function navigationStep(
+  href: string,
+  windowHref: string,
+  pending: string | null,
+): { navigate: boolean; pending: string | null } {
+  if (href === (pending ?? windowHref)) return { navigate: false, pending };
+  return { navigate: true, pending: href === windowHref ? null : href };
+}
+
 export function useNavigate(): (options: NavigateOptions) => Promise<void> {
   const router = useNextRouter();
   return (options) => {
     const from = windowPlace();
     const href = hrefOf(options, from);
-    if (href === from.href) return Promise.resolve();
-    setPending(href);
+    const step = navigationStep(href, from.href, pendingHref);
+    if (!step.navigate) return Promise.resolve();
+    setPending(step.pending);
     const scroll = pathOf(href) !== from.pathname;
     if (options.replace) router.replace(href, { scroll });
     else router.push(href, { scroll });

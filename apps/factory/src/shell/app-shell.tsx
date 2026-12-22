@@ -260,9 +260,23 @@ function ShellProvider({ board, me, children }: { board: string; me: Me; childre
     else if (reopenable !== null) openThread(reopenable);
     else if (channel !== null) setDetailsOpen(true);
   };
+  // The quick switcher's New task action closes the switcher as the dialog opens: the dialog
+  // gives focus back to what had it before the switcher, not to the switcher's gone search box.
+  const beforeSwitcher = useRef<HTMLElement | null>(null);
+  const newTaskReturn = useRef<HTMLElement | null>(null);
+  const rememberBeforeSwitcher = () => {
+    if (switcher.open) return;
+    const active = document.activeElement;
+    beforeSwitcher.current = active instanceof HTMLElement ? active : null;
+  };
   const toggleSwitcher = () => {
     void loadQuickSwitcher();
+    rememberBeforeSwitcher();
     setSwitcher((current) => ({ open: !current.open, query: "" }));
+  };
+  const openNewTask = () => {
+    newTaskReturn.current = switcher.open ? beforeSwitcher.current : null;
+    setNewTaskOpen(true);
   };
 
   // Alt+Up/Down walks through the channels, then the direct messages in the sidebar's order.
@@ -310,7 +324,7 @@ function ShellProvider({ board, me, children }: { board: string; me: Me; childre
   useUndoKey();
   // S, P, A, L and I on a focused task row or the open task panel; C in the task panel.
   useTaskHotkeys({
-    newTask: () => setNewTaskOpen(true),
+    newTask: openNewTask,
     newTaskKeyFree: section !== "tasks",
   });
   useTabTitle({ board, section, channel, thread, sidebar, directUnread });
@@ -330,10 +344,13 @@ function ShellProvider({ board, me, children }: { board: string; me: Me; childre
     panel,
     canReopenThread: reopenable !== null,
     switcherOpen: switcher.open,
-    openSwitcher: (query = "") => setSwitcher({ open: true, query }),
+    openSwitcher: (query = "") => {
+      rememberBeforeSwitcher();
+      setSwitcher({ open: true, query });
+    },
     toggleSwitcher,
     openCreateChannel: (parent = "", name = "") => setCreateChannel({ open: true, parent, name }),
-    openNewTask: () => setNewTaskOpen(true),
+    openNewTask,
     openShortcuts: () => setShortcutsOpen(true),
     toggleThreadPanel,
     toggleDetails,
@@ -375,7 +392,12 @@ function ShellProvider({ board, me, children }: { board: string; me: Me; childre
       ) : null}
       {newTaskLoaded ? (
         <LazyMount>
-          <NewTaskDialog board={board} onOpenChange={setNewTaskOpen} open={newTaskOpen} />
+          <NewTaskDialog
+            board={board}
+            onOpenChange={setNewTaskOpen}
+            open={newTaskOpen}
+            returnFocus={() => newTaskReturn.current}
+          />
         </LazyMount>
       ) : null}
       {shortcutsLoaded ? (

@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { MessageView } from "~/lib/board";
 
 import { MessageToolbar } from "./message-toolbar";
-import { FIRST_ROW_PLACE, type ToolbarPlace } from "./toolbar-place";
+import type { ToolbarPlace } from "./toolbar-place";
 
 vi.mock("./timeline-actions", () => ({
   useTimelineActions: () => ({
@@ -48,9 +48,9 @@ describe("the hover toolbar's place", () => {
     expect(classes.some((name) => /^-?top-/.test(name))).toBe(false);
   });
 
-  it("stays on the list's top padding for the first row, with no row above", () => {
-    expect(toolbarHtml(FIRST_ROW_PLACE)).toContain('style="top:-12px"');
-    expect(toolbarClass(FIRST_ROW_PLACE).some((name) => name.startsWith("bottom-"))).toBe(false);
+  it("rises over the gap above the row by a negative offset", () => {
+    expect(toolbarHtml(-12)).toContain('style="top:-12px"');
+    expect(toolbarClass(-12).some((name) => name.startsWith("bottom-"))).toBe(false);
   });
 
   it("sits inside the row, under the covered band, for the topmost row on screen", () => {

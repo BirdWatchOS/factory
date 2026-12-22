@@ -78,9 +78,10 @@ describe("what counts as the list scrolling", () => {
   });
 
   it("a wheel turn counts before the list's scroll event, and so does any scroll in the page", async () => {
-    const listeners = new Map<string, () => void>();
+    const listeners = new Map<string, (event: Pick<Event, "isTrusted">) => void>();
     const target = {
-      addEventListener: (type: string, listener: () => void) => listeners.set(type, listener),
+      addEventListener: (type: string, listener: (event: Pick<Event, "isTrusted">) => void) =>
+        listeners.set(type, listener),
     };
     vi.stubGlobal("window", target);
     vi.stubGlobal("document", target);
@@ -90,11 +91,23 @@ describe("what counts as the list scrolling", () => {
     expect(hover.enteredByScroll(still)).toBe(false);
     // The browser sends the wheel event, then tells the new row the pointer entered it, and only
     // then fires the list's scroll event.
-    listeners.get("wheel")?.();
+    listeners.get("wheel")?.({ isTrusted: true });
     expect(hover.enteredByScroll(still)).toBe(true);
     vi.resetModules();
     const fresh = await import("./scroll-hover");
-    listeners.get("scroll")?.();
+    listeners.get("scroll")?.({ isTrusted: true });
     expect(fresh.enteredByScroll(still)).toBe(true);
+  });
+
+  it("the thread's own catch-up scroll event does not move the wait on", async () => {
+    vi.resetModules();
+    const hover = await import("./scroll-hover");
+    const still = { movementX: 0, movementY: 0 };
+    // The last real scroll step, then the scroll gate's catch-up event 120 ms later: the wait
+    // still ends SCROLL_HOVER_MS after the real one.
+    hover.noteScrollEvent({ isTrusted: true }, 1000);
+    hover.noteScrollEvent({ isTrusted: false }, 1120);
+    expect(hover.enteredByScroll(still, 1000 + SCROLL_HOVER_MS - 1)).toBe(true);
+    expect(hover.enteredByScroll(still, 1000 + SCROLL_HOVER_MS)).toBe(false);
   });
 });

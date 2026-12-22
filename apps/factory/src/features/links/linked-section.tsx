@@ -344,7 +344,12 @@ export function LinkedSection({
               >
                 <PlusIcon aria-hidden />
               </ListTooltipTrigger>
-              <MenuPopup align="end" finalFocus={(closeType) => closeType === "keyboard"}>
+              {/* New linked task… keeps focus: the dialog it opens has it, and gives it back to
+                  "+" as it closes. */}
+              <MenuPopup
+                align="end"
+                finalFocus={(closeType) => closeType === "keyboard" && !taskOpen}
+              >
                 {addRelations(isTask, root.status).map((each) => (
                   <MenuItem key={each} onClick={() => openPicker(each)}>
                     {each === "thread" ? (
@@ -479,6 +484,7 @@ export function LinkedSection({
             onOpenChange={setTaskOpen}
             title={root.kind === "thread" ? root.title : undefined}
             links={[root]}
+            returnFocus={() => addButton.current}
           />
         </Suspense>
       ) : null}

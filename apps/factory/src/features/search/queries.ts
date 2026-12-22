@@ -22,10 +22,12 @@ const wordChars = (word: string) => word.match(/[\p{L}\p{N}]/gu)?.length ?? 0;
 /**
  * The search as typed so far, with the last word as a prefix: every word must match on the
  * server, so "deploy fai" finds "deploy failed" while you type. The text is trimmed and cut to
- * the server's 200 characters. A last word just begun (one letter or digit, or a lone "-") is
- * left out until it has two, so "deploy f" still shows what "deploy" found. Then `*` goes on the
- * last word when no phrase is open, the word is not excluded (-word) or already a prefix, it ends
- * in at least 2 letters or digits, and the `*` fits in the 200 characters.
+ * the server's 200 characters. A last word just begun (one letter, or a lone "-") is left out
+ * until it has two, so "deploy f" still shows what "deploy" found. A last word of one digit is
+ * sent as a whole word: a number is usually typed whole, and "filler 2" must find "filler 2",
+ * not every "filler". Then `*` goes on the last word when no phrase is open, the word is not
+ * excluded (-word) or already a prefix, it ends in at least 2 letters or digits, and the `*` fits
+ * in the 200 characters.
  *
  * With `keepShortWord`, a last word of one letter or digit is sent as a whole word instead
  * (the link picker: "link B" must find "link B", not every "link").
@@ -37,7 +39,8 @@ export function asYouType(
   let query = text.trim().slice(0, SEARCH_MAX_LENGTH).trimEnd();
   if ((query.match(/"/g)?.length ?? 0) % 2 === 1) return query;
   let last = query.split(/\s/).at(-1) ?? "";
-  const kept = keepShortWord && !last.startsWith("-") && wordChars(last) === 1;
+  const kept =
+    (keepShortWord && !last.startsWith("-") && wordChars(last) === 1) || /^\p{N}$/u.test(last);
   if (last !== query && !last.endsWith("*") && wordChars(last) < 2 && !kept) {
     query = query.slice(0, query.length - last.length).trimEnd();
     last = query.split(/\s/).at(-1) ?? "";
