@@ -9,10 +9,11 @@
 // the database's own collation is.
 import type { Channel, ChannelMember, Person, Token } from "../db/rows";
 import { type Db, sql } from "../db/sql";
-import { type ChannelAccess, memberRow, privateOnPath } from "./access";
+import { type ChannelAccess, markLeft, memberRow, privateOnPath } from "./access";
 import type { BoardWrite } from "./board";
 import { can, type Caller, grantsAllow, principalOf } from "./caller";
 import { fail } from "./errors";
+import { isListedOn, listedOn } from "./people";
 import * as check from "./validate";
 
 type Reader = Db;
@@ -155,8 +156,9 @@ export interface ResolvedMember {
 }
 
 /**
- * Checks people and services to add to a channel: each must exist and be active, and must
- * already be in every private channel above this one. Returns them as principals, once each.
+ * Checks people and services to add to a channel: each must exist, be listed on the board and
+ * be active, and must already be in every private channel above this one. Returns them as
+ * principals, once each. The path must be loaded into the writer's access cache.
  */
 export async function resolveMembers(
   w: BoardWrite,
@@ -177,7 +179,10 @@ export async function resolveMembers(
     let noAccess = false;
     if (principal.startsWith("user:")) {
       const person = await personByHandle(w.db, name);
-      if (!person) fail("invalid_request", `No person @${name}.`);
+      // A load-test person of another board is not listed here (lib/people.ts listedOn).
+      if (!person || !isListedOn(person, w.board.id)) {
+        fail("invalid_request", `No person @${name}.`);
+      }
       if (person.disabledAt !== null) fail("invalid_request", `@${name} is disabled.`);
     } else {
       const key = await liveServiceKey(w.db, principal);
@@ -249,11 +254,15 @@ export async function removeMemberRows(
               and member_count is not null`,
       );
       if (principal === w.caller.principal) {
-        for (const sub of below) w.caller.access!.memberOf.delete(sub.channel);
+        markLeft(
+          w.caller.access!,
+          below.map((b) => b.channel),
+        );
       }
     }
   }
-  if (principal === w.caller.principal) w.caller.access!.memberOf.delete(c.path);
+  // The caller's own access cache: the private channels they left now hide from them.
+  if (principal === w.caller.principal) markLeft(w.caller.access!, [c.path]);
   return true;
 }
 
@@ -283,8 +292,9 @@ async function passingPrincipals(
 /**
  * Turns an everyone channel into a members-only one: a row for every person who can see it
  * (disabled ones too, so they keep the channel if they come back), then memberCount. Under a
- * private channel, only that channel's members count. Reads people in batches, oldest first,
- * and refuses rather than leave anyone out.
+ * private channel, only that channel's members count. Load-test people of other boards never
+ * count (lib/people.ts listedOn). Reads people in batches, oldest first, and refuses rather than
+ * leave anyone out.
  */
 export async function limitToMembers(w: BoardWrite, c: Channel): Promise<number> {
   if (kindOf(c) !== "everyone") return c.memberCount ?? 0;
@@ -294,8 +304,9 @@ export async function limitToMembers(w: BoardWrite, c: Channel): Promise<number>
   let after: { createdAt: number; id: string } | null = null;
   for (;;) {
     const page: Person[] = await w.db.many<Person>(
-      sql`select * from people
-          ${after === null ? sql.empty : sql`where (created_at, id) > (${after.createdAt}, ${after.id})`}
+      sql`select * from people p
+          where ${listedOn(w.board.id)}
+            ${after === null ? sql.empty : sql`and (created_at, id) > (${after.createdAt}, ${after.id})`}
           order by created_at, id limit ${BATCH}`,
     );
     scanned += page.length;
@@ -331,8 +342,9 @@ export async function limitToMembers(w: BoardWrite, c: Channel): Promise<number>
 }
 
 /**
- * The people who count as members of an everyone channel: every person who is not disabled
- * (with `disabled`, those too) and is in every private channel above it.
+ * The people who count as members of an everyone channel: every person listed on the board
+ * (lib/people.ts listedOn) who is not disabled (with `disabled`, those too) and is in every
+ * private channel above it.
  */
 export async function everyonePeople(
   db: Reader,
@@ -342,7 +354,8 @@ export async function everyonePeople(
   disabled = false,
 ): Promise<Person[]> {
   const people = await db.many<Person>(
-    sql`select * from people order by created_at, id limit ${check.LIMITS.limitToMembers}`,
+    sql`select * from people p where ${listedOn(boardId)}
+        order by created_at, id limit ${check.LIMITS.limitToMembers}`,
   );
   const candidates = people.filter((p) => disabled || p.disabledAt === null);
   const passing = await passingPrincipals(

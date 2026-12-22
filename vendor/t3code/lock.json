@@ -169,10 +169,27 @@
         }
       }
     },
+    "media-helpers": {
+      "commit": "cba2f06bc7fcaf14eb6a43754a03415ba9652c5f",
+      "commitDate": "2026-12-04",
+      "syncedAt": "2026-12-20T16:12:12.649Z",
+      "files": {
+        "apps/web/src/components/composerInlineChip.ts": {
+          "to": "packages/ui/src/vendor/t3code/components/composerInlineChip.ts",
+          "upstreamBlob": "ebfe34336e623287c71851b82aa9697998c8fb92",
+          "copiedHash": "sha256:399d975e7d0e958c6030c4cd45c35d4902fd21c45683fb8517578d66ad777eb5"
+        },
+        "apps/web/src/lib/videoFirstFrame.ts": {
+          "to": "packages/ui/src/vendor/t3code/lib/videoFirstFrame.ts",
+          "upstreamBlob": "834882adf2b89d293dc4e8f32b50d04a4c86e57b",
+          "copiedHash": "sha256:ff90a912509ff6ce9fc1537b8d02c7a7429933ddf115e50f1ca7462917da5054"
+        }
+      }
+    },
     "timeline-helpers": {
       "commit": "cba2f06bc7fcaf14eb6a43754a03415ba9652c5f",
       "commitDate": "2026-12-04",
-      "syncedAt": "2026-12-12T07:09:14.093Z",
+      "syncedAt": "2026-12-20T17:22:55.195Z",
       "files": {
         "apps/web/src/components/chat/ThreadDetailsSection.tsx": {
           "to": "packages/ui/src/vendor/t3code/components/chat/ThreadDetailsSection.tsx",
@@ -188,6 +205,11 @@
           "to": "packages/ui/src/vendor/t3code/components/chat/TimelineSystemDivider.tsx",
           "upstreamBlob": "d9d2801780e60bc92ad3df5a5bf2fa5528f1e8ef",
           "copiedHash": "sha256:56e981546bc659a36aab88ea1da7d5051dd168d88c26efb9b6affe3a49266673"
+        },
+        "apps/web/src/components/chat/workspaceFileDrop.ts": {
+          "to": "packages/ui/src/vendor/t3code/components/chat/workspaceFileDrop.ts",
+          "upstreamBlob": "519fe45721d1dd00523add5e66a0ef9d38024d35",
+          "copiedHash": "sha256:1fe1cb92d5d68e13530a4776b44a5ec3192cdccd04952e338e4c75792d18fc07"
         },
         "apps/web/src/hooks/useDeadline.ts": {
           "to": "packages/ui/src/vendor/t3code/hooks/useDeadline.ts",

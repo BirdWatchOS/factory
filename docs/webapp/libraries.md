@@ -9,29 +9,38 @@ See the [installed package sources](../design/references.md#web-ui-libraries-and
 | ------------------ | ------- | ---------- | ---------------------------------------------------------------------------------- |
 | `streamdown`       | 2.8.1   | Apache-2.0 | Board Markdown and Markdown for the proposed session screens (D58).                |
 | `@streamdown/code` | 2.0.1   | Apache-2.0 | Code highlighting inside Streamdown, on Shiki.                                     |
+| `shiki`            | 4.6.0   | MIT        | Its language and theme tables, so `markdown-code.ts` loads that code first.        |
 | `rehype-harden`    | 1.1.9   | MIT        | The URL rules in our hardened Streamdown config. Streamdown uses the same version. |
 | `@shadcn/react`    | 0.3.1   | MIT        | The headless Message Scroller under the owned copy.                                |
 | `unified`          | 11.0.5  | MIT        | Types for `markdown.tsx`'s plugin list.                                            |
 | `@base-ui/react`   | ^1.9.0  | MIT        | Under every T3 Code primitive and the owned copies.                                |
 
-`@streamdown/code` supplies Shiki 4.6.0 transitively.
+`shiki` is pinned to the version `@streamdown/code` uses (read 2026-12-22 from its installed
+`package.json`), so both import the same module.
 
 ## In the web app
 
 `apps/factory/package.json` pins these build and UI libraries. Versions and licenses
-come from the workspace and installed `package.json` files (read 2026-12-16).
+come from the workspace and installed `package.json` files (read 2026-12-16; `thumbhash` and
+`react-zoom-pan-pinch` read 2026-12-20 with `npm view`; the description editor's packages read
+2026-12-21 from their installed `package.json` files).
 
-| Library                        | Version      | License | For                                                                              |
-| ------------------------------ | ------------ | ------- | -------------------------------------------------------------------------------- |
-| `next`                         | 16.5.2       | MIT     | App Router and build (D141).                                                     |
-| `@tailwindcss/turbopack`       | 4.3.5        | MIT     | Runs Tailwind 4 in Turbopack (dev dependency).                                   |
-| `babel-plugin-react-compiler`  | 1.0.0        | MIT     | React Compiler, with `reactCompiler: true` in `next.config.ts` (dev dependency). |
-| `@fontsource-variable/inter`   | 5.3.1        | OFL-1.1 | Inter Variable, self-hosted (P105).                                              |
-| `@fontsource/noto-color-emoji` | 5.3.4        | OFL-1.1 | Color emoji where the system has none (P105).                                    |
-| `frimousse`                    | 0.4.0        | MIT     | The emoji picker (P94).                                                          |
-| `emojibase-data`               | 18.0.0       | MIT     | The picker's emoji list, served from our own origin (P94).                       |
-| `match-sorter`                 | 8.3.2        | MIT     | Ranks matches in the pickers (people, tasks, channels, labels).                  |
-| `date-fns`, `@date-fns/tz`     | 4.4.0, 1.5.0 | MIT     | Times in the reader's time zone, through `apps/factory/src/lib/time.ts`.         |
+| Library                                                                              | Version      | License      | For                                                                                                                         |
+| ------------------------------------------------------------------------------------ | ------------ | ------------ | --------------------------------------------------------------------------------------------------------------------------- |
+| `next`                                                                               | 16.5.2       | MIT          | App Router and build (D141).                                                                                                |
+| `@tailwindcss/turbopack`                                                             | 4.3.5        | MIT          | Runs Tailwind 4 in Turbopack (dev dependency).                                                                              |
+| `babel-plugin-react-compiler`                                                        | 1.0.0        | MIT          | React Compiler, with `reactCompiler: true` in `next.config.ts` (dev dependency).                                            |
+| `@fontsource-variable/inter`                                                         | 5.3.1        | OFL-1.1      | Inter Variable, self-hosted (P105).                                                                                         |
+| `@fontsource/noto-color-emoji`                                                       | 5.3.4        | OFL-1.1      | Color emoji where the system has none (P105).                                                                               |
+| `frimousse`                                                                          | 0.4.0        | MIT          | The emoji picker (P94).                                                                                                     |
+| `emojibase-data`                                                                     | 18.0.0       | MIT          | The picker's emoji list, served from our own origin (P94).                                                                  |
+| `match-sorter`                                                                       | 8.3.2        | MIT          | Ranks matches in the pickers (people, tasks, channels, labels).                                                             |
+| `date-fns`, `@date-fns/tz`                                                           | 4.4.0, 1.5.0 | MIT          | Times in the reader's time zone, through `apps/factory/src/lib/time.ts`.                                                    |
+| `thumbhash`                                                                          | 0.1.1        | MIT          | Decodes an image's stored placeholder in the browser (`features/files/placeholder.ts`).                                     |
+| `react-zoom-pan-pinch`                                                               | 4.4.0        | MIT          | Zoom, pan and pinch in the image viewer (`features/files/media-viewer.tsx`).                                                |
+| `@tiptap/extension-list`, `@tiptap/extension-image`, `@tiptap/extension-bubble-menu` | 3.35.2       | MIT          | The task description editor's checklists, inline images and the toolbar over selected text (`features/tasks/description/`). |
+| `node-diff3`                                                                         | 4.0.0        | MIT          | The three-way merge of two edits of a task description (`features/tasks/description/merge.ts`).                             |
+| `diff` (jsdiff)                                                                      | 9.0.0        | BSD-3-Clause | Words added and removed in the description's Compare and History views.                                                     |
 
 The two fonts are under the SIL Open Font License, and they ship inside the build, so they
 belong in `THIRD_PARTY_NOTICES.md`.
@@ -114,7 +123,10 @@ Three things keep messages fast:
   the raw-HTML step.
 - **The code highlighter loads on demand.** `markdown-code.ts` stands in for `@streamdown/code`
   (the `code` plugin above) and loads it, with Shiki, on its first highlight. Streamdown gets it
-  only when the text has a code fence, so Shiki is not in the message chunk.
+  only when the text has a code fence, so Shiki is not in the message chunk. Before it hands a
+  block to the plugin, it loads that language's and theme's code itself: offline it waits for the
+  network, and a failed load is forgotten, so the next block tries again. The plugin would keep a
+  failed load until a reload. Until then the block shows plain code.
 - **Previews never parse.** `MessageText`'s `preview` prop, used by Activity and the inbox,
   drops Markdown symbols and joins lines instead of rendering Markdown.
 

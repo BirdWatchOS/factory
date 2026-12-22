@@ -17,6 +17,8 @@ export interface TurnContext {
   emit(event: HarnessEventBody): void;
   /** A line for the runner's private log. Never put in events. */
   log(line: string): void;
+  /** A task run's token for the board's MCP server, only when input.board is set. */
+  boardToken?: string;
 }
 
 export interface TurnResult {

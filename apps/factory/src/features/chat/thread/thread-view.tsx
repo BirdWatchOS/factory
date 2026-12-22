@@ -1,7 +1,17 @@
 // One thread in the right panel: task details with root actions, or the root message,
 // then "N replies", the replies grouped like the channel, and the reply composer.
 // Opens with the parent and unread reply together when they fit, a linked message, or the end.
+// A long thread loads 200 replies at a time (use-thread-pages.ts): the opening post, Linked and
+// "N replies" show once the first page is loaded, and pages load both ways as you scroll toward an
+// edge, one per approach; an approach made while another page loads gets its page once that one
+// lands, and a page that fails shows a Try again row. Once you settle, three pages stay rendered,
+// or four while the screen sits across two of them.
 // It follows new replies and marks the thread read up to the replies you have actually seen.
+// A task's chat also shows its history (status, assignee and priority changes) as quiet rows
+// between the replies, in time order (features/tasks/task-history.ts).
+// In direct mode it is a direct message conversation's page (features/direct, D152): a flat chat
+// with no visible root, Linked section, "N replies" divider or context strip, and Escape does not
+// close it.
 // After t3code@cba2f06 apps/web/src/components/ChatView.tsx (scroller column with the composer
 // under it) and apps/web/src/components/chat/MessagesTimeline.tsx.
 import {
@@ -22,20 +32,37 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/empty";
+import { Button } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/button";
 import { useStableCallback } from "@birdwatch/factory-ui/src/vendor/t3code/hooks/useStableCallback";
 import { announce } from "@birdwatch/factory-ui/src/vendor/t3code/lib/announce";
 import { useDebouncer } from "@tanstack/react-pacer";
-import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "~/lib/router";
 import { MessageSquareOffIcon } from "lucide-react";
-import { type KeyboardEvent, useEffect, useId, useMemo, useRef, useState } from "react";
+import {
+  type KeyboardEvent,
+  type ReactNode,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
 import { ErrorState } from "~/components/error-state";
 import { RowSkeleton } from "~/components/row-skeleton";
 import { isPendingId, type ThreadData } from "~/data/optimistic";
-import { type Me, q, useMe } from "~/data/queries";
+import { type Me, useMe } from "~/data/queries";
 import { useMarkThreadRead } from "~/data/read-state";
-import { Composer, useFailedSends } from "~/features/chat/composer";
+import { Composer, ReadOnlyComposer, useFailedSends } from "~/features/chat/composer";
+import { draftKeyFor } from "~/features/chat/composer/drafts-store";
+import type { MentionScope } from "~/features/chat/composer/suggestion-menu";
+import { putBackWaitingSend } from "~/features/chat/composer/waiting-sender";
+import { useFileDrop } from "~/features/files/drop-target";
+import { useFilesEnabled } from "~/features/files/files-settings";
+import { uploads } from "~/features/files/upload-store";
+import { WaitingRow } from "~/features/files/waiting-row";
+import { useWaitingSends } from "~/features/files/waiting-sends";
 import { TimelineDivider } from "~/features/chat/timeline/day-divider";
 import { FailedRow } from "~/features/chat/message/failed-row";
 import { MessageRow } from "~/features/chat/message/message-row";
@@ -49,22 +76,28 @@ import {
   highestNumberIn,
   isNewFor,
   messageNumber,
-  newAfterMark,
   newestNumber,
-  orderMessages,
   type TimelineMessage,
 } from "~/features/chat/timeline/timeline-model";
 import { UnreadDivider } from "~/features/chat/timeline/unread-divider";
 import { useDocumentActive } from "~/features/chat/use-document-active";
+import { pickedThread } from "~/features/links/link-model";
 import { LinkedSection } from "~/features/links/linked-section";
+import { useLinkShortcut } from "~/features/links/link-shortcut";
+import { useRememberOpened } from "~/features/links/recent-roots";
+import { RunCard } from "~/features/tasks/agent-run/run-card";
+import { RunReplyNote } from "~/features/tasks/agent-run/reply-note";
 import { TaskDetails } from "~/features/tasks/task-details";
+import { mergeTaskHistory } from "~/features/tasks/task-history";
+import { TaskHistoryRow } from "~/features/tasks/task-history-row";
+import { TASK_PANEL_KEYS, taskTargetKey } from "~/features/tasks/task-keys";
 import { taskTitle } from "~/features/tasks/task-title";
 import { titleOf } from "~/lib/board";
 import { taskSearch, threadSearch } from "~/lib/navigation";
 import { useTimeZone } from "~/lib/time";
 import { PANEL_INSET_CLASS } from "~/shell/panel-width";
 
-import { openingScrollTop } from "./opening-scroll";
+import { openingScrollTop, openingScrollTopWithoutParent } from "./opening-scroll";
 import { ContextStrip } from "./context-strip";
 import {
   CONTEXT_STRIP_PX,
@@ -73,13 +106,19 @@ import {
   sectionVisibleBelowStrip,
 } from "./label-nudge";
 import { ThreadHeader } from "./thread-header";
+import {
+  type EdgeWatch,
+  rebaseEdges,
+  reopenEdge,
+  type ScrollSample,
+  watchEdges,
+} from "./thread-pages-model";
 import { PanelScrollPill } from "./panel-scroll-pill";
+import { UnreadAboveBar } from "./unread-above-bar";
+import { type ThreadPages, useThreadPages } from "./use-thread-pages";
 
 /** How long a linked message (?message=) stays highlighted. */
 const FLASH_MS = 2600;
-
-/** The most replies board.thread sends; older ones are left out (`truncated`). */
-const THREAD_REPLY_LIMIT = 1000;
 
 const ROW_ITEM = cn(
   "min-w-0 [contain-intrinsic-size:auto_3.5rem] has-[[data-engaged]]:[content-visibility:visible]",
@@ -108,6 +147,31 @@ const PANEL_PILL_FADE_PX = 40;
 const panelScrollMask = (fade: number) =>
   `linear-gradient(to bottom, var(--color-black) calc(100% - ${fade}px), transparent), linear-gradient(var(--color-black), var(--color-black))`;
 
+/** How much of the list sits above and below the screen. */
+function scrollSample(port: HTMLElement): ScrollSample {
+  return {
+    top: port.scrollTop,
+    bottom: Math.max(0, port.scrollHeight - port.scrollTop - port.clientHeight),
+  };
+}
+
+const NO_ROOM = { older: false, newer: false };
+
+/** In place of a page at an edge that failed to load: says so and asks for it again. */
+function PageRetryRow({ side, onRetry }: { side: "older" | "newer"; onRetry: () => void }) {
+  return (
+    <div
+      className="flex flex-wrap items-center justify-center gap-2 py-3 text-muted-foreground text-sm"
+      role="alert"
+    >
+      <span>Couldn't load {side === "older" ? "earlier" : "later"} replies.</span>
+      <Button onClick={onRetry} size="sm" variant="outline">
+        Try again
+      </Button>
+    </div>
+  );
+}
+
 function isEditable(target: EventTarget): boolean {
   return (
     target instanceof HTMLElement &&
@@ -116,25 +180,70 @@ function isEditable(target: EventTarget): boolean {
   );
 }
 
+/**
+ * A direct message conversation's page (features/direct/conversation-page.tsx): the thread view
+ * as a flat chat, with no visible root, links, reply count or context strip.
+ */
+export interface DirectMode {
+  /** The conversation's name for screen readers ("Maya and Toan"): it has no header to name it. */
+  label: string;
+  /** The composer's placeholder: "Message Maya", or "Jot something down" for notes. */
+  placeholder: string;
+  /** Shown instead of the composer (a one-to-one with a deactivated person). */
+  blocked: string | null;
+  /** What the start of the conversation shows, once it is loaded. */
+  intro: ReactNode;
+  /** Shown just above the composer ("Maya is typing…"). */
+  status?: ReactNode;
+  /** A message's address, for Copy link. */
+  linkTo: (message: { id: string }) => string;
+  /** The search param that holds the message to flash ("m"). */
+  highlightParam: string;
+  /** Someone typed in the composer (for the typing hint). */
+  onType?: () => void;
+  /** A message left the composer (New message then shows the conversation's own page). */
+  onSent?: () => void;
+  /** The @ menu's people: the conversation's members first, people only. */
+  mentions: MentionScope;
+}
+
+/** The list item for a scroller key, among the list's own children. */
+function itemFor(list: HTMLElement | null, key: string): HTMLElement | undefined {
+  if (!list) return undefined;
+  return Array.from(list.children).find(
+    (node): node is HTMLElement => node instanceof HTMLElement && node.dataset.messageId === key,
+  );
+}
+
 export function ThreadView({
   board,
   id,
   highlight,
   onClose,
+  onBack,
+  direct,
+  task = false,
 }: {
   board: string;
   /** The root message number (a reply's number is moved to its root). */
   id: string;
+  /** The address names a task: before it loads, the panel calls it a task, not a thread. */
+  task?: boolean;
   /** A message (root or reply) to scroll to and flash (?message=). */
   highlight?: string;
   onClose: () => void;
+  /** Back to the Files list, when it opened this thread: a Back button in the header. */
+  onBack?: (() => void) | undefined;
+  /** A direct message conversation's page instead of a panel (DirectMode). */
+  direct?: DirectMode;
 }) {
   const me = useMe();
   const navigate = useNavigate();
   const headingId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const panel = useRef<HTMLElement>(null);
-  const thread = useQuery(q.thread(board, id));
+  const pages = useThreadPages({ board, id, highlight, me: me.actor });
+  const thread = pages.head;
   const data = thread.data;
   const [scrolled, setScrolled] = useState(false);
   // The context strip sits right under the header and draws the line itself.
@@ -157,7 +266,7 @@ export function ThreadView({
   const rootId = data?.root.id;
   const misaddressed = rootId !== undefined && rootId !== id;
   useEffect(() => {
-    if (!misaddressed || rootId === undefined) return;
+    if (!misaddressed || rootId === undefined || direct) return;
     void navigate({
       to: ".",
       search: (data?.root.channel === null ? taskSearch : threadSearch)(
@@ -166,61 +275,103 @@ export function ThreadView({
       ),
       replace: true,
     });
-  }, [misaddressed, rootId, highlight, id, navigate, data?.root.channel]);
+  }, [misaddressed, rootId, highlight, id, navigate, data?.root.channel, direct]);
+
+  // Files dropped anywhere on the panel go to its composer's tray, when you may reply here.
+  const filesEnabled = useFilesEnabled();
+  const replyTarget = data && !misaddressed ? { board, root: data.root.id } : null;
+  const drop = useFileDrop({
+    label: "Drop files to attach",
+    enabled: filesEnabled && replyTarget !== null && data?.rights.post === true,
+    onFiles: (picked) => {
+      if (replyTarget) uploads.attach(draftKeyFor(replyTarget), board, picked);
+    },
+  });
 
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     // Keys from menus and pickers (rendered outside the panel) are theirs to handle.
     const inside = event.target instanceof Node && event.currentTarget.contains(event.target);
-    if (event.key !== "Escape" || event.defaultPrevented || !inside || isEditable(event.target)) {
+    if (
+      direct ||
+      event.key !== "Escape" ||
+      event.defaultPrevented ||
+      !inside ||
+      isEditable(event.target)
+    ) {
       return;
     }
     event.preventDefault();
     onClose();
   };
 
+  // An open task takes S, P, A, L and I (features/tasks/task-keys.ts), also with nothing
+  // focused: the letters stay out of the reply box.
+  const taskKeys =
+    data?.root.task && !data.root.deleted && !misaddressed
+      ? {
+          "data-task-target": taskTargetKey("panel", board, data.root.id),
+          ...(data.rights.post ? { "data-surface-launcher-keys": TASK_PANEL_KEYS } : {}),
+        }
+      : {};
+
   return (
     <section
-      aria-labelledby={headingId}
-      className="flex h-full min-h-0 w-full min-w-0 flex-col bg-background"
+      // A conversation's page has no header, so its heading is not there to name the section.
+      {...(direct ? { "aria-label": direct.label } : { "aria-labelledby": headingId })}
+      className="relative flex h-full min-h-0 w-full min-w-0 flex-col bg-background"
       onKeyDown={onKeyDown}
       ref={panel}
+      {...taskKeys}
+      {...drop.dropProps}
     >
-      <ThreadHeader
-        board={board}
-        channel={data?.root.channel ?? null}
-        headingId={headingId}
-        headingRef={heading}
-        onClose={onClose}
-        root={rootId ?? id}
-        scrolled={scrolled && !stripShown}
-        title={
-          data?.root.task
-            ? taskTitle(data.root)
-            : data
-              ? (data.root.title ?? (titleOf(data.root.text) || "Untitled thread"))
-              : "Thread"
-        }
-        message={data?.root}
-        rights={data?.rights}
-        task={
-          data?.root.task && !data.root.deleted
-            ? { root: data.root, rights: data.rights }
-            : undefined
-        }
-      />
+      {drop.overlay}
+      {direct ? null : (
+        <ThreadHeader
+          board={board}
+          channel={data?.root.channel ?? null}
+          headingId={headingId}
+          headingRef={heading}
+          onBack={onBack}
+          onClose={onClose}
+          root={rootId ?? id}
+          scrolled={scrolled && !stripShown}
+          title={
+            data?.root.task
+              ? taskTitle(data.root)
+              : data
+                ? (data.root.title ?? (titleOf(data.root.text) || "Untitled thread"))
+                : task
+                  ? "Task"
+                  : "Thread"
+          }
+          message={data?.root}
+          rights={data?.rights}
+          task={
+            data?.root.task && !data.root.deleted
+              ? { root: data.root, canEdit: data.rights.post }
+              : undefined
+          }
+        />
+      )}
       {thread.isError && data === undefined ? (
         <ErrorState
           className="flex-1"
           error={thread.error}
           onClose={onClose}
           onRetry={() => void thread.refetch()}
-          title="Couldn't load this thread"
+          title={
+            direct
+              ? "Couldn't load this conversation"
+              : task
+                ? "Couldn't load this task"
+                : "Couldn't load this thread"
+          }
         />
       ) : data === undefined || misaddressed ? (
         <RowSkeleton
           className={cn(PANEL_INSET_CLASS, "pt-2")}
           count={3}
-          label="Loading thread"
+          label={direct ? "Loading messages" : task ? "Loading task" : "Loading thread"}
           variant="message"
         />
       ) : data === null ? (
@@ -230,29 +381,46 @@ export function ThreadView({
               <EmptyMedia variant="icon">
                 <MessageSquareOffIcon />
               </EmptyMedia>
-              <EmptyTitle>Thread not found</EmptyTitle>
+              <EmptyTitle>
+                {direct ? "Conversation not found" : task ? "Task not found" : "Thread not found"}
+              </EmptyTitle>
               <EmptyDescription>
-                Message #{id} was deleted, or it is in a channel you can't read.
+                {direct
+                  ? "It may have been removed, or you are not in it."
+                  : task
+                    ? `Task #${id} was deleted, or it does not exist.`
+                    : `Message #${id} was deleted, or it is in a channel you can't read.`}
               </EmptyDescription>
             </EmptyHeader>
           </Empty>
         </div>
+      ) : !pages.ready || pages.window === null ? (
+        <RowSkeleton
+          className={cn(PANEL_INSET_CLASS, "pt-2")}
+          count={3}
+          label="Loading thread"
+          variant="message"
+        />
       ) : (
+        // A jump to other replies starts a fresh list (a new generation). Appended pages follow
+        // the end only once the newest reply is loaded.
         <MessageScrollerProvider
-          autoScroll
+          autoScroll={pages.next === null}
           defaultScrollPosition="start"
           scrollEdgeThreshold={PANEL_END_PADDING_PX}
           scrollPreviousItemPeek={0}
-          key={data.root.id}
+          key={`${data.root.id}:${pages.window.generation}`}
         >
           <ThreadBody
             board={board}
+            direct={direct}
             focusHeading={() => heading.current?.focus({ preventScroll: true })}
             highlight={highlight}
             me={me}
             onClose={onClose}
             onScrolledChange={setScrolled}
             onStripChange={setStripShown}
+            pages={pages}
             thread={data}
           />
         </MessageScrollerProvider>
@@ -264,15 +432,21 @@ export function ThreadView({
 function ThreadBody({
   board,
   thread,
+  pages,
   me,
   highlight,
   focusHeading,
   onClose,
   onScrolledChange,
   onStripChange,
+  direct,
 }: {
   board: string;
+  direct: DirectMode | undefined;
+  /** The newest page: the root, rights, links and reply count. */
   thread: ThreadData;
+  /** The replies loaded around where the panel opened. */
+  pages: ThreadPages;
   me: Me;
   highlight: string | undefined;
   focusHeading: () => void;
@@ -290,7 +464,8 @@ function ThreadBody({
   const visibility = useMessageScrollerVisibility();
   // True while the newest reply is below the fold, which is exactly when the pill shows.
   const { end: belowFold } = useMessageScrollerScrollable();
-  const scrollMask = panelScrollMask(belowFold ? PANEL_PILL_FADE_PX : PANEL_BOTTOM_FADE_PX);
+  const pillShown = belowFold || pages.next !== null;
+  const scrollMask = panelScrollMask(pillShown ? PANEL_PILL_FADE_PX : PANEL_BOTTOM_FADE_PX);
   const markThreadRead = useMarkThreadRead();
   const root = thread.root;
   const openingKey = root.task && !root.deleted ? "task" : "root";
@@ -298,17 +473,69 @@ function ThreadBody({
   const [linkedLabelVisible, setLinkedLabelVisible] = useState(false);
   const rootN = messageNumber(root);
   const rights = thread.rights;
+  // The link picker suggests the threads and tasks opened last (features/links/recent-roots.ts).
+  useRememberOpened(board, root.deleted || isPendingId(root.id) ? null : root.id);
+  const taskOpening = Boolean(root.task) && !root.deleted;
+  // Every row of the Linked section, the private blockers and blocked tasks included.
+  const linkedTotal =
+    thread.links.length +
+    thread.needs.length +
+    thread.dependents.length +
+    (thread.privateNeeds?.length ?? 0) +
+    (thread.privateDependents?.length ?? 0);
+  const canLink = rights.post && !root.deleted;
 
-  const replies = useMemo(() => orderMessages(thread.replies), [thread.replies]);
+  const replies = pages.replies;
   const newest = Math.max(rootN ?? 0, newestNumber(replies) ?? 0) || null;
-  // The "New" line: your mark when the panel opened. It stays put while you read, as in the
-  // channel; "Mark unread from here" moves it.
-  const [newAfter, setNewAfter] = useState<number | null>(() =>
-    newAfterMark(thread.readThrough, newest),
+  // The window reaches back to the opening post, and down to the newest reply.
+  const showOpening = pages.older === null;
+  // Mod+Shift+L works wherever the panel is scrolled: it loads the opening (and the Linked
+  // section with it) first when a long thread or task opened at its latest reply.
+  const linkMenu = useLinkShortcut({
+    enabled: canLink,
+    openingLoaded: showOpening,
+    loadOpening: pages.jumpToStart,
+  });
+  // A task's Linked section holds its blockers too, and sits in the task's body (TaskDetails).
+  const linked = (
+    <LinkedSection
+      board={board}
+      root={pickedThread(thread)}
+      links={thread.links}
+      relations={
+        root.task
+          ? {
+              blockedBy: thread.needs,
+              blocking: thread.dependents,
+              privateBlockedBy: thread.privateNeeds,
+              privateBlocking: thread.privateDependents,
+            }
+          : null
+      }
+      canLink={canLink}
+      canCreateTask
+      menuRef={linkMenu}
+    />
   );
+  const atLiveEnd = pages.next === null;
+  // The "New" line: your mark when the panel opened (use-thread-pages.ts). It is drawn only
+  // while the loaded replies reach back to it, so it never lands on the first loaded row.
+  const caughtUp = pages.unreadOlder === 0;
+  const newAfter = caughtUp ? pages.newAfter : null;
   const rows = useMemo(
     () => buildTimeline(replies, { timeZone: zone, newAfter, me: me.actor }),
     [replies, zone, newAfter, me.actor],
+  );
+  // The task's history between the loaded replies: from the first loaded reply (or the start,
+  // with the opening post loaded) to the last (or now, at the live end).
+  const taskEvents = root.task && !root.deleted ? thread.taskEvents : undefined;
+  const items = useMemo(
+    () =>
+      mergeTaskHistory(rows, taskEvents ?? [], {
+        from: showOpening ? null : (rows[0]?.message.createdAt ?? Number.POSITIVE_INFINITY),
+        to: atLiveEnd ? null : (rows.at(-1)?.message.createdAt ?? Number.NEGATIVE_INFINITY),
+      }),
+    [rows, taskEvents, showOpening, atLiveEnd],
   );
   const byKey = useMemo(() => {
     const map = new Map<string, TimelineMessage>(rows.map((row) => [row.key, row.message]));
@@ -340,6 +567,22 @@ function ThreadBody({
     if (ownPendingKey !== null) scrollToEnd({ behavior: "smooth" });
   }, [ownPendingKey, scrollToEnd]);
 
+  // Messages sent while their files upload show after the replies until their pending row is
+  // there (the same React key), or their post fails into a failed row.
+  const failed = useFailedSends({ board, root: root.id });
+  const allWaiting = useWaitingSends(draftKeyFor({ board, root: root.id }));
+  const waiting = useMemo(() => {
+    const stored = new Set(rows.map((row) => row.key));
+    const refused = new Set(failed.map((send) => send.key));
+    return allWaiting.filter(
+      (send) => !stored.has(send.key) && !(send.status === "sending" && refused.has(send.key)),
+    );
+  }, [allWaiting, rows, failed]);
+  const lastWaitingKey = waiting.at(-1)?.key ?? null;
+  useEffect(() => {
+    if (lastWaitingKey !== null) scrollToEnd({ behavior: "smooth" });
+  }, [lastWaitingKey, scrollToEnd]);
+
   // Sets the opening position once, so later replies never pull the view.
   const [anchorArmed, setAnchorArmed] = useState(true);
 
@@ -360,18 +603,49 @@ function ThreadBody({
     },
     { wait: 500, onUnmount: (debouncer) => debouncer.flush() },
   );
+  // While unread replies sit above the loaded ones, the mark waits: moving it would mark them read.
   useEffect(() => {
-    if (!anchorArmed && active && !holdRead && highestSeen !== null) markSoon(highestSeen);
-  }, [anchorArmed, active, holdRead, highestSeen, markSoon]);
+    if (!anchorArmed && active && !holdRead && caughtUp && highestSeen !== null)
+      markSoon(highestSeen);
+  }, [anchorArmed, active, holdRead, caughtUp, highestSeen, markSoon]);
+
+  // Which replies are on screen, so pages far from it stop refetching. When only the items
+  // above the replies show (the opening post, Linked, the divider), the root's number stands in,
+  // so the first page stays live and the rest go idle.
+  const visibleNumbers = visibility.visibleMessageIds
+    .map((key) => {
+      const message = byKey.get(key);
+      return key === "root" || key === "task" || !message ? null : messageNumber(message);
+    })
+    .filter((n) => n !== null);
+  const onlyAbove =
+    visibleNumbers.length === 0 &&
+    visibility.visibleMessageIds.some(
+      (key) => !key.startsWith("retry-") && !key.startsWith("event:"),
+    );
+  if (onlyAbove && rootN !== null) visibleNumbers.push(rootN);
+  const lowestShown = visibleNumbers.length > 0 ? Math.min(...visibleNumbers) : null;
+  const highestShown = visibleNumbers.length > 0 ? Math.max(...visibleNumbers) : null;
+  const { showRange } = pages;
+  useEffect(() => {
+    showRange(lowestShown === null || highestShown === null ? null : [lowestShown, highestShown]);
+  }, [lowestShown, highestShown, showRange]);
 
   // A linked message: scroll to it, flash it, then drop ?message so a reload does not repeat it.
   const target =
     highlight === undefined
       ? undefined
       : highlight === root.id
-        ? { key: "root", id: root.id }
+        ? showOpening
+          ? { key: "root", id: root.id }
+          : undefined
         : rows.find((row) => row.message.id === highlight);
   const targetKey = target?.key ?? null;
+  // A new ?message that is not loaded reopens the window around it.
+  const { openAt } = pages;
+  useEffect(() => {
+    if (!anchorArmed && highlight !== undefined && targetKey === null) openAt(highlight);
+  }, [anchorArmed, highlight, targetKey, openAt]);
   const [flashKey, setFlashKey] = useState<string | null>(null);
   if (targetKey !== null && flashKey !== targetKey && highlight !== undefined)
     setFlashKey(targetKey);
@@ -418,12 +692,27 @@ function ThreadBody({
     const key = anchorKey === "root" ? parentKey : anchorKey;
     const anchor = items.find((node) => node.dataset.messageId === key);
     const latest = items.find((node) => node.dataset.messageId === lastKey) ?? parent;
-    if (!parent) {
-      scrollToEnd();
-      return;
-    }
     const offset = (node: HTMLElement) =>
       node.getBoundingClientRect().top - port.getBoundingClientRect().top + port.scrollTop;
+    // The opening post is not loaded: place the anchor alone, under the context strip.
+    if (!parent) {
+      const maxScroll = Math.max(0, port.scrollHeight - port.clientHeight);
+      const top = openingScrollTopWithoutParent({
+        anchorTop: anchor ? offset(anchor) : null,
+        height: port.clientHeight,
+        maxScroll,
+        linked,
+      });
+      if (!anchor || top === maxScroll) scrollToEnd();
+      else {
+        const padding = Number.parseFloat(getComputedStyle(list).paddingTop) || 0;
+        scrollToMessage(anchor.dataset.messageId!, {
+          align: "start",
+          scrollMargin: offset(anchor) - top - padding,
+        });
+      }
+      return;
+    }
     const author = parent.querySelector<HTMLElement>(
       "[data-timeline-row] > div:nth-child(2) > div:first-child",
     );
@@ -476,20 +765,25 @@ function ThreadBody({
       scrolledFor.current = targetKey;
       positionThread(targetKey, true);
     }
-    void navigate({ to: ".", search: (prev) => ({ ...prev, message: undefined }), replace: true });
-  }, [anchorArmed, highlight, targetKey, positionThread, navigate]);
+    const param = direct?.highlightParam ?? "message";
+    void navigate({ to: ".", search: (prev) => ({ ...prev, [param]: undefined }), replace: true });
+  }, [anchorArmed, highlight, targetKey, positionThread, navigate, direct?.highlightParam]);
   useEffect(() => {
     if (flashKey === null) return;
     const timer = window.setTimeout(() => setFlashKey(null), FLASH_MS);
     return () => window.clearTimeout(timer);
   }, [flashKey]);
   const anchorKey = targetKey ?? rows.find((row) => row.unread)?.key ?? null;
+  // Jump to latest lands at the end and the opening post's link at the top, whatever is unread.
+  const focus = pages.window?.focus ?? "auto";
   useEffect(() => {
     if (!anchorArmed) return;
     let second = 0;
     const first = requestAnimationFrame(() => {
       second = requestAnimationFrame(() => {
-        positionThread(anchorKey, targetKey !== null);
+        if (focus === "latest" && targetKey === null) scrollToEnd();
+        else if (focus === "start" && targetKey === null) scrollToStart();
+        else positionThread(anchorKey, targetKey !== null);
         if (targetKey !== null) scrolledFor.current = targetKey;
         setAnchorArmed(false);
       });
@@ -498,14 +792,98 @@ function ThreadBody({
       cancelAnimationFrame(first);
       cancelAnimationFrame(second);
     };
-  }, [anchorArmed, anchorKey, targetKey, positionThread]);
+  }, [anchorArmed, anchorKey, targetKey, positionThread, focus, scrollToEnd, scrollToStart]);
 
-  // Screen readers hear replies from others as they arrive.
+  // A page loads only when you scroll toward an edge of the shown replies and come within
+  // LOAD_MARGIN_PX of it, once per approach (watchEdges in thread-pages-model.ts). An approach
+  // made while a shown page is still loading waits, and gets its page once there is room, even
+  // when you are already at the very top or bottom and cannot scroll on. A page landing never
+  // loads one by itself, so a panel left alone loads nothing.
+  const { loadOlder, loadNewer, loading, canTrim, trim, failedOlder, failedNewer, retryEdge } =
+    pages;
+  const roomOlder = !showOpening && !loading;
+  const roomNewer = !atLiveEnd && !loading;
+  const edges = useRef<EdgeWatch | null>(null);
+  useEffect(() => {
+    const port = viewport.current;
+    if (!anchorArmed && port) edges.current = watchEdges(null, scrollSample(port), NO_ROOM).watch;
+  }, [anchorArmed]);
+  const checkEdges = (port: HTMLElement, settled: boolean) => {
+    const room = { older: roomOlder, newer: roomNewer };
+    const { watch, load } = watchEdges(edges.current, scrollSample(port), room, { settled });
+    edges.current = watch;
+    if (load === "older") loadOlder();
+    else if (load === "newer") loadNewer();
+  };
+  const onListScroll = (port: HTMLElement) => {
+    onScrolledChange(port.scrollTop > 0);
+    if (!anchorArmed) checkEdges(port, false);
+  };
+  // Room came back (the loading page landed): an approach still waiting loads its page now.
+  const settleEdges = useStableCallback(() => {
+    const port = viewport.current;
+    if (!anchorArmed && port && edges.current !== null) checkEdges(port, true);
+  });
+  useEffect(() => {
+    if (roomOlder || roomNewer) settleEdges();
+  }, [roomOlder, roomNewer, settleEdges]);
+  // A failed edge page no longer spends its approach: the next scroll toward it, or its Try again
+  // row, asks for it again.
+  useEffect(() => {
+    if (failedOlder) edges.current = reopenEdge(edges.current, "older");
+  }, [failedOlder]);
+  useEffect(() => {
+    if (failedNewer) edges.current = reopenEdge(edges.current, "newer");
+  }, [failedNewer]);
+
+  // Pages far off screen stop showing once you settle. The reply at the top of the screen keeps
+  // its place while the pages above it go: the layout effect runs after every commit and acts only
+  // on the one that let them go.
+  const keepAt = useRef<{ key: string; top: number } | null>(null);
+  const firstOnScreen = visibility.visibleMessageIds[0];
+  useEffect(() => {
+    if (anchorArmed || !canTrim) return;
+    const port = viewport.current;
+    const node = firstOnScreen === undefined ? undefined : itemFor(content.current, firstOnScreen);
+    keepAt.current =
+      port && node && firstOnScreen !== undefined
+        ? {
+            key: firstOnScreen,
+            top: node.getBoundingClientRect().top - port.getBoundingClientRect().top,
+          }
+        : null;
+    trim();
+  }, [anchorArmed, canTrim, trim, firstOnScreen]);
+  useLayoutEffect(() => {
+    const keep = keepAt.current;
+    const port = viewport.current;
+    if (keep === null || !port) return;
+    keepAt.current = null;
+    const node = itemFor(content.current, keep.key);
+    if (node) {
+      const shift = node.getBoundingClientRect().top - port.getBoundingClientRect().top - keep.top;
+      if (Math.abs(shift) >= 1) port.scrollTop += shift;
+    }
+    edges.current = rebaseEdges(edges.current, scrollSample(port));
+  });
+
+  // "N unread replies above" is spoken once when it appears.
+  const unreadAbove = pages.unreadOlder > 0;
+  useEffect(() => {
+    if (unreadAbove)
+      announce("Unread replies above. Jump to the first one from the bar.", "unread-above");
+  }, [unreadAbove]);
+
+  // Screen readers hear replies from others as they arrive; a page of older or newer replies
+  // loading is not news.
   const announcedThrough = useRef<number | null>(newest);
+  const wasAtLiveEnd = useRef(atLiveEnd);
   useEffect(() => {
     const seen = announcedThrough.current;
+    const live = wasAtLiveEnd.current && atLiveEnd;
     announcedThrough.current = newest;
-    if (seen === null || newest === null || newest <= seen) return;
+    wasAtLiveEnd.current = atLiveEnd;
+    if (!live || seen === null || newest === null || newest <= seen) return;
     const fresh = replies.filter((reply) => {
       const n = messageNumber(reply);
       return n !== null && n > seen && reply.author.actor !== me.actor;
@@ -517,25 +895,33 @@ function ThreadBody({
     } else if (fresh.length > 1) {
       announce(`${fresh.length} new replies`, "thread-view");
     }
-  }, [newest, replies, me.actor, names]);
+  }, [newest, replies, me.actor, names, atLiveEnd]);
 
   const markUnread = (message: { id: string }) => {
     const n = Number(message.id);
     if (!Number.isInteger(n) || rootN === null) return;
     cancelMark();
     markThreadRead({ board, root: rootN, through: n, unread: true });
-    setNewAfter(n - 1);
+    pages.setNewAfter(n - 1);
     setHoldRead(true);
   };
 
   // The header's scroll border belongs to this thread's list; the next thread starts without it.
   useEffect(() => () => onScrolledChange(false), [onScrolledChange]);
-  useEffect(() => onStripChange(openingHidden), [openingHidden, onStripChange]);
+  // The strip stands in for the opening post while it is scrolled away or not loaded yet. While
+  // it is not loaded, it also counts as hidden, so the frame it first renders in keeps the strip
+  // until it is measured, rather than blinking it off.
+  if (!showOpening && !openingHidden) setOpeningHidden(true);
+  // A direct message conversation has no opening post to stand in for.
+  const stripShown = !direct && (!showOpening || openingHidden);
+  useEffect(() => onStripChange(stripShown), [stripShown, onStripChange]);
   useEffect(() => () => onStripChange(false), [onStripChange]);
 
   // Observe the whole opening item, rather than the author line: a long post is still context.
   // The strip overlays the viewport, so appearing never changes the scroller's geometry.
+  // The opening post renders once the first page is loaded.
   useEffect(() => {
+    if (!showOpening) return;
     const port = viewport.current;
     const opening = content.current?.querySelector<HTMLElement>(
       `[data-message-id="${openingKey}"]`,
@@ -556,10 +942,10 @@ function ThreadBody({
     observer.observe(opening);
     update();
     return () => observer.disconnect();
-  }, [openingKey]);
+  }, [openingKey, showOpening]);
 
   useEffect(() => {
-    if (thread.links.length === 0) return;
+    if (!showOpening || linkedTotal === 0) return;
     const port = viewport.current;
     const label = content.current?.querySelector<HTMLElement>(
       '[data-panel-section-label="linked"]',
@@ -582,16 +968,18 @@ function ThreadBody({
       observer.disconnect();
       port.removeEventListener("scroll", update);
     };
-  }, [thread.links.length]);
+  }, [linkedTotal, showOpening]);
 
   const jumpToLinked = () => {
     const port = viewport.current;
     const list = content.current;
     const label = list?.querySelector<HTMLElement>('[data-panel-section-label="linked"]');
     const item = label?.closest<HTMLElement>("[data-message-id]");
-    if (!port || !list || !label || !item) return;
+    // A task's Linked section sits in its body (the "task" item), a thread's in its own item.
+    const itemId = item?.getAttribute("data-message-id");
+    if (!port || !list || !label || !item || !itemId) return;
     const padding = Number.parseFloat(getComputedStyle(list).paddingTop) || 0;
-    scrollToMessage("linked", {
+    scrollToMessage(itemId, {
       align: "start",
       scrollMargin:
         CONTEXT_STRIP_PX +
@@ -601,9 +989,8 @@ function ThreadBody({
     });
   };
 
-  const failed = useFailedSends({ board, root: root.id });
-  const count = replies.length;
-  const countLabel = `${count.toLocaleString("en-US")}${thread.truncated ? "+" : ""} ${count === 1 ? "reply" : "replies"}`;
+  const count = Math.max(thread.replyCount, replies.length);
+  const countLabel = `${count.toLocaleString("en-US")} ${count === 1 ? "reply" : "replies"}`;
 
   return (
     <TimelineActionsProvider
@@ -613,10 +1000,14 @@ function ThreadBody({
       me={me}
       onMarkUnread={markUnread}
       rights={rights}
+      {...(direct ? { linkTo: direct.linkTo } : {})}
     >
       <div className="relative flex min-h-0 flex-1 flex-col">
         <MessageScroller>
           <MessageScrollerViewport
+            // Named apart from the channel's list beside it ("Messages" by default), so the page has
+            // no two regions with the same name.
+            aria-label={direct ? "Messages" : root.task && !root.deleted ? "Task chat" : "Thread"}
             // The shared viewport mask fades 24px under the header, which left a ghost row there.
             // Panels have no top fade (the header's border marks the scroll) and a 12px bottom fade.
             style={{
@@ -625,12 +1016,12 @@ function ThreadBody({
               maskImage: scrollMask,
               WebkitMaskImage: scrollMask,
             }}
-            onScroll={(event) => onScrolledChange(event.currentTarget.scrollTop > 0)}
-            preserveScrollOnPrepend={false}
+            onScroll={(event) => onListScroll(event.currentTarget)}
             ref={viewport}
           >
             <MessageScrollerContent
-              aria-label="Thread messages"
+              aria-busy={loading || undefined}
+              aria-label={direct ? "Direct messages" : "Thread messages"}
               className={cn(
                 "justify-start gap-0 pt-3 after:hidden",
                 anchorArmed && "[&>[data-slot=message-scroller-item]]:[content-visibility:visible]",
@@ -641,19 +1032,45 @@ function ThreadBody({
               // Keep the final line clear of both the pill and the bottom mask.
               style={{ paddingBottom: PANEL_END_PADDING_PX }}
             >
-              {root.task && !root.deleted ? (
+              {/* A feed holds only articles (axe's aria-required-children): each item that is not a
+                  message sits in an article of its own. */}
+              {failedOlder ? (
                 <MessageScrollerItem
+                  aria-label="Earlier replies"
+                  className={cn("min-w-0", PANEL_INSET_CLASS)}
+                  messageId="retry-older"
+                  role="article"
+                >
+                  <PageRetryRow onRetry={() => retryEdge("older")} side="older" />
+                </MessageScrollerItem>
+              ) : null}
+              {!showOpening ? null : direct ? (
+                <MessageScrollerItem
+                  aria-label="Start of the conversation"
+                  className={cn("min-w-0", PANEL_INSET_CLASS)}
+                  messageId="intro"
+                  role="article"
+                >
+                  {direct.intro}
+                </MessageScrollerItem>
+              ) : root.task && !root.deleted ? (
+                <MessageScrollerItem
+                  aria-label="Task details"
                   className={cn(
                     "min-w-0",
                     flashKey === "root" && "animate-message-flash rounded-lg",
                   )}
                   messageId="task"
+                  role="article"
                 >
                   <TaskDetails
-                    embedded
                     board={board}
-                    rights={rights}
+                    canEdit={rights.post}
+                    linked={linked}
                     root={root}
+                    runCard={
+                      <RunCard canPost={rights.post} root={root} taskEvents={thread.taskEvents} />
+                    }
                     task={root.task}
                   />
                   <div className={cn(PANEL_INSET_CLASS)}>
@@ -670,68 +1087,97 @@ function ThreadBody({
                   />
                 </MessageScrollerItem>
               )}
-              <MessageScrollerItem
-                className={cn(
-                  "min-w-0",
-                  PANEL_INSET_CLASS,
-                  root.task && !root.deleted ? "pt-2" : "pt-3",
-                )}
-                messageId="linked"
-              >
-                <LinkedSection
-                  board={board}
-                  root={root.id}
-                  links={thread.links}
-                  canLink={rights.post && !root.deleted}
-                  createTask={
-                    root.task
-                      ? undefined
-                      : { title: root.title ?? (titleOf(root.text) || "Untitled thread") }
-                  }
-                  channel={root.channel}
-                />
-              </MessageScrollerItem>
-              {count > 0 ? (
+              {showOpening && !direct && !taskOpening ? (
                 <MessageScrollerItem
+                  aria-label="Linked items"
+                  className={cn("min-w-0 pt-3", PANEL_INSET_CLASS)}
+                  messageId="linked"
+                  role="article"
+                >
+                  {linked}
+                </MessageScrollerItem>
+              ) : null}
+              {showOpening && count > 0 && !direct ? (
+                <MessageScrollerItem
+                  aria-label={countLabel}
                   className={cn("min-w-0", PANEL_INSET_CLASS)}
                   messageId="replies-divider"
+                  role="article"
                 >
                   <div className="scroll-mt-11" data-panel-section-label="replies">
                     <TimelineDivider label={countLabel} />
                   </div>
-                  {thread.truncated ? (
-                    <p className="pb-1 text-center text-2xs text-muted-foreground">
-                      Showing the latest {THREAD_REPLY_LIMIT.toLocaleString("en-US")} replies.
-                    </p>
-                  ) : null}
                 </MessageScrollerItem>
               ) : null}
-              {rows.map((row, index) => (
+              {[
+                ...items.map((item, index) => {
+                  const previous = items[index - 1];
+                  if (item.kind === "history") {
+                    return (
+                      <MessageScrollerItem
+                        className={cn(ROW_ITEM, previous?.kind === "history" ? "pt-0" : "pt-2")}
+                        key={item.entry.key}
+                        messageId={item.entry.key}
+                        role="article"
+                      >
+                        <TaskHistoryRow entry={item.entry} />
+                      </MessageScrollerItem>
+                    );
+                  }
+                  const { row } = item;
+                  // A history row breaks a group: the next reply shows its author again.
+                  const grouped = row.grouped && previous?.kind !== "history";
+                  return (
+                    <MessageScrollerItem
+                      className={cn(
+                        ROW_ITEM,
+                        grouped
+                          ? row.unread ||
+                            index === 0 ||
+                            (previous?.kind === "message" && previous.row.grouped)
+                            ? "pt-1"
+                            : "pt-0.5"
+                          : !row.unread && index > 0 && "pt-3",
+                      )}
+                      key={row.key}
+                      messageId={row.key}
+                    >
+                      {row.unread ? (
+                        <div className="scroll-mt-11" data-panel-section-label="new">
+                          <UnreadDivider />
+                        </div>
+                      ) : null}
+                      <MessageRow
+                        flash={flashKey === row.key}
+                        grouped={grouped}
+                        message={row.message}
+                        tabStop={row.key === lastKey}
+                      />
+                    </MessageScrollerItem>
+                  );
+                }),
+                // One list with the replies, so a waiting send's item stays mounted when its
+                // pending row takes its key.
+                ...waiting.map((send) => (
+                  <MessageScrollerItem
+                    className={cn(ROW_ITEM, "pt-3")}
+                    key={send.key}
+                    messageId={send.key}
+                  >
+                    <WaitingRow actor={me.actor} onPutBack={putBackWaitingSend} send={send} />
+                  </MessageScrollerItem>
+                )),
+              ]}
+              {failedNewer ? (
                 <MessageScrollerItem
-                  className={cn(
-                    ROW_ITEM,
-                    row.grouped
-                      ? row.unread || index === 0 || rows[index - 1]?.grouped
-                        ? "pt-1"
-                        : "pt-0.5"
-                      : !row.unread && index > 0 && "pt-3",
-                  )}
-                  key={row.key}
-                  messageId={row.key}
+                  aria-label="Later replies"
+                  className={cn("min-w-0", PANEL_INSET_CLASS)}
+                  messageId="retry-newer"
+                  role="article"
                 >
-                  {row.unread ? (
-                    <div className="scroll-mt-11" data-panel-section-label="new">
-                      <UnreadDivider />
-                    </div>
-                  ) : null}
-                  <MessageRow
-                    flash={flashKey === row.key}
-                    grouped={row.grouped}
-                    message={row.message}
-                    tabStop={row.key === lastKey}
-                  />
+                  <PageRetryRow onRetry={() => retryEdge("newer")} side="newer" />
                 </MessageScrollerItem>
-              ))}
+              ) : null}
               {failed.map((send) => (
                 <MessageScrollerItem
                   className={cn("min-w-0 pt-2", PANEL_INSET_CLASS)}
@@ -743,16 +1189,25 @@ function ThreadBody({
               ))}
             </MessageScrollerContent>
           </MessageScrollerViewport>
-          <PanelScrollPill newCount={unseenCount} />
+          <PanelScrollPill
+            atLiveEnd={atLiveEnd}
+            newCount={unseenCount + pages.unreadNewer}
+            onJump={pages.jumpToLatest}
+          />
         </MessageScroller>
-        {openingHidden ? (
+        <UnreadAboveBar
+          count={pages.unreadOlder}
+          onJump={pages.jumpToUnread}
+          top={stripShown ? CONTEXT_STRIP_PX : 0}
+        />
+        {stripShown ? (
           <ContextStrip
             opening={
               root.task
                 ? {
                     kind: "task",
                     title: taskTitle(root),
-                    state: root.task.state,
+                    state: root.task.status,
                   }
                 : {
                     kind: "thread",
@@ -761,13 +1216,14 @@ function ThreadBody({
                     preview: titleOf(root.text),
                   }
             }
-            linkCount={thread.links.length}
-            showLinked={thread.links.length > 0 && !linkedLabelVisible}
+            linkCount={linkedTotal}
+            showLinked={linkedTotal > 0 && !linkedLabelVisible}
             onOpening={() => {
-              scrollToStart();
+              if (showOpening) scrollToStart();
+              else pages.jumpToStart();
               focusHeading();
             }}
-            onLinked={jumpToLinked}
+            onLinked={showOpening ? jumpToLinked : pages.jumpToStart}
           />
         ) : null}
       </div>
@@ -779,18 +1235,36 @@ function ThreadBody({
           PANEL_INSET_CLASS,
         )}
         style={{ scrollbarGutter: "stable", paddingTop: COMPOSER_GAP_PX }}
+        onInput={direct?.onType}
       >
-        <Composer
-          autoFocus
-          // Esc in an empty reply box closes the thread, as the close button's tooltip says.
-          onEscape={({ empty }) => {
-            if (!empty) return false;
-            onClose();
-            return true;
-          }}
-          placeholder={root.task ? "Comment on task…" : "Reply in thread…"}
-          target={{ board, root: root.id }}
-        />
+        {direct?.status}
+        {root.task && !direct ? <RunReplyNote root={root} /> : null}
+        {direct?.blocked ? (
+          <ReadOnlyComposer text={direct.blocked} />
+        ) : (
+          <Composer
+            // A task opens without the cursor in its reply box, so S, P, A, L and I change it at
+            // once (features/tasks/task-keys.ts); a click, Tab or typing another letter starts a reply.
+            autoFocus={!root.task}
+            // Esc in an empty reply box closes the thread, as the close button's tooltip says. A
+            // direct message conversation is a page, not a panel: Esc leaves it open.
+            onEscape={({ empty }) => {
+              if (!empty || direct) return false;
+              onClose();
+              return true;
+            }}
+            placeholder={
+              direct ? direct.placeholder : root.task ? "Comment on task…" : "Reply in thread…"
+            }
+            target={{ board, root: root.id }}
+            {...(direct
+              ? { mentionScope: direct.mentions }
+              : root.task?.run
+                ? { mentionScope: { agent: root.task.run.actor } }
+                : {})}
+            {...(direct?.onSent ? { onSent: direct.onSent } : {})}
+          />
+        )}
       </div>
     </TimelineActionsProvider>
   );

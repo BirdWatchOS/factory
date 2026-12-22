@@ -1,5 +1,5 @@
-// Confirms a change that is hard to undo: delete, revoke, change a role, disable, release, fail,
-// cancel or reject. The title names the thing, the body says what happens, and Cancel has focus
+// Confirms a change that is hard to undo: delete, revoke, change a role, disable, cancel or
+// reject. The title names the thing, the body says what happens, and Cancel has focus
 // first so Enter never confirms by accident.
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
 import {
@@ -20,6 +20,7 @@ import { Spinner } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/s
 import { CircleAlertIcon } from "lucide-react";
 import { type ReactNode, useRef, useState } from "react";
 
+import { DestructiveButton } from "~/components/destructive-button";
 import { errorText } from "~/lib/board";
 
 export interface ConfirmDialogProps {
@@ -32,7 +33,10 @@ export interface ConfirmDialogProps {
   /** The confirm button's words: "Delete message". */
   confirmLabel: string;
   cancelLabel?: string;
-  /** A red confirm button. On by default; turn it off for changes that destroy nothing. */
+  /**
+   * A red confirm button (DestructiveButton: filled, in a red dark enough for its white words). On
+   * by default; turn it off for changes that destroy nothing.
+   */
   destructive?: boolean;
   /**
    * Runs on confirm. When it returns a promise, the dialog waits for it with a spinner, closes
@@ -105,15 +109,22 @@ export function ConfirmDialog({
           >
             {cancelLabel}
           </AlertDialogClose>
-          <Button
-            disabled={pending}
-            onClick={() => void confirm()}
-            variant={destructive ? "destructive" : "default"}
-            size="default"
-          >
-            {pending ? <Spinner className="size-4" /> : null}
-            {confirmLabel}
-          </Button>
+          {destructive ? (
+            <DestructiveButton disabled={pending} onClick={() => void confirm()} size="default">
+              {pending ? <Spinner className="size-4" /> : null}
+              {confirmLabel}
+            </DestructiveButton>
+          ) : (
+            <Button
+              disabled={pending}
+              onClick={() => void confirm()}
+              variant="default"
+              size="default"
+            >
+              {pending ? <Spinner className="size-4" /> : null}
+              {confirmLabel}
+            </Button>
+          )}
         </AlertDialogFooter>
       </AlertDialogPopup>
     </AlertDialog>

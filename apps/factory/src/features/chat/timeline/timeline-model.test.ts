@@ -214,7 +214,7 @@ describe("rich rows end a group", () => {
   it.each([
     { thread: { replies: 2 } },
     { reactions: { "👍": ["user:bo"] } },
-    { task: { state: "ready" } },
+    { task: { status: "todo" } },
   ])("restores the next author after %j", (extra) => {
     const rows = buildTimeline(
       [msg("1", "user:ana", T0, extra), msg("2", "user:ana", T0 + MINUTE)],

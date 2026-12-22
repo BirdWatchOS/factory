@@ -1,6 +1,6 @@
 /**
- * The runner's environment on a machine. Secrets (the Redis token and, for the API key auth
- * method, the model provider's API key) go in a root-only env file that systemd reads when it
+ * The runner's environment on a machine. Secrets (the Redis token, for the API key auth method
+ * the model provider's API key, and for a task run its board token) go in a root-only env file that systemd reads when it
  * starts the unit; the chat turn itself (TurnInput) holds no secret and goes by --setenv.
  */
 import type { TurnInput } from "../generic/types.ts";
@@ -39,7 +39,13 @@ export function runnerEnvFile(settings: {
   redisUrl: string;
   redisToken: string;
   apiKey: string | null;
+  /** A task run's token for the board's MCP server (FACTORY_BOARD_TOKEN), or none. */
+  boardToken?: string | null;
 }): string {
+  // A task run never gets a model provider's key (D150): its text steers the agent.
+  if (settings.boardToken && settings.apiKey !== null) {
+    throw new Error("A task run's runner never gets the API key.");
+  }
   const entries: [string, string][] = [
     ["UPSTASH_REDIS_REST_URL", settings.redisUrl],
     ["UPSTASH_REDIS_REST_TOKEN", settings.redisToken],
@@ -48,6 +54,7 @@ export function runnerEnvFile(settings: {
     ["PATH", AGENT_PATH],
   ];
   if (settings.apiKey !== null) entries.push(["ANTHROPIC_API_KEY", settings.apiKey]);
+  if (settings.boardToken) entries.push(["FACTORY_BOARD_TOKEN", settings.boardToken]);
   for (const [name, value] of entries) {
     if (!PLAIN_VALUE.test(value) || SPECIAL.test(value)) throw new EnvValueError(name);
   }
@@ -65,6 +72,7 @@ export function turnInputJson(order: RunOrder): string {
     cwd: sessionWorkDir(order.sessionId),
     ...(order.model !== null ? { model: order.model } : {}),
     authMethod: order.authMethod,
+    ...(order.board ? { board: order.board } : {}),
   };
   return JSON.stringify(input);
 }

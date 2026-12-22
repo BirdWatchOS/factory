@@ -11,6 +11,8 @@ import { useBoardMutation } from "~/data/mutations";
 import { addPendingPost, findMessage } from "~/data/optimistic";
 import { type ChannelInfo, type Mentionable, q, useMe } from "~/data/queries";
 import { useAddChannelMembers } from "~/features/channels/mutations";
+import { localFileViews } from "~/features/files/local-previews";
+import type { SendResult } from "~/features/files/waiting-sends";
 import { api, type FunctionArgs } from "~/lib/api";
 import { actorParts } from "~/lib/board";
 
@@ -92,7 +94,7 @@ function warnNotInChannel(
   actors: readonly string[],
 ): void {
   if (actors.length === 0 || where.channel === "") return;
-  const known = queryClient.getQueryData<Mentionable[]>(q.mentionables().queryKey) ?? [];
+  const known = queryClient.getQueryData<Mentionable[]>(q.mentionables(where.board).queryKey) ?? [];
   const names = [
     ...new Set(
       actors.map((actor) => known.find((m) => m.actor === actor)?.name ?? actorParts(actor).name),
@@ -179,9 +181,10 @@ export function useSendMutations(target: ComposerTarget) {
           board: a.board,
           channel: a.channel ?? (a.re ? replyChannel(store, a.board, a.re) : ""),
           re: a.re ?? null,
-          text: a.text,
+          text: a.text ?? "",
           ...(a.labels ? { labels: a.labels } : {}),
           idempotencyKey: a.idempotencyKey ?? "",
+          attachments: localFileViews(a.attachments),
         },
         me,
         Date.now(),
@@ -202,7 +205,7 @@ export function useSendMutations(target: ComposerTarget) {
             result.notInChannel ?? [],
           );
       },
-      onError: (_error, a) => restore(a.text, a.idempotencyKey),
+      onError: (_error, a) => restore(a.text ?? "", a.idempotencyKey),
     },
   );
   return { post };
@@ -211,18 +214,28 @@ export function useSendMutations(target: ComposerTarget) {
 export interface SendInput {
   text: string;
   idempotencyKey: string;
+  /** The IDs of the finished files it carries, in order. */
+  attachments?: string[];
 }
 
-/** Sends a message. Replies leave out `after`. */
-export function useSend(target: ComposerTarget): (input: SendInput) => void {
+/**
+ * Sends a message. Replies leave out `after`. The promise settles when the server answers; it
+ * never rejects (a refused send shows as a failed row), and says how it went, so a waiting
+ * send whose thread is not open can tell the person.
+ */
+export function useSend(target: ComposerTarget): (input: SendInput) => Promise<SendResult> {
   const queryClient = useQueryClient();
   const { post } = useSendMutations(target);
-  return ({ text, idempotencyKey }) => {
+  return async ({ text, idempotencyKey, attachments }) => {
     pruneSends(queryClient, target, idempotencyKey);
-    if ("root" in target) {
-      post.mutate({ board: target.board, re: String(target.root), text, idempotencyKey });
-    } else {
-      post.mutate({ board: target.board, channel: target.channel, text, idempotencyKey });
-    }
+    const files = attachments && attachments.length > 0 ? { attachments } : {};
+    const args: PostArgs =
+      "root" in target
+        ? { board: target.board, re: String(target.root), text, idempotencyKey, ...files }
+        : { board: target.board, channel: target.channel, text, idempotencyKey, ...files };
+    return await post.mutateAsync(args).then(
+      (): SendResult => ({ ok: true }),
+      (error: unknown): SendResult => ({ ok: false, error }),
+    );
   };
 }

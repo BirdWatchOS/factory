@@ -1,5 +1,5 @@
-// Activity folds into stories: events in a row about one thread (a task's claim, its replies,
-// its completion) become one row, headed by its latest substantive update. Pure, so the
+// Activity folds into stories: events in a row about one thread (a task's status changes, its replies,
+// its assignee) become one row, headed by its latest substantive update. Pure, so the
 // grouping is tested without a browser.
 import type { ActivityRow } from "~/lib/board";
 

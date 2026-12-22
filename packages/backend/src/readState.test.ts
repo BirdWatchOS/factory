@@ -248,7 +248,7 @@ test("marks find the board without its doc, and mark all read covers assigned ta
   const { task } = await ana.mutation(api.board.createTask, {
     board,
     title: "Fix the build",
-    for: "user:ana",
+    assignee: "user:ana",
   });
   await toan.mutation(api.board.post, { board, re: task.id, text: "Any news?" });
   let inbox = await ana.query(api.board.inbox, { board });

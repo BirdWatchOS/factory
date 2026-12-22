@@ -16,6 +16,7 @@
     "class-variance-authority": "^0.7.1",
     "lucide-react": "^0.564.0",
     "rehype-harden": "1.1.9",
+    "shiki": "4.6.0",
     "streamdown": "2.8.1",
     "tailwind-merge": "^3.6.0",
     "unified": "11.0.5"

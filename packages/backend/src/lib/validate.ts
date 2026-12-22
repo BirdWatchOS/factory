@@ -6,6 +6,8 @@ export const LIMITS = {
   channelSegments: 8,
   channelLength: 200,
   text: 10_000,
+  /** A task's description (D153): a task root's text. */
+  taskDescription: 50_000,
   title: 200,
   links: 50,
   linksPerCreate: 10,
@@ -17,11 +19,6 @@ export const LIMITS = {
   pageMax: 200,
   needs: 20,
   batch: 100,
-  resultOrReason: 2_000,
-  holdKind: 64,
-  leaseDefault: 900,
-  leaseMin: 30,
-  leaseMax: 3_600,
   cycleWalk: 500,
   /** Distinct actors one message may mention. */
   mentions: 50,
@@ -33,6 +30,8 @@ export const LIMITS = {
   searchQuery: 200,
   searchLimitDefault: 20,
   searchLimitMax: 50,
+  /** Characters in a search's `next` cursor. */
+  searchCursor: 200,
   /** A channel's topic: one line. */
   topic: 250,
   /** A channel's description. */
@@ -41,8 +40,6 @@ export const LIMITS = {
   membersPerCall: 100,
   /** Rows a members list returns. */
   memberList: 1_000,
-  /** Private channels on one board. Access checks read them all, so they are capped. */
-  privateChannels: 1_000,
   /** People one "Limit to members" may turn into member rows in one write. */
   limitToMembers: 5_000,
 } as const;
@@ -50,8 +47,8 @@ export const LIMITS = {
 const SEGMENT = /^[a-z0-9][a-z0-9_-]*$/;
 const LABEL_KEY = /^[a-z0-9][a-z0-9_.-]*$/;
 const PROFILE = /^[A-Za-z][A-Za-z0-9-]{0,31}$/;
-const HOLD_KIND = /^[a-z0-9][a-z0-9_.-]*$/;
-const CONTROL = /[\u0000-\u001f\u007f]/;
+/** Control characters, which no name, label or topic may hold. */
+export const CONTROL = /[\u0000-\u001f\u007f]/;
 
 export function channelPath(value: unknown): string {
   if (typeof value !== "string" || value.length === 0 || value.length > LIMITS.channelLength) {
@@ -96,9 +93,20 @@ export function boardName(value: unknown): string {
   return value;
 }
 
-export function text(value: unknown, { allowEmpty = false } = {}): string {
+/** Message text: at most `max` characters (LIMITS.text; a task description, LIMITS.taskDescription). */
+export function text(
+  value: unknown,
+  { allowEmpty = false, max = LIMITS.text as number } = {},
+): string {
   if (typeof value !== "string") fail("invalid_request", "text must be a string.");
-  if (value.length > LIMITS.text) fail("too_large", "Message text is at most 10,000 characters.");
+  if (value.length > max) {
+    fail(
+      "too_large",
+      max === LIMITS.text
+        ? "Message text is at most 10,000 characters."
+        : `A task description is at most ${max.toLocaleString("en-US")} characters.`,
+    );
+  }
   if (!allowEmpty && value.trim().length === 0) fail("invalid_request", "text is empty.");
   if (value.includes("\u0000")) fail("invalid_request", "text contains a NUL character.");
   for (let i = 0; i < value.length; i++) {
@@ -164,53 +172,20 @@ export function profileName(value: unknown): string | null {
       "A profile is 1 to 32 characters: a letter first, then letters, digits and hyphens.",
     );
   }
-  return value;
-}
-
-export function holdKind(value: unknown): string | null {
-  if (value === undefined || value === null || value === "") return null;
-  if (typeof value !== "string" || value.length > LIMITS.holdKind || !HOLD_KIND.test(value)) {
-    fail("invalid_request", "A hold kind matches [a-z0-9][a-z0-9_.-]*, 64 characters at most.");
+  // Only a task run acts as task-run (lib/runScope.ts), so no other token can pass for one.
+  if (value.toLowerCase() === RESERVED_PROFILE) {
+    fail("invalid_request", `The profile name ${RESERVED_PROFILE} is reserved for task runs.`);
   }
   return value;
 }
 
-export function shortText(value: unknown, field: string, required: boolean): string | null {
-  if (value === undefined || value === null || value === "") {
-    if (required) fail("invalid_request", `${field} is required.`);
-    return null;
-  }
-  if (typeof value !== "string") fail("invalid_request", `${field} must be a string.`);
-  if (value.length > LIMITS.resultOrReason) {
-    fail("too_large", `${field} is at most 2,000 characters.`);
-  }
-  return value;
-}
-
-export function lease(value: unknown): number {
-  if (value === undefined || value === null) return LIMITS.leaseDefault;
-  if (
-    typeof value !== "number" ||
-    !Number.isInteger(value) ||
-    value < LIMITS.leaseMin ||
-    value > LIMITS.leaseMax
-  ) {
-    fail("invalid_request", "lease is a whole number of seconds from 30 to 3,600.");
-  }
-  return value;
-}
+/** The task runs' profile (lib/runScope.ts TASK_RUN_PROFILE), which no caller may name. */
+const RESERVED_PROFILE = "task-run";
 
 export function idempotencyKey(value: unknown): string | null {
   if (value === undefined || value === null) return null;
   if (typeof value !== "string" || value.length < 1 || value.length > LIMITS.idempotencyKey) {
     fail("invalid_request", "idempotencyKey is 1 to 200 characters.");
-  }
-  return value;
-}
-
-export function claimToken(value: unknown): string {
-  if (typeof value !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(value)) {
-    fail("invalid_request", "A claim token is 32 random bytes as 43 base64url characters.");
   }
   return value;
 }

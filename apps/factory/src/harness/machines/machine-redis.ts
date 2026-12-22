@@ -10,6 +10,7 @@ import {
   RUNNER_ENTRY,
   RUNNER_FILES,
   RUNNER_VERSION,
+  type TurnBoard,
 } from "@birdwatch/factory-harness-provider";
 import {
   type LaunchReport,
@@ -167,7 +168,8 @@ export async function ensureRunnerFiles(): Promise<void> {
 /**
  * Writes the session's signed run order: this attempt of the chat turn, with this build's runner
  * version. For the API key auth method, apiKey is sealed with the machine's seal key and the
- * orderKey, so only that machine can open it, only for this order. Returns who holds the stop
+ * orderKey, so only that machine can open it, only for this order. A task run's token is sealed
+ * the same way, and its order never has the API key. Returns who holds the stop
  * fence, or null: a holder means the machine is about to stop; the order stays, and the next
  * boot's supervisor finds it.
  */
@@ -175,11 +177,14 @@ export async function placeRunOrder(
   machine: MachineKeyRef,
   fields: RunOrderFields,
   apiKey: string | null,
+  taskRun: { board: TurnBoard; token: string } | null = null,
 ): Promise<{ fence: string | null }> {
   const keys = keysFor(machine);
   const orderKey = runOrderKey(fields.turnId, fields.attempt);
   let sealedApiKey: string | undefined;
   if (fields.authMethod === "api_key") {
+    // A task run's text steers the agent, so its order never carries the API key (D150).
+    if (taskRun) throw new Error("A task run never runs on the API key.");
     if (!apiKey) throw new Error("The API key auth method needs the model provider's API key.");
     sealedApiKey = sealSecret(keys.seal, apiKey, orderKey);
   }
@@ -193,6 +198,12 @@ export async function placeRunOrder(
     ...fields,
     runnerVersion: RUNNER_VERSION,
     ...(sealedApiKey === undefined ? {} : { sealedApiKey }),
+    ...(taskRun
+      ? {
+          board: taskRun.board,
+          sealedBoardToken: sealSecret(keys.seal, taskRun.token, orderKey),
+        }
+      : {}),
   };
   // The supervisor's own parser, so an order it would drop is never sent.
   if (!parseMachineOrder(order)) throw new Error("The run order is not valid.");

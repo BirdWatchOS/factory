@@ -4,7 +4,7 @@ import {
   PopoverTrigger,
   PopoverPopup,
 } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/popover";
-import type { ReactNode } from "react";
+import type { HTMLAttributes, ReactNode } from "react";
 
 import { ActorName } from "~/components/actor-name";
 import { MessageTitle } from "~/components/message-text";
@@ -63,6 +63,8 @@ export function StoryRow({
   disclosure,
   children,
   className,
+  taskTarget,
+  rowProps,
 }: {
   avatar: ReactNode;
   headline: ReactNode;
@@ -81,6 +83,10 @@ export function StoryRow({
   disclosure?: ReactNode;
   children?: ReactNode;
   className?: string;
+  /** Makes the row a task key target (features/tasks/task-keys.ts): S, P, A and I act on it. */
+  taskTarget?: string | undefined;
+  /** The row's handlers and data attributes for selecting it (features/tasks/selection). */
+  rowProps?: (HTMLAttributes<HTMLElement> & Record<`data-${string}`, unknown>) | undefined;
 }) {
   const summary =
     preview && !previewRepeatsSubject(preview, title) ? previewSummary(preview) : null;
@@ -116,6 +122,8 @@ export function StoryRow({
         className,
       )}
       data-inbox-root={inboxRoot}
+      data-task-target={taskTarget}
+      {...rowProps}
     >
       {/* -mt-0.5 centers the 24px avatar on the 20px title line. */}
       <div
@@ -177,8 +185,9 @@ export function StoryRow({
         />
         {actions ? (
           // No fill of its own: the time fades out whenever the actions show, and an alpha fill
-          // would stack on the row's hover fill as a box.
-          <div className="pointer-events-none absolute end-0 -top-0.5 z-10 flex ps-2 opacity-0 transition-opacity group-hover/story:pointer-events-auto group-hover/story:opacity-100 group-has-[:focus-visible]/story:pointer-events-auto group-has-[:focus-visible]/story:opacity-100 pointer-coarse:pointer-events-auto pointer-coarse:opacity-100">
+          // would stack on the row's hover fill as a box. They stay shown while one of their
+          // menus is open.
+          <div className="pointer-events-none absolute end-0 -top-0.5 z-10 flex ps-2 opacity-0 transition-opacity group-hover/story:pointer-events-auto group-hover/story:opacity-100 group-has-[:focus-visible]/story:pointer-events-auto group-has-[:focus-visible]/story:opacity-100 group-has-[[data-popup-open]]/story:pointer-events-auto group-has-[[data-popup-open]]/story:opacity-100 pointer-coarse:pointer-events-auto pointer-coarse:opacity-100">
             {actions}
           </div>
         ) : null}

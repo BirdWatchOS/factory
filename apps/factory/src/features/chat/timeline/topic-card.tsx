@@ -8,16 +8,30 @@ import { Spinner } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/s
 import { useNowMinute } from "@birdwatch/factory-ui/src/vendor/t3code/hooks/useNowMinute";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "~/lib/router";
-import { ArrowUpRightIcon, LinkIcon, MessagesSquareIcon, ReplyIcon, TableIcon } from "lucide-react";
+import {
+  ArrowUpRightIcon,
+  ImageIcon,
+  LinkIcon,
+  MessagesSquareIcon,
+  PaperclipIcon,
+  ReplyIcon,
+  TableIcon,
+} from "lucide-react";
 import { memo, useMemo } from "react";
 import { SharedTooltipTrigger } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/shared-tooltip";
 
 import { ActorName } from "~/components/actor-name";
 import { Avatar, AvatarStack } from "~/components/avatar";
 import { MessageText } from "~/components/message-text";
-import { TaskStateGlyph } from "~/components/task-state";
+import { TaskStatusGlyph } from "~/components/task-status";
 import { ClockTime } from "~/components/time";
 import { isPendingId } from "~/data/optimistic";
+import { viewerItems } from "~/features/files/attachments";
+import { imageLabel } from "~/features/files/image-attachment";
+import { openViewer } from "~/features/files/media-viewer-store";
+import { TopicThumbnail } from "~/features/files/topic-thumbnail";
+import { authorDisplay } from "~/components/actor-name";
+import { useActorNames } from "~/features/chat/queries";
 import { type TopicThread, q } from "~/data/queries";
 import { taskSearch, threadSearch } from "~/lib/navigation";
 import { useTimeZone } from "~/lib/time";
@@ -31,6 +45,7 @@ import {
   recentRepliers,
   repliesText,
   previewMarkdown,
+  topicFiles,
   topicTitle,
 } from "./topic-card-model";
 import { useOverflowing } from "./use-overflowing";
@@ -62,6 +77,12 @@ export const TopicCard = memo(function TopicCard({
   const moreLabel = moreLinksLabel(more, hidden);
   const hasLinks = chips.length > 0 || more > 0;
   const hasReplies = thread.replies > 0;
+  const names = useActorNames();
+  const files = useMemo(
+    () => topicFiles(root.deleted ? [] : root.attachments),
+    [root.deleted, root.attachments],
+  );
+  const by = authorDisplay(root.author.actor, names).name;
   // The preview hid lines (the clamp) or dropped content (the model): offer the whole post.
   const showReadLink = (preview.cut || overflowing) && !pending && !root.deleted;
   const preloadThread = () => {
@@ -171,6 +192,32 @@ export const TopicCard = memo(function TopicCard({
           </Badge>
         </div>
       ) : null}
+      {files.badge ? (
+        <div className="mt-2 flex min-w-0 items-center gap-1.5" data-topic-files>
+          {files.thumbnails.map((file, index) => (
+            <TopicThumbnail
+              file={file}
+              key={file.id}
+              label={imageLabel(file.name, index, files.images.length, by)}
+              onOpen={(opener) =>
+                openViewer(
+                  viewerItems(files.images, root.author.actor, root.createdAt),
+                  index,
+                  opener,
+                )
+              }
+            />
+          ))}
+          <Badge className="min-w-0 max-w-60 shrink" size="control" variant="outline">
+            {files.badge.icon === "image" ? (
+              <ImageIcon aria-hidden className="text-muted-foreground" />
+            ) : (
+              <PaperclipIcon aria-hidden className="text-muted-foreground" />
+            )}
+            <span className="min-w-0 truncate text-muted-foreground">{files.badge.text}</span>
+          </Badge>
+        </div>
+      ) : null}
       {hasLinks ? (
         <div className="mt-2 flex min-w-0 items-center gap-1.5" data-topic-links>
           {chips.map((chip) => (
@@ -197,7 +244,11 @@ export const TopicCard = memo(function TopicCard({
               }
             >
               {chip.kind === "task" ? (
-                <TaskStateGlyph state={chip.state} className="size-3.5 sm:size-3" tooltip={false} />
+                <TaskStatusGlyph
+                  status={chip.status}
+                  className="size-3.5 sm:size-3"
+                  tooltip={false}
+                />
               ) : (
                 <MessagesSquareIcon aria-hidden className="text-muted-foreground" />
               )}

@@ -11,13 +11,23 @@ function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-/** Words of 2 or more characters, longest first, so "deploy" wins over "de". */
+/** Splits a term into words as the server does: at spaces, ASCII punctuation and controls. */
+const SPLIT = /[\s\p{Cc}!-/:-@[-`{-~]+/u;
+/** A term: an optional "-", then a "phrase" (to the next quote or the end) or a bare word. */
+const TERM = /(-?)(?:"([^"]*)"?|([^\s"]+))/g;
+
+/**
+ * The words a search matches, in its language (lib/search.ts on the server): excluded terms
+ * (-word, -"phrase") are left out, phrase words are kept, and quotes, stars, # and @ go. Words of
+ * 2 or more characters, longest first, so "deploy" wins over "de".
+ */
 export function queryWords(query: string): string[] {
-  const words = query
-    .toLowerCase()
-    .split(/\s+/)
-    .map((word) => word.replace(/^[#@]/, ""))
-    .filter((word) => word.length >= 2);
+  const words: string[] = [];
+  for (const [, minus, phrase, bare] of query.toLowerCase().matchAll(TERM)) {
+    const term = phrase ?? bare ?? "";
+    if (minus && term !== "") continue;
+    words.push(...term.split(SPLIT).filter((word) => word.length >= 2));
+  }
   return [...new Set(words)].toSorted((a, b) => b.length - a.length);
 }
 

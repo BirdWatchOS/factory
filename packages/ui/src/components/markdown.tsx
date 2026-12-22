@@ -1,6 +1,10 @@
 // Markdown for board messages: Streamdown with the hardened config from
 // docs/webapp/libraries.md#streamdown-markdown (D58). Images from other origins and data: images
-// are blocked. Links open without a confirm step; links to other sites open in a new tab.
+// are blocked. Images of the app's own files (/api/files/...) show as plain links: files belong
+// in a message's attachments, so a file only in text never shows inline for anyone. The one
+// exception is `inlineFiles` (a task description, D153): images of those files, which the task
+// carries, render inline with `renderFileImage`. Links open without a confirm step; links to
+// other sites open in a new tab.
 // Mentions written as @[actor-id] render as chips, and #12 becomes a link to thread 12, except
 // inside code and links. The app passes the renderers, so this file needs no router.
 // Most chat messages are a plain line, so text with no Markdown or HTML syntax skips the parser
@@ -47,6 +51,7 @@ interface HastParent {
 
 const MENTION_TAG = "board-mention";
 const THREAD_TAG = "board-thread";
+const FILE_IMAGE_TAG = "board-file-image";
 
 // Text inside these elements stays as written.
 const VERBATIM = new Set(["a", "code", "pre", "kbd", "samp", "script", "style"]);
@@ -118,14 +123,106 @@ function replaceReferences(parent: HastParent): void {
   if (changed) parent.children = next;
 }
 
+/** An element's text, without the lists nested in it (a checklist item's own text). */
+function ownText(node: HastNode): string {
+  if (isText(node)) return node.value;
+  if (isElement(node) && (node.tagName === "ul" || node.tagName === "ol")) return "";
+  const children = (node as { children?: HastNode[] }).children;
+  return Array.isArray(children) ? children.map(ownText).join("") : "";
+}
+
+/** A checklist item's box: in the item, or in its first paragraph (a loose list). */
+function checklistBox(item: HastElement): HastElement | null {
+  const first = item.children.find((child) => isElement(child));
+  const inside =
+    first && isElement(first) && first.tagName === "p" ? first.children : item.children;
+  const box = inside.find((child) => isElement(child) && child.tagName === "input");
+  return box && isElement(box) ? box : null;
+}
+
+/** Names each checklist box after its item's text, so a screen reader says which item it is. */
+function nameChecklistBoxes(parent: HastParent): void {
+  for (const child of parent.children) {
+    if (!isElement(child)) continue;
+    if (child.tagName === "li") {
+      const box = checklistBox(child);
+      const name = box ? ownText(child).replace(/\s+/g, " ").trim().slice(0, 200) : "";
+      if (box && name !== "") box.properties = { ...box.properties, ariaLabel: name };
+    }
+    nameChecklistBoxes(child);
+  }
+}
+
 /**
  * Runs after the sanitizer and harden, so the two elements it adds are ours alone: message text
- * cannot produce them. Also drops the newline after a hard break (see replaceReferences).
+ * cannot produce them. Also drops the newline after a hard break (see replaceReferences), and
+ * names checklist boxes (nameChecklistBoxes).
  */
 function rehypeBoardReferences() {
   return (tree: unknown) => {
     replaceReferences(tree as HastParent);
     alignNumericTables(tree as HastParent);
+    nameChecklistBoxes(tree as HastParent);
+  };
+}
+
+/** The path of the app's own files (the session file route). */
+const FILE_PATH = "/api/files/";
+
+/** The link for an image of one of the app's own files, or null for any other image. */
+export function fileImageHref(src: unknown, origin: string): string | null {
+  if (typeof src !== "string") return null;
+  try {
+    const url = new URL(src, origin || "http://relative.invalid");
+    const sameOrigin = origin ? url.origin === origin : src.startsWith("/");
+    return sameOrigin && url.pathname.startsWith(FILE_PATH) ? `${url.pathname}${url.search}` : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The file ID in a file route path ("/api/files/att_x?preview=1"), or "". */
+function fileIdOf(href: string): string {
+  const rest = href.slice(FILE_PATH.length).split(/[?#]/)[0] ?? "";
+  try {
+    return decodeURIComponent(rest.split("/")[0] ?? "");
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * Turns images of the app's own files into file image elements (FileImageElement): a link with
+ * their alt text, or the image itself for a file in `inlineFiles`. Inside a link, only the text.
+ */
+function linkFileImages(parent: HastParent, origin: string, inLink: boolean): void {
+  parent.children = parent.children.map((child) => {
+    if (!isElement(child)) {
+      if (!isText(child) && Array.isArray(child.children)) {
+        linkFileImages(child as HastParent, origin, inLink);
+      }
+      return child;
+    }
+    if (child.tagName === "img") {
+      const href = fileImageHref(child.properties.src, origin);
+      if (href === null) return child;
+      const label =
+        typeof child.properties.alt === "string" && child.properties.alt
+          ? child.properties.alt
+          : href;
+      return inLink
+        ? { type: "text", value: label }
+        : element(FILE_IMAGE_TAG, { dataHref: href, dataFile: fileIdOf(href) }, label);
+    }
+    linkFileImages(child, origin, inLink || child.tagName === "a");
+    return child;
+  });
+}
+
+/** Runs after the sanitizer and harden: images of the app's own files become links. */
+function rehypeFileImages(origin: string) {
+  return () => (tree: unknown) => {
+    linkFileImages(tree as HastParent, origin, false);
   };
 }
 
@@ -154,6 +251,7 @@ function rehypeFor(origin: string, withRaw: boolean): PluggableList {
         defaultOrigin: origin,
       },
     ],
+    rehypeFileImages(origin),
     rehypeBoardReferences,
   ];
   rehypeByOrigin.set(key, list);
@@ -168,6 +266,8 @@ interface Renderers {
   origin: string;
   renderMention: (actor: string) => ReactNode;
   renderThreadLink: (number: number) => ReactNode;
+  inlineFiles?: ReadonlySet<string> | undefined;
+  renderFileImage?: ((id: string, alt: string) => ReactNode) | undefined;
 }
 
 function defaultThreadLink(number: number): ReactNode {
@@ -213,6 +313,16 @@ function MentionElement(props: Record<string, unknown>) {
   const { renderMention } = use(RenderersContext);
   const actor = props["data-actor"];
   return typeof actor === "string" ? <>{renderMention(actor)}</> : null;
+}
+
+/** An image of one of the app's own files: inline when it is in inlineFiles, else a link. */
+function FileImageElement(props: Record<string, unknown>) {
+  const { inlineFiles, renderFileImage } = use(RenderersContext);
+  const href = String(props["data-href"] ?? "");
+  const id = String(props["data-file"] ?? "");
+  const alt = typeof props.children === "string" ? props.children : href;
+  if (id && renderFileImage && inlineFiles?.has(id)) return <>{renderFileImage(id, alt)}</>;
+  return <a href={href}>{props.children as ReactNode}</a>;
 }
 
 function ThreadElement(props: Record<string, unknown>) {
@@ -326,7 +436,16 @@ function MarkdownInput({
   if (type !== "checkbox") return <input type={type} {...props} />;
   return (
     <span className="markdown-task-checkbox">
-      <input {...props} checked={checked === true} className="sr-only" readOnly type="checkbox" />
+      <input
+        // A read-only box has no label of its own: rehypeBoardReferences names it after its item;
+        // this name is the fallback, so it is never an unnamed control.
+        aria-label="Checklist item"
+        {...props}
+        checked={checked === true}
+        className="sr-only"
+        readOnly
+        type="checkbox"
+      />
       <CheckboxMark checked={checked === true} />
     </span>
   );
@@ -340,6 +459,7 @@ const COMPONENTS: Components = {
   th: MarkdownHeaderCell,
   [MENTION_TAG]: MentionElement,
   [THREAD_TAG]: ThreadElement,
+  [FILE_IMAGE_TAG]: FileImageElement,
 };
 
 export interface MarkdownProps {
@@ -353,6 +473,13 @@ export interface MarkdownProps {
    * link to ?thread=12.
    */
   renderThreadLink?: (number: number) => ReactNode;
+  /**
+   * Files whose images render inline (a task description's own files, D153); every other image
+   * of the app's files stays a link. Needs renderFileImage.
+   */
+  inlineFiles?: ReadonlySet<string>;
+  /** Renders an inline image of one of inlineFiles. */
+  renderFileImage?: (id: string, alt: string) => ReactNode;
   className?: string;
 }
 
@@ -367,10 +494,14 @@ export function RichMarkdown({
   origin,
   renderMention,
   renderThreadLink = defaultThreadLink,
+  inlineFiles,
+  renderFileImage,
   className,
 }: MarkdownProps) {
   return (
-    <RenderersContext value={{ origin, renderMention, renderThreadLink }}>
+    <RenderersContext
+      value={{ origin, renderMention, renderThreadLink, inlineFiles, renderFileImage }}
+    >
       <Streamdown
         className={cn("chat-markdown", MARKDOWN_RHYTHM, className)}
         mode="static"

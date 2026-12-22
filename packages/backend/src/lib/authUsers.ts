@@ -4,9 +4,12 @@
 // disabled, and removing an account an invitation could not finish.
 import { type Db, sql } from "../db/sql";
 
-/** Signs a person out everywhere: deletes every Better Auth session of this user. */
-export async function endSessions(db: Db, authUserId: string): Promise<void> {
-  await db.exec(sql`delete from auth_session where user_id = ${authUserId}`);
+/**
+ * Signs a person out everywhere: deletes every Better Auth session of this user. Returns how many
+ * it deleted.
+ */
+export async function endSessions(db: Db, authUserId: string): Promise<number> {
+  return await db.exec(sql`delete from auth_session where user_id = ${authUserId}`);
 }
 
 /** Deletes one session by its token. */

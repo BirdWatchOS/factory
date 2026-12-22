@@ -129,12 +129,13 @@
         "components/chat/TimelineOverlays.tsx",
         "components/chat/ThreadDetailsSection.tsx",
         "components/chat/TimelineSystemDivider.tsx",
+        "components/chat/workspaceFileDrop.ts",
         "hooks/useDeadline.ts",
         "hooks/useDelayedStatus.ts",
         "hooks/useNowMinute.ts",
         "hooks/useNowSecond.ts",
       ],
-      "why": "Timeline pieces with no app state: turn divider, drop and scroll-to-end overlays, the shared render clocks, and the titled section of a details panel.",
+      "why": "Timeline pieces with no app state: turn divider, drop and scroll-to-end overlays, the file-drag handlers that go with the drop overlay, the shared render clocks, and the titled section of a details panel.",
     },
     "composer-helpers": {
       "from": "apps/web/src",
@@ -182,6 +183,12 @@
         "workspaceTitlebar.ts",
       ],
       "why": "The app frame: the sidebar (provider, resizable rail, mobile sheet, menus) with its state rule and width limits, the 52px page header and breadcrumb, the page container, the command palette body, and the settings group card. The sidebar takes stand-ins for settings, local storage, Effect's Schema and its screen reader announcement.",
+    },
+    "media-helpers": {
+      "from": "apps/web/src",
+      "to": "packages/ui/src/vendor/t3code",
+      "include": ["components/composerInlineChip.ts", "lib/videoFirstFrame.ts"],
+      "why": "Pure helpers for files in messages: the middle truncation of attachment names, and the seek that shows a video's first frame.",
     },
     "client-runtime-helpers": {
       "from": "packages/client-runtime/src",

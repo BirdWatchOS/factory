@@ -6,13 +6,11 @@ import { ActivitySummary } from "./activity-summary";
 
 const { query } = vi.hoisted(() => ({
   query: vi.fn(() => ({
-    data: { counts: { blocked: 0, failed: 0 } } as
-      | { counts: { blocked: number; failed: number } }
-      | undefined,
+    data: { counts: { all: 0 } } as { counts: { all: number } } | undefined,
   })),
 }));
 vi.mock("@tanstack/react-query", () => ({ useQuery: query }));
-vi.mock("~/features/tasks/queries", () => ({ taskQueries: { open: () => ({}) } }));
+vi.mock("~/features/tasks/queries", () => ({ taskQueries: { list: () => ({}) } }));
 vi.mock("@birdwatch/factory-ui/src/vendor/t3code/components/ui/shared-tooltip", () => ({
   SharedTooltipTrigger: ({
     render,
@@ -46,10 +44,10 @@ vi.mock("@birdwatch/factory-ui/src/vendor/t3code/components/ui/toggle", () => ({
     </button>
   ),
 }));
-vi.mock("~/components/task-state", () => ({ TaskStateGlyph: () => <span /> }));
+vi.mock("~/components/task-status", () => ({ TaskStatusGlyph: () => <span /> }));
 
 beforeEach(() => {
-  query.mockReturnValue({ data: { counts: { blocked: 0, failed: 0 } } });
+  query.mockReturnValue({ data: { counts: { all: 0 } } });
 });
 
 describe("activity summary filters", () => {

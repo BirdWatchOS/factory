@@ -76,7 +76,7 @@ _How one chat turn's pieces talk to each other._
 
 | Piece                        | Where it runs                                                            | What it does                                                                                                                                                                                                                         |
 | ---------------------------- | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| The chat page                | The browser, at `/chat` and `/chat/<sessionId>`                          | Lists the person's sessions, sends messages, shows the events and offers **Stop**. The **Chat** link in the board's sidebar menu opens it.                                                                                           |
+| The chat page                | The browser, at `/chat` and `/chat/<sessionId>`                          | Lists the person's sessions, sends messages, shows the events and offers **Stop**. It is for testing: the board's sidebar has no link to it (D151).                                                                                  |
 | The chat route               | `apps/factory`: `/api/chat/*` (`src/app/api/chat/[[...path]]/route.ts`)  | Calls `src/server/chat-api.ts` to check sign-in and ownership, take the turn lock, write the person's message and start the chat turn's workflow run. Handles **Stop** and serves events to the page.                                |
 | The session record           | The `harness_sessions` table in Postgres                                 | The session ID, owner, title, host, sandbox name or machine ID, model, auth method, conversation ID, continue limit, creation time and time of the last chat turn (P122, P132, P137).                                                |
 | The chat turn's workflow run | Vercel Workflow: `chatTurn` in `apps/factory/src/workflows/chat-turn.ts` | Starts the runner, and starts it again when it stops (P120). Starts the next chat turn after the chat turn time limit (P132). Keeps the sandbox up, and stops it 10 minutes after its session's latest chat turn event (D124, P119). |
@@ -349,7 +349,9 @@ keys.
 
 The functions `create`, `get`, `list`, `touch` and `setContinueLimit` in
 `packages/backend/src/harnessSessions.ts` act for the signed-in owner. To anyone else, a session
-looks missing. Auto-continue runs with no signed-in person, so the chat turn's workflow run uses two
+looks missing. A session's `kind` is `chat`, or `task` for a board task run
+([17: Task runs on a machine](./17-harness-machines.md#task-runs-on-a-machine)); these functions
+treat a task session as missing, so it never shows in `/chat`. Auto-continue runs with no signed-in person, so the chat turn's workflow run uses two
 internal functions: `continueSettings` reads the owner and the continue limit, and
 `touchFromWorkflow` records the chat turn time.
 
@@ -457,6 +459,8 @@ on the Pro plan, so one Vercel run can last as long as the longest chat turn.
 
 ## What v1 leaves out
 
+- **Task runs in a sandbox.** A board task run uses one of its sender's machines only. Whether a
+  sandbox is offered too is Open (O80).
 - **A machine in use.** A chat can run on a machine instead of a sandbox
   ([17](./17-harness-machines.md)), but no machine has run a chat yet: see
   [17: Tests still to run](./17-harness-machines.md#tests-still-to-run).

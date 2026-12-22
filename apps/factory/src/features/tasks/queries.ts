@@ -7,18 +7,23 @@ export type TasksArgs = Omit<FunctionArgs<typeof api.board.tasks>, "board">;
 export type TasksPage = FunctionReturnType<typeof api.board.tasks>;
 export type TaskSummary = TasksPage["tasks"][number];
 
-/** The most rows the server returns for one list; the Tasks page always asks for this many. */
+/** The most rows the server returns for one page. */
 export const TASKS_LIMIT = 200;
 
 /**
- * Every open task, unfiltered. The Tasks page's default view, the "Mine" count and the needs
- * pickers all read this one subscription. Keys in this order, as tasksArgs builds them.
+ * The board's open tasks, newest change first: the blocker pickers and the New task dialog read
+ * this one subscription.
  */
-export const OPEN_TASKS_ARGS: TasksArgs = { state: "open", limit: TASKS_LIMIT };
+export const OPEN_TASKS_ARGS: TasksArgs = { status: "open", limit: TASKS_LIMIT };
+
+/** The board's most recently changed tasks of every status: the labels menu lists their labels. */
+export const RECENT_TASKS_ARGS: TasksArgs = { status: "all", limit: TASKS_LIMIT };
 
 export const taskQueries = {
-  /** One list of task threads, by number, with the board's task counts. */
+  /** One page of task threads with the counts for its filters. */
   list: (board: string, args: TasksArgs) => boardQuery(api.board.tasks, { board, ...args }),
-  /** The board's open tasks, for pickers and counts. */
+  /** The board's open tasks, for pickers. */
   open: (board: string) => boardQuery(api.board.tasks, { board, ...OPEN_TASKS_ARGS }),
+  /** The board's recent tasks of every status, for the labels menu. */
+  labels: (board: string) => boardQuery(api.board.tasks, { board, ...RECENT_TASKS_ARGS }),
 };

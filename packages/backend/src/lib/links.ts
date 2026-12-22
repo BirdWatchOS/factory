@@ -5,7 +5,8 @@ import type * as z from "zod";
 
 import type { Board, Link, Message, Task } from "../db/rows";
 import { type Db, sql } from "../db/sql";
-import { type BoardWrite, findMessage, taskView } from "./board";
+import { loadPaths, readRoot } from "./access";
+import type { BoardWrite } from "./board";
 import { can, type Caller } from "./caller";
 import { fail } from "./errors";
 import { viewChannel, isTaskScope } from "./scope";
@@ -15,7 +16,7 @@ import type { linkViewV } from "./validators";
 
 type Reader = Db;
 export type LinkView = z.infer<typeof linkViewV>;
-const OPEN = new Set(["waiting", "ready", "claimed", "blocked"]);
+import { isOpenStatus } from "./taskStatus";
 
 export async function storedLinks(db: Reader, board: Board, n: number): Promise<Link[]> {
   const [a, b] = await Promise.all([
@@ -31,10 +32,14 @@ export async function storedLinks(db: Reader, board: Board, n: number): Promise<
   return [...a, ...b];
 }
 
-/** The messages at the other end of these links, by number. */
+/**
+ * The messages at the other end of these links, by number, with their channels loaded into the
+ * caller's access cache in one query (at most 50 per root).
+ */
 async function otherEnds(
   db: Reader,
   board: Board,
+  caller: Caller,
   links: Link[],
   n: number,
 ): Promise<Map<number, Message>> {
@@ -43,13 +48,19 @@ async function otherEnds(
   const rows = await db.many<Message>(
     sql`select * from messages where board_id = ${board.id} and n = any(${others}::bigint[])`,
   );
+  await loadPaths(
+    db,
+    caller.access!,
+    rows.map((m) => m.channel),
+  );
   return new Map(rows.map((m) => [m.n, m]));
 }
 
 export async function checkEnd(w: BoardWrite, n: number) {
-  const m = await findMessage(w.db, w.board, n);
-  if (!can(w.caller, m.channel, "read")) fail("message_not_found", `No message #${n}.`);
-  if (m.re !== null || m.deleted) fail("invalid_request", "Links need live thread or task roots.");
+  // A reply reads as its root: readable when the root is, but never a link end.
+  const m = await readRoot(w.db, w.board, w.caller, n);
+  if (!m) fail("message_not_found", `No message #${n}.`);
+  if (m.n !== n || m.deleted) fail("invalid_request", "Links need live thread or task roots.");
   if (!can(w.caller, m.channel, "post"))
     fail("forbidden", "Linking needs post access on both ends.");
   return m;
@@ -100,14 +111,14 @@ export async function linkViews(
   board: Board,
   caller: Caller,
   n: number,
-  now: number,
+  _now: number,
 ): Promise<LinkView[]> {
   const source = await db.maybe<{ deleted: boolean }>(
     sql`select deleted from messages where board_id = ${board.id} and n = ${n}`,
   );
   if (!source || source.deleted) return [];
   const links = await storedLinks(db, board, n);
-  const messages = await otherEnds(db, board, links, n);
+  const messages = await otherEnds(db, board, caller, links, n);
   const taskNs = [...messages.values()]
     .filter((m) => m.isTask && !m.deleted && can(caller, m.channel, "read"))
     .map((m) => m.n);
@@ -128,15 +139,13 @@ export async function linkViews(
       continue;
     }
     const task = m.isTask ? (tasks.get(other) ?? null) : null;
-    const view = task ? taskView(task, now) : null;
-    const assignee = view?.claim?.actor ?? view?.for;
     rows.push({
       id: String(other),
       kind: m.isTask || isTaskScope(m.channel) ? "task" : "thread",
       title: m.title ?? (titleOf(m.text) || `#${other}`),
       channel: viewChannel(m.channel),
-      ...(view ? { state: view.state } : {}),
-      ...(assignee ? { assignee } : {}),
+      ...(task ? { status: task.status } : {}),
+      ...(task?.assignee ? { assignee: task.assignee } : {}),
       replyCount: m.replyCount,
       lastActivityAt: m.lastActivityAt,
       by: link.by,
@@ -149,8 +158,8 @@ export async function linkViews(
     if (a.kind !== b.kind) return a.kind === "task" ? -1 : 1;
     if (a.kind === "task")
       return (
-        Number(OPEN.has(b.state ?? "")) - Number(OPEN.has(a.state ?? "")) ||
-        Number(a.id) - Number(b.id)
+        Number(b.status !== undefined && isOpenStatus(b.status)) -
+          Number(a.status !== undefined && isOpenStatus(a.status)) || Number(a.id) - Number(b.id)
       );
     return b.lastActivityAt - a.lastActivityAt || Number(a.id) - Number(b.id);
   });
@@ -168,7 +177,9 @@ export async function linkedSummary(
   const threads = views.filter((v) => !("private" in v) && v.kind === "thread");
   return {
     tasks: tasks
-      .flatMap((v) => ("id" in v && v.state ? [{ id: v.id, title: v.title, state: v.state }] : []))
+      .flatMap((v) =>
+        "id" in v && v.status ? [{ id: v.id, title: v.title, status: v.status }] : [],
+      )
       .slice(0, 3),
     threads: threads
       .flatMap((v) => ("id" in v ? [{ id: v.id, title: v.title, channel: v.channel }] : []))
@@ -189,7 +200,7 @@ export async function taskInScope(
 ) {
   if (!scope) return true;
   const links = await storedLinks(db, board, n);
-  const messages = await otherEnds(db, board, links, n);
+  const messages = await otherEnds(db, board, caller, links, n);
   for (const link of links) {
     const other = link.a === n ? link.b : link.a;
     const m = messages.get(other);

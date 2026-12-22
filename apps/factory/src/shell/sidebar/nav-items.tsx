@@ -1,4 +1,4 @@
-// The board's main pages: Activity, Inbox (with what needs you) and Tasks (with the open count),
+// The board's main pages: Activity, Inbox (with what needs you) and Tasks (with the active count),
 // and the Chat page.
 // A clicked row turns active at once, while its page loads, so the click always answers.
 // After t3code@cba2f06 apps/web/src/components/Sidebar.tsx (top navigation rows) and
@@ -11,8 +11,9 @@ import {
   SidebarMenuItem,
 } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/sidebar";
 import { fillPath, Link, usePendingPath } from "~/lib/router";
-import { ActivityIcon, InboxIcon, ListTodoIcon, MessagesSquareIcon } from "lucide-react";
+import { ActivityIcon, InboxIcon, ListTodoIcon } from "lucide-react";
 
+import { inboxBadgeCount } from "~/features/inbox/queries";
 import { useShell } from "../shell-context";
 import { BadgeTooltip } from "./badge-tooltip";
 
@@ -31,14 +32,11 @@ function usePendingRoute(): (
 export function NavItems() {
   const { board, section, sidebar } = useShell();
   const pendingRoute = usePendingRoute();
-  const inbox = sidebar.needsYou + sidebar.unreadMentions;
-  const openTasks = sidebar.openTasks.open;
+  const inbox = inboxBadgeCount(sidebar);
+  const openTasks = sidebar.openTasks.active;
   const activityActive = pendingRoute("/board/$board", board) ?? section === "activity";
   const inboxActive = pendingRoute("/board/$board/inbox", board) ?? section === "inbox";
   const tasksActive = pendingRoute("/board/$board/tasks", board) ?? section === "tasks";
-  // The chat has its own frame, so its row is active only while its page loads.
-  const pending = usePendingPath();
-  const chatActive = pending === "/chat" || Boolean(pending?.startsWith("/chat/"));
   return (
     <SidebarGroup>
       <SidebarMenu>
@@ -91,22 +89,9 @@ export function NavItems() {
             </span>
             <BadgeTooltip
               count={openTasks}
-              label={`${openTasks} open ${openTasks === 1 ? "task" : "tasks"}`}
+              label={`${openTasks} active ${openTasks === 1 ? "task" : "tasks"}`}
               total
             />
-          </SidebarMenuButton>
-        </SidebarMenuItem>
-        <SidebarMenuItem>
-          <SidebarMenuButton isActive={chatActive} render={<Link to="/chat" />}>
-            <MessagesSquareIcon />
-            <span
-              className={cn(
-                "min-w-0 flex-1 truncate text-sidebar-foreground",
-                chatActive ? "font-medium" : "font-normal",
-              )}
-            >
-              Chat
-            </span>
           </SidebarMenuButton>
         </SidebarMenuItem>
       </SidebarMenu>

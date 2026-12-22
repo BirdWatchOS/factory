@@ -1,3 +1,4 @@
+import type { HarnessEvent } from "@birdwatch/factory-harness-provider";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -10,6 +11,7 @@ import {
   TIME_LIMIT_MESSAGE,
   type TurnEnding,
   checkDelayMs,
+  currentToolIn,
   decideCheck,
   decideContinue,
   decideIdleStop,
@@ -205,5 +207,43 @@ describe("TIME_LIMIT_MESSAGE", () => {
     expect(TIME_LIMIT_MESSAGE).toBe(
       "The chat turn reached its time limit of 5 h 50 min and was stopped.",
     );
+  });
+});
+
+describe("currentToolIn", () => {
+  const base = { v: 1 as const, at: "2026-12-21T00:00:00.000Z", sessionId: "s" };
+  const tool = (id: string, name: string) => ({
+    id,
+    kind: "tool" as const,
+    tool: "command" as const,
+    name,
+    input: { text: "", truncated: false },
+    status: "running" as const,
+  });
+  const events = (bodies: Array<Record<string, unknown>>): HarnessEvent[] =>
+    bodies.map((body, i) => ({ ...base, seq: i + 1, ...body }) as HarnessEvent);
+
+  it("names the newest tool call of the chat turn that has not finished", () => {
+    const list = events([
+      { type: "turn.requested", turnId: "t1", text: "go", by: "user:maya" },
+      { type: "item.started", turnId: "t1", item: tool("a", "Read") },
+      { type: "item.completed", turnId: "t1", item: tool("a", "Read") },
+      { type: "item.started", turnId: "t1", item: tool("b", "Bash") },
+    ]);
+    expect(currentToolIn(list, "t1")).toBe("Bash");
+    // Any order: the page is sorted by seq.
+    expect(currentToolIn([...list].reverse(), "t1")).toBe("Bash");
+  });
+
+  it("is null when every tool call finished, and ignores other chat turns", () => {
+    const list = events([
+      { type: "item.started", turnId: "t0", item: tool("z", "Edit") },
+      { type: "turn.requested", turnId: "t1", text: "go", by: "user:maya" },
+      { type: "item.started", turnId: "t1", item: tool("a", "Read") },
+      { type: "item.completed", turnId: "t1", item: tool("a", "Read") },
+      { type: "item.started", turnId: "t1", item: { id: "m", kind: "message", text: "Done" } },
+    ]);
+    expect(currentToolIn(list, "t1")).toBe(null);
+    expect(currentToolIn(list, "t2")).toBe(null);
   });
 });

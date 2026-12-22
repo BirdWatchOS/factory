@@ -4,7 +4,8 @@
 //
 // The app shell fills in what every header shares through PageChromeProvider: the history
 // buttons before the breadcrumb, panel toggles after the page actions, and the reconnecting
-// banner under the header. Pages never pass these themselves.
+// banner under the header. Pages never pass these themselves. Every page also shows the new
+// version bar under the header once the tab is out of date (components/new-version-bar.tsx).
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
 import {
   WorkspaceBreadcrumb,
@@ -25,6 +26,8 @@ import {
   type ReactNode,
   use,
 } from "react";
+
+import { NewVersionBar } from "./new-version-bar";
 
 export interface PageCrumb {
   /** Stable key, e.g. the board name or the route segment. */
@@ -134,7 +137,7 @@ export function Page({
 }) {
   const chrome = use(PageChromeContext);
   return (
-    <div className={cn("flex h-full min-h-0 min-w-0 flex-1 flex-col", className)}>
+    <div className={cn("flex h-full min-h-0 min-w-0 flex-1 flex-col", className)} data-page="">
       <WorkspacePageHeader className={headerClassName}>
         {chrome.leading ? (
           <div className="-ms-1 flex shrink-0 items-center gap-1">{chrome.leading}</div>
@@ -151,12 +154,14 @@ export function Page({
           ))}
         </WorkspaceBreadcrumb>
         {actions || chrome.controls ? (
-          <div className="flex shrink-0 items-center gap-1">
+          // data-page-actions: lib/toast-place.ts places toasts beside them.
+          <div className="flex shrink-0 items-center gap-1" data-page-actions="">
             {actions ? <div className="flex items-center gap-1">{actions}</div> : null}
             {chrome.controls}
           </div>
         ) : null}
       </WorkspacePageHeader>
+      <NewVersionBar />
       {chrome.banner}
       <div
         style={topFade ? undefined : ({ "--scroll-fade-t-size": "0px" } as CSSProperties)}

@@ -21,14 +21,15 @@ How the copying works: [docs/design/11-upstream-vendoring.md](../../docs/design/
 | ------------------------ | ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `ui-primitives`          | 35    | `components/ui/*`: button, dialog, menu, popover, select, tooltip, combobox, command, sheet, input, …                                                                                                                                                       |
 | `ui-helpers`             | 4     | `hooks/useCommitOnBlur.ts`, `lib/{observeResize,safePolygon,visibleAnimation}.ts`                                                                                                                                                                           |
-| `timeline-helpers`       | 7     | `components/chat/{ThreadDetailsSection,TimelineOverlays,TimelineSystemDivider}.tsx`; `hooks/{useDeadline,useDelayedStatus,useNowMinute,useNowSecond}.ts`                                                                                                    |
+| `timeline-helpers`       | 8     | `components/chat/{ThreadDetailsSection,TimelineOverlays,TimelineSystemDivider}.tsx`, `workspaceFileDrop.ts`; `hooks/{useDeadline,useDelayedStatus,useNowMinute,useNowSecond}.ts`                                                                            |
 | `composer-helpers`       | 10    | `components/chat/{ComposerBanner,ComposerBannerStack,ComposerCommandMenuLayer,ComposerControl,ComposerPromptLengthValidation,ComposerSurface,ReadOnlyComposerBar}.tsx`, `composerFocusRedirect.ts`, `composerMenuHighlight.ts`; `lib/surfaceShortcutKey.ts` |
 | `generic-helpers`        | 7     | `components/RenderErrorBoundary.tsx`, `hooks/{useMediaQuery,useResizeDrag,useStableCallback}.ts`, `lib/{announce,documentActivity,sidebarTree}.ts`                                                                                                          |
 | `client-runtime-helpers` | 2     | From `packages/client-runtime/src`: `clock.ts`, `delayedStatus.ts`                                                                                                                                                                                          |
+| `media-helpers`          | 2     | `components/composerInlineChip.ts` (`middleTruncateAttachmentName`), `lib/videoFirstFrame.ts` (`prepareVideoFirstFrame`)                                                                                                                                    |
 | `app-shell`              | 9     | `components/ui/{sidebar.tsx,sidebarState.ts}`, `components/{CommandPaletteContent,WorkspaceBreadcrumb,WorkspacePageContainer,WorkspacePageHeader}.tsx`, `components/threadSidebarWidth.ts`, `components/settings/SettingsGroup.tsx`, `workspaceTitlebar.ts` |
 
-Seven file sets, 74 files. `timeline-helpers`, `composer-helpers`, `generic-helpers` and
-`client-runtime-helpers` are the code preparation file sets (D60).
+Eight file sets, 77 files. `timeline-helpers`, `composer-helpers`, `generic-helpers`,
+`media-helpers` and `client-runtime-helpers` are the code preparation file sets (D60).
 
 The file lists are explicit, not globs. A new upstream file comes in only when someone adds
 it to `manifest.jsonc` on purpose. To copy one more file into a file set, add it to the set's
@@ -84,7 +85,7 @@ instead of rebuilding it by hand. An unchanged copy syncs with no thought; a han
 
 ### Code preparation file sets (D60): what we left out
 
-The four code preparation file sets hold only files the app uses whose imports stay clear of
+The five code preparation file sets hold only files the app uses whose imports stay clear of
 app state, Effect, routes and branding. Not copied, at `cba2f06`:
 
 | Files                                                                                                                                                                                                                                                                                                                                                                                                   | Why                                                                               |

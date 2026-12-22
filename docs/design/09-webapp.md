@@ -38,9 +38,9 @@ and the data layer in `apps/factory/src/data`.
 | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `src/lib/api.ts`                                         | Gives typed references to public backend functions, such as `api.board.thread`.                                                                                                            |
 | `src/data/board-query.ts`                                | Builds TanStack Query options. Prefetches and reads share a cache entry for each function and its arguments.                                                                               |
-| `src/data/call.ts`                                       | Sends one POST to `/api/rpc` for each board read or write. It sends writes from the tab one at a time, in order.                                                                           |
+| `src/data/call.ts`                                       | Sends one POST to `/api/rpc` for each board read or write, with the tab's build. It sends writes from the tab one at a time, in order.                                                     |
 | `src/data/writes.ts` and `src/data/local-store.ts`       | Apply optimistic changes to the cache at once and undo them if a write fails. After the last pending write answers, active backend queries fetch again and the rest fetch when next shown. |
-| `src/data/live-updates.tsx` and `src/data/connection.ts` | Listen for live updates and report when the stream is reconnecting (D127, P127).                                                                                                           |
+| `src/data/live-updates.tsx` and `src/data/connection.ts` | Listen for live updates and report when the stream is reconnecting or the browser is offline (D127, P127).                                                                                 |
 
 **Proposed (P127).** After a write commits, the backend publishes a
 `factory.changed` event through Upstash Realtime on the channels the write
@@ -130,7 +130,7 @@ The paths are in `apps/factory/src/styles/app.css`.
 The root layout (`src/app/layout.tsx`) exports `ensureStatic = "navigation"`.
 The build fails if a page starts rendering per request.
 
-For routes with a board, channel, chat or invitation parameter,
+For routes with a board, channel, chat, invitation or file parameter,
 `generateStaticParams` supplies one placeholder for the build. The app
 builds other paths on their first visit and keeps the result.
 
@@ -139,8 +139,10 @@ uses `use(browser())` so the signed-in area renders only in the browser.
 Pages load their data from the app's API. Board pages start queries with
 TanStack Query's `usePrefetchQuery` and read results with `useSuspenseQuery`.
 
-`src/lib/session.ts` requests `GET /api/session` for sign-in status and the live
-update namespace. The browser reads the sidebar state, panel widths, theme
+`src/lib/session.ts` requests `GET /api/session` for sign-in status, the live
+update namespace and the session's file tag, which every file address carries
+(`src/lib/file-tag.ts`), so a new session never reuses a file the tab kept for
+the last one. The browser reads the sidebar state, panel widths, theme
 and time zone from UI cookies. The root layout includes the inline script
 from `src/lib/theme-script.ts` so the browser sets the theme before the first
 paint.
@@ -151,24 +153,25 @@ It keeps TanStack Router's search encoding so existing links still work.
 `next.config.ts` redirects `/` to `/board` and uses
 `src/features/settings/paths.ts` for the Settings redirects below.
 
-The app root, board, Settings and chat each have an `error.tsx` screen.
+The app root, board, Settings, chat and the file page each have an `error.tsx` screen.
 
 **Proposed (P126).** The backend runs in the web app's process.
 
 Next.js route handlers serve the API. Paths in the table are relative to
 `apps/factory/src/`.
 
-| Route                                 | File                                                          | What it does                                                                                                                                                    |
-| ------------------------------------- | ------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `POST /api/rpc`                       | `app/api/rpc/route.ts`                                        | Receives calls from `data/call.ts`. `server/rpc.ts` reads the session cookie and runs the public backend function by name as the signed-in person (D141, P126). |
-| `GET /api/session`                    | `app/api/session/route.ts`                                    | Calls `server/session.ts` for the Better Auth session status and live update namespace (D141).                                                                  |
-| `/api/auth/*`                         | `app/api/auth/[[...all]]/route.ts`                            | Serves Better Auth's sign-in, sign-out and password reset requests (D68, P86).                                                                                  |
-| `/api/v1/*`                           | `app/api/v1/[[...path]]/route.ts`                             | Serves the board's HTTP API through `handleBoardApi` in `packages/backend/src/http.ts` (P87).                                                                   |
-| `/mcp`                                | `app/mcp/route.ts`                                            | Serves the board's MCP tools (D77, P93). The tools call `handleBoardApi` with the caller's token (`lib/mcp.ts`).                                                |
-| `/api/chat/*`                         | `app/api/chat/[[...path]]/route.ts`                           | Passes chat requests to `server/chat-api.ts` (D123).                                                                                                            |
-| `/api/machines/*`                     | `app/api/machines/[[...path]]/route.ts`                       | Passes machine and subscription sign-in requests to `server/machines-api.ts` (P140).                                                                            |
-| `/api/realtime`                       | `app/api/realtime/route.ts`                                   | Checks access and opens the live update stream (D127, P127).                                                                                                    |
-| `/api/cron/minute`, `/api/cron/daily` | `app/api/cron/minute/route.ts`, `app/api/cron/daily/route.ts` | Run scheduled jobs through `server/scheduled-job.ts` (P129).                                                                                                    |
+| Route                                 | File                                                          | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| ------------------------------------- | ------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /api/rpc`                       | `app/api/rpc/route.ts`                                        | Receives calls from `data/call.ts`. `server/rpc.ts` reads the session cookie and runs the public backend function by name as the signed-in person (D141, P126). Each answer has a `Server-Timing` header naming the function. Each call counts toward the person's or client IP's rate limits; signed-in people are only logged for now (Proposed, [12](../plans/board/12-completeness.md)). The function gets the client's IP address and browser for the audit log ([05](../plans/board/05-identity-access.md#audit-log)). A call from a tab of another build answers `409 stale_client` (Proposed, [P164](./decisions.md#p164)). |
+| `GET /api/session`                    | `app/api/session/route.ts`                                    | Calls `server/session.ts` for the Better Auth session status, the live update namespace and, when signed in, the session's file tag (a hash of the session's ID) that file addresses carry (D141).                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `GET /api/files/<id>`                 | `app/api/files/[id]/route.ts`                                 | The session file route: `server/files-api.ts` checks the read rule on the file's own board and answers a `302` to a 5-minute S3 link, `?download=1`, `?link=1` (JSON) or `?preview=1` (the WebP preview with an `ETag`). It ignores the web app's `?s=` file tag. Missing, deleted and hidden files answer `404` (Proposed, [12](../plans/board/12-completeness.md#access-and-download-links)).                                                                                                                                                                                                                                     |
+| `/api/auth/*`                         | `app/api/auth/[[...all]]/route.ts`                            | Serves Better Auth's sign-in, sign-out and password reset requests (D68, P86) through `server/auth-route.ts`. A successful sign-in or sign-out answers `Clear-Site-Data: "cache"`, so the next person on a shared browser sees no cached previews (Proposed, [12](../plans/board/12-completeness.md#access-and-download-links)).                                                                                                                                                                                                                                                                                                    |
+| `/api/v1/*`                           | `app/api/v1/[[...path]]/route.ts`                             | Serves the board's HTTP API through `handleBoardApi` in `packages/backend/src/http.ts` (P87).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `/mcp`                                | `app/mcp/route.ts`                                            | Serves the board's MCP tools (D77, P93). The tools call `handleBoardApi` with the caller's token (`lib/mcp.ts`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `/api/chat/*`                         | `app/api/chat/[[...path]]/route.ts`                           | Passes chat requests to `server/chat-api.ts` (D123). A request from a tab of another build answers `409 stale_client`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `/api/machines/*`                     | `app/api/machines/[[...path]]/route.ts`                       | Passes machine and subscription sign-in requests to `server/machines-api.ts` (P140).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `/api/realtime`                       | `app/api/realtime/route.ts`                                   | Checks access and opens the live update stream (D127, P127).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `/api/cron/minute`, `/api/cron/daily` | `app/api/cron/minute/route.ts`, `app/api/cron/daily/route.ts` | Run scheduled jobs through `server/scheduled-job.ts` (P129).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 
 **Proposed (P126).** `packages/backend/src/functions.ts` defines public and
 internal [server functions](./02-glossary.md#code-and-services) for queries,
@@ -222,11 +225,12 @@ on Neon in AWS `us-east-2` (Ohio).
   `packages/backend/migrations/NNNN_name.sql` files in name order and records
   them in `schema_migrations`. Each file runs in its own transaction under
   an advisory lock.
-- **Proposed (P129).** Vercel Schedules runs `expire-claims` every minute.
-  `GET /api/cron/minute` ends lapsed task claims with `lease_ended`. Reads
-  already show lapsed claims as ready. The `daily-cleanup` job calls
+- **Proposed (P129).** Vercel Schedules runs `minute-jobs` every minute.
+  `GET /api/cron/minute` removes the stored files of deleted files, retries
+  file previews and runs the machines' backstop job. The `daily-cleanup` job calls
   `GET /api/cron/daily` at 04:00 UTC to delete idempotency keys older than 7
-  days and per-email sign-in and reset limits untouched for a day. Both
+  days, per-email sign-in and reset limits untouched for a day, and audit log
+  rows older than 365 days. Both
   routes return `401` unless the request sends the project's `CRON_SECRET`
   as a bearer token.
 - **Proposed (P130).** `apps/factory/vercel.json` runs functions in `cle1`
@@ -241,12 +245,18 @@ on Neon in AWS `us-east-2` (Ohio).
 - Each Vercel project sets `DATABASE_URL`, `BETTER_AUTH_SECRET`, `SITE_URL`,
   `SENDGRID_API_KEY`, `EMAIL_FROM`, `CRON_SECRET`, `UPSTASH_REDIS_REST_URL`,
   `UPSTASH_REDIS_REST_TOKEN` and `ANTHROPIC_API_KEY`.
+- **Proposed (P144, P145).** File uploads also need `AWS_ROLE_ARN`, `FILES_BUCKET` and
+  `FILES_REGION` in each project. None is secret: the server gets short-lived AWS
+  credentials for the role through Vercel's OIDC federation. Without all three, uploads are
+  off: the file functions answer `503 files_not_set_up` and the file jobs do nothing
+  (`packages/backend/src/lib/s3.ts`).
 - `.envs/.env.production` holds production values, including `CRON_SECRET`,
   and `DEV_*` values, including `DEV_CRON_SECRET` (D71). `.envs/.env.dev`
   holds the dev database's `DATABASE_URL`. For `pnpm dev` (`next dev` in
   `apps/factory`), use the dev database's `DATABASE_URL` and set
   `BETTER_AUTH_SECRET`, `SITE_URL`,
-  `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN`.
+  `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN`. Uploads stay off unless the
+  three file settings are set too.
 
 ## Sign-in
 
@@ -283,17 +293,17 @@ opens search. The screens use T3 Code's look (Decided, D73). See the
 [viewer doc](../plans/board/08-viewer.md) and the
 [screen code guide](../webapp/screens.md#board-screens-built).
 
-| Route                                 | Shows                                                                                               |
-| ------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| `/sign-in`                            | Email and password sign-in (P86), with "Forgot password?".                                          |
-| `/invite/<token>`                     | Accept an invitation: name and password, then signed in (D76).                                      |
-| `/forgot-password`, `/reset-password` | Ask for a reset link by email; set a new password (D76).                                            |
-| `/board`                              | Goes to the last channel you opened, or `/board/main`.                                              |
-| `/board/<board>`                      | Activity: what happened on the board, newest first, folded into short stories by day.               |
-| `/board/<board>/tasks`                | Board tasks grouped by state, with views, filters and sort in the URL, New task and Claim next.     |
-| `/board/<board>/inbox`                | Needs you, mentions and assigned tasks, with unread items and Mark read.                            |
-| `/board/<board>/c/<channel path>`     | Channel timeline of topic cards, newest at the bottom. **New thread** opens a popup (Decided, D86). |
-| `?thread=<n>` on a board page         | Opens a thread or board task in the right panel (P88).                                              |
+| Route                                 | Shows                                                                                                       |
+| ------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `/sign-in`                            | Email and password sign-in (P86), with "Forgot password?".                                                  |
+| `/invite/<token>`                     | Accept an invitation: name and password, then signed in (D76).                                              |
+| `/forgot-password`, `/reset-password` | Ask for a reset link by email; set a new password (D76).                                                    |
+| `/board`                              | Goes to the last channel you opened, or `/board/main`.                                                      |
+| `/board/<board>`                      | Activity: what happened on the board, newest first, folded into short stories by day.                       |
+| `/board/<board>/tasks`                | Board tasks grouped by status or priority, with views, filters, sort and grouping in the URL, and New task. |
+| `/board/<board>/inbox`                | Mentions and assigned tasks, with unread items and Mark read.                                               |
+| `/board/<board>/c/<channel path>`     | Channel timeline of topic cards, newest at the bottom. **New thread** opens a popup (Decided, D86).         |
+| `?thread=<n>` on a board page         | Opens a thread or board task in the right panel (P88).                                                      |
 
 ## Settings (today, D138)
 
@@ -406,7 +416,7 @@ are Proposed unless marked Decided.
 | File set                 | Files | Prepared pieces                                                                      |
 | ------------------------ | ----- | ------------------------------------------------------------------------------------ |
 | `app-shell`              | 9     | Sidebar, page header, breadcrumb, page container, command palette and settings group |
-| `timeline-helpers`       | 7     | Dividers, overlays and clocks                                                        |
+| `timeline-helpers`       | 8     | Dividers, overlays and clocks                                                        |
 | `composer-helpers`       | 10    | Banners, controls and focus                                                          |
 | `generic-helpers`        | 7     | Error boundary, accessibility and layout helpers                                     |
 | `client-runtime-helpers` | 2     | Clocks and delayed status, under `client-runtime/`                                   |

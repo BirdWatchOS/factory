@@ -1,5 +1,7 @@
 // Applies migrations/*.sql in name order, each once, recorded in schema_migrations. Each file
 // runs in its own transaction under an advisory lock, so two deploys never apply one twice.
+// A migration may report what it did with `raise notice`; the target prints each notice
+// (printNotice), so the counts land in the build log of the deploy that ran it.
 import { readdir, readFile } from "node:fs/promises";
 
 export interface Migration {
@@ -20,6 +22,11 @@ export async function loadMigrations(): Promise<Migration[]> {
 export interface MigrationTarget {
   exec(text: string): Promise<void>;
   rows(text: string): Promise<Array<Record<string, unknown>>>;
+}
+
+/** Prints one Postgres notice a migration raised, for the build log. */
+export function printNotice(message: string | undefined): void {
+  if (message) console.log(`notice: ${message}`);
 }
 
 /** Applies the migrations not applied yet. Returns the names it applied. */

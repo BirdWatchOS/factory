@@ -3,14 +3,18 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
-  data: { needsYou: [], mentions: [], assigned: [], unreadCount: 0 },
+  data: { runs: [], mentions: [], assigned: [], unreadCount: 0 },
+  failed: false,
   markAll: vi.fn(),
   buttons: new Map<string, ButtonHTMLAttributes<HTMLButtonElement>>(),
 }));
 vi.mock("@tanstack/react-query", () => ({
   keepPreviousData: (value: unknown) => value,
+  useQueryClient: () => ({}),
   useQuery: ({ queryKey }: { queryKey: string[] }) =>
-    queryKey[0] === "mentionables" ? { data: [] } : { data: state.data },
+    queryKey[0] === "mentionables"
+      ? { data: [] }
+      : { data: state.data, isError: state.failed, error: state.failed ? new Error("x") : null },
 }));
 vi.mock("~/data/queries", () => ({
   useMe: () => ({ actor: "user:avery" }),
@@ -44,18 +48,20 @@ import { InboxHeaderActions, InboxList } from "./inbox-list";
 
 beforeEach(() => {
   state.data.unreadCount = 0;
+  state.failed = false;
   state.markAll.mockClear();
   state.buttons.clear();
 });
 
 describe("Inbox controls", () => {
-  it("keeps all five tabs and hides zero counts", () => {
+  it("keeps the remaining tabs and hides zero counts", () => {
     const html = renderToStaticMarkup(
       <InboxList board="main" tab={undefined} onTabChange={vi.fn()} selectedThread={null} />,
     );
-    for (const label of ["All", "Unread", "Needs you", "Mentions", "Assigned"]) {
+    for (const label of ["All", "Unread", "Mentions", "Assigned"]) {
       expect(html).toContain(label);
     }
+    expect(html).not.toContain("Needs you");
     expect(html).not.toMatch(/<span[^>]*>0<\/span>/);
   });
 
@@ -77,5 +83,14 @@ describe("Inbox controls", () => {
     expect(action.disabled).toBe(false);
     action.onClick!({} as Parameters<NonNullable<typeof action.onClick>>[0]);
     expect(state.markAll).toHaveBeenCalledExactlyOnceWith("main");
+  });
+
+  it("keeps what it shows when a fetch again fails, as when offline", () => {
+    state.failed = true;
+    const html = renderToStaticMarkup(
+      <InboxList board="main" tab={undefined} onTabChange={vi.fn()} selectedThread={null} />,
+    );
+    expect(html).not.toContain("could not load");
+    expect(html).toContain("all caught up");
   });
 });

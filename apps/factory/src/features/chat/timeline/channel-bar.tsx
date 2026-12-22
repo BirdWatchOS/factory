@@ -17,6 +17,7 @@ import { useJoinChannel } from "~/features/channels/mutations";
 import { channelPostGate } from "~/features/channels/post-gate";
 import { ChannelMembersButton } from "~/features/chat/channel-header";
 import { NewThreadDialog } from "~/features/chat/new-thread-dialog";
+import { focusInTaskPanel } from "~/features/tasks/task-keys";
 import { keyboardBusy } from "~/features/tasks/list-keys";
 import { NEW_THREAD_SHORTCUT } from "~/shell/shortcuts";
 
@@ -51,7 +52,8 @@ export function ChannelPrimaryAction({
   useHotkeys(NEW_THREAD_SHORTCUT.hotkey, openNewThread, {
     preventDefault: true,
     enabled: canPost && !creating,
-    ignoreEventWhen: keyboardBusy,
+    // In an open task panel, C makes a new task (features/tasks/task-keys.ts).
+    ignoreEventWhen: () => keyboardBusy() || focusInTaskPanel(),
   });
   if (mustJoin ? !info.rights.join : !canPost) return null;
   return (

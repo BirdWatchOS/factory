@@ -1,32 +1,50 @@
 // Types and small helpers for the board viewer.
-import { randomBytes } from "@noble/hashes/utils.js";
-import { base64urlnopad } from "@scure/base";
 import { isBoardError } from "@birdwatch/factory-backend/lib/errors";
 import { MarkdownManager } from "@tiptap/markdown";
-import { useSyncExternalStore } from "react";
 
 import type { api, FunctionReturnType } from "~/lib/api";
 
 export type Thread = NonNullable<FunctionReturnType<typeof api.board.thread>>;
 export type MessageView = Thread["root"];
 export type TaskView = NonNullable<MessageView["task"]>;
-export type TaskState = TaskView["state"];
+export type TaskStatus = TaskView["status"];
+export type TaskPriority = TaskView["priority"];
 export type ActivityRow = FunctionReturnType<typeof api.board.activity>["rows"][number];
 
-export const TASK_STATES: TaskState[] = [
-  "waiting",
-  "ready",
-  "claimed",
-  "blocked",
-  "completed",
-  "failed",
+export const TASK_STATUS_IDS: TaskStatus[] = [
+  "backlog",
+  "todo",
+  "in_progress",
+  "in_review",
+  "done",
   "canceled",
 ];
 
-/** "user:toan+claude" -> { name: "claude", via: "toan" }. */
+/**
+ * What a root is: a task, a thread in a channel, or a direct message. The server says so in
+ * `kind`; a view from before it did is a task when it has a task or no channel.
+ */
+export function rootKind(
+  view: Pick<MessageView, "kind" | "task" | "channel">,
+): "task" | "thread" | "direct" {
+  if (view.kind) return view.kind;
+  return view.task || view.channel === null ? "task" : "thread";
+}
+
+/** The profile of a task run's actor, user:<sender>+task-run (Send to agent, D150). */
+export const TASK_RUN_PROFILE = "task-run";
+
+/** A task run's actor is shown as Claude, via its sender: "Claude via Maya". */
+export const TASK_RUN_NAME = "Claude";
+
+/**
+ * "user:toan+claude" -> { name: "claude", via: "toan" }; a task run's actor
+ * "user:toan+task-run" -> { name: "Claude", via: "toan" }.
+ */
 export function actorParts(actor: string): { name: string; via: string | null } {
   const [principal, profile] = actor.split("+", 2) as [string, string | undefined];
   const handle = principal.includes(":") ? principal.slice(principal.indexOf(":") + 1) : principal;
+  if (profile === TASK_RUN_PROFILE) return { name: TASK_RUN_NAME, via: handle };
   return profile ? { name: profile, via: handle } : { name: handle, via: null };
 }
 
@@ -159,7 +177,7 @@ export function errorDetails(error: unknown): string {
   return String(error ?? "No details.");
 }
 
-/** A BoardError's code ("not_found", "claim_lost"), or null for any other error. */
+/** A BoardError's code ("not_found", "task_changed"), or null for any other error. */
 export function errorCode(error: unknown): string | null {
   return isBoardError(error) && error.data.code !== INTERNAL ? error.data.code : null;
 }
@@ -168,60 +186,24 @@ export function newKey(): string {
   return crypto.randomUUID();
 }
 
-/** A claim token: 32 random bytes as 43 base64url characters, made in this tab. */
-export function newClaimToken(): string {
-  return base64urlnopad.encode(randomBytes(32));
-}
-
-/** "kind=bug, area=db" -> { kind: "bug", area: "db" }. */
+/**
+ * "kind=bug, area: db" -> { kind: "bug", area: "db" }. A label is written key: value, as the
+ * board shows it, or key=value; the first = or : splits it (a key never holds either). A web
+ * address on its own ("https://example.com") is refused, not read as the label https: //example.com;
+ * "link: https://example.com" is fine.
+ */
 export function parseLabels(input: string): Record<string, string> {
   const out: Record<string, string> = {};
   for (const part of input.split(/[,\n]/)) {
     const trimmed = part.trim();
     if (!trimmed) continue;
-    const at = trimmed.indexOf("=");
-    if (at < 1) throw new Error(`Write labels as key=value, not "${trimmed}".`);
-    out[trimmed.slice(0, at).trim()] = trimmed.slice(at + 1).trim();
+    const at = trimmed.search(/[=:]/);
+    if (at < 1) throw new Error(`Write labels as key: value, not "${trimmed}".`);
+    const value = trimmed.slice(at + 1).trim();
+    if (trimmed[at] === ":" && value.startsWith("//")) {
+      throw new Error(`Write labels as key: value, such as "link: ${trimmed}".`);
+    }
+    out[trimmed.slice(0, at).trim()] = value;
   }
   return out;
-}
-
-// The tab's claim tokens live in session storage: a reload keeps them, closing the tab drops them.
-// Screens watch them through useHeldClaim, so a new claim shows its actions at once.
-const claimKey = (board: string, id: string) => `factory.claim.${board}.${id}`;
-const claimListeners = new Set<() => void>();
-const notifyClaims = () => {
-  for (const listener of claimListeners) listener();
-};
-const subscribeClaims = (listener: () => void) => {
-  claimListeners.add(listener);
-  return () => {
-    claimListeners.delete(listener);
-  };
-};
-
-export interface HeldClaim {
-  token: string;
-  epoch: number;
-}
-
-export const claims = {
-  set(board: string, id: string, value: HeldClaim) {
-    sessionStorage.setItem(claimKey(board, id), JSON.stringify(value));
-    notifyClaims();
-  },
-  clear(board: string, id: string) {
-    sessionStorage.removeItem(claimKey(board, id));
-    notifyClaims();
-  },
-};
-
-/** The claim this tab holds on a task, if any. */
-export function useHeldClaim(board: string, id: string): HeldClaim | null {
-  const raw = useSyncExternalStore(
-    subscribeClaims,
-    () => sessionStorage.getItem(claimKey(board, id)),
-    () => null,
-  );
-  return raw ? (JSON.parse(raw) as HeldClaim) : null;
 }

@@ -7,6 +7,7 @@ import {
   runQuery,
 } from "@birdwatch/factory-backend/functions";
 import { isBoardError } from "@birdwatch/factory-backend/lib/errors";
+import { requestInfo } from "@birdwatch/factory-backend/lib/request";
 
 import { isCrossSite } from "~/harness/chat-request";
 import type {
@@ -218,7 +219,10 @@ async function create(request: Request, identity: Identity, me: Me): Promise<Res
   if (!machinesSetUp()) return notSetUp();
   const input = parseNewMachine(await readJson(request));
   if (!input) return problem(400, "invalid", MACHINE_NAME_HINT);
-  const machineId = await runMutation(api.machines.create, input, { identity });
+  const machineId = await runMutation(api.machines.create, input, {
+    identity,
+    request: requestInfo(request.headers),
+  });
   const found = await target(identity, machineId);
   if (!found) throw new Error("The new machine could not be read back.");
   // The record stays when this fails: Start runs the bring-up again, which creates the machine.
@@ -295,7 +299,7 @@ async function stop(host: Host): Promise<Response> {
  * Deletes the machine, its disk and every workspace and subscription login on it, once its name
  * is typed and no chat turn runs on it. Its chats stay readable but cannot continue.
  */
-async function remove(request: Request, host: Host): Promise<Response> {
+async function remove(request: Request, host: Host, identity: Identity): Promise<Response> {
   if (!machinesSetUp()) return notSetUp();
   const name = parseMachineName(await readJson(request));
   if (name !== host.name) return problem(400, "invalid", "Type the machine's name to delete it.");
@@ -306,7 +310,11 @@ async function remove(request: Request, host: Host): Promise<Response> {
     await releaseFence(host, WEB_HOLDER);
     return problem(502, "internal", `The machine could not be deleted: ${deleted.message}`);
   }
-  await runMutation(api.machines.markDeleted, { machineId: host.machineId });
+  await runMutation(
+    api.machines.markDeleted,
+    { machineId: host.machineId },
+    { identity, request: requestInfo(request.headers) },
+  );
   // The machine is gone either way; keys left behind only take room.
   await deleteMachineKeys(host).catch((error: unknown) => logError("delete keys", error));
   return json(OK);
@@ -397,7 +405,7 @@ async function dispatch(
     case "stop":
       return await stop(host);
     case "delete":
-      return await remove(request, host);
+      return await remove(request, host, identity);
     case "rename": {
       const name = parseMachineName(await readJson(request));
       if (name === null) return problem(400, "invalid", MACHINE_NAME_HINT);

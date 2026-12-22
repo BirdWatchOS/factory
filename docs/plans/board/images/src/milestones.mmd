@@ -1,8 +1,8 @@
 flowchart LR
   A["<b>A · Core board</b><br/>messages, grants, API,<br/>wait and tail, CLI, client"]
-  B["<b>B · Tasks</b><br/>claims, leases, needs,<br/>holds, MCP, skill"]
+  B["<b>B · Tasks</b><br/>statuses, assignees,<br/>blockers, MCP, skill"]
   C["<b>C · Viewer</b><br/>activity, tasks, channels,<br/>panel, settings"]
-  D["<b>D · Realtime extras</b><br/>schedules, watchers,<br/>inbox, tasks run, sign-in"]
+  D["<b>D · Realtime extras</b><br/>schedules, watchers,<br/>inbox, sign-in"]
   E["<b>E · Sync</b><br/>GitHub, then Slack"]
   F["<b>F · Harness sessions<br/>join the board</b><br/>sandboxes, GitHub OIDC"]
   A --> B

@@ -1,43 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { isChunkLoadError, reloadOnceForChunkLoadError } from "~/lib/chunk-reload";
+import { isChunkLoadError, loadWhenOnline } from "~/lib/chunk-reload";
 
-function memoryStorage(): Storage {
-  const data = new Map<string, string>();
-  return {
-    get length() {
-      return data.size;
-    },
-    clear: () => data.clear(),
-    getItem: (key) => data.get(key) ?? null,
-    key: (index) => [...data.keys()][index] ?? null,
-    removeItem: (key) => void data.delete(key),
-    setItem: (key, value) => void data.set(key, value),
-  };
-}
-
-describe("reloadOnceForChunkLoadError", () => {
-  it("reloads once per build", () => {
-    const storage = memoryStorage();
-    let reloads = 0;
-    const reload = () => {
-      reloads++;
-    };
-    expect(reloadOnceForChunkLoadError(() => storage, reload, "build-a")).toBe(true);
-    expect(reloadOnceForChunkLoadError(() => storage, reload, "build-a")).toBe(false);
-    expect(reloadOnceForChunkLoadError(() => storage, reload, "build-b")).toBe(true);
-    expect(reloads).toBe(2);
-  });
-
-  it("does not reload without storage", () => {
-    let reloads = 0;
-    const broken = () => {
-      throw new Error("blocked");
-    };
-    expect(reloadOnceForChunkLoadError(broken, () => reloads++, "b")).toBe(false);
-    expect(reloads).toBe(0);
-  });
-
+describe("isChunkLoadError", () => {
   it("recognises failed code-file loads", () => {
     expect(
       isChunkLoadError(new TypeError("Failed to fetch dynamically imported module: /a.js")),
@@ -45,5 +10,50 @@ describe("reloadOnceForChunkLoadError", () => {
     expect(isChunkLoadError(new Error("Importing a module script failed."))).toBe(true);
     expect(isChunkLoadError(new Error("board_not_found"))).toBe(false);
     expect(isChunkLoadError("Failed to fetch dynamically imported module")).toBe(false);
+  });
+});
+
+describe("loadWhenOnline", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  function offline() {
+    const target = new EventTarget();
+    const state = { onLine: false };
+    vi.stubGlobal("window", target);
+    vi.stubGlobal("navigator", state);
+    return {
+      backOnline: () => {
+        state.onLine = true;
+        target.dispatchEvent(new Event("online"));
+      },
+    };
+  }
+
+  it("waits offline, and loads once the browser is back online", async () => {
+    const network = offline();
+    const load = vi
+      .fn<() => Promise<string>>()
+      .mockRejectedValueOnce(new TypeError("Failed to fetch dynamically imported module: /e.js"))
+      .mockResolvedValueOnce("editor");
+    let loaded: string | null = null;
+    void loadWhenOnline(load).then((value) => {
+      loaded = value;
+    });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(loaded).toBeNull();
+    network.backOnline();
+    await vi.waitFor(() => expect(loaded).toBe("editor"));
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+
+  it("fails as before while online", async () => {
+    vi.stubGlobal("window", new EventTarget());
+    vi.stubGlobal("navigator", { onLine: true });
+    await expect(loadWhenOnline(() => Promise.reject(new Error("broken")))).rejects.toThrow(
+      "broken",
+    );
   });
 });

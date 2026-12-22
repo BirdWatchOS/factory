@@ -8,7 +8,7 @@ function strip(showLinked: boolean, task = false, linkCount = 2) {
     <ContextStrip
       opening={
         task
-          ? { kind: "task", title: "Move the timeline", state: "claimed" }
+          ? { kind: "task", title: "Move the timeline", state: "in_progress" }
           : {
               kind: "thread",
               actor: "user:jonas",
@@ -59,7 +59,7 @@ describe("panel context strip", () => {
     expect(html).toContain(">Task details</span>");
     expect(html).toContain('aria-label="Back to the task details"');
     expect(html).toContain("Move the timeline");
-    expect(html).toContain('aria-label="In progress"');
+    expect(html).toContain('aria-label="In Progress"');
     expect(html).not.toContain('data-slot="avatar"');
   });
 });

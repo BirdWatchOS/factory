@@ -81,8 +81,8 @@ describe("topic card navigation", () => {
       last: row.root,
       linked: {
         tasks: [
-          { id: "21", title: "Move the timeline", state: "ready" },
-          { id: "22", title: " topic ", state: "ready" },
+          { id: "21", title: "Move the timeline", status: "todo" },
+          { id: "22", title: " topic ", status: "todo" },
         ],
         threads: [],
         taskCount: 3,
@@ -157,7 +157,7 @@ describe("topic card navigation", () => {
     const html = render({
       ...row,
       linked: {
-        tasks: [{ id: "8", title: " topic ", state: "ready" }],
+        tasks: [{ id: "8", title: " topic ", status: "todo" }],
         threads: [],
         taskCount: 1,
         threadCount: 0,
@@ -310,9 +310,9 @@ it("names hidden titles and counts on the independently focusable more link", ()
   const row = thread();
   const linked: NonNullable<TopicThread["linked"]> = {
     tasks: [
-      { id: "21", title: "First", state: "ready" },
-      { id: "22", title: "Second", state: "ready" },
-      { id: "23", title: "Hidden task", state: "ready" },
+      { id: "21", title: "First", status: "todo" },
+      { id: "22", title: "Second", status: "todo" },
+      { id: "23", title: "Hidden task", status: "todo" },
     ],
     threads: [{ id: "12", title: "Hidden discussion", channel: "eng" }],
     taskCount: 4,
@@ -357,4 +357,40 @@ it("uses T3's type scale for card roles without pixel text sizes or leading", ()
   );
   expect(html).toContain("whitespace-nowrap text-xs font-medium text-foreground");
   expect(html).toContain("min-w-0 truncate text-xs text-muted-foreground tabular-nums");
+});
+
+describe("topic card files", () => {
+  const image = (id: string) => ({
+    id,
+    name: `${id}.png`,
+    type: "image/png",
+    size: 1000,
+    width: 64,
+    height: 48,
+    durationMs: null,
+    animated: false,
+    hasAlpha: false,
+    lines: null,
+    placeholder: null,
+    preview: "ready" as const,
+    scan: "off" as const,
+  });
+
+  it("shows up to 3 thumbnails above the card's link and counts the opening post's images", () => {
+    const row = thread();
+    const html = render({
+      ...row,
+      root: { ...row.root, attachments: ["a", "b", "c", "d"].map(image) },
+    });
+    const thumbnails = html.match(/<button\b[^>]*data-topic-thumbnail=""[^>]*>/g) ?? [];
+    expect(thumbnails).toHaveLength(3);
+    expect(thumbnails[0]).toContain("relative z-10");
+    expect(thumbnails[0]).toContain('aria-label="Open image a.png, 1 of 4, shared by codex"');
+    expect(html).toContain('src="/api/files/a?preview=1"');
+    expect(html).toContain(">4 images</span>");
+  });
+
+  it("shows no files row without files", () => {
+    expect(render(thread())).not.toContain("data-topic-files");
+  });
 });

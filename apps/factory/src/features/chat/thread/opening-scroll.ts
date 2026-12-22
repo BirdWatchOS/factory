@@ -64,3 +64,22 @@ export function openingScrollTop(geometry: OpeningGeometry): number {
   }
   return top;
 }
+
+/**
+ * Where a thread opens while its opening post is not loaded (a long thread, opened past its first
+ * page): a linked message just under the context strip, an unread reply a third of the way down,
+ * else the end.
+ */
+export function openingScrollTopWithoutParent(geometry: {
+  anchorTop: number | null;
+  height: number;
+  maxScroll: number;
+  linked: boolean;
+}): number {
+  const { anchorTop, height, maxScroll, linked } = geometry;
+  if (anchorTop === null) return maxScroll;
+  const top = linked
+    ? anchorTop - LINKED_GAP_PX - CONTEXT_STRIP_PX
+    : anchorTop - Math.round(height / 3);
+  return Math.max(0, Math.min(top, maxScroll));
+}

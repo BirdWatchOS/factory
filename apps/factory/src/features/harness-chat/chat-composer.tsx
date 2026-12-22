@@ -11,8 +11,10 @@ import {
 } from "@birdwatch/factory-ui/src/vendor/t3code/components/chat/ComposerSurface";
 import { SharedTooltipTrigger } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/shared-tooltip";
 import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 
 import { SendButton } from "~/features/chat/composer/send-button";
+import { newVersion } from "~/lib/new-version";
 
 import { MAX_MESSAGE_LENGTH } from "./api";
 
@@ -83,10 +85,15 @@ export function ChatComposer({
   const submit = () => {
     if (!canSend) return;
     const sent = text;
+    // Until the send is answered, its text is only in memory: an out-of-date tab must not reload
+    // (lib/new-version.ts). A failed send's text is back in the box before the hold ends.
+    const release = newVersion.hold();
     setText("");
-    void onSend(sent.trim()).then((ok) => {
-      if (!ok) setText((current) => (current === "" ? sent : current));
-    });
+    void onSend(sent.trim())
+      .then((ok) => {
+        if (!ok) flushSync(() => setText((current) => (current === "" ? sent : current)));
+      })
+      .finally(release);
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {

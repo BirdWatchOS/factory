@@ -29,11 +29,25 @@ export const q = {
   sidebar: (board: string) => boardQuery(api.board.sidebar, { board }),
   /** One channel's header facts and the caller's rights in it. */
   channelInfo: (board: string, path: string) => boardQuery(api.board.channelInfo, { board, path }),
-  /** A thread or task with its replies. `id` is the root's message number. */
+  /**
+   * A thread or task with its newest 200 replies: the composer, task details, tab title and
+   * hover prefetch read this page. `id` is the root's message number; a reply's number reads the
+   * replies around it.
+   */
   thread: (board: string, id: string | number) =>
     boardQuery(api.board.thread, { board, id: String(id) }),
-  /** People and agents for @ completion and the pickers. No emails. */
-  mentionables: () => boardQuery(api.board.mentionables, {}),
+  /** Another page of a thread's replies: before, after or around a message (the thread panel). */
+  threadPage: (
+    board: string,
+    root: string | number,
+    cursor: { before: string } | { after: string } | { around: string },
+  ) => boardQuery(api.board.thread, { board, id: String(root), ...cursor }),
+  /**
+   * People and agents for @ completion and the pickers. No emails. With the board, its own
+   * load-test people too (packages/backend/src/lib/people.ts); every board page passes it.
+   */
+  mentionables: (board: string | undefined) =>
+    boardQuery(api.board.mentionables, board ? { board } : {}),
   /** Every actor that has acted on the board. */
   actors: () => boardQuery(api.board.actors, {}),
 };

@@ -4,9 +4,10 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { api } from "./api";
 import { recordSignIn, sessionAllowed, signInBlocked } from "./authGuard";
-import type { AuthLimit, Invite, Person } from "./db/rows";
+import type { AuditEntry, AuthLimit, Invite, Person } from "./db/rows";
 import { type Db, sql } from "./db/sql";
 import { sendPasswordReset } from "./emails";
+import { runAction } from "./functions";
 import { BoardError } from "./lib/errors";
 import { sha256Hex } from "./lib/hash";
 import { addBoard, addPerson, newTest, type Test } from "./test/setup";
@@ -657,6 +658,35 @@ test("a password reset email goes out at most once per 15 minutes per person", a
   expect(fakes.sent).toHaveLength(3);
 });
 
+test("nothing is ever sent to an address under .invalid, such as a load-test person's", async () => {
+  const { t, owner } = await setup();
+  expect(
+    await codeOf(owner.action(api.people.invite, { email: "x@load.invalid", role: "member" })),
+  ).toBe("invalid_request");
+  const stored = await t.run(
+    async (db) => await db.many<Invite>(sql`select * from invites limit 10`),
+  );
+  expect(stored).toHaveLength(0);
+  // A load-test person exists, so only the guard keeps their reset email from going out.
+  await t.run(async (db) => {
+    await db.exec(
+      sql`insert into people (auth_user_id, email, name, handle, role, created_at, load_board_id)
+          select 'load-test-0001', 'lt-0001@load.invalid', 'Load', 'lt-0001', 'member', 0, id
+          from boards where key = 'main'`,
+    );
+  });
+  await t.action(sendPasswordReset, {
+    email: "lt-0001@load.invalid",
+    name: "ignored",
+    token: "reset-token",
+  });
+  expect(fakes.sent).toHaveLength(0);
+  const limits = await t.run(
+    async (db) => await db.many<AuthLimit>(sql`select * from auth_limits`),
+  );
+  expect(limits).toHaveLength(0);
+});
+
 test("too many wrong passwords pause sign-in for that email", async () => {
   const { t } = await setup();
   const email = "ana@example.com";
@@ -672,4 +702,71 @@ test("too many wrong passwords pause sign-in for that email", async () => {
   await t.mutation(recordSignIn, { email, ok: true });
   const rows = await t.run(async (db) => await db.many<AuthLimit>(sql`select * from auth_limits`));
   expect(rows).toHaveLength(0);
+});
+
+test("invitations sent, failed, resent and accepted go in the audit log", async () => {
+  const { t } = await setup();
+  const from = { ip: "203.0.113.9", userAgent: "test-agent" };
+  const asOwner = { identity: { subject: "auth_toan" }, request: from };
+  const rows = async () =>
+    await t.run(
+      async (db) => await db.many<AuditEntry>(sql`select * from audit_log order by at, action`),
+    );
+
+  const { id } = await runAction(
+    api.people.invite,
+    { email: "new@example.com", role: "member" },
+    asOwner,
+  );
+  vi.setSystemTime(START + 1000);
+  fakes.failSend = true;
+  expect(
+    await codeOf(
+      runAction(api.people.invite, { email: "fail@example.com", role: "owner" }, asOwner),
+    ),
+  ).toBe("email_failed");
+  fakes.failSend = false;
+  vi.setSystemTime(START + 61_000);
+  await runAction(api.people.resendInvite, { id }, asOwner);
+  const token = lastToken();
+  vi.setSystemTime(START + 130_000);
+  fakes.failSend = true;
+  expect(await codeOf(runAction(api.people.resendInvite, { id }, asOwner))).toBe("email_failed");
+  fakes.failSend = false;
+  vi.setSystemTime(START + 140_000);
+  // Accepting needs no sign-in: the row's address and browser come from the accept request.
+  await runAction(
+    api.invites.accept,
+    { token, name: "New", password: "a long enough password" },
+    { request: from },
+  );
+  const handle = (await personWith(t, "new@example.com"))!.handle;
+
+  const written = await rows();
+  const failed = written.find((r) => r.action === "invite.send_failed" && !r.details.resend);
+  expect(written.map((r) => [r.action, r.actor, r.target])).toEqual([
+    ["invite.sent", "user:toan", `invite:${id}`],
+    ["invite.send_failed", "user:toan", failed!.target],
+    ["invite.sent", "user:toan", failed!.target],
+    ["invite.resent", "user:toan", `invite:${id}`],
+    // The second resend: its rotate commits, then its email fails and is undone.
+    ["invite.resent", "user:toan", `invite:${id}`],
+    ["invite.send_failed", "user:toan", `invite:${id}`],
+    ["invite.accepted", `user:${handle}`, `user:${handle}`],
+  ]);
+  expect(written.map((r) => r.details)).toEqual([
+    { email: "new@example.com", role: "member", replaced: [] },
+    { email: "fail@example.com", resend: false },
+    { email: "fail@example.com", role: "owner", replaced: [] },
+    { email: "new@example.com", role: "member" },
+    { email: "new@example.com", role: "member" },
+    { email: "new@example.com", resend: true },
+    { invite: id, email: "new@example.com", role: "member" },
+  ]);
+  for (const r of written) expect(r).toMatchObject(from);
+  // No row holds an invite link's token or its hash.
+  expect(JSON.stringify(written)).not.toContain(token);
+  expect(JSON.stringify(written)).not.toContain(sha256Hex(token));
+  // The failed invitation is gone; its rows say it never went out.
+  expect(await t.run(async (db) => await db.get("invites", failed!.target!.slice(7)))).toBeNull();
 });

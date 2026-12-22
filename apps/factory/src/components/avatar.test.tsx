@@ -1,7 +1,17 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import { actorKind, Avatar, avatarShape, avatarTone, AvatarStack } from "./avatar";
+import {
+  actorKind,
+  Avatar,
+  avatarShape,
+  avatarTone,
+  AvatarStack,
+  photoFailed,
+  photoLoaded,
+  photoOf,
+  PhotosContext,
+} from "./avatar";
 
 const actors = ["user:avery", "user:jonas", "user:kenji", "user:maya", "user:sofia"];
 
@@ -72,6 +82,50 @@ describe("Avatar", () => {
     expect(html).toContain("text-3xs");
     expect(html).toContain("leading-none");
     expect(html).toContain("[&amp;_svg]:size-2.5");
+  });
+});
+
+describe("Avatar photos", () => {
+  const photos = { "user:avery": "att_aaaaaaaaaaaaaaaa" };
+  const withPhotos = (node: React.ReactNode) =>
+    renderToStaticMarkup(<PhotosContext value={photos}>{node}</PhotosContext>);
+
+  it("shows initials without the photos provider", () => {
+    const html = renderToStaticMarkup(<Avatar actor="user:avery" />);
+    expect(html).toContain(">A</span>");
+    expect(html).not.toContain("<img");
+  });
+
+  it("draws a person's photo over the initials, with an empty alt", () => {
+    const html = withPhotos(<Avatar actor="user:avery" label="Avery Chen" />);
+    expect(html).toContain('src="/api/files/att_aaaaaaaaaaaaaaaa?preview=1"');
+    expect(html).toContain('alt=""');
+    expect(html).toContain("ring-border/40");
+    // The initials stay under it, for while it loads and if it fails.
+    expect(html).toContain(">A</span>");
+    expect(html).toContain('aria-label="Avery Chen"');
+    // No fade.
+    expect(html).not.toContain("transition");
+  });
+
+  it("never shows a photo on an agent or a service, or for someone without one", () => {
+    expect(withPhotos(<Avatar actor="user:avery+claude" />)).not.toContain("<img");
+    expect(withPhotos(<Avatar actor="user:jonas" />)).not.toContain("<img");
+    expect(photoOf(photos, "user:avery", "agent")).toBeNull();
+    expect(photoOf(photos, "user:avery", "person")).toBe("att_aaaaaaaaaaaaaaaa");
+    expect(photoOf(photos, "toString", "person")).toBeNull();
+  });
+
+  it("falls back to the initials when the photo fails, and backs it once it loads", () => {
+    const target = { hidden: false, dataset: {} as DOMStringMap } as HTMLImageElement;
+    photoFailed({ currentTarget: target });
+    expect(target.hidden).toBe(true);
+    photoLoaded({ currentTarget: target });
+    expect(target.dataset.loaded).toBe("true");
+  });
+
+  it("has a 64 px size for Settings", () => {
+    expect(renderToStaticMarkup(<Avatar actor="user:avery" size="xl" />)).toContain("size-16");
   });
 });
 

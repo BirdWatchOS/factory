@@ -5,15 +5,13 @@
 // start, the chat opens all the same and shows what went wrong there.
 // After t3code@cba2f06 apps/web/src/components/chat/DraftHeroHeadline.tsx (the empty chat's
 // heading above the composer).
-import type { AuthMethod } from "@birdwatch/factory-harness-provider";
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
 import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "~/lib/router";
-import { useState, useSyncExternalStore } from "react";
+import { useState } from "react";
 
 import { Page } from "~/components/page";
 import { q } from "~/data/queries";
-import type { HostRef } from "~/harness/hosts";
 import type { MachineView } from "~/harness/machine-api-types";
 
 import { ChatApiError, chatApi, createErrorText, type NewChatSettings } from "./api";
@@ -21,81 +19,10 @@ import { AuthMethodMenu, subscriptionReady } from "./auth-method-menu";
 import { ChatComposer } from "./chat-composer";
 import { CHAT_LANE, PersonMessage, WorkingRow } from "./chat-rows";
 import { chatMachinesKey, chatMachinesQuery, HostMenu, ownMachines } from "./host-menu";
-import { CHAT_HARNESS, ModelMenu } from "./model-menu";
+import { ModelMenu } from "./model-menu";
 import { setFailedSend, setPendingMessage } from "./pending-store";
+import { CHAT_PICKS_KEY, useStoredPicks } from "./picks";
 import { useRefreshChatEvents } from "./use-chat-events";
-
-// ---------- the last picks, kept in localStorage ----------
-
-/** What the person last picked. Each is checked against what exists before it is used. */
-interface StoredPicks {
-  host: HostRef;
-  model: string;
-  authMethod: AuthMethod;
-}
-
-const PICKS_KEY = "factory.chat.picks";
-
-const DEFAULT_PICKS: StoredPicks = {
-  host: { kind: "sandbox" },
-  model: CHAT_HARNESS.defaultModel,
-  authMethod: "api_key",
-};
-
-/** The stored picks, with the default for anything missing or malformed. */
-function parsePicks(raw: string | null): StoredPicks {
-  if (raw === null) return DEFAULT_PICKS;
-  let value: unknown;
-  try {
-    value = JSON.parse(raw);
-  } catch {
-    return DEFAULT_PICKS;
-  }
-  if (value === null || typeof value !== "object") return DEFAULT_PICKS;
-  const stored = value as { host?: unknown; model?: unknown; authMethod?: unknown };
-  const host = stored.host as { kind?: unknown; machineId?: unknown } | null | undefined;
-  return {
-    host:
-      host?.kind === "machine" && typeof host.machineId === "string"
-        ? { kind: "machine", machineId: host.machineId }
-        : DEFAULT_PICKS.host,
-    model: CHAT_HARNESS.models.some((model) => model.id === stored.model)
-      ? (stored.model as string)
-      : DEFAULT_PICKS.model,
-    authMethod: stored.authMethod === "subscription" ? "subscription" : "api_key",
-  };
-}
-
-const pickListeners = new Set<() => void>();
-
-function subscribePicks(listener: () => void): () => void {
-  pickListeners.add(listener);
-  window.addEventListener("storage", listener);
-  return () => {
-    pickListeners.delete(listener);
-    window.removeEventListener("storage", listener);
-  };
-}
-
-function readPicks(): string | null {
-  try {
-    return window.localStorage.getItem(PICKS_KEY);
-  } catch {
-    return null;
-  }
-}
-
-/** The fallback snapshot uses the default picks. The browser reads its own saved picks. */
-const readServerPicks = (): string | null => null;
-
-function savePicks(picks: StoredPicks) {
-  try {
-    window.localStorage.setItem(PICKS_KEY, JSON.stringify(picks));
-  } catch {
-    // Storage is full or blocked: the pick holds until the page closes.
-  }
-  for (const listener of pickListeners) listener();
-}
 
 // ---------- the page ----------
 
@@ -119,7 +46,7 @@ export function NewChat() {
 
   const { data: me } = useSuspenseQuery(q.me());
   const { data: machineList } = useQuery(chatMachinesQuery());
-  const stored = parsePicks(useSyncExternalStore(subscribePicks, readPicks, readServerPicks));
+  const [stored, pick] = useStoredPicks(CHAT_PICKS_KEY);
   const machines = ownMachines(machineList, me?.principal ?? null);
   const storedHost = stored.host;
   const machine =
@@ -136,7 +63,6 @@ export function NewChat() {
         ? "subscription"
         : "api_key",
   };
-  const pick = (change: Partial<StoredPicks>) => savePicks({ ...stored, ...change });
 
   const send = async (text: string): Promise<boolean> => {
     setError(null);

@@ -7,5 +7,6 @@ export const UI_COOKIES = {
   sidebarWidth: "factory_sidebar_width",
   threadWidth: "factory_thread_width",
   channelsOpen: "factory_channels_open",
+  directOpen: "factory_direct_open",
   theme: "factory_theme",
 } as const satisfies Record<keyof UiState, string>;

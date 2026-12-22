@@ -7,6 +7,7 @@ import type { SearchResult } from "~/features/search/queries";
 
 import {
   buildSwitcherGroups,
+  isMessageCommand,
   pickRecentRoots,
   switcherListHeight,
   threadNumber,
@@ -72,6 +73,95 @@ describe("threadNumber", () => {
 });
 
 describe("buildSwitcherGroups", () => {
+  it("puts the open task's actions first, and finds them by name", () => {
+    const groups = buildSwitcherGroups({ query: "", channels, people, messages: [], task: "12" });
+    expect(groups[0]?.label).toBe("Task #12");
+    expect(groups[0]?.items.map((item) => (item.kind === "task-action" ? item.label : ""))).toEqual(
+      [
+        "Change status…",
+        "Set priority…",
+        "Assign to…",
+        "Assign to me",
+        "Add label…",
+        "Copy task link",
+      ],
+    );
+    const typed = buildSwitcherGroups({
+      query: "priority",
+      channels,
+      people,
+      messages: [],
+      task: "12",
+    });
+    expect(typed[0]?.items.map((item) => item.value)).toEqual(["task-action:task-priority"]);
+    expect(
+      buildSwitcherGroups({ query: "", channels, people, messages: [] }).some(
+        (group) => group.value === "task",
+      ),
+    ).toBe(false);
+  });
+
+  it("offers Send to agent… on the open task only while its panel shows Send", () => {
+    const labels = (sendable: boolean, query = "") =>
+      buildSwitcherGroups({
+        query,
+        channels,
+        people,
+        messages: [],
+        task: "12",
+        sendable,
+      })[0]?.items.map((item) => (item.kind === "task-action" ? item.label : ""));
+    expect(labels(true)).toEqual([
+      "Change status…",
+      "Set priority…",
+      "Assign to…",
+      "Assign to me",
+      "Add label…",
+      "Send to agent…",
+      "Copy task link",
+    ]);
+    expect(labels(false)).not.toContain("Send to agent…");
+    expect(labels(true, "agent")).toEqual(["Send to agent…"]);
+    // Its key hint, as the other task actions show theirs: Mod+Shift+Enter.
+    const send = buildSwitcherGroups({
+      query: "agent",
+      channels,
+      people,
+      messages: [],
+      task: "12",
+      sendable: true,
+    })[0]?.items[0];
+    expect(send?.kind === "task-action" ? send.keys : null).toEqual(["mod", "shift", "enter"]);
+  });
+
+  it("puts the selected tasks' actions first while tasks are selected", () => {
+    const groups = buildSwitcherGroups({
+      query: "",
+      channels,
+      people,
+      messages: [],
+      task: "12",
+      selected: 3,
+    });
+    expect(groups.map((group) => group.label).slice(0, 2)).toEqual(["3 selected", "Task #12"]);
+    expect(
+      groups[0]?.items.map((item) => (item.kind === "selection-action" ? item.label : "")),
+    ).toEqual([
+      "Change status of 3 tasks…",
+      "Set priority of 3 tasks…",
+      "Assign 3 tasks to…",
+      "Add or remove a label on 3 tasks…",
+    ]);
+    const typed = buildSwitcherGroups({
+      query: "priority",
+      channels,
+      people,
+      messages: [],
+      selected: 2,
+    });
+    expect(typed[0]?.items.map((item) => item.value)).toEqual(["selection-action:priority"]);
+  });
+
   it("lists only mentions first and keeps other channels in sidebar order", () => {
     const groups = buildSwitcherGroups({ query: "", channels, people, messages: [] });
     expect(groups.map((group) => group.value)).toEqual([
@@ -149,6 +239,9 @@ describe("buildSwitcherGroups", () => {
       "action:new-channel",
       "action:browse-channels",
       "action:new-task",
+      "action:files",
+      "action:new-message",
+      "action:direct-messages",
       "action:change-theme",
       "action:shortcuts",
     ]);
@@ -156,6 +249,126 @@ describe("buildSwitcherGroups", () => {
     expect(typed.find((group) => group.value === "actions")?.items[0]?.value).toBe(
       "action:browse-channels",
     );
+  });
+
+  it("offers Message <name> for people, never agents, and your direct message hits", () => {
+    const direct: SearchResult = {
+      ...result,
+      kind: "direct",
+      id: "4",
+      root: "1",
+      channel: null,
+      board: "dm-abcdefghij",
+      excerpt: "deploy later",
+    };
+    const groups = buildSwitcherGroups({
+      query: "toan",
+      channels,
+      people,
+      messages: [direct, result],
+    });
+    const group = groups.find((each) => each.value === "direct");
+    expect(group?.label).toBe("Direct messages");
+    expect(group?.items.map((item) => item.value)).toEqual([
+      "message:user:toan",
+      "direct:dm-abcdefghij:4",
+    ]);
+    // A direct message is never listed as a thread.
+    expect(
+      groups.find((each) => each.value === "threads")?.items.map((item) => item.value),
+    ).toEqual(["root:12"]);
+  });
+
+  it("finds Message <name> by the row's own words too", () => {
+    const groups = buildSwitcherGroups({ query: "Message T", channels, people, messages: [] });
+    expect(
+      groups.find((each) => each.value === "direct")?.items.map((item) => item.value),
+    ).toContain("message:user:toan");
+  });
+
+  it("puts Message <name> ahead of threads that only share the word message", () => {
+    const thread: SearchResult = {
+      ...result,
+      id: "30",
+      root: "30",
+      rootTitle: "Second message from the same person should group under the first",
+    };
+    for (const query of ["Message T", "message toan ng", "Message Nguyen"]) {
+      const groups = buildSwitcherGroups({ query, channels, people, messages: [thread] });
+      expect(groups[0]?.items[0]?.value).toBe("message:user:toan");
+    }
+    // Only the word "message", or another name: the threads keep their place.
+    for (const query of ["message", "Message Q"]) {
+      const groups = buildSwitcherGroups({ query, channels, people, messages: [thread] });
+      expect(groups[0]?.value).not.toBe("direct");
+    }
+    expect(isMessageCommand("Message Q", "Message QA Tester")).toBe(true);
+    expect(isMessageCommand("Message toan x", "Message Toan Nguyen")).toBe(false);
+    expect(isMessageCommand("Toan", "Message Toan Nguyen")).toBe(false);
+  });
+
+  it("offers Files, every file you can read, as an action", () => {
+    const typed = buildSwitcherGroups({ query: "files", channels, people, messages: [] });
+    expect(typed.find((group) => group.value === "actions")?.items[0]).toEqual({
+      kind: "action",
+      value: "action:files",
+      action: "files",
+      label: "Files",
+    });
+  });
+
+  it("puts a page or action named exactly what was typed first", () => {
+    const agent: Mentionable = {
+      ...people[1]!,
+      actor: "user:toan+e2e-files",
+      profile: "e2e-files",
+      name: "e2e-files via Toan Nguyen",
+    };
+    const thread = { ...result, rootTitle: "Files in threads" };
+    const groups = buildSwitcherGroups({
+      query: "Files",
+      channels: [channel("files-team")],
+      people: [agent],
+      messages: [thread],
+    });
+    expect(groups.map((group) => group.value)).toEqual([
+      "actions",
+      "channels",
+      "people",
+      "threads",
+    ]);
+    expect(groups[0]?.items[0]?.value).toBe("action:files");
+    // A partial name keeps the usual order.
+    expect(
+      buildSwitcherGroups({ query: "fil", channels: [], people: [agent], messages: [] }).map(
+        (group) => group.value,
+      ),
+    ).toEqual(["people", "actions"]);
+  });
+
+  it("keeps a channel or person named exactly what was typed ahead of a page or action", () => {
+    const byChannel = buildSwitcherGroups({
+      query: "tasks",
+      channels: [channel("tasks")],
+      people: [],
+      messages: [],
+    });
+    expect(byChannel.map((group) => group.value)).toEqual(["channels", "pages"]);
+    expect(byChannel[0]?.items[0]?.value).toBe("channel:tasks");
+    expect(
+      buildSwitcherGroups({
+        query: "#Files",
+        channels: [channel("files")],
+        people: [],
+        messages: [],
+      })[0]?.items[0]?.value,
+    ).toBe("channel:files");
+    const files: Mentionable = { ...people[1]!, actor: "user:files", handle: "files" };
+    expect(
+      buildSwitcherGroups({ query: "Files", channels: [], people: [files], messages: [] }).map(
+        (group) => group.value,
+      ),
+    ).toEqual(["people", "actions"]);
   });
 });
 

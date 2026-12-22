@@ -192,7 +192,7 @@ function AddPeople({
 }) {
   const me = useMe();
   const nameOf = useNameOf();
-  const { data: mentionables } = useQuery(q.mentionables());
+  const { data: mentionables } = useQuery(q.mentionables(board));
   const [chosen, setChosen] = useState<string[]>([]);
   // The toast is a hook-level callback: this form closes at once, before the server answers.
   const add = useAddChannelMembers({

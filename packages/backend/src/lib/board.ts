@@ -1,15 +1,30 @@
 // Shared board helpers: loading a board, appending to its log, and building the views
 // that the viewer and the HTTP API return.
-import type { Board, IdempotencyKey, Message, Task } from "../db/rows";
+import type * as z from "zod";
+
+import type {
+  Board,
+  FileRow,
+  IdempotencyKey,
+  Message,
+  Task,
+  TaskRun,
+  TaskStatus,
+} from "../db/rows";
 import { type Db, sql } from "../db/sql";
 import type { MutationCtx } from "../functions";
-import { boardTopic } from "../realtime";
-import { viewChannel } from "./scope";
+import { boardTopic, personTopic } from "../realtime";
+import type { LiveHint } from "../realtime-channels";
+import { getRuntime } from "../runtime";
+import { isTaskScope, viewChannel } from "./scope";
 import { titleOf } from "./text";
-import { hidesAnything, systemAccess } from "./access";
-import { can, type Caller } from "./caller";
+import { loadPaths, readableSql, systemAccess } from "./access";
+import type { Caller } from "./caller";
 import { reactionGlyphs } from "./emoji";
 import { fail } from "./errors";
+import { fileView, type FileView } from "./files";
+import { isOpenStatus, priorityId } from "./taskStatus";
+import type { taskViewV } from "./validators";
 
 type Reader = Db;
 
@@ -19,10 +34,25 @@ export interface Author {
   profile: string | null;
 }
 
-export async function findBoard(db: Reader, name: string): Promise<Board> {
+/**
+ * How a function reaches a board. `direct: true` lets it reach a direct board (a direct message
+ * conversation, D152): only the functions on the direct board allowlist pass it (lib/direct.ts
+ * DIRECT_FUNCTIONS). Every other function answers board_not_found for a direct board, as if it
+ * did not exist. Membership is checked where the caller is built for the board (lib/caller.ts
+ * withAccess, directGate).
+ */
+export interface BoardReach {
+  direct?: boolean;
+}
+
+function reachable(board: Board | null, reach: BoardReach): board is Board {
+  return board !== null && (board.kind !== "direct" || reach.direct === true);
+}
+
+export async function findBoard(db: Reader, name: string, reach: BoardReach = {}): Promise<Board> {
   const key = name.toLowerCase();
   const board = await db.maybe<Board>(sql`select * from boards where key = ${key}`);
-  if (!board) fail("board_not_found", `No board named ${name}.`);
+  if (!reachable(board, reach)) fail("board_not_found", `No board named ${name}.`);
   return board;
 }
 
@@ -31,10 +61,10 @@ export async function findBoard(db: Reader, name: string): Promise<Board> {
  * it reads anything else of the board, so writes to one board run one after the other: the next
  * waits here, then (read committed, lib/functions.ts) reads the board as the last one left it.
  */
-export async function lockBoard(db: Db, name: string): Promise<Board> {
+export async function lockBoard(db: Db, name: string, reach: BoardReach = {}): Promise<Board> {
   const key = name.toLowerCase();
   const board = await db.maybe<Board>(sql`select * from boards where key = ${key} for update`);
-  if (!board) fail("board_not_found", `No board named ${name}.`);
+  if (!reachable(board, reach)) fail("board_not_found", `No board named ${name}.`);
   return board;
 }
 
@@ -44,12 +74,31 @@ export async function lockBoardById(db: Db, id: string): Promise<Board | null> {
 }
 
 /** A board's ID by its name, for writes that only need the ID (read marks). */
-export async function boardIdFor(db: Reader, name: string): Promise<string> {
-  const row = await db.maybe<{ id: string }>(
-    sql`select id from boards where key = ${name.toLowerCase()}`,
+export async function boardIdFor(
+  db: Reader,
+  name: string,
+  reach: BoardReach = {},
+): Promise<string> {
+  return (await boardRefFor(db, name, reach)).id;
+}
+
+/**
+ * boardIdFor with the board's kind. A direct board only with `direct: true`; its kind comes back
+ * so the caller can check membership (lib/caller.ts directGate).
+ */
+export async function boardRefFor(
+  db: Reader,
+  name: string,
+  reach: BoardReach = {},
+): Promise<{ id: string; kind: "board" | "direct" }> {
+  const row = await db.maybe<{ id: string; kind: "board" | "direct" | null }>(
+    sql`select id, kind from boards where key = ${name.toLowerCase()}`,
   );
-  if (!row) fail("board_not_found", `No board named ${name}.`);
-  return row.id;
+  const kind = row?.kind ?? "board";
+  if (!row || (kind === "direct" && reach.direct !== true)) {
+    fail("board_not_found", `No board named ${name}.`);
+  }
+  return { id: row.id, kind };
 }
 
 export async function findMessage(db: Reader, board: Board, n: number): Promise<Message> {
@@ -72,13 +121,14 @@ export async function findTask(db: Reader, board: Board, n: number): Promise<Tas
  */
 export class BoardWrite {
   readonly now: number;
-  readonly ctx: MutationCtx;
+  /** tokenId: the API token that called, when one did (lib/functions.ts apiMutation). */
+  readonly ctx: MutationCtx & { tokenId?: string };
   readonly board: Board;
   readonly caller: Caller;
   private seq: number;
   private nextMessage: number;
 
-  constructor(ctx: MutationCtx, board: Board, caller: Caller) {
+  constructor(ctx: MutationCtx & { tokenId?: string }, board: Board, caller: Caller) {
     if (!caller.access) throw new Error("A board write needs the caller's channel access.");
     this.ctx = ctx;
     this.board = board;
@@ -98,6 +148,14 @@ export class BoardWrite {
 
   get db() {
     return this.ctx.db;
+  }
+
+  /**
+   * Loads these paths into the caller's access cache (lib/access.ts loadPaths), so can(), need()
+   * and hidden() may answer for them. Paths already loaded cost nothing.
+   */
+  async see(...paths: string[]): Promise<void> {
+    await loadPaths(this.ctx.db, this.caller.access!, paths);
   }
 
   takeMessageNumber(): number {
@@ -134,6 +192,43 @@ export class BoardWrite {
     return this.seq;
   }
 
+  /**
+   * Runs `fn` in a savepoint. When it throws, its writes and the event numbers it took are
+   * undone and the error is thrown again; the rest of the write goes on (changing many tasks at
+   * once, lib/tasks.ts updateTasks).
+   */
+  async savepoint<T>(fn: () => Promise<T>): Promise<T> {
+    const seq = this.seq;
+    const nextMessage = this.nextMessage;
+    await this.ctx.db.exec(sql`savepoint board_write_item`);
+    try {
+      const out = await fn();
+      await this.ctx.db.exec(sql`release savepoint board_write_item`);
+      return out;
+    } catch (error) {
+      await this.ctx.db.exec(sql`rollback to savepoint board_write_item`);
+      this.seq = seq;
+      this.nextMessage = nextMessage;
+      throw error;
+    }
+  }
+
+  /**
+   * The same write as another caller, on the board's counters as they are now: for what the
+   * server writes as a task run's actor inside a person's or the system's write (lib/taskRuns.ts).
+   * Call join() with it afterwards, so this write's counters move past what it took.
+   */
+  fork(caller: Caller): BoardWrite {
+    const board = { ...this.board, nextSeq: this.seq, nextMessage: this.nextMessage };
+    return new BoardWrite(this.ctx, board, caller);
+  }
+
+  /** Takes back the counters of a fork(): its events and messages are part of this write. */
+  join(fork: BoardWrite): void {
+    this.seq = fork.seq;
+    this.nextMessage = fork.nextMessage;
+  }
+
   async commit(): Promise<void> {
     if (this.seq !== this.board.nextSeq || this.nextMessage !== this.board.nextMessage) {
       await this.ctx.db.patch("boards", this.board.id, {
@@ -141,11 +236,41 @@ export class BoardWrite {
         nextMessage: this.nextMessage,
       });
       this.ctx.changed(boardTopic(this.board.key));
+      // A direct message conversation sends each member's own channel a hint too, so the
+      // Direct messages section of whatever board they are on fetches its list again, and
+      // nothing else (D152). Nothing is published on any working board.
+      if (this.board.kind === "direct") await hintDirectMembers(this.ctx, this.board);
     }
   }
 }
 
-/** A system write, such as lease expiry (timers.ts). Events it appends carry by: null. */
+/**
+ * After the commit, sends { kind: "direct", board } on the own channel (realtime.ts personTopic)
+ * of each member of a direct board, or only of `only`'s principals: their conversation changed.
+ * A hint, not a "changed" event, so their tabs fetch only their conversations, never the whole
+ * board page they are on.
+ */
+export async function hintDirectMembers(
+  ctx: Pick<MutationCtx, "db" | "after">,
+  board: Pick<Board, "id" | "key">,
+  only?: readonly string[],
+): Promise<void> {
+  const principals =
+    only ??
+    (
+      await ctx.db.many<{ principal: string }>(
+        sql`select principal from direct_members where board_id = ${board.id}::uuid
+            order by principal limit 20`,
+      )
+    ).map((member) => member.principal);
+  const hint: LiveHint = { kind: "direct", board: board.key };
+  for (const principal of principals) {
+    const channel = personTopic(principal.slice(principal.indexOf(":") + 1));
+    ctx.after(async () => await getRuntime().publishHint?.(channel, hint));
+  }
+}
+
+/** A system write, such as a board recovery run by hand. Events it appends carry by: null. */
 export class SystemWrite extends BoardWrite {
   constructor(ctx: MutationCtx, board: Board) {
     super(ctx, board, {
@@ -200,45 +325,40 @@ export async function storeIdempotency(
 
 // ---------- views ----------
 
-export type TaskState = Task["state"];
+export type { TaskStatus };
 
-export interface TaskView {
-  state: TaskState;
-  owner: string;
-  createdBy: string;
-  for: string | null;
-  needs: string[];
-  epoch: number;
-  claim: { actor: string; until: number; epoch: number } | null;
-  hold: { kind: string | null; reason: string; by: string; at: number } | null;
-  result: string | null;
-  reason: string | null;
-  updatedAt: number;
+/** A task as readers see it (validators.ts taskViewV). */
+export type TaskView = z.infer<typeof taskViewV>;
+
+/** A task's blockers and the tasks it blocks, as one caller may see them. */
+export interface TaskRelations {
+  blockedBy: Array<{ id: string; status: TaskStatus }>;
+  blocking: number;
+  /** Open blockers the caller cannot read (in a private channel): counted, never named. */
+  privateBlockers?: number;
 }
 
-export function liveClaim(task: Task, now: number): boolean {
-  return task.state === "claimed" && task.claim !== null && task.claim.until > now;
-}
+const NO_RELATIONS: TaskRelations = { blockedBy: [], blocking: 0 };
 
-/** The task as readers see it. Time decides: a lapsed claim shows as ready. */
-export function taskView(task: Task, now: number): TaskView {
-  const live = liveClaim(task, now);
-  const lapsed = task.state === "claimed" && !live;
+/**
+ * The task as readers see it. relations are its readable blockers and how many readable tasks
+ * it blocks (withRelations fills them); without them, none.
+ */
+export function taskView(task: Task, relations: TaskRelations = NO_RELATIONS): TaskView {
   return {
-    state: lapsed ? "ready" : task.state,
-    owner: task.owner,
+    status: task.status,
+    statusChangedAt: task.statusChangedAt,
+    assignee: task.assignee,
+    priority: priorityId(task.priority),
     createdBy: task.createdBy,
-    for: task.assignee,
-    needs: task.needs.map(String),
-    epoch: task.epoch,
-    claim:
-      live && task.claim
-        ? { actor: task.claim.actor, until: task.claim.until, epoch: task.epoch }
-        : null,
-    hold: task.hold,
-    result: task.result,
-    reason: task.reason,
+    blockedBy: relations.blockedBy,
+    blocking: relations.blocking,
+    ...(relations.privateBlockers ? { privateBlockers: relations.privateBlockers } : {}),
+    run: null,
+    completedAt: task.completedAt,
+    canceledAt: task.canceledAt,
     updatedAt: task.updatedAt,
+    descriptionRevision: task.descriptionRevision ?? 0,
   };
 }
 
@@ -259,14 +379,28 @@ export interface MessageView {
   deleted: boolean;
   revision: number;
   version: number;
+  /** Roots only: a task, a thread or a direct message. */
+  kind?: "task" | "thread" | "direct";
   task?: TaskView;
   /** The idempotency key the message was created with, when it had one. */
   clientKey?: string;
   /** Reaction name -> emoji, for every reaction on the message. */
   reactionGlyphs?: Record<string, string>;
+  /** The files the message carries, in order; only when it carries one. */
+  attachments?: FileView[];
 }
 
-export function messageView(board: Board, m: Message, task: Task | null, now: number): MessageView {
+/**
+ * A message as readers see it. `files` are the files it carries, in order (lib/files.ts
+ * loadMessageFiles); a deleted message shows none.
+ */
+export function messageView(
+  board: Board,
+  m: Message,
+  task: Task | null,
+  _now: number,
+  files: readonly FileRow[] = [],
+): MessageView {
   const view: MessageView = {
     id: String(m.n),
     board: board.name,
@@ -284,64 +418,187 @@ export function messageView(board: Board, m: Message, task: Task | null, now: nu
     revision: m.revision,
     version: m.version,
   };
-  if (m.re === null) view.title = m.deleted ? "" : (m.title ?? (titleOf(m.text) || `#${m.n}`));
+  if (m.re === null) {
+    view.title = m.deleted ? "" : (m.title ?? (titleOf(m.text) || `#${m.n}`));
+    view.kind =
+      board.kind === "direct" ? "direct" : m.isTask || isTaskScope(m.channel) ? "task" : "thread";
+  }
   if (m.clientKey !== null) view.clientKey = m.clientKey;
   if (m.reactions.length > 0) view.reactionGlyphs = reactionGlyphs(m.reactions.map((r) => r.emoji));
+  if (files.length > 0 && !m.deleted) view.attachments = files.map(fileView);
   if (task) {
-    const t = taskView(task, now);
-    view.task = t;
-    view.labels["board.task"] = t.state;
+    view.task = taskView(task);
+    view.labels["board.task"] = task.status;
   }
   return view;
 }
 
-/** Can some task be hidden from this caller? Only then are needs checked one by one. */
-function mayHideTasks(caller: Caller): boolean {
-  if (caller.kind === "service") return caller.principal !== "board";
-  return caller.access !== undefined && hidesAnything(caller.access);
+/**
+ * What one read learned about blockers, so each is looked up once: a blocker's status, or null
+ * when the caller cannot read it (or it is gone); the status of each blocker that exists but the
+ * caller cannot read; and how many readable tasks a task blocks.
+ */
+export interface NeedCache {
+  readonly status: Map<string, TaskStatus | null>;
+  readonly hidden: Map<string, TaskStatus>;
+  readonly blocking: Map<number, number>;
+  /** Each task's latest run (D150), or null when it has none. */
+  readonly runs: Map<number, TaskView["run"]>;
 }
 
-/** Readable task numbers per call, so each need is looked up once. */
-export type NeedCache = Map<string, boolean>;
+export function needCache(): NeedCache {
+  return { status: new Map(), hidden: new Map(), blocking: new Map(), runs: new Map() };
+}
 
 /**
- * The needs (task IDs) the caller may see: a task in a channel they cannot read is left out,
- * so a private channel's task numbers never show outside it.
+ * The latest run of each of these tasks, in one query, into the cache (lib/taskRuns.ts
+ * runSummary has the same shape): what the run chip and the run card start from.
  */
+export async function loadRuns(
+  db: Reader,
+  board: Pick<Board, "id">,
+  ns: readonly number[],
+  cache: NeedCache,
+): Promise<void> {
+  const missing = [...new Set(ns)].filter((n) => Number.isSafeInteger(n) && !cache.runs.has(n));
+  if (missing.length === 0) return;
+  const rows = await db.many<TaskRun>(
+    sql`select distinct on (task_n) * from task_runs
+        where board_id = ${board.id}::uuid and task_n = any(${missing}::bigint[])
+        order by task_n, started_at desc nulls last, id desc`,
+  );
+  for (const n of missing) cache.runs.set(n, null);
+  for (const run of rows) {
+    cache.runs.set(run.taskN, {
+      id: run.id,
+      state: run.state,
+      outcome: run.outcome,
+      sender: run.sentBy,
+      actor: run.actor,
+      host: run.host,
+      startedAt: run.startedAt,
+      endedAt: run.endedAt,
+      seenAt: run.seenAt,
+    });
+  }
+}
+
+/**
+ * The needs (task IDs) the caller may see, with their statuses: a task in a channel they cannot
+ * read is left out, so a private channel's task numbers never show outside it. The needs not in
+ * the cache are checked in one query, with the access rule in SQL (lib/access.ts readableSql).
+ */
+export async function readableBlockers(
+  db: Reader,
+  board: Board,
+  caller: Caller,
+  needs: string[],
+  cache: NeedCache = needCache(),
+): Promise<Array<{ id: string; status: TaskStatus }>> {
+  const unknown = [...new Set(needs.filter((id) => !cache.status.has(id)))];
+  if (unknown.length > 0) {
+    const ns = unknown.map(Number).filter((n) => Number.isSafeInteger(n) && n >= 1);
+    const found = new Map<number, TaskStatus>();
+    if (ns.length > 0) {
+      // Every blocker, with whether the caller may read it: an unreadable one is kept only as
+      // its status (privateBlockers), never its number or title.
+      const rows = await db.many<{ n: number; status: TaskStatus; readable: boolean }>(
+        caller.access?.system
+          ? sql`select t.n, t.status, true as readable from tasks t
+                where t.board_id = ${board.id} and t.n = any(${ns}::bigint[])`
+          : sql`select t.n, t.status,
+                  ${readableSql(caller, board.id, sql.raw("t.channel"))} as readable
+                from tasks t
+                where t.board_id = ${board.id} and t.n = any(${ns}::bigint[])`,
+      );
+      for (const r of rows) {
+        if (r.readable) found.set(r.n, r.status);
+        else cache.hidden.set(String(r.n), r.status);
+      }
+    }
+    for (const id of unknown) {
+      const n = Number(id);
+      cache.status.set(id, (Number.isInteger(n) ? found.get(n) : undefined) ?? null);
+    }
+  }
+  return needs.flatMap((id) => {
+    const status = cache.status.get(id);
+    return status ? [{ id, status }] : [];
+  });
+}
+
+/** How many of these needs (already looked up) are open and hidden from the caller. */
+export function openHiddenBlockers(cache: NeedCache, needs: readonly string[]): number {
+  return [...new Set(needs)].filter((id) => {
+    const status = cache.hidden.get(id);
+    return status !== undefined && isOpenStatus(status);
+  }).length;
+}
+
+/** The needs the caller may see (readableBlockers without the statuses). */
 export async function readableNeeds(
   db: Reader,
   board: Board,
   caller: Caller,
   needs: string[],
-  cache: NeedCache = new Map(),
+  cache: NeedCache = needCache(),
 ): Promise<string[]> {
-  if (needs.length === 0 || !mayHideTasks(caller)) return needs;
-  const kept: string[] = [];
-  for (const id of needs) {
-    let readable = cache.get(id);
-    if (readable === undefined) {
-      const n = Number(id);
-      const task = Number.isInteger(n) ? await findTask(db, board, n) : null;
-      readable = task !== null && can(caller, task.channel, "read");
-      cache.set(id, readable);
-    }
-    if (readable) kept.push(id);
-  }
-  return kept;
+  if (needs.length === 0) return needs;
+  return (await readableBlockers(db, board, caller, needs, cache)).map((b) => b.id);
 }
 
-/** The view with its task's needs limited to what the caller may see. */
-export async function redactNeeds<V extends { task?: TaskView }>(
+/**
+ * How many readable tasks each of these tasks blocks, in one query, into the cache. A deleted
+ * task's relations are removed with it (lib/tasks.ts onRootDeleted), so every edge counts.
+ */
+export async function loadBlocking(
+  db: Reader,
+  board: Board,
+  caller: Caller,
+  ns: readonly number[],
+  cache: NeedCache,
+): Promise<void> {
+  const missing = [...new Set(ns)].filter((n) => Number.isSafeInteger(n) && !cache.blocking.has(n));
+  if (missing.length === 0) return;
+  const rows = await db.many<{ need: number; count: number }>(
+    sql`select tn.need, count(*)::int as count from task_needs tn
+        join tasks dt on dt.board_id = tn.board_id and dt.n = tn.task
+        where tn.board_id = ${board.id} and tn.need = any(${missing}::bigint[])
+          and ${caller.access?.system ? sql`true` : readableSql(caller, board.id, sql.raw("dt.channel"))}
+        group by tn.need`,
+  );
+  for (const n of missing) cache.blocking.set(n, 0);
+  for (const r of rows) cache.blocking.set(r.need, r.count);
+}
+
+/**
+ * The view with its task's blockers (readable ones, with their statuses) and the number of
+ * readable tasks it blocks filled in.
+ */
+export async function withRelations<V extends { task?: TaskView }>(
   db: Reader,
   board: Board,
   caller: Caller,
   view: V,
-  cache?: NeedCache,
+  task: Task | null,
+  cache: NeedCache = needCache(),
 ): Promise<V> {
-  if (!view.task || view.task.needs.length === 0) return view;
-  const needs = await readableNeeds(db, board, caller, view.task.needs, cache);
-  if (needs.length === view.task.needs.length) return view;
-  return { ...view, task: { ...view.task, needs } };
+  if (!view.task || !task) return view;
+  const needs = task.needs.map(String);
+  const blockedBy = await readableBlockers(db, board, caller, needs, cache);
+  await loadBlocking(db, board, caller, [task.n], cache);
+  await loadRuns(db, board, [task.n], cache);
+  const privateBlockers = openHiddenBlockers(cache, needs);
+  return {
+    ...view,
+    task: {
+      ...view.task,
+      blockedBy,
+      blocking: cache.blocking.get(task.n) ?? 0,
+      run: cache.runs.get(task.n) ?? null,
+      ...(privateBlockers > 0 ? { privateBlockers } : {}),
+    },
+  };
 }
 
 /** Up to 5 distinct authors of a thread's live replies, newest first. Reads at most 50. */

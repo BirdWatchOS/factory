@@ -1,12 +1,13 @@
 // The Tiptap editor behind the composer and the inline message editor, as a React hook. The
 // extensions and the Markdown helpers live in editor-core.ts, so tests build the same editor.
 // After t3code@cba2f06 apps/web/src/components/ComposerPromptEditorTiptap.tsx.
-import { toastManager } from "@birdwatch/factory-ui/src/components/toast";
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
 import type { Editor } from "@tiptap/core";
 import type { EditorView } from "@tiptap/pm/view";
 import { EditorContent, useEditor } from "@tiptap/react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+
+import { type Picked, takePastedFiles } from "~/features/files/intake";
 
 import { composerExtensions, INPUT_RULES } from "./editor-core";
 import { coarsePointer, type SubmitKeyHandlers } from "./extensions/submit-keys";
@@ -32,8 +33,20 @@ export interface ComposerEditorConfig {
   onLink: (editor: Editor) => boolean;
   onChange: (editor: Editor) => void;
   onFocus?: (editor: Editor) => void;
+  /**
+   * Files pasted into the editor (the paste rule in features/files/intake.ts). Returns false
+   * when this composer takes no files (uploads aren't set up), so the paste goes on as usual.
+   */
+  onFiles?: (picked: Picked) => boolean;
+  /** Mod+U: opens the file picker. Returns false when there is none. */
+  onAttach?: () => boolean;
   /** Once, when the editor holds its first text (before anyone can type). */
   onCreate?: (editor: Editor) => void;
+  /**
+   * A box that sends messages (not a message being edited or a field). Alt+Up and Alt+Down move
+   * between channels from it, as in Slack (MESSAGE_BOX in shell/shortcuts.ts).
+   */
+  messageBox?: boolean;
 }
 
 /** Tiptap puts the editor on its view's DOM node. */
@@ -53,6 +66,8 @@ function insideCode(view: EditorView): boolean {
  * extensions are built once per editor.
  */
 export function useComposerEditor(config: ComposerEditorConfig): Editor | null {
+  // The label the editor's element shows; it follows config.ariaLabel (the effect below).
+  const label = useRef(config.ariaLabel);
   const [setup] = useState(() => {
     // Mod+Shift+V pastes as plain text, so remember it until the paste arrives.
     let plainPaste = false;
@@ -66,15 +81,27 @@ export function useComposerEditor(config: ComposerEditorConfig): Editor | null {
         onLink: config.onLink,
       }),
       editorProps: {
-        attributes: {
+        // Read again on every transaction, so a new label reaches the element.
+        attributes: (): Record<string, string> => ({
           class: cn(EDITOR_CLASS, config.className),
           role: "textbox",
           "aria-multiline": "true",
-          "aria-label": config.ariaLabel,
+          "aria-label": label.current,
           "aria-autocomplete": "list",
           "aria-haspopup": "listbox",
-        },
+          ...(config.messageBox ? { "data-message-box": "" } : {}),
+        }),
         handleKeyDown: (_view: EditorView, event: KeyboardEvent) => {
+          if (
+            (event.metaKey || event.ctrlKey) &&
+            !event.shiftKey &&
+            !event.altKey &&
+            event.key.toLowerCase() === "u" &&
+            config.onAttach?.()
+          ) {
+            event.preventDefault();
+            return true;
+          }
           if (
             (event.metaKey || event.ctrlKey) &&
             event.shiftKey &&
@@ -89,12 +116,14 @@ export function useComposerEditor(config: ComposerEditorConfig): Editor | null {
           plainPaste = false;
           const data = event.clipboardData;
           if (!data) return false;
-          const text = data.getData("text/plain");
-          if (data.files.length > 0 && text === "") {
-            event.preventDefault();
-            toastManager.add({ type: "info", title: "Files can't be attached yet." });
-            return true;
+          if (data.files.length > 0) {
+            const picked = takePastedFiles(data);
+            if (picked && config.onFiles?.(picked)) {
+              event.preventDefault();
+              return true;
+            }
           }
+          const text = data.getData("text/plain");
           // Formatted text (HTML) is parsed by the editor and stored as Markdown anyway.
           if (plain || insideCode(view) || data.getData("text/html") !== "") return false;
           if (!looksLikeMarkdown(text)) return false;
@@ -106,7 +135,7 @@ export function useComposerEditor(config: ComposerEditorConfig): Editor | null {
       },
     };
   });
-  return useEditor({
+  const editor = useEditor({
     immediatelyRender: false,
     shouldRerenderOnTransaction: false,
     content: setup.content,
@@ -128,6 +157,16 @@ export function useComposerEditor(config: ComposerEditorConfig): Editor | null {
     onUpdate: ({ editor }) => config.onChange(editor),
     onFocus: ({ editor }) => config.onFocus?.(editor),
   });
+  // A new label ("Message Toan Nguyen, Maya" becomes "Message Toan Nguyen") reaches the mounted
+  // editor: an empty transaction applies its attributes again and repaints the placeholder (the
+  // composers whose words change use the label's words for it too).
+  const ariaLabel = config.ariaLabel;
+  useEffect(() => {
+    if (!editor || editor.isDestroyed || label.current === ariaLabel) return;
+    label.current = ariaLabel;
+    editor.view.dispatch(editor.state.tr.setMeta("addToHistory", false));
+  }, [editor, ariaLabel]);
+  return editor;
 }
 
 /** True while `element` sits in the inert background of an open modal dialog. */

@@ -11,12 +11,14 @@ import { Kbd, KbdGroup } from "@birdwatch/factory-ui/src/vendor/t3code/component
 import { useCallback, useId, useRef, useState } from "react";
 
 import {
+  directMessagesShortcut,
   keyLabel,
   CHANNEL_SHORTCUTS,
   TASK_SHORTCUTS,
   MESSAGE_BOX_SHORTCUTS,
   type Shortcut,
   SHORTCUTS,
+  useFirefoxKeepsShiftK,
   useIsMac,
 } from "./shortcuts";
 
@@ -27,6 +29,7 @@ const BOARD_SHORTCUTS: readonly Pick<Shortcut, "keys" | "label" | "detail">[] = 
   SHORTCUTS.escape,
   SHORTCUTS.previousChannel,
   SHORTCUTS.nextChannel,
+  SHORTCUTS.directMessages,
   SHORTCUTS.shortcuts,
 ];
 
@@ -38,6 +41,10 @@ export function ShortcutsDialog({
   onOpenChange: (open: boolean) => void;
 }) {
   const mac = useIsMac();
+  const directMessages = directMessagesShortcut(useFirefoxKeepsShiftK());
+  const boardShortcuts = BOARD_SHORTCUTS.map((item) =>
+    item === SHORTCUTS.directMessages ? directMessages : item,
+  );
   const popupRef = useRef<HTMLDivElement>(null);
   // The header stays put while the list scrolls; a hairline under it shows only once scrolled.
   const [scrolled, setScrolled] = useState(false);
@@ -88,15 +95,15 @@ export function ShortcutsDialog({
         >
           <div className="grid grid-cols-1 gap-x-8 gap-y-5 sm:grid-cols-2">
             <div className="flex flex-col gap-5">
-              <ShortcutList items={BOARD_SHORTCUTS} mac={mac} title="Board" />
+              <ShortcutList items={boardShortcuts} mac={mac} title="Board" />
               <ShortcutList items={CHANNEL_SHORTCUTS} mac={mac} title="Channel page" />
             </div>
             <div className="flex flex-col gap-5">
               <ShortcutList
                 items={TASK_SHORTCUTS}
                 mac={mac}
-                title="Tasks page"
-                note="Single-letter keys work outside text fields."
+                title="Tasks"
+                note="Single-letter keys work outside text fields. S, P, A and I change the focused task row or the open task. L changes the labels of the open task."
               />
               <ShortcutList items={MESSAGE_BOX_SHORTCUTS} mac={mac} title="Message box" />
             </div>

@@ -1,8 +1,11 @@
 // An actor's avatar: round initials for people and tinted bot tiles for non-person actors.
-// People are round initials; agents and services share a tinted, rounded-square bot tile.
+// People are round initials, under their profile photo when they have one; agents and services
+// share a tinted, rounded-square bot tile and never show a photo.
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
 import { BotIcon } from "lucide-react";
+import { createContext, type SyntheticEvent, use } from "react";
 
+import { previewUrl } from "~/features/files/file-urls";
 import { actorParts } from "~/lib/board";
 
 export type ActorKind = "person" | "agent" | "service";
@@ -28,6 +31,7 @@ const SIZES = {
   sm: "size-6 text-2xs/none",
   md: "size-8 text-xs/none",
   lg: "size-10 text-sm/none",
+  xl: "size-16 text-xl/none",
 } as const;
 
 export type AvatarSize = keyof typeof SIZES;
@@ -68,6 +72,41 @@ export function avatarShape(kind: ActorKind, _size: AvatarSize): string {
   return "rounded-[25%]";
 }
 
+/**
+ * Profile photos: the photo's file ID by principal (user:<handle>), from people.photos. The
+ * signed-in shell fills it (features/files/photos.tsx); without that provider it is empty, so an
+ * avatar shows initials.
+ */
+export const PhotosContext = createContext<Readonly<Record<string, string>>>({});
+
+/** The photo a person's avatar shows, or null: agents and services never show one. */
+export function photoOf(
+  photos: Readonly<Record<string, string>>,
+  actor: string,
+  kind: ActorKind,
+): string | null {
+  if (kind !== "person") return null;
+  return Object.hasOwn(photos, actor) ? (photos[actor] ?? null) : null;
+}
+
+/**
+ * A photo's 256 × 256 preview on the session file route: features/files/file-urls.ts previewUrl,
+ * with the session's file tag. Cached for a year: a new photo is a new file.
+ */
+export function photoUrl(id: string): string {
+  return previewUrl(id);
+}
+
+/** A photo that loaded gets the page's backing, so a transparent photo hides the initials. */
+export function photoLoaded(event: Pick<SyntheticEvent<HTMLImageElement>, "currentTarget">): void {
+  event.currentTarget.dataset.loaded = "true";
+}
+
+/** A photo that failed is hidden, so the initials under it show. */
+export function photoFailed(event: Pick<SyntheticEvent<HTMLImageElement>, "currentTarget">): void {
+  event.currentTarget.hidden = true;
+}
+
 export function Avatar({
   actor,
   kind = actorKind(actor),
@@ -85,6 +124,7 @@ export function Avatar({
   const { name } = actorParts(actor);
   const initial = Array.from(name.trim())[0]?.toUpperCase() ?? "?";
   const bot = kind !== "person";
+  const photo = photoOf(use(PhotosContext), actor, kind);
   return (
     <span
       {...(label ? { role: "img", "aria-label": label } : { "aria-hidden": true })}
@@ -103,6 +143,21 @@ export function Avatar({
       ) : (
         <span className="[text-box:trim-both_cap_alphabetic]">{initial}</span>
       )}
+      {photo ? (
+        // Over the initials, which show while it loads and if it fails. The person's name is on
+        // the span (or beside it), so the image itself says nothing. No fade: a photo from the
+        // cache draws at once.
+        <img
+          alt=""
+          className="absolute inset-0 size-full rounded-[inherit] object-cover ring-1 ring-border/40 data-[loaded=true]:bg-background"
+          decoding="async"
+          draggable={false}
+          key={photo}
+          onError={photoFailed}
+          onLoad={photoLoaded}
+          src={photoUrl(photo)}
+        />
+      ) : null}
     </span>
   );
 }

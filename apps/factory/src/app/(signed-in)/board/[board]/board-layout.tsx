@@ -8,11 +8,11 @@ import type { ReactNode } from "react";
 import { NoProfile } from "~/components/no-profile";
 import { LiveUpdates } from "~/data/live-updates";
 import { q } from "~/data/queries";
-import { useParams } from "~/lib/router";
+import { useBoardParams } from "~/lib/router";
 import { AppShell } from "~/shell/app-shell";
 
 export function BoardLayout({ children }: { children: ReactNode }) {
-  const board = useParams().board ?? "";
+  const board = useBoardParams().board ?? "";
   // The sidebar and the board list load beside you, not after.
   usePrefetchQuery(q.sidebar(board));
   usePrefetchQuery(q.boards());
@@ -20,7 +20,7 @@ export function BoardLayout({ children }: { children: ReactNode }) {
   if (!me) return <NoProfile />;
   return (
     <>
-      <LiveUpdates board={board} />
+      <LiveUpdates board={board} person={me.handle} />
       <AppShell board={board} me={me}>
         {children}
       </AppShell>

@@ -36,11 +36,20 @@ Rules:
 1. Authorization uses the **principal**. A profile can never do more than its principal.
 2. Attribution uses the **actor**. Every write a caller makes records
    `{ actor, principal, profile }`, set by the server from the verified credential. A request
-   body can never set it. Events the board causes itself (`task.ready`, `task.expired`) record
-   `by: null` and a `cause`. Every other event records the caller's actor and has `cause: null`.
+   body can never set it. Events the board causes itself (assigning the person who starts a
+   task, cancelling a deleted task) record `by: null` and a `cause`. Every other event records the caller's actor and has `cause: null`.
 3. A profile is chosen per request: `--as claude`, `BOARD_PROFILE=claude`, or the
    `X-Board-Profile` header. The board does not guess it from the environment. v1 has only the
-   header.
+   header. Under P155 an agent token may name only the profiles it was made for, and acts as its
+   first one when the header is missing. A token made before agent tokens learns its profiles from
+   the requests it serves during a 30-day learning period, counted on each deployment, and then
+   keeps the profiles its person chose, or those it recorded plus `claude` and `codex`
+   ([12](./12-completeness.md#agent-tokens)). During the period, a request from it without the
+   header keeps only a personal token's rights today: every action the plan adds for people, such
+   as confirming an edit or the new routes for owners and admins, is refused, and it reads no
+   direct message or draft. An agent token never carries its person's owner or admin role, so a
+   board owner's agent can't delete other people's tasks or messages; the routes for owners and
+   admins, such as the audit log and the export, need a signed-in session or a full token.
 4. Profile names are 1–32 characters, a letter first, then letters, digits and hyphens, compared
    without case. The display spelling is kept. Profiles a sync writes as follow the platform's
    ID rules instead. v1 checks the rule but keeps
@@ -122,13 +131,13 @@ the HTTP API run the same rules in `packages/backend/src/lib/ops.ts`.
 
 **How callers get a token (Proposed, P67, with one Open item).**
 
-| Caller                          | How it gets a token                                                                                                                                                                                                                                                                                                                  |
-| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| A person in the viewer          | Built in v1. The person signs in with email and password through Better Auth (Decided, D68; email and password only is Proposed, [P86](../../design/decisions.md#p86)). The browser sends the session cookie with each call. Better Auth checks the session in `packages/backend/src/auth.ts`.                                       |
-| A person's CLI and local agents | Built in v1 as a **personal token**: the person makes one in the viewer's Settings. It starts `fpt_`, is shown once, is stored only as its SHA-256, and can be revoked. It acts as the person; agents add `X-Board-Profile`. Target: `board login` (OAuth device flow) stores one for the CLI, and agents use `board --as claude …`. |
-| A service                       | Built in v1. A **service key** made by an owner in Settings. It starts `fsk_`, acts as `service:<name>`, is shown once, stored as a hash and revocable. Its access is set in the same step ([Starting grants](#starting-grants)). A service has one live key at a time. Target: `board keys create ci-bot`.                          |
-| A GitHub Actions run            | Later: GitHub's OIDC token, trusted per repository, no stored secret. A grant may narrow it to a workflow, branch or event. Naming the repository alone admits pull-request runs too.                                                                                                                                                |
-| A local board                   | With local mode, which v1 leaves out (P88): the local server writes a token file readable only by the OS user, as Vercel's local board does.                                                                                                                                                                                         |
+| Caller                          | How it gets a token                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A person in the viewer          | Built in v1. The person signs in with email and password through Better Auth (Decided, D68; email and password only is Proposed, [P86](../../design/decisions.md#p86)). The browser sends the session cookie with each call. Better Auth checks the session in `packages/backend/src/auth.ts`.                                                                                                                                                                                                                                               |
+| A person's CLI and local agents | Built in v1 as a **personal token**: the person makes one in the viewer's Settings. It starts `fpt_`, is shown once, is stored only as its SHA-256, and can be revoked. It acts as the person; agents add `X-Board-Profile`. Target: `board login` (OAuth device flow) stores one for the CLI, and agents use `board --as claude …`. Board 12 proposes two kinds: an agent token, the default, that always acts as an agent profile, and a full token that acts as the person ([12: Agent tokens](./12-completeness.md#agent-tokens), P155). |
+| A service                       | Built in v1. A **service key** made by an owner in Settings. It starts `fsk_`, acts as `service:<name>`, is shown once, stored as a hash and revocable. Its access is set in the same step ([Starting grants](#starting-grants)). A service has one live key at a time. Target: `board keys create ci-bot`.                                                                                                                                                                                                                                  |
+| A GitHub Actions run            | Later: GitHub's OIDC token, trusted per repository, no stored secret. A grant may narrow it to a workflow, branch or event. Naming the repository alone admits pull-request runs too.                                                                                                                                                                                                                                                                                                                                                        |
+| A local board                   | With local mode, which v1 leaves out (P88): the local server writes a token file readable only by the OS user, as Vercel's local board does.                                                                                                                                                                                                                                                                                                                                                                                                 |
 
 O33 asked which sign-in method people use. D68 (Better Auth) answers it in part, and P86 (email
 and password) proposes the rest.
@@ -228,17 +237,21 @@ emails link to the dev web app.
 **Per client IP.** Better Auth stores the counts in the Postgres table `auth_rate_limit` so every
 server instance sees the same counts. Better Auth answers `429` over a limit.
 
-| Path (under `/api/auth`)  | Limit per IP                                    |
-| ------------------------- | ----------------------------------------------- |
-| `/sign-in/email`          | 10 a minute                                     |
-| `/sign-up/email`          | 5 a minute                                      |
-| `/request-password-reset` | 5 every 15 minutes                              |
-| `/reset-password`         | 10 every 15 minutes                             |
-| `/change-password`        | 5 a minute                                      |
-| Everything else           | No limit (the session check runs on every page) |
+| Path (under `/api/auth`)  | Limit per IP                                         |
+| ------------------------- | ---------------------------------------------------- |
+| `/sign-in/email`          | 10 a minute                                          |
+| `/sign-up/email`          | 5 a minute                                           |
+| `/request-password-reset` | 5 every 15 minutes                                   |
+| `/reset-password`         | 10 every 15 minutes                                  |
+| `/change-password`        | 5 a minute                                           |
+| Everything else           | No limit here (the session check runs on every page) |
 
 Better Auth reads the client IP from Vercel's `x-real-ip` and falls back to `x-forwarded-for`
-(`IP_HEADERS` in `packages/backend/src/auth.ts`).
+(`IP_HEADERS` in `packages/backend/src/lib/request.ts`).
+
+The board's HTTP API, MCP and the web app's `/api/rpc` have their own limits per token, principal,
+person and IP, counted in Upstash Redis (`packages/backend/src/rateLimits.ts`,
+[Rate limits in the API guide](../../board/api.md#rate-limits)).
 
 **Per email.** The `auth_limits` table keeps sign-in and reset counts
 (`packages/backend/src/authGuard.ts`). The daily job deletes rows untouched for a day
@@ -251,6 +264,60 @@ Better Auth reads the client IP from Vercel's `x-real-ip` and falls back to `x-f
 - **Invitations.** A resend waits 60 seconds, and an owner sends at most 50 new invitations an
   hour ([Invitations](#invitations)).
 
+## Audit log
+
+**Ours (built; Proposed, [P155](../../design/decisions.md#p155)).** The
+[audit log](../../design/02-glossary.md#board-proposed-plan-d64) records security and admin
+actions in the `audit_log` table (`packages/backend/migrations/0006_audit_log.sql`). Each row
+has the time, the actor, the action, the target, the client's IP address and browser string, and
+details. Nothing in the web app or the API reads it yet: a page for owners and `GET /audit` come
+later ([12](./12-completeness.md#people-and-admin)).
+
+**How a row is written.** `audit()` in `packages/backend/src/lib/audit.ts` is the only writer. A
+mutation calls it after its change, and only when something changed, in the same transaction:
+the row commits or rolls back with the change. A no-op or a refused call writes nothing.
+Better Auth writes sign-ins and passwords through its own connection, so those rows are written
+in their own transaction right after Better Auth's write.
+
+**Where the IP address and browser come from.** `requestInfo` in
+`packages/backend/src/lib/request.ts` reads the IP address from the same headers as Better Auth
+and the rate limits: Vercel's `x-real-ip`, then `x-forwarded-for` when it holds one address. It
+keeps the address whole as sent; the rate limits cut an IPv6 address to its /64 network. The browser string is
+the `User-Agent` header, cut to 512 characters. The web app's `/api/rpc`, the HTTP API, the
+machines routes and Better Auth's hooks pass them on. A row from the HTTP API also has the
+calling token's ID in `details.tokenId`. A row with no request behind it, such as a recovery run
+by hand, has neither.
+
+**Actors and targets.** An actor is `user:<handle>`, `user:<handle>+<profile>`,
+`service:<name>`, `system` (no person acting) or `anonymous` (signed out). A target is
+`user:<handle>`, `invite:<id>`, `token:<id>`, `channel:<board key>/<path>`, `machine:<id>` or
+`board:<key>`.
+
+| Action                                                                                    | Recorded when                                                                                                                                                                        |
+| ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `person.role_changed`, `person.renamed`, `person.disabled`, `person.restored`             | An owner changes a role, renames someone else, or takes away or gives back access.                                                                                                   |
+| `invite.sent`, `invite.resent`, `invite.send_failed`, `invite.revoked`, `invite.accepted` | An owner sends, resends or withdraws an invitation; its email fails (the invitation is then removed, or its old link comes back); someone accepts it.                                |
+| `token.created`, `token.revoked`                                                          | A personal token or service key is made or revoked. Details keep its kind, name, principal and last 4 characters.                                                                    |
+| `channel.created`, `channel.visibility_changed`, `channel.limited_to_members`             | A private channel is made, a members-only channel turns public or private, or an everyone channel is limited to members.                                                             |
+| `channel.members_added`, `channel.member_removed`, `channel.left`                         | People or services are added to, removed from or leave a private channel, including the recovery run by hand. Rows for private channels keep the channel's name and members in full. |
+| `machine.created`, `machine.deleted`, `board.created`                                     | An owner adds or deletes a machine, or makes a board.                                                                                                                                |
+| `auth.signed_in`, `auth.sign_in_failed`                                                   | A person signs in with a password, or a sign-in for a person's email fails: a wrong password, or a disabled person. Details say whether that failure paused sign-in for the email.   |
+| `auth.password_changed`, `auth.password_reset_requested`, `auth.password_reset`           | A person changes their password, a reset email goes out, or a reset link is used.                                                                                                    |
+
+**What is not recorded (Proposed).**
+
+- A failed sign-in for an email that belongs to nobody, so nobody can fill the log with made-up
+  emails. Better Auth's per-IP limit still slows guessing.
+- A sign-in that server code makes with no request, such as the password check when an
+  invitation is accepted for an account that already exists.
+- Membership changes in public channels, members-only or not: anyone may join them, and the
+  board's events record them.
+- Secrets: never a token, a token's hash, a password, an invite link or message text.
+
+**Keeping rows.** The daily job deletes rows older than 365 days, 1,000 per transaction
+(`packages/backend/src/audit.ts`). Until the page exists, reading the log takes a query on the
+database by someone with database access.
+
 ## Permissions
 
 **Vercel.** Six permissions. `react`, `label` and `sync` imply `read`; `manage` implies all;
@@ -260,14 +327,14 @@ Better Auth reads the client IP from Vercel's `x-real-ip` and falls back to `x-f
 **Ours (Proposed, P68).** The same rules. `sync` arrives with sync; v1 has five, built with these
 implications.
 
-| Permission | Allows                                                                                                                                                                                                | Implies |
-| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
-| `read`     | Read messages, threads, tasks, events, schedules; see the channel; download files carried by readable messages.                                                                                       | —       |
-| `post`     | Start threads; edit and delete your own messages; upload files; schedule posts; create channels (with `read`); create tasks in the board-wide task scope (with `label` there to add labels or claim). | —       |
-| `react`    | Add and remove your reactions.                                                                                                                                                                        | `read`  |
-| `label`    | Set and unset labels; make a thread a task; claim tasks and act on your claims.                                                                                                                       | `read`  |
-| `manage`   | Manage grants within reach; manage anyone's tasks; cancel anyone's schedules; delete (not edit) others' messages.                                                                                     | all     |
-| `sync`     | Link channels to platforms; write as platform users.                                                                                                                                                  | `read`  |
+| Permission | Allows                                                                                                                                                                                                                                                                         | Implies |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------- |
+| `read`     | Read messages, threads, tasks, events, schedules; see the channel; download files carried by readable messages.                                                                                                                                                                | —       |
+| `post`     | Start threads; edit and delete your own messages; upload files; schedule posts; create channels (with `read`); create tasks in the board-wide task scope and change any task's status, assignee, priority, title, description and blockers (with `label` there to add labels). | —       |
+| `react`    | Add and remove your reactions.                                                                                                                                                                                                                                                 | `read`  |
+| `label`    | Set and unset labels.                                                                                                                                                                                                                                                          | `read`  |
+| `manage`   | Manage grants within reach; cancel anyone's schedules; delete (not edit) others' messages and tasks.                                                                                                                                                                           | all     |
+| `sync`     | Link channels to platforms; write as platform users.                                                                                                                                                                                                                           | `read`  |
 
 Replying needs `post` and `read`: you cannot answer a thread you cannot see.
 
@@ -357,8 +424,7 @@ a service's grants count only once it is a member
 ([Channels and members](#channels-and-members)).
 
 **Task scope (Proposed, P106).** People get `read`, `post`, `react` and `label` on the task
-scope. Board owners also get `manage`. A held task owned by a service goes to board owners for
-attention, since services have no personal inbox.
+scope. Board owners also get `manage`.
 
 ## Narrowing a request
 
@@ -461,7 +527,7 @@ out of their inbox, because every read checks access again.
 
 **What else stays inside (Proposed, P106–P108).** Search, the inbox, activity, events and read
 marks leave out private threads the caller cannot read. A link to one shows only "a private
-thread". Tasks and their needs are board-wide. Linking to a private thread never hides a task.
+thread". Tasks and their blockers are board-wide. Linking to a private thread never hides a task.
 Services still need task-scope grants to read tasks. A replay of a create into a channel now
 hidden is `404`.
 
@@ -469,13 +535,19 @@ hidden is `404`.
 `adminAddMember` (`{ board, path, principal }`) in `packages/backend/src/board.ts` with `runMutation`
 from a one-off script connected to the database. There is no route or bundled script for it.
 
-**Limits and costs.** A board has at most 1,000 private channels; each request reads all of them
-and the caller's memberships in them once, and refuses rather than work from a list cut short.
-"Limit to members" writes up to 5,000 rows in one step.
+**Limits and costs (Proposed).** A board has no limit on private channels. A point read looks up
+only the private channels on its own path and whether the caller is in each. Every list applies
+the access rule in SQL before its limit, so hidden items never take a page's places
+([12](./12-completeness.md#how-it-fits-the-code-1)). Threads, activity and events check a bounded
+number of rows in one call, hidden ones included; a call that stops there returns a short page
+whose cursor moves past them ([10](./10-storage.md#reading)). "Limit to members" writes up to 5,000 rows in
+one step.
 
-**Left out for now (Proposed, [P99](../../design/decisions.md#p99)):** archiving, joining new people to channels automatically, notification
-levels and muting, announcement channels, guest access, renaming, and an owner's view of every
-private channel.
+**Left out for now (Proposed, [P99](../../design/decisions.md#p99)):** joining new people to
+channels automatically, renaming, and an owner's view of every private channel. Archiving,
+announcement channels, notification levels and muting, and guest access are proposed in
+[12](./12-completeness.md); an owner's view of private channels' names and members is Open
+([O72](../../design/decisions.md#o72)).
 
 ## Who owns a write
 

@@ -2,6 +2,7 @@
 // and the lazy code highlighter matches the real one. No DOM package is installed, so markup is
 // compared with react-dom/server.
 import {
+  fileImageHref,
   InlineMarkdown,
   numericColumns,
   isPlainText,
@@ -133,6 +134,14 @@ describe("PlainMarkdown", () => {
     expect(plain("hi @[user:toan] see #12")).toContain(
       '<p>hi <span data-mention="user:toan">@user:toan</span> see <a href="?thread=12">#12</a></p>',
     );
+  });
+});
+
+describe("checklists", () => {
+  it("name each read-only box after its own item, not its nested items", () => {
+    const html = rich("- [x] Ship **it**\n  - [ ] nested");
+    expect(html).toContain('aria-label="Ship it"');
+    expect(html).toContain('aria-label="nested"');
   });
 });
 
@@ -299,7 +308,7 @@ describe("channel description mentions", () => {
     );
     expect(html.match(/data-slot="mention"/g)).toHaveLength(2);
     expect(html).toContain("bg-info/10 text-info-foreground");
-    expect(html).toContain("bg-warning/20 text-warning-foreground");
+    expect(html).toContain("bg-warning/20 text-foreground");
     expect(html).toContain("@sofia");
     expect(html).toContain("@avery");
     expect(html).not.toContain("<p");
@@ -351,5 +360,45 @@ describe("numeric table columns", () => {
     expect(html.match(/text-align:right/g)).toHaveLength(3);
     expect(html).not.toContain("font-size:13px");
     expect(html).not.toContain("padding-block:6px");
+  });
+});
+
+describe("images of the app's own files", () => {
+  it("show as plain links, never inline, with their alt text", () => {
+    const html = rich("Look: ![screenshot](/api/files/att_aaaaaaaaaaaaaaaa?preview=1) done");
+    expect(html).not.toContain("<img");
+    expect(html).toContain('href="/api/files/att_aaaaaaaaaaaaaaaa?preview=1"');
+    expect(html).toContain(">screenshot</a>");
+  });
+
+  it("use the address when there is no alt text, and stay text inside a link", () => {
+    expect(rich("![](https://factory.test/api/files/att_aaaaaaaaaaaaaaaa)")).toContain(
+      ">/api/files/att_aaaaaaaaaaaaaaaa</a>",
+    );
+    const linked = rich("[![logo](/api/files/att_aaaaaaaaaaaaaaaa)](https://example.com)");
+    expect(linked).not.toContain("<img");
+    expect(linked.match(/<a /g)).toHaveLength(1);
+    expect(linked).toContain(">logo</a>");
+  });
+
+  it("show inline only for the files in inlineFiles (a task description)", () => {
+    const html = renderToStaticMarkup(
+      <RichMarkdown
+        {...renderers}
+        inlineFiles={new Set(["att_aaaaaaaaaaaaaaaa"])}
+        renderFileImage={(id, alt) => <img alt={alt} data-file={id} />}
+      >
+        {"![shot](/api/files/att_aaaaaaaaaaaaaaaa) and ![other](/api/files/att_bbbbbbbbbbbbbbbb)"}
+      </RichMarkdown>,
+    );
+    expect(html).toContain('<img alt="shot" data-file="att_aaaaaaaaaaaaaaaa"/>');
+    expect(html).toContain('href="/api/files/att_bbbbbbbbbbbbbbbb"');
+    expect(html).not.toContain('data-file="att_bbbbbbbbbbbbbbbb"');
+  });
+
+  it("leaves other same-origin images alone", () => {
+    expect(rich("![x](/emoji/smile.png)")).toContain("<img");
+    expect(fileImageHref("https://other.test/api/files/att_x", "https://factory.test")).toBe(null);
+    expect(fileImageHref("/api/files/att_x?download=1", "")).toBe("/api/files/att_x?download=1");
   });
 });

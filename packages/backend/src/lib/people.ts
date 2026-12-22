@@ -1,6 +1,6 @@
 // People rows: the person behind a Better Auth user, and the handle made from their email.
 import type { Person } from "../db/rows";
-import { type Db, sql } from "../db/sql";
+import { type Db, sql, type SqlQuery } from "../db/sql";
 import { fail } from "./errors";
 
 type Writer = Db;
@@ -35,6 +35,55 @@ export function personName(value: string): string {
 export function checkPassword(value: string): void {
   if (value.length < 12) fail("invalid_request", "A password is at least 12 characters.");
   if (value.length > 128) fail("invalid_request", "A password is at most 128 characters.");
+}
+
+// ---------- load-test people ----------
+//
+// The load-test board `load` on the dev database has its own people (people.load_board_id,
+// migrations/0004_load_test_people.sql). They are listed only on that board: every list of
+// people or actors uses listedOn or actorListedOn, so they never show on another board, never
+// count as members of its everyone channels and never push real people out of a capped list.
+
+/** The domain of load-test people's addresses. The check people_load_email requires it. */
+export const LOAD_TEST_DOMAIN = "load.invalid";
+
+/** True for an address under the reserved .invalid domain: no email is ever sent to one. */
+export function isUndeliverable(email: string): boolean {
+  return /\.invalid$/i.test(email.trim());
+}
+
+/**
+ * The condition that a person (alias `p` of people) is listed on a board: everyone except
+ * load-test people, plus that board's own load-test people. With null, only people who are not
+ * load-test people.
+ */
+export function listedOn(boardId: string | null): SqlQuery {
+  return boardId === null
+    ? sql`p.load_board_id is null`
+    : sql`(p.load_board_id is null or p.load_board_id = ${boardId}::uuid)`;
+}
+
+/**
+ * The condition that an actor (alias `a` of actors) is listed on a board: services, and people
+ * and their agent profiles whose person is listed there (listedOn).
+ */
+export function actorListedOn(boardId: string | null): SqlQuery {
+  return sql`not exists (
+    select 1 from people p
+    where starts_with(a.principal, 'user:') and p.handle = substr(a.principal, 6)
+      and not ${listedOn(boardId)})`;
+}
+
+/** listedOn for one person row already read. */
+export function isListedOn(person: Pick<Person, "loadBoardId">, boardId: string): boolean {
+  return person.loadBoardId === null || person.loadBoardId === boardId;
+}
+
+/** Refuses to change a load-test person: the load-board script manages them. */
+export function refuseLoadTestPerson(person: Pick<Person, "loadBoardId">): void {
+  if (person.loadBoardId !== null) {
+    fail("invalid_request", "Load-test people are managed by the load-board script.");
+  }
 }
 
 export function handleFrom(email: string): string {
@@ -78,6 +127,8 @@ export async function insertPersonRow(
     role: a.role,
     createdAt: now,
     disabledAt: null,
+    loadBoardId: null,
+    avatarFile: null,
   });
   // The first 100 invitations for the email; the open ones among them are withdrawn.
   await db.exec(

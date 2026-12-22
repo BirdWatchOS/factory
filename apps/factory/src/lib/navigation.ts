@@ -38,3 +38,23 @@ export function taskSearch(task: number | string, message?: number | string) {
 export function closeThreadSearch(prev: Search): Search {
   return { ...prev, thread: undefined, task: undefined, message: undefined };
 }
+
+/**
+ * A message's full address, for "Copy link": its channel (or the Tasks page) with the thread or
+ * task open at the message. `origin` is the page's own origin.
+ */
+export function messageAddress(
+  origin: string,
+  board: string,
+  message: { id: string; channel: string | null; re: string | null },
+): string {
+  const base = `${origin}/board/${encodeURIComponent(board)}`;
+  const place =
+    message.channel === null
+      ? `${base}/tasks`
+      : `${base}/c/${message.channel.split("/").map(encodeURIComponent).join("/")}`;
+  const key = message.channel === null ? "task" : "thread";
+  return message.re
+    ? `${place}?${key}=${message.re}&message=${message.id}`
+    : `${place}?${key}=${message.id}`;
+}

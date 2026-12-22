@@ -4,6 +4,7 @@
 import { useSyncExternalStore } from "react";
 
 import { useAddressEffect } from "~/lib/router";
+import { sameSitePath } from "~/lib/same-site-path";
 
 const STORAGE_KEY = "factory:settings-return";
 const FALLBACK = "/board";
@@ -21,10 +22,8 @@ export function isSettingsPath(pathname: string): boolean {
  * else the board.
  */
 export function settingsReturnPath(stored: string | null | undefined): string {
-  if (!stored || !stored.startsWith("/") || stored.startsWith("//") || stored.startsWith("/\\")) {
-    return FALLBACK;
-  }
-  return isSettingsPath(pathnameOf(stored)) ? FALLBACK : stored;
+  const path = sameSitePath(stored);
+  return path === undefined || isSettingsPath(pathnameOf(path)) ? FALLBACK : path;
 }
 
 /** The Back link's words: "Back to chat" from a chat, "Back to board" from the board. */

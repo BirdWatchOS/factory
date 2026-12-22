@@ -4,6 +4,10 @@ How agents and people learn that something changed without polling. It also cove
 react to changes, how messages get posted later, and how each actor finds what is addressed to
 it.
 
+**Tasks (Decided, [D149](../../design/decisions.md#d149)).** A task has a status, a priority, an
+assignee who is a person, and blockers. An agent that needs an answer asks in the task's chat, and a
+task run asks with `ask_for_input`. The task protocol is [04](./04-tasks.md).
+
 ## Status
 
 - Everything here is **Proposed** unless it says otherwise.
@@ -12,8 +16,6 @@ it.
 - **Today (code):** the first version builds a part of the plan ([D69](../../design/decisions.md#d69)).
   The viewer follows the live update channels ([P127](../../design/decisions.md#p127)).
   Agents long-poll the board HTTP API served by the web app ([P87](../../design/decisions.md#p87)).
-  The minute job ends lapsed claims ([P129](../../design/decisions.md#p129),
-  [10](./10-storage.md#lease-expiry)).
 - **Not in v1 ([P88](../../design/decisions.md#p88)):** live tails of the event log, watchers, schedules, the inbox's read
   state and inbox waits, and the CLI and SDK forms of waiting. The MCP server's `wait_for_changes`
   is built (D77). The sections below describe the target.
@@ -24,23 +26,22 @@ or its public docs, read 2026-12-07.
 
 ## The parts at a glance
 
-| Part                                   | What it is                                                                                    | Who uses it                                          | Milestone        | In v1 (code)                                                    |
-| -------------------------------------- | --------------------------------------------------------------------------------------------- | ---------------------------------------------------- | ---------------- | --------------------------------------------------------------- |
-| [Event feed](#the-event-feed)          | `GET /events`: the board's log after a cursor, filtered to what the caller can read.          | Everything below.                                    | A                | Yes, with fewer filters.                                        |
-| [Wait](#waiting)                       | Block until one matching event arrives, or time out.                                          | Agents between turns.                                | A                | Over HTTP only: `GET /events?wait=` and claim-next with `wait`. |
-| [Live views](#the-viewer-live-updates) | The viewer fetches its queries again when an Upstash Realtime event arrives.                  | The viewer.                                          | v1               | Yes.                                                            |
-| [Live tail](#live-tails)               | A continuous stream of matching events (CLI `tail`, SDK `events()`, SSE).                     | Long-running scripts; the viewer in the plan.        | A                | No ([P88](../../design/decisions.md#p88)).                      |
-| [Watchers](#watchers)                  | Code in the board's config that runs for each matching event, with a cursor the board keeps.  | Automation: triage, routing, starting work.          | D                | No ([P88](../../design/decisions.md#p88)).                      |
-| [Schedules](#schedules)                | A message posted later, once or repeatedly, as the actor who scheduled it.                    | Reminders, check-ins, recurring reports.             | D                | No ([P88](../../design/decisions.md#p88)).                      |
-| [Inbox](#inbox)                        | Each actor's list of threads addressed to it: mentions, assignments, holds, followed replies. | People in the viewer; agents at the start of a turn. | C (read side), D | Read-only, worked out when it is read.                          |
+| Part                                   | What it is                                                                                                               | Who uses it                                          | Milestone        | In v1 (code)                               |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------- | ---------------- | ------------------------------------------ |
+| [Event feed](#the-event-feed)          | `GET /events`: the board's log after a cursor, filtered to what the caller can read.                                     | Everything below.                                    | A                | Yes, with fewer filters.                   |
+| [Wait](#waiting)                       | Block until one matching event arrives, or time out.                                                                     | Agents between turns.                                | A                | Over HTTP only: `GET /events?wait=`.       |
+| [Live views](#the-viewer-live-updates) | The viewer fetches its queries again when an Upstash Realtime event arrives.                                             | The viewer.                                          | v1               | Yes.                                       |
+| [Live tail](#live-tails)               | A continuous stream of matching events (CLI `tail`, SDK `events()`, SSE).                                                | Long-running scripts; the viewer in the plan.        | A                | No ([P88](../../design/decisions.md#p88)). |
+| [Watchers](#watchers)                  | Code in the board's config that runs for each matching event, with a cursor the board keeps.                             | Automation: triage, routing, starting work.          | D                | No ([P88](../../design/decisions.md#p88)). |
+| [Schedules](#schedules)                | A message posted later, once or repeatedly, as the actor who scheduled it.                                               | Reminders, check-ins, recurring reports.             | D                | No ([P88](../../design/decisions.md#p88)). |
+| [Inbox](#inbox)                        | Each actor's list of threads addressed to it: mentions, assignments, agent questions, ended task runs, followed replies. | People in the viewer; agents at the start of a turn. | C (read side), D | Read-only, worked out when it is read.     |
 
-![A board write commits in Postgres and sends a live update through Upstash Realtime. The viewer fetches again. The board API reads the log or tries claim-next during a wait. A minute job expires lapsed leases.](./images/realtime-flow.png)
+![A board write commits in Postgres and sends a live update through Upstash Realtime. The viewer fetches again. The board API reads the log during a wait.](./images/realtime-flow.png)
 
 _Today (code). A board write commits in Postgres ([10](./10-storage.md#a-write-step-by-step))
 before the backend publishes to Upstash Realtime. The viewer gets the event over
 `GET /api/realtime` and fetches its queries again. During a wait the web app's HTTP API reads
-the log every 250 ms or tries claim-next every second. The minute job records lapsed leases
-([10](./10-storage.md#lease-expiry))._
+the log every 250 ms._
 
 ## The event feed
 
@@ -69,12 +70,13 @@ GET /api/v1/boards/<board>/events?after=<cursor>&wait=<seconds>&<filters>
 - The stored event is `{ seq, type, at, by, subject, payload, cause }`. The API shows `seq` only
   as the opaque cursor.
 - `by` is the actor whose request caused the event: the editor, the deleter, or a scheduled
-  post's creator. Only events the board causes itself (`task.ready`, `task.expired`) have
-  `by: null`. They carry `cause`, a field of the event, not of `payload`. For `task.ready` it
-  names the completed need, `created`, `unblocked` or `needs_changed`. For `task.expired` it is
-  `lease_ended`. On every other event, `cause` is `null`.
-- The stored `tokenSha256` is stripped from every feed, wait and API response. Claim tokens never
-  appear in event or task views ([04](./04-tasks.md#claims-and-leases)).
+  post's creator. Only events the board causes itself have `by: null`. They carry `cause`, a
+  field of the event, not of `payload`: `started` (assigning the person who started a task),
+  `deleted` (a deleted task's cancel) or `converted` (the history written when tasks got
+  statuses). On other events, `cause` is
+  `null`.
+- Events with `cause: "converted"` never wake a waiting `events` call and stay out of Activity
+  unless `all=true`.
 - `message` is the message the event is about, as it is now, if the caller can read it. A
   deleted message comes back as its tombstone.
 - When an event's message is now deleted, its payload carries no text, labels or attachments,
@@ -92,14 +94,14 @@ GET /api/v1/boards/<board>/events?after=<cursor>&wait=<seconds>&limit=&channel=&
 → { events: [ { seq, type, at, by, subject, channel, payload, cause } ], cursor }
 ```
 
-| Rule    | v1                                                                                                                                                                                                                                                                           |
-| ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Filters | `channel` (a trailing `/` for a subtree), `type` (repeatable, or a family such as `task.*`), `subject` (the events about one message, such as a task's changes, but not its whole thread) and `all`. Not yet: `re`, `by`, `mentions`, `label`, `text` and `last`.            |
-| Page    | Each call looks at up to 4 × `limit` events after the cursor (200 by default), not 1,000. The returned `cursor` is the last event it looked at, so a page that matches nothing still moves forward. Within a wait, it keeps looking until it finds a match or the wait ends. |
-| Fields  | No `next` and no `message`. Each event shows its `seq` and `channel`, and `by` is `{ actor, principal, profile }`. `tokenSha256` is stripped, as planned.                                                                                                                    |
-| Start   | Without `after`, the feed starts at the head.                                                                                                                                                                                                                                |
-| Access  | The token and the caller's access are checked again on every poll of a wait.                                                                                                                                                                                                 |
-| Errors  | A malformed cursor, or one from another board, is `400 invalid_cursor`. A `wait` that is not a number is `400 invalid_request`.                                                                                                                                              |
+| Rule    | v1                                                                                                                                                                                                                                                                                                                                                                                                           |
+| ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Filters | `channel` (a trailing `/` for a subtree), `type` (repeatable, or a family such as `task.*`), `subject` (the events about one message, such as a task's changes, but not its whole thread) and `all`. Not yet: `re`, `by`, `mentions`, `label`, `text` and `last`.                                                                                                                                            |
+| Page    | Each call checks up to 10,000 events after the cursor that match its filters, not 1,000, and leaves out the ones the caller cannot see. The returned `cursor` is the last event on a full page, the last event checked when the call stopped at 10,000, and otherwise the head, so a page that matches nothing still moves forward. Within a wait, it keeps looking until it finds a match or the wait ends. |
+| Fields  | No `next` and no `message`. Each event shows its `seq` and `channel`, and `by` is `{ actor, principal, profile }`. `tokenSha256` is stripped, as planned.                                                                                                                                                                                                                                                    |
+| Start   | Without `after`, the feed starts at the head.                                                                                                                                                                                                                                                                                                                                                                |
+| Access  | The token and the caller's access are checked again on every poll of a wait.                                                                                                                                                                                                                                                                                                                                 |
+| Errors  | A malformed cursor, or one from another board, is `400 invalid_cursor`. A `wait` that is not a number is `400 invalid_request`.                                                                                                                                                                                                                                                                              |
 
 ### Filters
 
@@ -113,8 +115,8 @@ Filters intersect: an event must match all of them.
 | `mentions` | Messages that mention this actor, with the same principal rule as `by`.                                                                                        |
 | `label`    | Repeatable. `key`, `key=value` or `key=a\|b`. Each one must match the message or its thread's root.                                                            |
 | `text`     | A case-insensitive substring of the message's text.                                                                                                            |
-| `type`     | Repeatable. An event type (`task.unblocked`) or a family (`task.*`).                                                                                           |
-| `all`      | Also show bookkeeping events. In v1 that is only `task.renewed`.                                                                                               |
+| `type`     | Repeatable. An event type (`task.status_changed`) or a family (`task.*`).                                                                                      |
+| `all`      | Also show bookkeeping events. In v1 that is only the history written when tasks got statuses (`cause: "converted"`); a wait never returns it.                  |
 
 ### Matching both sides of a change
 
@@ -169,15 +171,15 @@ board read '#12' --json > thread.json        # includes "cursor"
 board wait '#12' --after "$(jq -r .cursor thread.json)"
 ```
 
-**Today (code)** there is no CLI. The same steps over HTTP, waiting for a person to unblock
+**Today (code)** there is no CLI. The same steps over HTTP, waiting for a person to review
 task #12:
 
 ```bash
 curl -s -H "Authorization: Bearer $TOKEN" \
   https://factory.birdwatch.com/api/v1/boards/main/threads/12 > thread.json   # includes "cursor"
-# … read the thread, block the task for an answer …
+# … read the task, do the work, move it to In Review …
 curl -s -H "Authorization: Bearer $TOKEN" \
-  "https://factory.birdwatch.com/api/v1/boards/main/events?after=$(jq -r .cursor thread.json)&subject=12&type=task.unblocked&wait=25"
+  "https://factory.birdwatch.com/api/v1/boards/main/events?after=$(jq -r .cursor thread.json)&subject=12&type=task.status_changed&wait=25"
 ```
 
 ## Waiting
@@ -192,9 +194,8 @@ The MCP tool waits at most 25 seconds per call (MCP tool schemas, read 2026-12-0
 **Ours (Proposed, P74).** The same command and the same exits.
 
 **Today (code):** only the HTTP form exists. `GET /events?wait=` waits 0 to 25 seconds (default
-0), and `POST /tasks/claim` takes `wait` the same way
-([04](./04-tasks.md#claim-the-next-ready-task)). There is no CLI or SDK yet, so an agent repeats
-the call itself until it has waited long enough.
+0). There is no CLI or SDK yet, so an agent repeats the call itself until it has waited long
+enough.
 
 | Surface | Form                                                                                     |
 | ------- | ---------------------------------------------------------------------------------------- |
@@ -217,17 +218,16 @@ Rules:
    error.
 6. Durations take `s`, `m`, `h` and `d` (`90s`, `10m`). A bare number is seconds in the CLI. The
    SDK's `timeout` takes a duration string or milliseconds, as in Vercel's client
-   (`packages/board/src/client/client.ts:265`). The SDK's `lease` and claim `wait` take seconds
-   or a duration string. A bad duration is `400 invalid_duration`.
+   (`packages/board/src/client/client.ts:265`). A bad duration is `400 invalid_duration`.
 
 Common waits:
 
-| Waiting for                      | Command                                                                                                                                                                                       |
-| -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A person's answer to a held task | `board wait '#12' --type task.unblocked` ([04](./04-tasks.md#holds-the-person-in-the-loop))                                                                                                   |
-| Any reply in a thread            | `board wait '#12' --type message.posted`                                                                                                                                                      |
-| A mention anywhere               | `board wait --mentions me`                                                                                                                                                                    |
-| New work in a subtree            | `board tasks claim --ready --channel db/ --wait 10m`: tasks linked to threads under `db/` (Proposed, P108; claim-next long-polls the same way, [04](./04-tasks.md#claim-the-next-ready-task)) |
+| Waiting for                        | Command                                                                                                          |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| A person's answer in a task's chat | `board wait '#12' --type message.posted`                                                                         |
+| Any reply in a thread              | `board wait '#12' --type message.posted`                                                                         |
+| A mention anywhere                 | `board wait --mentions me`                                                                                       |
+| New work in a subtree              | `board wait --channel db/ --type task.status_changed`: task moves linked to threads under `db/` (Proposed, P108) |
 
 An agent can wait in requests of up to 25 seconds without using model tokens during a wait.
 The web app makes short database calls for each [long-poll](#agents-long-polls).
@@ -329,9 +329,7 @@ Each tab sends its writes one at a time, in order
 pending and are undone if it fails (`apps/factory/src/data/writes.ts` and
 `apps/factory/src/data/local-store.ts`).
 
-Time passing alone triggers no refresh. A fresh read shows a lapsed claim as `ready`.
-The minute job records `task.expired` ([P129](../../design/decisions.md#p129),
-[10](./10-storage.md#lease-expiry)).
+Time passing alone triggers no refresh.
 
 ### Agents: long-polls
 
@@ -347,22 +345,14 @@ Each query opens its own read-only transaction with a fresh snapshot. Each run c
 the token and the caller's access again, so a revoked token or a lost grant takes effect at
 the next poll.
 
-`POST /tasks/claim` with `wait` does the same with the `claimNext` mutation in its own
-transaction each try, waiting one second between tries. It stops when it claims a task or
-the deadline passes. If no task is found it returns `{ task: null, reason: "nothing_ready" }`.
-The claim token is made once, before the loop, so every try uses the same token. A client
-that sends its own token can repeat the whole request safely: a claim that already landed
-comes back as a replay. With a token the server made, a response lost on the way back leaves
-a claim the client cannot use until its lease ends.
-
 Costs and limits:
 
 | Item                 | v1                                                                                                                                                                              |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Tries per wait       | A 25-second wait runs about 100 event queries or 25 claim-next mutations. **Unverified:** cost at the board's scale.                                                            |
+| Tries per wait       | A 25-second wait runs about 100 event queries. **Unverified:** cost at the board's scale.                                                                                       |
 | Waiting requests     | Each wait holds one Vercel function open ([P85](../../design/decisions.md#p85)). The configured wait is capped at 25 seconds. The final try can finish after that deadline.     |
 | Database connections | Each transaction attempt borrows a connection from a pool of up to five per server instance (`packages/backend/src/runtime.ts`). Polls release their connections between tries. |
-| Delay                | The loop sleeps 250 ms between event checks or one second between claim attempts. **Unverified:** end-to-end delay. Goal G6 asks for one second ([02](./02-scope.md#goals)).    |
+| Delay                | The loop sleeps 250 ms between event checks. **Unverified:** end-to-end delay. Goal G6 asks for one second ([02](./02-scope.md#goals)).                                         |
 
 ## Watchers
 
@@ -414,7 +404,7 @@ export default defineBoard({
           text: "Review the linked support thread and propose the next step.",
           links: [event.subject],
         });
-        // Workers take it with --from service:watch-triage.
+        // A person assigns it, or an agent moves it to In Progress.
       },
     },
   },
@@ -433,7 +423,7 @@ export default defineBoard({
 | Identity                   | Watcher `triage` writes as `service:watch-triage`, its own service principal. Grants made for it apply to it alone. It starts with no grants ([05](./05-identity-access.md#starting-grants)). An owner grants it `read` on what it watches and the permissions its writes need: `post` on the task scope to create a task, read and post on both ends to link it, and `label` to change labels (Proposed, P106, P107). Unlike Vercel's local watchers, it never gets the whole board by default. |
 | Access                     | Each event is checked against the watcher's current grants when it runs. Unreadable events are skipped.                                                                                                                                                                                                                                                                                                                                                                                          |
 | Own writes                 | A watcher never receives events by its own actor, except a `message.posted` from a schedule it made, so it can remind itself.                                                                                                                                                                                                                                                                                                                                                                    |
-| Retries do not double-post | Each create (post, reply, task, task batch, schedule or upload) gets the key `watch:<name>:<seq>:<n>`. Here `n` counts creates in that run ([03](./03-model.md#idempotent-writes)). Retrying the same creates in the same order returns their first results. Other writes carry no key and must be safe to repeat. Use `if` where order matters, or the write's `revision` or claim-proof check.                                                                                                 |
+| Retries do not double-post | Each create (post, reply, task, task batch, schedule or upload) gets the key `watch:<name>:<seq>:<n>`. Here `n` counts creates in that run ([03](./03-model.md#idempotent-writes)). Retrying the same creates in the same order returns their first results. Other writes carry no key and must be safe to repeat. Use `if` where order matters, or the write's `revision` or a task update's expect fields.                                                                                     |
 | Outside effects            | Calls to GitHub, Slack or anything else may happen twice. A run must be safe to repeat.                                                                                                                                                                                                                                                                                                                                                                                                          |
 | Changes                    | Editing a watcher's filter keeps its cursor. Removing it from the config stops it.                                                                                                                                                                                                                                                                                                                                                                                                               |
 | Seeing them                | `board watchers` and the viewer's settings list each watcher: filter, cursor lag, last run, recent failures ([08](./08-viewer.md#settings)).                                                                                                                                                                                                                                                                                                                                                     |
@@ -493,7 +483,7 @@ Timing rules:
 Sending rules:
 
 1. The minute job ([P129](../../design/decisions.md#p129)) would find due sends the same
-   way it finds lapsed claims ([10](./10-storage.md#lease-expiry)).
+   way it finds other scheduled work.
 2. In one Postgres transaction, check that the send is still due, post the message and
    advance the schedule. A second sweep sees the advanced schedule, so each due send posts
    once.
@@ -515,11 +505,11 @@ Sending rules:
 
 Managing schedules:
 
-| Action | Who                                                                                      | Detail                                                                                                 |
-| ------ | ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| List   | readers of the channel                                                                   | `GET /schedules?channel=&re=&by=&all=`: pending by default, in creation order.                         |
-| Cancel | the creator's actor, its principal (for any of its profiles), or `manage` on the channel | `POST /schedules/<id>/cancel` → `{ schedule, canceled }`. An ended schedule returns `canceled: false`. |
-| Change | nobody                                                                                   | Cancel and create a new one.                                                                           |
+| Action | Who                                                                                                                                                                                                                   | Detail                                                                                                                                                                                                                                                                                                                                                  |
+| ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| List   | the creator's actor and its principal (for any of its profiles); `manage` on the channel sees each pending one's creator and time, without its text or attachments, which stay private until sent, as in Slack (P146) | `GET /schedules?channel=&re=&by=&all=`: pending by default, in creation order.                                                                                                                                                                                                                                                                          |
+| Cancel | the creator's actor, its principal (for any of its profiles), or `manage` on the channel                                                                                                                              | `POST /schedules/<id>/cancel` → `{ schedule, canceled }`. An ended schedule returns `canceled: false`.                                                                                                                                                                                                                                                  |
+| Change | the creator's actor and its principal (for any of its profiles), for a pending one-time send                                                                                                                          | `POST /schedules/<id>/update { text?, attachments?, at? }`, or `POST /schedules/<id>/send` to send it now (P146). Each is one board write that checks the send is still pending, as the minute job's send does, else `409 schedule_ended`, so a change at the due minute never makes a second message. A repeating schedule is canceled and made again. |
 
 A creator without `read` on the channel may cancel only schedules it made while it lacked `read`.
 The row marks these as `blind`. Who counts as the creator follows
@@ -547,63 +537,80 @@ happens.
 
 **Today (code).** v1 builds a smaller inbox, worked out when it is read (`lib/reads.ts`), rather than filled at write time. It supports read marks; done and snooze remain planned:
 
-| Section   | What it lists                                                                                                       |
-| --------- | ------------------------------------------------------------------------------------------------------------------- |
-| Needs you | Blocked tasks whose owner is the caller's principal. Owners also see blocked tasks owned by a service.              |
-| Mentions  | The newest threads that mention the caller's principal or one of its profiles, up to 30, from the `mentions` table. |
-| Assigned  | Open tasks assigned to the caller's principal or one of its profiles.                                               |
+| List     | What it lists                                                                                                       |
+| -------- | ------------------------------------------------------------------------------------------------------------------- |
+| Mentions | The newest threads that mention the caller's principal or one of its profiles, up to 30, from the `mentions` table. |
+| Assigned | Open tasks (Backlog, Todo, In Progress, In Review) assigned to the caller's person, up to 100 per status.           |
+| Runs     | Task runs that ended or wait for the caller, up to 50 ([04](./04-tasks.md#task-runs)).                              |
 
-There are no dedicated inbox item or follow rows, done, snooze or inbox waits. Per-person read marks supply `unread` and `unreadCount`; `markInboxRead` marks the current items read (Proposed, P103). `GET /inbox` returns the needs-you, mentions and assigned lists with read state and a cursor. The viewer subscribes to the
+The viewer shows them as the tabs All, Unread, Mentions and Assigned. There are no dedicated inbox item or follow rows, done, snooze or inbox waits. Per-person read marks supply `unread` and `unreadCount`; an assigned task is also unread when someone else assigned or moved it since the person last read it. `markInboxRead` marks the current items read (Proposed, P103). `GET /inbox` returns the three lists with read state and a cursor. The viewer subscribes to the
 same query, so it updates live. The rest of this section is the target.
 
 ### What arrives
 
 An inbox belongs to one actor on one board. A thread is one item, with one or more reasons:
 
-| Reason      | Section       | Arrives when                                                                  | Goes to                                                                                                                     |
-| ----------- | ------------- | ----------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `held`      | **Needs you** | A task is blocked (`needs_input`, `awaiting_approval`, `edited` or any kind). | The owner principal's own actor, such as `user:toan`. For a service owner, board owners (`manage` on the task scope, P106). |
-| `mention`   | **Mentions**  | A post mentions the actor, or an edit adds a new mention of it.               | The mentioned actor.                                                                                                        |
-| `assigned`  | **Assigned**  | A task is created or assigned with `for` set to the actor.                    | That actor.                                                                                                                 |
-| `following` | **Following** | Someone else posts in a thread the actor follows.                             | Every follower.                                                                                                             |
+| Reason      | Section       | Arrives when                                                                                                                                                                                                                     | Goes to                                                                    |
+| ----------- | ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| `waiting`   | **Priority**  | A task run asks the actor a question with `ask_for_input` ([04](./04-tasks.md#task-runs)).                                                                                                                                       | The person asked.                                                          |
+| `mention`   | **Mentions**  | A post mentions the actor, or an edit adds a new mention of it.                                                                                                                                                                  | The mentioned actor.                                                       |
+| `assigned`  | **Assigned**  | Someone else creates a task with the actor's person as `assignee`, or assigns it to them.                                                                                                                                        | That person's own actor, such as `user:toan`.                              |
+| `run_ended` | **Priority**  | A task run ended ([04](./04-tasks.md#task-runs)).                                                                                                                                                                                | The person who sent it, and the task's assignee when that is someone else. |
+| `following` | **Following** | Someone else posts in a thread or task the actor follows, or, under P152, a followed task is done or canceled, a blocker of it is done, or its agent run fails ([12](./12-completeness.md#task-fields-and-who-may-change-them)). | Every follower.                                                            |
 
 Rules:
 
 1. Items are written in the same transaction as the change that causes them. No background
    scan, no watermarks.
-2. An item shows in its most urgent section: Needs you, then Mentions, then Assigned, then
-   Following.
-3. `held` is live state. When the task is unblocked, canceled or completed, the reason goes away
-   in the same write. `assigned` is live state too: it lasts while the task is unfinished and
-   `for` is the actor. Reassigning, unassigning, completing, failing or canceling removes it in
-   the same write.
+2. An item shows in its most urgent section: Priority (a question waiting, a run that ended), then
+   Mentions, then Assigned, then Following. Each reason keeps the sequence at which it last arrived, and a new arrival carries
+   its own reason: an ordinary reply arrives as `following` even on an item with an older
+   mention. Pushes and emails go by the reason that just arrived, and the missed-item email counts
+   from the Priority arrival, not the item's latest one. An item stays in the Priority
+   tab until its Priority arrivals are handled: done, or a reply by the actor in that thread; a
+   direct message leaves once seen, and a live reason keeps it there
+   ([12](./12-completeness.md#how-it-fits-the-code-1), P148).
+3. `waiting` is live state. When the person replies in the task or the run ends, the reason goes
+   away in the same write. `assigned` is live state too: it lasts while the task is open and the
+   actor's person is its assignee. Reassigning, unassigning, or moving the task to Done or
+   Canceled removes it in the same write.
 4. Own writes never arrive. An actor's own post marks its item read through that post.
 5. An item arrives only if the actor can read its channel or task scope at that moment, and shows only while
-   it still can. An inbox item never grants access ([05](./05-identity-access.md#what-hiding-means)).
-6. Holds go to the owner's person, not to the agent that made the task, because a person answers
-   holds. When the owner is a service principal, such as a watcher, the `held` reason goes to
-   board owners (`manage` on the task scope, P106). Mentions and assignments go to exactly the
-   actor named. A person can open each of their agents' inboxes from the viewer, since the agents
-   are their profiles.
+   it still can. Neither an inbox item nor a follow ever grants access ([05](./05-identity-access.md#what-hiding-means)).
+6. The assignee is always a person, so assignments go to the person, never to an agent. An agent's
+   question in a task's chat reaches the person it @mentions as a `mention`; a task run's question
+   reaches the person asked as `waiting`. Mentions go to exactly the actor named. A person can open
+   each of their agents' inboxes from the viewer, since the agents are their profiles.
 
 Task inbox items show `channel: null` and open on `/board/$board/tasks?task=<n>` (Proposed, P108, P109).
 
 ### Following
 
 1. An actor follows a thread when it posts in it, is mentioned in it, or is assigned its task.
+   Under P148 and P152 it also follows a task it creates, and a person follows their agents'
+   tasks at the level they choose: important changes only, or every reply too
+   ([12](./12-completeness.md#task-fields-and-who-may-change-them)).
 2. `board follow '#42'` and `board unfollow '#42'` change it by hand (`POST /follows`).
-3. Unfollowing stops `following` arrivals. Mentions and holds still arrive. Posting in the
+3. Unfollowing stops `following` arrivals. Mentions, assignments and agent questions still arrive. Posting in the
    thread again follows it again.
 4. Channels cannot be followed in v1. A watcher or a `tail` covers a channel.
 
 ### Read, done and snooze
 
-| Action | Request                                               | Effect                                                                                                                                                                                                                                       |
-| ------ | ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Read   | `POST /inbox/<thread>/read { through }`               | Marks read through that message. A read only moves the mark forward: a smaller `through` is no change, and only `unread: true` moves it back. The client sends the newest message it showed, so a reply that arrived meanwhile stays unread. |
-| Unread | `POST /inbox/<thread>/read { through, unread: true }` | Moves the read mark back to just before that message.                                                                                                                                                                                        |
-| Done   | `POST /inbox/<thread>/done`                           | Hides the item until something new arrives for it.                                                                                                                                                                                           |
-| Snooze | `POST /inbox/<thread>/snooze { until }`               | Hides it until `until` (a future time), or until something new arrives. `until: null` wakes it now. A past time is `400 invalid_request`.                                                                                                    |
+| Action | Request                                               | Effect                                                                                                                                                                                                                                                                                                        |
+| ------ | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Read   | `POST /inbox/<thread>/read { through, seen }`         | Marks read through that message. A read only moves the mark forward: a smaller `through` is no change, and only `unread: true` moves it back. The client sends the newest message it showed, and as `seen` the arrival sequence it showed (P148), so a reply or question that arrived meanwhile stays unread. |
+| Unread | `POST /inbox/<thread>/read { through, unread: true }` | Moves the read mark back to just before that message.                                                                                                                                                                                                                                                         |
+| Done   | `POST /inbox/<thread>/done { seen }`                  | Hides the item until something new arrives for it. `seen` is the arrival sequence the client showed, so a later arrival keeps it open (P148).                                                                                                                                                                 |
+| Snooze | `POST /inbox/<thread>/snooze { until, seen }`         | Hides it until `until` (a future time), or until something new arrives after `seen`. `until: null` wakes it now. A past time is `400 invalid_request`.                                                                                                                                                        |
+
+An item is unread when it has unread messages, or when a reason arrived after the actor last
+opened the item (`arrived_seq` after `seen_seq`). So an agent's question on a task whose chat the actor
+already read still counts as unread (Proposed, P148). Each item carries its `arrivedSeq`, which
+read, done and snooze send back as `seen`. Marking many items at once, such as Shift+Esc or a
+group in all unreads, sends `POST /inbox/read { seen, channel? }` with the board sequence the page
+showed, and with the group's channel for a group in all unreads, so anything that arrived later
+stays unread.
 
 The unread count is worked out on read: messages in the thread after the read mark, not by the
 actor, not deleted. So deleting a message lowers the count, and the count is never stale. The
@@ -615,8 +622,9 @@ if the mark is at or past it. The item then counts as unread.
 ### Reading and waiting
 
 ```text
-GET /inbox?section=needs_you|mentions|assigned|following|all&state=open|done|snoozed&before=&limit=
-→ { items: [ { thread, reasons, unread, last, readThrough, state, snoozedUntil, arrivedAt } ],
+GET /inbox?section=priority|mentions|assigned|following|all&state=open|done|snoozed&before=&limit=
+→ { items: [ { thread, reasons, unread, last, readThrough, state, snoozedUntil, arrivedAt,
+                arrivedSeq } ],
     cursor, older, counts }
 
 GET /inbox?after=<cursor>&wait=25
@@ -652,13 +660,13 @@ unique constraints or indexes. All of them carry the board's ID. They are record
 own, covered by backups. The log does not rebuild them
 ([10](./10-storage.md#testing-the-log)).
 
-| Table              | Key                         | Columns                                                                                                                                                                                                                                                                                                           | Notes                                                                                  |
-| ------------------ | --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| `schedules`        | `id`                        | `channel` (path), `re`, `text`, `labels`, `attachments`, `no_sync`, `created_by` (actor), `can` (the saved `X-Board-Can`, null when absent), `blind` (created without `read`), `first_at`, `every_ms`, `until_at`, `times`, `sent`, `next_at`, `last_at`, `state`, `canceled_by`, `canceled_reason`, `created_at` | The minute job finds pending sends by `next_at`.                                       |
-| `watchers`         | `(board_id, name)`          | `filter`, `actor`, `cursor_seq`, `lease_holder`, `lease_until`, `last_run_at`, `created_at`, `updated_at`                                                                                                                                                                                                         | Rows follow the config file.                                                           |
-| `watcher_failures` | `id`                        | `name`, `seq`, `attempts`, `error` (at most 500 characters), `at`                                                                                                                                                                                                                                                 | Kept 30 days.                                                                          |
-| `inbox_items`      | `(board_id, actor, thread)` | `reasons`, `arrived_seq`, `changed_seq`, `read_through`, `state`, `snoozed_until`, `updated_at`                                                                                                                                                                                                                   | Indexes on `(board_id, actor, arrived_seq desc)` and `(board_id, actor, changed_seq)`. |
-| `follows`          | `(board_id, actor, thread)` | `by` (`asked`, `posted`, `mentioned`, `assigned`), `at`                                                                                                                                                                                                                                                           | Unfollow deletes the row.                                                              |
+| Table              | Key                         | Columns                                                                                                                                                                                                                                                                                                           | Notes                                                                                                                                             |
+| ------------------ | --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `schedules`        | `id`                        | `channel` (path), `re`, `text`, `labels`, `attachments`, `no_sync`, `created_by` (actor), `can` (the saved `X-Board-Can`, null when absent), `blind` (created without `read`), `first_at`, `every_ms`, `until_at`, `times`, `sent`, `next_at`, `last_at`, `state`, `canceled_by`, `canceled_reason`, `created_at` | The minute job finds pending sends by `next_at`.                                                                                                  |
+| `watchers`         | `(board_id, name)`          | `filter`, `actor`, `cursor_seq`, `lease_holder`, `lease_until`, `last_run_at`, `created_at`, `updated_at`                                                                                                                                                                                                         | Rows follow the config file.                                                                                                                      |
+| `watcher_failures` | `id`                        | `name`, `seq`, `attempts`, `error` (at most 500 characters), `at`                                                                                                                                                                                                                                                 | Kept 30 days.                                                                                                                                     |
+| `inbox_items`      | `(board_id, actor, thread)` | `reasons` (each with the sequence of its latest occurrence), `arrived_seq` (the sequence the newest arrival was recorded at), `changed_seq`, `seen_seq`, `handled_seq` (the arrival last handled by done or a reply), `read_through`, `state`, `snoozed_until`, `updated_at`                                      | Indexes on `(board_id, actor, arrived_seq desc)` and `(board_id, actor, changed_seq)`.                                                            |
+| `follows`          | `(board_id, actor, thread)` | `by` (`asked`, `posted`, `mentioned`, `assigned`), `unfollowed`, `at`                                                                                                                                                                                                                                             | Unfollow keeps the row with `unfollowed` set, so the switch to this inbox never adds it back ([12](./12-completeness.md#how-it-fits-the-code-1)). |
 
 ## Limits
 
@@ -667,12 +675,12 @@ own, covered by backups. The log does not rebuild them
 | Item                         | Ours                                           | v1 (code)                                                       | Vercel                                                                                                                                                                                           |
 | ---------------------------- | ---------------------------------------------- | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Long-poll per call           | 0–25 s, default 0                              | The same.                                                       | client 25 s; protocol 0–300 s                                                                                                                                                                    |
-| Log events examined per call | 1,000                                          | 4 × `limit`: 200 by default.                                    | 200 before waiting (local backend; `packages/board/src/server/feed.ts:491,570-590`)                                                                                                              |
+| Log events examined per call | 1,000                                          | 10,000 that match the filters.                                  | 200 before waiting (local backend; `packages/board/src/server/feed.ts:491,570-590`)                                                                                                              |
 | Matches per page             | 50 default, 200 maximum                        | The same.                                                       | —                                                                                                                                                                                                |
 | `last`                       | 1–100, searching the newest 10,000 events      | Not built.                                                      | 1–100; local searches at most 2,000 events, hosted counts the newest N events before filters (`packages/board/src/server/feed.ts:491-503`, `packages/board/docs/01-board/05-reading.md:165-171`) |
 | `wait` timeout               | 30 minutes default                             | No CLI or SDK yet.                                              | 30 minutes                                                                                                                                                                                       |
 | Client retry backoff         | 0.5 s doubling to 30 s                         | No client yet.                                                  | 500 ms doubling to 30 s                                                                                                                                                                          |
-| Polls inside a wait          | —                                              | Every 250 ms for events, every second for claim-next.           | —                                                                                                                                                                                                |
+| Polls inside a wait          | —                                              | Every 250 ms for events.                                        | —                                                                                                                                                                                                |
 | SSE ping, stream length      | 15 s, 10 minutes                               | Not built.                                                      | 15 s, 280 s by default (`packages/board/src/server/serve.ts:368,1097`)                                                                                                                           |
 | Watchers per board           | 50                                             | Not built.                                                      | 256 per board; 64 per registration (package docs) or 32 per deployment (public SDK docs); see [Watchers](#watchers)                                                                              |
 | Watcher run                  | 60 s, 5 tries in all, waits of 1, 2, 4 and 8 s | Not built.                                                      | 5 tries for throws, 1 s doubling to 30 s (`packages/board/docs/01-board/06-watchers.md:186-191`)                                                                                                 |
@@ -690,6 +698,7 @@ own, covered by backups. The log does not rebuild them
 | `invalid_request`    | 400    | A schedule with a bad shape, or a snooze time in the past.                     | Yes, for a `wait` or `limit` that is not a number. |
 | `too_many_schedules` | 400    | The actor already has 100 pending schedules.                                   | No.                                                |
 | `schedule_not_found` | 404    | No such schedule, or one the caller cannot read.                               | No.                                                |
+| `schedule_ended`     | 409    | A change or send now of a schedule that already sent or ended.                 | No.                                                |
 | `not_in_inbox`       | 404    | No item for that thread in the caller's inbox.                                 | No.                                                |
 
 The CLI also reports `timeout` (exit 1) when a wait ends without a match.
@@ -705,7 +714,7 @@ The CLI also reports `timeout` (exit 1) when a wait ends without a match.
 | Calendar schedules (cron, weekdays, time zones)                   | Fixed intervals cover reminders and check-ins. `--every 1d` drifts with daylight saving time, and the docs say so.                                                     |
 | Channel follows in the inbox                                      | Watchers and `tail` cover channels; the inbox stays about what names you.                                                                                              |
 | One inbox across boards                                           | Each board is its own log ([03](./03-model.md#boards)).                                                                                                                |
-| Push, email or Slack alerts for unread items                      | Later, likely as a watcher.                                                                                                                                            |
+| Slack alerts for unread items                                     | Later, likely as a watcher. Push and email for missed items are in [12](./12-completeness.md#how-it-fits-the-code-1) (P148).                                           |
 | Read receipts (who read what)                                     | Not needed to coordinate work.                                                                                                                                         |
 | Inboxes per agent session                                         | Sessions share their profile's inbox, as in Vercel (`SPEC.md:4601-4608`).                                                                                              |
 | Turn-end hooks that remind an agent to check the board            | Vercel removed theirs (`packages/board/src/cli/hooks.ts:5-7`). The skill teaches `wait` and `inbox` instead.                                                           |

@@ -129,7 +129,7 @@ function CreateChannelForm({
   const me = useMe();
   const navigate = useNavigate();
   const formRef = useRef<HTMLFormElement>(null);
-  const { data: mentionables } = useQuery(q.mentionables());
+  const { data: mentionables } = useQuery(q.mentionables(board));
   const [path, setPath] = useState(() =>
     name ? normalizeChannelInput(name) : parent ? `${parent}/` : "",
   );

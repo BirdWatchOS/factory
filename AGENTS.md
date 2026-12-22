@@ -58,15 +58,34 @@ before you break it.
   Server functions run in `cle1`, near the database (P130).
   Backend database tests use PGlite (P131).
 - **Proposed (P94–P109).** The board plan covers the chat, channel, sign-in,
-  settings, font, thread, task and link details. **Open (O45).** Which other
-  Slack features should the board include?
+  settings, font, thread, task and link details. **Open (O45).** Should
+  direct messages have threads, and people an online dot?
+- **Decided (D149–D154).** Tasks have Linear's status and assignee, with no
+  claims (D149). Send to agent starts Claude Code on a task (D150; where it
+  runs: Open, O80). The board's sidebar
+  has no Chat item; `/chat` is for testing (D151). Direct messages are for people only: one to one,
+  groups of up to 9 people, and notes to yourself (D152). The task description
+  is a rich editor with autosave and history, one person at a time (D153). A
+  task manages its linked items like a thread, with blocked by, blocking and
+  related in one section (D154). **Proposed (P151, P147, P160–P164)** covers
+  how; the build order is in [board 04](docs/plans/board/04-tasks.md#build-order).
+- **Decided (D155–D161).** Every board member who has a machine set up may
+  send a task to an agent (D155). Task runs have no spend limits for now
+  (D156). Task priority (D157) and changing many tasks at once (D158) are in
+  this release; email and desktop notifications are not (D159).
+  Checks that need two people use a second test person made in the dev
+  database, and nobody looks at the production database (D160). The task
+  status work goes to production in one release, the reload for old tabs
+  included (D161). **Open (O80).** Does the sandbox stay in the Send to agent
+  menu, or do task runs use only the sender's own machines?
 - **Decided (D77).** Coding agents reach the board through a hosted MCP server
   at <https://factory.birdwatch.com/mcp>. The Factory plugin for Claude Code
   and Codex bundles the MCP server configuration with the board skill.
   Setup is in [docs/board/agents.md](docs/board/agents.md).
   The details are **Proposed** (P93).
-- **Decided (D8, D61, D123).** Running coding agents is built only as the
-  simple chat at `/chat`. The user is reworking the architecture. Do not
+- **Decided (D8, D61, D123, D150, D151).** Running coding agents is built as
+  the simple chat at `/chat`, for testing, and as Send to agent on a task,
+  which uses the same parts. The user is reworking the architecture. Do not
   design architecture beyond the board and the chat unless the user asks.
 - **Decided (D115, D116).** We build our own harness provider for
   [harnesses](docs/design/decisions.md#d115). The
@@ -108,6 +127,16 @@ before you break it.
   **Decided (D139).** The web app's server calls Compute Engine through
   `@googleapis/compute`, Google's REST client for Compute Engine.
   **Proposed (P141)** covers how. See [docs/gcp-access.md](docs/gcp-access.md).
+- **Decided (D142–D148).** File uploads are stored in S3 (Amazon's file
+  storage, D142). The board aims to be as good as Slack and Linear combined
+  (D143). Factory has its own AWS user, `factory-admin`, with full admin
+  rights; its key is in `.envs/` (D144, [docs/aws-access.md](docs/aws-access.md)).
+  A council of Fable and Codex Astra reviews the board plan and the built
+  result (D145). The board is built from
+  [board 12](docs/plans/board/12-completeness.md), as Fable approved it,
+  wave by wave (D146). Features and people's experience come first: Files and
+  images is next, then Tasks people can run (D147). Each wave goes to
+  production after the user looks at it on dev (D148).
 - Do not build features or add workspaces unless the user asks. Use a
   package when it does the job (Decided, D70: "for anything that has package, use it").
 - Code and docs that were removed stay removed. Do not restore them unless
@@ -141,7 +170,11 @@ before you break it.
   Settings as a full page with a section to manage machines (D138), Google
   Cloud calls through `@googleapis/compute` (D139), the subscription auth
   method always available on a machine (D140), and static Next.js pages that
-  load data from the app's API in the browser (D141).
+  load data from the app's API in the browser (D141), Linear's task status and
+  assignee with no claims (D149), Send to agent (D150), no Chat item in the
+  board's sidebar (D151), direct messages for people only (D152), a task
+  description like Linear's (D153), and linked items on tasks like a thread's
+  (D154).
   See [decisions.md](docs/design/decisions.md) for the full list.
 - The docs describe the target. The code describes today. When they disagree,
   say which one you mean.
@@ -157,8 +190,10 @@ apps/factory/            The web app (@birdwatch/factory-app, D67, D141): Next.j
                              the App Router, Turbopack, React 19.3 + React Compiler, Tailwind 4,
                              Cache Components and Partial Prefetching (port 3000 in dev).
                              src/app/: static pages for /board (D69), /chat (D123),
-                             /settings/<section> (D138), /sign-in, /invite/<token>,
-                             /forgot-password and /reset-password. layout.tsx sets
+                             /settings/<section> (D138), /files/<id> (the file page, P144),
+                             /board/<board>/dm (direct messages: the list, dm/new and
+                             dm/<key>, D152), /sign-in, /invite/<token>, /forgot-password and
+                             /reset-password. layout.tsx sets
                              ensureStatic = "navigation" to keep page output static.
                              next.config.ts redirects / to /board, /settings to /settings/account and
                              /board/<board>/settings/... to the matching Settings section,
@@ -170,21 +205,39 @@ apps/factory/            The web app (@birdwatch/factory-app, D67, D141): Next.j
                              /api/realtime (live updates, P127), /api/cron/minute and
                              /api/cron/daily (scheduled jobs, P129), /api/machines/* (Settings →
                              Machines and subscription sign-in, 17), /api/rpc (board reads and
-                             writes), /api/session (sign-in state and live update namespace)
-                             and /.well-known/workflow/ (Vercel Workflow).
+                             writes), /api/session (sign-in state and live update namespace),
+                             /api/files/<id> (the session file route: one file after the read
+                             rule, P144) and /.well-known/workflow/ (Vercel Workflow).
                              src/shell/: the board's frame (sidebar, top bar, right panel, Mod+K).
                              src/features/: chat, channels, links, tasks, activity, inbox, search,
                              settings (the Settings page's sections, left column and Back link),
                              auth, harness-chat (the /chat pages), machines (Settings →
-                             Machines). src/data/:
+                             Machines), files (the files a message carries: image rows, the
+                             image viewer, video, audio, text and file cards; and the file
+                             page with its full text view and PDF frame), direct (direct
+                             messages between people: the sidebar section, the pages and the
+                             conversation's live channel, D152). features/tasks/description/ is
+                             the task description: the read-only view, the TipTap editor that
+                             loads on first use, saving as you type, the three-way merge, Compare
+                             and History (D153, P161). features/tasks/agent-run/ is Send to
+                             agent (D150): the button and its menu of your own machines, the
+                             run card, the run chip, Stop and the lists of task runs (also
+                             Settings → Agent runs, for owners). src/data/:
                              the app's data layer for TanStack Query, optimistic updates (D72)
                              and live updates (D127). src/server/: rpc.ts runs public backend
-                             functions (P126). session.ts checks the session. chat-api.ts,
+                             functions (P126). session.ts checks the session. files-api.ts
+                             answers /api/files/<id>; auth-route.ts wraps Better Auth's routes
+                             and clears the browser's cache on sign-in and sign-out. chat-api.ts,
                              machines-api.ts and scheduled-job.ts handle their API requests.
+                             task-runs-api.ts serves board task runs under /api/chat/task-runs
+                             (D150, machines only, O80); task-run-checks.ts checks a machine
+                             before a run starts on it; task-run-turns.ts starts a run's chat
+                             turn; task-runs.ts stops and continues runs and runs their backstop.
                              src/lib/router.tsx wraps Next.js links and navigation.
                              src/lib/theme-script.ts sets the theme before the first paint.
                              src/styles/: T3 Code's look (D73). src/harness/: the chat's Redis
-                             and Vercel Sandbox helpers and its API types. src/harness/machines/:
+                             and Vercel Sandbox helpers and its API types; task-run.ts lists the
+                             hosts a task run may use. src/harness/machines/:
                              the machine provider calls (Google Cloud, through
                              @googleapis/compute, D139), bringing a machine up, the server's
                              side of the machine's Redis keys, the backstop job and the
@@ -206,24 +259,56 @@ packages/backend/            The backend workspace (@birdwatch/factory-backend, 
                              lists the server functions and resolves public calls (P126).
                              board.ts serves the board UI and boardApi.ts serves token holders
                              through http.ts (the board's HTTP API, P87). people.ts manages
-                             people, invitations and tokens. invites.ts handles invite links
+                             people, photos, invitations and tokens. invites.ts handles invite links
                              and acceptance. auth.ts configures Better Auth and authGuard.ts
-                             limits sign-in and reset attempts. emails.ts sends invitations
+                             limits sign-in and reset attempts. rateLimits.ts charges each
+                             HTTP API request, MCP tool call and /api/rpc call to its token,
+                             principal, person or IP; lib/limiter.ts holds the numbers (LIMITS)
+                             and counts them in Upstash Redis. emails.ts sends invitations
                              and password resets through SendGrid (D76). harnessSessions.ts
                              stores the chat's session records (D122). machines.ts stores the
-                             machine records (17). jobs.ts runs the
-                             scheduled jobs (P129). timers.ts handles lease expiry and old
-                             idempotency keys. seed.ts sets up the first owner and board.
-                             realtime.ts publishes live updates and serves the stream.
+                             machine records (17). taskRuns.ts runs board task runs (D150,
+                             migrations/0011): their records, starts, ends, replies, run tokens
+                             and backstop; lib/taskRuns.ts ends and stops runs and moves their
+                             tasks; lib/runScope.ts holds the run scope, what a run token may do;
+                             lib/taskRunText.ts writes the messages a run's turns start with. files.ts starts and finishes uploads to S3,
+                             discards them, checks who may read a file, makes previews, and
+                             serves the file page's data and the Files list (P144);
+                             direct.ts and lib/direct.ts run direct messages between people
+                             (D152): each conversation is a hidden direct board that only its
+                             members, in the web app, can reach;
+                             fileJobs.ts purges deleted files' objects, retries
+                             previews and expires unused uploads. lib/s3.ts is the file store
+                             on S3 with Vercel's OIDC credentials (P145), behind
+                             lib/fileStore.ts; lib/fileRules.ts holds the file limits and type
+                             rules the web app shares; lib/fileCheck.ts checks an upload's
+                             bytes; lib/files.ts holds views, keys, the read rule and
+                             attaching files to messages;
+                             lib/description.ts saves a task's description with its own
+                             revision and history (light saves lock only the task's row;
+                             migrations/0010), and taskDescription.ts serves it to the web app
+                             (P161);
+                             lib/previews.ts makes previews with sharp. lib/audit.ts writes the audit log (P155):
+                             security and admin actions, each in its change's transaction,
+                             with the IP address and browser from lib/request.ts; audit.ts
+                             deletes rows older than 365 days. jobs.ts runs the
+                             scheduled jobs (P129). timers.ts deletes old idempotency keys. seed.ts sets up the first owner and board.
+                             loadBoard.ts seeds and removes the load-test board `load`
+                             (P142).
+                             realtime.ts publishes live updates and light hints (a description
+                             saved or being edited) and serves the stream.
                              realtime-channels.ts names the channels and realtimeAccess.ts
                              checks who can listen (P127). src/db/ holds database.ts (transactions),
                              sql.ts (the SQL tag), rows.ts (row types) and migrate.ts (the
                              migration runner). src/lib/ holds
                              shared backend helpers. src/test/ sets up PGlite for Vitest
-                             tests in src/**/*.test.ts (P131).
+                             tests in src/**/*.test.ts (P131), with an S3 fake in
+                             memoryFiles.ts.
                              scripts/migrate.ts applies migrations and scripts/seed.ts sets up
-                             a new database. The web app imports @birdwatch/factory-backend/<path>
-                             and deploys the backend as part of its server (P126).
+                             a new database. scripts/load-board.ts runs loadBoard.ts against
+                             the dev database only. The web app imports
+                             @birdwatch/factory-backend/<path> and deploys the backend as part
+                             of its server (P126).
 packages/harness-provider/   The harness provider (@birdwatch/factory-harness-provider, D115, D116,
                              D135): runs a harness with a model provider, model and auth method.
                              src/generic/: the generic types, the Redis keys and scripts, and the
@@ -231,7 +316,8 @@ packages/harness-provider/   The harness provider (@birdwatch/factory-harness-pr
                              Code through the Claude Agent SDK. src/runner/: the runner, its
                              program that runs one chat turn on a host. src/machine/: the machine
                              protocol (Redis keys and scripts, signed messages, the sealed API
-                             key), on the server-only subpath /machine. src/supervisor/: the
+                             key and a task run's sealed run token), on the server-only subpath
+                             /machine. src/supervisor/: the
                              supervisor, the always-running program on a machine (17).
                              scripts/embed-runner.ts writes src/runner/files.generated.ts
                              (git-ignored), the runner files the web app copies into each sandbox.
@@ -240,12 +326,17 @@ packages/harness-provider/   The harness provider (@birdwatch/factory-harness-pr
 packages/typescript-config/  Shared tsconfig: base.json (NodeNext, strict,
                              noUncheckedIndexedAccess), used by packages/ui,
                              packages/harness-provider and scripts.
-packages/ui/                 src/vendor/t3code/ holds 74 copied T3 Code files in 7 file sets.
+packages/ui/                 src/vendor/t3code/ holds 77 copied T3 Code files in 8 file sets.
                              src/components/ holds owned shadcn/coss copies and markdown.tsx
                              (ours: hardened Streamdown); src/styles/agent.css holds their CSS;
                              src/lib/ holds stand-ins. UI libraries installed (D58). Used by
                              apps/factory.
 scripts/upstream/sync.ts     The sync script: copies and syncs upstream code (D51).
+scripts/aws/                 factory-files.yaml: the CloudFormation template for one environment's
+                             files bucket and the web app's role (P145, docs/aws-access.md).
+scripts/load/measure.ts      Measures search, long-thread and flood checks on the load-test
+                             board on the dev site, from Server-Timing (P142). Refuses any
+                             address but DEV_FACTORY_URL.
 scripts/*-worktree.sh        Worktrees beside the main checkout (D125): create-worktree.sh,
                              setup-worktree.sh and remove-worktree.sh. See docs/worktrees.md.
 vendor/t3code/               manifest.jsonc, lock.json, LICENSE, NOTES.md for the UI file sets.
@@ -269,6 +360,7 @@ docs/board/api.md            The board's HTTP API (Proposed, P87).
 docs/board/agents.md         How coding agents connect to the board: the setup guide a person hands
                              to their agent, and how to change the plugin (D77).
 docs/gcp-access.md           Using the Google Cloud project and key (D94, P118).
+docs/aws-access.md           Using Factory's own AWS user and key (D144).
 docs/worktrees.md            Making, setting up and removing worktrees (D125).
 plugins/factory/             The Factory plugin for Claude Code and Codex (D77): one manifest and
                              one MCP settings file each, and the shared board skill
@@ -299,6 +391,7 @@ Code guide (D60): [docs/webapp](docs/webapp/README.md).
 | Web UI code          | [docs/webapp](docs/webapp/README.md)                                                                          |
 | The board            | [board plan](docs/plans/board/README.md), [HTTP API](docs/board/api.md), [agents guide](docs/board/agents.md) |
 | Google Cloud access  | [docs/gcp-access.md](docs/gcp-access.md) (D94)                                                                |
+| AWS access           | [docs/aws-access.md](docs/aws-access.md) (D144)                                                               |
 | Worktrees            | [docs/worktrees.md](docs/worktrees.md) (D125)                                                                 |
 
 ## Commands
@@ -307,25 +400,26 @@ pnpm 10.33.0 (`packageManager`), Node 24 or later (`engines`), Turborepo 2,
 TypeScript 5.9. Workspaces: `apps/*`, `packages/*`. The harness-provider
 package requires Node 24.15 or later.
 
-| Command                                                                                         | What it does today                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| ----------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `pnpm install`                                                                                  | Install all workspaces (`corepack pnpm install` when pnpm is not on the PATH).                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| `pnpm dev`                                                                                      | `turbo run dev` runs the web app on :3000 (`next dev` in `apps/factory`). Set `DATABASE_URL` to the dev database, never production. Set `BETTER_AUTH_SECRET`, `SITE_URL`, `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN`. Run `pnpm dev --env-mode=loose` when these variables are exported from the shell. Start it only when the user asks. Check changes on the dev environment.                                                                                                                                                          |
-| `pnpm build`                                                                                    | Runs `turbo run build`. In `apps/factory`, it runs the harness embed, `node scripts/copy-emojibase.ts`, then `next build`. In `packages/harness-provider`, it runs the embed and then the TypeScript build. Vercel builds with the Next.js preset.                                                                                                                                                                                                                                                                                                    |
-| `pnpm lint`                                                                                     | oxlint runs T3 Code's rules on owned code first, then on vendored code with the unused-disable-directive report off (P32). The config skips `.next/` and `next-env.d.ts`. It applies React Compiler rules and warns when owned code restyles copied UI primitives (D92).                                                                                                                                                                                                                                                                              |
-| `pnpm format`                                                                                   | oxfmt formats the repo, including Markdown. It skips git-ignored files and the paths in `.oxfmtrc.json` (`.agents/`, `.claude/`, `pnpm-lock.yaml`, `.next/` and `next-env.d.ts`).                                                                                                                                                                                                                                                                                                                                                                     |
-| `pnpm check`                                                                                    | `oxfmt --check`, then `pnpm lint`. CI-safe, read-only.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| `pnpm typecheck`                                                                                | `turbo run typecheck` runs the harness embed, then `next typegen` and `tsc --noEmit` in `apps/factory`. Both `packages/backend` and `packages/ui` run `tsc --noEmit`. The harness-provider package runs the embed, then `tsc --noEmit`. Then `tsc -p scripts` checks scripts.                                                                                                                                                                                                                                                                         |
-| `pnpm --filter @birdwatch/factory-backend run migrate`                                          | Applies numbered SQL migrations to the database at `DATABASE_URL` (P128). The Vercel build runs this before building the web app.                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| A push or merge to `main` (or `dev`) on GitHub                                                  | Deploys production (or the dev environment) on its own (Decided, D80). The Vercel project `factory` (or `factory-dev`) runs migrations against its own database, then builds the web app. Pushes to other branches start no deployment (`git.deploymentEnabled` in `apps/factory/vercel.json`), so pull requests get no preview. Push or merge only when the user asks.                                                                                                                                                                               |
-| `vercel deploy --prod`                                                                          | Deploys the web app to production (Vercel project `factory`) from the repo root. `.vercel/` (git-ignored) links the project, whose root directory is `apps/factory` (P85); `.vercelignore` keeps secrets out of the upload. Deploy only when the user asks.                                                                                                                                                                                                                                                                                           |
-| `VERCEL_ORG_ID=<VERCEL_TEAM_ID> VERCEL_PROJECT_ID=<DEV_VERCEL_PROJECT_ID> vercel deploy --prod` | Deploys from the repo root to the Vercel project `factory-dev` at `https://dev.factory.birdwatch.com` (D75). The project's root directory is `apps/factory` (P85). The build runs migrations against the dev database, then builds the web app. Check a change here before production.                                                                                                                                                                                                                                                                |
-| `pnpm upstream <command>`                                                                       | The sync script: `status`, `diff`, `deps`, `add`, `pull`, `check`, `drop`. See below.                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| `pnpm worktree --name <name>`                                                                   | Makes a git worktree beside the main checkout, `../factory-<name>`, on a new branch `feat/<name>` from `origin/main`, then sets it up. In a terminal it asks for each value. See [docs/worktrees.md](docs/worktrees.md) (D125).                                                                                                                                                                                                                                                                                                                       |
-| `pnpm worktree:setup`                                                                           | Sets up the checkout it runs in: copies the env files and `.vercel/project.json` from the main checkout, links `.envs/`, `_references/` and `.claude/settings.local.json` to the main checkout's, runs `pnpm install --frozen-lockfile`, and checks Node, pnpm, `gh` and `vercel`. Run it first in a worktree made any other way, such as Claude Code's `.claude/worktrees/`.                                                                                                                                                                         |
-| `pnpm worktree:remove`                                                                          | Removes the worktrees you pick from a list, after one question. `--merged` picks the ones whose branches `origin/dev` or `origin/main` merged.                                                                                                                                                                                                                                                                                                                                                                                                        |
-| `pnpm test`                                                                                     | Runs workspace test scripts with `turbo run test`. The web app runs the harness embed first, then Vitest for its pure helpers, the chat's event reducer and the MCP server, driven through the official MCP client. The backend runs Vitest on PGlite (P131), with SendGrid faked. The harness-provider package runs the embed, then Vitest for its Claude Code event mapping. Run one with `pnpm --filter @birdwatch/factory-app test`, `pnpm --filter @birdwatch/factory-backend test` or `pnpm --filter @birdwatch/factory-harness-provider test`. |
-| `pnpm clean`                                                                                    | Removes root `node_modules` and `.turbo`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| Command                                                                                         | What it does today                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| ----------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm install`                                                                                  | Install all workspaces (`corepack pnpm install` when pnpm is not on the PATH).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `pnpm dev`                                                                                      | `turbo run dev` runs the web app on :3000 (`next dev` in `apps/factory`). Set `DATABASE_URL` to the dev database, never production. Set `BETTER_AUTH_SECRET`, `SITE_URL`, `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN`; optionally `AWS_ROLE_ARN`, `FILES_BUCKET` and `FILES_REGION` (uploads stay off without them). Run `pnpm dev --env-mode=loose` when these variables are exported from the shell. Start it only when the user asks. Check changes on the dev environment.                                                                                                                                                    |
+| `pnpm build`                                                                                    | Runs `turbo run build`. In `apps/factory`, it runs the harness embed, `node scripts/copy-emojibase.ts`, then `next build`. In `packages/harness-provider`, it runs the embed and then the TypeScript build. Vercel builds with the Next.js preset.                                                                                                                                                                                                                                                                                                                                                                                            |
+| `pnpm lint`                                                                                     | oxlint runs T3 Code's rules on owned code first, then on vendored code with the unused-disable-directive report off (P32). The config skips `.next/` and `next-env.d.ts`. It applies React Compiler rules and warns when owned code restyles copied UI primitives (D92).                                                                                                                                                                                                                                                                                                                                                                      |
+| `pnpm format`                                                                                   | oxfmt formats the repo, including Markdown. It skips git-ignored files and the paths in `.oxfmtrc.json` (`.agents/`, `.claude/`, `pnpm-lock.yaml`, `.next/` and `next-env.d.ts`).                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `pnpm check`                                                                                    | `oxfmt --check`, then `pnpm lint`. CI-safe, read-only.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `pnpm typecheck`                                                                                | `turbo run typecheck` runs the harness embed, then `next typegen` and `tsc --noEmit` in `apps/factory`. Both `packages/backend` and `packages/ui` run `tsc --noEmit`. The harness-provider package runs the embed, then `tsc --noEmit`. Then `tsc -p scripts` checks scripts.                                                                                                                                                                                                                                                                                                                                                                 |
+| `pnpm --filter @birdwatch/factory-backend run migrate`                                          | Applies numbered SQL migrations to the database at `DATABASE_URL` (P128). The Vercel build runs this before building the web app.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `pnpm --filter @birdwatch/factory-backend run load-board <command>`                             | Makes or removes the load-test board `load` on the dev database (P142): `seed`, `remove`, `reseed`, `viewer` and `facts`. It reads the address only from `.envs/.env.dev` and refuses to run unless `.envs/.env.production` has a `DATABASE_URL` that names another database. `seed` takes `--private-channels <n>` (3,000 by default), `--scale` and `--viewer <email>`. The tokens go to `.envs/load-test.json`, never printed. Run it only when the user asks. See the `e2e` skill.                                                                                                                                                        |
+| A push or merge to `main` (or `dev`) on GitHub                                                  | Deploys production (or the dev environment) on its own (Decided, D80). The Vercel project `factory` (or `factory-dev`) runs migrations against its own database, then builds the web app. Pushes to other branches start no deployment (`git.deploymentEnabled` in `apps/factory/vercel.json`), so pull requests get no preview. Push or merge only when the user asks.                                                                                                                                                                                                                                                                       |
+| `vercel deploy --prod`                                                                          | Deploys the web app to production (Vercel project `factory`) from the repo root. `.vercel/` (git-ignored) links the project, whose root directory is `apps/factory` (P85); `.vercelignore` keeps secrets out of the upload. Deploy only when the user asks.                                                                                                                                                                                                                                                                                                                                                                                   |
+| `VERCEL_ORG_ID=<VERCEL_TEAM_ID> VERCEL_PROJECT_ID=<DEV_VERCEL_PROJECT_ID> vercel deploy --prod` | Deploys from the repo root to the Vercel project `factory-dev` at `https://dev.factory.birdwatch.com` (D75). The project's root directory is `apps/factory` (P85). The build runs migrations against the dev database, then builds the web app. Check a change here before production.                                                                                                                                                                                                                                                                                                                                                        |
+| `pnpm upstream <command>`                                                                       | The sync script: `status`, `diff`, `deps`, `add`, `pull`, `check`, `drop`. See below.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `pnpm worktree --name <name>`                                                                   | Makes a git worktree beside the main checkout, `../factory-<name>`, on a new branch `feat/<name>` from `origin/main`, then sets it up. In a terminal it asks for each value. See [docs/worktrees.md](docs/worktrees.md) (D125).                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `pnpm worktree:setup`                                                                           | Sets up the checkout it runs in: copies the env files and `.vercel/project.json` from the main checkout, links `.envs/`, `_references/` and `.claude/settings.local.json` to the main checkout's, runs `pnpm install --frozen-lockfile`, and checks Node, pnpm, `gh` and `vercel`. Run it first in a worktree made any other way, such as Claude Code's `.claude/worktrees/`.                                                                                                                                                                                                                                                                 |
+| `pnpm worktree:remove`                                                                          | Removes the worktrees you pick from a list, after one question. `--merged` picks the ones whose branches `origin/dev` or `origin/main` merged.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `pnpm test`                                                                                     | Runs workspace test scripts with `turbo run test`. The web app runs the harness embed first, then Vitest for its pure helpers, the chat's event reducer and the MCP server, driven through the official MCP client, and the parity test, which checks MCP tools against their HTTP routes on PGlite. The backend runs Vitest on PGlite (P131), with SendGrid and S3 faked. The harness-provider package runs the embed, then Vitest for its Claude Code event mapping. Run one with `pnpm --filter @birdwatch/factory-app test`, `pnpm --filter @birdwatch/factory-backend test` or `pnpm --filter @birdwatch/factory-harness-provider test`. |
+| `pnpm clean`                                                                                    | Removes root `node_modules` and `.turbo`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 
 Run the seed command once per new database after applying the migrations. It
 creates the first owner and the board `main`. Production and dev already have
@@ -341,6 +435,14 @@ workspace's script with `pnpm --filter @birdwatch/factory-app <script>` or
 `pnpm --filter @birdwatch/factory-backend run <script>`.
 Docs work needs none of these. Do not start dev servers unless asked.
 Stop what you start by the PID you captured; never kill by name pattern.
+
+**Testing in the browser.** Check every change that people can see end to end
+on the dev site, <https://dev.factory.birdwatch.com>, in a real browser with
+agent-browser, after it deploys there. Follow the `e2e` skill
+([.agents/skills/e2e/SKILL.md](.agents/skills/e2e/SKILL.md)): it covers
+waiting for the deploy, signing in without printing secrets, test data on the
+shared dev site, the checks to run on each page and the report. Don't test on a
+local server. Vitest stays the tool for unit and backend tests.
 
 ## Writing docs
 
@@ -371,14 +473,30 @@ Stop what you start by the PID you captured; never kill by name pattern.
 ## Skills
 
 Installed in `.agents/skills/` (Codex reads them there; `.claude/skills/`
-links to them for Claude Code). They are pinned in `skills-lock.json`; update
-with `npx skills@latest update`.
+links to them for Claude Code). Skills from other projects are pinned in
+`skills-lock.json`; update them with `npx skills@latest update`. `e2e` is our
+own and is not in the lock file.
 
-| Skill             | Use                                                                                                                                  |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `grill-with-docs` | The user starts it (`/grill-with-docs`). A long interview that stress-tests a plan and writes the results down. Loads the two below. |
-| `grilling`        | Asks the user rounds of numbered questions, each with a recommended answer.                                                          |
-| `domain-modeling` | Sharpens terms and records decisions while you talk.                                                                                 |
+| Skill             | Use                                                                                                                                     |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `grill-with-docs` | The user starts it (`/grill-with-docs`). A long interview that stress-tests a plan and writes the results down. Loads the two below.    |
+| `grilling`        | Asks the user rounds of numbered questions, each with a recommended answer.                                                             |
+| `domain-modeling` | Sharpens terms and records decisions while you talk.                                                                                    |
+| `council`         | The user says "council". Reviewers from different model makers score a plan or a change in rounds until each one is satisfied.          |
+| `agent-browser`   | Vercel's short pointer to agent-browser, a browser CLI for agents. It loads the guide that ships with the installed CLI.                |
+| `e2e`             | Ours. How to test Factory end to end on the dev site with agent-browser: waiting for the deploy, signing in, test data, checks, report. |
+
+**Council members** (the user's choice; the skill's author asks for this
+setting to live here). The council has two read-only reviewers, each at high
+reasoning effort:
+
+- **Fable**: Claude Fable 5.2 (`claude-fable-5-2`), run as a Claude Code
+  subagent with the model `fable`.
+- **Codex Astra**: GPT-6.3-Astra (`gpt-6.3-astra`), run through the Codex CLI:
+  `codex exec -m gpt-6.3-astra -s read-only -c model_reasoning_effort='"high"' -C <folder> -o <answer file> - < <brief file>`.
+
+Each reviewer gives a score out of 10 and says whether it agrees the work is
+complete. Rounds go on until both agree.
 
 **Where these skills write in this repo** (this overrides the skills'
 defaults of a root `GLOSSARY.md` and `docs/adr/`):

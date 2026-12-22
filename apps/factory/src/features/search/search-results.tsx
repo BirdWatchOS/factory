@@ -6,7 +6,7 @@ import { cn } from "@birdwatch/factory-ui/src/lib/utils";
 import { MessagesSquareIcon, ListTodoIcon } from "lucide-react";
 
 import { rootTitle } from "./root-target";
-import { TaskStateGlyph } from "~/components/task-state";
+import { TaskStatusGlyph } from "~/components/task-status";
 import { RelativeTime } from "~/components/time";
 
 import { highlightParts } from "./highlight";
@@ -46,6 +46,7 @@ export function SearchResultRow({
   query: string;
   className?: string;
 }) {
+  if (result.kind === "direct") return null;
   const title = rootTitle({ title: result.rootTitle, text: "", channel: result.channel });
   // Search excerpts are already plain text; preserve literal code such as <Widget>.
   const excerpt = result.excerpt;
@@ -56,8 +57,8 @@ export function SearchResultRow({
   const Icon = result.kind === "task" ? ListTodoIcon : MessagesSquareIcon;
   return (
     <div className={cn("flex min-w-0 flex-1 items-center gap-2", className)}>
-      {result.kind === "task" && result.state ? (
-        <TaskStateGlyph state={result.state} className="size-4" />
+      {result.kind === "task" && result.status ? (
+        <TaskStatusGlyph status={result.status} className="size-4" />
       ) : (
         <Icon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
       )}

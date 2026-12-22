@@ -18,6 +18,7 @@ import { HookConflictError } from "workflow/errors";
 import { type HostRef, hostOf } from "../harness/hosts";
 import {
   appendEvents,
+  currentTool,
   finishTurn,
   idleFacts,
   lockTurn,
@@ -68,6 +69,13 @@ export interface ChatTurnInput {
   model?: string | null;
   /** How the harness signs in to its model provider. Absent: the API key. */
   authMethod?: AuthMethod;
+  /**
+   * A task run's chat turn (D150): its run. Each runner start gets a new run token, made inside
+   * the machine's start step (machine-start.ts), never a step argument, and only while this chat
+   * turn is the run's current one. The end step applies this chat turn's end to that run
+   * (finishTaskRun), never to another run of the session.
+   */
+  taskRun?: { run: string };
 }
 
 interface Launched {
@@ -82,6 +90,11 @@ const STARTUP_MESSAGE_MAX = 300;
 
 export async function chatTurn(input: ChatTurnInput): Promise<void> {
   "use workflow";
+  // A task run's end step runs unless an automatic continue carries the run on (design 2.12):
+  // then the continued chat turn's own run applies its end. endedTurn is the chat turn whose end
+  // the step applies: this one, or a continue that took the run over and then could not start.
+  let continued = false;
+  let endedTurn = input.turnId;
   try {
     const ending = await runTurn(input);
     // Before the idle stop, which then finds the new chat turn running and leaves the sandbox up.
@@ -89,9 +102,14 @@ export async function chatTurn(input: ChatTurnInput): Promise<void> {
     if (ending === "too_long") {
       const turnId = crypto.randomUUID();
       const n = await claimContinue(input, ending, turnId);
-      if (n !== null) await launchContinue(input, turnId, n);
+      if (n !== null) {
+        const launched = await launchContinue(input, turnId, n);
+        continued = launched === "launched";
+        if (launched === "failed_after_handoff") endedTurn = turnId;
+      }
     }
   } finally {
+    if (input.taskRun && !continued) await finishTaskRun(input, endedTurn);
     // Also after a failed run, so a crashed chat turn still stops its sandbox on time. A machine's
     // supervisor stops the machine itself (D134).
     if (hostOf(input).kind === "sandbox") await stopWhenIdle(input);
@@ -132,13 +150,15 @@ async function runTurn(input: ChatTurnInput): Promise<TurnEnding> {
     let seenAlive = false;
     // Checks in a row that could not read Redis.
     let unknowns = 0;
+    // A task run's current tool, as its last hint named it (design 2.10).
+    let tool: string | null = null;
     for (;;) {
       const delay = checkDelayMs(checks);
       checks += 1;
       sinceKeepAwake += delay;
       await sleep(delay);
       const wake = sinceKeepAwake >= KEEP_AWAKE_EVERY_MS;
-      const state = await checkTurn({
+      const checked = await checkTurn({
         sessionId,
         turnId,
         attempt,
@@ -146,7 +166,10 @@ async function runTurn(input: ChatTurnInput): Promise<TurnEnding> {
         startedAt,
         launchedAt: launched.launchedAt,
         keepAwake: wake && onSandbox,
+        ...(input.taskRun ? { taskRun: { run: input.taskRun.run, tool } } : {}),
       });
+      const state = checked.state;
+      tool = checked.tool;
       if (state === "unknown") {
         unknowns += 1;
         if (unknowns < MAX_UNKNOWN_CHECKS) continue;
@@ -206,6 +229,10 @@ async function startOrEnd(input: ChatTurnInput, attempt: number): Promise<Launch
   const host = hostOf(input);
   let error: HarnessError;
   try {
+    // Task runs run on machines only (O80): a sandbox would hold the company's API key.
+    if (host.kind === "sandbox" && input.taskRun) {
+      throw new Error("A task run runs on one of the sender's machines only.");
+    }
     if (host.kind === "sandbox") return await startRunner(input, attempt);
     const started = await startOnMachine(input, host.machineId, attempt);
     if (started.kind === "launched") {
@@ -272,14 +299,25 @@ interface CheckArgs {
   launchedAt: number;
   /** Also extend the sandbox's Vercel run when the runner is alive. */
   keepAwake: boolean;
+  /** A task run's chat turn: its run, and the tool its last hint named. */
+  taskRun?: { run: string; tool: string | null };
+}
+
+interface CheckResult {
+  state: CheckState;
+  /** A task run's current tool after this check (null otherwise). */
+  tool: string | null;
 }
 
 /**
  * Reads the chat turn's keys and decides what the chat turn is doing. A failed Redis read gives
- * unknown instead of failing the step, so a short Redis outage only costs a check.
+ * unknown instead of failing the step, so a short Redis outage only costs a check. While a task
+ * run's runner is alive, it also reads the run's current tool and, when that changed, publishes
+ * the run's tool hint (taskRuns.runTool): at most once a check, so at most every 10 s.
  */
-async function checkTurn(args: CheckArgs): Promise<CheckState> {
+async function checkTurn(args: CheckArgs): Promise<CheckResult> {
   "use step";
+  const tool = args.taskRun?.tool ?? null;
   let facts: Awaited<ReturnType<typeof turnFacts>>;
   try {
     facts = await turnFacts(args.sessionId, args.turnId);
@@ -287,7 +325,7 @@ async function checkTurn(args: CheckArgs): Promise<CheckState> {
     console.warn(
       `checkTurn ${args.sessionId}: ${error instanceof Error ? error.message : String(error)}`,
     );
-    return "unknown";
+    return { state: "unknown", tool };
   }
   const state = decideCheck({
     ...facts,
@@ -299,7 +337,34 @@ async function checkTurn(args: CheckArgs): Promise<CheckState> {
     startedAt: args.startedAt,
   });
   if (state === "alive" && args.keepAwake) await keepAwake(sandboxName(args.sessionId));
-  return state;
+  if (state !== "alive" || !args.taskRun) return { state, tool };
+  return { state, tool: await noteRunTool(args.taskRun.run, args.sessionId, args.turnId, tool) };
+}
+
+/**
+ * Publishes a task run's tool hint when its current tool changed, and returns the tool the
+ * run's last hint names. Errors are only logged: the run card then shows the older tool a
+ * little longer.
+ */
+async function noteRunTool(
+  run: string,
+  sessionId: string,
+  turnId: string,
+  last: string | null,
+): Promise<string | null> {
+  try {
+    const tool = await currentTool(sessionId, turnId);
+    if (tool === last) return last;
+    const [{ runMutation }, taskRuns] = await Promise.all([
+      import("@birdwatch/factory-backend/functions"),
+      import("@birdwatch/factory-backend/taskRuns"),
+    ]);
+    await runMutation(taskRuns.runTool, { run, turnId, tool: tool?.slice(0, 200) ?? null });
+    return tool;
+  } catch (error) {
+    console.warn(`noteRunTool ${run}: ${error instanceof Error ? error.message : String(error)}`);
+    return last;
+  }
 }
 
 /**
@@ -388,19 +453,78 @@ async function claimContinue(
 }
 
 /**
- * Auto-continue, second half: starts the chatTurn run of the new chat turn that claimContinue
- * claimed, and records lastTurnAt. The run's hook token is tied to the chat turn, so a second run
- * of this step cannot start a second run for it: start throws HookConflictError while the first run
- * holds the token, and a chat turn that has ended needs no run. A run that could not be started
- * ends the chat turn as failed, which frees the turn lock. Errors are logged; this step never
- * throws.
+ * How launchContinue came out: launched (the new chat turn's run applies the task run's end),
+ * failed before a task run was handed over (this chat turn's end applies), or failed after it
+ * was (the new chat turn, ended failed, is the task run's current one, and its end applies).
  */
-async function launchContinue(input: ChatTurnInput, turnId: string, n: number): Promise<void> {
+type ContinueLaunch = "launched" | "failed" | "failed_after_handoff";
+
+/**
+ * Auto-continue, second half: starts the chatTurn run of the new chat turn that claimContinue
+ * claimed, and records lastTurnAt. A task run is handed over to the new chat turn first
+ * (taskRuns.turnContinued), so the new chat turn's runner gets a token and its end is the one
+ * the run takes. The run's hook token is tied to the chat turn, so a second run of this step
+ * cannot start a second run for it: start throws HookConflictError while the first run holds the
+ * token, and a chat turn that has ended needs no run. A run that could not be started ends the
+ * chat turn as failed, which frees the turn lock. Errors are logged; this step never throws.
+ */
+async function launchContinue(
+  input: ChatTurnInput,
+  turnId: string,
+  n: number,
+): Promise<ContinueLaunch> {
   "use step";
   const { sessionId } = input;
+  let handedOver = false;
+  const notStarted = async (): Promise<ContinueLaunch> => {
+    await finishTurn(sessionId, turnId, "failed", {
+      code: "startup",
+      message: "The automatic continue could not be started.",
+    }).catch((finishError: unknown) => logWarning("launchContinue end", sessionId, finishError));
+    return handedOver ? "failed_after_handoff" : "failed";
+  };
   try {
     // The person stopped the chat turn, or its run has already run it to its end.
-    if ((await turnFacts(sessionId, turnId)).done) return;
+    if ((await turnFacts(sessionId, turnId)).done) return "failed";
+    // An API key chat on a machine never continues beside a task run there (design 2.9): asked
+    // after claimContinue took the new chat turn's lock, as /chat's send does.
+    const { host } = input;
+    if (
+      !input.taskRun &&
+      host?.kind === "machine" &&
+      (input.authMethod ?? "api_key") === "api_key"
+    ) {
+      const [{ runQuery }, machines, { keyUseOn }, { taskRunOpenRefusal }] = await Promise.all([
+        import("@birdwatch/factory-backend/functions"),
+        import("@birdwatch/factory-backend/machines"),
+        import("../server/key-use"),
+        import("../harness/key-separation"),
+      ]);
+      const machine = await runQuery(machines.forHost, { machineId: host.machineId });
+      const use = machine ? await keyUseOn(machine) : null;
+      const refusal = !machine
+        ? "This chat's machine was deleted."
+        : use?.taskRun
+          ? taskRunOpenRefusal(machine.name, use.openRun)
+          : null;
+      if (refusal !== null) {
+        await finishTurn(sessionId, turnId, "failed", { code: "startup", message: refusal });
+        return "failed";
+      }
+    }
+    if (input.taskRun) {
+      const [{ runMutation }, taskRuns] = await Promise.all([
+        import("@birdwatch/factory-backend/functions"),
+        import("@birdwatch/factory-backend/taskRuns"),
+      ]);
+      handedOver = await runMutation(taskRuns.turnContinued, {
+        run: input.taskRun.run,
+        from: input.turnId,
+        to: turnId,
+      });
+      // The run ended meanwhile (Stop, Done): nothing to continue.
+      if (!handedOver) return await notStarted();
+    }
     await start(
       chatTurn,
       [
@@ -413,6 +537,7 @@ async function launchContinue(input: ChatTurnInput, turnId: string, n: number): 
           ...(input.host ? { host: input.host } : {}),
           ...(input.model !== undefined ? { model: input.model } : {}),
           ...(input.authMethod ? { authMethod: input.authMethod } : {}),
+          ...(input.taskRun ? { taskRun: input.taskRun } : {}),
         },
       ],
       { hook: { token: `chat-turn:${turnId}` } },
@@ -421,11 +546,7 @@ async function launchContinue(input: ChatTurnInput, turnId: string, n: number): 
     // A conflict means an earlier run of this step started the chat turn's run.
     if (!HookConflictError.is(error)) {
       logWarning("launchContinue", sessionId, error);
-      await finishTurn(sessionId, turnId, "failed", {
-        code: "startup",
-        message: "The automatic continue could not be started.",
-      }).catch((finishError: unknown) => logWarning("launchContinue end", sessionId, finishError));
-      return;
+      return await notStarted();
     }
   }
   // The chat turn runs either way; a missed lastTurnAt only moves the chat in the list.
@@ -437,6 +558,43 @@ async function launchContinue(input: ChatTurnInput, turnId: string, n: number): 
     await runMutation(sessions.touchFromWorkflow, { sessionId });
   } catch (error) {
     logWarning("launchContinue touch", sessionId, error);
+  }
+  return "launched";
+}
+
+/**
+ * A task run's end step (design 2.12): reads how the chat turn `turnId` ended (its done key and
+ * its own turn.ended, harness/redis.ts turnEnding) and applies it to this chat turn's run
+ * (taskRuns.turnEnded), which waits, ends the run, or answers the next chat turn when a reply
+ * came while it worked; that one is started here. The backend ignores the end of any chat turn
+ * but the run's current one, so a run started since in the same session is never touched.
+ * Not run when an automatic continue took the run over. Errors are logged: the minute job's
+ * backstop ends a run whose chat turns stopped.
+ */
+async function finishTaskRun(input: ChatTurnInput, turnId: string): Promise<void> {
+  "use step";
+  const { sessionId } = input;
+  const run = input.taskRun?.run;
+  if (!run) return;
+  try {
+    const [{ runMutation }, taskRuns, { turnEnding }, { turnEndOf }] = await Promise.all([
+      import("@birdwatch/factory-backend/functions"),
+      import("@birdwatch/factory-backend/taskRuns"),
+      import("../harness/redis"),
+      import("./turn-check"),
+    ]);
+    const ended = await turnEnding(sessionId, turnId);
+    const { next } = await runMutation(taskRuns.turnEnded, {
+      run,
+      turnId,
+      turn: turnEndOf(ended, false),
+    });
+    if (next) {
+      const { startTaskTurn } = await import("../server/task-run-turns");
+      await startTaskTurn(next);
+    }
+  } catch (error) {
+    logWarning("finishTaskRun", sessionId, error);
   }
 }
 

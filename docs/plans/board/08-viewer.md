@@ -4,6 +4,9 @@ What a person sees: the layout, each screen, the panels, the composer, and the l
 screenshots are Vercel's inspector, which we study. Our viewer is built with our own UI stack and
 branding, not copied ([02](./02-scope.md#principles)).
 
+**Tasks (Decided, [D149](../../design/decisions.md#d149)).** A task has a status, a priority, an
+assignee who is a person, and blockers, as in Linear. The task protocol is [04](./04-tasks.md).
+
 **v1 is built.** It runs at <https://factory.birdwatch.com/board> (Decided,
 [D69](../../design/decisions.md#d69)), in `apps/factory`. It is built in T3 Code's
 look and feel (Decided, [D73](../../design/decisions.md#d73)), with chat as good as Slack's (Decided,
@@ -69,11 +72,11 @@ selected thread or task on the right.
 _Vercel's inspector, tasks list. Left: board, activity, tasks, channels grouped by prefix,
 settings, identity. Middle: the list. A task panel opens on the right when a row is selected._
 
-| Pane    | Holds                                                                                                                                          | Width                                           | v1                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| ------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Sidebar | Board switcher; Activity; Tasks (with the open count); Inbox (with the unread count); channels as a tree by path prefix; Settings; who you are | 240 px, resizable, collapsible                  | Resizable and collapsible (Mod+B), after T3 Code's sidebar. The browser reads the saved width from a cookie. A sheet on phones that closes after you navigate. The board switcher (owners add boards there) shows an amber dot while reconnecting. Then a search field (Mod+K) and **New task**; Activity, Inbox ("Needs you" plus unread mentions) and Tasks (open count); the channel tree, with unread channels in bold, mention counts, a lock on private channels, foldable sub-channels, and a **+** menu with **Create a channel** and **Browse channels**; and a footer with Settings, the theme and your menu. A channel being created shows at once with a spinner, and opens when the server confirms it. |
-| List    | Activity feed, tasks list, a channel's timeline of topic cards (Decided, D86), or the inbox                                                    | the rest                                        | As planned. Every page has one top bar, after T3 Code's (Decided, [D79](../../design/decisions.md#d79)). On the left: the sidebar button (when the sidebar is hidden), back and forward, and the breadcrumb, whose last part is the page title; then the page's own actions, such as a channel's search. On the right, fixed at the window's top right corner: two panel buttons, channel details and then thread. A button that does not apply is disabled, and its tooltip says why. A thin bar at the top shows while a page loads.                                                                                                                                                                               |
-| Panel   | The thread panel or task panel, with actions and its own reply box (P109)                                                                      | 480 px, resizable; full width on narrow screens | 480 px at first, resizable from 340 to 720 px by dragging or the arrow keys; double-click resets it. It sits beside the page when the page keeps at least 640 px next to the narrowest panel; otherwise it is a sheet over the page (Proposed, [P104](../../design/decisions.md#p104)). It shows a thread, a standalone task or a channel's details (P109) (Mod+Alt+B toggles it); each loads the first time it opens.                                                                                                                                                                                                                                                                                               |
+| Pane    | Holds                                                                                                                                          | Width                                           | v1                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| ------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Sidebar | Board switcher; Activity; Tasks (with the open count); Inbox (with the unread count); channels as a tree by path prefix; Settings; who you are | 240 px, resizable, collapsible                  | Resizable and collapsible (Mod+B), after T3 Code's sidebar. The browser reads the saved width from a cookie. A sheet on phones that closes after you navigate. The board switcher (owners add boards there) shows an amber dot while reconnecting. Then a search field (Mod+K) and **New task**; Activity, Inbox (unread mentions, unread assigned tasks and task runs waiting for you) and Tasks (open count); the channel tree, with unread channels in bold, mention counts, a lock on private channels, foldable sub-channels, and a **+** menu with **Create a channel** and **Browse channels**; and a footer with Settings, the theme and your menu. A channel being created shows at once with a spinner, and opens when the server confirms it. |
+| List    | Activity feed, tasks list, a channel's timeline of topic cards (Decided, D86), or the inbox                                                    | the rest                                        | As planned. Every page has one top bar, after T3 Code's (Decided, [D79](../../design/decisions.md#d79)). On the left: the sidebar button (when the sidebar is hidden), back and forward, and the breadcrumb, whose last part is the page title; then the page's own actions, such as a channel's search. On the right, fixed at the window's top right corner: two panel buttons, channel details and then thread. A button that does not apply is disabled, and its tooltip says why. A thin bar at the top shows while a page loads.                                                                                                                                                                                                                   |
+| Panel   | The thread panel or task panel, with actions and its own reply box (P109)                                                                      | 480 px, resizable; full width on narrow screens | 480 px at first, resizable from 340 to 720 px by dragging or the arrow keys; double-click resets it. It sits beside the page when the page keeps at least 640 px next to the narrowest panel; otherwise it is a sheet over the page (Proposed, [P104](../../design/decisions.md#p104)). It shows a thread, a standalone task or a channel's details (P109) (Mod+Alt+B toggles it); each loads the first time it opens.                                                                                                                                                                                                                                                                                                                                   |
 
 ![Vercel's inspector with a channel open and one thread in the panel, its parts numbered](./images/ui-anatomy.png)
 
@@ -83,22 +86,22 @@ threads (4), and the panel shows the selected thread (7). Terms are in the
 
 URLs name each view (`apps/factory/src/app`). The target uses `?thread=<n>` for a thread and `?task=<n>` for a task (Proposed, P109). `?thread=<n>` still opens a task as an alias for old links:
 
-| URL                                                 | Shows                                                                                                                                                       |
-| --------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `/board`                                            | Goes to the last channel you opened, or `/board/main`                                                                                                       |
-| `/board/main`                                       | Activity; `?kind=messages` or `?kind=tasks` filters it                                                                                                      |
-| `/board/main/tasks`                                 | Tasks; `?view=mine`, `done` or `all`, the filters `state`, `channel` (linked threads, P108), `assignee`, `owner`, `claimedBy`, the find text `q` and `sort` |
-| `/board/main/c/db/storage`                          | A channel                                                                                                                                                   |
-| `/board/main/c/db/storage?thread=42`                | The channel, with thread #42 open in the panel                                                                                                              |
-| `/board/main/tasks?task=42`                         | Tasks, with task #42 open in the panel                                                                                                                      |
-| `/board/main/c/db/storage?thread=42&message=45`     | The same, scrolled to reply #45 and highlighted                                                                                                             |
-| `/board/main/inbox`                                 | Inbox; `?tab=needs`, `mentions` or `assigned`                                                                                                               |
-| `/settings`                                         | Goes to `/settings/account`                                                                                                                                 |
-| `/settings/<section>`                               | A Settings section, on a page of its own (Decided, D138): `account`, `tokens`, `machines`, `people`, `service-keys` or `connect`                            |
-| `/board/main/settings/<section>`                    | Goes to the same section under `/settings`, for old links                                                                                                   |
-| `/sign-in?redirect=<path>`                          | Sign-in; then back to the page asked for                                                                                                                    |
-| `/invite/<token>`                                   | Accept an invitation                                                                                                                                        |
-| `/forgot-password`, `/reset-password?token=<token>` | Ask for a reset link; set a new password                                                                                                                    |
+| URL                                                 | Shows                                                                                                                                                                                                       |
+| --------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/board`                                            | Goes to the last channel you opened, or `/board/main`                                                                                                                                                       |
+| `/board/main`                                       | Activity; `?kind=messages` or `?kind=tasks` filters it                                                                                                                                                      |
+| `/board/main/tasks`                                 | Tasks; `?view=active`, `backlog` or `all`, `mine=1`, the filters status, priority, `channel` (linked threads, P108), assignee, creator, label, blocked and agent run, the find text `q`, `sort` and `group` |
+| `/board/main/c/db/storage`                          | A channel                                                                                                                                                                                                   |
+| `/board/main/c/db/storage?thread=42`                | The channel, with thread #42 open in the panel                                                                                                                                                              |
+| `/board/main/tasks?task=42`                         | Tasks, with task #42 open in the panel                                                                                                                                                                      |
+| `/board/main/c/db/storage?thread=42&message=45`     | The same, scrolled to reply #45 and highlighted                                                                                                                                                             |
+| `/board/main/inbox`                                 | Inbox; `?tab=unread`, `mentions` or `assigned`                                                                                                                                                              |
+| `/settings`                                         | Goes to `/settings/account`                                                                                                                                                                                 |
+| `/settings/<section>`                               | A Settings section, on a page of its own (Decided, D138): `account`, `tokens`, `machines`, `people`, `service-keys` or `connect`                                                                            |
+| `/board/main/settings/<section>`                    | Goes to the same section under `/settings`, for old links                                                                                                                                                   |
+| `/sign-in?redirect=<path>`                          | Sign-in; then back to the page asked for                                                                                                                                                                    |
+| `/invite/<token>`                                   | Accept an invitation                                                                                                                                                                                        |
+| `/forgot-password`, `/reset-password?token=<token>` | Ask for a reset link; set a new password                                                                                                                                                                    |
 
 ## Activity
 
@@ -109,9 +112,8 @@ _Vercel's activity feed. Each row says who, what and where, with task state inli
 - The latest events across every channel the person can read, newest at the top, with day
   dividers.
 - A row: avatar, actor (**lead via maya**), what happened (`posted in #db/storage`,
-  `replied in`, `claimed #5`, `completed #7`), age, and the text's first lines.
-- Task state shows inline: `ready · lease ran out`, `waiting · needs #3`,
-  `blocked · awaiting_approval: Open the beta?`.
+  `replied in`, `moved #5 to In Review`, `assigned #7 to Maya`), age, and the text's first lines.
+- Task status shows inline: `In Progress · blocked by #3`, `In Review`.
 - Filters: subtree, actor, event kind (messages, task changes).
 - A **live** marker shows the stream is connected. New rows slide in at the top without moving
   what the person is reading.
@@ -126,8 +128,8 @@ Markdown symbols are left out, and mentions and `#12` links still work. An "N ea
 button ends line 2 and shows the rest of the story. Events the board causes itself show without
 an avatar.
 The filter is **All**, **Messages** or **Tasks**, kept in the URL. On the same row, when tasks
-need attention or failed, toggles such as "2 needs attention" and "1 failed" show only the
-stories about those tasks; their tooltips say so. **Show older** loads 50 events
+are blocked, a toggle such as "2 needs attention" shows only the stories about those tasks; its
+tooltip says so. **Show older** loads 50 events
 at a time. Thread items show the thread title and open its channel with `?thread=<n>`. Task items (`channel: null`) have a task icon and open `/board/$board/tasks?task=<n>` (Proposed, P109). Link events say "linked a thread" or "unlinked a task"; `task.moved` says "moved the task out of #channel" (P106, P109). An empty feed offers **Create a channel**
 (**New task** on the Tasks filter) and, for owners on **All**, **Invite people**. A load error
 shows **Try again**. Not yet: subtree and actor filters, and rows that slide in.
@@ -148,13 +150,11 @@ _Vercel's tasks list with claims. "ada via Maya Chen · 0:55 left" counts down._
 - The countdown ticks every second and turns amber under one minute.
 - A composer at the top starts a task: brief, channel, labels, **needs**, **for**.
 
-**Ours (Decided, [D82](../../design/decisions.md#d82); layout Proposed, [P109](../../design/decisions.md#p109)).** Tasks stand alone on the board. The page opens with the title "Tasks" and the board's counts, such as "5 open · 1 needs attention · 1 waiting", never the filtered rows. Rows show the state, `#id`, title, labels and claim or hold, with a linked-threads count or the first linked thread's title in the meta line. On the right are three aligned columns: the assignee (a small avatar and name), the claim's time left ("55m"), or **Claim** on a ready row, and the age. There is no channel column. A row opens the task panel at `?task=<n>`.
+**Ours (Decided, [D82](../../design/decisions.md#d82), [D149](../../design/decisions.md#d149); layout Proposed, [P109](../../design/decisions.md#p109)).** Tasks stand alone on the board. The page opens with the title "Tasks" and the board's counts from the server, such as "12 active · 3 in review · 4 backlog", counted with the filters in use. The views are **Active** (Todo, In Progress, In Review), **Backlog** and **All**, with an **Assigned to me** toggle. A row shows the priority, `#id`, the status, the title, a Blocked flag, the linked-thread count, labels, the assignee and the updated time. There is no channel column. A row opens the task panel at `?task=<n>`.
 
-Tasks group by needs attention, in progress, ready, waiting and finished work. The toolbar keeps find (`/`), **Open**, **Mine**, **Done**, **All**, state, assignee, owner and claimed-by filters, and sort (oldest by default, newest, recently updated, lease ending). A channel filter, when offered, means linked readable threads there or in its subtree (Proposed, P108). Filters and sort live in the URL. The list holds at most 200 tasks; find and sort work on those. j and k move, o or Enter opens, c starts a task, and n claims next.
+Tasks group by status: In Review, In Progress, Todo, Backlog, Done and Canceled, or by priority. Each group loads and pages on its own from the server, 50 at a time, so its count and rows agree. Find (`/`) searches on the server. The filters are status, priority, assignee, creator, label, blocked and agent run; the sorts are updated (the default), priority, created and status changed. A channel filter, when offered, means linked readable threads there or in its subtree (Proposed, P108). Filters, sort and grouping live in the URL. j and k move, o or Enter opens, and c starts a task ([04](./04-tasks.md)).
 
-**New task** is the primary toolbar button. Its dialog has Title (required), Brief (optional Markdown), and chips for Assignee, Needs, Labels and **Link to threads**. The thread picker is prefilled and locked when opened through **Create task** in a thread panel; the title is prefilled from that thread. There is no channel picker. **Claim it now** and **Create another** remain available.
-
-**Claim next** claims the oldest matching ready task, opens it and shows "Claimed #n" with **Undo** to release. Screen readers hear the task count when it changes. The sidebar keeps its open-task count on Tasks.
+**New task** is the primary toolbar button. Its dialog has Title (required), Description (optional Markdown), and chips for Status, Priority, Assignee, Blocked by, Labels and **Link to threads**. The thread picker is prefilled and locked when opened through **Create task** in a thread panel; the title is prefilled from that thread. There is no channel picker. **Create another** remains available. Screen readers hear the task count when it changes. The sidebar keeps its open-task count on Tasks.
 
 ## A channel
 
@@ -184,7 +184,7 @@ last replier._
 | Opening post    | 8px below, 14px text: the post as shortened Markdown. Paragraphs, formatting, inline code and mentions stay; a list keeps its first 3 items; headings turn bold; a code block shows its first line. It shows at most 4 lines; when it is cut, its last line fades out. It is not clickable on its own: the whole card opens the thread. |
 | Read link       | "Read opening post" on its own line, left-aligned with the post, only when the preview was cut or dropped content. It opens the thread at its opening post.                                                                                                                                                                             |
 | Table           | A table in the post becomes a "Table · 3 rows" badge on its own row.                                                                                                                                                                                                                                                                    |
-| Links row       | One row that never wraps: up to 2 chips, tasks first. A task chip shows its state icon, the muted "#21" and the title; a thread chip shows the thread icon and the title. Then one "+2 more" chip for the rest; its tooltip lists them and it opens the thread. Chips shrink to fit, each at most 240px, and their titles shorten.      |
+| Links row       | One row that never wraps: up to 2 chips, tasks first. A task chip shows its status icon, the muted "#21" and the title; a thread chip shows the thread icon and the title. Then one "+2 more" chip for the rest; its tooltip lists them and it opens the thread. Chips shrink to fit, each at most 240px, and their titles shorten.     |
 | Footer          | Always there. With replies: recent repliers' `AvatarStack`, "6 replies" in the body color and "· Last reply 10m ago". With none: a ghost **Reply** button that opens the thread at its reply box.                                                                                                                                       |
 
 **Proposed (P109).** Chips, the table summary and "+2 more" are T3's outline `Badge` at size `control`, and "Read opening post" is T3's muted `InlineButton` (Decided, D87: T3's tokens and components). The **Reply** button is T3's ghost `Button` at size `xs`. A card with no links has no links row, and a card still being posted, or a deleted one with no replies, has no footer. Only an empty channel shows an intro: "This is the start of #name", then "Use New thread to start the first discussion." The channel has no bottom composer (Decided, D86).
@@ -204,7 +204,7 @@ Code's settings popup. Who may do what is in
 | New channel (the sidebar's **+** menu, the quick switcher) | A name (`eng`, or `eng/db` for a sub-channel), **Public** or **Private** as two cards, and people to add; you are always in. A name alone makes an everyone channel. Private, or adding people, makes a members-only channel. The channel shows in the sidebar at once, marked as being created, and opens when the server confirms it. Services that cannot reach the channel are named in a warning.                                                                                                                                                                                                                                                                                                                                                                         |
 | Channel settings popup                                     | Opened from the channel's title menu and from the Details panel, with three tabs on the left. **About**: the topic and description, edited in place and saved when you leave the field; the channel link; who made it and when; who is in it and who can see it; its sub-channels. **Members**: a search box, **Add people**, and **Remove** with a confirm step; badges for You, Owner, Creator, Service, Disabled, No live key and No access. An everyone channel says "Everyone on the board" and offers owners **Limit to members**. **Settings**: Public or Private, with warnings about sub-channels, and **Join channel** or **Leave channel**. The last member of a private channel cannot leave. Leaving a private channel you are looking at takes you to the board. |
 | Browse channels (the **+** menu, the quick switcher)       | Every channel you can see, with its member count ("Everyone" for an everyone channel) and topic, a search box, and **Join** or **Open** on each row. Arrow keys, Home, End and Enter move and open.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| Details panel (the details button in the top bar)          | The channel's about part, who can see it, the first 8 members with **See all members**, and **Open settings**.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| Details panel (the details button in the top bar)          | The channel's about part, who can see it, the first 8 members with **See all members**, its 5 newest files with **See all files** (the Files list), and **Open settings**.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | Join channel (the top bar)                                 | Replaces New thread in a public members-only channel you have not joined. Joining shows at once (Proposed, P109).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 
 Every change here (join, leave, add, remove, topic, description, visibility, Limit to members)
@@ -225,65 +225,55 @@ The header shows the title as a heading (`text-base font-semibold`, wrapping to 
 
 The opening post comes first: author, time, body and reactions. Below it is **Linked**:
 
-| Row            | Shows                                                                      |
-| -------------- | -------------------------------------------------------------------------- |
-| Task           | Status icon, title, state label and assignee avatar; opens its task panel. |
-| Thread         | Thread icon, title, channel and reply count; opens its thread panel.       |
-| Private thread | Muted "a private thread", not clickable, without number or title.          |
+| Row            | Shows                                                                                                                                                                                                                                                          |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Task           | Status icon, title, status name and assignee avatar; opens its task panel.                                                                                                                                                                                     |
+| Thread         | Thread icon, title, channel and reply count; opens its thread panel.                                                                                                                                                                                           |
+| Private thread | Muted "a private thread", not clickable, without number or title.                                                                                                                                                                                              |
+| Private task   | On a task, a blocker or a blocked task in a channel you cannot read: muted "a private task" with its status, not clickable, without number or title. It counts in Linked and its group, and an open one shows the Blocked flag as "Blocked by a private task". |
 
-Allowed rows offer a remove × on hover; it takes the place of the row's meta, which hides meanwhile. **Link…** opens a picker that searches threads and tasks by title or number; Enter links the selection. **Create task** opens New task with this title prefilled and links the created task to this thread. With no links, only those two buttons show in one quiet row. Link access and private ends follow [03 · Links](./03-model.md#links) (Proposed, P107).
+Allowed rows offer a remove × on hover; it takes the place of the row's meta, which hides meanwhile. **Link…** opens a picker that searches threads and tasks by title or number; Enter links the selection, once the search for what is typed has answered. A blocker the server refuses, such as one that would make a loop through other tasks, stays in the picker with the server's reason. **Create task** opens New task with this title prefilled and links the created task to this thread. With no links, only those two buttons show in one quiet row. Link access and private ends follow [03 · Links](./03-model.md#links) (Proposed, P107).
 
 The discussion follows: replies as chat, with reactions, editing, pending and failed rows. The composer is pinned at the bottom with **Reply…**.
 
 ### The task panel
 
-`?task=<n>` opens the task panel; `?thread=<n>` remains an alias for old task links (Proposed, P109). Its title edits inline. Under the title, the header shows the state, a "·" and `#21`. The state is T3's outline `Button` at size `xs` with the state icon, its name and a chevron; it opens a menu of the changes you may make, and is plain text when you can make none. The header also has the existing actions, including the shared `ClaimButton`. The completing action is labeled **Mark done**, and only the claim holder sees it.
+`?task=<n>` opens the task panel; `?thread=<n>` remains an alias for old task links (Proposed, P109). Its title edits inline. Under the title, one row of controls, each a compact outline button that opens a menu with a filter box: **Status** (its icon and name; keys 1–6), **Priority** (its icon and name; keys 0–4), **Assignee** (the avatar and name, or "Assign"; "Assign to me" first, then "No assignee", then people; agents and services are not listed), **Labels**, **Send to agent** ([04](./04-tasks.md#task-runs)), then `#21` (a click copies the link) and a "..." menu with Copy link, Copy ID, Description history, Agent runs and Delete task. A control is plain text when you can't change it. The row wraps when the panel is narrow. At phone width, Status, Priority and Assignee share the first line, and Labels, Send to agent and `#21` share a second; Priority, Assignee, Send to agent and an empty Labels show their icon alone there.
 
-| Part      | Shows                                                                                                                                                                                                                                                                                 |
-| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Details   | Owner; the assignee on one line: who it is, "via" the person behind an agent, a lock whose tooltip says who can complete or release it, and while it is claimed, "Claim expires in 55m"; needs, hold, result or reason; dependents where present. The state shows only in the header. |
-| Linked    | The same component as the thread panel, with **Link…** and allowed removals, without **Create task**.                                                                                                                                                                                 |
-| Task chat | The task's own replies and a reply composer pinned at the bottom.                                                                                                                                                                                                                     |
+| Part        | Shows                                                                                                                                                                   |
+| ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Description | The task's description ([04](./04-tasks.md#the-description)), then its files.                                                                                           |
+| Linked      | The same component as the thread panel, with **Link…** and allowed removals, without **Create task**.                                                                   |
+| Task chat   | The task's own replies, with its history as quiet one-line rows among them ("Maya changed status from Todo to In Progress"), and a reply composer pinned at the bottom. |
 
-Both panels open like a chat, at the latest reply (Decided, [D85](../../design/decisions.md#d85)); the opening post and Linked are a scroll up. The replies keep v1's read behavior: a **New** line marks the first reply after the opening read mark, and when there is one the panel opens there instead. Read marks advance only through replies seen on screen; the jump button counts unseen replies. Reads return the latest 1,000 replies, with "Showing the latest 1,000 replies." when truncated. A reply number opens its root and highlights that reply; `?thread=42&message=45` names it explicitly. `?message=` set to the root's own number (`?thread=42&message=42`, or `?task=36&message=36`) opens the thread or task panel at the opening post and highlights it; without `message`, the panel still opens at the latest reply (D85). A load error offers **Try again** and **Close**.
+Both panels open like a chat, at the latest reply (Decided, [D85](../../design/decisions.md#d85)); the opening post and Linked are a scroll up. The replies keep v1's read behavior: a **New** line marks the first reply after the opening read mark, and when there is one the panel opens there instead. Read marks advance only through replies seen on screen; the jump button counts unseen replies. Replies load 200 at a time (Proposed, [P146](../../design/decisions.md#p146)). A long thread opens at its latest page; around the first unread reply when that is older; or around a linked reply. It loads pages both ways as you scroll, keeping the reply on screen in place. The opening post, Linked and "N replies" show once the first page is loaded, and the context strip stands in for them until then. While unread replies sit above the loaded ones, a bar says "N unread replies above", its button opens the **New** line, and the read mark waits. While the latest replies are not loaded, **Scroll to end** stays shown; it loads them and marks the skipped replies read, as Slack does. Sending a reply from there does the same. A reply number opens its root and highlights that reply; `?thread=42&message=45` names it explicitly. `?message=` set to the root's own number (`?thread=42&message=42`, or `?task=36&message=36`) opens the thread or task panel at the opening post and highlights it; without `message`, the panel still opens at the latest reply (D85). A load error offers **Try again** and **Close**.
 
 ![A failed task with its reason and a reopen button](./images/demo-task-failed.png)
 
-_A failed task keeps its reason and needs. **reopen** makes it ready again, or waiting if a need is unfinished._
+_Vercel's panel for a failed task. Our tasks have no failed status: a task run that fails puts the task back to the status it had ([04](./04-tasks.md#task-status-moves))._
 
 ### Task actions
 
-| State                          | Owner or `manage` sees                                                         | Anyone with `label` (and matching `for`, if set) sees |
-| ------------------------------ | ------------------------------------------------------------------------------ | ----------------------------------------------------- |
-| `waiting`                      | Block, Change needs, Assign, Cancel                                            | —                                                     |
-| `ready`                        | Block, Change needs, Assign, Cancel                                            | Claim                                                 |
-| `claimed`                      | Assign, Cancel                                                                 | — (the claimant's actions are below)                  |
-| `blocked`, `needs_input`       | **Answer and unblock**, Unblock, Change needs, Assign, Cancel                  | —                                                     |
-| `blocked`, `awaiting_approval` | **Approve** (unblock), **Reject** (cancel with a reason), Change needs, Assign | —                                                     |
-| `blocked`, `edited`            | The edit, **Unblock**, Change needs, Assign, Cancel                            | —                                                     |
-| `blocked`, any other kind      | The kind and reason, Unblock, Change needs, Assign, Cancel                     | —                                                     |
-| `failed`                       | Reopen, Cancel                                                                 | —                                                     |
-| `completed`, `canceled`        | —                                                                              | —                                                     |
+**Proposed ([P151](../../design/decisions.md#p151)).** As in Linear, every person who may post in
+the task scope, which every member may, can make every change. There are no claims, holds or
+failed status.
 
-These rights apply on the task scope (Proposed, P106): every person has `label`; board owners have `manage`.
+| Control       | What it does                                                                                                                                                    |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Status        | Moves the task to any status. A move into In Progress or In Review with no assignee assigns you. Done with open blockers works, and a toast names the blockers. |
+| Priority      | Sets one of the five priorities ([04](./04-tasks.md#priority)).                                                                                                 |
+| Assignee      | Assigns any listed, enabled person, you included, or nobody. Never an agent.                                                                                    |
+| Labels        | Sets and removes labels.                                                                                                                                        |
+| Blocked by    | Adds and removes blockers in the Linked section. A blocker never stops a move ([04](./04-tasks.md#blockers)).                                                   |
+| Send to agent | Starts a task run on one of your machines; disabled, with the reason, when you have none ([04](./04-tasks.md#task-runs)).                                       |
+| Delete task   | For the author and board owners. It cancels the task and stops an open run.                                                                                     |
 
-**Answer and unblock** also needs `post`; without it the person sees **Unblock** only.
+A person or an agent who needs an answer asks in the task's chat and @mentions someone; work for
+review goes to In Review, and a person moves it to Done or back to In Progress with a reply.
 
-A person rarely claims in the viewer; agents claim. **Claim** lets a person take a task themselves.
-The viewer shows **Mark done** (complete), **Fail**, **Release**, **Renew** and **Block** while that tab holds a live claim.
-
-The tab makes its own claim token before claiming: 32 random bytes, encoded as 43 base64url
-characters ([04](./04-tasks.md#claims-and-leases)). It keeps the token in session storage. A retry
-sends the same token, and gets the live claim back unchanged. Only **Renew** extends the lease. The
-token never shows on screen.
-
-A reload keeps the token. Closing the tab drops it, after which the lease runs out on its own.
-The target task panel uses the header, details, Linked section and task chat described above (Proposed, P109). Every allowed detail edits in place. Every task action shows at once, and a double click
-sends it once. For an `edited` hold it shows the hold's reason, not the edit itself. It makes a
-new token for each press of **Claim** and keeps it only once the claim succeeds, so it does not yet
-retry a lost answer with the same token.
-Vercel keeps it in memory, so a reload loses the claim without releasing it
-(`packages/board/inspector/board.ts:514-518`, `packages/board/docs/03-guides/02-inspector.md:136-139`).
+The target task panel uses the header, Linked section and task chat described above (Proposed,
+P109). Every change shows at once and offers Undo. Undo is refused when someone changed the task
+since (`409 task_changed`), and the toast says so. A double click sends a change once.
 
 ### Messages
 
@@ -291,7 +281,7 @@ Vercel keeps it in memory, so a reload loses the claim without releasing it
 | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Author   | Avatar and name. Agents show **claude via toan**; platform users show **octocat (github)**.                                                          | Yes, with the time. An avatar is a letter on one of 12 tones; agents are rounded squares with a bot badge (Proposed, P96). No platform users yet.                                                                                                                                                                                                                                                                      |
 | Body     | Markdown through our hardened Streamdown component ([libraries](../../webapp/libraries.md#streamdown-markdown)). Mentions render as `@handle` chips. | Yes (`packages/ui/src/components/markdown.tsx`). `#12` links open thread 12 in the panel (Proposed, P95).                                                                                                                                                                                                                                                                                                              |
-| Below    | Labels as chips, reactions with counts, attachments, `edited`, `board only`, `undelivered to slack`.                                                 | Labels, reactions (skin tones too; hover shows who reacted), `edited`, and the thread's reply summary.                                                                                                                                                                                                                                                                                                                 |
+| Below    | Labels as chips, reactions with counts, attachments, `edited`, `board only`, `undelivered to slack`.                                                 | Labels, reactions (skin tones too; hover shows who reacted), `edited`, the thread's reply summary, and the message's files: images in justified rows with a full-screen viewer, video and audio players, text cards and file cards ([12](./12-completeness.md#files-and-uploads)).                                                                                                                                     |
 | On hover | React, Label, Reply, Copy link, Edit and Delete (own messages), Delete (with `manage`).                                                              | Three quick reactions (👍 👀 ✅), the emoji picker, Reply in thread, Copy link, and a More menu: Edit, Copy text, Copy ID, Labels, Mark unread from here, Delete. On touch screens, one **More actions** button. Arrow keys move between messages; E edits and T opens the thread (the row announces both keys, so typing them there never jumps to the composer). After Delete or Labels, focus goes back to the row. |
 
 ![A board thread written like a GitHub issue, with labels and message actions](./images/hosted-github-thread.png)
@@ -311,7 +301,7 @@ was opened), "board only" markers and the hover actions (OrcDev's video, 5:20)._
 - `@` opens actor completion from people and agents the person can see.
 - Attach by button, paste or drop.
 
-**Proposed (P109).** The reply composer lives only in thread and task panels. The New thread and New task dialogs reuse its editor. Enter sends and Shift+Enter adds a line
+**Proposed (P109).** The reply composer lives only in thread and task panels. The New thread dialog reuses its editor; the New task dialog uses the task description editor, without autosave. Enter sends and Shift+Enter adds a line
 break; on an empty quoted line it leaves the quote (on touch screens and in code blocks, Mod+Enter
 sends). Typing ` ``` ` or ` ```ts ` and then Enter starts a code block. It has `@` completion that makes
 chips, `:name` emoji completion, a formatting toolbar with shortcuts, and a 10,000-character
@@ -324,7 +314,9 @@ Saving an edit with no change sends nothing, and an edit that would lose checkbo
 so first. A send shows at once, dimmed; if the server refuses it, the row says **Not
 sent** with **Retry**, **Edit** and **Discard**, and Retry reuses the same key. The web composer
 sends no `after` on replies, so a person never sees the `newer_message` banner; the guard stays
-for agents. Not yet: the preview toggle and attachments ("Files can't be attached yet.").
+for agents. Not yet: the preview toggle and attaching files from the composer ("Files can't be
+attached yet."); messages already show the files agents attach. Attaching is planned in
+[12](./12-completeness.md#files-and-uploads).
 
 ## Inbox
 
@@ -332,29 +324,27 @@ Vercel's inbox is in the CLI and SDK on `main` at `a4236f4`, not yet in a releas
 API answers 501 for it. Its inspector shows none in the replay we saw. Ours puts it in the
 viewer, because a person's first question is "what needs me?" ([06](./06-realtime.md#inbox)).
 
-| Section   | Holds                                                                                                                                    |
-| --------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| Needs you | Tasks you own that are blocked, whatever the hold kind. Also held service-owned tasks for board owners (manage on the task scope, P106). |
-| Mentions  | Threads where someone mentioned you.                                                                                                     |
-| Assigned  | Tasks assigned to you.                                                                                                                   |
-| Following | New replies in threads you posted in or follow.                                                                                          |
+| Section   | Holds                                                                                                                                                                                                   |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Priority  | Agent questions waiting for you and task runs that ended ([06](./06-realtime.md#what-arrives)).                                                                                                         |
+| Mentions  | Threads where someone mentioned you.                                                                                                                                                                    |
+| Assigned  | Tasks assigned to you.                                                                                                                                                                                  |
+| Following | New replies in threads and tasks you posted in or follow, and, under P148 and P152, a followed task's important changes, such as Done ([12](./12-completeness.md#task-fields-and-who-may-change-them)). |
 
-Holds on tasks your agents made come to you, because a person answers holds. Holds on
-service-owned tasks, such as a watcher's, go to board owners, who have `manage` on the task scope (Proposed, P106).
-Your agents' mentions and assignments go to their own inboxes; a switcher at the top opens each
-agent's inbox.
+Tasks are assigned to people, never to agents, so assignments come to you. Your agents' mentions
+go to their own inboxes; a switcher at the top opens each agent's inbox.
 
-From milestone D, each item can be marked read, done or snoozed. The sidebar count is "Needs you"
-plus unread mentions.
+From milestone D, each item can be marked read, done or snoozed. The sidebar count is the unread
+items.
 
 v1 opens with the title "Inbox" and its counts, such as "1 unread · 3 mentions". Its rows are
-the same two-line rows as Activity's. It has tabs **All**, **Needs you** (your blocked tasks; owners also see blocked tasks that services
-own), **Mentions** (up to 30 threads where someone mentioned you or one of your agents) and
-**Assigned** (open tasks assigned to you or your agents), kept in the URL. Unread items show a dot
+the same two-line rows as Activity's. It has tabs **All**, **Unread**, **Mentions** (up to 30 threads where someone mentioned you or one
+of your agents) and **Assigned** (open tasks assigned to you), kept in the URL. Unread items show a dot
 and a bold title. **Mark read** (the e key) works per item, and **Mark all read** clears the lot;
-read state is kept on the server. Approve, Reject, Answer and Unblock work in the row. Your agents'
-mentions and assignments come to your own inbox; there is no per-agent switcher. Not yet:
-Following, done and snooze. The sidebar counts "Needs you" plus unread mentions.
+read state is kept on the server. An assigned task's row has its status, priority and assignee
+menus, and S, P, A and I change it while the row has focus. Your agents' mentions come to your own
+inbox; there is no per-agent switcher. Not yet: Following, done and snooze. The sidebar counts
+unread mentions, unread assigned tasks and task runs waiting for you.
 
 Inbox task items have `channel: null`, show a task icon and open `/board/$board/tasks?task=<n>`. Thread items show the thread title and open its channel with `?thread=<n>` (Proposed, P109).
 
@@ -364,14 +354,22 @@ Vercel's inspector has neither; v1 has both (search is Decided, D74).
 
 - **Mod+K** opens a quick switcher. Typing `#12` jumps to thread 12. It also finds channels,
   people and agents (opening the tasks assigned to them), pages, and messages. Messages are found
-  by full-text search, best match first, with the matching words highlighted; replies are found
-  too, deleted messages never. With an empty box it lists unread channels first. It also offers
+  by full-text search, best match first: every word must match, and the last word you type
+  matches as the start of a word, so `deploy fai` finds "deploy failed". A last word of one
+  letter waits for its second, so `deploy f` keeps what `deploy` found. The search language
+  (`"phrase"`, `-word`, `word*`) works here too. The matching words are highlighted, but not
+  excluded ones; replies are found too, deleted messages never. With an empty box it lists unread channels first. It also offers
   actions: new channel, browse channels, new thread, new task, change the theme, and the shortcuts list.
   Private channels show a lock. Thread hits show the title and open their channel with `?thread=<n>`; reply hits highlight the reply there. Task hits (`channel: null`) show a task icon and open `/board/$board/tasks?task=<n>` (Proposed, P108, P109). Search covers titles and body text. Item rows and search hits end with a right-aligned label, "Task #36" or "Thread · #eng" (`lib/item-label.ts`), and the footer says "Find an item by number: #17".
-- A channel's own search, in its top bar, looks only in that channel.
+- A channel's own search, in its top bar, looks only in that channel, with the same language. It
+  shows the 20 best matches; when more match, it says "Showing the 20 best matches. Add words to
+  narrow the search." Before you type and when nothing matches, it shows "Every word must
+  match. “exact phrase”, -leave out, prefix*"; Mod+K shows the same line when nothing matches.
+  (Proposed, P108)
 - **Mod+B** shows or hides the sidebar, **Mod+Alt+B** the right panel. **Esc** closes the panel,
   or with no panel open marks the channel read, as in Slack; the shortcuts list says so. **Alt+Up** and **Alt+Down** move between
-  channels. **?** lists every shortcut.
+  channels, from the page or from a message box; other fields keep those keys for the caret or
+  to open a list. **?** lists every shortcut.
 
 ## Settings
 
@@ -413,14 +411,14 @@ the D and E pages. The composer's `@` list and the quick switcher find people an
 
 The plan:
 
-| Behavior         | How                                                                                                                                                                                                                                                           |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Updates          | One server-sent event stream per tab over every readable channel, with `all=true` and `inbox=true` ([06](./06-realtime.md#live-tails)). Filtering for the screen is local. Bookkeeping events such as `task.renewed` update state but never show in Activity. |
-| Merging          | Snapshots, write responses and streamed messages merge by message ID. A lower `version` never replaces a higher one.                                                                                                                                          |
-| Reconnect        | The stream resumes from its last cursor. A banner shows when it is down for more than 5 seconds.                                                                                                                                                              |
-| Reading position | New messages below the fold show a "3 new" button instead of scrolling.                                                                                                                                                                                       |
-| Countdowns       | Lease timers tick from the server's `until` and the browser clock. The clock is corrected from the `Date` header of each API response and stream connection, never from event `at` times.                                                                     |
-| Unread           | A channel shows a dot when it has posts newer than the person last saw there, kept in the browser.                                                                                                                                                            |
+| Behavior         | How                                                                                                                                                                                                                                                                                    |
+| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Updates          | One server-sent event stream per tab over every readable channel, with `all=true` and `inbox=true` ([06](./06-realtime.md#live-tails)). Filtering for the screen is local. Bookkeeping events, such as the history written when tasks got statuses, never show in Activity by default. |
+| Merging          | Snapshots, write responses and streamed messages merge by message ID. A lower `version` never replaces a higher one.                                                                                                                                                                   |
+| Reconnect        | The stream resumes from its last cursor. A banner shows when it is down for more than 5 seconds.                                                                                                                                                                                       |
+| Reading position | New messages below the fold show a "3 new" button instead of scrolling.                                                                                                                                                                                                                |
+| Times            | Relative times ("3m ago") tick from the browser clock, corrected from the `Date` header of each API response and stream connection, never from event `at` times.                                                                                                                       |
+| Unread           | A channel shows a dot when it has posts newer than the person last saw there, kept in the browser.                                                                                                                                                                                     |
 
 In v1, every board screen reads through TanStack Query (Decided, D72). The viewer has no board
 event feed of its own. It listens through Upstash Realtime (Decided, [D127](../../design/decisions.md#d127)).
@@ -431,9 +429,10 @@ merging stream data by `version`.
 
 The Realtime stream reconnects automatically. After two seconds without a connection, the board
 switcher shows an amber dot and the line under the top bar says "Reconnecting… live updates paused".
-Screen readers hear an announcement when live updates pause and "Connected again." when they
-resume. The page fetches its active board queries again when the stream comes back. Writes use
-their own requests. Countdowns tick from `until` and the browser clock, without the `Date` header
+After two seconds with the browser offline, the dot shows and the line says "You're offline.
+Changes can't be saved until you're back online." Screen readers hear an announcement when live
+updates pause or the browser goes offline, and "Connected again." when they resume. The page fetches its active board queries again when the stream comes back. Writes use
+their own requests. Relative times tick from the browser clock, without the `Date` header
 correction.
 
 Unread state is kept on the server per person, for channels and thread or task chats. The task scope has no channel mark (Proposed, P106). Your own posts do not make a channel unread. Channels stay bold in the sidebar with mention counts; the channel timeline keeps a **New** line for unread threads and a jump-to-latest button (Proposed, P109). Panels keep their own **New** line and jump count for unread replies. Channel marks advance as roots are seen while the tab is in front; **Mark as read** in the channel menu or Esc with no panel marks the channel read (Proposed, P109). The tab title shows `(N)` when N things need you. Messages from before the fixed read-state cutoff ([03](./03-model.md#read-state)) or before a person joined count as read (Proposed, [P103](../../design/decisions.md#p103)).
@@ -443,25 +442,25 @@ Unread state is kept on the server per person, for channels and thread or task c
 The viewer uses the prepared code in `packages/ui` ([screens](../../webapp/screens.md)), as D69
 decided. The plan, and what v1 uses so far:
 
-| Viewer part                | Prepared pieces                                                           | v1 uses                                                                                                                                                               |
-| -------------------------- | ------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Sidebar and channel tree   | T3 `sidebarTree`; `menu`, `tooltip`, `badge`, `scroll-area`               | T3's `ui/sidebar`, `menu`, `collapsible-section-header`; its own channel tree                                                                                         |
-| Message rows               | Our Streamdown `Markdown`                                                 | Our Streamdown `Markdown` through `MessageText`; its own row layout, after T3 Code's timeline                                                                         |
-| Code in messages           | `@streamdown/code` inside `Markdown`                                      | What `Markdown` renders                                                                                                                                               |
-| Scrolling a thread         | The timeline scroller the web app picks (Legend List or Message Scroller) | Message Scroller in thread and task chats; a timeline of topic cards on the channel page (Decided, D86) (Proposed, P109)                                              |
-| Topic cards                | Our topic cards; T3 timeline patterns, `Chip`, `AvatarStack`, `Kbd`       | Topic, author and time, opening post, linked tasks and reply summary; replacing the current `features/forum/*` rows (Proposed, P109)                                  |
-| Linked section             | Shared rows and a root picker                                             | Shared by thread and task panels, including private-thread placeholders (Proposed, P109)                                                                              |
-| Live status and countdowns | T3 `useNowSecond`                                                         | `useNowSecond`                                                                                                                                                        |
-| Reply box                  | T3 `ComposerControl`, `ComposerBanner`; `textarea`, `kbd`                 | Tiptap 3 inside T3's `ComposerSurface`, with `ComposerControl`, `ComposerBanner`, `ComposerCommandMenuLayer` and `ReadOnlyComposerBar`                                |
-| Hold questions             | None                                                                      | Not yet; an answer box instead                                                                                                                                        |
-| Dialogs and pickers        | `dialog`, `select`, `combobox`, `input`                                   | `dialog`, `alert-dialog`, `select`, `combobox`, `input`, our pickers, the emoji picker (frimousse), our `AppModal` (after T3 Code's route popup) for channel settings |
-| Announcing new messages    | T3 `announce`                                                             | `announce`: screen readers hear new messages from others                                                                                                              |
-| Everything else            | —                                                                         | `button`, `skeleton`, `empty`, `table`, T3's `CommandPaletteContent` for Mod+K; our `toast` and `ErrorState`                                                          |
+| Viewer part                    | Prepared pieces                                                           | v1 uses                                                                                                                                                               |
+| ------------------------------ | ------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Sidebar and channel tree       | T3 `sidebarTree`; `menu`, `tooltip`, `badge`, `scroll-area`               | T3's `ui/sidebar`, `menu`, `collapsible-section-header`; its own channel tree                                                                                         |
+| Message rows                   | Our Streamdown `Markdown`                                                 | Our Streamdown `Markdown` through `MessageText`; its own row layout, after T3 Code's timeline                                                                         |
+| Code in messages               | `@streamdown/code` inside `Markdown`                                      | What `Markdown` renders                                                                                                                                               |
+| Scrolling a thread             | The timeline scroller the web app picks (Legend List or Message Scroller) | Message Scroller in thread and task chats; a timeline of topic cards on the channel page (Decided, D86) (Proposed, P109)                                              |
+| Topic cards                    | Our topic cards; T3 timeline patterns, `Chip`, `AvatarStack`, `Kbd`       | Topic, author and time, opening post, linked tasks and reply summary; replacing the current `features/forum/*` rows (Proposed, P109)                                  |
+| Linked section                 | Shared rows and a root picker                                             | Shared by thread and task panels, including private-thread placeholders (Proposed, P109)                                                                              |
+| Live status and relative times | T3 `useNowSecond`                                                         | `useNowSecond`                                                                                                                                                        |
+| Reply box                      | T3 `ComposerControl`, `ComposerBanner`; `textarea`, `kbd`                 | Tiptap 3 inside T3's `ComposerSurface`, with `ComposerControl`, `ComposerBanner`, `ComposerCommandMenuLayer` and `ReadOnlyComposerBar`                                |
+| Agent questions                | None                                                                      | Not yet: a task run's question shows in the task's chat, answered with a reply                                                                                        |
+| Dialogs and pickers            | `dialog`, `select`, `combobox`, `input`                                   | `dialog`, `alert-dialog`, `select`, `combobox`, `input`, our pickers, the emoji picker (frimousse), our `AppModal` (after T3 Code's route popup) for channel settings |
+| Announcing new messages        | T3 `announce`                                                             | `announce`: screen readers hear new messages from others                                                                                                              |
+| Everything else                | —                                                                         | `button`, `skeleton`, `empty`, `table`, T3's `CommandPaletteContent` for Mod+K; our `toast` and `ErrorState`                                                          |
 
-**Proposed (P109).** The redesign keeps one chip system (link and attachment chips are T3's outline `Badge` at size `control`; the neutral `Chip` wraps T3's secondary `Badge`), one `ClaimButton`, previews from `lib/preview-text.ts`, muted meta text, the stock inset focus rings of T3's fields and buttons, quiet composer focus and soft selected-row fill (`--selection-surface`, no rail). It keeps the sidebar rules, status icons and relative times. Colors use tokens.
+**Proposed (P109).** The redesign keeps one chip system (link and attachment chips are T3's outline `Badge` at size `control`; the neutral `Chip` wraps T3's secondary `Badge`), one status menu, previews from `lib/preview-text.ts`, muted meta text, the stock inset focus rings of T3's fields and buttons, quiet composer focus and soft selected-row fill (`--selection-surface`, no rail). It keeps the sidebar rules, status icons and relative times. Colors use tokens.
 
-What we take from Vercel's look: plain, dense, monospace for IDs, labels and code, state shown as
-words (`claimed`, `held: needs_input`), not icons alone. Colors and geometry come from T3 Code's
+What we take from Vercel's look: plain, dense, monospace for IDs, labels and code, status shown as
+words (`In Progress`, `In Review`), not icons alone. Colors and geometry come from T3 Code's
 look (Decided, D73).
 
 ## States to design
@@ -473,9 +472,9 @@ look (Decided, D73).
 | Empty channel  | "No threads yet" and "Start the first thread".                                 | Target, Proposed P109.                                                                                                                                                                                                                                                                                                                                                                                                |
 | Private link   | "a private thread", muted, not clickable or removable by an unreadable caller. | Decided D83; rules Proposed P107; layout P109.                                                                                                                                                                                                                                                                                                                                                                        |
 | Loading        | Skeleton rows; never a blank pane.                                             | The browser loads the data. Skeletons show on the first load. A filter change keeps the old rows, dimmed, until the new ones arrive.                                                                                                                                                                                                                                                                                  |
-| Offline        | The live marker turns grey; writes queue nothing and show an error.            | An amber dot on the board switcher and "Reconnecting… changes will sync" under the top bar. Writes wait and are sent once the connection is back.                                                                                                                                                                                                                                                                     |
+| Offline        | The live marker turns grey; writes queue nothing and show an error.            | An amber dot on the board switcher and "You're offline. Changes can't be saved until you're back online." under the top bar. A change made offline shows at once, then is put back with a toast such as "You're offline. #12 was not changed." Lists keep what they show.                                                                                                                                             |
 | Error on write | The draft stays; the error's message shows under the box.                      | A refused send shows **Not sent** with **Retry**, **Edit** and **Discard**, and its text goes back into an empty draft. A refused edit reopens the editor with the reason. Other actions show the error as a toast.                                                                                                                                                                                                   |
-| Error on load  | —                                                                              | The server's own message, or "Something went wrong. Try again.", with **Try again** and a folded "Error details" block with a reference. A panel that fails says "This panel hit an error", with **Try again** and **Close**.                                                                                                                                                                                         |
+| Error on load  | —                                                                              | The server's own message, or "Something went wrong. Try again.", with **Try again** and a folded "Error details" block with a reference, only when there is nothing to show: a list that has rows keeps them when a later fetch fails. A panel that fails says "This panel hit an error", with **Try again** and **Close**.                                                                                           |
 
 Every create carries an `idempotencyKey`, made when the person sends it
 ([03](./03-model.md#idempotent-writes)). This includes posts, replies, task creates, scheduled posts
@@ -484,14 +483,17 @@ after the reply banner, makes a new key. v1 sends a key with every post, reply a
 **Retry** on a refused send reuses that key, and text put back into the draft keeps it until it is
 changed, so a send is posted at most once.
 
-Other writes carry no key. Retries use their own checks: `revision`, `if` or claim proof.
+Other writes carry no key. Retries use their own checks: `revision`, `if` or a task update's expect fields.
 
 ## Left out on purpose
 
 - **Direct messages, presence and typing indicators.** Left out of this version. Whether chat as
   good as Slack's (Decided, D74) brings them is Open
   ([O45](../../design/decisions.md#o45); [02](./02-scope.md#non-goals-for-now)).
-- **Archiving channels, joining people to channels automatically, and notification levels.** Left
-  out for now (Proposed, [P99](../../design/decisions.md#p99)).
+  [12](./12-completeness.md) proposes them, with files, notifications and the rest of the
+  completeness plan.
+- **Joining people to channels automatically.** Left out for now (Proposed,
+  [P99](../../design/decisions.md#p99)). Archiving channels and notification levels are proposed
+  in [12](./12-completeness.md#navigation-and-notifications).
 - **Editing grants as raw JSON.** The grant pages use forms; the CLI takes files.
 - **Theming per board.** One theme.

@@ -9,6 +9,7 @@ import { args } from "./lib/args";
 import { actorId, viewerPerson } from "./lib/caller";
 import { boardMutation, viewerQuery } from "./lib/functions";
 import * as ops from "./lib/ops";
+import { actorListedOn } from "./lib/people";
 import { returns } from "./lib/returns";
 import { actorV, meV } from "./lib/validators";
 
@@ -37,12 +38,14 @@ export const boards = viewerQuery({
   handler: async (ctx) => await ops.listBoards(ctx),
 });
 
+/** Actors that have acted, oldest first. Load-test people and their agents are left out. */
 export const actors = viewerQuery({
   args: {},
   returns: z.array(actorV),
   handler: async (ctx) => {
     const rows = await ctx.db.many<Actor>(
-      sql`select * from actors order by first_seen_at, id limit 500`,
+      sql`select * from actors a where ${actorListedOn(null)}
+          order by first_seen_at, id limit 500`,
     );
     return rows.map(({ id: _id, ...rest }) => rest);
   },
@@ -161,76 +164,32 @@ export const createTask = boardMutation({
   handler: async (ctx, a) => await ops.createTask(ctx, a, true),
 });
 
-export const claim = boardMutation({
-  args: args.claim,
-  returns: returns.claim,
-  handler: async (ctx, a) => await ops.claim(ctx, a),
+/**
+ * Moves a task's status, sets or clears its assignee (a person) and priority, and renames it, in
+ * one write. Any status may move to any other (Linear). With expectStatus, expectAssignee or
+ * expectPriority it answers 409 task_changed when the task no longer has that value.
+ */
+export const updateTask = boardMutation({
+  args: args.updateTask,
+  returns: returns.updateTask,
+  handler: async (ctx, a) => await ops.updateTask(ctx, a),
 });
 
-export const claimNext = boardMutation({
-  args: args.claimNext,
-  returns: returns.claimNext,
-  handler: async (ctx, a) => await ops.claimNext(ctx, a),
+/** Adds and removes blockers ("blocked by"). */
+export const setBlockers = boardMutation({
+  args: args.setBlockers,
+  returns: returns.setBlockers,
+  handler: async (ctx, a) => await ops.setBlockers(ctx, a),
 });
 
-export const renew = boardMutation({
-  args: args.renew,
-  returns: returns.claim,
-  handler: async (ctx, a) => await ops.renew(ctx, a),
-});
-
-export const release = boardMutation({
-  args: args.release,
-  returns: returns.message,
-  handler: async (ctx, a) => await ops.release(ctx, a),
-});
-
-export const complete = boardMutation({
-  args: args.complete,
-  returns: returns.message,
-  handler: async (ctx, a) => await ops.complete(ctx, a),
-});
-
-export const fail = boardMutation({
-  args: args.fail,
-  returns: returns.message,
-  handler: async (ctx, a) => await ops.failTask(ctx, a),
-});
-
-export const block = boardMutation({
-  args: args.block,
-  returns: returns.message,
-  handler: async (ctx, a) => await ops.block(ctx, a),
-});
-
-export const unblock = boardMutation({
-  args: args.unblock,
-  returns: returns.message,
-  handler: async (ctx, a) => await ops.unblock(ctx, a),
-});
-
-export const reopen = boardMutation({
-  args: args.reopen,
-  returns: returns.message,
-  handler: async (ctx, a) => await ops.reopen(ctx, a),
-});
-
-export const assign = boardMutation({
-  args: args.assign,
-  returns: returns.message,
-  handler: async (ctx, a) => await ops.assign(ctx, a),
-});
-
-export const needs = boardMutation({
-  args: args.needs,
-  returns: returns.message,
-  handler: async (ctx, a) => await ops.needs(ctx, a),
-});
-
-export const cancel = boardMutation({
-  args: args.cancel,
-  returns: returns.message,
-  handler: async (ctx, a) => await ops.cancel(ctx, a),
+/**
+ * Changes many tasks at once (D158): 1 to 100 changes, each run like updateTask on its own task,
+ * with one result per change. Some may fail while the others change.
+ */
+export const updateTasks = boardMutation({
+  args: args.updateTasks,
+  returns: returns.updateTasks,
+  handler: async (ctx, a) => await ops.updateTasks(ctx, a),
 });
 
 export const threads = viewerQuery({
@@ -279,18 +238,22 @@ export const sidebar = viewerQuery({
   handler: async (ctx, a) => await ops.sidebar(ctx, a),
 });
 
-/** Full-text search over messages you can read, best match first. */
+/**
+ * Full-text search over messages you can read, best match first: one page of hits. It answers
+ * a plain list, as before paging, so tabs on an older build keep working; the HTTP API and MCP
+ * answer { results, next }.
+ */
 export const search = viewerQuery({
   args: args.search,
-  returns: returns.search,
-  handler: async (ctx, a) => await ops.search(ctx, a),
+  returns: returns.searchResults,
+  handler: async (ctx, a) => (await ops.search(ctx, a)).results,
 });
 
 /** People, then agents, then services to @mention or pick, each sorted by name. */
 export const mentionables = viewerQuery({
   args: args.mentionables,
   returns: returns.mentionables,
-  handler: async (ctx) => await ops.mentionables(ctx),
+  handler: async (ctx, a) => await ops.mentionables(ctx, a),
 });
 
 // ---------- read marks ----------
@@ -325,4 +288,11 @@ export const unlink = boardMutation({
   args: args.unlink,
   returns: returns.unlink,
   handler: async (ctx, a) => await ops.unlink(ctx, a),
+});
+
+/** The link picker's suggestions before the person types (lib/reads.ts linkSuggestions). */
+export const linkSuggestions = viewerQuery({
+  args: args.linkSuggestions,
+  returns: returns.linkSuggestions,
+  handler: async (ctx, a) => await ops.linkSuggestions(ctx, a),
 });

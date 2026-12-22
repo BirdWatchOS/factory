@@ -9,15 +9,27 @@ export const author = z.strictObject({
   profile: z.union([z.string(), z.null()]),
 });
 
-export const taskState = z.union([
-  z.literal("waiting"),
-  z.literal("ready"),
-  z.literal("claimed"),
-  z.literal("blocked"),
-  z.literal("completed"),
-  z.literal("failed"),
+/** A task's status (lib/taskStatus.ts), as in Linear. */
+export const taskStatusV = z.union([
+  z.literal("backlog"),
+  z.literal("todo"),
+  z.literal("in_progress"),
+  z.literal("in_review"),
+  z.literal("done"),
   z.literal("canceled"),
 ]);
+
+/** A task's priority (lib/taskStatus.ts), as in Linear: none, urgent, high, medium, low. */
+export const taskPriorityV = z.union([
+  z.literal("none"),
+  z.literal("urgent"),
+  z.literal("high"),
+  z.literal("medium"),
+  z.literal("low"),
+]);
+
+/** Where a root lives: a task, a channel's thread, or a direct message conversation. */
+export const rootKindV = z.union([z.literal("task"), z.literal("thread"), z.literal("direct")]);
 
 export const permission = z.union([
   z.literal("read"),
@@ -37,28 +49,85 @@ const nullableString = z.union([z.string(), z.null()]);
 /** everyone: every person is a member, with no rows. members: only its member rows. */
 export const channelKindV = z.union([z.literal("everyone"), z.literal("members")]);
 
-export const holdV = z.strictObject({
-  kind: nullableString,
-  reason: z.string(),
-  by: z.string(),
-  at: z.number(),
+export const taskRunStateV = z.union([
+  z.literal("queued"),
+  z.literal("starting"),
+  z.literal("working"),
+  z.literal("waiting"),
+  z.literal("ended"),
+]);
+
+export const taskRunOutcomeV = z.union([
+  z.literal("completed"),
+  z.literal("stopped"),
+  z.literal("failed"),
+  z.literal("lost"),
+  z.literal("limit"),
+  z.literal("expired"),
+]);
+
+/**
+ * A task's latest run (Send to agent, D150): its state, and its outcome once it ended. seenAt is
+ * when the sender or the assignee opened the task after the end (the row's outcome chip goes).
+ */
+export const runSummaryV = z.strictObject({
+  id: z.string(),
+  state: taskRunStateV,
+  outcome: z.union([taskRunOutcomeV, z.null()]),
+  /** The sender's principal. */
+  sender: z.string(),
+  /** The run's actor, user:<sender>+task-run. */
+  actor: z.string(),
+  host: z.union([z.literal("sandbox"), z.literal("machine")]),
+  startedAt: z.union([z.number(), z.null()]),
+  endedAt: z.union([z.number(), z.null()]),
+  seenAt: z.union([z.number(), z.null()]),
 });
 
+/**
+ * A task: Linear's status, at most one assignee (a person's principal), a priority, and its
+ * blockers. blockedBy lists only the blockers the caller can read, each with its status;
+ * privateBlockers counts the open blockers in channels the caller cannot read (left out when
+ * none); blocking counts the readable tasks this one blocks. run is the latest run, or null.
+ */
 export const taskViewV = z.strictObject({
-  state: taskState,
-  owner: z.string(),
+  status: taskStatusV,
+  statusChangedAt: z.union([z.number(), z.null()]),
+  assignee: nullableString,
+  priority: taskPriorityV,
   createdBy: z.string(),
-  for: nullableString,
-  needs: z.array(z.string()),
-  epoch: z.number(),
-  claim: z.union([
-    z.null(),
-    z.strictObject({ actor: z.string(), until: z.number(), epoch: z.number() }),
-  ]),
-  hold: z.union([z.null(), holdV]),
-  result: nullableString,
-  reason: nullableString,
+  blockedBy: z.array(z.strictObject({ id: z.string(), status: taskStatusV })),
+  privateBlockers: z.number().optional(),
+  blocking: z.number(),
+  run: z.union([runSummaryV, z.null()]),
+  completedAt: z.union([z.number(), z.null()]),
+  canceledAt: z.union([z.number(), z.null()]),
   updatedAt: z.number(),
+  /** The description's own revision (D153): what a description save starts from. */
+  descriptionRevision: z.number().optional(),
+});
+
+/** A file as message views, the upload finish and the file routes show it (lib/files.ts fileView). */
+export const fileViewV = z.strictObject({
+  id: z.string(),
+  name: z.string(),
+  type: z.string(),
+  size: z.number(),
+  width: z.union([z.number(), z.null()]),
+  height: z.union([z.number(), z.null()]),
+  durationMs: z.union([z.number(), z.null()]),
+  animated: z.boolean(),
+  hasAlpha: z.boolean(),
+  lines: z.union([z.number(), z.null()]),
+  placeholder: z.union([z.string(), z.null()]),
+  preview: z.union([z.literal("pending"), z.literal("ready"), z.literal("none")]),
+  scan: z.union([
+    z.literal("off"),
+    z.literal("pending"),
+    z.literal("clean"),
+    z.literal("threat"),
+    z.literal("failed"),
+  ]),
 });
 
 export const messageViewV = z.strictObject({
@@ -78,11 +147,15 @@ export const messageViewV = z.strictObject({
   deleted: z.boolean(),
   revision: z.number(),
   version: z.number(),
+  /** Roots only: a task, a thread or a direct message (rootKind in the web app). */
+  kind: rootKindV.optional(),
   task: taskViewV.optional(),
   /** The idempotency key the message was created with, if any. */
   clientKey: z.string().optional(),
   /** Reaction name -> emoji, present when the message has reactions. */
   reactionGlyphs: z.record(z.string(), z.string()).optional(),
+  /** The files the message carries, in order; present when it carries at least one. */
+  attachments: z.array(fileViewV).optional(),
 });
 
 export const linkViewV = z.union([
@@ -91,7 +164,8 @@ export const linkViewV = z.union([
     kind: z.union([z.literal("thread"), z.literal("task")]),
     title: z.string(),
     channel: nullableString,
-    state: taskState.optional(),
+    /** A linked task's status and assignee (a person's principal). */
+    status: taskStatusV.optional(),
     assignee: z.string().optional(),
     replyCount: z.number(),
     lastActivityAt: z.number(),
@@ -101,7 +175,7 @@ export const linkViewV = z.union([
   z.strictObject({ kind: z.literal("thread"), private: z.literal(true) }),
 ]);
 export const linkedV = z.strictObject({
-  tasks: z.array(z.strictObject({ id: z.string(), title: z.string(), state: taskState })),
+  tasks: z.array(z.strictObject({ id: z.string(), title: z.string(), status: taskStatusV })),
   threads: z.array(z.strictObject({ id: z.string(), title: z.string(), channel: nullableString })),
   taskCount: z.number(),
   threadCount: z.number(),
@@ -119,7 +193,10 @@ export const threadSummaryV = z.strictObject({
   lastActivityAt: z.number(),
 });
 
-/** needsYou and assigned items in the inbox. unread follows the person's thread mark. */
+/**
+ * Assigned items in the inbox. unread follows the person's thread mark, or someone else assigned
+ * the task or moved its status after the person last read it.
+ */
 export const inboxThreadV = z.strictObject({
   ...threadSummaryV.shape,
   unread: z.boolean().optional(),
@@ -136,6 +213,17 @@ export const inboxMentionV = z.strictObject({
   excerpt: z.string().optional(),
   /** The same ID as message. */
   messageId: z.string().optional(),
+});
+
+/**
+ * A task run item in the inbox (D150): a run you sent, or one on a task assigned to you, ended
+ * (run_ended); or a run asked you a question and waits (waiting).
+ */
+export const inboxRunV = z.strictObject({
+  thread: threadSummaryV,
+  run: runSummaryV,
+  reason: z.union([z.literal("run_ended"), z.literal("waiting")]),
+  unread: z.boolean(),
 });
 
 export const rightsV = z.strictObject({
@@ -235,22 +323,21 @@ export const sidebarChannelV = z.strictObject({
 
 export const sidebarV = z.strictObject({
   channels: z.array(sidebarChannelV),
-  openTasks: z.strictObject({
-    waiting: z.number(),
-    ready: z.number(),
-    claimed: z.number(),
-    blocked: z.number(),
-    open: z.number(),
-  }),
-  /** Blocked tasks that wait on you, as in the inbox. */
-  needsYou: z.number(),
+  /** Active tasks (Todo, In Progress, In Review): yours, and everyone's. */
+  openTasks: z.strictObject({ assignedToMe: z.number(), active: z.number() }),
   /** Inbox threads with a mention of you that you have not read. */
   unreadMentions: z.number(),
+  /** Open tasks assigned to you that are unread, as in the inbox. */
+  unreadAssigned: z.number(),
+  /** Run ended and Waiting for you items you have not read (task runs, D150). */
+  unreadRuns: z.number(),
 });
 
 export const searchResultV = z.strictObject({
-  state: taskState.optional(),
-  kind: z.union([z.literal("thread"), z.literal("task")]),
+  status: taskStatusV.optional(),
+  kind: rootKindV,
+  /** A direct message's conversation (its direct board's key); only on kind "direct". */
+  board: z.string().optional(),
   id: z.string(),
   root: z.string(),
   channel: nullableString,
@@ -273,12 +360,6 @@ export const mentionableV = z.strictObject({
 
 export const warningV = z.strictObject({ handle: z.string(), candidates: z.array(z.string()) });
 
-export const claimV = z.strictObject({
-  epoch: z.number(),
-  token: z.string().optional(),
-  until: z.number(),
-});
-
 export const postResultV = z.strictObject({
   message: messageViewV,
   warnings: z.array(warningV),
@@ -289,23 +370,60 @@ export const postResultV = z.strictObject({
 
 export const taskResultV = z.strictObject({
   task: messageViewV,
-  claim: claimV.optional(),
   warnings: z.array(warningV),
   replayed: z.boolean().optional(),
   notInChannel: z.array(z.string()).optional(),
 });
 
-export const claimResultV = z.strictObject({
-  task: messageViewV,
-  claim: claimV,
-  replayed: z.boolean().optional(),
-});
-
 export const taskRefV = z.strictObject({
   id: z.string(),
   title: z.string(),
-  state: taskState,
+  status: taskStatusV,
   channel: nullableString,
+  /** The task's assignee (a person's principal), when it has one. */
+  assignee: z.string().optional(),
+});
+
+/** One change in a call that changes many tasks at once (D158): the same fields as updateTask. */
+export const bulkUpdateV = z.strictObject({
+  id: z.union([z.string(), z.number()]),
+  status: taskStatusV.optional(),
+  /** A person's principal; null clears it. */
+  assignee: z.union([z.string(), z.null()]).optional(),
+  priority: taskPriorityV.optional(),
+  /**
+   * Labels to set (key: value) and keys to remove, on this task; `if`: what each label must
+   * still be (null: unset), else label_conflict.
+   */
+  labels: z
+    .strictObject({
+      add: z.record(z.string(), z.string()).optional(),
+      remove: z.array(z.string()).optional(),
+      if: z.record(z.string(), z.union([z.string(), z.null()])).optional(),
+    })
+    .optional(),
+  expectStatus: taskStatusV.optional(),
+  expectAssignee: z.union([z.string(), z.null()]).optional(),
+  expectPriority: taskPriorityV.optional(),
+});
+
+/** What changing many tasks at once answers: one result per task, in input order. */
+export const bulkResultV = z.strictObject({
+  results: z.array(
+    z.union([
+      z.strictObject({ id: z.string(), ok: z.literal(true), task: messageViewV }),
+      z.strictObject({
+        id: z.string(),
+        ok: z.literal(false),
+        /** `task`: the task as it is now, on task_changed. */
+        error: z.strictObject({
+          code: z.string(),
+          message: z.string(),
+          task: messageViewV.optional(),
+        }),
+      }),
+    ]),
+  ),
 });
 
 export const eventV = z.strictObject({
@@ -328,7 +446,7 @@ export const activityRowV = z.strictObject({
       kind: z.union([z.literal("thread"), z.literal("task")]),
       title: z.string(),
       channel: nullableString,
-      state: taskState.optional(),
+      status: taskStatusV.optional(),
     })
     .optional(),
   message: z.union([
@@ -403,4 +521,163 @@ export const actorV = z.strictObject({
   kind: z.union([z.literal("person"), z.literal("agent"), z.literal("service")]),
   firstSeenAt: z.number(),
   lastSeenAt: z.number(),
+});
+
+// ---------- files ----------
+
+/**
+ * The upload start's answer: an upload form while the file is pending, or the file once a
+ * replay finds it ready. replayed is true on a replay of the same idempotency key.
+ */
+export const startUploadResultV = z.union([
+  z.strictObject({
+    id: z.string(),
+    state: z.literal("pending"),
+    url: z.string(),
+    fields: z.record(z.string(), z.string()),
+    expiresAt: z.number(),
+    replayed: z.literal(true).optional(),
+  }),
+  z.strictObject({
+    id: z.string(),
+    state: z.literal("ready"),
+    file: fileViewV,
+    replayed: z.literal(true).optional(),
+  }),
+]);
+
+export const finishUploadResultV = z.strictObject({ file: fileViewV });
+
+/** The live message that carries a file, as the Files list and the file page show it. */
+export const fileMessageV = z.strictObject({
+  id: z.string(),
+  /** The thread's or task's root: the message itself for an opening post. */
+  root: z.string(),
+  /** null in the task scope. */
+  channel: nullableString,
+  author,
+  createdAt: z.number(),
+});
+
+/** One page of the Files list (files.listFiles): a row per file per message that carries it. */
+export const fileListV = z.strictObject({
+  files: z.array(z.strictObject({ file: fileViewV, message: fileMessageV })),
+  /** Pass as before for the next page; null at the end. */
+  next: nullableString,
+});
+
+/** The file page's data (files.describe). board is null for a profile photo. */
+export const fileDescriptionV = z.strictObject({
+  file: fileViewV,
+  board: nullableString,
+  message: z.union([fileMessageV, z.null()]),
+});
+
+// ---------- the task description (D153) ----------
+
+/**
+ * A task's description: its Markdown text and its own revision, raised only by a description
+ * save (migrations/0010_task_description_versions.sql).
+ */
+export const descriptionV = z.strictObject({
+  id: z.string(),
+  text: z.string(),
+  revision: z.number(),
+  editedBy: nullableString,
+  editedAt: z.union([z.number(), z.null()]),
+});
+
+export const descriptionVersionKindV = z.union([
+  z.literal("edit"),
+  z.literal("restore"),
+  z.literal("conflict_draft"),
+  z.literal("created"),
+]);
+
+/** One version in a description's history; text only when one version is read. */
+export const descriptionVersionV = z.strictObject({
+  id: z.string(),
+  revision: z.number(),
+  kind: descriptionVersionKindV,
+  author: z.string(),
+  startedAt: z.number(),
+  savedAt: z.number(),
+  restoredFrom: nullableString,
+  files: z.array(z.string()),
+  text: z.string().optional(),
+});
+
+export const descriptionSaveResultV = z.strictObject({
+  description: descriptionV,
+  /** The history version the save wrote or continued. */
+  version: z.string(),
+});
+
+export const descriptionVersionsV = z.strictObject({
+  versions: z.array(descriptionVersionV),
+  next: nullableString,
+});
+
+// ---------- direct messages (D152) ----------
+
+export const directMemberV = z.strictObject({
+  principal: z.string(),
+  handle: z.string(),
+  name: z.string(),
+  /** A disabled person shows as deactivated. */
+  disabled: z.boolean(),
+});
+
+/** One direct message conversation, as the sidebar and the list page show it. */
+export const directConversationV = z.strictObject({
+  /** The direct board's key: dm- and 10 base32 characters. */
+  key: z.string(),
+  /** Everyone in it, the caller included. */
+  members: z.array(directMemberV),
+  /** The hidden root's number: its messages are replies to it. */
+  root: z.string(),
+  lastMessageAt: z.number(),
+  /** The last message's text, up to 280 characters. */
+  excerpt: z.string(),
+  /** The last live message's number, for Mark unread from the sidebar; null before any. */
+  lastMessage: nullableString,
+  unread: z.number(),
+  muted: z.boolean(),
+  closed: z.boolean(),
+});
+
+export const directListV = z.strictObject({
+  conversations: z.array(directConversationV),
+  next: nullableString,
+});
+
+// ---------- task runs (D150) ----------
+
+/** A run as the run card and the Agent runs lists show it. */
+export const taskRunV = z.strictObject({
+  ...runSummaryV.shape,
+  board: z.string(),
+  task: z.string(),
+  sessionId: z.string(),
+  machineId: nullableString,
+  model: z.string(),
+  authMethod: z.union([z.literal("api_key"), z.literal("subscription")]),
+  note: nullableString,
+  /** The run's first message as sent: Show instructions on the run card, for everyone on the task. */
+  prompt: z.string(),
+  turns: z.number(),
+  stoppedBy: nullableString,
+  error: nullableString,
+  costUsd: z.number(),
+});
+
+// ---------- link suggestions (D154) ----------
+
+/** A root the link picker suggests (board.linkSuggestions): a thread, or a task with its status. */
+export const linkCandidateV = z.strictObject({
+  id: z.string(),
+  kind: z.union([z.literal("thread"), z.literal("task")]),
+  title: z.string(),
+  channel: nullableString,
+  status: taskStatusV.optional(),
 });

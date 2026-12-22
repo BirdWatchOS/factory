@@ -4,10 +4,23 @@ import { handle, Realtime } from "@upstash/realtime";
 import { Redis } from "@upstash/redis";
 import * as z from "zod";
 
-import { boardChannel, CHANGED_EVENT, namespaceOf, peopleChannel } from "./realtime-channels";
+import {
+  boardChannel,
+  CHANGED_EVENT,
+  HINT_EVENT,
+  type LiveHint,
+  namespaceOf,
+  peopleChannel,
+  personChannel,
+} from "./realtime-channels";
+
+/** A light hint (realtime-channels.ts LiveHint), checked loosely: each kind's reader checks it. */
+const hintV = z.custom<LiveHint>(
+  (value) => typeof value === "object" && value !== null && "kind" in value,
+);
 
 export const realtimeSchema = {
-  factory: { changed: z.object({ origin: z.string().nullable() }) },
+  factory: { changed: z.object({ origin: z.string().nullable() }), hint: hintV },
 };
 
 /** How long a publish may take before the write's answer stops waiting for it. */
@@ -50,6 +63,28 @@ export function boardTopic(boardKey: string): string {
 /** The live update channel for people, invitations, tokens, boards and chats. */
 export function peopleTopic(): string {
   return peopleChannel(realtimeNamespace());
+}
+
+/** One person's own live update channel (realtime-channels.ts personChannel). */
+export function personTopic(handle: string): string {
+  return personChannel(realtimeNamespace(), handle);
+}
+
+/** Publishes a light hint on one channel (realtime-channels.ts LiveHint). Never throws. */
+export async function publishHint(channel: string, hint: LiveHint): Promise<void> {
+  const client = realtime();
+  if (!client) return;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, PUBLISH_TIMEOUT_MS);
+  });
+  try {
+    await Promise.race([client.channel(channel).emit(HINT_EVENT, hint), timeout]);
+  } catch (error) {
+    console.error("realtime.hint failed", error);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /** Tells every tab on these channels that something changed. Never throws. */

@@ -1,5 +1,6 @@
-// The Inbox list: All, Unread, Needs you, Mentions and Assigned as tabs (kept in the URL), "Mark all
-// read", and the items. j and k move between items, o or Enter opens one, e marks it read.
+// The Inbox list: All, Unread, Mentions and Assigned as tabs (kept in the URL), "Mark all
+// read", and the items (task runs' "Run ended" and "Waiting for you" show in All and Unread). j and k move between items, o or Enter opens one, e marks it read. On
+// the Assigned tab, tasks can be selected to change many at once (features/tasks/selection).
 // After t3code@cba2f06 apps/web/src/components/workflows/WorkflowInbox.tsx.
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
 import { Button } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/button";
@@ -26,24 +27,28 @@ import { useHotkeys } from "react-hotkeys-hook";
 
 import { ErrorState } from "~/components/error-state";
 import { RowSkeleton } from "~/components/row-skeleton";
+import { loadState } from "~/data/load-state";
 import { q, useMe } from "~/data/queries";
 import { useMarkInboxRead, useMarkThreadRead } from "~/data/read-state";
 
 import { keyboardBusy, useListKeys } from "../tasks/list-keys";
+import { SelectionBar } from "../tasks/selection/selection-bar";
+import { useKeepListed, useSelectionKeys, useSelectionScope } from "../tasks/selection/selection";
 import { InboxRow } from "./inbox-row";
 import {
+  clearsOnReply,
   type InboxItem,
   inboxCounts,
   inboxItems,
   inboxQuery,
   type InboxTab,
+  markableCount,
   newestInThread,
 } from "./queries";
 
 const TAB_LABELS: Record<InboxTab | "all", string> = {
   all: "All",
   unread: "Unread",
-  needs: "Needs you",
   mentions: "Mentions",
   assigned: "Assigned",
 };
@@ -51,15 +56,12 @@ const TAB_LABELS: Record<InboxTab | "all", string> = {
 const EMPTY_TEXT: Record<InboxTab | "all", { title: string; description: string }> = {
   all: {
     title: "You're all caught up.",
-    description: "Tasks waiting on you, mentions of you and tasks assigned to you show up here.",
+    description:
+      "Mentions of you, tasks assigned to you, and agent runs that ended or wait for you show up here.",
   },
   unread: {
     title: "No unread items",
     description: "You’re all caught up.",
-  },
-  needs: {
-    title: "Nothing is waiting on you.",
-    description: "Your tasks that ask a question or wait for approval show up here.",
   },
   mentions: {
     title: "No mentions yet.",
@@ -84,12 +86,17 @@ export function InboxList({
   selectedThread: string | null;
 }) {
   const me = useMe();
-  const { data: mentionables = [] } = useQuery(q.mentionables());
+  const { data: mentionables = [] } = useQuery(q.mentionables(board));
   const mentionActors = [...mentionables.map((person) => person.actor), me.actor];
   const inbox = useQuery({ ...inboxQuery(board), placeholderData: keepPreviousData });
   const markThread = useMarkThreadRead();
   const listRef = useRef<HTMLDivElement>(null);
   useListKeys(listRef, "a[data-inbox-row]");
+  const selectable = tab === "assigned";
+  useSelectionScope(selectable ? `inbox:${board}:assigned` : null);
+  useSelectionKeys(listRef, board, { enabled: selectable });
+  // A selected task that leaves the Assigned tab (assigned to someone else) leaves the selection.
+  useKeepListed(listRef, board);
 
   const items = inbox.data ? inboxItems(inbox.data, tab) : [];
   const markRead = (item: InboxItem) =>
@@ -101,7 +108,7 @@ export function InboxList({
       const active = document.activeElement;
       const root = active?.closest<HTMLElement>("[data-inbox-root]")?.dataset.inboxRoot;
       const item = root ? items.find((candidate) => candidate.root === root) : undefined;
-      if (item?.unread) markRead(item);
+      if (item?.unread && !clearsOnReply(item)) markRead(item);
     },
     { preventDefault: true, ignoreEventWhen: keyboardBusy },
   );
@@ -121,7 +128,7 @@ export function InboxList({
           value={[view]}
           variant="segmented"
         >
-          {(["all", "unread", "needs", "mentions", "assigned"] as const).map((option) => {
+          {(["all", "unread", "mentions", "assigned"] as const).map((option) => {
             const count = inbox.data
               ? inboxItems(inbox.data, option === "all" ? undefined : option).length
               : 0;
@@ -139,9 +146,9 @@ export function InboxList({
         </ToggleGroup>
       </div>
 
-      {inbox.isPending ? (
+      {loadState(inbox) === "loading" ? (
         <RowSkeleton count={4} label="Loading your inbox" variant="message" />
-      ) : inbox.isError ? (
+      ) : loadState(inbox) === "failed" ? (
         <ErrorState
           error={inbox.error}
           onRetry={() => void inbox.refetch()}
@@ -161,6 +168,7 @@ export function InboxList({
         <div
           aria-busy={inbox.isPlaceholderData || undefined}
           className={cn("transition-opacity", inbox.isPlaceholderData && "opacity-60")}
+          data-select-list=""
           ref={listRef}
         >
           <ul aria-label={TAB_LABELS[view]} className="flex flex-col gap-0.5">
@@ -171,11 +179,13 @@ export function InboxList({
                   item={item}
                   me={me}
                   onMarkRead={markRead}
+                  selectable={selectable}
                   selected={item.root === selectedThread}
                 />
               </li>
             ))}
           </ul>
+          {selectable ? <SelectionBar board={board} /> : null}
         </div>
       )}
     </div>
@@ -187,6 +197,8 @@ export function InboxHeaderActions({ board }: { board: string }) {
   const { data } = useQuery(inboxQuery(board));
   const markAll = useMarkInboxRead();
   const unread = data ? inboxCounts(data).unread : 0;
+  // "Waiting for you" items stay until you reply, so they leave nothing to mark read.
+  const markable = data ? markableCount(data, unread) : 0;
   return (
     <>
       <Tooltip>
@@ -195,13 +207,13 @@ export function InboxHeaderActions({ board }: { board: string }) {
           render={
             <span
               className="me-1 inline-flex rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              tabIndex={unread === 0 ? 0 : undefined}
+              tabIndex={markable === 0 ? 0 : undefined}
             />
           }
         >
           <Button
             aria-label="Mark all read"
-            disabled={unread === 0}
+            disabled={markable === 0}
             onClick={() => markAll(board)}
             size="compact"
             variant="outline"
@@ -210,7 +222,13 @@ export function InboxHeaderActions({ board }: { board: string }) {
             <span className="max-sm:hidden">Mark all read</span>
           </Button>
         </TooltipTrigger>
-        <TooltipPopup>{unread > 0 ? "Mark all read" : "Nothing unread"}</TooltipPopup>
+        <TooltipPopup>
+          {markable > 0
+            ? "Mark all read"
+            : unread > 0
+              ? "Waiting items clear when you reply"
+              : "Nothing unread"}
+        </TooltipPopup>
       </Tooltip>
     </>
   );

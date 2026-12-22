@@ -1,6 +1,8 @@
 // Shared setup for the tests (*.test.ts): each test gets its own Postgres in memory (PGlite) with
 // the migrations applied, and the server functions run against it. Live updates are recorded,
-// not published, and work queued with ctx.after waits for finishAfterWork().
+// not published, and work queued with ctx.after waits for finishAfterWork(). Rate limits count
+// exactly, in memory, on a clock the test moves (memoryLimiter). Files go to an S3 fake in memory
+// (memoryFiles), on Date.now, so vi.setSystemTime moves its clock too.
 import { PGlite } from "@electric-sql/pglite";
 import type pg from "pg";
 import { afterEach } from "vitest";
@@ -18,7 +20,10 @@ import {
   runMutation,
   runQuery,
 } from "../functions";
+import { type Bucket, LIMITS, type Limiter, type Limits } from "../lib/limiter";
+import type { LiveHint } from "../realtime-channels";
 import { setRuntime } from "../runtime";
+import { type MemoryFiles, memoryFiles } from "./memoryFiles";
 
 /** bigint columns are milliseconds and counts: plain numbers, as in production (db/database.ts). */
 const parsers = { 20: (value: string) => Number(value) };
@@ -37,7 +42,8 @@ async function migratedTemplate(): Promise<PGlite> {
     const db = new PGlite({ parsers });
     await migrate({
       exec: async (text) => {
-        await db.exec(text);
+        // A migration's counts (raise notice) are for the build log, not the test output.
+        await db.exec(text, { onNotice: () => undefined });
       },
       rows: async (text) => (await db.query<Record<string, unknown>>(text)).rows,
     });
@@ -87,10 +93,67 @@ export interface Test extends TestClient {
   withIdentity(identity: { subject: string; name?: string }): TestClient;
   /** Every live update published so far, one entry per write. */
   published: Array<{ channels: string[]; origin: string | null }>;
+  /** Every light hint sent so far (runtime.publishHint), once the after-commit work ran. */
+  hints: Array<{ channel: string; hint: LiveHint }>;
   /** Waits until the work queued with ctx.after (emails and the like) has finished. */
   finishAfterWork(): Promise<void>;
   /** The database itself. */
   pglite: PGlite;
+  /** The rate limit counts. */
+  limiter: MemoryLimiter;
+  /** The file store (an S3 fake). With newTest({ files: null }) the runtime has none. */
+  files: MemoryFiles;
+}
+
+export interface MemoryLimiter extends Limiter {
+  /** Moves the limiter's clock forward. */
+  advance(ms: number): void;
+  /** How many times take was called for key in bucket so far, refused calls included. */
+  taken(bucket: Bucket, key: string): number;
+  /** Every key counted in a bucket. */
+  keys(bucket: Bucket): string[];
+  /** How much of key's limit in bucket the current window holds, after refunds. */
+  used(bucket: Bucket, key: string): number;
+}
+
+/** Exact sliding windows of 60 seconds, in memory, on a clock of its own. */
+export function memoryLimiter(overrides: Partial<Limits> = {}): MemoryLimiter {
+  const limits: Limits = { ...LIMITS, ...overrides };
+  let now = 0;
+  const passed = new Map<string, number[]>();
+  const counted = new Map<string, number>();
+  const id = (bucket: Bucket, key: string) => `${bucket}\n${key}`;
+  return {
+    limits,
+    take: async (bucket, key, cost = 1) => {
+      const k = id(bucket, key);
+      counted.set(k, (counted.get(k) ?? 0) + 1);
+      const times = (passed.get(k) ?? []).filter((t) => t > now - 60_000);
+      passed.set(k, times);
+      const refusal = () => ({
+        ok: false as const,
+        retryAfter: Math.max(1, Math.ceil((times[0]! + 60_000 - now) / 1000)),
+      });
+      // As in @upstash/ratelimit: a key at its limit counts nothing more; a cost that does not
+      // fit is counted, then refused.
+      if (times.length >= limits[bucket]) return refusal();
+      for (let i = 0; i < cost; i++) times.push(now);
+      return times.length > limits[bucket] ? refusal() : { ok: true };
+    },
+    refund: async (bucket, key, cost) => {
+      passed.get(id(bucket, key))?.splice(-cost, cost);
+    },
+    advance: (ms) => {
+      now += ms;
+    },
+    taken: (bucket, key) => counted.get(id(bucket, key)) ?? 0,
+    keys: (bucket) =>
+      [...counted.keys()]
+        .filter((k) => k.startsWith(`${bucket}\n`))
+        .map((k) => k.slice(bucket.length + 1)),
+    used: (bucket, key) =>
+      (passed.get(id(bucket, key)) ?? []).filter((t) => t > now - 60_000).length,
+  };
 }
 
 function clientFor(identity: Identity): TestClient {
@@ -101,12 +164,21 @@ function clientFor(identity: Identity): TestClient {
   };
 }
 
-/** A fresh database for one test, with the runtime pointed at it. */
-export async function newTest(): Promise<Test> {
+/**
+ * A fresh database for one test, with the runtime pointed at it. limits replaces some rate
+ * limits, so a test can reach them with a few requests. files replaces the S3 fake; null leaves
+ * the runtime without a file store, as a local run without the AWS settings.
+ */
+export async function newTest(
+  options: { limits?: Partial<Limits>; files?: MemoryFiles | null } = {},
+): Promise<Test> {
   const pglite = (await (await migratedTemplate()).clone()) as PGlite;
   const database = pgliteDatabase(pglite);
   const published: Test["published"] = [];
+  const hints: Test["hints"] = [];
   const pending = new Set<Promise<unknown>>();
+  const limiter = memoryLimiter(options.limits);
+  const files = options.files ?? memoryFiles();
   finishers.push(async () => {
     while (pending.size > 0) await Promise.allSettled(pending);
     await pglite.close();
@@ -117,20 +189,28 @@ export async function newTest(): Promise<Test> {
     publish: async (channels, origin) => {
       published.push({ channels, origin });
     },
+    publishHint: async (channel, hint) => {
+      hints.push({ channel, hint });
+    },
     waitUntil: (work) => {
       const tracked = work.finally(() => pending.delete(tracked));
       pending.add(tracked);
     },
+    limiter,
+    files: options.files === null ? null : files,
   });
   return {
     ...clientFor(null),
     run: (fn) => database.write(fn),
     withIdentity: (identity) => clientFor({ subject: identity.subject }),
     published,
+    hints,
     finishAfterWork: async () => {
       while (pending.size > 0) await Promise.allSettled(pending);
     },
     pglite,
+    limiter,
+    files,
   };
 }
 
@@ -169,6 +249,8 @@ export async function addPerson(
       role,
       createdAt: now - 60_000,
       disabledAt: null,
+      loadBoardId: null,
+      avatarFile: null,
     });
     await db.insert("actors", {
       actor: `user:${handle}`,
@@ -220,17 +302,15 @@ export async function legacyTask(t: Test, principal: string, channel: string, te
       boardId: board.id,
       n,
       channel,
-      state: "ready",
+      status: "todo",
+      priority: 0,
       owner: principal,
       createdBy: principal,
       assignee: null,
-      assigneePrincipal: null,
       needs: [],
-      epoch: 0,
-      claim: null,
-      hold: null,
-      result: null,
-      reason: null,
+      statusChangedAt: now,
+      completedAt: null,
+      canceledAt: null,
       createdAt: now,
       updatedAt: now,
     });

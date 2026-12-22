@@ -23,6 +23,7 @@ import { useRef, useState, useSyncExternalStore } from "react";
 import { ErrorState } from "~/components/error-state";
 import { RowSkeleton } from "~/components/row-skeleton";
 import { boardQuery } from "~/data/board-query";
+import { loadState } from "~/data/load-state";
 import { q, useMe } from "~/data/queries";
 import { api } from "~/lib/api";
 import type { ActivityRow } from "~/lib/board";
@@ -53,7 +54,7 @@ const EMPTY_TEXT: Record<ActivityKind | "all", { title: string; description: str
   },
   tasks: {
     title: "No task changes yet",
-    description: "Tasks that are created, claimed, finished or held show up here.",
+    description: "Tasks that are created, moved, assigned or finished show up here.",
   },
 };
 
@@ -92,7 +93,7 @@ export function ActivityFeed({
   selectedThread: string | null;
 }) {
   const me = useMe();
-  const { data: mentionables = [] } = useQuery(q.mentionables());
+  const { data: mentionables = [] } = useQuery(q.mentionables(board));
   const mentionActors = [...mentionables.map((person) => person.actor), me.actor];
   const shell = useShell();
   const zone = useTimeZone();
@@ -100,7 +101,7 @@ export function ActivityFeed({
   // Read each filter's state directly: open() caps all open states at 200 and can omit counted tasks.
   const tasks = useQuery(
     filter
-      ? taskQueries.list(board, { state: filter, limit: TASKS_LIMIT })
+      ? taskQueries.list(board, { status: "all", blocked: true, limit: TASKS_LIMIT })
       : taskQueries.open(board),
   );
   const dayOf = (at: number) => dayKey(at, zone);
@@ -150,8 +151,12 @@ export function ActivityFeed({
     setPaging({ kind, befores: [...befores, nextBefore] });
   };
 
-  if (head.isPending) return <RowSkeleton count={6} label="Loading activity" variant="message" />;
-  if (head.isError) {
+  // What is shown stays while a fetch again fails (offline): data/load-state.ts.
+  const headState = loadState(head);
+  if (headState === "loading") {
+    return <RowSkeleton count={6} label="Loading activity" variant="message" />;
+  }
+  if (headState === "failed") {
     return (
       <ErrorState
         error={head.error}
@@ -206,13 +211,13 @@ export function ActivityFeed({
       className={cn("flex flex-col gap-4 transition-opacity", fetching && "opacity-60")}
       ref={listRef}
     >
-      {filter && tasks.isError ? (
+      {filter && loadState(tasks) === "failed" ? (
         <ErrorState
           error={tasks.error}
           onRetry={() => void tasks.refetch()}
           title="Task filter could not load"
         />
-      ) : filter && tasks.isPending ? (
+      ) : filter && loadState(tasks) === "loading" ? (
         <RowSkeleton count={2} label="Loading filtered activity" variant="message" />
       ) : filter && stories.length === 0 ? (
         <p className="py-6 text-sm text-muted-foreground" role="status">

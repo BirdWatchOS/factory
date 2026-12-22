@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
-import { NewTaskDialog } from "./new-task-dialog";
+import { filesInText, linkChipText, linksLabel, NewTaskDialog } from "./new-task-dialog";
 
 vi.mock("@birdwatch/factory-ui/src/vendor/t3code/components/ui/dialog", () => {
   const Container = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
@@ -18,14 +18,19 @@ vi.mock("@birdwatch/factory-ui/src/vendor/t3code/components/ui/dialog", () => {
     ].map((key) => [key, Container]),
   );
 });
+vi.mock("~/components/confirm-dialog", () => ({ ConfirmDialog: () => null }));
 vi.mock("@tanstack/react-query", () => ({ useQuery: () => ({ data: undefined }) }));
 vi.mock("~/lib/router", () => ({ useNavigate: () => vi.fn() }));
 vi.mock("~/data/queries", () => ({
-  useMe: () => ({ actor: "user:avery", principal: "user:avery" }),
+  useMe: () => ({ actor: "user:avery", principal: "user:avery", name: "Avery", handle: "avery" }),
   q: { mentionables: () => ({}) },
 }));
 vi.mock("~/features/chat/queries", () => ({ useActorNames: () => new Map() }));
-vi.mock("./mutations", () => ({ useCreateTask: () => ({ mutateAsync: vi.fn() }) }));
+vi.mock("./mutations", () => ({
+  useCreateTask: () => ({ mutateAsync: vi.fn() }),
+  useUpdateTask: () => vi.fn(),
+  useSetLabels: () => vi.fn(),
+}));
 vi.mock("./queries", () => ({ taskQueries: { open: () => ({}) } }));
 
 function form(title?: string) {
@@ -35,11 +40,23 @@ function form(title?: string) {
 }
 
 describe("New task form controls", () => {
-  it("labels both footer booleans as switches", () => {
+  it("starts with the status and priority a Tasks group asks for", () => {
+    const html = renderToStaticMarkup(
+      <NewTaskDialog
+        board="main"
+        open
+        onOpenChange={() => {}}
+        preset={{ status: "backlog", priority: "high" }}
+      />,
+    );
+    expect(html).toContain('aria-label="Status: Backlog. Change status"');
+    expect(html).toContain('aria-label="Priority: High. Set priority"');
+  });
+
+  it("labels Create another as a switch", () => {
     const html = form();
-    expect(html.match(/role="switch"/g)).toHaveLength(2);
+    expect(html.match(/role="switch"/g)).toHaveLength(1);
     expect(html).not.toContain('role="checkbox"');
-    expect(html).toMatch(/<label[^>]*>.*?role="switch".*?Claim it now<\/label>/);
     expect(html).toMatch(/<label[^>]*>.*?role="switch".*?Create another<\/label>/);
   });
   it("keeps Create task filled with the stock default size and preserves submit-time title validation", () => {
@@ -72,14 +89,44 @@ describe("New task form controls", () => {
     const titleControl = html.match(/<span[^>]*data-slot="input-control"[^>]*>/)![0];
     expect(titleControl).toContain('data-size="default"');
     expect(titleControl).not.toContain("[&amp;_input]:h-full");
-    for (const label of ["Assignee: Assignee", "Needs: Needs"]) {
-      const field = html.match(new RegExp(`<button[^>]*aria-label="${label}"[^>]*>`))![0];
-      expect(field).toContain("h-8");
-      expect(field).toContain("sm:h-7");
-    }
-    expect(html).toContain("lucide-messages-square");
+    const blockers = html.match(/<button[^>]*aria-label="Blocked by: Blocked by"[^>]*>/)![0];
+    expect(blockers).toContain("h-8");
+    expect(blockers).toContain("sm:h-7");
+    // Status, priority and assignee start as Todo, No priority and nobody.
+    expect(html).toContain('aria-label="Status: Todo. Change status"');
+    expect(html).toContain('aria-label="Priority: No priority. Set priority"');
+    expect(html).toContain('aria-label="Assign"');
+    // Link takes threads and tasks.
+    expect(html).toContain("lucide-link ");
+    expect(html).toContain('<span class="text-muted-foreground">Link</span>');
     expect(html).not.toContain("lucide-hash");
     expect(html).toContain("lucide-corner-up-left");
     expect(html).not.toContain("lucide-link-2");
+  });
+});
+
+describe("the Link field's words", () => {
+  const root = (id: string, kind: "thread" | "task") => ({
+    id,
+    kind,
+    title: `Root ${id}`,
+    channel: kind === "thread" ? "eng" : null,
+  });
+  it("names what is linked, threads first", () => {
+    expect(linksLabel([])).toBe("Link");
+    expect(linksLabel([root("1", "thread")])).toBe("1 thread");
+    expect(linksLabel([root("1", "task"), root("2", "thread"), root("3", "thread")])).toBe(
+      "2 threads, 1 task",
+    );
+    expect(linkChipText(root("9", "task"))).toBe("#9 Root 9");
+    expect(linkChipText(root("4", "thread"))).toBe("Root 4");
+  });
+});
+
+describe("New task description files", () => {
+  it("sends only the uploaded files the text still shows", () => {
+    const text = "Look: ![shot.png](/api/files/f1) and [notes.txt](/api/files/f3)";
+    expect(filesInText(text, ["f1", "f2", "f3"])).toEqual(["f1", "f3"]);
+    expect(filesInText("", ["f1"])).toEqual([]);
   });
 });

@@ -7,7 +7,7 @@ import type { Channel, Message } from "../db/rows";
 import { sql } from "../db/sql";
 import { isTaskScope } from "./scope";
 import { titleOf } from "./text";
-import { principalPasses, privateOnPath } from "./access";
+import { markPrivate, principalPasses, privateOnPath } from "./access";
 import {
   type BoardWrite,
   findMessage,
@@ -15,14 +15,28 @@ import {
   messageView,
   type MessageView,
   recentReplyActors,
-  redactNeeds,
+  withRelations,
 } from "./board";
 import { can, hidden, need, principalOf } from "./caller";
 import { emojiName } from "./emoji";
 import { fail } from "./errors";
+import {
+  attachedIds,
+  checkAttachmentList,
+  checkAttachments,
+  fileTitle,
+  markFilesDeleted,
+  messageFiles,
+  replaceMessageFiles,
+  writeMessageFiles,
+} from "./files";
 import { insertMember, type Visibility } from "./members";
+import { actorListedOn } from "./people";
 import { advanceOwnReads } from "./readState";
-import { onRootDeleted, onRootEdited } from "./tasks";
+import { deleteDescriptionHistory, keepFilesInHistory, writeDescription } from "./description";
+import { onRootDeleted } from "./tasks";
+import { TASK_RUN_PROFILE } from "./runScope";
+import { taskRunHooks } from "./taskRuns";
 import * as check from "./validate";
 
 /** What a new channel starts with, beyond its path. */
@@ -46,6 +60,7 @@ export async function ensureChannel(
     sql`select * from channels where board_id = ${w.board.id} and path = ${path}`,
   );
   if (existing) return existing;
+  await w.see(path);
   need(w.caller, path, "post");
   need(w.caller, path, "read");
   const members = fresh.members;
@@ -57,9 +72,6 @@ export async function ensureChannel(
     );
     if (below) {
       fail("conflict", `Channels already exist under #${path}, so it cannot start private.`);
-    }
-    if (w.caller.access!.privatePaths.size >= check.LIMITS.privateChannels) {
-      fail("too_large", `A board has at most ${check.LIMITS.privateChannels} private channels.`);
     }
   }
   const { id } = await w.db.insert("channels", {
@@ -83,8 +95,7 @@ export async function ensureChannel(
     }
     await w.db.patch("channels", id, { memberCount: added.length });
     if (members.visibility === "private") {
-      w.caller.access!.privatePaths.add(path);
-      if (added.includes(w.caller.principal)) w.caller.access!.memberOf.add(path);
+      markPrivate(w.caller.access!, path, added.includes(w.caller.principal));
     }
   }
   await w.event("channel.created", {
@@ -117,9 +128,16 @@ function textRanges(source: string): Array<[number, number]> {
   return ranges;
 }
 
+/**
+ * Finds the mentions in a post's text: `@[actor]` and `@handle`. Load-test people of other boards
+ * and their agents are not listed on this board (lib/people.ts), so their mentions stay plain text.
+ * `max` is the longest text the post may hold once handles become `@[actor]` (a task
+ * description's is longer than a message's).
+ */
 export async function resolveMentions(
-  w: BoardWrite,
+  w: Pick<BoardWrite, "db" | "board">,
   text: string,
+  max: number = check.LIMITS.text,
 ): Promise<{
   text: string;
   mentions: string[];
@@ -138,7 +156,7 @@ export async function resolveMentions(
       if (token.startsWith("[")) {
         const actor = token.slice(1, -1);
         const found = await w.db.maybe<{ id: string }>(
-          sql`select id from actors where actor = ${actor}`,
+          sql`select id from actors a where actor = ${actor} and ${actorListedOn(w.board.id)}`,
         );
         if (found) mentions.add(actor);
         continue;
@@ -147,7 +165,8 @@ export async function resolveMentions(
       let candidates = seen.get(handle);
       if (!candidates) {
         const rows = await w.db.many<{ actor: string }>(
-          sql`select actor from actors where handle = ${handle}
+          sql`select actor from actors a
+              where handle = ${handle} and ${actorListedOn(w.board.id)}
               order by first_seen_at, id limit 10`,
         );
         candidates = rows.map((r) => r.actor);
@@ -169,7 +188,7 @@ export async function resolveMentions(
   for (const r of replacements.toReversed()) {
     out = `${out.slice(0, r.from)}@[${r.actor}]${out.slice(r.to)}`;
   }
-  if (out.length > check.LIMITS.text) {
+  if (out.length > max) {
     return {
       text,
       mentions: [...mentions].filter((a) => text.includes(`@[${a}]`)),
@@ -180,15 +199,20 @@ export async function resolveMentions(
 }
 
 /**
- * Writes a mention row (an inbox item) for each mentioned actor who can see the channel.
+ * Writes a mention row (an inbox item) for each mentioned actor who can see the channel; none on
+ * a direct board.
  * In a private channel, actors whose principal is not a member get none; they are returned,
- * so the writer can be told. Checks are point reads, one per private channel on the path.
+ * so the writer can be told. Checks are point reads, one per private channel on the path. The
+ * writer has already loaded the path (BoardWrite.see).
  */
 async function recordMentions(
   w: BoardWrite,
   where: { n: number; root: number; channel: string },
   mentions: string[],
 ): Promise<string[]> {
+  // A direct message writes no mention rows: the conversation's unread count is its signal, so
+  // nothing counts twice and the Inbox never lists direct messages (D152).
+  if (w.board.kind === "direct") return [];
   const notInChannel: string[] = [];
   const guarded = privateOnPath(w.caller.access!, where.channel).length > 0;
   const passes = new Map<string, boolean>();
@@ -230,7 +254,7 @@ async function clearMentions(w: BoardWrite, n: number) {
  * After an edit: keeps the rows of actors still mentioned (with their first `at`, so nobody
  * is pinged again), deletes rows of actors no longer mentioned, and adds rows only for new ones.
  */
-async function syncMentions(
+export async function syncMentions(
   w: BoardWrite,
   where: { n: number; root: number; channel: string },
   mentions: string[],
@@ -272,6 +296,8 @@ export interface PostInput {
   asTask?: boolean;
   /** The request's idempotency key, kept so a client can match its pending row. */
   clientKey?: string | null;
+  /** IDs of ready files to carry, in order (lib/files.ts checkAttachments). */
+  attachments?: string[];
 }
 
 export interface PostResult {
@@ -285,14 +311,19 @@ export async function postMessage(w: BoardWrite, input: PostInput): Promise<Post
   if ((input.channel === undefined) === (input.re === undefined)) {
     fail("invalid_request", "A post names exactly one of channel (a new thread) or re (a reply).");
   }
-  check.text(input.text, { allowEmpty: Boolean(input.asTask && input.re === undefined) });
+  const attachments = input.attachments ?? [];
+  checkAttachmentList(attachments);
+  // A message needs text or a file; a task's description may be empty, and is longer (D153).
+  const taskRoot = Boolean(input.asTask && input.re === undefined);
+  const max = taskRoot ? check.LIMITS.taskDescription : check.LIMITS.text;
+  check.text(input.text, { allowEmpty: attachments.length > 0 || taskRoot, max });
   if (input.re !== undefined && input.title !== undefined)
     fail("invalid_request", "Replies cannot have a title.");
   const labels = input.labels ?? {};
   if (Object.keys(labels).length > check.LIMITS.labels) {
     fail("too_large", `A message has at most ${check.LIMITS.labels} labels.`);
   }
-  const resolved = await resolveMentions(w, input.text);
+  const resolved = await resolveMentions(w, input.text, max);
   const n = w.takeMessageNumber();
 
   let channel: string;
@@ -303,10 +334,12 @@ export async function postMessage(w: BoardWrite, input: PostInput): Promise<Post
   if (input.channel !== undefined) {
     channel =
       input.asTask && isTaskScope(input.channel) ? input.channel : check.channelPath(input.channel);
+    await w.see(channel);
     need(w.caller, channel, "post");
     if (!isTaskScope(channel)) await ensureChannel(w, channel);
   } else {
     const target = await findMessage(w.db, w.board, input.re!);
+    await w.see(target.channel);
     if (!can(w.caller, target.channel, "read"))
       fail("message_not_found", `No message #${input.re}.`);
     need(w.caller, target.channel, "post");
@@ -315,10 +348,15 @@ export async function postMessage(w: BoardWrite, input: PostInput): Promise<Post
     re = root.n;
     replyTo = target.re === null ? null : target.n;
     if (input.after !== undefined && input.after !== root.lastPostN) {
-      fail("newer_message", "A newer message arrived in this thread. Read it, then send again.");
+      fail(
+        "newer_message",
+        "A newer message arrived in this thread. Read the thread by its root ID, with no cursor, " +
+          "for the newest message; then send again with that message's ID as after.",
+      );
     }
   }
   if (Object.keys(labels).length > 0) need(w.caller, channel, "label");
+  const files = await checkAttachments(w, { channel, root: re ?? n }, attachments);
 
   const seq = w.peekSeq();
   const message = await w.db.insert("messages", {
@@ -330,7 +368,7 @@ export async function postMessage(w: BoardWrite, input: PostInput): Promise<Post
     title:
       re === null
         ? input.title === undefined
-          ? titleOf(resolved.text) || `#${n}`
+          ? titleOf(resolved.text) || (files[0] ? fileTitle(files[0].name) : `#${n}`)
           : check.title(input.title)
         : null,
     text: resolved.text,
@@ -352,12 +390,15 @@ export async function postMessage(w: BoardWrite, input: PostInput): Promise<Post
     replyActors: null,
     clientKey: input.clientKey || null,
   });
+  await writeMessageFiles(w, message, attachments);
   await w.event("message.posted", {
     subject: n,
     channel,
     payload: {
       re: re === null ? null : String(re),
       replyTo: replyTo === null ? null : String(replyTo),
+      // File IDs only, never names: a deleted file's name never stays in the events table.
+      ...(attachments.length > 0 ? { files: attachments } : {}),
     },
   });
 
@@ -384,7 +425,38 @@ export async function postMessage(w: BoardWrite, input: PostInput): Promise<Post
   }
   const notInChannel = await recordMentions(w, { n, root: re ?? n, channel }, resolved.mentions);
   await advanceOwnReads(w, { channel, root: re ?? n, n });
+  if (
+    root &&
+    w.caller.kind === "person" &&
+    !w.caller.onlyTask &&
+    w.caller.profile !== TASK_RUN_PROFILE
+  ) {
+    await afterTaskReply(w, root.n, n);
+  }
   return { message, warnings: resolved.warnings, notInChannel };
+}
+
+/**
+ * A person replied in a task (D150): when the task has a run, the web app's server acts on the
+ * reply once the post commits (taskRuns.afterReply: continue, note or start again, by the stored
+ * message's mentions). Never a run's own reply, and never a service.
+ */
+async function afterTaskReply(w: BoardWrite, task: number, n: number): Promise<void> {
+  const replied = taskRunHooks().replied;
+  if (!replied) return;
+  const has = await w.db.maybe<{ id: string }>(
+    sql`select id from task_runs where board_id = ${w.board.id}::uuid and task_n = ${task}::bigint
+        limit 1`,
+  );
+  if (!has) return;
+  const board = w.board.key;
+  w.ctx.after(async () => {
+    try {
+      await replied({ board, task, n });
+    } catch (error) {
+      console.error("task run reply", error);
+    }
+  });
 }
 
 // ---------- edit and delete ----------
@@ -401,6 +473,7 @@ function ownsMessage(w: BoardWrite, m: Message): boolean {
  */
 async function readableMessage(w: BoardWrite, n: number): Promise<Message> {
   const m = await findMessage(w.db, w.board, n);
+  await w.see(m.channel);
   if (
     !can(w.caller, m.channel, "read") &&
     (m.author.actor !== w.caller.actor || hidden(w.caller, m.channel))
@@ -413,27 +486,71 @@ async function readableMessage(w: BoardWrite, n: number): Promise<Message> {
 /** A message as the caller sees it after a change. */
 async function viewAfter(w: BoardWrite, m: Message, n: number): Promise<MessageView> {
   const fresh = (await w.db.get("messages", m.id))!;
-  const view = messageView(w.board, fresh, await findTask(w.db, w.board, n), w.now);
-  return await redactNeeds(w.db, w.board, w.caller, view);
+  const files = fresh.deleted ? [] : await messageFiles(w.db, w.board.id, n);
+  const task = await findTask(w.db, w.board, n);
+  const view = messageView(w.board, fresh, task, w.now, files);
+  return await withRelations(w.db, w.board, w.caller, view, task);
 }
 
+function sameList(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((x, i) => x === b[i]);
+}
+
+/**
+ * Edits a message's text, title or files. `attachments` is the full new list of file IDs, in
+ * order: files it adds pass the attach rules (lib/files.ts checkAttachments), and files it drops
+ * are deleted once no message carries them. A message keeps text or a file.
+ *
+ * A task root is the task's description (D153): anyone who may post in the task edits it, as in
+ * Linear, and new text goes through the description's save (lib/description.ts), with its
+ * history. `revision` here is the message's: every description save raises it too, so an edit
+ * that names the revision it read conflicts when anyone saved the description since. The
+ * description's own revision is checked by its own route (POST tasks/<id>/description).
+ */
 export async function editMessage(
   w: BoardWrite,
   n: number,
-  input: { text?: string; title?: string; revision?: number },
+  input: { text?: string; title?: string; revision?: number; attachments?: string[] },
 ): Promise<MessageView> {
   const m = await readableMessage(w, n);
   if (m.deleted) fail("message_deleted", `#${n} was deleted.`);
-  if (!ownsMessage(w, m)) fail("forbidden", "Only the author may edit a message.");
+  const taskRoot = m.isTask && m.re === null;
+  if (taskRoot) need(w.caller, m.channel, "post");
+  else if (!ownsMessage(w, m)) fail("forbidden", "Only the author may edit a message.");
   if (input.revision !== undefined && input.revision !== m.revision) {
     fail("revision_conflict", `#${n} is at revision ${m.revision}, not ${input.revision}.`);
   }
-  if (input.text === undefined && input.title === undefined)
-    fail("invalid_request", "Send text or title to edit.");
+  if (input.text === undefined && input.title === undefined && input.attachments === undefined)
+    fail("invalid_request", "Send text, title or attachments to edit.");
+  if (taskRoot && input.text !== undefined) {
+    await writeDescription(w, n, {
+      text: input.text,
+      ...(input.attachments !== undefined ? { attachments: input.attachments } : {}),
+    });
+    if (input.title === undefined) return await viewAfter(w, m, n);
+    return await editMessage(w, n, { title: input.title });
+  }
   if (input.title !== undefined && m.re !== null)
     fail("invalid_request", "Replies cannot have a title.");
   const title = input.title === undefined ? undefined : check.title(input.title);
-  if (input.text !== undefined) check.text(input.text, { allowEmpty: m.isTask && m.re === null });
+  const before = await attachedIds(w, n);
+  const after = input.attachments ?? before;
+  checkAttachmentList(after);
+  if (input.text !== undefined)
+    check.text(input.text, { allowEmpty: taskRoot || after.length > 0 });
+  if (!taskRoot && after.length === 0 && (input.text ?? m.text).trim().length === 0) {
+    fail("invalid_request", "A message needs text or a file.");
+  }
+  const filesChanged = !sameList(before, after);
+  // A task's files leave it but stay in its description's history (Remove from task).
+  if (filesChanged && taskRoot) await keepFilesInHistory(w, n);
+  if (filesChanged) {
+    await checkAttachments(
+      w,
+      { channel: m.channel, root: m.re ?? n },
+      after.filter((id) => !before.includes(id)),
+    );
+  }
   const resolved = input.text === undefined ? null : await resolveMentions(w, input.text);
   const seq = w.peekSeq();
   await w.db.patch("messages", m.id, {
@@ -446,11 +563,15 @@ export async function editMessage(
   await w.event("message.edited", {
     subject: n,
     channel: m.channel,
-    payload: { revision: m.revision + 1, ...(title !== undefined ? { title: true } : {}) },
+    payload: {
+      revision: m.revision + 1,
+      ...(title !== undefined ? { title: true } : {}),
+      ...(filesChanged ? { files: after } : {}),
+    },
   });
+  if (filesChanged) await markFilesDeleted(w.ctx, await replaceMessageFiles(w, m, after));
   if (resolved)
     await syncMentions(w, { n, root: m.re ?? n, channel: m.channel }, resolved.mentions);
-  if (m.re === null && m.isTask) await onRootEdited(w, n);
   return await viewAfter(w, m, n);
 }
 
@@ -467,7 +588,11 @@ export async function deleteMessage(
   if (input.revision !== undefined && input.revision !== m.revision) {
     fail("revision_conflict", `#${n} is at revision ${m.revision}, not ${input.revision}.`);
   }
-  if (m.re === null && m.isTask) await onRootDeleted(w, n);
+  if (m.re === null && m.isTask) {
+    await onRootDeleted(w, n);
+    // Its description's history goes with it, so its files can go too.
+    await deleteDescriptionHistory(w, n);
+  }
   const seq = w.peekSeq();
   await w.db.patch("messages", m.id, {
     text: "",
@@ -482,6 +607,8 @@ export async function deleteMessage(
   });
   await w.event("message.deleted", { subject: n, channel: m.channel, payload: {} });
   await clearMentions(w, n);
+  // Its files lose this carrier; those no other message carries are deleted.
+  await markFilesDeleted(w.ctx, await replaceMessageFiles(w, m, []));
   if (m.re !== null) {
     const root = await findMessage(w.db, w.board, m.re);
     let lastReplyN = root.lastReplyN;
@@ -572,6 +699,7 @@ export async function changeLabels(
   w: BoardWrite,
   n: number,
   input: { set?: Record<string, string>; unset?: string[]; if?: Record<string, string | null> },
+  opts: { bulk?: string } = {},
 ): Promise<MessageView> {
   const m = await readableMessage(w, n);
   need(w.caller, m.channel, "label");
@@ -605,7 +733,13 @@ export async function changeLabels(
       labels: [...current.entries()].map(([key, value]) => ({ key, value })),
       version: seq,
     });
-    await w.event("labels.changed", { subject: n, channel: m.channel, payload: { set, unset } });
+    // A change to many tasks at once tags its events with the call's id (lib/tasks.ts updateTasks).
+    const tag = opts.bulk ? { bulk: opts.bulk } : {};
+    await w.event("labels.changed", {
+      subject: n,
+      channel: m.channel,
+      payload: { set, unset, ...tag },
+    });
   }
   return await viewAfter(w, m, n);
 }

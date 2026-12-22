@@ -14,7 +14,6 @@ import { addBoard, addPerson, newTest, legacyTask, type Test } from "./test/setu
 
 const board = "main";
 const SECRET = "CLASSIFIED";
-const CLAIM = "c".repeat(43);
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
@@ -500,19 +499,26 @@ describe("agents, services and mentions", () => {
     expect((await bo.query(api.board.inbox, { board })).mentions).toHaveLength(1);
   });
 
-  test("a removed service cannot replay its claim to read a private task", async () => {
+  test("a removed service no longer reads or changes a private task", async () => {
     const { t, ana } = await setup();
     await ana.mutation(api.board.createChannel, { board, path: "vault", visibility: "private" });
     const ci = await addToken(t, "service:ci", [{ channel: "*", can: ["read", "post", "label"] }]);
     await ana.mutation(api.board.addMembers, { board, path: "vault", members: ["service:ci"] });
-    await legacyTask(t, "user:ana", "vault", "secret work");
+    const task = await legacyTask(t, "user:ana", "vault", "secret work");
     const auth = { token: ci, profile: null };
-    const next = { auth, board, token: CLAIM, from: ["user:ana"] };
-    const claimed = await t.mutation(boardApi.claimNext, next);
-    expect(claimed?.task.text).toBe("secret work");
-    expect((await t.mutation(boardApi.claimNext, next))?.replayed).toBe(true);
+    const moved = await t.mutation(boardApi.updateTask, {
+      auth,
+      board,
+      id: task.id,
+      status: "in_progress",
+    });
+    expect(moved.text).toBe("secret work");
+    // A service is never assigned for starting a task: only people are.
+    expect(moved.task?.assignee).toBeNull();
     await ana.mutation(api.board.removeMember, { board, path: "vault", member: "service:ci" });
-    expect(await t.mutation(boardApi.claimNext, next)).toBeNull();
+    expect(
+      await codeOf(t.mutation(boardApi.updateTask, { auth, board, id: task.id, status: "done" })),
+    ).toBe("message_not_found");
   });
 });
 
@@ -547,19 +553,34 @@ describe("a private channel leaks nothing", () => {
     await ana.mutation(api.board.labels, { board, id: root.id, set: { kind: "secret" } });
     await ana.mutation(api.board.post, { board, channel: "vault/inner", text: SECRET + " inner" });
     const task = await legacyTask(t, "user:ana", "vault", SECRET + " task");
-    const blocked = await legacyTask(t, "user:ana", "vault", SECRET + " blocked");
     await ana.mutation(api.board.post, { board, channel: "general", text: "Public discussion" });
-    await ana.mutation(api.board.block, { board, id: blocked.id, reason: SECRET + " reason" });
     const open = (
       await ana.mutation(api.board.createTask, {
         board,
         title: "Public task",
         links: [root.id],
-        needs: [task.id],
+        blockedBy: [task.id],
       })
     ).task;
-    expect(open.task?.needs).toEqual([task.id]);
-    return { ...s, start, root, reply, task, blocked, open };
+    expect(open.task?.blockedBy).toEqual([{ id: task.id, status: "todo" }]);
+    // A file in vault, named after the secret.
+    const bytes = new TextEncoder().encode(SECRET);
+    const started = await ana.action(api.files.startUpload, {
+      board,
+      name: `${SECRET}.txt`,
+      type: "text/plain",
+      size: bytes.length,
+    });
+    if (started.state !== "pending") throw new Error("Expected a pending upload.");
+    await t.files.upload(started.fields, bytes);
+    const { file } = await ana.action(api.files.finishUpload, { id: started.id });
+    await ana.mutation(api.board.post, {
+      board,
+      channel: "vault",
+      text: SECRET + " file",
+      attachments: [file.id],
+    });
+    return { ...s, start, root, reply, task, open, file };
   }
 
   type Call = (x: Awaited<ReturnType<typeof privateBoard>>) => Promise<unknown>;
@@ -607,41 +628,54 @@ describe("a private channel leaks nothing", () => {
       labels: (x) => v(x).mutation(api.board.labels, { board, id: x.root.id, set: { a: "b" } }),
       link: (x) => v(x).mutation(api.board.link, { board, from: x.open.id, to: x.root.id }),
       unlink: (x) => v(x).mutation(api.board.unlink, { board, from: x.open.id, to: x.root.id }),
+      // Through the private thread linked to a public task, and the private roots as recent.
+      // Then from the private thread itself, which links to a public thread with a public task.
+      linkSuggestions: async (x) => {
+        const out = await v(x).query(api.board.linkSuggestions, {
+          board,
+          root: x.open.id,
+          recent: [x.root.id, x.reply.id, x.task.id],
+        });
+        expect(out).toEqual({ recent: [], related: [] });
+        const middle = (
+          await x.ana.mutation(api.board.post, { board, channel: "general", text: "Middle" })
+        ).message;
+        await x.ana.mutation(api.board.link, { board, from: x.root.id, to: middle.id });
+        await x.ana.mutation(api.board.createTask, {
+          board,
+          title: "Linked to the middle",
+          links: [middle.id],
+        });
+        expect(
+          (await x.ana.query(api.board.linkSuggestions, { board, root: x.root.id })).related,
+        ).toHaveLength(1);
+        const fromPrivate = await v(x).query(api.board.linkSuggestions, {
+          board,
+          root: x.root.id,
+        });
+        expect(fromPrivate).toEqual({ recent: [], related: [] });
+        return fromPrivate;
+      },
       createTask: (x) =>
         v(x).mutation(api.board.createTask, { board, title: "x", links: [x.root.id] }),
-      claim: (x) => v(x).mutation(api.board.claim, { board, id: x.task.id, token: CLAIM }),
-      claimNext: (x) =>
-        v(x).mutation(api.board.claimNext, { board, token: CLAIM, channel: "vault" }),
-      renew: (x) =>
-        v(x).mutation(api.board.renew, { board, id: x.task.id, epoch: 1, token: CLAIM }),
-      release: (x) =>
-        v(x).mutation(api.board.release, { board, id: x.task.id, epoch: 1, token: CLAIM }),
-      complete: (x) =>
-        v(x).mutation(api.board.complete, { board, id: x.task.id, epoch: 1, token: CLAIM }),
-      fail: (x) =>
-        v(x).mutation(api.board.fail, {
-          board,
-          id: x.task.id,
-          epoch: 1,
-          token: CLAIM,
-          reason: "r",
-        }),
-      block: (x) => v(x).mutation(api.board.block, { board, id: x.task.id, reason: "r" }),
-      unblock: (x) => v(x).mutation(api.board.unblock, { board, id: x.blocked.id }),
-      reopen: (x) => v(x).mutation(api.board.reopen, { board, id: x.task.id }),
-      assign: (x) => v(x).mutation(api.board.assign, { board, id: x.task.id, for: "user:toan" }),
-      needs: async (x) => {
+      updateTask: (x) =>
+        v(x).mutation(api.board.updateTask, { board, id: x.task.id, status: "done" }),
+      setBlockers: async (x) => {
         expect(
           await codeOf(
-            v(x).mutation(api.board.needs, { board, id: x.open.id, needs: [x.task.id] }),
+            v(x).mutation(api.board.setBlockers, { board, id: x.open.id, add: [x.task.id] }),
           ),
         ).toBe("invalid_needs");
-        return await v(x).mutation(api.board.needs, { board, id: x.task.id, needs: [] });
+        return await v(x).mutation(api.board.setBlockers, { board, id: x.task.id, add: [] });
       },
-      cancel: (x) => v(x).mutation(api.board.cancel, { board, id: x.task.id, reason: "r" }),
+      updateTasks: (x) =>
+        v(x).mutation(api.board.updateTasks, {
+          board,
+          updates: [{ id: x.task.id, status: "done" }],
+        }),
       threads: (x) => v(x).query(api.board.threads, { board, channel: "vault" }),
       thread: (x) => v(x).query(api.board.thread, { board, id: x.reply.id }),
-      tasks: (x) => v(x).query(api.board.tasks, { board, state: "all" }),
+      tasks: (x) => v(x).query(api.board.tasks, { board, status: "all" }),
       activity: (x) => v(x).query(api.board.activity, { board, all: true }),
       inbox: (x) => v(x).query(api.board.inbox, { board }),
       channelInfo: async (x) => {
@@ -705,43 +739,73 @@ describe("a private channel leaks nothing", () => {
           board,
           tasks: [{ text: "x", links: [x.root.id] }],
         }),
-      claim: (x) => x.t.mutation(b.claim, { auth: auth(x), board, id: x.task.id, token: CLAIM }),
-      claimNext: (x) => x.t.mutation(b.claimNext, { auth: auth(x), board, token: CLAIM }),
-      renew: (x) =>
-        x.t.mutation(b.renew, { auth: auth(x), board, id: x.task.id, epoch: 1, token: CLAIM }),
-      release: (x) =>
-        x.t.mutation(b.release, { auth: auth(x), board, id: x.task.id, epoch: 1, token: CLAIM }),
-      complete: (x) =>
-        x.t.mutation(b.complete, { auth: auth(x), board, id: x.task.id, epoch: 1, token: CLAIM }),
-      fail: (x) =>
-        x.t.mutation(b.fail, {
+      updateTask: (x) =>
+        x.t.mutation(b.updateTask, { auth: auth(x), board, id: x.task.id, status: "done" }),
+      setBlockers: (x) =>
+        x.t.mutation(b.setBlockers, { auth: auth(x), board, id: x.open.id, add: [x.task.id] }),
+      updateTasks: (x) =>
+        x.t.mutation(b.updateTasks, {
+          auth: auth(x),
+          board,
+          updates: [{ id: x.task.id, status: "done" }],
+        }),
+      description: (x) => x.t.query(b.description, { auth: auth(x), board, id: x.task.id }),
+      saveDescription: (x) =>
+        x.t.action(b.saveDescription, {
           auth: auth(x),
           board,
           id: x.task.id,
-          epoch: 1,
-          token: CLAIM,
-          reason: "r",
+          text: "x",
+          revision: 0,
         }),
-      block: (x) => x.t.mutation(b.block, { auth: auth(x), board, id: x.task.id, reason: "r" }),
-      unblock: (x) => x.t.mutation(b.unblock, { auth: auth(x), board, id: x.blocked.id }),
-      reopen: (x) => x.t.mutation(b.reopen, { auth: auth(x), board, id: x.task.id }),
-      assign: (x) => x.t.mutation(b.assign, { auth: auth(x), board, id: x.task.id, for: null }),
-      needs: (x) =>
-        x.t.mutation(b.needs, { auth: auth(x), board, id: x.open.id, needs: [x.task.id] }),
-      cancel: (x) => x.t.mutation(b.cancel, { auth: auth(x), board, id: x.task.id, reason: "r" }),
+      descriptionVersions: (x) =>
+        x.t.query(b.descriptionVersions, { auth: auth(x), board, id: x.task.id }),
+      descriptionVersion: (x) =>
+        x.t.query(b.descriptionVersion, { auth: auth(x), board, id: x.task.id, version: "1" }),
+      ask: (x) => x.t.mutation(b.ask, { auth: auth(x), board, id: x.task.id, question: "?" }),
       channels: (x) => x.t.query(b.channels, { auth: auth(x), board }),
       threads: (x) => x.t.query(b.threads, { auth: auth(x), board }),
       thread: (x) => x.t.query(b.thread, { auth: auth(x), board, id: x.root.id }),
-      tasks: (x) => x.t.query(b.tasks, { auth: auth(x), board, state: "all" }),
+      tasks: (x) => x.t.query(b.tasks, { auth: auth(x), board, status: "all" }),
       activity: (x) => x.t.query(b.activity, { auth: auth(x), board, all: true }),
       events: (x) =>
         x.t.query(b.events, { auth: auth(x), board, after: x.start, all: true, limit: 200 }),
       inbox: (x) => x.t.query(b.inbox, { auth: auth(x), board }),
+      search: (x) => x.t.query(b.search, { auth: auth(x), board, q: SECRET }),
+      startUpload: (x) =>
+        x.t.action(b.startUpload, {
+          auth: auth(x),
+          board,
+          name: "a.txt",
+          type: "text/plain",
+          size: 1,
+        }),
+      finishUpload: (x) => x.t.action(b.finishUpload, { auth: auth(x), board, id: x.file.id }),
+      fileLink: (x) => x.t.query(b.fileLink, { auth: auth(x), board, id: x.file.id }),
+      listFiles: async (x) => {
+        expect(
+          await codeOf(x.t.query(b.listFiles, { auth: auth(x), board, channel: "vault" })),
+        ).toBe("channel_not_found");
+        const all = await x.t.query(b.listFiles, { auth: auth(x), board });
+        expect(all.files).toEqual([]);
+        return all;
+      },
     };
   }
 
   /** Errors that say "not found" or "taken", never "forbidden": nothing about what is inside. */
-  const HIDING = new Set(["channel_not_found", "message_not_found", "conflict", "invalid_needs"]);
+  const HIDING = new Set([
+    "channel_not_found",
+    "message_not_found",
+    "file_not_found",
+    "conflict",
+    "invalid_needs",
+  ]);
+  /** Calls refused for every caller of their kind before they read anything. */
+  const REFUSED_BEFORE_READING: Record<string, string> = {
+    // Only a task run asks for input (ask_for_input, D150).
+    ask: "forbidden",
+  };
 
   /** Runs every call, checks nothing private came back, and returns each call's error code. */
   async function expectNoLeak(
@@ -752,7 +816,9 @@ describe("a private channel leaks nothing", () => {
     for (const [name, call] of Object.entries(calls)) {
       const out = await outcome(call(x));
       if ("code" in out) {
-        expect(HIDING, `${name} failed with ${out.code}`).toContain(out.code);
+        if (REFUSED_BEFORE_READING[name] !== out.code) {
+          expect(HIDING, `${name} failed with ${out.code}`).toContain(out.code);
+        }
         codes[name] = out.code;
         continue;
       }
@@ -761,7 +827,7 @@ describe("a private channel leaks nothing", () => {
       expect(json, `${name} returned private text`).not.toContain(SECRET);
       expect(json, `${name} returned the private channel`).not.toMatch(/"(channel|path)":"vault/);
       expect(json, `${name} returned a private task number`).not.toContain(
-        `"needs":["${x.task.id}"]`,
+        `"blockedBy":[{"id":"${x.task.id}"`,
       );
     }
     return codes;
@@ -784,16 +850,20 @@ describe("a private channel leaks nothing", () => {
     unlink: "message_not_found",
     createTask: "message_not_found",
     createBatch: "message_not_found",
-    claim: "message_not_found",
-    renew: "message_not_found",
-    release: "message_not_found",
-    complete: "message_not_found",
-    fail: "message_not_found",
-    block: "message_not_found",
-    unblock: "message_not_found",
-    reopen: "message_not_found",
-    assign: "message_not_found",
-    cancel: "message_not_found",
+    updateTask: "message_not_found",
+  };
+
+  /** The HTTP API's calls only a task run may make (D150). */
+  const API_STUBS = {
+    ask: "forbidden",
+  };
+
+  /** The task description's routes (D153): a hidden task reads as missing. */
+  const DESCRIPTION = {
+    description: "message_not_found",
+    saveDescription: "message_not_found",
+    descriptionVersions: "message_not_found",
+    descriptionVersion: "message_not_found",
   };
 
   test("covers every public viewer function and every HTTP API function", () => {
@@ -822,7 +892,7 @@ describe("a private channel leaks nothing", () => {
     const { createBatch: _apiOnly, ...viewerWrites } = HIDDEN_WRITES;
     expect(await expectNoLeak(x, viewerCalls())).toEqual({
       ...viewerWrites,
-      needs: "message_not_found",
+      setBlockers: "message_not_found",
       markThreadRead: "message_not_found",
     });
     // Nothing was written for the owner in vault, and the private task is unchanged.
@@ -835,17 +905,38 @@ describe("a private channel leaks nothing", () => {
     const mentions = await x.t.run(async (db) => await db.many(sql`select * from mentions`));
     expect(mentions).toHaveLength(0);
     const task = await x.ana.query(api.board.thread, { board, id: x.task.id });
-    expect(task?.root.task?.state).toBe("ready");
+    expect(task?.root.task?.status).toBe("todo");
     expect(
       (await x.ana.query(api.board.channelInfo, { board, path: "vault" }))?.membership.memberCount,
     ).toBe(2);
-    // The public task's needs keep the private task for members only, and its readying cause
-    // does not name it.
+    // The public task's blockers keep the private task for members only, its history too.
+    // Others see that a private task blocks it, with its status, never its number or title.
     const forOwner = await x.toan.query(api.board.thread, { board, id: x.open.id });
-    expect(forOwner?.root.task?.needs).toEqual([]);
+    expect(forOwner?.root.task?.blockedBy).toEqual([]);
+    expect(forOwner?.root.task?.privateBlockers).toBe(1);
     expect(forOwner?.needs).toEqual([]);
+    expect(forOwner?.privateNeeds).toEqual([{ status: "todo" }]);
+    expect(JSON.stringify(forOwner?.taskEvents)).not.toContain(`"${x.task.id}"`);
+    expect(
+      (await x.toan.query(api.board.tasks, { board, blocked: true })).tasks.map((r) => r.root.id),
+    ).toEqual([x.open.id]);
     const forAna = await x.ana.query(api.board.thread, { board, id: x.open.id });
-    expect(forAna?.root.task?.needs).toEqual([x.task.id]);
+    expect(forAna?.root.task?.blockedBy).toEqual([{ id: x.task.id, status: "todo" }]);
+    expect(forAna?.root.task?.privateBlockers).toBeUndefined();
+    expect(forAna?.privateNeeds).toEqual([]);
+  });
+
+  test("a public blocker's private dependents show to others as statuses only", async () => {
+    const x = await privateBoard();
+    const blocker = (await x.ana.mutation(api.board.createTask, { board, title: "Blocker" })).task;
+    await x.ana.mutation(api.board.setBlockers, { board, id: x.task.id, add: [blocker.id] });
+    const forOwner = await x.toan.query(api.board.thread, { board, id: blocker.id });
+    expect(forOwner?.dependents).toEqual([]);
+    expect(forOwner?.privateDependents).toEqual([{ status: "todo" }]);
+    expect(JSON.stringify(forOwner)).not.toContain(SECRET);
+    const forAna = await x.ana.query(api.board.thread, { board, id: blocker.id });
+    expect(forAna?.dependents.map((d) => d.id)).toEqual([x.task.id]);
+    expect(forAna?.privateDependents).toEqual([]);
   });
 
   test("to the owner's personal token with an agent profile", async () => {
@@ -858,7 +949,11 @@ describe("a private channel leaks nothing", () => {
       ),
     ).toEqual({
       ...HIDDEN_WRITES,
-      needs: "invalid_needs",
+      ...API_STUBS,
+      ...DESCRIPTION,
+      setBlockers: "invalid_needs",
+      finishUpload: "file_not_found",
+      fileLink: "file_not_found",
     });
   });
 
@@ -874,7 +969,11 @@ describe("a private channel leaks nothing", () => {
       ),
     ).toEqual({
       ...HIDDEN_WRITES,
-      needs: "invalid_needs",
+      ...API_STUBS,
+      ...DESCRIPTION,
+      setBlockers: "invalid_needs",
+      finishUpload: "file_not_found",
+      fileLink: "file_not_found",
     });
   });
 
@@ -887,10 +986,9 @@ describe("a private channel leaks nothing", () => {
     expect(search.length).toBeGreaterThan(0);
   });
 
-  test("completing a private need readies the public task without naming it", async () => {
+  test("finishing a private blocker moves nothing on the public task", async () => {
     const x = await privateBoard();
-    await x.ana.mutation(api.board.claim, { board, id: x.task.id, token: CLAIM });
-    await x.ana.mutation(api.board.complete, { board, id: x.task.id, epoch: 1, token: CLAIM });
+    await x.ana.mutation(api.board.updateTask, { board, id: x.task.id, status: "done" });
     const token = await addToken(x.t, "user:toan");
     const events = await x.t.query(boardApi.events, {
       auth: { token, profile: null },
@@ -898,7 +996,12 @@ describe("a private channel leaks nothing", () => {
       after: x.start,
       limit: 200,
     });
-    const ready = events.events.find((e) => e.type === "task.ready" && e.subject === x.open.id);
-    expect(ready?.cause).toBe("need_completed");
+    expect(events.events.filter((e) => e.subject === x.open.id).map((e) => e.type)).toEqual([
+      "message.posted",
+      "task.created",
+    ]);
+    const open = await x.ana.query(api.board.thread, { board, id: x.open.id });
+    expect(open?.root.task?.status).toBe("todo");
+    expect(open?.root.task?.blockedBy).toEqual([{ id: x.task.id, status: "done" }]);
   });
 });

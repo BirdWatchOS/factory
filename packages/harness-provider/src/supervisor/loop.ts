@@ -136,6 +136,7 @@ const ERRORS = {
 const MESSAGES = {
   unchecked: "The order could not be checked.",
   sealed: "The API key in the order could not be opened.",
+  sealedBoard: "The task run's token in the order could not be opened.",
   auth: "Claude Code's subscription login on this machine is missing or has ended. Sign in again in Settings, under Machines.",
   oldUnit: "The session's earlier runner did not stop.",
   folder: "The session's folder could not be made.",
@@ -427,6 +428,14 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
         : null;
       if (!apiKey) return fail("startup", MESSAGES.sealed);
     }
+    // A task run's token, sealed like the API key (parseMachineOrder: never with the API key).
+    let boardToken: string | null = null;
+    if (order.board) {
+      boardToken = order.sealedBoardToken
+        ? openSealed(keys.seal, order.sealedBoardToken, order.orderKey)
+        : null;
+      if (!boardToken || apiKey !== null) return fail("startup", MESSAGES.sealedBoard);
+    }
     if (!(await checkGuard(true))) return fail("startup", ERRORS.guard);
 
     const version = order.runnerVersion;
@@ -472,7 +481,12 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
 
     let envText: string;
     try {
-      envText = runnerEnvFile({ redisUrl: config.redisUrl, redisToken: config.redisToken, apiKey });
+      envText = runnerEnvFile({
+        redisUrl: config.redisUrl,
+        redisToken: config.redisToken,
+        apiKey,
+        boardToken,
+      });
     } catch {
       return fail("startup", MESSAGES.setting);
     }
