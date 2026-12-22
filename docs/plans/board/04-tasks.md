@@ -315,8 +315,10 @@ selection.
 - The web app's Undo is one more call with each task's previous values and, as expect values (or
   label `if` values), what the change set, so a task someone changed since stays as it is and is
   named in the toast. Mod+Z gives the same Undo from the moment of the change, while it is still
-  being saved (the Undo then waits for the answer), until its toast closes. The toast's Undo
-  button still works while the toast fades out.
+  being saved (the earlier values show at once, and the Undo's call waits for the answer), until
+  its toast closes. The toast's Undo button still works while the toast fades out. When Mod+Z
+  comes while the change is being saved and the server then saves none of it, the failure shows
+  without Retry.
 - A run token may not call it.
 
 ## Edits and deletes

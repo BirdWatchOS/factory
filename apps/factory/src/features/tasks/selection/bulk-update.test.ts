@@ -4,6 +4,10 @@ import type { MessageView, TaskView } from "~/lib/board";
 
 const toasts = vi.hoisted(() => ({ add: vi.fn(), close: vi.fn() }));
 const sendMutation = vi.hoisted(() => vi.fn());
+/** The page: each task's priority as the cache last showed it. */
+const page = vi.hoisted(() => new Map<string, string>());
+/** How each Undo press's earlier values ended: kept (true) or put back (false). */
+const ends = vi.hoisted(() => [] as boolean[]);
 
 vi.mock("@birdwatch/factory-ui/src/components/toast", () => ({ toastManager: toasts }));
 vi.mock("@tanstack/react-query", () => ({ useQueryClient: () => ({}) }));
@@ -15,13 +19,25 @@ vi.mock("~/data/queries", () => ({
 vi.mock("~/features/chat/queries", () => ({ useActorNames: () => new Map() }));
 vi.mock("~/data/optimistic", async (importOriginal) => ({
   ...(await importOriginal<typeof import("~/data/optimistic")>()),
-  setTasksEverywhere: () => {},
+  setTasksEverywhere: (
+    _store: unknown,
+    _board: string,
+    views: { id: string; task: { priority: string } }[],
+  ) => {
+    for (const view of views) page.set(view.id, view.task.priority);
+  },
   findMessages: () => new Map(),
+}));
+vi.mock("~/data/writes", () => ({
+  holdOptimistic: (_client: unknown, update: (store: unknown) => void) => {
+    update({});
+    return (keep: boolean) => ends.push(keep);
+  },
 }));
 
 import { NOTHING_TO_UNDO, useBulkUpdate } from "./bulk-update";
 import { runPendingUndo } from "./selection";
-import { UNDO_NOTICE_ID } from "../undo";
+import { UNDO_NOTICE_ID_PREFIX } from "../undo";
 
 function task(id: string, patch: Partial<TaskView> = {}): MessageView {
   const view = {
@@ -65,8 +81,14 @@ const calls: Call[] = [];
 
 /** The server: each call waits until the test answers it; by default every task changes. */
 sendMutation.mockImplementation(
-  (_client: unknown, _fn: unknown, args: { updates: Update[] }) =>
+  (
+    _client: unknown,
+    _fn: unknown,
+    args: { updates: Update[] },
+    optimistic?: (store: unknown) => void,
+  ) =>
     new Promise((resolve) => {
+      optimistic?.({});
       calls.push({
         updates: args.updates,
         answer: (results) =>
@@ -99,14 +121,29 @@ function changeToast() {
 function notices() {
   return toasts.add.mock.calls
     .map(([options]) => options as { id?: string; title: string })
-    .filter((options) => options.id === UNDO_NOTICE_ID);
+    .filter((options) => options.id?.startsWith(UNDO_NOTICE_ID_PREFIX));
 }
+
+/** The toasts that show, by id: closing one runs its onClose, as the toast manager does. */
+const open = new Map<string, { onClose?: () => void }>();
 
 beforeEach(() => {
   calls.length = 0;
+  page.clear();
+  ends.length = 0;
+  for (const id of open.keys()) toasts.close(id);
   toasts.add.mockReset();
-  toasts.add.mockImplementation(() => `toast-${toasts.add.mock.calls.length}`);
+  toasts.add.mockImplementation((options: { id?: string; onClose?: () => void }) => {
+    const id = options.id ?? `toast-${toasts.add.mock.calls.length}`;
+    open.set(id, options);
+    return id;
+  });
   toasts.close.mockReset();
+  toasts.close.mockImplementation((id: string) => {
+    const options = open.get(id);
+    open.delete(id);
+    options?.onClose?.();
+  });
   runPendingUndo();
 });
 
@@ -150,18 +187,42 @@ describe("Undo after changing many tasks at once", () => {
 
   it("Mod+Z while the change is still being saved waits for it, then undoes it", async () => {
     useBulkUpdate()("main", roots, { priority: "low" });
+    expect(page.get("148")).toBe("low");
     expect(runPendingUndo()).toBe(true);
+    // The earlier values show at once, before the change has been saved.
+    expect(Object.fromEntries(page)).toEqual({ "148": "high", "139": "none" });
     await flush();
     // Nothing goes out before the server has answered the change.
     expect(calls).toHaveLength(1);
     calls[0]!.answer();
     await flush();
     expect(calls[1]!.updates.map((u) => u.expectPriority)).toEqual(["low", "low"]);
+    // The server's answer to the change does not put the change back on the page.
+    expect(Object.fromEntries(page)).toEqual({ "148": "high", "139": "none" });
     // No change toast with an Undo that would do nothing.
     expect(toasts.add.mock.calls.some(([options]) => options.actionProps)).toBe(false);
     calls[1]!.answer();
     await flush();
     expect(notices().map((n) => n.title)).toEqual(["Undone for 2 tasks."]);
+    expect(ends).toEqual([true]);
+  });
+
+  it("Mod+Z while the change is being saved, and then nothing saves: no Retry", async () => {
+    useBulkUpdate()("main", roots, { priority: "low" });
+    expect(runPendingUndo()).toBe(true);
+    calls[0]!.answer(
+      roots.map((root) => ({
+        id: root.id,
+        ok: false,
+        error: { code: "forbidden", message: `You can't change #${root.id}.` },
+      })),
+    );
+    await flush();
+    expect(calls).toHaveLength(1);
+    const last = toasts.add.mock.calls.at(-1)![0] as { type: string; actionProps?: unknown };
+    expect(last.type).toBe("error");
+    expect(last.actionProps).toBeUndefined();
+    expect(notices()).toEqual([]);
   });
 
   it("Mod+Z undoes the newest change, not an earlier one still on screen", async () => {
@@ -205,7 +266,7 @@ describe("Undo after changing many tasks at once", () => {
     expect(notices().map((n) => n.title)).toEqual([NOTHING_TO_UNDO]);
   });
 
-  it("shows every Undo's result in the one notice, so repeated Undos replace it", async () => {
+  it("replaces an earlier success notice with a new one, so it is announced again", async () => {
     const update = useBulkUpdate();
     for (const priority of ["low", "medium"] as const) {
       update("main", roots, { priority });
@@ -216,7 +277,31 @@ describe("Undo after changing many tasks at once", () => {
       calls.at(-1)!.answer();
       await flush();
     }
-    expect(notices()).toHaveLength(2);
-    expect(new Set(notices().map((n) => n.id))).toEqual(new Set([UNDO_NOTICE_ID]));
+    const [first, second] = notices();
+    expect(first!.title).toBe(second!.title);
+    expect(first!.id).not.toBe(second!.id);
+    expect(toasts.close).toHaveBeenCalledWith(first!.id);
+    expect(open.has(second!.id!)).toBe(true);
+  });
+
+  it("shows an Undo's notice only once a newer change toast with Undo has closed", async () => {
+    const update = useBulkUpdate();
+    update("main", roots, { priority: "low" });
+    calls[0]!.answer();
+    await flush();
+    changeToast().press();
+    await flush();
+    // The next change is made before the first Undo has been answered.
+    update("main", roots, { priority: "medium" });
+    calls[2]!.answer();
+    await flush();
+    calls[1]!.answer();
+    await flush();
+    const medium = changeToast();
+    // The notice would cover the Medium toast's Undo button: it waits.
+    expect(notices()).toEqual([]);
+    medium.press();
+    await flush();
+    expect(notices().map((n) => n.title)).toEqual(["Undone for 2 tasks."]);
   });
 });

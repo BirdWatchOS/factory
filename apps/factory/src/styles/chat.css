@@ -270,21 +270,13 @@
 
 /* Streamdown's highlighted code block: one bordered card with a quiet header. The description
    editor draws its code blocks in the same frame (code-block-frame.tsx), so the same rules apply.
-   The card is solid: --muted over the row's colour (--row-bg, set by a hovered or selected
-   message or a topic card, and by a changed run in the description history) over the page's
-   --background, held in --code-block-paint. Its line numbers' strip (below) paints the same
-   layers, so the strip matches the block on every surface: in dark mode --muted is 3% white,
-   nearly clear, and a strip that guessed what lies under the block (the page's grain, which a
-   window or the thread panel does not have) showed as a lighter box. In light mode --muted is
-   solid, so the block looks as it did. */
+   The card is --muted, which in dark mode is 3% white over whatever lies under the block: the
+   page and its grain, a hovered row, a field's tint or the warning flash of a message jumped to. */
 :is(.chat-markdown, .description-editor) [data-streamdown="code-block"] {
-  --code-block-paint:
-    linear-gradient(var(--muted), var(--muted)),
-    linear-gradient(var(--row-bg, transparent), var(--row-bg, transparent)), var(--background);
   gap: 0;
   border: 1px solid var(--contrast-border);
   border-radius: 0.5rem;
-  background: var(--code-block-paint);
+  background: var(--muted);
   padding: 0;
 }
 
@@ -339,8 +331,13 @@
    start padding so no code shows beside it (a sticky box keeps clear of its scroller's padding,
    so its inset reaches back by the padding too). The width and gap stay as Streamdown's (1.5rem
    and 1rem after it). A file's card has its own rules below.
-   The number's box must be solid, or the code scrolled under it shows through: it paints the
-   block's own layers (--code-block-paint, above), so it is the block's colour exactly. */
+   The number's box must be solid, or the code scrolled under it shows through. In dark mode the
+   block's --muted is nearly clear, so the box paints what the block shows: --muted over the row's
+   colour (--row-bg, set by a hovered or selected message or a topic card, and by a changed run in
+   the description history) over what lies under the row, --code-block-under. That is the page's
+   grain (theme.css) and its --background, unless a surface without the grain sets it: the thread
+   panel and the description history window set it to --background alone. In light mode --muted
+   is solid, so the box looks as the block does. */
 /* The body's scroll bar is the pre's, as the editor's code block keeps it (the same height). */
 .chat-markdown:not(.file-text-body *) [data-streamdown="code-block-body"] {
   scrollbar-width: thin;
@@ -362,7 +359,10 @@
   width: 1.5rem;
   margin-inline: -0.9rem 0;
   padding-inline: 0.9rem 1rem;
-  background: var(--code-block-paint);
+  background:
+    linear-gradient(var(--muted), var(--muted)),
+    linear-gradient(var(--row-bg, transparent), var(--row-bg, transparent)),
+    var(--code-block-under, var(--surface-grain) 0 0 / var(--surface-grain-size), var(--background));
 }
 
 /* A text file's first lines in its card (features/files/text-preview.tsx): the code block

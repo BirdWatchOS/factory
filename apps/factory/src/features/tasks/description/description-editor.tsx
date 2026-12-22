@@ -77,7 +77,7 @@ import {
   refreshFileImages,
   validDoc,
 } from "./extensions";
-import { applyCodeScroll, CODE_BLOCK, type CodeCarry } from "./code-carry";
+import { applyCodeScroll, CODE_BLOCK, CODE_BLOCK_BUTTONS, type CodeCarry } from "./code-carry";
 import { descriptionImageUrl } from "./description-view";
 import { createFileInserter, type FileInserter } from "./file-image";
 import { mergeDescriptions } from "./merge";
@@ -287,14 +287,26 @@ function visibleCodePosition(view: EditorView, pre: HTMLElement): number | null 
   return null;
 }
 
-/** Takes over the read-only view's code blocks: their scroll, and focus (keepCode). */
+/**
+ * Takes over the read-only view's code blocks: their scroll, and focus (keepCode). Focus on a
+ * block's Download or Copy goes to the editor's same button; focus on its code puts the caret in
+ * the code.
+ */
 function keepCodeBlocks(editor: Editor, carry: CodeCarry, focus: boolean): void {
   if (editor.isDestroyed) return;
-  const pres = [...editor.view.dom.querySelectorAll(CODE_BLOCK)].map((block) =>
-    block.querySelector<HTMLPreElement>("pre"),
-  );
-  const pre = applyCodeScroll(pres, carry);
-  if (!focus || !pre) return;
+  const blocks = [...editor.view.dom.querySelectorAll(CODE_BLOCK)];
+  const pres = blocks.map((block) => block.querySelector<HTMLPreElement>("pre"));
+  applyCodeScroll(pres, carry);
+  if (!focus || !carry.focus) return;
+  const block = blocks[carry.focus.block];
+  if (!block) return;
+  if (carry.focus.button !== null) {
+    const buttons = block.querySelectorAll<HTMLElement>(CODE_BLOCK_BUTTONS);
+    buttons[carry.focus.button]?.focus({ preventScroll: true });
+    return;
+  }
+  const pre = pres[carry.focus.block];
+  if (!pre) return;
   // The code's own element is the node's content: its start is the code's first character.
   const code = pre.querySelector("code");
   const pos =

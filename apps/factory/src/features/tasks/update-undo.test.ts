@@ -5,11 +5,26 @@ import type { MessageView, TaskView } from "~/lib/board";
 
 const toasts = vi.hoisted(() => ({ add: vi.fn(), close: vi.fn() }));
 const sendMutation = vi.hoisted(() => vi.fn());
+/** The page: what each task's optimistic patch set, newest last. */
+const patches = vi.hoisted(() => [] as Record<string, unknown>[]);
+/** How each Undo press's earlier values ended: kept (true) or put back (false). */
+const ends = vi.hoisted(() => [] as boolean[]);
 
 vi.mock("@birdwatch/factory-ui/src/components/toast", () => ({ toastManager: toasts }));
 vi.mock("@tanstack/react-query", () => ({ useQueryClient: () => ({}) }));
 vi.mock("~/data/mutations", () => ({ sendMutation, useBoardMutation: vi.fn() }));
 vi.mock("~/data/local-store", () => ({ cacheStore: () => ({ getAllQueries: () => [] }) }));
+vi.mock("~/data/optimistic", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("~/data/optimistic")>()),
+  patchTaskEverywhere: (_store: unknown, _board: string, _id: string, change: object) =>
+    patches.push({ ...change }),
+}));
+vi.mock("~/data/writes", () => ({
+  holdOptimistic: (_client: unknown, update: (store: unknown) => void) => {
+    update({});
+    return (keep: boolean) => ends.push(keep);
+  },
+}));
 vi.mock("~/data/queries", () => ({
   useMe: () => ({ actor: "user:ana", principal: "user:ana", name: "Ana", handle: "ana" }),
 }));
@@ -20,7 +35,7 @@ vi.mock("./task-keys", () => ({
 }));
 
 import { useUpdateTask } from "./mutations";
-import { UNDO_NOTICE_ID } from "./undo";
+import { UNDO_NOTICE_ID_PREFIX } from "./undo";
 
 const root = {
   id: "12",
@@ -53,8 +68,14 @@ interface Call {
 const calls: Call[] = [];
 
 sendMutation.mockImplementation(
-  (_client: unknown, _fn: unknown, args: Record<string, unknown>) =>
+  (
+    _client: unknown,
+    _fn: unknown,
+    args: Record<string, unknown>,
+    optimistic?: (store: unknown, args: Record<string, unknown>) => void,
+  ) =>
     new Promise((resolve, reject) => {
+      optimistic?.({}, args);
       calls.push({
         args,
         resolve: (patch) =>
@@ -79,22 +100,39 @@ function undoButton() {
 function notices() {
   return toasts.add.mock.calls
     .map(([options]) => options as { id?: string; title: string })
-    .filter((options) => options.id === UNDO_NOTICE_ID)
+    .filter((options) => options.id?.startsWith(UNDO_NOTICE_ID_PREFIX))
     .map((options) => options.title);
 }
+
+/** The toasts that show, by id: closing one runs its onClose, as the toast manager does. */
+const open = new Map<string, { onClose?: () => void }>();
 
 beforeEach(() => {
   vi.stubGlobal("navigator", { onLine: true });
   calls.length = 0;
+  patches.length = 0;
+  ends.length = 0;
+  for (const id of open.keys()) toasts.close(id);
   toasts.add.mockReset();
-  toasts.add.mockImplementation(() => "toast");
-  toasts.close.mockReset();
+  toasts.add.mockImplementation((options: { id?: string; onClose?: () => void }) => {
+    const id = options.id ?? `toast-${toasts.add.mock.calls.length}`;
+    open.set(id, options);
+    return id;
+  });
+  toasts.close.mockImplementation((id: string) => {
+    const options = open.get(id);
+    open.delete(id);
+    options?.onClose?.();
+  });
 });
 
 describe("Undo of one task change", () => {
   it("pressed while the change is still being saved, waits for it and is not refused", async () => {
     useUpdateTask()(root, { priority: "low" });
+    expect(patches).toEqual([{ priority: "low" }]);
     undoButton()();
+    // The earlier value shows at once, before the change has been saved.
+    expect(patches.at(-1)).toEqual({ priority: "high" });
     await flush();
     expect(calls).toHaveLength(1);
     calls[0]!.resolve();
@@ -105,6 +143,10 @@ describe("Undo of one task change", () => {
       priority: "high",
       expectPriority: "low",
     });
+    expect(ends).toEqual([]);
+    calls[1]!.resolve();
+    await flush();
+    expect(ends).toEqual([true]);
   });
 
   it("runs once on a double click", async () => {
@@ -142,6 +184,8 @@ describe("Undo of one task change", () => {
     );
     await flush();
     expect(notices()).toEqual(["Someone changed #12 since; not undone."]);
+    // The page shows the change again.
+    expect(ends).toEqual([false]);
   });
 
   it("says so when the server did not make the change", async () => {

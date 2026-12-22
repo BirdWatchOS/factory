@@ -1,15 +1,18 @@
 import { describe, expect, it } from "vitest";
 
-import { applyCodeScroll, readCodeCarry, type Scroller } from "./code-carry";
+import { applyCodeScroll, CODE_BLOCK_BUTTONS, readCodeCarry, type Scroller } from "./code-carry";
 
-/** A code block of the read-only view: its body scrolls. */
+/** A code block of the read-only view: its body scrolls; Download and Copy are its buttons. */
 function block(left: number, top = 0) {
   const body: Scroller = { scrollLeft: left, scrollTop: top };
   const pre: Scroller = { scrollLeft: 0, scrollTop: 0 };
+  const download: Scroller = { scrollLeft: 0, scrollTop: 0 };
+  const copy: Scroller = { scrollLeft: 0, scrollTop: 0 };
   return {
     body,
-    querySelectorAll: () => [body, pre],
-    contains: (other: unknown) => other === body || other === pre,
+    copy,
+    querySelectorAll: (selector: string) =>
+      selector === CODE_BLOCK_BUTTONS ? [download, copy] : [body, pre],
   };
 }
 
@@ -22,8 +25,15 @@ describe("the read-only view's code blocks handed to the editor", () => {
         { left: 80, top: 0 },
         { left: 0, top: 12 },
       ],
-      focus: 1,
+      focus: { block: 1, button: null },
     });
+  });
+
+  it("keep a focused Download or Copy as that button, not as the code", () => {
+    const blocks = [block(0), block(40)];
+    expect(readCodeCarry(blocks, blocks[1]!.copy)?.focus).toEqual({ block: 1, button: 1 });
+    // Focus elsewhere in the page is no block's.
+    expect(readCodeCarry(blocks, { scrollLeft: 0, scrollTop: 0 })?.focus).toBeNull();
   });
 
   it("hand over nothing when no block is scrolled or focused", () => {
@@ -31,21 +41,22 @@ describe("the read-only view's code blocks handed to the editor", () => {
     expect(readCodeCarry([], null)).toBeNull();
   });
 
-  it("scroll the editor's code as it was, and name the block to focus", () => {
+  it("scroll the editor's code as it was", () => {
     const pres: Scroller[] = [
       { scrollLeft: 0, scrollTop: 0 },
       { scrollLeft: 0, scrollTop: 0 },
     ];
-    const focus = applyCodeScroll(pres, {
+    applyCodeScroll(pres, {
       scroll: [
         { left: 0, top: 0 },
         { left: 80, top: 0 },
       ],
-      focus: 1,
+      focus: { block: 1, button: null },
     });
     expect(pres[1]!.scrollLeft).toBe(80);
-    expect(focus).toBe(pres[1]);
     // A block the editor does not have is left out.
-    expect(applyCodeScroll([null], { scroll: [{ left: 5, top: 0 }], focus: 0 })).toBeNull();
+    expect(() =>
+      applyCodeScroll([null], { scroll: [{ left: 5, top: 0 }], focus: null }),
+    ).not.toThrow();
   });
 });
