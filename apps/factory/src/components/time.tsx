@@ -1,6 +1,6 @@
 // Times on screen use the browser's time zone (lib/time.ts). The clock shows the time of day.
 // Relative times update once a minute. Both can show the full date and time in a tooltip.
-import { SharedTooltipTrigger } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/shared-tooltip";
+import { ListTooltipTrigger } from "~/components/list-tooltip";
 import { useNowMinute } from "@birdwatch/factory-ui/src/vendor/t3code/hooks/useNowMinute";
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
 
@@ -32,7 +32,7 @@ export function ClockTime({
     </time>
   );
   if (!tooltip) return time;
-  return <SharedTooltipTrigger label={formatFull(at, zone)} render={time} />;
+  return <ListTooltipTrigger label={formatFull(at, zone)} render={time} />;
 }
 
 /** "now", "3m", "2h", "5d", then a date. Updates every minute; the full date is in a tooltip. */
@@ -58,5 +58,5 @@ export function RelativeTime({
     </time>
   );
   if (!tooltip) return time;
-  return <SharedTooltipTrigger label={formatFull(at, zone)} render={time} />;
+  return <ListTooltipTrigger label={formatFull(at, zone)} render={time} />;
 }

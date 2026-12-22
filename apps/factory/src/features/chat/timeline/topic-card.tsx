@@ -18,7 +18,7 @@ import {
   TableIcon,
 } from "lucide-react";
 import { memo, useMemo } from "react";
-import { SharedTooltipTrigger } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/shared-tooltip";
+import { ListTooltipTrigger } from "~/components/list-tooltip";
 
 import { ActorName } from "~/components/actor-name";
 import { Avatar, AvatarStack } from "~/components/avatar";
@@ -131,14 +131,14 @@ export const TopicCard = memo(function TopicCard({
             <span className="line-clamp-2 min-w-0 flex-1">
               {root.deleted ? "Deleted thread" : title}
             </span>
-            <SharedTooltipTrigger
+            <ListTooltipTrigger
               label="Open thread"
               render={
                 <span className="relative z-10 mt-0.5 shrink-0 text-muted-foreground opacity-0 transition-opacity duration-150 group-hover/topic:opacity-100 group-has-[[data-card-link]:focus-visible]/topic:opacity-100" />
               }
             >
               <ArrowUpRightIcon aria-hidden="true" className="size-4" />
-            </SharedTooltipTrigger>
+            </ListTooltipTrigger>
           </Link>
         )}
       </h3>
@@ -211,7 +211,37 @@ export const TopicCard = memo(function TopicCard({
             />
           ))}
           {files.badge ? (
-            <Badge className="min-w-0 max-w-60 shrink" size="control" variant="outline">
+            <Badge
+              className={cn(
+                "min-w-0 max-w-60 shrink",
+                // Past the thumbnails, it opens the viewer at the first image they do not show.
+                files.firstHidden !== null && "relative z-10 cursor-zoom-in",
+              )}
+              size="control"
+              variant="outline"
+              {...(files.firstHidden === null
+                ? {}
+                : {
+                    render: (
+                      <button
+                        aria-label={`${files.badge.text}: ${imageLabel(
+                          files.images[files.firstHidden]!.name,
+                          files.firstHidden,
+                          files.images.length,
+                          by,
+                        )}`}
+                        onClick={(event) =>
+                          openViewer(
+                            viewerItems(files.images, root.author.actor, root.createdAt),
+                            files.firstHidden!,
+                            event.currentTarget,
+                          )
+                        }
+                        type="button"
+                      />
+                    ),
+                  })}
+            >
               {files.badge.icon === "image" ? (
                 <ImageIcon aria-hidden className="text-muted-foreground" />
               ) : (
@@ -225,7 +255,7 @@ export const TopicCard = memo(function TopicCard({
       {hasLinks ? (
         <div className="mt-2 flex min-w-0 items-center gap-1.5" data-topic-links>
           {chips.map((chip) => (
-            <SharedTooltipTrigger
+            <ListTooltipTrigger
               key={`${chip.kind}:${chip.id}`}
               label={chip.title}
               render={
@@ -260,7 +290,7 @@ export const TopicCard = memo(function TopicCard({
                 <span className="shrink-0 text-muted-foreground tabular-nums">#{chip.id}</span>
               ) : null}
               <span className="min-w-0 truncate">{chip.title}</span>
-            </SharedTooltipTrigger>
+            </ListTooltipTrigger>
           ))}
           {more > 0 ? (
             pending ? (
@@ -269,7 +299,7 @@ export const TopicCard = memo(function TopicCard({
                 <span className="text-muted-foreground tabular-nums">+{more} more</span>
               </Badge>
             ) : (
-              <SharedTooltipTrigger
+              <ListTooltipTrigger
                 label={
                   <div className="flex flex-col gap-1">
                     {hidden.items.map((item) => (
@@ -300,7 +330,7 @@ export const TopicCard = memo(function TopicCard({
               >
                 <LinkIcon aria-hidden className="text-muted-foreground" />
                 <span className="text-muted-foreground tabular-nums">+{more} more</span>
-              </SharedTooltipTrigger>
+              </ListTooltipTrigger>
             )
           ) : null}
         </div>

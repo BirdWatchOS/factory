@@ -6,7 +6,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import { CodeBlockView } from "./code-block-view";
+import { CodeBlockView, skipRegionsOnTab } from "./code-block-view";
 
 const CODE =
   "const a = 1;\nexport function wide() { return 'a line much wider than the block'; }\n";
@@ -51,5 +51,29 @@ describe("the description editor's code block", () => {
       "2",
       "3",
     ]);
+  });
+
+  it("never spell-checks its code", () => {
+    // HTML attribute names have no case: the DOM reads spellCheck as spellcheck.
+    expect(draw()).toMatch(/<pre[^>]*spellcheck="false"/i);
+  });
+
+  it("takes its tab stops out of the tab order for one Tab press in the editor", () => {
+    const stop = () => {
+      const attributes = new Map<string, string>();
+      return {
+        getAttribute: (name: string) => attributes.get(name) ?? null,
+        setAttribute: (name: string, value: string) => void attributes.set(name, value),
+      };
+    };
+    const [region, plain] = [stop(), stop()];
+    region.setAttribute("tabindex", "0");
+    const restore = skipRegionsOnTab([region, plain] as never as HTMLElement[]);
+    expect(region.getAttribute("tabindex")).toBe("-1");
+    // An element with no tab stop gets none.
+    expect(plain.getAttribute("tabindex")).toBeNull();
+    restore();
+    expect(region.getAttribute("tabindex")).toBe("0");
+    expect(plain.getAttribute("tabindex")).toBeNull();
   });
 });

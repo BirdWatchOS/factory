@@ -152,6 +152,7 @@ export function PeopleTable({
                     <Avatar
                       actor={`user:${person.handle}`}
                       className={cn(disabled && "grayscale")}
+                      displayName={person.name}
                       kind="person"
                       size="sm"
                     />

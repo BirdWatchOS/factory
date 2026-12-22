@@ -99,6 +99,14 @@ const KEPT_AS_WRITTEN: Array<[string, string]> = [
   ["HTML in code", "`<kbd>` and\n\n```html\n<div>\n```"],
 ];
 
+describe("code in the description editor", () => {
+  it("is never spell-checked inline (a code block's pre says so in code-block-view.tsx)", () => {
+    const { schema } = makeEditor();
+    const code = schema.marks.code!.spec.toDOM!(schema.marks.code!.create(), true);
+    expect(JSON.stringify(code)).toContain('"spellcheck":"false"');
+  });
+});
+
 describe("the description's Markdown", () => {
   it.each(ROUND_TRIP)("keeps a %s", (_name, markdown) => {
     expect(getDescriptionMarkdown(makeEditor(markdown))).toBe(markdown);

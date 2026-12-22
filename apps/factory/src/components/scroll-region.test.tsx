@@ -4,6 +4,7 @@ import {
   applyScrollRegion,
   codeRegionLabel,
   markScrollRegion,
+  regionLabelOf,
   scrolls,
   type ScrollMetrics,
   takeOver,
@@ -80,6 +81,68 @@ describe("codeRegionLabel", () => {
     expect(codeRegionLabel("ts", "Before")).toBe("Code, ts, Before");
     expect(codeRegionLabel("ts", "Before", 2)).toBe("Code 2, ts, Before");
     expect(codeRegionLabel(null, "Before")).toBe("Code, Before");
+  });
+});
+
+/** A page of fake elements, with just what regionLabelOf reads: attributes, closest, the page. */
+function page() {
+  const all: FakeNode[] = [];
+  const doc = {
+    querySelectorAll: (selector: string) => all.filter((node) => node.matches(selector)),
+  };
+  class FakeNode {
+    constructor(
+      readonly attributes: Record<string, string>,
+      readonly parent: FakeNode | null = null,
+    ) {
+      all.push(this);
+    }
+    readonly ownerDocument = doc;
+    getAttribute(name: string) {
+      return this.attributes[name] ?? null;
+    }
+    matches(selector: string) {
+      const [, name, value] = selector.match(/^\[([\w-]+)(?:="([^"]*)")?\]$/)!;
+      const key = name!;
+      return value === undefined ? key in this.attributes : this.attributes[key] === value;
+    }
+    closest(selector: string): FakeNode | null {
+      return this.matches(selector) ? this : (this.parent?.closest(selector) ?? null);
+    }
+  }
+  /** A code block of `language` in `place` (or in none), and the pre that scrolls in it. */
+  const block = (language: string, place?: FakeNode) => {
+    const wrapper = new FakeNode(
+      { "data-streamdown": "code-block", "data-language": language },
+      place ?? null,
+    );
+    return new FakeNode({}, wrapper) as unknown as Element;
+  };
+  const place = (name: string) => new FakeNode({ "data-code-place": name });
+  return { block, place };
+}
+
+describe("regionLabelOf", () => {
+  it("names each code region on the page apart: two replies' blocks by who wrote them", () => {
+    const { block, place } = page();
+    const first = block("ts", place("Maya, 10:42"));
+    const second = block("ts", place("Ana, 10:44"));
+    expect(regionLabelOf(first)).toBe("Code, ts, Maya, 10:42");
+    expect(regionLabelOf(second)).toBe("Code, ts, Ana, 10:44");
+  });
+
+  it("numbers blocks of one language in the same place, or in no place", () => {
+    const { block, place } = page();
+    const reply = place("Maya, 10:42");
+    const again = place("Maya, 10:42");
+    const [a, b, c] = [block("ts", reply), block("ts", reply), block("ts", again)];
+    expect([a, b, c].map(regionLabelOf)).toEqual([
+      "Code 1, ts, Maya, 10:42",
+      "Code 2, ts, Maya, 10:42",
+      "Code 3, ts, Maya, 10:42",
+    ]);
+    const [d, e, f] = [block("ts"), block("ts"), block("sh")];
+    expect([d, e, f].map(regionLabelOf)).toEqual(["Code 1, ts", "Code 2, ts", "Code, sh"]);
   });
 });
 

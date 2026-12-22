@@ -396,6 +396,10 @@ describe("topic card files", () => {
     expect(thumbnails[0]).toContain('aria-label="Open image a.png, 1 of 4, shared by codex"');
     expect(html).toContain('src="/api/files/a?preview=1"');
     expect(html).toContain(">+1 image</span>");
+    // The count is a button over the card's link: it opens the viewer at the fourth image.
+    expect(html).toMatch(
+      /<button aria-label="\+1 image: Open image d.png, 4 of 4, shared by codex" type="button" class="[^"]*relative z-10[^"]*" data-slot="badge">/,
+    );
   });
 
   it("shows thumbnails alone when they show every image", () => {

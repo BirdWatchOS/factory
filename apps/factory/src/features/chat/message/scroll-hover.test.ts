@@ -70,3 +70,31 @@ describe("once the scroll settles", () => {
     cancel();
   });
 });
+
+describe("what counts as the list scrolling", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  });
+
+  it("a wheel turn counts before the list's scroll event, and so does any scroll in the page", async () => {
+    const listeners = new Map<string, () => void>();
+    const target = {
+      addEventListener: (type: string, listener: () => void) => listeners.set(type, listener),
+    };
+    vi.stubGlobal("window", target);
+    vi.stubGlobal("document", target);
+    vi.resetModules();
+    const hover = await import("./scroll-hover");
+    const still = { movementX: 0, movementY: 0 };
+    expect(hover.enteredByScroll(still)).toBe(false);
+    // The browser sends the wheel event, then tells the new row the pointer entered it, and only
+    // then fires the list's scroll event.
+    listeners.get("wheel")?.();
+    expect(hover.enteredByScroll(still)).toBe(true);
+    vi.resetModules();
+    const fresh = await import("./scroll-hover");
+    listeners.get("scroll")?.();
+    expect(fresh.enteredByScroll(still)).toBe(true);
+  });
+});

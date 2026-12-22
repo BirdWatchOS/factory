@@ -6,7 +6,7 @@
 // end for the overlay, so it never covers the name or the PDF's Download button.
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
 import { Button } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/button";
-import { SharedTooltipTrigger } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/shared-tooltip";
+import { ListTooltipTrigger } from "~/components/list-tooltip";
 import { middleTruncateAttachmentName } from "@birdwatch/factory-ui/src/vendor/t3code/components/composerInlineChip";
 import { DownloadIcon } from "lucide-react";
 import type { ReactNode } from "react";
@@ -69,7 +69,7 @@ export function FileCard({
         <Icon aria-hidden="true" className="size-5" />
       </span>
       <span className="flex min-w-0 flex-1 flex-col">
-        <SharedTooltipTrigger
+        <ListTooltipTrigger
           label={file.name}
           render={
             <a
@@ -83,14 +83,14 @@ export function FileCard({
           }
         >
           {short}
-        </SharedTooltipTrigger>
+        </ListTooltipTrigger>
         <span className="truncate text-xs leading-4 text-muted-foreground">
           {typeLabel(file)} · {formatFileSize(file.size)}
         </span>
         {note ? <span className="text-xs leading-4 text-muted-foreground">{note}</span> : null}
       </span>
       {action === "open" ? (
-        <SharedTooltipTrigger
+        <ListTooltipTrigger
           label="Download"
           render={
             <Button
@@ -103,7 +103,7 @@ export function FileCard({
           }
         >
           <DownloadIcon aria-hidden="true" />
-        </SharedTooltipTrigger>
+        </ListTooltipTrigger>
       ) : null}
       <HoverActions
         file={file}

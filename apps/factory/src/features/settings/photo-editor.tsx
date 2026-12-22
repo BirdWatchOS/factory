@@ -59,7 +59,7 @@ function ProgressRing({ sent }: { sent: number }) {
   );
 }
 
-export function PhotoEditor({ actor }: { actor: string }) {
+export function PhotoEditor({ actor, name }: { actor: string; name: string }) {
   const enabled = useFilesEnabled();
   const hasPhoto = photoOf(use(PhotosContext), actor, "person") !== null;
   const setPhoto = useBoardAction(api.people.setPhoto, { errorToast: false });
@@ -117,7 +117,7 @@ export function PhotoEditor({ actor }: { actor: string }) {
     <div className="flex min-w-0 flex-col gap-2">
       <div className="flex min-w-0 flex-wrap items-center gap-3">
         <span className="relative inline-grid shrink-0">
-          <Avatar actor={actor} kind="person" size="xl" />
+          <Avatar actor={actor} displayName={name} kind="person" size="xl" />
           {sent !== null ? <ProgressRing sent={sent} /> : null}
         </span>
         {enabled ? (

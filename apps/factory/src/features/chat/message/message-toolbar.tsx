@@ -12,7 +12,7 @@ import {
 } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/shared-tooltip";
 import { Link } from "~/lib/router";
 import { EllipsisVerticalIcon, LinkIcon, MessageSquareTextIcon, SmilePlusIcon } from "lucide-react";
-import { useRef, useState } from "react";
+import { type Ref, useRef, useState } from "react";
 
 import { CopyButton } from "~/components/copy-button";
 import { EmojiPicker } from "~/components/emoji-picker";
@@ -23,10 +23,10 @@ import { MessageMenu, QUICK_REACTIONS } from "./message-menu";
 import { useTimelineActions } from "./timeline-actions";
 import type { ToolbarPlace } from "./toolbar-place";
 
-/** The class for each named place (toolbar-place.ts); a number is a pixel offset inside the row. */
+/** The class for the named place (toolbar-place.ts); a number is a pixel offset from the row's top. */
 export const TOOLBAR_PLACE_CLASS: Record<Exclude<ToolbarPlace, number>, string> = {
   above: "bottom-[calc(100%-2px)]",
-  top: "-top-3",
+  hidden: "invisible top-0",
 };
 
 const ADD_REACTION_TIP = { render: () => "Add reaction", contentKey: "add-reaction" } as const;
@@ -37,6 +37,7 @@ export function MessageToolbar({
   place = "above",
   onPopupChange,
   onMarkedUnread,
+  ref,
 }: {
   message: MessageView;
   place?: ToolbarPlace;
@@ -44,6 +45,8 @@ export function MessageToolbar({
   onPopupChange: (open: boolean) => void;
   /** "Mark unread from here" was chosen: where focus goes when the menu closes. */
   onMarkedUnread?: () => HTMLElement | null;
+  /** The row places the toolbar when it mounts (toolbar-place.ts). */
+  ref?: Ref<HTMLDivElement>;
 }) {
   const actions = useTimelineActions();
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -70,6 +73,7 @@ export function MessageToolbar({
         "dropdown-glass absolute end-2 z-10 flex items-center gap-0.5 rounded-lg p-0.5 shadow-sm pointer-coarse:hidden",
         typeof place === "number" ? null : TOOLBAR_PLACE_CLASS[place],
       )}
+      ref={ref}
       role="toolbar"
       style={typeof place === "number" ? { top: place } : undefined}
     >

@@ -78,7 +78,7 @@ export const TASK_SHORTCUTS: readonly Pick<Shortcut, "keys" | "label">[] = [
   { keys: ["shift", "down"], label: "Select the task below too (or Shift+J)" },
   { keys: ["mod", "a"], label: "Select every loaded task" },
   { keys: ["esc"], label: "Clear the selection" },
-  { keys: ["mod", "z"], label: "Undo a change to many tasks, while its toast shows" },
+  { keys: ["mod", "z"], label: "Undo the latest task change, while its notice shows" },
   { keys: LINK_SHORTCUT.keys, label: LINK_SHORTCUT.label },
   { keys: SEND_TO_AGENT_SHORTCUT.keys, label: SEND_TO_AGENT_SHORTCUT.label },
   { keys: ["up", "down"], label: "Move between linked items, in the Linked section" },

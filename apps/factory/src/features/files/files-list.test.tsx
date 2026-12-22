@@ -51,6 +51,8 @@ vi.mock("~/components/pickers/actor-combobox", () => ({
   ActorCombobox: ({ label }: { label: string }) => <button aria-label={label} type="button" />,
 }));
 vi.mock("@birdwatch/factory-ui/src/vendor/t3code/components/ui/shared-tooltip", () => ({
+  // No provider: ListTooltipTrigger (components/list-tooltip.tsx) falls back to the trigger below.
+  useSharedTooltip: () => null,
   SharedTooltipTrigger: ({
     render,
     children,

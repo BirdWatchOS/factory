@@ -1,15 +1,30 @@
 import { BoardError } from "@birdwatch/factory-backend/lib/errors";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const toasts = vi.hoisted(() => ({ add: vi.fn(), close: vi.fn() }));
 vi.mock("@birdwatch/factory-ui/src/components/toast", () => ({ toastManager: toasts }));
+/** The keys useHotkeys was given, newest last. */
+const hotkeys = vi.hoisted(
+  () =>
+    [] as {
+      keys: string;
+      run: (event: KeyboardEvent) => void;
+      options: { ignoreEventWhen: (event: KeyboardEvent) => boolean };
+    }[],
+);
+vi.mock("react-hotkeys-hook", () => ({
+  useHotkeys: (keys: string, run: (event: KeyboardEvent) => void, options: never) =>
+    hotkeys.push({ keys, run, options }),
+}));
 
 import {
   createUndo,
   holdUndoNotices,
   showUndoNotice,
+  startTaskChange,
   UNDO_NOTICE_ID_PREFIX,
   type UndoOutcome,
+  useUndoKey,
 } from "./undo";
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -119,5 +134,52 @@ describe("an Undo's notice", () => {
     // Released once only.
     release();
     expect(toasts.add).toHaveBeenCalledTimes(1);
+  });
+});
+
+/** A stand-in for an open dialog: the right panel's sheet (data-right-panel) or another. */
+function openDialog(rightPanel: boolean) {
+  const dialog = {
+    closest: (selector: string) =>
+      selector.includes('[role="dialog"]') || (rightPanel && selector === "[data-right-panel]")
+        ? dialog
+        : null,
+    matches: (selector: string) => rightPanel && selector.includes("[data-right-panel]"),
+  };
+  // A control inside it has focus.
+  const button = { closest: (selector: string) => dialog.closest(selector) };
+  vi.stubGlobal("document", { activeElement: button, querySelectorAll: () => [dialog] });
+  return button;
+}
+
+describe("Mod+Z", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  function press() {
+    useUndoKey();
+    const { keys, run, options } = hotkeys.at(-1)!;
+    expect(keys).toBe("mod+z");
+    const event = { preventDefault: vi.fn() } as unknown as KeyboardEvent;
+    if (!options.ignoreEventWhen(event)) run(event);
+    return event;
+  }
+
+  it("undoes the latest change in the task panel, also when the panel is a sheet", () => {
+    const button = openDialog(true);
+    const undo = vi.fn();
+    startTaskChange(undo);
+    const event = press();
+    expect(undo).toHaveBeenCalledExactlyOnceWith("key", button);
+    expect(event.preventDefault).toHaveBeenCalled();
+  });
+
+  it("leaves the keyboard to any other open dialog", () => {
+    openDialog(false);
+    const undo = vi.fn();
+    const change = startTaskChange(undo);
+    const event = press();
+    expect(undo).not.toHaveBeenCalled();
+    expect(event.preventDefault).not.toHaveBeenCalled();
+    change.end();
   });
 });

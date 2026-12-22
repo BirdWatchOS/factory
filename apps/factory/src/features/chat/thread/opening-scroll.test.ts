@@ -69,8 +69,8 @@ describe("thread opening position", () => {
       650,
     );
   });
-  it("uses a 12px margin below the strip for linked messages", () => {
-    expect(openingScrollTop({ ...base, linked: true })).toBe(202);
+  it("keeps a short thread at its top when the linked reply already shows there", () => {
+    expect(openingScrollTop({ ...base, linked: true })).toBe(0);
   });
   it("keeps the task brief visible when maxScroll would land inside its details", () => {
     expect(
@@ -106,9 +106,15 @@ describe("thread opening position", () => {
       }),
     ).toBe(215);
   });
-  it("leaves room for the strip above a distant linked reply", () => {
+  it("puts a distant linked reply in the middle of what shows under the strip, as Slack does", () => {
+    // 500px tall, the strip's 36px on top: the reply's middle lands at 268px, the middle of 36-500.
     expect(openingScrollTop({ ...base, linked: true, anchorTop: 600, anchorBottom: 640 })).toBe(
-      552,
+      352,
+    );
+  });
+  it("starts a linked reply taller than the screen 12px under the strip", () => {
+    expect(openingScrollTop({ ...base, linked: true, anchorTop: 600, anchorBottom: 1200 })).toBe(
+      600 - 12 - CONTEXT_STRIP_PX,
     );
   });
   it("clamps a distant linked reply near the end to the maximum scroll", () => {
@@ -118,11 +124,11 @@ describe("thread opening position", () => {
         linked: true,
         anchorTop: 600,
         anchorBottom: 640,
-        maxScroll: 520,
+        maxScroll: 300,
       }),
-    ).toBe(520);
+    ).toBe(300);
   });
-  it("keeps a 12px margin when the opening remains visible above a linked reply", () => {
+  it("keeps the opening in sight when a linked reply right under it shows anyway", () => {
     expect(
       openingScrollTop({
         ...base,
@@ -131,7 +137,7 @@ describe("thread opening position", () => {
         anchorTop: 80,
         anchorBottom: 120,
       }),
-    ).toBe(68);
+    ).toBe(0);
   });
   it.each([false, true])(
     "opens a linked root at zero even with distant replies (task=%s)",
@@ -170,9 +176,9 @@ describe("thread opening position", () => {
 
 describe("thread opening position without the opening post", () => {
   const geometry = { anchorTop: 900, height: 600, maxScroll: 2000, linked: false };
-  it("puts a linked message just under the context strip", () => {
-    expect(openingScrollTopWithoutParent({ ...geometry, linked: true })).toBe(
-      900 - 12 - CONTEXT_STRIP_PX,
+  it("puts a linked message in the middle of what shows under the context strip", () => {
+    expect(openingScrollTopWithoutParent({ ...geometry, anchorHeight: 40, linked: true })).toBe(
+      900 - CONTEXT_STRIP_PX - (600 - CONTEXT_STRIP_PX - 40) / 2,
     );
   });
   it("puts the first unread reply a third of the way down", () => {

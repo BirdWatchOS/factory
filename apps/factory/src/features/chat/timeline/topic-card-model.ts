@@ -356,6 +356,11 @@ export interface TopicFiles {
    * third image), "+1 image, 1 file". None when the thumbnails show every file.
    */
   badge: { icon: "image" | "file"; text: string } | null;
+  /**
+   * The first image the thumbnails do not show, where the badge opens the viewer ("+2 images").
+   * Null when the thumbnails show every image.
+   */
+  firstHidden: number | null;
 }
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
@@ -378,5 +383,10 @@ export function topicFiles(files: readonly FileView[] | undefined): TopicFiles {
       text: more ? `${more}, ${plural(others.length, "file")}` : named,
     };
   }
-  return { thumbnails: images.slice(0, THUMBNAILS), images, badge };
+  return {
+    thumbnails: images.slice(0, THUMBNAILS),
+    images,
+    badge,
+    firstHidden: unshown > 0 ? THUMBNAILS : null,
+  };
 }

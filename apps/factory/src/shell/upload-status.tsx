@@ -391,8 +391,11 @@ function UploadRows({
               </span>
               <span
                 className={cn(
-                  "truncate text-xs",
-                  failed ? "text-destructive-foreground" : "text-muted-foreground",
+                  "text-xs",
+                  // A failure wraps, so its reason ("Upload failed. Retry.") reads in full.
+                  failed
+                    ? "wrap-break-word text-destructive-foreground"
+                    : "truncate text-muted-foreground",
                 )}
               >
                 {place.label} · {failed ? "Message not sent · " : ""}
@@ -505,12 +508,13 @@ export function UploadStatus() {
         ) : (
           <ProgressRing fraction={percent / 100} />
         )}
-        {/* Where the words are hidden, the count still shows beside the icon. The button's name
-            says it all for screen readers. */}
+        {/* Where the words are hidden, the count still shows beside the icon, except in a phone's
+            header, where the page's title needs the room more (a channel name read "# qa-e…").
+            The button's name says it all for screen readers. */}
         <span
           aria-hidden="true"
           className={cn(
-            "hidden text-xs tabular-nums max-sm:inline @max-3xl/page-header:inline",
+            "hidden text-xs tabular-nums max-sm:inline @max-3xl/page-header:inline @max-sm/page-header:hidden",
             status.failed ? "text-destructive-foreground" : "text-muted-foreground",
           )}
           data-upload-count=""
@@ -530,6 +534,7 @@ export function UploadStatus() {
       </PopoverTrigger>
       <PopoverPopup
         align="end"
+        aria-label="Uploads"
         className="w-[min(24rem,calc(100vw-2rem))]"
         data-uploads-popup=""
         padding="none"
