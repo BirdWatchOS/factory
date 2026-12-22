@@ -353,6 +353,31 @@ export function taskSummary(counts: TasksPage["counts"] | undefined): string | u
 }
 
 /**
+ * The header line for the page's search: the counts with its find text and filters
+ * (taskSummary). When they hide every active and backlog task, it never says "No active tasks",
+ * which speaks of the whole board: "No active tasks match"; when only the Status filter hides
+ * them (the counts query applies every filter but status), how many it hides: "None of the 4
+ * active tasks match the Status filter". The same line shows in every view.
+ */
+export function headerSummary(
+  search: TasksSearch,
+  counts: TasksPage["counts"],
+): string | undefined {
+  const shown = filteredCounts(search, counts);
+  const narrowed = search.q !== undefined || search.mine === true || activeFilters(search) > 0;
+  if (!narrowed || shown.active > 0 || shown.backlog > 0) return taskSummary(shown);
+  const hidden = counts.active + counts.backlog;
+  if (search.status && hidden > 0) {
+    const kind =
+      counts.backlog === 0 ? "active" : counts.active === 0 ? "backlog" : "active and backlog";
+    return hidden === 1
+      ? `The 1 ${kind} task doesn't match the Status filter`
+      : `None of the ${hidden} ${kind} tasks match the Status filter`;
+  }
+  return "No active tasks match";
+}
+
+/**
  * A task's open blockers, as the Blocked flag names them: the readable ones by number, and the
  * ones in channels you cannot read ("a private task", "2 private tasks"), never by number. Empty
  * when nothing open blocks the task, so the flag never shows without a reason.

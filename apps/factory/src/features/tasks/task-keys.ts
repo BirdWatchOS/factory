@@ -458,6 +458,15 @@ function rowFocusFallback(): HTMLElement | null {
 }
 
 /**
+ * Focuses `element` with a visible ring, also after a mouse press: it stands in for a row the
+ * change took away, and the keyboard goes on from there. (focusVisible is not in TypeScript's
+ * DOM types yet; browsers without it show the ring as they decide.)
+ */
+function focusStandIn(element: HTMLElement): void {
+  element.focus({ preventScroll: true, focusVisible: true } as FocusOptions);
+}
+
+/**
  * Focuses the fallback. It takes focus only while it has it: a click on the list's blank space
  * leaves focus where it was, as before.
  */
@@ -466,7 +475,7 @@ function focusFallback(element: HTMLElement): void {
     element.tabIndex = -1;
     element.addEventListener("blur", () => element.removeAttribute("tabindex"), { once: true });
   }
-  element.focus({ preventScroll: true });
+  focusStandIn(element);
 }
 
 const SETTLE_MS = 40;
@@ -494,9 +503,10 @@ export function stopRowFocus(): void {
  * j, k, S, P, A and I go on from there (rowFocusStep). Focus the person moved stays where it is.
  * Only the latest pick is watched: an earlier watch knows an old place of the row. A press
  * outside a menu (a click on the page, a drag to select text) ends the watch, so focus is never
- * pulled back to a row after the person moved it away on purpose.
+ * pulled back to a row after the person moved it away on purpose. `standInNow` is what holds focus
+ * in the row's place now (the empty list, when Undo brings the row back into it).
  */
-export function keepRowFocus(target: string): void {
+export function keepRowFocus(target: string, standInNow: HTMLElement | null = null): void {
   stopRowFocus();
   const watch = new AbortController();
   rowWatch = watch;
@@ -519,7 +529,7 @@ export function keepRowFocus(target: string): void {
   );
   const start = rowLink(target);
   const index = start ? rowLinks().indexOf(start) : -1;
-  let standIn: HTMLElement | null = null;
+  let standIn: HTMLElement | null = standInNow;
   let tries = 0;
   const settle = () => {
     if (watch.signal.aborted) return;
@@ -542,6 +552,7 @@ export function keepRowFocus(target: string): void {
     }
     if (step.focus && step.focus !== active) {
       if (step.focus.hasAttribute(ROW_FOCUS_FALLBACK)) focusFallback(step.focus);
+      else if (step.standIn) focusStandIn(step.focus);
       else step.focus.focus({ preventScroll: true });
       step.focus.scrollIntoView({ block: "nearest" });
     }
@@ -623,7 +634,10 @@ export function taskFocusFallback(board: string, id: string): HTMLElement | null
   );
 }
 
-/** Puts focus back after Undo in a toast, and keeps it with the task's row as Undo moves it. */
+/**
+ * Puts focus back after Undo in a toast, and keeps it with the task's row as Undo moves it. When
+ * focus was on the empty list, the task's row takes it once Undo brings it back.
+ */
 export function restoreFocusAfterUndo(before: Element | null, board: string, id: string): void {
   stopRowFocus();
   const target = focusBeforeToast(
@@ -632,6 +646,14 @@ export function restoreFocusAfterUndo(before: Element | null, board: string, id:
     document.body,
   );
   if (!target) return;
+  if (target.hasAttribute(ROW_FOCUS_FALLBACK)) {
+    // The list was empty (the change moved every row out of the view): it keeps focus until
+    // Undo brings the task's row back, then the row takes it. The empty list goes as the rows
+    // come back, so focus never falls to the page.
+    focusFallback(target);
+    keepRowFocus(taskTargetKey("row", board, id), target);
+    return;
+  }
   target.focus({ preventScroll: true });
   const row = target.closest("[data-task-target^='row:']")?.getAttribute("data-task-target");
   if (row) keepRowFocus(row);

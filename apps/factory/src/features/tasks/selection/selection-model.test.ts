@@ -343,11 +343,11 @@ describe("what the toast says", () => {
 
   it("after Undo, names the tasks changed since", () => {
     expect(undoToast(8, [{ id: "16", code: "task_changed", message: "#16 changed since." }])).toBe(
-      "Undone for 8 tasks. #16 changed since.",
+      "Undid the change to 8 tasks. #16 changed since.",
     );
-    expect(undoToast(3, [])).toBe("Undone for 3 tasks.");
+    expect(undoToast(3, [])).toBe("Undid the change to 3 tasks.");
     expect(
       undoToast(1, [{ id: "14", code: "label_conflict", message: 'Label "area" is "api".' }]),
-    ).toBe("Undone for 1 task. #14 changed since.");
+    ).toBe("Undid the change to 1 task. #14 changed since.");
   });
 });

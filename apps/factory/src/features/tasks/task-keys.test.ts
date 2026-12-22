@@ -9,6 +9,7 @@ import {
   lastFocusOutsideToasts,
   registerTaskKeyTarget,
   replayHeldKeys,
+  restoreFocusAfterUndo,
   stopRowFocus,
   taskKeyTarget,
   trackFocusOutsideToasts,
@@ -25,9 +26,11 @@ class FakeElement {
     if (this.inToast && selector.includes("toast-viewport")) return this;
     return null;
   }
-  focus() {
+  focus(options?: FocusOptions) {
     page.active = this;
+    page.focusOptions = options;
   }
+  isConnected = true;
   /** False: in a page Next.js keeps hidden (display: none). */
   shown = true;
   checkVisibility() {
@@ -121,6 +124,8 @@ const page = {
   body: new FakeElement("body"),
   listeners: [] as Listener[],
   fallbacks: [] as FakeFallback[],
+  /** How the last focus was asked for. */
+  focusOptions: undefined as (FocusOptions & { focusVisible?: boolean }) | undefined,
 };
 
 const fakeDocument = {
@@ -268,6 +273,8 @@ describe("keepRowFocus with a page left earlier, kept hidden", () => {
     page.fallbacks = [hiddenEmpty, empty];
     vi.advanceTimersByTime(100);
     expect(page.active).toBe(empty);
+    // With a ring, also after a mouse press: the keyboard goes on from there.
+    expect(page.focusOptions?.focusVisible).toBe(true);
     expect(empty.hasAttribute("tabindex")).toBe(true);
     // Once focus leaves it, a click on it no longer takes focus.
     empty.blur?.();
@@ -402,6 +409,36 @@ describe("fast picks on a row", () => {
 });
 
 describe("Undo focus", () => {
+  it("gives focus to the task's row when Undo brings it back into the empty list", () => {
+    const empty = new FakeFallback("empty");
+    page.fallbacks = [empty];
+    page.rows = [];
+    page.active = empty;
+    restoreFocusAfterUndo(empty as unknown as Element, "main", "57");
+    // The rows are not back yet: the empty list keeps focus.
+    vi.advanceTimersByTime(100);
+    expect(page.active).toBe(empty);
+    // They come back: the empty list goes, and the task's row takes focus, never the page.
+    const back = [row(56), row(57)];
+    page.rows = back;
+    page.fallbacks = [];
+    page.active = null;
+    vi.advanceTimersByTime(100);
+    expect(page.active).toBe(back[1]!.link);
+  });
+
+  it("moves focus from the empty list to the task's row once it shows", () => {
+    const empty = new FakeFallback("empty");
+    page.fallbacks = [empty];
+    page.active = empty;
+    restoreFocusAfterUndo(empty as unknown as Element, "main", "57");
+    // The row shows while the empty list is still there.
+    const back = row(57);
+    page.rows = [back];
+    vi.advanceTimersByTime(100);
+    expect(page.active).toBe(back.link);
+  });
+
   it("keeps the last control outside the toasts, for Undo after F6", () => {
     const priority = new FakeElement("priority");
     page.active = priority;

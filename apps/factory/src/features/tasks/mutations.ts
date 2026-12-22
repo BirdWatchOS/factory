@@ -215,14 +215,14 @@ export function undoRefusedTitle(id: string, who: string | null): string {
   return `${who ?? "Someone"} changed #${id} since; not undone.`;
 }
 
-/** The notice when an Undo of one task's change worked: "Undone for #12." */
+/** The notice when an Undo of one task's change worked: "Undid the change to #12." */
 export function undoneTitle(id: string): string {
-  return `Undone for #${id}.`;
+  return `Undid the change to #${id}.`;
 }
 
-/** The notice while an Undo of one task's change is on its way: "Undoing #12…" */
+/** The notice while an Undo of one task's change is on its way: "Undoing the change to #12…" */
 export function undoingTitle(id: string): string {
-  return `Undoing #${id}…`;
+  return `Undoing the change to #${id}…`;
 }
 
 /** The notice when the server moved nothing, so an Undo has nothing to put back. */
@@ -276,17 +276,28 @@ export function useUpdateTask(): (
       }
       return null;
     };
-    let closeNotice: (() => void) | null = null;
     const saved = send(args);
-    saved.catch((error: unknown) => {
-      closeNotice?.();
-      toastManager.add({ type: "error", title: changeErrorTitle(root.id, error) });
-    });
     if (!undoable) {
+      saved.catch((error: unknown) => {
+        toastManager.add({ type: "error", title: changeErrorTitle(root.id, error) });
+      });
       // The latest task change has no Undo: Mod+Z no longer undoes the change before it.
       endTaskChange();
       return;
     }
+    // Mod+Z and the notice's Undo put focus back where it was, and keep it with the task's row
+    // as Undo moves it. F6 into the toasts gives Undo focus from the toast itself: then the
+    // last control outside the toasts.
+    trackFocusOutsideToasts();
+    const notice = startTaskChange((_by, before) => {
+      if (undo.started()) return;
+      restoreFocusAfterUndo(before, root.board, root.id);
+      void undo.run();
+    });
+    // A change that was not saved says why in its notice's place.
+    saved.catch((error: unknown) => {
+      notice.fail({ type: "error", title: changeErrorTitle(root.id, error) });
+    });
     const undo = createUndo(
       saved,
       async (server) => {
@@ -307,22 +318,14 @@ export function useUpdateTask(): (
           };
         }
       },
-      // The earlier values show when Undo is pressed, also while the change is being saved.
+      // The earlier values show when Undo is pressed, also while the change is being saved;
+      // "Undoing…" and what the Undo did show in the change's notice, in place.
       {
         show: () => holdOptimistic(queryClient, (store) => optimistic(store, undoable)),
         pending: undoingTitle(root.id),
+        notices: notice,
       },
     );
-    // Mod+Z and the notice's Undo put focus back where it was, and keep it with the task's row
-    // as Undo moves it. F6 into the toasts gives Undo focus from the toast itself: then the
-    // last control outside the toasts.
-    trackFocusOutsideToasts();
-    const notice = startTaskChange((_by, before) => {
-      if (undo.started()) return;
-      restoreFocusAfterUndo(before, root.board, root.id);
-      void undo.run();
-    });
-    closeNotice = notice.end;
     notice.show({ type: "success", title: changeToastTitle(root.id, before, after, nameOf, me) });
   };
 }

@@ -150,9 +150,9 @@ _Vercel's tasks list with claims. "ada via Maya Chen · 0:55 left" counts down._
 - The countdown ticks every second and turns amber under one minute.
 - A composer at the top starts a task: brief, channel, labels, **needs**, **for**.
 
-**Ours (Decided, [D82](../../design/decisions.md#d82), [D149](../../design/decisions.md#d149); layout Proposed, [P109](../../design/decisions.md#p109)).** Tasks stand alone on the board. The page opens with the title "Tasks" and the board's counts from the server, such as "12 active · 3 in review · 4 backlog", counted with the filters in use. The views are **Active** (Todo, In Progress, In Review), **Backlog** and **All**, with an **Assigned to me** toggle. A row shows the priority, `#id`, the status, the title, a Blocked flag, the linked-thread count, labels, the assignee and the updated time. There is no channel column. A row opens the task panel at `?task=<n>`.
+**Ours (Decided, [D82](../../design/decisions.md#d82), [D149](../../design/decisions.md#d149); layout Proposed, [P109](../../design/decisions.md#p109)).** Tasks stand alone on the board. The page opens with the title "Tasks" and the board's counts from the server, such as "12 active · 3 in review · 4 backlog", counted with the find text and the filters in use. When they hide every active task, the line says so ("No active tasks match", or "None of the 4 active tasks match the Status filter" when only the Status filter hides them), never "No active tasks", in every view. The views are **Active** (Todo, In Progress, In Review), **Backlog** and **All**, with an **Assigned to me** toggle. A row shows the priority, `#id`, the status, the title, a Blocked flag, the linked-thread count, labels, the assignee and the updated time. There is no channel column. A row opens the task panel at `?task=<n>`.
 
-Tasks group by status: In Review, In Progress, Todo, Backlog, Done and Canceled, or by priority. Each group loads and pages on its own from the server, 50 at a time, so its count and rows agree. Find (`/`) searches on the server. The filters are status, priority, assignee, creator, label, blocked and agent run; the sorts are updated (the default), priority, created and status changed. A channel filter, when offered, means linked readable threads there or in its subtree (Proposed, P108). Filters, sort and grouping live in the URL. j and k move, o or Enter opens, and c starts a task ([04](./04-tasks.md)).
+Tasks group by status: In Review, In Progress, Todo, Backlog, Done and Canceled, or by priority. Each group loads and pages on its own from the server, 50 at a time, so its count and rows agree. Find (`/`) searches on the server. The filters are status, priority, assignee, creator, label, blocked and agent run; the sorts are updated (the default), priority, created and status changed. A channel filter, when offered, means linked readable threads there or in its subtree (Proposed, P108). Filters, sort and grouping live in the URL. The Filter and Display menus are not modal, as in Linear: a click outside one closes it and also lands where it was aimed, so a click on the Find tasks box puts the cursor there and the typing goes in. j and k move, o or Enter opens, and c starts a task ([04](./04-tasks.md)).
 
 **New task** is the primary toolbar button. Its dialog has Title (required), Description (optional Markdown), and chips for Status, Priority, Assignee, Blocked by, Labels and **Link to threads**. The thread picker is prefilled and locked when opened through **Create task** in a thread panel; the title is prefilled from that thread. There is no channel picker. **Create another** remains available. Screen readers hear the task count when it changes. The sidebar keeps its open-task count on Tasks.
 
@@ -273,21 +273,22 @@ review goes to In Review, and a person moves it to Done or back to In Progress w
 
 The target task panel uses the header, Linked section and task chat described above (Proposed,
 P109). Every change shows at once and offers Undo, and Mod+Z undoes the latest change while its
-toast shows, on one task or many, as in Linear (never while you type in a text field), also in
-the task panel when it opens as a sheet in a narrow window. One change toast shows at a time: a
-newer change closes the older one's, with its Undo, and so does a change without an Undo of its
-own (a label change, a rename). Pressing Undo shows
-the earlier values at once. A notice says "Undoing #12…" ("Undoing the change to 3 tasks…")
-in the change toast's place at once, and a notice that says what it did ("Undone for #12.")
-takes its place, never before "Undoing…" has shown for about 300 ms, so no notice flashes by.
-When the change itself was not saved, "Undoing…" closes as soon as that is known, and the save's
-own error notice says so. A newer change's notice closes it, and the result waits until that notice closes.
-Its call waits for the change to be saved and puts back what the server saved, once however often
-it is pressed. Undo is refused when someone changed the task since (`409 task_changed`): the
-change shows again, and a notice says so. A newer Undo's notice replaces an older one only when
-they say the same kind of thing, so a refusal stays until it is read. While a change toast with
-Undo shows, Undo notices wait until it closes, so they never cover its Undo button. A double
-click sends a change once.
+notice shows, on one task or many, as in Linear (never while you type in a text field), also in
+the task panel when it opens as a sheet in a narrow window. One change notice shows at a time,
+and its words change in place: it never closes and opens again, so it never slides out and in
+and there is no moment without a notice. A newer change takes the older one's place with its own
+Undo, at once, also for a change to many tasks still being saved. A change without an Undo of its
+own (a label change, a rename) closes it. Pressing Undo shows the earlier values at once, and the
+notice says "Undoing the change to #12…" ("Undoing the change to 3 tasks…") in place of the
+change, then what it did ("Undid the change to #12.", "Undid the change to 3 tasks."), never
+before "Undoing…" has shown for about 300 ms, so no notice flashes by. A screen reader hears each
+new text once. When the change itself was not saved, its error takes the notice's place and says
+so. Its call waits for the change to be saved and puts back what the server saved, once however
+often it is pressed. Undo is refused when someone changed the task since (`409 task_changed`): the
+change shows again, and the notice says so. A refusal or an error stays until it is read: a newer
+change opens a notice of its own in front of it. When a newer change takes the notice over while
+an Undo is on its way, the Undo's result waits until the newer notice closes, so it never covers
+its Undo button. A double click sends a change once.
 
 ### Messages
 

@@ -3,7 +3,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { MessageView, TaskView } from "~/lib/board";
 
-const toasts = vi.hoisted(() => ({ add: vi.fn(), close: vi.fn() }));
 const sendMutation = vi.hoisted(() => vi.fn());
 const labelsMutate = vi.hoisted(() => vi.fn());
 /** The page: what each task's optimistic patch set, newest last. */
@@ -11,7 +10,9 @@ const patches = vi.hoisted(() => [] as Record<string, unknown>[]);
 /** How each Undo press's earlier values ended: kept (true) or put back (false). */
 const ends = vi.hoisted(() => [] as boolean[]);
 
-vi.mock("@birdwatch/factory-ui/src/components/toast", () => ({ toastManager: toasts }));
+vi.mock("@birdwatch/factory-ui/src/components/toast", async () => ({
+  toastManager: (await import("./fake-toasts")).fakeToasts.manager,
+}));
 vi.mock("@tanstack/react-query", () => ({ useQueryClient: () => ({}) }));
 vi.mock("~/data/mutations", () => ({
   sendMutation,
@@ -38,8 +39,9 @@ vi.mock("./task-keys", () => ({
   trackFocusOutsideToasts: () => {},
 }));
 
+import { fakeToasts } from "./fake-toasts";
 import { useRenameTask, useSetLabels, useUpdateTask } from "./mutations";
-import { runLatestUndo, UNDO_NOTICE_ID_PREFIX, UNDO_NOTICE_MIN_MS } from "./undo";
+import { endTaskChange, runLatestUndo, UNDO_NOTICE_MIN_MS } from "./undo";
 
 const root = {
   id: "12",
@@ -95,26 +97,18 @@ sendMutation.mockImplementation(
 /** Lets the Undo answer, and its "Undoing…" notice show long enough for the result to replace it. */
 const flush = () => vi.advanceTimersByTimeAsync(UNDO_NOTICE_MIN_MS);
 
+/** The change notice's Undo button, as it is now (a press later still reaches it). */
 function undoButton() {
-  const options = toasts.add.mock.calls.find(([o]) => o.actionProps)![0] as {
-    actionProps: { onClick: () => void };
-  };
-  return () => options.actionProps.onClick();
+  const action = fakeToasts.list().find((toast) => toast.actionProps)!.actionProps!;
+  return () => action.onClick!(undefined as never);
 }
 
+/** What the notices said after the change, in order, leaving out "Undoing…". */
 function notices() {
-  return (
-    toasts.add.mock.calls
-      .map(([options]) => options as { id?: string; title: string })
-      .filter((options) => options.id?.startsWith(UNDO_NOTICE_ID_PREFIX))
-      // The results, not the "Undoing…" notice that shows while an Undo is on its way.
-      .filter((options) => (options as { type?: string }).type !== "loading")
-      .map((options) => options.title)
-  );
+  return fakeToasts.shown
+    .filter((each) => !each.action && each.type !== "loading")
+    .map((each) => each.title);
 }
-
-/** The toasts that show, by id: closing one runs its onClose, as the toast manager does. */
-const open = new Map<string, { onClose?: () => void }>();
 
 afterEach(() => {
   vi.useRealTimers();
@@ -122,24 +116,13 @@ afterEach(() => {
 
 beforeEach(() => {
   vi.useFakeTimers();
-  // An earlier test's change leaves Mod+Z with nothing to undo.
-  runLatestUndo();
+  // An earlier test's change ends, without its Undo: Mod+Z has nothing to undo.
+  endTaskChange();
   vi.stubGlobal("navigator", { onLine: true });
   calls.length = 0;
   patches.length = 0;
   ends.length = 0;
-  for (const id of open.keys()) toasts.close(id);
-  toasts.add.mockReset();
-  toasts.add.mockImplementation((options: { id?: string; onClose?: () => void }) => {
-    const id = options.id ?? `toast-${toasts.add.mock.calls.length}`;
-    open.set(id, options);
-    return id;
-  });
-  toasts.close.mockImplementation((id: string) => {
-    const options = open.get(id);
-    open.delete(id);
-    options?.onClose?.();
-  });
+  fakeToasts.reset();
 });
 
 describe("Undo of one task change", () => {
@@ -183,11 +166,19 @@ describe("Undo of one task change", () => {
     );
     await flush();
     expect(calls).toHaveLength(1);
-    expect(notices()).toEqual([]);
-    expect(toasts.add.mock.calls.at(-1)![0]).toMatchObject({
-      type: "error",
-      title: "You can't change #12.",
-    });
+    // The error takes "Undoing…"'s place, and nothing says the change was undone.
+    expect(notices()).toEqual(["You can't change #12."]);
+    expect(fakeToasts.list()).toMatchObject([{ type: "error", title: "You can't change #12." }]);
+  });
+
+  it("says why a change failed in its notice's place", async () => {
+    useUpdateTask()(root, { priority: "low" });
+    calls[0]!.reject(new BoardError({ code: "forbidden", message: "Not allowed.", status: 403 }));
+    await flush();
+    expect(fakeToasts.list()).toMatchObject([{ type: "error", title: "Not allowed." }]);
+    // In place: the change's notice never closed and opened again.
+    expect(new Set(fakeToasts.shown.map((each) => each.id)).size).toBe(1);
+    expect(runLatestUndo()).toBe(false);
   });
 
   it("says plainly when someone changed the task since", async () => {
@@ -219,8 +210,11 @@ describe("Undo of one task change", () => {
     calls[0]!.resolve();
     await flush();
     expect(runLatestUndo()).toBe(true);
-    // The notice closes with the Undo, and a second Mod+Z has nothing to undo.
-    expect([...open.keys()].some((id) => !id.startsWith(UNDO_NOTICE_ID_PREFIX))).toBe(false);
+    // The notice says the Undo is on its way, without its Undo button, and a second Mod+Z has
+    // nothing to undo.
+    expect(fakeToasts.list()).toMatchObject([
+      { title: "Undoing the change to #12…", actionProps: undefined },
+    ]);
     expect(runLatestUndo()).toBe(false);
     await flush();
     expect(calls[1]!.args).toEqual({
@@ -231,24 +225,25 @@ describe("Undo of one task change", () => {
     });
     calls[1]!.resolve();
     await flush();
-    expect(notices()).toEqual(["Undone for #12."]);
+    expect(notices()).toEqual(["Undid the change to #12."]);
     vi.unstubAllGlobals();
   });
 
   it("Mod+Z does nothing once the notice has closed", () => {
     useUpdateTask()(root, { priority: "low" });
-    const [id] = [...open.keys()];
-    toasts.close(id!);
+    const [id] = [...fakeToasts.open.keys()];
+    fakeToasts.manager.close(id!);
     expect(runLatestUndo()).toBe(false);
   });
 
-  it("shows one change notice at a time: a newer change closes the older one's", async () => {
+  it("shows one change notice at a time: a newer change takes the older one's place", () => {
     const update = useUpdateTask();
     update(root, { priority: "low" });
-    const first = [...open.keys()];
     update({ ...root, id: "13" } as MessageView, { priority: "low" });
-    expect([...open.keys()]).toHaveLength(1);
-    expect(open.has(first[0]!)).toBe(false);
+    expect(fakeToasts.titles()).toEqual(["Set the priority of #13 to Low"]);
+    // In place, with no moment without a notice.
+    expect(new Set(fakeToasts.shown.map((each) => each.id)).size).toBe(1);
+    expect(fakeToasts.manager.close).not.toHaveBeenCalled();
   });
 
   it("a later change without an Undo ends the earlier change's notice and Mod+Z", () => {
@@ -261,9 +256,9 @@ describe("Undo of one task change", () => {
     for (const [what, change] of later) {
       update(root, { priority: "low" });
       // The change's notice is the toast it just opened.
-      const notice = [...open.keys()].at(-1)!;
+      const notice = [...fakeToasts.open.keys()].at(-1)!;
       change();
-      expect(open.has(notice), what).toBe(false);
+      expect(fakeToasts.open.has(notice), what).toBe(false);
       expect(runLatestUndo(), what).toBe(false);
     }
     expect(labelsMutate).toHaveBeenCalledOnce();

@@ -349,11 +349,11 @@ export function undoingToast(count: number): string {
   return `Undoing the change to ${tasks(count)}…`;
 }
 
-/** What the toast says after Undo: "Undone for 8 tasks. #16 changed since." */
+/** What the notice says after Undo: "Undid the change to 8 tasks. #16 changed since." */
 export function undoToast(okCount: number, failures: readonly BulkFailure[]): string {
   const changed = failures.filter(changedSince).map((f) => `#${f.id}`);
   const other = failures.filter((f) => !changedSince(f));
-  const parts = [okCount === 0 ? "Nothing was undone." : `Undone for ${tasks(okCount)}.`];
+  const parts = [okCount === 0 ? "Nothing was undone." : `Undid the change to ${tasks(okCount)}.`];
   if (changed.length > 0) {
     const named = changed.slice(0, 3).join(", ");
     const more = changed.length > 3 ? ` and ${changed.length - 3} more` : "";
