@@ -10,10 +10,11 @@
 // counts as drawn only once every node view is (whenNodeViewsDrawn), and the read-only view
 // leaves then, in the same frame. When they take longer than NODE_VIEWS_WAIT_MS (a slow device),
 // the editor shows without them, and its code blocks take over the scroll and focus once they
-// are drawn (takeOverCode).
+// are drawn (takeOverCode). With focus in a code block, the caret stays in view as it moves:
+// the code scrolls sideways to it (revealCodeCaret).
 // Ours, written for Factory.
 import type { Editor } from "@tiptap/core";
-import { TextSelection } from "@tiptap/pm/state";
+import { Plugin, PluginKey, TextSelection } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
 
 import { applyCodeScroll, CODE_BLOCK, CODE_BLOCK_BUTTONS, type CodeCarry } from "./code-carry";
@@ -65,30 +66,108 @@ export function whenNodeViewsDrawn(
   return stop;
 }
 
+/** The part of a code block's pre that the caret helpers read and write. */
+export interface CodePre {
+  scrollLeft: number;
+  scrollTop: number;
+  scrollHeight: number;
+  getBoundingClientRect(): { top: number; bottom: number; left: number; right: number };
+}
+
+/** The part of the editor's view that the caret helpers ask. */
+type CaretView = Pick<EditorView, "posAtCoords" | "coordsAtPos" | "state">;
+
+/** How far inside a code block's visible edges the caret is kept, so it always draws. */
+const CARET_MARGIN = 2;
+
 /**
- * Where the caret goes in a scrolled code block that takes keyboard focus: on the first line whose
- * text reaches the block's visible left edge, there, so the code stays where it is scrolled to
- * and the arrow keys go on from what shows. null: no line reaches it (the caret then goes to the
- * block's start).
+ * Where the caret goes in a scrolled code block that takes keyboard focus: at the block's visible
+ * left edge, on the first line from the top of its visible part whose text reaches that edge, so
+ * the code stays where it is scrolled to, the caret shows, and the arrow keys go on from what
+ * shows. null: no visible line reaches it (the caret then goes to the block's start).
  */
-function visibleCodePosition(view: EditorView, pre: HTMLElement): number | null {
+export function visibleCodePosition(
+  view: CaretView,
+  pre: CodePre,
+  style: { lineHeight: string; paddingTop: string },
+): number | null {
   const box = pre.getBoundingClientRect();
-  const style = getComputedStyle(pre);
   const line = Number.parseFloat(style.lineHeight) || 20;
-  const top = box.top + (Number.parseFloat(style.paddingTop) || 0);
-  const lines = Math.max(
-    1,
-    Math.round((pre.scrollHeight - (Number.parseFloat(style.paddingTop) || 0)) / line),
-  );
+  const padding = Number.parseFloat(style.paddingTop) || 0;
+  // The first line's top on the page, with the code scrolled down when it scrolls that way.
+  const first = box.top + padding - pre.scrollTop;
+  const lines = Math.max(1, Math.round((pre.scrollHeight - padding) / line));
+  const edge = box.left + CARET_MARGIN;
   for (let index = 0; index < lines; index++) {
-    const y = top + (index + 0.5) * line;
+    const y = first + (index + 0.5) * line;
+    if (y < box.top) continue;
     if (y > box.bottom) break;
-    const found = view.posAtCoords({ left: box.left + 1, top: y });
+    const found = view.posAtCoords({ left: edge, top: y });
     if (!found) continue;
-    const at = view.coordsAtPos(found.pos);
-    if (at.left >= box.left - 1 && at.left <= box.right) return found.pos;
+    let pos = found.pos;
+    let at = view.coordsAtPos(pos);
+    // The nearest gap between letters can be just left of the edge, under it: take the next
+    // one, when it is on the same line.
+    if (at.left < edge && pos < view.state.doc.content.size) {
+      const next = view.coordsAtPos(pos + 1);
+      if (Math.abs(next.top - at.top) < line / 2 && next.left > at.left) {
+        pos += 1;
+        at = next;
+      }
+    }
+    if (at.left >= edge && at.left <= box.right - CARET_MARGIN) return pos;
   }
   return null;
+}
+
+/**
+ * Where a code block's pre scrolls sideways so the caret at `caret` (its left on the page)
+ * shows: its scroll now when it shows already, else just far enough.
+ */
+export function scrollLeftToShow(
+  box: { left: number; right: number },
+  scrollLeft: number,
+  caret: number,
+): number {
+  const left = box.left + CARET_MARGIN;
+  const right = box.right - CARET_MARGIN;
+  if (caret < left) return Math.max(0, scrollLeft - (left - caret));
+  if (caret > right) return scrollLeft + (caret - right);
+  return scrollLeft;
+}
+
+/**
+ * Scrolls the code block that holds the caret sideways so the caret shows, as a text box does:
+ * ProseMirror scrolls the page to the caret, not a code block's own scroll. Only with focus in
+ * the editor, so a caret nobody sees never moves the code.
+ */
+export function revealCodeCaret(view: EditorView): void {
+  if (!view.hasFocus()) return;
+  const { head, $head } = view.state.selection;
+  if (!$head.parent.type.spec.code) return;
+  const { node } = view.domAtPos(head);
+  const element = node.nodeType === 1 ? (node as Element) : node.parentElement;
+  const pre = element?.closest("pre");
+  if (!pre || !view.dom.contains(pre)) return;
+  const next = scrollLeftToShow(
+    pre.getBoundingClientRect(),
+    pre.scrollLeft,
+    view.coordsAtPos(head).left,
+  );
+  if (next !== pre.scrollLeft) pre.scrollLeft = next;
+}
+
+/** Keeps the caret in view in a code block as it moves (revealCodeCaret). */
+export function revealCodeCaretPlugin(): Plugin {
+  return new Plugin({
+    key: new PluginKey("descriptionRevealCodeCaret"),
+    view: () => ({
+      update: (view, previous) => {
+        if (view.state.selection.eq(previous.selection)) return;
+        revealCodeCaret(view);
+      },
+    }),
+  });
 }
 
 /**
@@ -115,12 +194,19 @@ export function keepCodeBlocks(editor: Editor, carry: CodeCarry, focus: boolean)
   if (!pre) return;
   // The code's own element is the node's content: its start is the code's first character.
   const code = pre.querySelector("code");
-  const pos = visibleCodePosition(view, pre) ?? (code ? view.posAtDOM(code, 0) : null);
+  const pos =
+    visibleCodePosition(view, pre, getComputedStyle(pre)) ?? (code ? view.posAtDOM(code, 0) : null);
   if (pos === null) return;
   view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, pos)));
   view.focus();
-  // Putting the caret in may scroll the code to it; the code stays where it was.
+  // Putting the caret in may scroll the code to it; the code stays where it was, and the caret
+  // shows there. In this order: revealCodeCaret does nothing before the editor has focus, and
+  // the kept scroll must come before it. When no visible line reaches the left edge (the lines
+  // that show are shorter than how far the code is scrolled), the caret went to the block's
+  // start, and the code scrolls back to it: its kept scroll is lost, the price of a caret that
+  // shows.
   applyCodeScroll(pres, carry);
+  revealCodeCaret(view);
 }
 
 /**

@@ -5,9 +5,11 @@ import { describe, expect, it, vi } from "vitest";
 import {
   draftToKeep,
   filesInText,
+  focusAfterClose,
   linkChipText,
   linksLabel,
   NewTaskDialog,
+  openerOf,
 } from "./new-task-dialog";
 
 vi.mock("@birdwatch/factory-ui/src/vendor/t3code/components/ui/dialog", () => {
@@ -156,5 +158,27 @@ describe("New task description files", () => {
     const text = "Look: ![shot.png](/api/files/f1) and [notes.txt](/api/files/f3)";
     expect(filesInText(text, ["f1", "f2", "f3"])).toEqual(["f1", "f3"]);
     expect(filesInText("", ["f1"])).toEqual([]);
+  });
+});
+
+describe("focus after the new task dialog", () => {
+  const page = { tagName: "BODY", focus: () => {} } as unknown as Element;
+  const button = {
+    tagName: "BUTTON",
+    focus: () => {},
+    isConnected: true,
+  } as unknown as HTMLElement;
+
+  it("goes back to what opened it: the New task button, a row or the list", () => {
+    expect(openerOf(button, page)).toBe(button);
+    expect(focusAfterClose(openerOf(button, page))).toBe(button);
+  });
+
+  it("is the dialog's own choice when the page had focus or the opener has gone", () => {
+    expect(openerOf(page, page)).toBeNull();
+    expect(openerOf(null, page)).toBeNull();
+    expect(focusAfterClose(null)).toBe(true);
+    const gone = { ...button, isConnected: false } as unknown as HTMLElement;
+    expect(focusAfterClose(gone)).toBe(true);
   });
 });
