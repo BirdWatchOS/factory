@@ -6,9 +6,10 @@ import {
   markScrollRegion,
   scrolls,
   type ScrollMetrics,
+  takeOver,
 } from "@birdwatch/factory-ui/src/components/scroll-region";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 const FITS: ScrollMetrics = {
   overflowX: "auto",
@@ -72,6 +73,13 @@ describe("codeRegionLabel", () => {
     expect(codeRegionLabel("ts")).toBe("Code, ts");
     expect(codeRegionLabel("")).toBe("Code");
     expect(codeRegionLabel(null)).toBe("Code");
+  });
+
+  it("names where the block is and counts blocks of one language there, so names differ", () => {
+    expect(codeRegionLabel("ts", "This version")).toBe("Code, ts, This version");
+    expect(codeRegionLabel("ts", "Before")).toBe("Code, ts, Before");
+    expect(codeRegionLabel("ts", "Before", 2)).toBe("Code 2, ts, Before");
+    expect(codeRegionLabel(null, "Before")).toBe("Code, Before");
   });
 });
 
@@ -156,5 +164,83 @@ describe("the read-only view's code blocks", () => {
   it("leave text without code as it was", () => {
     const html = renderToStaticMarkup(<RichMarkdown {...renderers}>{"**bold**"}</RichMarkdown>);
     expect(html).not.toContain("data-code-regions");
+  });
+});
+
+/** A code block's body, as Streamdown draws it, with what takeOver reads and writes. */
+function body(connected = true) {
+  return {
+    isConnected: connected,
+    scrollLeft: 0,
+    scrollTop: 0,
+    tabbable: false,
+    matches: (selector: string) => selector.includes("code-block-body"),
+    hasAttribute(name: string) {
+      return name === "tabindex" && this.tabbable;
+    },
+    focus: vi.fn(),
+  };
+}
+
+/** A block holding `scroller` (its new body, drawn again with the highlighter's colours). */
+function codeBlock(scroller: ReturnType<typeof body>) {
+  return { matches: () => false, querySelectorAll: () => [scroller] };
+}
+
+describe("a code block drawn again with its colours", () => {
+  const page = { tagName: "BODY" };
+  type Args = Parameters<typeof takeOver>;
+
+  it("keeps the scroll position the old body had", () => {
+    const old = body(false);
+    const now = body();
+    const block = codeBlock(now) as unknown as Args[0];
+    const kept = takeOver(
+      block,
+      { element: old as unknown as HTMLElement, left: 32, top: 0 },
+      null,
+      page as unknown as Element,
+      page as unknown as Element,
+      () => {},
+    );
+    expect(now.scrollLeft).toBe(32);
+    expect(kept.scrolled?.element).toBe(now);
+  });
+
+  it("gives the new body keyboard focus when the old one had it", () => {
+    const old = body(false);
+    const now = body();
+    const block = codeBlock(now) as unknown as Args[0];
+    const kept = takeOver(
+      block,
+      undefined,
+      { block, element: old as unknown as HTMLElement },
+      page as unknown as Element,
+      page as unknown as Element,
+      () => {
+        now.tabbable = true;
+      },
+    );
+    expect(now.focus).toHaveBeenCalledWith({ preventScroll: true });
+    expect(kept.focused).toBe(now);
+  });
+
+  it("leaves focus alone once it has moved somewhere else", () => {
+    const old = body(false);
+    const now = body();
+    const block = codeBlock(now) as unknown as Args[0];
+    const elsewhere = { tagName: "BUTTON" } as unknown as Element;
+    const kept = takeOver(
+      block,
+      undefined,
+      { block, element: old as unknown as HTMLElement },
+      elsewhere,
+      page as unknown as Element,
+      () => {
+        now.tabbable = true;
+      },
+    );
+    expect(now.focus).not.toHaveBeenCalled();
+    expect(kept.focused).toBeNull();
   });
 });

@@ -63,14 +63,26 @@ Streamdown's code block frame (the language row, Download and Copy, line numbers
 font) for the task description editor's code blocks, so they match the read-only view. A wide
 line scrolls only the code: in the read-only view the block's body scrolls and each line number
 sticks to its start edge (`chat.css`); in the editor the code's `pre` scrolls beside the column of
-numbers, and the body around them clips instead of scrolling.
+numbers and reaches the block's end border, and the body around them clips instead of scrolling.
+In dark mode the block's colour is nearly clear, so what lies under it shows through. The strip
+behind its line numbers is solid and paints the block's colour over the row's (`--row-bg`) and
+over what lies under the row (`--code-block-under` in `chat.css`): the page's grain by default,
+the page colour alone in the thread panel and the description history window, which have no
+grain.
 `scroll-region.ts` makes a code block that scrolls sideways reachable by keyboard: while its lines
 are wider than the block, the element that scrolls gets `tabindex="0"`, the region role and a name
-such as "Code, ts", and it loses them once the lines fit. `RichMarkdown` marks Streamdown's code
+such as "Code, ts", and it loses them once the lines fit. Where two texts show side by side
+(`data-code-place`, as in the description history), the name says which one and counts blocks of
+one language there: "Code, ts, Before". `RichMarkdown` marks Streamdown's code
 blocks this way when they come within half a screen of view, checking the blocks a change touched
-once per frame, so blocks the browser skips drawing far off screen are not measured. The
-description editor marks its own code blocks, with the tab stop only while the editor does not
-have focus: in the editor the caret is how the keyboard scrolls a code block.
+once per frame, so blocks the browser skips drawing far off screen are not measured. Streamdown
+draws a block's body again once its highlighter's code has loaded; the new body takes the old
+one's scroll position and keyboard focus. The description editor marks its own code blocks, with
+the tab stop only while the editor does not have focus: in the editor the caret is how the
+keyboard scrolls a code block. When the editor takes over from the read-only view, its code
+blocks keep the read-only blocks' scroll. A block whose code had keyboard focus gets the caret
+where its code shows, and a block whose Download or Copy button had focus gives focus to the
+editor's same button (`code-carry.ts`).
 
 ## `src/components/app-modal.tsx`: ours
 

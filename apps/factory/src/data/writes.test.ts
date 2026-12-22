@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import { boardQueryKey } from "~/data/board-query";
 import type { OptimisticLocalStore } from "~/data/local-store";
-import { runWrite, writesRunning } from "~/data/writes";
+import { holdOptimistic, runWrite, writesRunning } from "~/data/writes";
 import { api, type FunctionReturnType } from "~/lib/api";
 
 const key = boardQueryKey(api.board.me, {});
@@ -57,6 +57,27 @@ describe("runWrite", () => {
     await expect(write).rejects.toThrow("refused");
     expect(queryClient.getQueryData(key)?.name).toBe("Ana");
     expect(writesRunning(queryClient)).toBe(false);
+  });
+
+  it("holds a change shown before its write can go, then keeps it or puts it back", async () => {
+    const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+    const kept = client("Ana");
+    const keep = holdOptimistic(kept, rename("Ana B"));
+    await tick();
+    expect(kept.getQueryData(key)?.name).toBe("Ana B");
+    expect(writesRunning(kept)).toBe(true);
+    keep(true);
+    await tick();
+    expect(writesRunning(kept)).toBe(false);
+    expect(kept.getQueryData(key)?.name).toBe("Ana B");
+
+    const putBack = client("Ana");
+    const end = holdOptimistic(putBack, rename("Ana B"));
+    await tick();
+    end(false);
+    await tick();
+    expect(putBack.getQueryData(key)?.name).toBe("Ana");
+    expect(writesRunning(putBack)).toBe(false);
   });
 
   it("leaves untouched queries alone", async () => {

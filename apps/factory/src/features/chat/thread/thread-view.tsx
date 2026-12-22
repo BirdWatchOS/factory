@@ -373,7 +373,9 @@ export function ThreadView({
     <section
       // A conversation's page has no header, so its heading is not there to name the section.
       {...(direct ? { "aria-label": direct.label } : { "aria-labelledby": headingId })}
-      className="relative flex h-full min-h-0 w-full min-w-0 flex-col bg-background"
+      // No grain here: a code block's line numbers paint the page colour alone under the block
+      // (chat.css).
+      className="relative flex h-full min-h-0 w-full min-w-0 flex-col bg-background [--code-block-under:var(--background)]"
       onKeyDown={onKeyDown}
       ref={panel}
       {...taskKeys}

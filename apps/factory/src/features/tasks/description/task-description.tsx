@@ -13,7 +13,15 @@ import { toastManager } from "@birdwatch/factory-ui/src/components/toast";
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
 import { InlineButton } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/button";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 
 import { authorDisplay } from "~/components/actor-name";
 import { CopyButton } from "~/components/copy-button";
@@ -29,6 +37,7 @@ import { api } from "~/lib/api";
 import { errorText, type MessageView, type TaskView } from "~/lib/board";
 import { loadWhenOnline } from "~/lib/chunk-reload";
 
+import { CODE_BLOCK, type CodeCarry, readCodeCarry } from "./code-carry";
 import { ConflictDialog } from "./conflict-dialog";
 import type { DescriptionEditorHandle, DescriptionEntry } from "./description-editor";
 import { DescriptionView } from "./description-view";
@@ -160,6 +169,10 @@ export function TaskDescription({
   const [compare, setCompare] = useState<string | null>(null);
   // The editor has drawn its text: the read-only view gives way in the same frame.
   const [drawn, setDrawn] = useState(false);
+  // The read-only view's code blocks as the editor swaps in: their scroll and focus, which the
+  // editor takes over in that frame (code-carry.ts).
+  const readRef = useRef<HTMLDivElement>(null);
+  const carry = useRef<CodeCarry | null>(null);
   const editor = useRef<DescriptionEditorHandle>(null);
   const leaveTo = useRef<HTMLSpanElement>(null);
   const entryButton = useRef<HTMLButtonElement>(null);
@@ -296,10 +309,28 @@ export function TaskDescription({
     />
   );
   const loaded = editable && wanted !== null && ready;
+  // The editor has drawn, and the read-only view is about to go: read what its code blocks show.
+  const onDrawn = (now: boolean) => {
+    const from = readRef.current;
+    if (now && from) {
+      carry.current = readCodeCarry(from.querySelectorAll(CODE_BLOCK), document.activeElement);
+    }
+    setDrawn(now);
+  };
+  // The read-only view has gone: the editor's code blocks show what its blocks showed, and a
+  // block that had keyboard focus has it in the editor, unless the person's own way in (a
+  // click, Tab or a key) puts the caret elsewhere.
+  useLayoutEffect(() => {
+    const kept = carry.current;
+    carry.current = null;
+    if (!drawn || !kept) return;
+    editor.current?.keepCode(kept, wanted === "idle");
+  }, [drawn, wanted]);
   // Clicking anywhere in it loads the editor with the caret there.
   const readView = (
     <div
       className="cursor-text"
+      ref={readRef}
       onClick={(event) => {
         // A link or an image inside keeps its own click.
         if ((event.target as HTMLElement).closest("a, button")) return;
@@ -368,7 +399,7 @@ export function TaskDescription({
                 files={fileIds}
                 id={id}
                 previews={previewIds}
-                onDrawn={setDrawn}
+                onDrawn={onDrawn}
                 onLeave={() => leaveTo.current?.focus({ preventScroll: true })}
                 onSaved={onSaved}
                 onStatus={(next) => {

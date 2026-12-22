@@ -3,19 +3,13 @@
 // what the toast says. Pure, so it is tested; selection.tsx keeps the state and the keys, and
 // bulk-update.ts sends the change.
 import { applyTaskUpdate, type Actor } from "~/data/optimistic";
-import { undoArgs } from "~/features/tasks/mutations";
+import { undoFromSaved } from "~/features/tasks/mutations";
 import { labelText } from "~/components/label-chips";
 import { taskPriorityLabel } from "~/components/task-priority";
 import { taskStatusLabel } from "~/components/task-status";
 import type { FunctionArgs } from "~/lib/api";
 import type { api } from "~/lib/api";
-import {
-  type MessageView,
-  parseLabel,
-  type TaskPriority,
-  type TaskStatus,
-  type TaskView,
-} from "~/lib/board";
+import { type MessageView, parseLabel, type TaskPriority, type TaskStatus } from "~/lib/board";
 
 import { NO_SELECTION } from "./empty";
 
@@ -252,19 +246,8 @@ export function undoFor(plan: BulkPlan, server: MessageView): BulkItem | null {
   }
   const was = before.task;
   const expected = plan.after.task;
-  const actual = server.task;
-  if (!was || !expected || !actual) return null;
-  const moved: TaskView = { ...was };
-  if (expected.status !== was.status && actual.status === expected.status) {
-    moved.status = actual.status;
-  }
-  if (expected.assignee !== was.assignee && actual.assignee === expected.assignee) {
-    moved.assignee = actual.assignee;
-  }
-  if (expected.priority !== was.priority && actual.priority === expected.priority) {
-    moved.priority = actual.priority;
-  }
-  const args = undoArgs(before.board, plan.id, was, moved);
+  if (!was || !expected) return null;
+  const args = undoFromSaved(before.board, plan.id, was, expected, server.task);
   if (!args) return null;
   const { board: _board, ...item } = args;
   // updateTask's args type statuses and priorities as strings; these came from TaskViews.

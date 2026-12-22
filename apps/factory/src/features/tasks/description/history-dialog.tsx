@@ -280,7 +280,9 @@ export function HistoryDialog({
               </li>
             ) : null}
           </ol>
-          <div className="flex min-h-0 min-w-0 flex-1 flex-col p-4">
+          {/* The window has no grain: a code block's line numbers paint the page colour alone
+              under the block (chat.css). */}
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col p-4 [--code-block-under:var(--background)]">
             {selected && selectedText !== undefined ? (
               <TwoTexts
                 left={{

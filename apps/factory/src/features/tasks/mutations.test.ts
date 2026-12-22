@@ -10,6 +10,7 @@ import {
   changedSinceBy,
   changeToastTitle,
   undoArgs,
+  undoFromSaved,
   undoRefusedTitle,
 } from "./mutations";
 
@@ -89,6 +90,21 @@ describe("undo", () => {
   it("has nothing to undo when nothing changed", () => {
     const before = task();
     expect(undoArgs("main", "12", before, { ...before, updatedAt: NOW + 1 })).toBeNull();
+  });
+
+  it("is built from what the server saved, not from what the page expected", () => {
+    const before = task({ assignee: null });
+    const expected = { ...before, status: "in_progress" as const, assignee: me.principal };
+    // Someone else was assigned meanwhile, so the server left the assignee alone.
+    const saved = { ...expected, assignee: "user:maya" };
+    expect(undoFromSaved("main", "12", before, expected, saved)).toEqual({
+      board: "main",
+      id: "12",
+      status: "todo",
+      expectStatus: "in_progress",
+    });
+    expect(undoFromSaved("main", "12", before, expected, before)).toBeNull();
+    expect(undoFromSaved("main", "12", before, expected, undefined)).toBeNull();
   });
 });
 
