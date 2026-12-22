@@ -237,10 +237,13 @@ status. Limits: one open run per task; the chat turn time limit with one auto-co
 [D156](../../design/decisions.md#d156)).
 
 **On a machine**, the run can read what the machine's other sessions hold (17): their folders, the
-owner's subscription login and the main Redis token. It never runs beside the company's API key: a
-run does not start or continue while one of the owner's `/chat` chats with the API key runs on that
-machine ("Stop your API key chat on <machine> first."), and such a chat does not start there while a
-run is open (17).
+owner's subscription login and the main Redis token. It never runs at the same time as the
+company's API key: a run does not start or continue while one of the owner's `/chat` chats with the
+API key runs on that machine ("Stop your API key chat on <machine> first."), and such a chat does
+not start there while a run is open, the refusal naming the run's task (17). Code a run leaves on
+the machine can still run in a later API key chat there; API key chats load no Claude Code
+settings or `CLAUDE.md` files, which closes some of those ways in, and the rest is Open
+([O81](../../design/decisions.md#o81)).
 
 **On a sandbox, only if the user keeps it (O80)**, a network policy allows only Anthropic's API, the
 site and package registries; the API key is set by that policy outside the sandbox; the runner

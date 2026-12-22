@@ -1234,42 +1234,52 @@ export const openForSession = internalQuery({
   },
 });
 
-/** How many of a machine's sessions of one kind keyUse lists, the newest first. */
-const KEY_USE_SESSIONS = 100;
+/**
+ * How far back keyUse looks for a machine's sessions: twice the turn lock's 6 hours
+ * (TURN_LOCK_TTL_SECONDS in the harness provider's generic/keys.ts), the longest a chat turn may
+ * run. A session whose chat turn runs or starts now had last_turn_at set when that chat turn, or
+ * the one it continues, started, so it is always listed, however many sessions the machine has.
+ */
+const KEY_USE_WINDOW_MS = 2 * 6 * 60 * 60 * 1000;
 
 /**
  * What keeps the company's API key and task runs apart on one machine (design 2.9): its owner's
- * /chat sessions there that use the API key auth method, its task run sessions, and whether a
- * task run there is open. The web app's server checks the sessions' turn locks and the machine's
- * runners in Redis: a task run never starts or continues while an API key chat runs there, and an
- * API key chat never starts while a task run is open there.
+ * /chat sessions there that use the API key auth method, and its task run sessions, each with a
+ * chat turn in the last KEY_USE_WINDOW_MS, and the task run open there, if any. The web app's
+ * server checks the sessions' turn locks and the machine's runners in Redis: a task run never
+ * starts or continues while an API key chat runs there, and an API key chat never starts while a
+ * task run is open there.
  */
 export const keyUse = internalQuery({
   args: { machineId: z.string() },
   returns: z.strictObject({
     apiKeyChats: z.array(z.string()),
     taskSessions: z.array(z.string()),
-    openRun: z.boolean(),
+    openRun: z.union([
+      z.strictObject({ board: z.string(), task: z.number(), waiting: z.boolean() }),
+      z.null(),
+    ]),
   }),
   handler: async (ctx, a) => {
+    const since = Date.now() - KEY_USE_WINDOW_MS;
     const sessions = await ctx.db.many<{ sessionId: string; kind: string }>(
-      sql`(select session_id, kind from harness_sessions
-           where host = 'machine' and machine_id = ${a.machineId} and kind = 'chat'
-             and auth_method = 'api_key'
-           order by last_turn_at desc limit ${KEY_USE_SESSIONS})
-          union all
-          (select session_id, kind from harness_sessions
-           where host = 'machine' and machine_id = ${a.machineId} and kind = 'task'
-           order by last_turn_at desc limit ${KEY_USE_SESSIONS})`,
+      sql`select session_id, kind from harness_sessions
+          where host = 'machine' and machine_id = ${a.machineId} and last_turn_at >= ${since}
+            and (kind = 'task' or (kind = 'chat' and auth_method = 'api_key'))
+          order by last_turn_at desc`,
     );
-    const open = await ctx.db.maybe<{ n: number }>(
-      sql`select 1 as n from task_runs r join machines m on m.id = r.machine_id
-          where m.machine_id = ${a.machineId} and r.ended_at is null limit 1`,
+    const open = await ctx.db.maybe<{ board: string; taskN: number; state: string }>(
+      sql`select b.key as board, r.task_n, r.state from task_runs r
+          join machines m on m.id = r.machine_id join boards b on b.id = r.board_id
+          where m.machine_id = ${a.machineId} and r.ended_at is null
+          order by r.started_at desc nulls last limit 1`,
     );
     return {
       apiKeyChats: sessions.filter((x) => x.kind === "chat").map((x) => x.sessionId),
       taskSessions: sessions.filter((x) => x.kind === "task").map((x) => x.sessionId),
-      openRun: open !== null,
+      openRun: open
+        ? { board: open.board, task: Number(open.taskN), waiting: open.state === "waiting" }
+        : null,
     };
   },
 });

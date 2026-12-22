@@ -13,10 +13,18 @@ const CHAT = "9f1b8d3e-58a1-4a8e-9a63-0a0b8e8f1c13";
 const RUN_SESSION = "9f1b8d3e-58a1-4a8e-9a63-0a0b8e8f1c14";
 
 const state = vi.hoisted(() => ({
-  keyUse: { apiKeyChats: [] as string[], taskSessions: [] as string[], openRun: false },
+  keyUse: {
+    apiKeyChats: [] as string[],
+    taskSessions: [] as string[],
+    openRun: null as { board: string; task: number; waiting: boolean } | null,
+  },
+  /** Runs when taskRuns.start does: something that happens between Send's checks and its turn. */
+  onStart: null as (() => void) | null,
   locked: new Set<string>(),
   runners: [] as string[],
   queries: [] as string[],
+  /** Every backend call's name, queries and mutations, in order. */
+  calls: [] as string[],
   mutations: [] as Array<{ name: string; args: unknown }>,
   started: 0,
   released: [] as string[],
@@ -59,6 +67,7 @@ vi.mock("@birdwatch/factory-backend/auth", () => ({
 vi.mock("@birdwatch/factory-backend/functions", () => ({
   runQuery: (fn: { name: string }) => {
     state.queries.push(fn.name);
+    state.calls.push(fn.name);
     switch (fn.name) {
       case "harnessSessions.get":
         return Promise.resolve({
@@ -92,6 +101,24 @@ vi.mock("@birdwatch/factory-backend/functions", () => ({
   },
   runMutation: (fn: { name: string }, args: unknown) => {
     state.mutations.push({ name: fn.name, args });
+    state.calls.push(fn.name);
+    if (fn.name === "taskRuns.start") {
+      state.onStart?.();
+      return Promise.resolve({
+        run: { id: "run-1" },
+        turn: {
+          run: "run-1",
+          sessionId: RUN_SESSION,
+          turnId: "turn-1",
+          text: "You are working on task #12.",
+          conversationId: RUN_SESSION,
+          machineId: MACHINE,
+          model: "sonnet",
+          authMethod: "subscription",
+          owner: "user:maya",
+        },
+      });
+    }
     return Promise.resolve(null);
   },
 }));
@@ -136,10 +163,12 @@ vi.mock("~/workflows/machine-check", () => ({ MACHINE_DELETED_MESSAGE: "Deleted.
 vi.mock("~/harness/machines/config", () => ({ missingMachineConfig: () => [] }));
 
 beforeEach(() => {
-  state.keyUse = { apiKeyChats: [], taskSessions: [], openRun: false };
+  state.keyUse = { apiKeyChats: [], taskSessions: [], openRun: null };
+  state.onStart = null;
   state.locked = new Set();
   state.runners = [];
   state.queries = [];
+  state.calls = [];
   state.mutations = [];
   state.started = 0;
   state.released = [];
@@ -187,8 +216,27 @@ describe("a task run never starts beside an API key chat", () => {
     expect(state.mutations.map((m) => m.name)).toContain("taskRuns.start");
   });
 
+  it("answers Send with the same refusal when an API key chat starts after its checks", async () => {
+    state.keyUse.apiKeyChats = [CHAT];
+    state.onStart = () => state.locked.add(CHAT);
+    const response = await post("/api/chat/task-runs", { board: "main", task: "12" });
+    expect(response.status).toBe(409);
+    const body = (await response.json()) as { error: { code: string; message: string } };
+    expect(body.error.code).toBe("api_key_chat");
+    expect(body.error.message).toMatch(/^Stop your API key chat on maya-box first\./);
+    expect(state.started).toBe(0);
+    expect(state.mutations).toContainEqual({
+      name: "taskRuns.finish",
+      args: { run: "run-1", outcome: "failed", error: body.error.message },
+    });
+  });
+
   it("never continues a run beside one: the turn does not start and the run ends with why", async () => {
-    state.keyUse = { apiKeyChats: [CHAT], taskSessions: [RUN_SESSION], openRun: true };
+    state.keyUse = {
+      apiKeyChats: [CHAT],
+      taskSessions: [RUN_SESSION],
+      openRun: { board: "main", task: 12, waiting: false },
+    };
     state.locked.add(CHAT);
     const result = await startTaskTurn({
       run: "run-1",
@@ -203,7 +251,7 @@ describe("a task run never starts beside an API key chat", () => {
     } as Parameters<typeof startTaskTurn>[0]);
     const reason =
       "Stop your API key chat on maya-box first. A task run never runs beside a chat that uses the company's API key.";
-    expect(result).toEqual({ error: reason });
+    expect(result).toEqual({ error: reason, code: "api_key_chat" });
     expect(state.started).toBe(0);
     expect(state.released).toEqual([RUN_SESSION]);
     expect(state.mutations).toContainEqual({
@@ -215,14 +263,24 @@ describe("a task run never starts beside an API key chat", () => {
 
 describe("an API key chat never starts beside a task run", () => {
   it("refuses a message while a task run is open on the machine, and frees the lock", async () => {
-    state.keyUse.openRun = true;
+    state.keyUse.openRun = { board: "main", task: 12, waiting: true };
     const response = await post(`/api/chat/sessions/${CHAT}/messages`, { text: "Hi" });
     expect(response.status).toBe(409);
     const body = (await response.json()) as { error: { code: string; message: string } };
     expect(body.error.code).toBe("task_run_open");
-    expect(body.error.message).toContain("A task run is working on maya-box.");
+    expect(body.error.message).toContain(
+      "The run on task #12 of the main board is waiting for a reply on maya-box.",
+    );
+    expect(body.error.message).toContain("/board/main/tasks?task=12");
     expect(state.started).toBe(0);
     expect(state.released).toEqual([CHAT]);
+  });
+
+  it("marks the chat's latest chat turn before it checks, so a task run starting now lists it", async () => {
+    await post(`/api/chat/sessions/${CHAT}/messages`, { text: "Hi" });
+    const touch = state.calls.indexOf("harnessSessions.touch");
+    expect(touch).toBeGreaterThanOrEqual(0);
+    expect(touch).toBeLessThan(state.calls.indexOf("taskRuns.keyUse"));
   });
 
   it("refuses while an ended run's chat turn is still stopping there", async () => {
@@ -235,7 +293,7 @@ describe("an API key chat never starts beside a task run", () => {
 
   it("lets a subscription chat run beside a task run", async () => {
     state.authMethod = "subscription";
-    state.keyUse.openRun = true;
+    state.keyUse.openRun = { board: "main", task: 12, waiting: false };
     const response = await post(`/api/chat/sessions/${CHAT}/messages`, { text: "Hi" });
     expect(response.status).toBe(200);
     expect(state.started).toBe(1);

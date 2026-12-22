@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { harnessEnv, taskRunOptions } from "./claude-code/provider.ts";
+import { harnessEnv, turnOptions } from "./claude-code/provider.ts";
 import type { TurnInput } from "./generic/types.ts";
 import { type RunOrder, parseMachineOrder } from "./machine/protocol.ts";
 import {
@@ -92,7 +92,7 @@ describe("the turn input's board", () => {
 
 describe("Claude Code's options for a task run", () => {
   it("reach the board's MCP server with the token, load nothing from disk and add the rules", () => {
-    const options = taskRunOptions(turn, "ftt_board-token-value");
+    const options = turnOptions(turn, "ftt_board-token-value");
     expect(options).toEqual({
       mcpServers: {
         factory: {
@@ -109,11 +109,21 @@ describe("Claude Code's options for a task run", () => {
     expect(options).not.toHaveProperty("mcpServersDelivery");
   });
 
-  it("are the plain preset for a /chat turn", () => {
+  it("are the plain preset for a /chat turn with the subscription", () => {
     const { board: _board, ...chat } = turn;
-    expect(taskRunOptions(chat, undefined)).toEqual({
+    expect(turnOptions({ ...chat, authMethod: "subscription" }, undefined)).toEqual({
       systemPrompt: { type: "preset", preset: "claude_code" },
     });
+  });
+
+  it("load nothing from disk for a /chat turn with the API key, which a task run could have planted", () => {
+    const { board: _board, ...chat } = turn;
+    const plain = { systemPrompt: { type: "preset", preset: "claude_code" } };
+    const closed = { ...plain, strictMcpConfig: true, settingSources: [] };
+    expect(turnOptions({ ...chat, authMethod: "api_key" }, undefined)).toEqual(closed);
+    // Absent means the API key auth method.
+    const { authMethod: _authMethod, ...unset } = chat;
+    expect(turnOptions(unset, undefined)).toEqual(closed);
   });
 
   it("never put the run token, the Redis token or any model provider key in Claude Code's env", () => {

@@ -501,11 +501,14 @@ async function launchContinue(
         import("../harness/key-separation"),
       ]);
       const machine = await runQuery(machines.forHost, { machineId: host.machineId });
-      if (!machine || (await keyUseOn(machine)).taskRun) {
-        await finishTurn(sessionId, turnId, "failed", {
-          code: "startup",
-          message: taskRunOpenRefusal(machine?.name ?? "this machine"),
-        });
+      const use = machine ? await keyUseOn(machine) : null;
+      const refusal = !machine
+        ? "This chat's machine was deleted."
+        : use?.taskRun
+          ? taskRunOpenRefusal(machine.name, use.openRun)
+          : null;
+      if (refusal !== null) {
+        await finishTurn(sessionId, turnId, "failed", { code: "startup", message: refusal });
         return "failed";
       }
     }

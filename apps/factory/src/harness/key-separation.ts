@@ -12,8 +12,15 @@ export interface KeyUse {
   apiKeyChats: readonly string[];
   /** The machine's task run sessions. */
   taskSessions: readonly string[];
-  /** A task run on the machine has not ended. */
-  openRun: boolean;
+  /** The task run on the machine that has not ended, if any. */
+  openRun: OpenRun | null;
+}
+
+/** A task run that has not ended: its board's key and task number, and whether it waits for a reply. */
+export interface OpenRun {
+  board: string;
+  task: number;
+  waiting: boolean;
 }
 
 /** What Redis says runs on the machine now. */
@@ -31,11 +38,12 @@ export interface LiveSessions {
 export function keySeparation(
   use: KeyUse,
   live: LiveSessions,
-): { apiKeyChat: boolean; taskRun: boolean } {
+): { apiKeyChat: boolean; taskRun: boolean; openRun: OpenRun | null } {
   const running = (sessionId: string) => live.locked.has(sessionId) || live.runners.has(sessionId);
   return {
     apiKeyChat: use.apiKeyChats.some(running),
-    taskRun: use.openRun || use.taskSessions.some(running),
+    taskRun: use.openRun !== null || use.taskSessions.some(running),
+    openRun: use.openRun,
   };
 }
 
@@ -44,7 +52,21 @@ export function apiKeyChatRefusal(machine: string): string {
   return `Stop your API key chat on ${machine} first. A task run never runs beside a chat that uses the company's API key.`;
 }
 
-/** Why an API key chat does not start on this machine (the /chat page shows it). */
-export function taskRunOpenRefusal(machine: string): string {
-  return `A task run is working on ${machine}. Use your Claude subscription, or wait until the run ends: a chat that uses the company's API key never runs beside a task run.`;
+/** The path that opens a task's panel, where its run card has Stop (plain text in a message). */
+export function taskPath(run: Pick<OpenRun, "board" | "task">): string {
+  return `/board/${encodeURIComponent(run.board)}/tasks?task=${run.task}`;
+}
+
+/**
+ * Why an API key chat does not start on this machine (the /chat page shows it): the open task
+ * run, named with where to stop it, or, with none open, a run's chat turn that is still stopping.
+ */
+export function taskRunOpenRefusal(machine: string, run: OpenRun | null): string {
+  const why =
+    "Use your Claude subscription instead: a chat that uses the company's API key never runs beside a task run.";
+  if (run === null) {
+    return `A task run on ${machine} is still stopping. Try again in a moment. ${why}`;
+  }
+  const doing = run.waiting ? "is waiting for a reply" : "is working";
+  return `The run on task #${run.task} of the ${run.board} board ${doing} on ${machine}. Stop it from the task's run card (${taskPath(run)}), or wait until it ends. ${why}`;
 }

@@ -161,8 +161,16 @@ export async function dispatchTaskRun(
       },
       { identity },
     );
+    // The run has ended failed when its first turn did not start. An API key chat that started
+    // after the checks above gets the same refusal the checks give.
     const turn = await startTaskTurn(started.turn);
     if ("error" in turn) {
+      if (turn.code === "api_key_chat") {
+        return refuse({ status: 409, code: "api_key_chat", message: turn.error });
+      }
+      if (turn.code === "busy") {
+        return refuse({ status: 409, code: "run_stopping", message: STILL_STOPPING });
+      }
       return refuse({ status: 500, code: "internal", message: turn.error });
     }
     const response: StartTaskRunResponse = {

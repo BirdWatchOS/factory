@@ -71,14 +71,27 @@ export function harnessEnv(
   return result;
 }
 
+/** A turn whose Claude Code env holds a model provider's key: the API key auth method, not a task run. */
+function holdsApiKey(input: TurnInput): boolean {
+  return input.authMethod !== "subscription" && !input.board;
+}
+
 /**
- * The Claude Agent SDK options of a task run's chat turn (input.board set): the board's MCP
- * server with the run token, and nothing else from disk or settings, so no other server or
- * setting joins the run; the run's rules appended to the system prompt. The SDK sends the MCP
- * settings to Claude Code on stdin (mcpServersDelivery "initialize", the default), never in its
- * command line. Empty for a /chat turn.
+ * The Claude Agent SDK options of a chat turn beyond the defaults.
+ *
+ * A task run's chat turn (input.board set): the board's MCP server with the run token, and nothing
+ * else from disk or settings, so no other server or setting joins the run; the run's rules
+ * appended to the system prompt. The SDK sends the MCP settings to Claude Code on stdin
+ * (mcpServersDelivery "initialize", the default), never in its command line.
+ *
+ * A turn with the API key auth method loads no settings files, CLAUDE.md files or MCP servers
+ * from disk either. On a machine every session runs as one Linux user, so a task run could have
+ * written a hook or an MCP server into those files earlier, and Claude Code would run it here with
+ * the API key in its env (design 2.9, doc 17's known limits).
+ *
+ * A /chat turn with the subscription keeps Claude Code's defaults.
  */
-export function taskRunOptions(
+export function turnOptions(
   input: TurnInput,
   boardToken: string | undefined,
 ): {
@@ -87,7 +100,14 @@ export function taskRunOptions(
   settingSources?: [];
   systemPrompt: { type: "preset"; preset: "claude_code"; append?: string };
 } {
-  if (!input.board) return { systemPrompt: { type: "preset", preset: "claude_code" } };
+  if (!input.board) {
+    if (!holdsApiKey(input)) return { systemPrompt: { type: "preset", preset: "claude_code" } };
+    return {
+      strictMcpConfig: true,
+      settingSources: [],
+      systemPrompt: { type: "preset", preset: "claude_code" },
+    };
+  }
   if (!boardToken) throw new Error("A task run's chat turn needs its board token.");
   return {
     mcpServers: {
@@ -119,7 +139,7 @@ async function runTurn(ctx: TurnContext): Promise<TurnResult> {
   else ctx.signal.addEventListener("abort", onAbort, { once: true });
 
   const env = harnessEnv(process.env, input);
-  const board = taskRunOptions(input, ctx.boardToken);
+  const options = turnOptions(input, ctx.boardToken);
 
   const prompt = turnPrompt(input, ctx.open);
   const state = createMapState(input.turnId);
@@ -132,7 +152,7 @@ async function runTurn(ctx: TurnContext): Promise<TurnResult> {
         abortController,
         permissionMode: "bypassPermissions",
         allowDangerouslySkipPermissions: true,
-        ...board,
+        ...options,
         env,
         ...(input.model ? { model: input.model } : {}),
         ...(ctx.open === "new"

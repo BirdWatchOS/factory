@@ -5,19 +5,19 @@
 import { api } from "@birdwatch/factory-backend/api";
 import { runQuery } from "@birdwatch/factory-backend/functions";
 
-import { keySeparation } from "~/harness/key-separation";
+import { keySeparation, type OpenRun } from "~/harness/key-separation";
 import { isFreshBeat, machineFacts, type MachineKeyRef } from "~/harness/machines/machine-redis";
 import { lockedSessions } from "~/harness/redis";
 
 /**
- * Whether an API key chat runs on the machine now, and whether a task run is open or still running
- * there. `runners` are the sessions of a fresh heartbeat already read; without them the heartbeat
+ * Whether an API key chat runs on the machine now, whether a task run is open or still running
+ * there, and the open run, if any. `runners` are the sessions of a fresh heartbeat already read; without them the heartbeat
  * is read here. Throws when the database or Redis cannot be read: callers refuse then.
  */
 export async function keyUseOn(
   machine: MachineKeyRef,
   runners?: readonly string[],
-): Promise<{ apiKeyChat: boolean; taskRun: boolean }> {
+): Promise<{ apiKeyChat: boolean; taskRun: boolean; openRun: OpenRun | null }> {
   const use = await runQuery(api.taskRuns.keyUse, { machineId: machine.machineId });
   const locked = await lockedSessions([...use.apiKeyChats, ...use.taskSessions]);
   let live = runners;

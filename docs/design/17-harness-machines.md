@@ -570,19 +570,27 @@ task runs use machines only and no sandbox code is built for them.
   questions, file names and uploaded files (all of a file up to 10 MB) are refused with
   `secret_in_text` when they hold a key, as they are or Base64-encoded; that check is cheap, and
   another encoding gets past it.
-- **Never beside the company's API key.** An agent can read another session's API key on the same
-  machine, so a task run and one of the owner's `/chat` sessions with the API key never run there
-  at the same time (`harness/key-separation.ts`, `server/key-use.ts`). An API key chat counts as
-  running while it holds a turn lock or its runner shows in the machine's heartbeat; a task run
-  counts while it is open, or while its chat turn is still stopping after it ended. Send and a
-  reply's new run are refused with `api_key_chat`, "Stop your API key chat on <machine> first.",
-  and the Send menu greys the machine out with the same line. Every chat turn of a run checks again
-  after the run's row exists; a turn that would start beside such a chat ends the run `failed`
-  with that line. A `/chat` message with the API key on that machine is refused with
-  `task_run_open`, "A task run is working on <machine>.", checked after the chat turn's lock is
-  taken, so two starts at the same moment always see each other. An API key chat's automatic
-  continue is checked the same way and ends its chat turn `failed` with that line. A chat with the
-  subscription runs beside a task run.
+- **Never at the same time as the company's API key.** An agent can read another session's API key
+  on the same machine, so a task run and one of the owner's `/chat` sessions with the API key never
+  run there at the same time (`harness/key-separation.ts`, `server/key-use.ts`). An API key chat
+  counts as running while it holds a turn lock or its runner shows in the machine's heartbeat; a
+  task run counts while it is open, waiting for a reply too, or while its chat turn is still
+  stopping after it ended. The check looks at every such session on the machine with a chat turn
+  in the last 12 hours, twice the turn lock's 6 hours, however many there are
+  (`taskRuns.keyUse`). Send and a reply's new run are refused with `api_key_chat`, "Stop your API
+  key chat on <machine> first.", and the Send menu greys the machine out with the same line. Every
+  chat turn of a run checks again after the run's row exists; a turn that would start beside such
+  a chat ends the run `failed` with that line, and Send answers with the same `api_key_chat`
+  refusal. A `/chat` message with the API key on that machine is refused with `task_run_open`.
+  Its line names the open run's task, says whether the run is working or waiting for a reply, and
+  gives the task's address, where its run card has Stop: "The run on task #12 of the main board is
+  waiting for a reply on <machine>. Stop it from the task's run card (/board/main/tasks?task=12),
+  or wait until it ends." The chat's check comes after its turn lock is taken and its latest chat
+  turn time is set, so two starts at the same moment always see each other. An API key chat's
+  automatic continue is checked the same way and ends its chat turn `failed` with that line. A
+  chat with the subscription runs beside a task run. This keeps the two apart in time only: code a
+  task run leaves on the machine can run in a later API key chat ([What the agent can
+  reach](#what-the-agent-can-reach), known limit 5).
 - **The backstop.** The minute job (`/api/cron/minute`) revokes ended tokens, ends runs that waited
   7 days for a reply, and ends a run whose session has been quiet for 15 minutes with no turn lock
   and no event, from its current chat turn's own end when it has one, and `lost` otherwise.
@@ -1032,6 +1040,8 @@ Claude Code run as the same user, `agent`. So one session's agent can:
 
 - read the other sessions' workspaces and conversations, the owner's subscription login and, in API
   key sessions, the API key;
+- change files that a later session reads or runs: another session's work folder and conversation,
+  `/home/agent/.claude` and the shell's start files in `/home/agent`;
 - read the main Redis token from its runner's environment, as in a sandbox. The token opens every
   chat's events, but signing stops it from commanding machines;
 - stop the other sessions' runners, for example with `pkill node`. Each such chat turn loses its
@@ -1040,6 +1050,14 @@ Claude Code run as the same user, `agent`. So one session's agent can:
 
 A [task run](#task-runs-on-a-machine) follows a task's text, which other people on the board may
 have written, so it can be steered into doing the same.
+
+A chat turn with the API key auth method loads no Claude Code settings files, `CLAUDE.md` files or
+MCP servers from disk (`settingSources: []` and `strictMcpConfig` in the runner's call to the Claude
+Agent SDK). So a hook or an MCP server that a task run wrote into those files earlier never runs
+in a later API key chat, where the API key is in Claude Code's environment. Such a chat also does
+not read the `CLAUDE.md` of the folder it works in. Other planted code can still reach the key
+later, such as a shell start file that the Bash tool's shell reads, or changed text in the chat's
+own conversation or folder (known limit 5).
 
 This is acceptable only because a machine has one owner (D136), and all of it belongs to that
 person.
@@ -1087,7 +1105,14 @@ person.
 5. **One Linux user for all of a machine's sessions** ([What the agent can
    reach](#what-the-agent-can-reach)). Each agent can read the other sessions' files and
    conversations, the subscription login and, in API key sessions, the API key. It can stop other
-   runners. Outgoing traffic is open. This is acceptable only because a machine has one owner.
+   runners. Outgoing traffic is open. This is acceptable only because a machine has one owner. A
+   task run, which other people's text steers, can also leave code that runs later in one of the
+   owner's API key chats on that machine, with the key in its environment: a shell start file in
+   `/home/agent`, or changed text in that chat's folder or conversation. API key chat turns load no
+   Claude Code settings files, `CLAUDE.md` files or MCP servers from disk, which closes the hook
+   and MCP server ways in. A separate Linux user, with its own home and Claude Code folder, for task
+   runs or for API key chats would close the rest; whether to build it is Open
+   ([O81](./decisions.md#o81)).
 6. **Operators are root.** People with OS Login admin rights in `birdwatch-ai` are root on every
    machine.
 7. **Supervisor updates wait for a boot.** The protocol must stay backward compatible: version 1 may

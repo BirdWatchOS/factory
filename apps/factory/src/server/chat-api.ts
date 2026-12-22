@@ -166,12 +166,23 @@ async function machineRefusal(session: Session, machineId: string): Promise<Refu
 /**
  * Why an API key chat turn cannot start on this machine: a task run is open or still running
  * there (design 2.9, server/key-use.ts), or that could not be checked. Asked after the chat
- * turn's lock is taken, so a task run starting at the same moment sees this chat turn.
+ * turn's lock is taken and the session's lastTurnAt is set, so a task run starting at the same
+ * moment lists this chat (taskRuns.keyUse) and sees its lock.
  */
-async function taskRunBeside(machine: Machine): Promise<Refusal | null> {
+async function taskRunBeside(
+  identity: Identity,
+  sessionId: string,
+  machine: Machine,
+): Promise<Refusal | null> {
   try {
-    if (!(await keyUseOn(machine)).taskRun) return null;
-    return { status: 409, code: "task_run_open", message: taskRunOpenRefusal(machine.name) };
+    await runMutation(api.harnessSessions.touch, { sessionId }, { identity });
+    const use = await keyUseOn(machine);
+    if (!use.taskRun) return null;
+    return {
+      status: 409,
+      code: "task_run_open",
+      message: taskRunOpenRefusal(machine.name, use.openRun),
+    };
   } catch (error) {
     logError("task runs on the machine", error);
     return NOT_SENT;
@@ -208,7 +219,7 @@ async function startTurn(
   }
   // The company's API key never runs beside a task run on one machine (design 2.9).
   if (machine && session.authMethod === "api_key") {
-    const beside = await taskRunBeside(machine);
+    const beside = await taskRunBeside(identity, sessionId, machine);
     if (beside) {
       await releaseTurn(sessionId, turnId).catch((error: unknown) => logError("release", error));
       return beside;
