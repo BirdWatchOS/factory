@@ -439,6 +439,8 @@ export function useSetLabels(): (args: FunctionArgs<typeof api.board.labels>) =>
     { errorToast: (error, args) => changeErrorTitle(args.id, error) },
   );
   return (args) => {
+    // At once, not when the mutation starts (data/board-change.ts): a task change made right
+    // after it keeps its Undo.
     endTaskChange();
     labels.mutate(args);
   };

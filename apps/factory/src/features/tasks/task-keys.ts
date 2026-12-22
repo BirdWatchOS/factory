@@ -618,6 +618,38 @@ export function keepRowFocus(target: string, standInNow: HTMLElement | null = nu
   window.setTimeout(settle, 0);
 }
 
+/**
+ * After a button of the empty list changed the view or the filters (Show active tasks, Clear
+ * filters, Show all): the button went with the empty list, so focus goes to the new list's first
+ * row once it shows, else to the list itself (an empty list again, or rows that never came), so
+ * j, k and S go on from there and a screen reader reads the new list. `rows` says whether the new
+ * list has rows to wait for. `ring`: the press came from the keyboard, so focus shows its ring.
+ * Focus the person moved since stays where it is. Answers how to stop waiting.
+ */
+export function focusListAfterChange(rows: boolean, ring: boolean): () => void {
+  let tries = 0;
+  let timer: number | undefined;
+  const settle = () => {
+    tries += 1;
+    const active = document.activeElement;
+    const list = rowFocusFallback();
+    const free = !active || active === document.body || (list?.contains(active) ?? false);
+    if (!free) return;
+    const first = rows && list ? list.querySelector<HTMLElement>(ROW_LINKS) : null;
+    const target = first ?? (!rows || tries >= SETTLE_TRIES ? list : null);
+    if (!target) {
+      timer = window.setTimeout(settle, SETTLE_MS);
+      return;
+    }
+    if (target === list) focusFallback(target);
+    else if (ring) focusStandIn(target);
+    else target.focus({ preventScroll: true });
+    target.scrollIntoView({ block: "nearest" });
+  };
+  settle();
+  return () => window.clearTimeout(timer);
+}
+
 /** The toast viewports: the top toasts and the nearby ones. */
 const TOAST_VIEWPORT = '[data-slot^="toast-viewport"]';
 

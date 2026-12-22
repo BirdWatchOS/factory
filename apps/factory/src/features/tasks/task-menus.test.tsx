@@ -375,15 +375,29 @@ describe("labels menu", () => {
   });
 
   describe("where focus goes when a menu closes", () => {
-    type Fake = { name: string; isConnected: boolean; nodeName: string; tabIndex: number };
+    type Fake = {
+      name: string;
+      isConnected: boolean;
+      nodeName: string;
+      tabIndex: number;
+      querySelector: (selectors: string) => unknown;
+    };
     const returnFocus = menuReturnFocus<Fake>;
+    const noControls = () => null;
     const element = (name: string, isConnected = true): Fake => ({
       name,
       isConnected,
       nodeName: "A",
       tabIndex: 0,
+      querySelector: noControls,
     });
-    const body: Fake = { name: "body", isConnected: true, nodeName: "BODY", tabIndex: -1 };
+    const body: Fake = {
+      name: "body",
+      isConnected: true,
+      nodeName: "BODY",
+      tabIndex: -1,
+      querySelector: noControls,
+    };
     const filterBox = element("filter box");
     const inPopup = (el: Fake) => el === filterBox;
     const button = element("button");
@@ -405,10 +419,17 @@ describe("labels menu", () => {
       );
     });
 
-    it("never gives focus back to a region Tab cannot reach, such as the page's main region", () => {
+    it("never gives focus back to a region Base UI would hand it on from, such as the main region", () => {
       // Rows picked with clicks left focus on the main region, then S opened the bar's menu:
       // Base UI would give the region's focus to its first control, the top bar's Back.
-      const main: Fake = { name: "main", isConnected: true, nodeName: "DIV", tabIndex: -1 };
+      const back = element("Back");
+      const main: Fake = {
+        name: "main",
+        isConnected: true,
+        nodeName: "DIV",
+        tabIndex: -1,
+        querySelector: () => back,
+      };
       expect(returnFocus({ ...base, active: filterBox, before: main })).toBe(button);
       const row = element("row link");
       expect(returnFocus({ ...base, active: body, before: main, target: row })).toBe(row);
@@ -418,6 +439,19 @@ describe("labels menu", () => {
       // Editable text (the description editor) takes it back.
       const editor = { ...main, name: "editor", isContentEditable: true };
       expect(returnFocus({ ...base, active: filterBox, before: editor })).toBe(editor);
+    });
+
+    it("gives focus back to a title Tab cannot reach that holds no control", () => {
+      // The task panel's title has focus after a rename, then S opened the Status menu.
+      const title: Fake = {
+        name: "title",
+        isConnected: true,
+        nodeName: "H2",
+        tabIndex: -1,
+        querySelector: noControls,
+      };
+      expect(returnFocus({ ...base, active: filterBox, before: title })).toBe(title);
+      expect(returnFocus({ ...base, active: body, before: title })).toBe(title);
     });
 
     it("keeps focus on the field the person clicked while the menu was open", () => {

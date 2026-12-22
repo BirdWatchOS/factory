@@ -19,6 +19,8 @@ vi.mock("react-hotkeys-hook", () => ({
     hotkeys.push({ keys, run, options }),
 }));
 
+import { noteBoardChange } from "~/data/board-change";
+
 import { fakeToasts } from "./fake-toasts";
 import {
   CHANGE_NOTICE_ID_PREFIX,
@@ -441,6 +443,16 @@ describe("the change notice", () => {
     endTaskChange();
     expect(fakeToasts.titles()).toEqual([]);
     expect(runLatestUndo()).toBe(false);
+  });
+
+  it("ends Mod+Z when any other change is made, also after the notice closed", () => {
+    const undo = vi.fn();
+    startTaskChange(undo).show({ type: "success", title: "Moved #12 to Done" });
+    fakeToasts.manager.close(fakeToasts.list()[0]!.id);
+    // A blocker, a new task, a description edit, a post: each notes a board change.
+    noteBoardChange();
+    expect(runLatestUndo()).toBe(false);
+    expect(undo).not.toHaveBeenCalled();
   });
 
   it("holds an Undo result shown on its own until it closes", () => {

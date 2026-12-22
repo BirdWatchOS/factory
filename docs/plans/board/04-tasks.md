@@ -333,9 +333,10 @@ selection.
   Linear. An Undo after the notice closed shows the notice again. The notice's Undo button still
   works while the notice fades out. When Mod+Z comes while the change is being saved and the
   server then saves none of it, the failure shows without Retry. One change notice shows at a time, for one
-  task or many: a newer change takes the older one's place, and its Undo goes with it. A
-  change with no notice of its own (a label change, a rename) closes it, so Mod+Z never undoes a
-  change older than the latest one.
+  task or many: a newer change takes the older one's place, and its Undo goes with it. Any
+  other change the person makes on the board (a label change, a rename, a description edit, a
+  blocker or link, a new task, a post, a delete, Send to agent) closes it, so Mod+Z never undoes
+  a change older than the latest one. Reading (a thread or channel marked read) is no change.
 - Focus after a change from the bar or its keys: when the change moves every selected row out of
   the view, the bar goes with its button, so the bar's menu hands focus to the row the change keeps
   focus on (the row a key opened the menu on, else the first changed row in the list). When some

@@ -22,12 +22,17 @@
 // change. "Undoing…" shows for at least UNDO_NOTICE_MIN_MS before the result replaces it: a
 // notice that flashes by is not read.
 //
+// Any other change the person makes on the board (a post, a description save, a link, a new
+// task, a label, Send to agent: data/board-change.ts) ends the latest task change, so Mod+Z
+// never undoes a change older than the person's latest one.
+//
 // A refusal or an error stays until it is read: a newer change then opens a toast of its own in
 // front of it instead of taking its place. An Undo whose change notice a newer change took over
 // keeps its result waiting until that notice closes, so it never covers the newer Undo button.
 import { frontToastId, toastManager } from "@birdwatch/factory-ui/src/components/toast";
 import { useHotkeys } from "react-hotkeys-hook";
 
+import { onBoardChange } from "~/data/board-change";
 import { errorText } from "~/lib/board";
 
 import { taskKeysBusy } from "./task-keys";
@@ -357,7 +362,7 @@ let latestChange: {
 
 /**
  * A task change is made (to one task or to many): Mod+Z runs `undo` from now until a newer change
- * replaces it, the person leaves the page (leaveUndoPage), or both its notice has closed and
+ * replaces it, another change ends it (endTaskChange), the person leaves the page (leaveUndoPage), or both its notice has closed and
  * UNDO_KEY_MS have passed since the change. Its notice takes the earlier change's place (show),
  * whose Undo goes with it. `undo` gets how it was asked for and what had focus before:
  * the element focused before the press on Undo (a press focuses the button, or, in Safari,
@@ -474,13 +479,15 @@ export function startTaskChange(
 }
 
 /**
- * A task change without an Undo of its own is made (a label change, a rename, or a change made
- * with { undo: false }): the earlier change's notice closes with its Undo, so Mod+Z never undoes
- * a change older than the latest one.
+ * A change without an Undo of its own is made (a rename, a change made with { undo: false }, or
+ * any other change to the board: onBoardChange): the earlier change's notice closes with its
+ * Undo, so Mod+Z never undoes a change older than the latest one.
  */
 export function endTaskChange(): void {
   latestChange?.replace(true);
 }
+
+onBoardChange(endTaskChange);
 
 /**
  * The person left the page (another page of the board): Mod+Z no longer undoes the latest change
