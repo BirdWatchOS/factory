@@ -239,7 +239,8 @@ export const sidebar = viewerQuery({
 });
 
 /**
- * Full-text search over messages you can read, best match first: one page of hits. It answers
+ * Full-text search over messages you can read, open work first and then best match first
+ * (lib/search.ts): one page of hits. It answers
  * a plain list, as before paging, so tabs on an older build keep working; the HTTP API and MCP
  * answer { results, next }.
  */

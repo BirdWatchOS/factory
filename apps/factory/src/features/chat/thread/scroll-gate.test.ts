@@ -203,8 +203,8 @@ describe("the scroll gate of a long thread", () => {
     scroller((port) => gateScrollerSync(port, { threshold: 48, onScroll: () => {}, ...clock() }));
     scrollTo(30_000);
     const before = heard();
-    // A code block's "Copied": its portal sits before the app, and it stays on its button only
-    // while it hears the list's scroll events.
+    // The "Copied" of a message's Copy link: its portal sits before the app, and it stays on its
+    // button only while it hears the list's scroll events.
     toasts.positioner = {};
     scrollTo(30_800);
     scrollTo(31_600);

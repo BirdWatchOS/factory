@@ -179,6 +179,54 @@ test("next pages exactly across equal ranks, with no repeats or gaps", async () 
   expect(all.next).toBeNull();
 });
 
+test("open work comes first: a done or canceled task never pushes an open match off a page", async () => {
+  const { t, toan } = await setup();
+  // The open task is the oldest and the weakest match, in its description only: the closed ones
+  // match in their title too, and are newer.
+  const open = (
+    await toan.mutation(api.board.createTask, {
+      board,
+      title: "Count the animals",
+      description: "a pangolin",
+    })
+  ).task.id;
+  const closed: string[] = [];
+  for (const status of ["canceled", "done", "canceled"]) {
+    const { id } = (
+      await toan.mutation(api.board.createTask, {
+        board,
+        title: `pangolin ${status}`,
+        description: "pangolin pangolin",
+      })
+    ).task;
+    await toan.mutation(api.board.updateTask, { board, id, status });
+    closed.push(id);
+  }
+  // A reply in a closed task counts as closed work too; a thread is open.
+  const { message: reply } = await toan.mutation(api.board.post, {
+    board,
+    re: closed[0]!,
+    text: "pangolin",
+  });
+  const plain = await thread(toan, "pangolin");
+  const first = await asAna(t, { q: "pangolin", limit: 2 });
+  expect(ids(first.results).toSorted()).toEqual([open, plain].toSorted());
+  // Paging carries the order on: the closed hits follow, best match first, each once.
+  const seen = [...ids(first.results)];
+  let next = first.next;
+  while (next !== null) {
+    const page = await asAna(t, { q: "pangolin", limit: 2, next });
+    seen.push(...ids(page.results));
+    next = page.next;
+  }
+  expect(seen.slice(2).toSorted()).toEqual([...closed, reply.id].toSorted());
+  expect(new Set(seen).size).toBe(seen.length);
+  // One page: open first, then closed.
+  const all = await asAna(t, { q: "pangolin", limit: 10 });
+  expect(ids(all.results).slice(0, 2).toSorted()).toEqual([open, plain].toSorted());
+  expect(ids(all.results).slice(2).toSorted()).toEqual([...closed, reply.id].toSorted());
+});
+
 test("channel takes one channel, a subtree or every channel", async () => {
   const { toan, ana } = await setup();
   await toan.mutation(api.board.createChannel, { board, path: "ops/db" });
@@ -217,6 +265,7 @@ test("bad input fails with invalid_request", async () => {
     forged({ r: "0.5", n: -1 }),
     forged({ r: "0.5" }),
     forged(["0.5", 1]),
+    forged({ c: true, r: "0.5", n: 1 }),
     // Ranks a real cannot hold: Postgres would fail the cast.
     forged({ r: "1e400", n: 1 }),
     forged({ r: "1e-60", n: 1 }),

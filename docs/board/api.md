@@ -218,7 +218,7 @@ direct message conversations.
 | `activity`         | `before`, `limit`, `kind`, `channel`, `all`                                                                     | `{ rows: [{ event, message, other? }], older, cursor }`, newest first. `older` is a number or `null`. `message.kind` is `"thread"` or `"task"`.                                  |
 | `events`           | `after`, `wait`, `limit`, `channel`, `type`, `subject`, `all`                                                   | `{ events: [Event], cursor }`, oldest first ([below](#cursors-and-long-poll)). Task-scope events have `channel: null`; a channel filter leaves them out.                         |
 | `inbox`            | —                                                                                                               | `{ mentions, assigned, runs, cursor, unreadCount? }`. `runs`: task runs that ended or wait for you.                                                                              |
-| `search`           | `q`, `channel`, `limit`, `next`                                                                                 | `{ results: [SearchResult], next }`, best match first ([Search](#search)). `limit` is 20 by default and at most 50. `next` is an opaque string or `null`.                        |
+| `search`           | `q`, `channel`, `limit`, `next`                                                                                 | `{ results: [SearchResult], next }`, open work first, then best match ([Search](#search)). `limit` is 20 by default and at most 50. `next` is an opaque string or `null`.        |
 | `files`            | `channel`, `root`, `chatOnly`, `kind`, `by`, `q`, `sort`, `before`, `limit`                                     | `{ files: [{ file: File, message }], next }`: files of live messages you can read, newest first ([Reading files](#reading-files)).                                               |
 | `files/<id>`       | `download`, `link`, `preview`                                                                                   | `302` to a 5-minute link to the file; `?link=1`: `{ url, expiresAt, file: File }` ([Reading files](#reading-files)).                                                             |
 
@@ -922,11 +922,15 @@ search keeps its first 16 terms. Only exclusions, or only punctuation, find noth
 word Postgres does not index, such as `¹`, `½` or `①`, since every word must match. Words such as
 `from:maya` are plain words for now.
 
-Results come best match first, newest first among equal matches; a match in a root's title ranks
-above a match in text. Only channels you can read are searched, before the limit: hidden
+Results come open work first, then best match first, newest first among equal matches; a match
+in a root's title ranks above a match in text. Open work is every hit except those in a done or
+canceled task (the task itself or a reply in it), which come after all the others, so closed
+tasks never push an open match off a page. Only channels you can read are searched, before the limit: hidden
 messages never take a page's places, and a service key also needs a grant on the channel (task
 hits need one on `~tasks`). `channel` takes one channel, a subtree (`db/`) or `*`. Follow `next`
-until it is `null` to see every match.
+until it is `null` to see every match. A task that is closed or reopened while you page moves its
+hits between open work and the closed tasks after it, so a later page can repeat them or leave them
+out.
 
 Each result has `{ id, root, kind, channel, author, createdAt, excerpt, rootTitle, status? }`.
 `kind` is `"thread"` or `"task"`, including on replies. Task hits have `channel: null` and their

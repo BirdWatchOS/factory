@@ -1,193 +1,402 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
-  findDraft,
-  findFollow,
+  FIND_WAIT_MS,
+  findEntry,
+  findLost,
+  findNavigation,
+  findNow,
+  findPopState,
   findQuery,
-  findSettled,
-  findSettling,
+  findSeen,
+  findStart,
   findTyped,
   findWrote,
-  type FindDraft,
+  listenFindBox,
+  queryOf,
+  resetFindBoxes,
+  seeFind,
+  typeFind,
+  wroteFind,
 } from "./find-box";
 
-const WAIT = 250;
+const BOARD = "main";
+const PATH = "/board/main/tasks";
+
+/** A small seeded random, so every run of a test types the same way. */
+function random(seed: number) {
+  let value = seed;
+  return () => {
+    value = (value * 1103515245 + 12345) % 2147483648;
+    return value / 2147483648;
+  };
+}
 
 /**
- * Types `word` one letter every `perKey` ms into a box wired as the toolbar wires it: each
- * render follows the URL, each key re-arms a 250 ms write, and the URL shows a write `lag` ms
- * after it. Returns every text the box showed after the first key, and the end state.
+ * Types `word` one letter every `perKey` ms into the board's find box, wired as the toolbar
+ * wires it: the box writes FIND_WAIT_MS after the last key; a write changes the window's address
+ * at once (history.replaceState), and the page renders it `lag` ms later. Meanwhile renders
+ * started earlier show older q values the box wrote, out of order, and halfway through the page mounts
+ * again from an old q. Each render's q goes through seeFind, as the toolbar's effect does, and a
+ * lost write is written again (findLost). Returns every text the box showed, and the end state.
  */
-function typeWord(word: string, perKey: number, lag: number, start?: string) {
-  let draft = findDraft(start);
-  let url: string | undefined = start;
+function typeWord(word: string, perKey: number, lag: number, seed: number, start?: string) {
+  resetFindBoxes();
+  vi.useFakeTimers();
+  const next = random(seed);
+  findEntry(BOARD, PATH, start);
+  let windowQ = start;
+  const written: (string | undefined)[] = [start];
   const shown: string[] = [];
-  const events: { at: number; run: () => void }[] = [];
-  let timer = null as { at: number; value: string } | null;
-  const render = () => {
-    draft = findFollow(draft, url);
-    shown.push(draft.text);
+  const look = () => shown.push(findNow(BOARD)!.text);
+  const render = (q: string | undefined) => {
+    seeFind(BOARD, q);
+    const state = findNow(BOARD)!;
+    if (findLost(state, windowQ)) windowQ = findQuery(state.text);
+    look();
+  };
+  const write = (q: string | undefined) => {
+    windowQ = q;
+    written.push(q);
+    setTimeout(() => render(q), lag);
+    // A render started earlier shows an older q, late, at some point.
+    const old = written[Math.floor(next() * written.length)];
+    setTimeout(() => render(old), Math.floor(next() * (lag + 900)));
   };
   const typed = (start ?? "") + word;
   for (let index = 0; index < word.length; index++) {
     const value = typed.slice(0, (start ?? "").length + index + 1);
-    events.push({
-      at: index * perKey,
-      run: () => {
-        draft = findTyped(draft, value);
-        timer = { at: index * perKey + WAIT, value };
-      },
-    });
+    setTimeout(() => {
+      typeFind(BOARD, PATH, value, write);
+      look();
+    }, index * perKey);
   }
-  const end = word.length * perKey + WAIT + lag + 1000;
-  for (let now = 0; now <= end; now++) {
-    for (const event of events.filter((each) => each.at === now)) {
-      event.run();
-      render();
-    }
-    if (timer && timer.at === now) {
-      const value = timer.value;
-      timer = null;
-      if (value === draft.text) {
-        const q = findQuery(value);
-        draft = findWrote(draft, q);
-        events.push({ at: now + Math.max(lag, 1), run: () => (url = q) });
-      }
-      render();
-    }
-  }
-  return { shown, draft, url, typed };
+  // The page mounts again halfway, from the oldest q it knew.
+  setTimeout(
+    () => {
+      findEntry(BOARD, PATH, start);
+      render(start);
+    },
+    Math.floor((word.length * perKey) / 2),
+  );
+  vi.advanceTimersByTime(word.length * perKey + FIND_WAIT_MS + lag + 2000);
+  vi.useRealTimers();
+  return { shown, state: findNow(BOARD)!, windowQ, typed };
 }
 
-/** True when the box never went back to an older text while typing went forward. */
+/** True when the box never went back to a shorter text while typing went forward. */
 function onlyGrew(shown: readonly string[]) {
   return shown.every((text, index) => index === 0 || text.length >= shown[index - 1]!.length);
 }
 
+/** A write the test makes itself, with wroteFind. */
+const noWrite = () => {};
+
+beforeEach(() => resetFindBoxes());
+
 describe("find box", () => {
   it.each([60, 150, 250, 300, 350, 450, 600])(
-    "keeps every letter typed %i ms apart, however late the URL catches up",
+    "keeps every letter typed %i ms apart, with late, out-of-order and older renders",
     (perKey) => {
       for (const lag of [0, 30, 120, 300, 700]) {
-        const run = typeWord("bulk", perKey, lag);
-        expect(onlyGrew(run.shown), `${perKey} ms a key, ${lag} ms late`).toBe(true);
-        expect(run.draft.text).toBe("bulk");
-        expect(run.url).toBe("bulk");
-        expect(run.draft).toEqual({ text: "bulk", seen: "bulk", sent: [] });
+        for (const [seed, word] of [
+          [1, "bulk"],
+          [2, "regress"],
+          [3, "e2e-p6-a bu"],
+        ] as const) {
+          const run = typeWord(word, perKey, lag, seed);
+          expect(onlyGrew(run.shown), `${word}, ${perKey} ms a key, ${lag} ms late`).toBe(true);
+          expect(run.state.text).toBe(word);
+          expect(run.windowQ).toBe(word);
+        }
       }
     },
   );
 
   it("keeps spaces and part words typed after a value already in the URL", () => {
-    const run = typeWord(" bu", 300, 120, "e2e-p5-a");
+    const run = typeWord(" bu", 300, 120, 4, "e2e-p5-a");
     expect(onlyGrew(run.shown)).toBe(true);
-    expect(run.draft.text).toBe("e2e-p5-a bu");
-    expect(run.url).toBe("e2e-p5-a bu");
+    expect(run.state.text).toBe("e2e-p5-a bu");
+    expect(run.windowQ).toBe("e2e-p5-a bu");
   });
 
-  it("keeps the text when the URL shows an older write after newer typing", () => {
-    // "b" was written; "bu" is typed before the URL shows "b".
-    let draft: FindDraft = findWrote(findTyped(findDraft(undefined), "b"), "b");
-    draft = findTyped(draft, "bu");
-    draft = findFollow(draft, "b");
-    expect(draft.text).toBe("bu");
-    draft = findFollow(findWrote(draft, "bu"), "bu");
-    expect(draft).toEqual({ text: "bu", seen: "bu", sent: [] });
+  it("keeps the text when a render shows an older write after newer typing", () => {
+    // q=b written at 315 ms; "bu" and "bul" typed; a late render shows b at 1581 ms.
+    let state = findWrote(findTyped(findStart(undefined), "b"), "b");
+    state = findTyped(state, "bul");
+    expect(findSeen(state, "b").text).toBe("bul");
+    expect(findSeen(state, undefined).text).toBe("bul");
+    state = findWrote(state, "bul");
+    // The written values stay known after the URL caught up, so a later old render changes nothing.
+    state = findSeen(state, "bul");
+    expect(findSeen(state, "b")).toBe(state);
   });
 
-  it("keeps the text when the URL skips a write", () => {
-    let draft: FindDraft = findWrote(findTyped(findDraft(undefined), "b"), "b");
-    draft = findWrote(findTyped(draft, "bul"), "bul");
-    draft = findFollow(draft, "bul");
-    expect(draft).toEqual({ text: "bul", seen: "bul", sent: [] });
+  it("keeps the text when the page mounts again mid-typing", () => {
+    findEntry(BOARD, PATH, undefined);
+    typeFind(BOARD, PATH, "re", noWrite);
+    wroteFind(BOARD, "re");
+    typeFind(BOARD, PATH, "regres", noWrite);
+    // The page mounts again and renders with the q of its own address.
+    expect(findEntry(BOARD, PATH, "re").text).toBe("regres");
+    seeFind(BOARD, "re");
+    expect(findNow(BOARD)!.text).toBe("regres");
   });
 
-  it("lets go of skipped writes, then follows Clear filters", () => {
-    // b, cleared, b again; the URL jumps from none straight to the last b.
-    let draft: FindDraft = findWrote(findTyped(findDraft(undefined), "b"), "b");
-    draft = findWrote(findTyped(draft, ""), undefined);
-    draft = findWrote(findTyped(draft, "b"), "b");
-    draft = findFollow(draft, "b");
-    expect(draft.text).toBe("b");
-    expect(findSettling(draft)).toBe(true);
-    draft = findSettled(draft);
-    expect(draft).toEqual({ text: "b", seen: "b", sent: [] });
-    // Clear filters: the URL's q goes away, and the box follows.
-    expect(findFollow(draft, undefined)).toEqual({ text: "", seen: undefined, sent: [] });
+  it("takes a q it never wrote from a render", () => {
+    findEntry(BOARD, PATH, "bug");
+    typeFind(BOARD, PATH, "bugs", noWrite);
+    seeFind(BOARD, "design");
+    expect(findNow(BOARD)).toEqual({ text: "design", own: ["design"] });
   });
 
-  it("lets go of a skipped write the URL already showed the value after", () => {
-    // q=bug: "bugs", then back to "bug"; the URL never shows "bugs".
-    let draft: FindDraft = findFollow(findDraft("bug"), "bug");
-    draft = findWrote(findTyped(draft, "bugs"), "bugs");
-    draft = findWrote(findTyped(draft, "bug"), "bug");
-    draft = findFollow(draft, "bug");
-    expect(findSettling(draft)).toBe(true);
-    draft = findSettled(draft);
-    expect(findFollow(draft, "bugs")).toEqual({ text: "bugs", seen: "bugs", sent: [] });
+  it("follows Back, also to a q it wrote", () => {
+    // Typed "bug" (one entry), added a filter (a new entry), typed "design", then Back.
+    findEntry(BOARD, PATH, undefined);
+    typeFind(BOARD, PATH, "bug", noWrite);
+    wroteFind(BOARD, "bug");
+    findNavigation(`${PATH}?q=bug`, `${PATH}?q=bug&blocked=1`, true);
+    typeFind(BOARD, PATH, "design", noWrite);
+    wroteFind(BOARD, "design");
+    findPopState(PATH, "?q=bug");
+    expect(findNow(BOARD)).toEqual({ text: "bug", own: ["bug"] });
+    // The render of the entry Back brought changes nothing.
+    seeFind(BOARD, "bug");
+    expect(findNow(BOARD)!.text).toBe("bug");
+    findPopState(PATH, "");
+    expect(findNow(BOARD)!.text).toBe("");
   });
 
-  it("keeps waiting writes while the URL has not shown the latest", () => {
-    let draft: FindDraft = findWrote(findTyped(findDraft(undefined), "b"), "b");
-    draft = findWrote(findTyped(draft, "bu"), "bu");
-    draft = findFollow(draft, "b");
-    expect(findSettling(draft)).toBe(false);
-    expect(findSettled(draft)).toBe(draft);
-    expect(findFollow(draft, "bu")).toEqual({ text: "bu", seen: "bu", sent: [] });
+  it("follows Back while a write is still waiting", () => {
+    findEntry(BOARD, PATH, "bug");
+    typeFind(BOARD, PATH, "bugs", noWrite);
+    findPopState(PATH, "?view=all");
+    expect(findNow(BOARD)!.text).toBe("");
   });
 
-  it("comes back to the latest write when a let-go write still arrives", () => {
-    // The URL showed the first b; none and the last b were still on their way.
-    let draft: FindDraft = findWrote(findTyped(findDraft(undefined), "b"), "b");
-    draft = findWrote(findTyped(draft, ""), undefined);
-    draft = findWrote(findTyped(draft, "b"), "b");
-    draft = findSettled(findFollow(draft, "b"));
-    draft = findFollow(draft, undefined);
-    expect(draft.text).toBe("");
-    expect(findFollow(draft, "b")).toEqual({ text: "b", seen: "b", sent: [] });
+  it("keeps the text across a filter change, and writes it again if the URL lost it", () => {
+    findEntry(BOARD, PATH, undefined);
+    typeFind(BOARD, PATH, "bul", noWrite);
+    wroteFind(BOARD, "bul");
+    typeFind(BOARD, PATH, "bulk", noWrite);
+    wroteFind(BOARD, "bulk");
+    // A filter that was on its way when "bulk" was written lands with q=bul.
+    findNavigation(`${PATH}?q=bul`, `${PATH}?q=bul&blocked=1`, true);
+    seeFind(BOARD, "bul");
+    const state = findNow(BOARD)!;
+    expect(state.text).toBe("bulk");
+    expect(findLost(state, "bul")).toBe(true);
+    expect(findLost(state, "bulk")).toBe(false);
   });
 
-  it("follows Back to another q", () => {
-    let draft = findFollow(findDraft("bug"), "bug");
-    draft = findFollow(draft, "design");
-    expect(draft).toEqual({ text: "design", seen: "design", sent: [] });
+  it("does not write again a text still waiting for its first write", () => {
+    const state = findTyped(findWrote(findStart(undefined), "bu"), "bug");
+    expect(findLost(state, "bu")).toBe(false);
   });
 
-  it("follows Back while a write is still on its way", () => {
-    let draft: FindDraft = findWrote(findTyped(findDraft("bug"), "bugs"), "bugs");
-    draft = findFollow(draft, undefined);
-    expect(draft).toEqual({ text: "", seen: undefined, sent: [] });
+  it("takes the q of a link, also on the page", () => {
+    findEntry(BOARD, PATH, undefined);
+    typeFind(BOARD, PATH, "bu", noWrite);
+    wroteFind(BOARD, "bu");
+    typeFind(BOARD, PATH, "bug", noWrite);
+    findNavigation(`${PATH}?q=bu`, `${PATH}?q=bu`, false);
+    expect(findNow(BOARD)!.text).toBe("bu");
+    // The sidebar's Tasks: a link with no q clears the box.
+    findNavigation(`${PATH}?q=bu`, PATH, false);
+    expect(findNow(BOARD)!.text).toBe("");
   });
 
-  it("follows Back after typing that the URL already shows", () => {
-    // Typed quickly: the URL went from no q to "bug" in one write, then Back.
-    let draft: FindDraft = findWrote(findTyped(findDraft(undefined), "bug"), "bug");
-    draft = findFollow(draft, "bug");
-    draft = findFollow(draft, undefined);
-    expect(draft.text).toBe("");
+  it("takes a q the box never wrote from a navigation that keeps the search", () => {
+    findEntry(BOARD, PATH, "bug");
+    findNavigation(`${PATH}?q=bug`, `${PATH}?q=design`, true);
+    expect(findNow(BOARD)!.text).toBe("design");
   });
 
-  it("follows a cleared filter that clears the find text", () => {
-    let draft: FindDraft = findFollow(findDraft("bulk"), "bulk");
-    draft = findTyped(draft, "bulk ");
-    draft = findFollow(draft, undefined);
-    expect(draft.text).toBe("");
+  it("starts again from the URL after the page was left", () => {
+    findEntry(BOARD, PATH, undefined);
+    typeFind(BOARD, PATH, "bug", noWrite);
+    wroteFind(BOARD, "bug");
+    findNavigation(`${PATH}?q=bug`, "/board/main/inbox", false);
+    expect(findNow(BOARD)).toBeNull();
+    expect(findEntry(BOARD, PATH, "design").text).toBe("design");
+    // A link from elsewhere to the page brings its q, also one the box wrote before.
+    findNavigation("/board/main/inbox", `${PATH}?q=bug`, false);
+    expect(findNow(BOARD)!.text).toBe("bug");
   });
 
-  it("keeps the text when the URL already holds what is typed", () => {
-    const draft = findFollow(findTyped(findDraft(undefined), "bug "), "bug");
-    expect(draft.text).toBe("bug ");
-    expect(draft.seen).toBe("bug");
+  it("keeps a key typed while a navigation away is on its way", () => {
+    findEntry(BOARD, PATH, "bug");
+    findNavigation(`${PATH}?q=bug`, "/board/main/inbox", false);
+    expect(findNow(BOARD)).toBeNull();
+    // The page still shows: the key starts the box again from the URL and stays.
+    typeFind(BOARD, PATH, "bugs", noWrite);
+    expect(findNow(BOARD)!.text).toBe("bugs");
+    expect(findNow(BOARD)!.own).toEqual([undefined]);
   });
 
-  it("writes nothing new when the URL already shows the text", () => {
-    const draft = findDraft("bug");
-    expect(findWrote(draft, "bug")).toBe(draft);
+  it("drops a waiting write once the window shows another page", () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("window", { location: { pathname: PATH, search: "?q=bug" } });
+    const writes: (string | undefined)[] = [];
+    findEntry(BOARD, PATH, "bug");
+    typeFind(BOARD, PATH, "bugs", (q) => writes.push(q));
+    vi.stubGlobal("window", { location: { pathname: "/board/main/inbox", search: "" } });
+    vi.advanceTimersByTime(FIND_WAIT_MS);
+    expect(writes).toEqual([]);
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  it("hears Back and Forward before Next.js does, so Back to an earlier search keeps that search", () => {
+    const location = { pathname: PATH, search: "?q=regress&view=all" };
+    const added: { type: string; listener: () => void; options: unknown }[] = [];
+    vi.stubGlobal("window", {
+      location,
+      addEventListener: (type: string, listener: () => void, options: unknown) =>
+        added.push({ type, listener, options }),
+    });
+    listenFindBox();
+    const popstate = added.find((entry) => entry.type === "popstate");
+    expect(popstate?.options).toEqual({ capture: true });
+
+    // Typed "bulk", picked All, then typed "regress": the box wrote both.
+    findEntry(BOARD, PATH, undefined);
+    wroteFind(BOARD, "bulk");
+    typeFind(BOARD, PATH, "regress", noWrite);
+    wroteFind(BOARD, "regress");
+    // Back lands on the entry with q=bulk. The capture listener runs first...
+    location.search = "?q=bulk";
+    popstate!.listener();
+    // ...so Next.js's render of that entry is a change from outside, not the URL catching up.
+    seeFind(BOARD, "bulk");
+    expect(findNow(BOARD)!.text).toBe("bulk");
+    expect(findLost(findNow(BOARD)!, "bulk")).toBe(false);
+    vi.unstubAllGlobals();
+  });
+
+  describe("tells Back and Forward by the history entry's key", () => {
+    const entry = { key: "A" };
+    const stub = () =>
+      vi.stubGlobal("window", {
+        location: { pathname: PATH, search: "" },
+        navigation: { currentEntry: entry },
+      });
+
+    it("brings an earlier entry's q back, though the box once wrote it, and writes nothing over it", () => {
+      entry.key = "A";
+      stub();
+      findEntry(BOARD, PATH, undefined);
+      typeFind(BOARD, PATH, "bulk", noWrite);
+      wroteFind(BOARD, "bulk");
+      // Picking All pushes a new entry, which is the box's own.
+      findNavigation(`${PATH}?q=bulk`, `${PATH}?q=bulk&view=all`, true);
+      entry.key = "B";
+      seeFind(BOARD, "bulk");
+      typeFind(BOARD, PATH, "regress", noWrite);
+      wroteFind(BOARD, "regress");
+      expect(findNow(BOARD)!.text).toBe("regress");
+      // Back: Next.js renders entry A (q=bulk) before any popstate listener of ours runs.
+      entry.key = "A";
+      seeFind(BOARD, "bulk");
+      expect(findNow(BOARD)!.text).toBe("bulk");
+      expect(findLost(findNow(BOARD)!, "bulk")).toBe(false);
+      // Forward again.
+      entry.key = "B";
+      seeFind(BOARD, "regress");
+      expect(findNow(BOARD)!.text).toBe("regress");
+      vi.unstubAllGlobals();
+    });
+
+    it("keeps what is typed while a filter's navigation lands on its new entry with an older q", () => {
+      entry.key = "A";
+      stub();
+      findEntry(BOARD, PATH, undefined);
+      typeFind(BOARD, PATH, "b", noWrite);
+      wroteFind(BOARD, "b");
+      typeFind(BOARD, PATH, "bu", noWrite);
+      wroteFind(BOARD, "bu");
+      findNavigation(`${PATH}?q=bu`, `${PATH}?q=bu&status=todo`, true);
+      typeFind(BOARD, PATH, "bul", noWrite);
+      entry.key = "C";
+      seeFind(BOARD, "bu");
+      expect(findNow(BOARD)!.text).toBe("bul");
+      vi.unstubAllGlobals();
+    });
+
+    it("works as before without the Navigation API", () => {
+      vi.stubGlobal("window", { location: { pathname: PATH, search: "" } });
+      findEntry(BOARD, PATH, undefined);
+      typeFind(BOARD, PATH, "b", noWrite);
+      wroteFind(BOARD, "b");
+      typeFind(BOARD, PATH, "bulk", noWrite);
+      // A late render with a q the box wrote is the URL catching up.
+      seeFind(BOARD, "b");
+      expect(findNow(BOARD)!.text).toBe("bulk");
+      vi.unstubAllGlobals();
+    });
+  });
+
+  it("ends the typing session when Back leaves the page", () => {
+    findEntry(BOARD, PATH, "bug");
+    findPopState("/board/main", "");
+    expect(findNow(BOARD)).toBeNull();
+  });
+
+  it("leaves other pages' navigations alone", () => {
+    findEntry(BOARD, PATH, "bug");
+    typeFind(BOARD, PATH, "bugs", noWrite);
+    findNavigation("/board/main/inbox", "/board/main/c/eng", false);
+    expect(findNow(BOARD)!.text).toBe("bugs");
   });
 
   it("clears with Escape: the empty write is the box's own", () => {
-    let draft: FindDraft = findFollow(findDraft("bug"), "bug");
-    draft = findWrote(findTyped(draft, ""), undefined);
-    expect(findFollow(draft, undefined)).toEqual({ text: "", seen: undefined, sent: [] });
+    findEntry(BOARD, PATH, "bug");
+    typeFind(BOARD, PATH, "", noWrite);
+    wroteFind(BOARD, undefined);
+    seeFind(BOARD, "bug");
+    expect(findNow(BOARD)!.text).toBe("");
+    seeFind(BOARD, undefined);
+    expect(findNow(BOARD)!.text).toBe("");
+  });
+
+  it("writes nothing new when the URL already shows the text", () => {
+    const state = findStart("bug");
+    expect(findWrote(state, "bug")).toBe(state);
+    expect(findSeen(findTyped(state, "bug "), "bug").text).toBe("bug ");
+  });
+
+  it("reads q as the Tasks page does", () => {
+    expect(queryOf("?view=all&q=bug")).toBe("bug");
+    // Text that reads as JSON is written as JSON (lib/router.tsx).
+    expect(queryOf("?q=%2212%22")).toBe("12");
+    expect(queryOf("?q=%20%20")).toBeUndefined();
+    expect(queryOf("")).toBeUndefined();
+  });
+
+  it("writes after the last key, also when the page mounted again meanwhile", () => {
+    vi.useFakeTimers();
+    const writes: (string | undefined)[] = [];
+    findEntry(BOARD, PATH, undefined);
+    typeFind(BOARD, PATH, "b", (q) => writes.push(q));
+    vi.advanceTimersByTime(100);
+    typeFind(BOARD, PATH, "bu", (q) => writes.push(q));
+    // The page mounts again: the write waiting for "bu" still comes.
+    findEntry(BOARD, PATH, undefined);
+    vi.advanceTimersByTime(FIND_WAIT_MS);
+    expect(writes).toEqual(["bu"]);
+    expect(findNow(BOARD)!.own).toEqual([undefined, "bu"]);
+    vi.useRealTimers();
+  });
+
+  it("drops a waiting write when Back changed the box meanwhile", () => {
+    vi.useFakeTimers();
+    const writes: (string | undefined)[] = [];
+    findEntry(BOARD, PATH, "bug");
+    typeFind(BOARD, PATH, "bugs", (q) => writes.push(q));
+    findPopState(PATH, "?q=design");
+    vi.advanceTimersByTime(FIND_WAIT_MS);
+    expect(writes).toEqual([]);
+    expect(findNow(BOARD)!.text).toBe("design");
+    vi.useRealTimers();
   });
 });

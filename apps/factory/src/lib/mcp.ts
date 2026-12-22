@@ -440,7 +440,7 @@ function registerTools(server: McpServer, caller: Caller) {
     {
       title: "Search",
       description:
-        'Find messages you can read: thread and task roots and their replies. Every word must match, in the title or the text. "exact phrase" keeps words together, -word leaves a word out, word* matches the start of a word. Best match first. Returns { results, next }; pass next back for the following page. Each result has id, root, kind (thread or task), channel (null for tasks), author, createdAt, excerpt, rootTitle and a task\'s status.',
+        'Find messages you can read: thread and task roots and their replies. Every word must match, in the title or the text. "exact phrase" keeps words together, -word leaves a word out, word* matches the start of a word. Open work first (hits in done or canceled tasks come last), then best match first. Returns { results, next }; pass next back for the following page. Each result has id, root, kind (thread or task), channel (null for tasks), author, createdAt, excerpt, rootTitle and a task\'s status.',
       inputSchema: z.object({
         board,
         q: z

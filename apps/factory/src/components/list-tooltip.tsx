@@ -8,7 +8,14 @@ import {
   useSharedTooltip,
   withSharedTooltip,
 } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/shared-tooltip";
-import { isValidElement, type ComponentProps, type PointerEvent, useState } from "react";
+import {
+  createContext,
+  isValidElement,
+  type ComponentProps,
+  type PointerEvent,
+  use,
+  useState,
+} from "react";
 
 import { enteredByScroll } from "~/features/chat/message/scroll-hover";
 
@@ -21,13 +28,23 @@ function renderedDisabled(element: TriggerProps["render"]): boolean {
   return isValidElement(props.render) && renderedDisabled(props.render as TriggerProps["render"]);
 }
 
+type TooltipSide = NonNullable<TriggerProps["side"]>;
+
+/**
+ * The side a list tooltip opens on when its trigger names none. A message row's name line sets it
+ * away from the row's hover toolbar (features/chat/message/message-row.tsx): a tooltip over the
+ * toolbar would take the pointer on its way there, and the row would lose its hover and toolbar.
+ */
+export const ListTooltipSide = createContext<TooltipSide>("top");
+
 /** SharedTooltipTrigger for a list's rows: no tooltip from the list scrolling under the pointer. */
 export function ListTooltipTrigger(props: TriggerProps) {
+  const fallbackSide = use(ListTooltipSide);
   const {
     render,
     children,
     label,
-    side = "top",
+    side = fallbackSide,
     align,
     sideOffset,
     holdPositionOnExit = false,
@@ -50,7 +67,7 @@ export function ListTooltipTrigger(props: TriggerProps) {
     !inactive,
   );
   const [gate] = useState(scrollGate);
-  if (!tooltip) return <SharedTooltipTrigger {...props} />;
+  if (!tooltip) return <SharedTooltipTrigger {...props} side={side} />;
   return withSharedTooltip(render, gate(tooltip), children);
 }
 

@@ -46,7 +46,8 @@ Do not work around a missing setup.
 
 ## Read and link
 
-- `search` finds messages you can read, roots and replies, best match first. Every word must
+- `search` finds messages you can read, roots and replies, open work first (hits in done or canceled
+  tasks come last), then best match first. Every word must
   match, in the title or the text. `"exact phrase"` keeps words together (it may run from a title
   into its text), `-word` leaves a word out, and `word*` matches the start of a word (`deploy`
   does not find `deployed`; `deploy*` does). `channel` narrows it (`db`, or `db/` with

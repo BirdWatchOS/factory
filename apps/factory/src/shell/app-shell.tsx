@@ -80,6 +80,13 @@ import { SHORTCUTS, shortcutText, useIsMac, useShellHotkeys } from "./shortcuts"
 import { BoardSidebar } from "./sidebar/board-sidebar";
 import { channelOrder } from "./sidebar/channel-tree-model";
 import { SidebarCookieSync } from "./sidebar/sidebar-cookie-sync";
+import {
+  CLOSED_SWITCHER,
+  closedSwitcher,
+  openedSwitcher,
+  remembersFocusBefore,
+  toggledSwitcher,
+} from "./switcher-state";
 import { UploadStatus } from "./upload-status";
 import { useTabTitle } from "./use-tab-title";
 
@@ -171,7 +178,7 @@ function ShellProvider({ board, me, children }: { board: string; me: Me; childre
 
   // A file dropped outside every drop target never makes the tab leave the board.
   useWindowFileDropGuard();
-  const [switcher, setSwitcher] = useState({ open: false, query: "" });
+  const [switcher, setSwitcher] = useState(CLOSED_SWITCHER);
   const [createChannel, setCreateChannel] = useState({ open: false, parent: "", name: "" });
   const [newTaskOpen, setNewTaskOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
@@ -265,14 +272,14 @@ function ShellProvider({ board, me, children }: { board: string; me: Me; childre
   const beforeSwitcher = useRef<HTMLElement | null>(null);
   const newTaskReturn = useRef<HTMLElement | null>(null);
   const rememberBeforeSwitcher = () => {
-    if (switcher.open) return;
     const active = document.activeElement;
+    if (!remembersFocusBefore(switcher, active)) return;
     beforeSwitcher.current = active instanceof HTMLElement ? active : null;
   };
   const toggleSwitcher = () => {
     void loadQuickSwitcher();
     rememberBeforeSwitcher();
-    setSwitcher((current) => ({ open: !current.open, query: "" }));
+    setSwitcher(toggledSwitcher);
   };
   const openNewTask = () => {
     newTaskReturn.current = switcher.open ? beforeSwitcher.current : null;
@@ -346,7 +353,7 @@ function ShellProvider({ board, me, children }: { board: string; me: Me; childre
     switcherOpen: switcher.open,
     openSwitcher: (query = "") => {
       rememberBeforeSwitcher();
-      setSwitcher({ open: true, query });
+      setSwitcher((current) => openedSwitcher(current, query));
     },
     toggleSwitcher,
     openCreateChannel: (parent = "", name = "") => setCreateChannel({ open: true, parent, name }),
@@ -375,8 +382,11 @@ function ShellProvider({ board, me, children }: { board: string; me: Me; childre
         <LazyMount>
           <QuickSwitcher
             initialQuery={switcher.query}
-            onOpenChange={(open) => setSwitcher((current) => ({ ...current, open }))}
+            onOpenChange={(open) => {
+              if (!open) setSwitcher(closedSwitcher);
+            }}
             open={switcher.open}
+            opening={switcher.opening}
           />
         </LazyMount>
       ) : null}

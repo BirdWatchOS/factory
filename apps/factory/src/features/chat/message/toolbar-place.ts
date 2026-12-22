@@ -2,8 +2,10 @@
 // the row's top right, always whole inside the list's visible area (under the thread's context
 // strip) and never over the row's own name line and time, nor over the small controls of its
 // text and files (a code block's Download and Copy, an image's Copy link) when it can move a
-// short way past them. The row measures when the toolbar mounts, before paint; while the toolbar
-// shows, a scroll of the list moves it on from the scroll offset alone, with no layout read.
+// short way past them. A thread's opening post keeps its toolbar on its top edge instead, as Slack
+// does, so it never comes down over the post's name line, text or controls. The row measures when
+// the toolbar mounts, before paint; while the toolbar shows, a scroll of the list moves it on from
+// the scroll offset alone, with no layout read.
 
 /**
  * Where the toolbar floats, at the row's top right:
@@ -12,8 +14,9 @@
  *   row.
  * - a number: that many pixels down from the row's top (negative: up, over the gap above it).
  * - "hidden": only a sliver of the row shows under the list's covered top, too short for the
- *   toolbar, and the toolbar would cover the next row's name line and time. It stays mounted but
- *   unseen until the row scrolls back into sight.
+ *   toolbar, and the toolbar would cover the next row's name line and time; or less than half of
+ *   the opening post's toolbar would show above the post. It stays mounted but unseen until the
+ *   row scrolls back into sight.
  */
 export type ToolbarPlace = "above" | "hidden" | number;
 
@@ -31,9 +34,11 @@ export const MAX_DROP_PX = 64;
  * the list's 12px top padding (thread-view.tsx), so its hover toolbar rises above it there as on
  * any other row and never covers its name line, time or text: the toolbar is 34px tall on phones
  * and 30px from the sm breakpoint, 2px of it over the row, and 4px stay clear under the list's
- * top edge.
+ * top edge. The row carries FIRST_ROW_ATTRIBUTE, so the toolbar knows to stay on its top edge.
  */
 export const FIRST_ROW_ROOM_CLASS = "mt-6 sm:mt-5";
+/** Marks the row that starts its list (message-row.tsx), read when its toolbar is placed. */
+export const FIRST_ROW_ATTRIBUTE = "data-first-row";
 
 /**
  * The small controls inside a message that the toolbar keeps clear of: a code block's or a
@@ -73,12 +78,21 @@ export interface ToolbarRoom {
   nextHeader: Band | null;
   /** Focus is in the toolbar or one of its popups is open: it must not be hidden. */
   held: boolean;
+  /** The row starts its list (a thread's opening post): it has no row above it. */
+  first?: boolean;
 }
 
 /**
  * The highest place that keeps the whole toolbar in sight and clear of what it must not cover.
  * The name line comes first: when the toolbar cannot also clear the small controls within a short
  * drop, it still clears the name and time, and covers a control instead.
+ *
+ * The opening post is the exception: below it come its name line, its text and its controls,
+ * with no row above to cover instead. So its toolbar stays on its top edge, as in Slack: in the
+ * room above it while at least half of the toolbar shows there, with the list's top edge cutting
+ * off the rest, and out of sight once less shows (a thin strip of buttons is too short to click),
+ * until the post scrolls back. Not while focus is in the toolbar or one of its popups is open:
+ * then it stays in sight like any other row's.
  */
 export function chooseToolbarPlace({
   rowTop,
@@ -90,8 +104,12 @@ export function chooseToolbarPlace({
   keepClear,
   nextHeader,
   held,
+  first = false,
 }: ToolbarRoom): ToolbarPlace {
   if (rowTop + ABOVE_OVERLAP_PX - toolbarHeight >= edge) return "above";
+  if (first && !held) {
+    return rowTop + ABOVE_OVERLAP_PX - edge >= toolbarHeight / 2 ? "above" : "hidden";
+  }
   const highest = edge - rowTop + GAP_PX;
   // Only a sliver of the row shows: the toolbar hangs past the row's bottom wherever it goes.
   if (rowHeight - highest < toolbarHeight) {
@@ -114,6 +132,18 @@ export function chooseToolbarPlace({
   const name = nameLine === null ? [] : [nameLine];
   // Past that, the highest place it is, even over what it should keep clear of.
   return clearOf([...name, ...keepClear]) ?? clearOf(name) ?? highest;
+}
+
+/**
+ * The side the tooltips inside a row open on (its time, "via …", "(edited)", a mention, a label):
+ * away from the row's hover toolbar, which shows whenever the pointer is on the row. A tooltip
+ * over the toolbar would stand in the pointer's way up there and cover its buttons. The toolbar
+ * sits on the row's top edge ("above", or a place that starts above the row's top) or out of
+ * sight, so they open below; when it moved down past the name line, they open above, as the
+ * name line's must.
+ */
+export function rowTooltipSide(place: ToolbarPlace): "top" | "bottom" {
+  return typeof place === "number" && place > 0 ? "top" : "bottom";
 }
 
 export interface ToolbarMeasure {
@@ -207,6 +237,7 @@ export function measureToolbarPlace(row: HTMLElement): ToolbarMeasure | null {
       keepClear,
       nextHeader,
       held: toolbarHeld(toolbar),
+      first: row.hasAttribute(FIRST_ROW_ATTRIBUTE),
     },
     port,
     toolbar,
