@@ -230,11 +230,21 @@ describe("Undo of one task change", () => {
     vi.unstubAllGlobals();
   });
 
-  it("Mod+Z does nothing once the notice has closed", () => {
+  it("Mod+Z still undoes it once the notice has closed, and shows the notice again", async () => {
+    vi.stubGlobal("document", { activeElement: null });
     useUpdateTask()(root, { priority: "low" });
+    calls[0]!.resolve();
+    await flush();
     const [id] = [...fakeToasts.open.keys()];
     fakeToasts.manager.close(id!);
-    expect(runLatestUndo()).toBe(false);
+    expect(fakeToasts.titles()).toEqual([]);
+    expect(runLatestUndo()).toBe(true);
+    expect(fakeToasts.titles()).toEqual(["Undoing the change to #12…"]);
+    await flush();
+    calls[1]!.resolve();
+    await flush();
+    expect(notices()).toEqual(["Undid the change to #12."]);
+    vi.unstubAllGlobals();
   });
 
   it("shows one change notice at a time: a newer change takes the older one's place", () => {

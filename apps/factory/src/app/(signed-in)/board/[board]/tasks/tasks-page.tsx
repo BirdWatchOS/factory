@@ -33,6 +33,7 @@ import { taskQueries } from "~/features/tasks/queries";
 import { TaskList } from "~/features/tasks/task-list";
 import {
   countsArgs,
+  emptyElsewhere,
   emptyKind,
   emptyText,
   headerSummary,
@@ -106,6 +107,19 @@ export function TasksPage() {
   useHotkeys("c", () => newTask(), keys);
 
   const kind = emptyKind(search);
+  const tabCounts = counts.data ? viewCounts(search, counts.data.counts) : null;
+  // The view shows none of what the find text and filters let through, but another view does:
+  // say where, with a button to go there, as Linear's view tabs count them.
+  const elsewhere = tabCounts ? emptyElsewhere(search, tabCounts) : null;
+  const showElsewhere = elsewhere ? (
+    <Button
+      onClick={() => change({ view: elsewhere.view === "active" ? undefined : elsewhere.view })}
+      size="sm"
+      variant="outline"
+    >
+      {elsewhere.action}
+    </Button>
+  ) : null;
   const searchEverything = (
     <Button onClick={() => shell.openSwitcher(search.q ?? "")} size="sm" variant="outline">
       Search everything
@@ -118,19 +132,29 @@ export function TasksPage() {
   );
   const emptyAction =
     kind === "find" ? (
-      searchEverything
+      <div className="flex flex-wrap justify-center gap-2">
+        {showElsewhere}
+        {searchEverything}
+      </div>
     ) : kind === "find-filters" ? (
       // The text and a filter both hide tasks: either can be the one to let go of.
       <div className="flex flex-wrap justify-center gap-2">
+        {showElsewhere}
         {clearFilters}
         {searchEverything}
       </div>
     ) : kind === "filters" ? (
-      clearFilters
+      <div className="flex flex-wrap justify-center gap-2">
+        {showElsewhere}
+        {clearFilters}
+      </div>
     ) : kind === "mine" ? (
-      <Button onClick={() => change({ mine: undefined })} size="sm" variant="outline">
-        Show all
-      </Button>
+      <div className="flex flex-wrap justify-center gap-2">
+        {showElsewhere}
+        <Button onClick={() => change({ mine: undefined })} size="sm" variant="outline">
+          Show all
+        </Button>
+      </div>
     ) : (
       <Button onClick={() => newTask(kind === "backlog" ? { status: "backlog" } : {})} size="sm">
         <PlusIcon aria-hidden="true" />
@@ -149,8 +173,10 @@ export function TasksPage() {
             <ListTodoIcon />
           )}
         </EmptyMedia>
-        <EmptyTitle>{emptyText(kind, search.q)}</EmptyTitle>
-        {kind === "active" || kind === "all" ? (
+        <EmptyTitle>{emptyText(kind, search)}</EmptyTitle>
+        {elsewhere ? (
+          <EmptyDescription>{elsewhere.text}</EmptyDescription>
+        ) : kind === "active" || kind === "all" ? (
           <EmptyDescription>
             A task is work with a status, a priority, an assignee and its own discussion.
           </EmptyDescription>
@@ -202,7 +228,7 @@ export function TasksPage() {
         <TaskToolbar
           actors={actors}
           board={board}
-          counts={counts.data ? viewCounts(search, counts.data.counts) : null}
+          counts={tabCounts}
           fetching={counts.isPlaceholderData}
           onChange={change}
           resultCount={state === "ready" ? shownCount : null}

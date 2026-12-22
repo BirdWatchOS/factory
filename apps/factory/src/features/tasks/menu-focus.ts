@@ -4,18 +4,37 @@
 // and leaves focus alone once the person has moved it to another control. But it falls back to
 // whatever had focus last on the page (the top bar's Back) when the menu's button was drawn again
 // or a sheet has no button, so each menu passes its own rule (finalFocus), which keeps both of
-// Base UI's choices and fixes only the fallback.
+// Base UI's choices and fixes only the fallback. Base UI also hands focus given to an element
+// that Tab cannot reach (the page's main region, which a click on the page's blank space
+// focuses) to the first control inside it, the top bar's Back: such an element is never where
+// focus goes back to.
 import { useLayoutEffect, useRef } from "react";
 
 /** The parts of an element the rule reads, so tests can pass plain objects. */
-type Focusable = { isConnected: boolean; nodeName: string };
+type Focusable = {
+  isConnected: boolean;
+  nodeName: string;
+  /** 0 or more when Tab reaches it (a link, a button, a checkbox); -1 for a region. */
+  tabIndex: number;
+  isContentEditable?: boolean;
+};
+
+/**
+ * Whether focus can go back to `element` itself: Tab reaches it, or it is editable text (the
+ * description editor). Base UI gives focus meant for any other element (the page's main region,
+ * the empty list) to the first control inside it.
+ */
+function takesFocusBack(element: Focusable): boolean {
+  return element.tabIndex >= 0 || element.isContentEditable === true;
+}
 
 /**
  * Where focus goes when a menu closes:
  * 1. Nowhere (false) when focus is already on another control on the page, such as the reply
  *    box the person clicked while the menu was open.
- * 2. The element that had focus before a key opened the menu (a task row, or the description
- *    editor for Mod+Shift+Enter), while it is on the page.
+ * 2. The element that had focus before a key opened the menu (a task row, a row's checkbox, or
+ *    the description editor for Mod+Shift+Enter), while it is on the page and is a control
+ *    (takesFocusBack), not a region such as the page's main region.
  * 3. The menu's own target (its button, or a row's link) while it is on the page.
  * 4. Otherwise `fallback`: true for Base UI's choice, false for nowhere.
  */
@@ -38,7 +57,7 @@ export function menuReturnFocus<T extends Focusable>({
   const elsewhere = (element: T | null): element is T =>
     element !== null && element.isConnected && element.nodeName !== "BODY" && !inPopup(element);
   if (elsewhere(active)) return false;
-  if (elsewhere(before)) return before;
+  if (elsewhere(before) && takesFocusBack(before)) return before;
   if (target?.isConnected) return target;
   return fallback;
 }

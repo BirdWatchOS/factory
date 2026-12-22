@@ -192,7 +192,6 @@ describe("Undo after changing many tasks at once", () => {
     const toast = changeToast();
     // The toast's time ran out on the way: it is fading out when the press lands.
     toast.close();
-    expect(runLatestUndo()).toBe(false);
     toast.press();
     toast.press();
     await flush();

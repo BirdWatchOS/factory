@@ -353,28 +353,90 @@ export function taskSummary(counts: TasksPage["counts"] | undefined): string | u
 }
 
 /**
- * The header line for the page's search: the counts with its find text and filters
- * (taskSummary). When they hide every active and backlog task, it never says "No active tasks",
- * which speaks of the whole board: "No active tasks match"; when only the Status filter hides
- * them (the counts query applies every filter but status), how many it hides: "None of the 4
- * active tasks match the Status filter". The same line shows in every view.
+ * The header line in All, which lists every status: "12 active · 3 in review · 4 backlog · 7
+ * done · 68 canceled", leaving out what is 0 ("68 canceled"); "No tasks" when nothing is left.
+ */
+export function allSummary(counts: TasksPage["counts"]): string {
+  const parts: string[] = [];
+  if (counts.active > 0) parts.push(`${counts.active} active`);
+  if (counts.in_review > 0) parts.push(`${counts.in_review} in review`);
+  if (counts.backlog > 0) parts.push(`${counts.backlog} backlog`);
+  if (counts.done > 0) parts.push(`${counts.done} done`);
+  if (counts.canceled > 0) parts.push(`${counts.canceled} canceled`);
+  return parts.length > 0 ? parts.join(" · ") : "No tasks";
+}
+
+/** The filters as the Filter menu names them, in its order. */
+const FILTER_NAMES: readonly (readonly [keyof TasksSearch, string])[] = [
+  ["status", "Status"],
+  ["priority", "Priority"],
+  ["assignee", "Assignee"],
+  ["creator", "Creator"],
+  ["label", "Label"],
+  ["blocked", "Blocked"],
+  ["run", "Agent"],
+];
+
+/** "the Priority filter", "the Priority and Label filters", "the Status, Priority and Label filters". */
+function filterWords(names: readonly string[]): string {
+  if (names.length === 1) return `the ${names[0]} filter`;
+  return `the ${names.slice(0, -1).join(", ")} and ${names.at(-1)} filters`;
+}
+
+/**
+ * What narrows the list, in words: "“db”", "“db” with the Priority filter", "the Priority and
+ * Label filters". The Assigned to me toggle counts as a filter of that name. Null: nothing does.
+ */
+export function narrowedBy(search: TasksSearch): string | null {
+  const names = [
+    ...(search.mine ? ["Assigned to me"] : []),
+    ...FILTER_NAMES.filter(([key]) => search[key] !== undefined).map(([, name]) => name),
+  ];
+  if (search.q)
+    return names.length > 0 ? `“${search.q}” with ${filterWords(names)}` : `“${search.q}”`;
+  return names.length > 0 ? filterWords(names) : null;
+}
+
+/** "1 task", "4 tasks". */
+function tasksWord(count: number, kind: string): string {
+  return `${count} ${kind}${kind ? " " : ""}${count === 1 ? "task" : "tasks"}`;
+}
+
+/**
+ * The header line for the page's search: the counts with its find text and filters. In Active
+ * and Backlog it sums up the active and backlog tasks (taskSummary); in All, which lists every
+ * status, every task it shows (allSummary). When the find text or filters leave none, it never
+ * says "No active tasks", which speaks of the whole board, but names what hides them: how many
+ * when only the Status filter does ("None of the 4 active tasks match the Status filter": the
+ * counts query applies every filter but status), else the text and the filters ("No tasks match
+ * “db” with the Priority filter"). It agrees with the view counts and the empty list.
  */
 export function headerSummary(
   search: TasksSearch,
   counts: TasksPage["counts"],
 ): string | undefined {
+  const all = search.view === "all";
   const shown = filteredCounts(search, counts);
-  const narrowed = search.q !== undefined || search.mine === true || activeFilters(search) > 0;
-  if (!narrowed || shown.active > 0 || shown.backlog > 0) return taskSummary(shown);
-  const hidden = counts.active + counts.backlog;
+  const narrowed = narrowedBy(search);
+  const any = all ? shown.all > 0 : shown.active > 0 || shown.backlog > 0;
+  if (narrowed === null || any) return all ? allSummary(shown) : taskSummary(shown);
+  const hidden = all ? counts.all : counts.active + counts.backlog;
   if (search.status && hidden > 0) {
-    const kind =
-      counts.backlog === 0 ? "active" : counts.active === 0 ? "backlog" : "active and backlog";
+    const kind = all
+      ? ""
+      : counts.backlog === 0
+        ? "active"
+        : counts.active === 0
+          ? "backlog"
+          : "active and backlog";
     return hidden === 1
-      ? `The 1 ${kind} task doesn't match the Status filter`
-      : `None of the ${hidden} ${kind} tasks match the Status filter`;
+      ? `The 1 ${kind}${kind ? " " : ""}task doesn't match the Status filter`
+      : `None of the ${tasksWord(hidden, kind)} match the Status filter`;
   }
-  return "No active tasks match";
+  const scope = all ? "tasks" : "active or backlog tasks";
+  const { mine, ...others } = search;
+  if (mine && narrowedBy(others) === null) return `No ${scope} are assigned to you`;
+  return `No ${scope} match ${narrowed}`;
 }
 
 /**
@@ -417,16 +479,23 @@ export function emptyKind(search: TasksSearch): EmptyKind {
   return search.view ?? "active";
 }
 
-export function emptyText(kind: EmptyKind, query?: string): string {
+/** The tasks a view lists, for the empty list: "active tasks", "backlog tasks", "tasks". */
+function viewTasks(view: TaskListView): string {
+  return view === "all" ? "tasks" : `${view} tasks`;
+}
+
+/** What the empty list says: in the view's own words, naming what hides its tasks. */
+export function emptyText(kind: EmptyKind, search: TasksSearch = {}): string {
+  const scope = viewTasks(search.view ?? "active");
   switch (kind) {
     case "find":
-      return `No tasks match “${query ?? ""}”.`;
     case "find-filters":
-      return `No tasks match “${query ?? ""}” with these filters.`;
     case "filters":
-      return "No tasks match these filters.";
+      return `No ${scope} match ${narrowedBy(search) ?? "these filters"}.`;
     case "mine":
-      return "Nothing is assigned to you.";
+      return search.view === "all"
+        ? "Nothing is assigned to you."
+        : `No ${scope} are assigned to you.`;
     case "active":
       return "No active tasks. Press C to create one.";
     case "backlog":
@@ -434,4 +503,55 @@ export function emptyText(kind: EmptyKind, query?: string): string {
     case "all":
       return "No tasks yet. Press C to create the first one.";
   }
+}
+
+/** Where the tasks the find text or filters let through are, when the view shows none of them. */
+export interface EmptyElsewhere {
+  /** The view that shows them. */
+  view: TaskListView;
+  /** "4 active tasks match." */
+  text: string;
+  /** Its button: "Show active tasks". */
+  action: string;
+}
+
+/**
+ * When the empty list's view (Active or Backlog) shows none of the tasks its find text and
+ * filters let through but another view does, as Linear's view tabs count them: where they are
+ * and a button to show them. The other of Active and Backlog first, else All for done and
+ * canceled ones. `counts` are the view counts (viewCounts). Null: All, a view empty with nothing
+ * narrowing it, or no task matches anywhere.
+ */
+export function emptyElsewhere(
+  search: TasksSearch,
+  counts: Record<TaskListView, number>,
+): EmptyElsewhere | null {
+  const view = search.view ?? "active";
+  const kind = emptyKind(search);
+  if (view === "all" || kind === view) return null;
+  const verb = (count: number) =>
+    kind === "mine"
+      ? count === 1
+        ? "is assigned to you"
+        : "are assigned to you"
+      : count === 1
+        ? "matches"
+        : "match";
+  const other = view === "active" ? "backlog" : "active";
+  if (counts[other] > 0) {
+    return {
+      view: other,
+      text: `${tasksWord(counts[other], other)} ${verb(counts[other])}.`,
+      action: `Show ${other} tasks`,
+    };
+  }
+  const closed = counts.all - counts.active - counts.backlog;
+  if (closed > 0) {
+    return {
+      view: "all",
+      text: `${tasksWord(closed, "done or canceled")} ${verb(closed)}.`,
+      action: "Show all tasks",
+    };
+  }
+  return null;
 }

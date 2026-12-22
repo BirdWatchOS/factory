@@ -1,9 +1,12 @@
-// The Undo of a task change: the change notice's Undo button, and Mod+Z while that notice shows,
-// for a change to one task or to many, as in Linear. An Undo runs once, however often it is
-// pressed (a double click, the button and Mod+Z). Its press puts the earlier values on the page
-// at once (show). What it sends waits for the change to be saved, so a press while the change is
-// still on its way is never refused, and it is built from what the server saved, not from what
-// the page expected. A change that was not saved has nothing to undo: its error says so.
+// The Undo of a task change: the change notice's Undo button, and Mod+Z, for a change to one
+// task or to many, as in Linear. Mod+Z undoes the latest change while its notice shows, and for a
+// while after it closed (UNDO_KEY_MS from the change), until another change is made or the person
+// leaves the page; an Undo after the notice closed shows the notice again ("Undoing…", then what
+// it did). An Undo runs once, however often it is pressed (a double click, the button and
+// Mod+Z). Its press puts the earlier values on the page at once (show). What it sends waits for
+// the change to be saved, so a press while the change is still on its way is never refused, and
+// it is built from what the server saved, not from what the page expected. A change that was
+// not saved has nothing to undo: its error says so.
 //
 // The change notice is one toast whose words change in place, through the toast manager's own
 // update (Base UI's toastManager.update, as its promise toasts do): the change ("Moved #12 to
@@ -49,6 +52,12 @@ export const CHANGE_NOTICE_ID_PREFIX = "task-change-";
 
 /** How long a change notice with Undo shows. */
 export const CHANGE_NOTICE_MS = 5000;
+
+/**
+ * How long after a change Mod+Z still undoes it once its notice has closed, as in Linear: a
+ * keyboard user who reads the list before undoing keeps the Undo.
+ */
+export const UNDO_KEY_MS = 60_000;
 
 /** How long the notice of what an Undo did, or of why a change failed, shows. */
 export const RESULT_NOTICE_MS = 5000;
@@ -340,12 +349,17 @@ export interface TaskChangeNotice extends UndoNotices {
 }
 
 /** The change whose Undo Mod+Z runs, and that the change notice on screen belongs to. */
-let latestChange: { key: () => void; replace: (close: boolean) => void } | null = null;
+let latestChange: {
+  key: () => void;
+  replace: (close: boolean) => void;
+  leave: () => void;
+} | null = null;
 
 /**
- * A task change is made (to one task or to many): Mod+Z runs `undo` from now, until the change's
- * notice closes or a newer change replaces it, and its notice takes the earlier change's place
- * (show), whose Undo goes with it. `undo` gets how it was asked for and what had focus before:
+ * A task change is made (to one task or to many): Mod+Z runs `undo` from now until a newer change
+ * replaces it, the person leaves the page (leaveUndoPage), or both its notice has closed and
+ * UNDO_KEY_MS have passed since the change. Its notice takes the earlier change's place (show),
+ * whose Undo goes with it. `undo` gets how it was asked for and what had focus before:
  * the element focused before the press on Undo (a press focuses the button, or, in Safari,
  * nothing), or what has focus at Mod+Z. Pass the answer as createUndo's notices, so "Undoing…"
  * and the result show in the change's notice.
@@ -361,12 +375,22 @@ export function startTaskChange(
   // A newer change took its place: its Undo button, still fading out, does nothing.
   let replaced = false;
   let focusedBefore: Element | null = null;
+  // Whether its notice shows; once it has closed, Mod+Z ends when the time is up or the person
+  // left the page, whichever came first.
+  let noticeShows = false;
+  let timeUp = false;
+  let left = false;
   const end = (close: boolean) => {
     if (latestChange === change) latestChange = null;
     if (ended) return;
     ended = true;
+    clearTimeout(timer);
     if (close) closeNotice(shown);
   };
+  const timer = setTimeout(() => {
+    timeUp = true;
+    if (!noticeShows) end(false);
+  }, UNDO_KEY_MS);
   const run = (by: UndoBy, before: Element | null) => {
     // The notice stays: "Undoing…" takes the change's words.
     end(false);
@@ -378,11 +402,16 @@ export function startTaskChange(
       replaced = true;
       end(close);
     },
+    leave: () => {
+      left = true;
+      if (!noticeShows) end(false);
+    },
   };
   latestChange = change;
   return {
     show: ({ type, title }) => {
       if (ended) return;
+      noticeShows = true;
       shown = putNotice(owner, {
         type,
         title,
@@ -402,10 +431,12 @@ export function startTaskChange(
             if (!replaced) run("button", focusedBefore);
           },
         },
-        // Its close (its time ran out, or it was dismissed) ends Mod+Z for it, so Mod+Z works
-        // exactly while it shows: the notice pauses its timer while the pointer is on it or the
-        // window is in the background.
-        onClose: () => end(false),
+        // Its close (its time ran out, or it was dismissed) leaves Mod+Z working until
+        // UNDO_KEY_MS have passed since the change or the person left the page.
+        onClose: () => {
+          noticeShows = false;
+          if (timeUp || left) end(false);
+        },
       });
     },
     pending: (title) => showPendingNotice(owner, title),
@@ -451,6 +482,14 @@ export function endTaskChange(): void {
   latestChange?.replace(true);
 }
 
+/**
+ * The person left the page (another page of the board): Mod+Z no longer undoes the latest change
+ * once its notice has closed. While the notice shows, its Undo button and Mod+Z still undo it.
+ */
+export function leaveUndoPage(): void {
+  latestChange?.leave();
+}
+
 /** Runs the Undo of the latest task change while Mod+Z may (see startTaskChange). True: it ran. */
 export function runLatestUndo(): boolean {
   const change = latestChange;
@@ -460,7 +499,7 @@ export function runLatestUndo(): boolean {
 }
 
 /**
- * Mod+Z on the board's pages: undoes the latest task change while its notice shows. Never while
+ * Mod+Z on the board's pages: undoes the latest task change (see startTaskChange). Never while
  * you type in a text field or the description (react-hotkeys-hook leaves form fields and
  * editable text alone), nor while a dialog or menu has the keyboard. The right panel is no such
  * dialog, also when it opens as a sheet in a narrow window: Mod+Z works there as the task keys

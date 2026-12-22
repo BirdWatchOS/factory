@@ -5,7 +5,7 @@
 // The notice shows at once, with Undo, saying what the change does; the server's answer changes
 // its words in place when some tasks did not change. The page then shows each task as the server
 // answered it: the changed ones, and the refused ones as they are now (a task changed since) or
-// as they were. The notice's Undo (or Mod+Z while its notice shows, also while the change is
+// as they were. The notice's Undo (or Mod+Z, also after its notice closed, and while the change is
 // being saved) shows the tasks' earlier values at once, and sends each changed task's earlier
 // values in one change, built from the server's answer, leaving alone a task someone changed
 // since; it waits for the save, runs once, and "Undoing…" and its result show in the change's
