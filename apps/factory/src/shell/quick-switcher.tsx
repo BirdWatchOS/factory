@@ -341,7 +341,7 @@ function SwitcherContent({
                         onMouseDown={(event) => event.preventDefault()}
                         value={item.value}
                       >
-                        <div className="flex h-5 min-w-0 flex-1 items-center gap-2 text-sm">
+                        <div className="flex min-h-5 min-w-0 flex-1 items-center gap-2 text-sm">
                           <SwitcherRow board={board} item={item} query={query} />
                         </div>
                       </CommandItem>
@@ -582,27 +582,24 @@ export function SendActionRow({
   const mac = useIsMac();
   const availability = useQuery(availabilityQuery()).data;
   const block = availability ? sendBlock(availability) : null;
-  // At phone width the reason has no room beside the label and the shortcut: it goes on a line of
-  // its own under the label, and wraps there.
+  // The row says the reason in its short form, which fits beside the label at every width; the
+  // full sentence is its title, and the Send menu that choosing the row opens says it with its link.
   return (
     <>
       <BotIcon aria-hidden className="size-4" />
-      <span className="flex min-w-0 flex-1 items-center gap-2 max-sm:flex-col max-sm:items-start max-sm:gap-0.5">
+      <span className="flex min-w-0 flex-1 items-center gap-2">
         <span
-          className={cn(
-            "max-w-full truncate",
-            block ? "shrink-0 text-muted-foreground" : "min-w-0 flex-1",
-          )}
+          className={cn("truncate", block ? "shrink-0 text-muted-foreground" : "min-w-0 flex-1")}
         >
           {label}
         </span>
         {block ? (
           <span
-            className="min-w-0 flex-1 text-muted-foreground text-xs max-sm:text-pretty sm:truncate sm:text-right"
+            className="min-w-0 flex-1 truncate text-right text-muted-foreground text-xs"
             data-send-reason=""
             title={block.text}
           >
-            {block.text}
+            {block.short ?? block.text}
           </span>
         ) : null}
       </span>

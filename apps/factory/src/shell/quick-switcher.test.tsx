@@ -36,11 +36,12 @@ describe("Mod+K's Send to agent…", () => {
     expect(html.indexOf(NO_MACHINE_TEXT)).toBeLessThan(html.indexOf("Ctrl+Shift+Enter"));
   });
 
-  it("puts the reason on a line of its own at phone width, where it wraps instead of being cut", () => {
+  it("says the reason in its short form on the row's one line, with the full sentence as its title", () => {
     const html = renderRow({ enabled: true, missing: [], machines: [] });
-    const reason = /<span class="([^"]*)" data-send-reason=""/.exec(html)?.[1]?.split(" ") ?? [];
-    expect(reason).toContain("sm:truncate");
-    expect(reason).not.toContain("truncate");
-    expect(html).toContain("max-sm:flex-col");
+    const reason = /<span class="([^"]*)" data-send-reason="" title="([^"]*)">([^<]*)</.exec(html);
+    expect(reason?.[3]).toBe("Set up a machine first");
+    expect(reason?.[2]).toBe(NO_MACHINE_TEXT);
+    expect(reason?.[1]?.split(" ")).toContain("truncate");
+    expect(html).not.toContain("max-sm:flex-col");
   });
 });
