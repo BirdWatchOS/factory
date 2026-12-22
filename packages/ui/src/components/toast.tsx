@@ -6,7 +6,7 @@
 // after t3code@cba2f06 apps/web/src/components/ui/toast.tsx (D73).
 "use client";
 
-import { Toast } from "@base-ui/react/toast";
+import { Toast, type ToastManagerUpdateOptions, type ToastObject } from "@base-ui/react/toast";
 import {
   CircleAlertIcon,
   CircleCheckIcon,
@@ -306,7 +306,55 @@ function AnchoredToasts({
   );
 }
 
-export const toastManager: ReturnType<typeof Toast.createToastManager> = Toast.createToastManager();
+const topToasts: ToastManager = Toast.createToastManager();
+
+/** The ids of the top toasts that show, oldest first: Base UI puts the newest in front. */
+const openTopToasts: string[] = [];
+let topToastCount = 0;
+
+/** `onClose`, after the toast is forgotten as showing. */
+function forgetOnClose(id: string, onClose: (() => void) | undefined): () => void {
+  return () => {
+    const index = openTopToasts.indexOf(id);
+    if (index !== -1) openTopToasts.splice(index, 1);
+    onClose?.();
+  };
+}
+
+/**
+ * The top toasts' manager. It keeps which toasts show, in order, so frontToastId can say which
+ * one is in front: the copied look hides the words of every toast behind the front one. Each
+ * toast is known by an id from here when none is given. (A toast's close runs its onClose, also
+ * when its time runs out. Promise toasts are not counted: nothing uses them.)
+ */
+export const toastManager: ToastManager = {
+  ...topToasts,
+  add: (options) => {
+    topToastCount += 1;
+    const id = options.id || `top-toast-${topToastCount}`;
+    // Adding an id that shows changes that toast in place: it keeps its place in the stack.
+    if (!openTopToasts.includes(id)) openTopToasts.push(id);
+    return topToasts.add({ ...options, id, onClose: forgetOnClose(id, options.onClose) });
+  },
+  update: <T extends object>(
+    id: string,
+    updates:
+      | ToastManagerUpdateOptions<T>
+      | ((previous: ToastObject<T>) => ToastManagerUpdateOptions<T>),
+  ) => {
+    const track = (each: ToastManagerUpdateOptions<T>): ToastManagerUpdateOptions<T> =>
+      "onClose" in each ? { ...each, onClose: forgetOnClose(id, each.onClose) } : each;
+    topToasts.update<T>(
+      id,
+      typeof updates === "function" ? (previous) => track(updates(previous)) : track(updates),
+    );
+  },
+};
+
+/** The id of the top toast in front (the newest that shows), or undefined when none shows. */
+export function frontToastId(): string | undefined {
+  return openTopToasts.at(-1);
+}
 
 export const anchoredToastManager: ReturnType<typeof Toast.createToastManager> =
   Toast.createToastManager();

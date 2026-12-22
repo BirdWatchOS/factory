@@ -416,7 +416,10 @@ export function TaskToolbar({
             <UserRoundCheckIcon aria-hidden="true" />
             <span className="max-sm:sr-only">Assigned to me</span>
           </Toggle>
-          <Menu>
+          {/* Not modal, as in Linear: a click outside (the Find tasks box, say) closes the menu
+              and lands where it was aimed, so typing goes on there. A modal menu covers the page
+              while open, so the click only closed it and focus went back to the Filter button. */}
+          <Menu modal={false}>
             <SharedTooltipTrigger
               label="Filter tasks"
               render={
@@ -522,7 +525,8 @@ export function TaskToolbar({
               ) : null}
             </MenuPopup>
           </Menu>
-          <Menu>
+          {/* Not modal either, for the same reason. */}
+          <Menu modal={false}>
             <SharedTooltipTrigger
               label={`Display: grouped by ${grouping}, sorted by ${TASK_SORT_LABELS[sort].toLowerCase()}`}
               render={

@@ -35,10 +35,9 @@ import {
   countsArgs,
   emptyKind,
   emptyText,
-  filteredCounts,
+  headerSummary,
   listGroups,
   NO_FILTERS,
-  taskSummary,
   viewCounts,
   type TaskListGroup,
   type TasksSearch,
@@ -197,9 +196,7 @@ export function TasksPage() {
       <div ref={headRef}>
         <PageHeading
           title="Tasks"
-          description={
-            counts.data ? taskSummary(filteredCounts(search, counts.data.counts)) : undefined
-          }
+          description={counts.data ? headerSummary(search, counts.data.counts) : undefined}
           className="mb-4"
         />
         <TaskToolbar
