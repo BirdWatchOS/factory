@@ -10,7 +10,7 @@
     {
       "name": "factory",
       "source": "./plugins/factory",
-      "description": "Use the Factory board from Claude Code: read and post messages, and create, claim and finish tasks."
+      "description": "Use the Factory board from Claude Code: read and post messages, and create tasks and move them through their statuses."
     }
   ]
 }

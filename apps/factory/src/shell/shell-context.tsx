@@ -17,11 +17,12 @@ export type Section = "activity" | "inbox" | "tasks" | "channel" | "direct" | "o
 export type FilesScope = { channel: string } | { task: number } | "all";
 
 /**
- * What the right panel shows: a thread (with a reply to flash, and `fromFiles` when the Files
- * list opened it, so its header offers Back), a channel's details, or the Files list.
+ * What the right panel shows: a thread or a task (with a reply to flash, `task` when the address
+ * names a task, so it is called a task before it loads, and `fromFiles` when the Files list opened
+ * it, so its header offers Back), a channel's details, or the Files list.
  */
 export type PanelContent =
-  | { kind: "thread"; thread: number; message?: number; fromFiles?: boolean }
+  | { kind: "thread"; thread: number; message?: number; fromFiles?: boolean; task?: boolean }
   | { kind: "details"; channel: string }
   | { kind: "files"; scope: FilesScope };
 

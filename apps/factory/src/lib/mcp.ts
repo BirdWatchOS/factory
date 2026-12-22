@@ -1252,7 +1252,7 @@ const mcpHandler = createMcpHandler(
   ({ authInfo }) => {
     const token = authInfo?.token ?? "";
     const server = new McpServer(
-      { name: "factory", version: "1.5.0" },
+      { name: "factory", version: "1.6.0" },
       { instructions: isRunToken(token) ? RUN_INSTRUCTIONS : INSTRUCTIONS },
     );
     const caller: Caller = {

@@ -122,6 +122,16 @@ describe("buildSwitcherGroups", () => {
     ]);
     expect(labels(false)).not.toContain("Send to agent…");
     expect(labels(true, "agent")).toEqual(["Send to agent…"]);
+    // Its key hint, as the other task actions show theirs: Mod+Shift+Enter.
+    const send = buildSwitcherGroups({
+      query: "agent",
+      channels,
+      people,
+      messages: [],
+      task: "12",
+      sendable: true,
+    })[0]?.items[0];
+    expect(send?.kind === "task-action" ? send.keys : null).toEqual(["mod", "shift", "enter"]);
   });
 
   it("puts the selected tasks' actions first while tasks are selected", () => {

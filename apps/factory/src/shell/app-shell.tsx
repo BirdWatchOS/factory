@@ -208,6 +208,7 @@ function ShellProvider({ board, me, children }: { board: string; me: Me; childre
       ? {
           kind: "thread",
           thread,
+          ...(task ? { task: true } : {}),
           ...(search.message ? { message: search.message } : {}),
           ...(files.back?.thread === thread ? { fromFiles: true } : {}),
         }

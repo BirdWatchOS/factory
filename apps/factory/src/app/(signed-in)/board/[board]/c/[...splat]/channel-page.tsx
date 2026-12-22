@@ -13,7 +13,7 @@ import { type ChannelInfo, q } from "~/data/queries";
 import { ChannelHeaderActions, useChannelCrumbs } from "~/features/chat/channel-header";
 import { ChannelBar, ChannelPrimaryAction } from "~/features/chat/timeline/channel-bar";
 import { ChannelTimeline } from "~/features/chat/timeline/channel-timeline";
-import { Link, useParams } from "~/lib/router";
+import { Link, useBoardParams } from "~/lib/router";
 import { useShell } from "~/shell/shell-context";
 
 /** "eng/backend/" from the address becomes the channel path "eng/backend". */
@@ -22,7 +22,7 @@ function channelOf(splat: string | undefined): string {
 }
 
 export function ChannelPage() {
-  const { board = "", _splat } = useParams();
+  const { board = "", _splat } = useBoardParams();
   const channel = channelOf(_splat);
   // The timeline loads beside the channel's facts, not after.
   usePrefetchQuery(q.timeline(board, channel));

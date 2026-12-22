@@ -86,7 +86,7 @@ vi.mock("~/components/page", () => ({
 vi.mock("~/lib/router", () => ({
   Link: ({ children }: { children?: ReactNode }) => <a>{children}</a>,
   useNavigate: () => (to: unknown) => state.navigated.push(to),
-  useParams: () => ({ board: "main" }),
+  useBoardParams: () => ({ board: "main" }),
   useSearch: (validate: (search: Record<string, unknown>) => unknown) =>
     validate(state.to === undefined ? {} : { to: state.to }),
 }));

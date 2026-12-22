@@ -26,7 +26,7 @@ import { type Me, q, useMe } from "~/data/queries";
 import { draftKeyFor } from "~/features/chat/composer/drafts-store";
 import { memberOptions } from "~/features/channels/channel-model";
 import { MemberPicker } from "~/features/channels/member-picker";
-import { Link, useNavigate, useParams, useSearch } from "~/lib/router";
+import { Link, useNavigate, useBoardParams, useSearch } from "~/lib/router";
 
 import { Conversation } from "./conversation-page";
 import {
@@ -91,7 +91,7 @@ export function NewMessagePage() {
 }
 
 function NewMessage({ to }: { to: string[] }) {
-  const board = useParams().board ?? "";
+  const board = useBoardParams().board ?? "";
   const me = useMe();
   const [picked, setPicked] = useState<string[]>(() => peopleFor(to, me.principal));
   // With nobody picked: a note to yourself, once asked for.

@@ -944,12 +944,31 @@ function forgetMovedTask(board: string, id: string): void {
   movedTasks.get(board)?.delete(id);
 }
 
+/** The summaries made by withRoot, so the same moved task and root give the same summary. */
+const summariesWithRoot = new WeakMap<Summary, { root: MessageView; summary: Summary }>();
+
+/**
+ * A moved task's summary with its newest loaded root: any other copy the cache still holds, such
+ * as the task's thread (its side panel, open or closed in the last few minutes), the Inbox or a
+ * channel's thread list. The same summary object for the same two, so the rows read from the cache
+ * stay the same until the cache changes: the Tasks list reads them through useSyncExternalStore,
+ * and a new object on every read makes React render again and again (error #185).
+ */
+function withRoot(summary: Summary, root: MessageView): Summary {
+  if (root === summary.root) return summary;
+  const made = summariesWithRoot.get(summary);
+  if (made?.root === root) return made.summary;
+  const next = { ...summary, root };
+  summariesWithRoot.set(summary, { root, summary: next });
+  return next;
+}
+
 /**
  * The rows a `tasks` query not loaded yet would show, from the task lists already loaded and the
  * tasks a change in this tab moved: each task that fits its filters (the text search and channel
  * only when the server listed the task under the same ones), the newest copy of each, in the
  * query's order. A task group a change just filled shows its rows from these while its own page
- * loads.
+ * loads. Reading again with the cache unchanged gives the same row objects.
  */
 export function cachedTasksFor(
   store: OptimisticLocalStore,
@@ -982,7 +1001,7 @@ export function cachedTasksFor(
     const root = findMessage(store, args.board, summary.root.id) ?? summary.root;
     if (root.deleted || !root.task) continue;
     add(
-      root === summary.root ? summary : { ...summary, root },
+      withRoot(summary, root),
       listed.some((other) => sameServerFilters(other, args)),
     );
   }
@@ -1174,12 +1193,14 @@ export function startRunEverywhere(
       : {}),
     ...(task.assignee === null ? { assignee: me.principal } : {}),
   };
-  if (change.status !== undefined || change.assignee !== undefined) {
-    patchTaskEverywhere(store, board, id, change, me, now);
-  }
+  // The run first, so the move carries it: a task that leaves every loaded list (Todo was loaded,
+  // In Progress was not) shows in its new group as the move left it, with the run.
   patchMessageEverywhere(store, board, id, (m) =>
     m.task ? { ...m, task: { ...m.task, run } } : m,
   );
+  if (change.status !== undefined || change.assignee !== undefined) {
+    patchTaskEverywhere(store, board, id, change, me, now);
+  }
 }
 
 /** Counts a new task everywhere: task lists and the sidebar's task counts. */

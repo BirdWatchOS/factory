@@ -45,7 +45,7 @@ import { useActorNames } from "~/features/chat/queries";
 import { FileRowItem } from "~/features/files/file-row";
 import { api } from "~/lib/api";
 import { errorCode } from "~/lib/board";
-import { Link, useNavigate, useParams, useSearch } from "~/lib/router";
+import { Link, useNavigate, useBoardParams, useSearch } from "~/lib/router";
 
 import { ConversationAvatar } from "./direct-sidebar-section";
 import {
@@ -75,7 +75,7 @@ function validateSearch(search: Record<string, unknown>): { m?: string } {
 }
 
 export function ConversationPage() {
-  const params = useParams();
+  const params = useBoardParams();
   const board = params.board ?? "";
   const key = params.key ?? "";
   const me = useMe();
@@ -358,7 +358,7 @@ function FilesButton({ conversation }: { conversation: DirectConversation }) {
 }
 
 function ConversationFiles({ conversation }: { conversation: DirectConversation }) {
-  const params = useParams();
+  const params = useBoardParams();
   const board = params.board ?? "";
   const navigate = useNavigate();
   const names = useActorNames();

@@ -61,6 +61,8 @@ import { SearchLanguageHint } from "~/features/search/search-hint";
 import { TaskStatusGlyph } from "~/components/task-status";
 import { rootTitle, useOpenRoot } from "~/features/search/root-link";
 import { copyWithToast, taskLink } from "~/features/tasks/task-header-controls";
+import { availabilityQuery } from "~/features/tasks/agent-run/api";
+import { sendBlock } from "~/features/tasks/agent-run/run-model";
 import { openSendMenu, sendMenuAvailable } from "~/features/tasks/agent-run/send-to-agent";
 import { openTask, runOnOpenTask, type TaskMenu } from "~/features/tasks/task-keys";
 import { selectionMenus, useSelectionStore } from "~/features/tasks/selection/selection";
@@ -78,6 +80,7 @@ import {
   type SwitcherTaskAction,
 } from "./quick-switcher-model";
 import { useShell } from "./shell-context";
+import { shortcutText, useIsMac } from "./shortcuts";
 import { nextTheme, themeLabel } from "./theme-choice";
 
 export function QuickSwitcher({
@@ -445,6 +448,7 @@ const TASK_ACTION_ICONS = {
 
 function SwitcherRow({ board, item, query }: { board: string; item: SwitcherItem; query: string }) {
   const { theme } = useAppearance();
+  const mac = useIsMac();
   switch (item.kind) {
     case "recent":
       return <RecentRow board={board} root={item.root} />;
@@ -546,16 +550,50 @@ function SwitcherRow({ board, item, query }: { board: string; item: SwitcherItem
       );
     }
     case "task-action": {
+      if (item.action === "task-send") return <SendActionRow keys={item.keys} label={item.label} />;
       const Icon = TASK_ACTION_ICONS[item.action];
       return (
         <>
           <Icon aria-hidden className="size-4" />
           <span className="min-w-0 flex-1 truncate">{item.label}</span>
-          {item.key ? <CommandShortcut>{item.key}</CommandShortcut> : null}
+          {item.key ? (
+            <CommandShortcut>{item.key}</CommandShortcut>
+          ) : item.keys ? (
+            <CommandShortcut>{shortcutText(item.keys, mac)}</CommandShortcut>
+          ) : null}
         </>
       );
     }
   }
+}
+
+/**
+ * Send to agent… in the same state as the header's button: for a person with no machine, or none
+ * signed in, its label is muted and the reason takes the shortcut's place. Choosing it still opens
+ * the Send menu, which says the same and links to Settings → Machines.
+ */
+function SendActionRow({ label, keys }: { label: string; keys: readonly string[] | undefined }) {
+  const mac = useIsMac();
+  const availability = useQuery(availabilityQuery()).data;
+  const block = availability ? sendBlock(availability) : null;
+  return (
+    <>
+      <BotIcon aria-hidden className="size-4" />
+      <span className={cn("truncate", block ? "shrink-0 text-muted-foreground" : "min-w-0 flex-1")}>
+        {label}
+      </span>
+      {block ? (
+        <span
+          className="min-w-0 flex-1 truncate text-right text-muted-foreground text-xs"
+          title={block.text}
+        >
+          {block.text}
+        </span>
+      ) : keys ? (
+        <CommandShortcut>{shortcutText(keys, mac)}</CommandShortcut>
+      ) : null}
+    </>
+  );
 }
 
 /** "#12", with the thread's title once it loads. */

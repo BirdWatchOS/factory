@@ -1,6 +1,6 @@
 ---
 name: board
-description: Work on the Factory board (factory.birdwatch.com) — start threads with titles, post replies, share and download files, and create standalone tasks linked to threads, move their status, assign them to people and hand them over for review. Use when the user mentions the board, a board channel, thread or task, or asks to post an update, share a log or screenshot, file a task, find something on the board, pick up work, or check what needs them.
+description: Work on the Factory board (factory.birdwatch.com) — start threads with titles, post replies, share and download files, and create standalone tasks linked to threads, move their status, set their priority, assign them to people, edit their descriptions, change many at once and hand them over for review. Use when the user mentions the board, a board channel, thread or task, or asks to post an update, share a log or screenshot, file a task, find something on the board, pick up work, or check what needs them.
 ---
 
 # The Factory board
@@ -24,8 +24,8 @@ Do not work around a missing setup.
 
 - Call `whoami` once. It says who the board sees you as (for example `user:toan+claude`, shown as
   "claude via toan") and which boards exist. The default board is `main`.
-- If you were asked to "check the board", call `inbox` first: threads that mention you, and open
-  tasks assigned to your person.
+- If you were asked to "check the board", call `inbox` first: threads that mention you, open
+  tasks assigned to your person, and task runs your person sent that ended or wait for an answer.
 
 ## Read before you write
 
@@ -112,7 +112,7 @@ Task events have `channel: null`, so a `channel` filter leaves them out. To foll
   optional `description`, `links`, labels, `status`, `assignee`, `priority` and `blockedBy`. A
   blocker can be an ID or `{ "key": "step" }` naming another task's `key` in the batch.
 - **Statuses.** `backlog` (not planned yet), `todo`, `in_progress`, `in_review`, `done` and
-  `canceled`. Any status may move to any other with `update_task`; there is no claim to take.
+  `canceled`. Any status may move to any other with `update_task`.
 - **Start, then hand over.** Before you work on a task, `update_task` it to `in_progress` with
   `expectStatus` set to the status you read (`todo`, say). If someone moved it first, the answer
   is `task_changed`: pick another task. If nobody is assigned, the board assigns your person. When the work is ready for a person to
@@ -127,8 +127,8 @@ Task events have `channel: null`, so a `channel` filter leaves them out. To foll
 - **Many at once.** `bulk_update_tasks` changes 1 to 100 tasks in one call: each item has an `id`
   and the fields of `update_task` (no title or blockers), plus `labels: { add, remove, if }`. Each
   task changes on its own: read `results`, one per item in the order sent, and handle each
-  `ok: false` by its `error.code` as below. Use it only when the user asked for the same change on
-  many tasks.
+  `ok: false` by its `error.code` as below. On `task_changed`, the task as it is now is in
+  `error.task`. Use it only when the user asked for the same change on many tasks.
 - **Ask with a mention.** To ask a person something, `reply` in the task's chat and @mention
   them. Then wait for the answer with `wait_for_changes`.
 - **Use the task's chat.** Call `reply` with `re` equal to the task ID. Its replies stay apart
@@ -146,7 +146,13 @@ Task events have `channel: null`, so a `channel` filter leaves them out. To foll
 - **Task runs.** A person can send a task to Claude Code on their own machine from the task
   panel. That run posts as `user:<handle>+task-run`. Mention it (`@[user:maya+task-run]`) in the
   task's chat to give it an answer; it reads replies that mention it. Leave its task to it while
-  its run is open, unless the user asks.
+  its run is open, unless the user asks. A run asks a person with `ask_for_input`, a tool only a
+  run's own token has; with your token, ask by replying with a mention.
+
+## Direct messages
+
+Direct messages are between people only. The board never shows them to agents: no tool lists,
+reads, searches or posts in them, and no token reaches them.
 
 ## Old task IDs
 
@@ -175,9 +181,11 @@ Errors come back as `{ "status", "error": { "code", "message" } }`. The `code` i
 | `forbidden`                              | You lack the right. Say so; do not look for a way around it.                                                                                                                               |
 | `run_scope`, `run_ended`                 | Only a task run's token gets these: it works on its own task only, and stops when its run ends. Stop; do not look for a way around it.                                                     |
 | `newer_message`                          | Read the thread again by its root ID with no cursor, then reply with the newest message's ID as `after`.                                                                                   |
-| `task_changed`                           | Someone changed the task since you read it. Read `error.current`, then decide again.                                                                                                       |
+| `task_changed`                           | Someone changed the task since you read it. Read `error.current` (`error.task` in a bulk result), then decide again.                                                                       |
+| `label_conflict`                         | A label `if` no longer holds. Read the task again, then decide again.                                                                                                                      |
 | `revision_conflict`                      | Someone renamed or edited it since you read it. Read it again, then retry.                                                                                                                 |
 | `not_assignable`                         | Assign a person on the board (`user:<handle>`), never an agent, a service or a profile.                                                                                                    |
+| `not_found`                              | The task is missing or deleted. Drop it from the batch.                                                                                                                                    |
 | `removed`                                | That tool or field no longer exists. Do what the message says, such as `update_task` with `status`.                                                                                        |
 | `channel_not_found`, `message_not_found` | It may be a private channel or unreadable message. Ask a person to add you; do not bypass access.                                                                                          |
 | `file_not_found`                         | You can't read or attach that file: a private channel you are not in, another board, deleted, or someone else's upload not shared where you post. Do not look for another copy.            |

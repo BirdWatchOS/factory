@@ -47,7 +47,7 @@ import {
 } from "~/features/tasks/task-list-model";
 import { type FilterActor, TaskToolbar } from "~/features/tasks/task-toolbar";
 import { validateBoardSearch } from "~/lib/board-search";
-import { Link, useNavigate, useParams, type Search, useSearch } from "~/lib/router";
+import { Link, useNavigate, useBoardParams, type Search, useSearch } from "~/lib/router";
 import { useToastPlace } from "~/lib/toast-place";
 import { useShell } from "~/shell/shell-context";
 
@@ -57,7 +57,7 @@ function validateSearch(search: Search) {
 }
 
 export function TasksPage() {
-  const board = useParams().board ?? "";
+  const board = useBoardParams().board ?? "";
   const search = useSearch(validateSearch);
   const navigate = useNavigate();
   const shell = useShell();

@@ -222,10 +222,13 @@ export function ThreadView({
   onClose,
   onBack,
   direct,
+  task = false,
 }: {
   board: string;
   /** The root message number (a reply's number is moved to its root). */
   id: string;
+  /** The address names a task: before it loads, the panel calls it a task, not a thread. */
+  task?: boolean;
   /** A message (root or reply) to scroll to and flash (?message=). */
   highlight?: string;
   onClose: () => void;
@@ -337,7 +340,9 @@ export function ThreadView({
               ? taskTitle(data.root)
               : data
                 ? (data.root.title ?? (titleOf(data.root.text) || "Untitled thread"))
-                : "Thread"
+                : task
+                  ? "Task"
+                  : "Thread"
           }
           message={data?.root}
           rights={data?.rights}
@@ -354,13 +359,19 @@ export function ThreadView({
           error={thread.error}
           onClose={onClose}
           onRetry={() => void thread.refetch()}
-          title={direct ? "Couldn't load this conversation" : "Couldn't load this thread"}
+          title={
+            direct
+              ? "Couldn't load this conversation"
+              : task
+                ? "Couldn't load this task"
+                : "Couldn't load this thread"
+          }
         />
       ) : data === undefined || misaddressed ? (
         <RowSkeleton
           className={cn(PANEL_INSET_CLASS, "pt-2")}
           count={3}
-          label={direct ? "Loading messages" : "Loading thread"}
+          label={direct ? "Loading messages" : task ? "Loading task" : "Loading thread"}
           variant="message"
         />
       ) : data === null ? (
@@ -370,11 +381,15 @@ export function ThreadView({
               <EmptyMedia variant="icon">
                 <MessageSquareOffIcon />
               </EmptyMedia>
-              <EmptyTitle>{direct ? "Conversation not found" : "Thread not found"}</EmptyTitle>
+              <EmptyTitle>
+                {direct ? "Conversation not found" : task ? "Task not found" : "Thread not found"}
+              </EmptyTitle>
               <EmptyDescription>
                 {direct
                   ? "It may have been removed, or you are not in it."
-                  : `Message #${id} was deleted, or it is in a channel you can't read.`}
+                  : task
+                    ? `Task #${id} was deleted, or it does not exist.`
+                    : `Message #${id} was deleted, or it is in a channel you can't read.`}
               </EmptyDescription>
             </EmptyHeader>
           </Empty>

@@ -128,8 +128,8 @@ Markdown symbols are left out, and mentions and `#12` links still work. An "N ea
 button ends line 2 and shows the rest of the story. Events the board causes itself show without
 an avatar.
 The filter is **All**, **Messages** or **Tasks**, kept in the URL. On the same row, when tasks
-need attention or failed, toggles such as "2 needs attention" and "1 failed" show only the
-stories about those tasks; their tooltips say so. **Show older** loads 50 events
+are blocked, a toggle such as "2 needs attention" shows only the stories about those tasks; its
+tooltip says so. **Show older** loads 50 events
 at a time. Thread items show the thread title and open its channel with `?thread=<n>`. Task items (`channel: null`) have a task icon and open `/board/$board/tasks?task=<n>` (Proposed, P109). Link events say "linked a thread" or "unlinked a task"; `task.moved` says "moved the task out of #channel" (P106, P109). An empty feed offers **Create a channel**
 (**New task** on the Tasks filter) and, for owners on **All**, **Invite people**. A load error
 shows **Try again**. Not yet: subtree and actor filters, and rows that slide in.
@@ -238,7 +238,7 @@ The discussion follows: replies as chat, with reactions, editing, pending and fa
 
 ### The task panel
 
-`?task=<n>` opens the task panel; `?thread=<n>` remains an alias for old task links (Proposed, P109). Its title edits inline. Under the title, one row of controls, each a compact outline button that opens a menu with a filter box: **Status** (its icon and name; keys 1–6), **Priority** (its icon and name; keys 0–4), **Assignee** (the avatar and name, or "Assign"; "Assign to me" first, then "No assignee", then people; agents and services are not listed), **Labels**, **Send to agent** ([04](./04-tasks.md#task-runs)), then `#21` (a click copies the link) and a "..." menu with Copy link, Copy ID, Description history, Agent runs and Delete task. A control is plain text when you can't change it. The row wraps when the panel is narrow.
+`?task=<n>` opens the task panel; `?thread=<n>` remains an alias for old task links (Proposed, P109). Its title edits inline. Under the title, one row of controls, each a compact outline button that opens a menu with a filter box: **Status** (its icon and name; keys 1–6), **Priority** (its icon and name; keys 0–4), **Assignee** (the avatar and name, or "Assign"; "Assign to me" first, then "No assignee", then people; agents and services are not listed), **Labels**, **Send to agent** ([04](./04-tasks.md#task-runs)), then `#21` (a click copies the link) and a "..." menu with Copy link, Copy ID, Description history, Agent runs and Delete task. A control is plain text when you can't change it. The row wraps when the panel is narrow. At phone width, Status, Priority and Assignee share the first line, and Labels, Send to agent and `#21` share a second; Priority, Assignee, Send to agent and an empty Labels show their icon alone there.
 
 | Part        | Shows                                                                                                                                                                   |
 | ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

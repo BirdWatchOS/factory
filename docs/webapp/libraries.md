@@ -9,12 +9,14 @@ See the [installed package sources](../design/references.md#web-ui-libraries-and
 | ------------------ | ------- | ---------- | ---------------------------------------------------------------------------------- |
 | `streamdown`       | 2.8.1   | Apache-2.0 | Board Markdown and Markdown for the proposed session screens (D58).                |
 | `@streamdown/code` | 2.0.1   | Apache-2.0 | Code highlighting inside Streamdown, on Shiki.                                     |
+| `shiki`            | 4.6.0   | MIT        | Its language and theme tables, so `markdown-code.ts` loads that code first.        |
 | `rehype-harden`    | 1.1.9   | MIT        | The URL rules in our hardened Streamdown config. Streamdown uses the same version. |
 | `@shadcn/react`    | 0.3.1   | MIT        | The headless Message Scroller under the owned copy.                                |
 | `unified`          | 11.0.5  | MIT        | Types for `markdown.tsx`'s plugin list.                                            |
 | `@base-ui/react`   | ^1.9.0  | MIT        | Under every T3 Code primitive and the owned copies.                                |
 
-`@streamdown/code` supplies Shiki 4.6.0 transitively.
+`shiki` is pinned to the version `@streamdown/code` uses (read 2026-12-22 from its installed
+`package.json`), so both import the same module.
 
 ## In the web app
 
@@ -121,7 +123,10 @@ Three things keep messages fast:
   the raw-HTML step.
 - **The code highlighter loads on demand.** `markdown-code.ts` stands in for `@streamdown/code`
   (the `code` plugin above) and loads it, with Shiki, on its first highlight. Streamdown gets it
-  only when the text has a code fence, so Shiki is not in the message chunk.
+  only when the text has a code fence, so Shiki is not in the message chunk. Before it hands a
+  block to the plugin, it loads that language's and theme's code itself: offline it waits for the
+  network, and a failed load is forgotten, so the next block tries again. The plugin would keep a
+  failed load until a reload. Until then the block shows plain code.
 - **Previews never parse.** `MessageText`'s `preview` prop, used by Activity and the inbox,
   drops Markdown symbols and joins lines instead of rendering Markdown.
 

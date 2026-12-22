@@ -268,8 +268,9 @@
   background: color-mix(in srgb, var(--contrast-border) 78%, transparent);
 }
 
-/* Streamdown's highlighted code block: one bordered card with a quiet header. */
-.chat-markdown [data-streamdown="code-block"] {
+/* Streamdown's highlighted code block: one bordered card with a quiet header. The description
+   editor draws its code blocks in the same frame (code-block-frame.tsx), so the same rules apply. */
+:is(.chat-markdown, .description-editor) [data-streamdown="code-block"] {
   gap: 0;
   border: 1px solid var(--contrast-border);
   border-radius: 0.5rem;
@@ -277,13 +278,13 @@
   padding: 0;
 }
 
-.chat-markdown [data-streamdown="code-block-header"] {
+:is(.chat-markdown, .description-editor) [data-streamdown="code-block-header"] {
   height: 1.75rem;
   padding-inline: 0.65rem 0.4rem;
   color: color-mix(in srgb, var(--contrast-foreground) 72%, transparent);
 }
 
-.chat-markdown [data-streamdown="code-block-body"] {
+:is(.chat-markdown, .description-editor) [data-streamdown="code-block-body"] {
   border: none;
   border-radius: 0 0 0.5rem 0.5rem;
   background: transparent;
@@ -291,7 +292,7 @@
   font-size: var(--font-size-code, inherit);
 }
 
-.chat-markdown [data-streamdown="code-block"] pre {
+:is(.chat-markdown, .description-editor) [data-streamdown="code-block"] pre {
   margin: 0;
   border: none;
   border-radius: 0;
@@ -600,6 +601,16 @@
   display: inline-block;
   margin-inline-end: 0.125rem;
   vertical-align: -2px;
+}
+
+/* A code block in the editor keeps the read-only view's spacing: 8px from the blocks beside it. */
+.description-editor [data-streamdown="code-block"] {
+  margin-block: 0;
+}
+
+.description-editor > * + .description-code-block,
+.description-editor > .description-code-block + * {
+  margin-top: 8px;
 }
 
 /* Markdown the editor keeps as written (raw HTML, comments, tables, definitions): shown as its

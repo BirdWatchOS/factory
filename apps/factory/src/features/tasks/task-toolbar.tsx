@@ -305,38 +305,42 @@ export function TaskToolbar({
   return (
     <div className="flex flex-col gap-2">
       <div className="flex min-w-0 flex-wrap items-center gap-2 lg:flex-nowrap">
-        <InputGroup className="min-w-0 basis-full sm:basis-0 sm:flex-1">
-          <InputGroupAddon>
-            {fetching ? (
-              <Spinner aria-hidden="true" className="size-3.5" />
-            ) : (
-              <SearchIcon aria-hidden="true" />
-            )}
-          </InputGroupAddon>
-          <InputGroupInput
-            size="sm"
-            aria-label="Find tasks"
-            onChange={(event) => {
-              setText(event.target.value);
-              writeText(event.target.value);
-            }}
-            onKeyDown={(event) => {
-              if (event.key === "Escape" && text) {
-                event.preventDefault();
-                setText("");
-                // Through the debouncer, so a write still waiting cannot bring the text back.
-                writeText("");
-              }
-            }}
-            placeholder="Find tasks"
-            ref={searchRef}
-            type="search"
-            value={text}
-          />
-          <InputGroupAddon align="inline-end">
-            <Kbd>/</Kbd>
-          </InputGroupAddon>
-        </InputGroup>
+        {/* A container, so the "/" hint hides when the box is squeezed to little more than its
+            icon (the task panel open beside it) instead of spilling over the view tabs. */}
+        <div className="@container/find min-w-0 basis-full sm:basis-0 sm:flex-1">
+          <InputGroup className="w-full">
+            <InputGroupAddon>
+              {fetching ? (
+                <Spinner aria-hidden="true" className="size-3.5" />
+              ) : (
+                <SearchIcon aria-hidden="true" />
+              )}
+            </InputGroupAddon>
+            <InputGroupInput
+              size="sm"
+              aria-label="Find tasks"
+              onChange={(event) => {
+                setText(event.target.value);
+                writeText(event.target.value);
+              }}
+              onKeyDown={(event) => {
+                if (event.key === "Escape" && text) {
+                  event.preventDefault();
+                  setText("");
+                  // Through the debouncer, so a write still waiting cannot bring the text back.
+                  writeText("");
+                }
+              }}
+              placeholder="Find tasks"
+              ref={searchRef}
+              type="search"
+              value={text}
+            />
+            <InputGroupAddon align="inline-end" className="@max-[9rem]/find:hidden">
+              <Kbd>/</Kbd>
+            </InputGroupAddon>
+          </InputGroup>
+        </div>
         <ToggleGroup
           aria-label="Which tasks"
           className="max-w-full shrink-0 overflow-x-auto"

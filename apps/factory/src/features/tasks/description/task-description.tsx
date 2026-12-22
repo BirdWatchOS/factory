@@ -309,7 +309,8 @@ export function TaskDescription({
       }}
     >
       {server.text.trim() === "" ? (
-        <p className="text-sm text-muted-foreground">Add description…</p>
+        // The editor's empty line is as tall (leading-6), so nothing moves when it swaps in.
+        <p className="text-sm leading-6 text-muted-foreground">Add description…</p>
       ) : (
         view
       )}

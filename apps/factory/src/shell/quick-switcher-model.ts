@@ -8,6 +8,7 @@ import { activityRoots } from "~/features/activity/story-links";
 import { rootTitle } from "~/features/search/root-target";
 
 import type { SearchResult } from "~/features/search/queries";
+import { SEND_TO_AGENT_SHORTCUT } from "~/shell/shortcuts";
 
 export type SwitcherPage = "activity" | "inbox" | "tasks" | "settings";
 export type SwitcherAction =
@@ -73,7 +74,15 @@ export type SwitcherItem =
   | { kind: "message"; value: string; person: Mentionable }
   | { kind: "direct"; value: string; result: SearchResult }
   | { kind: "action"; value: string; action: SwitcherAction; label: string }
-  | { kind: "task-action"; value: string; action: SwitcherTaskAction; label: string; key?: string }
+  | {
+      kind: "task-action";
+      value: string;
+      action: SwitcherTaskAction;
+      label: string;
+      key?: string;
+      /** A shortcut with modifiers, printed for this platform (shell/shortcuts.ts). */
+      keys?: readonly string[];
+    }
   | {
       kind: "selection-action";
       value: string;
@@ -113,6 +122,7 @@ export const SWITCHER_TASK_ACTIONS: readonly {
   action: SwitcherTaskAction;
   label: string;
   key?: string;
+  keys?: readonly string[];
 }[] = [
   { action: "task-status", label: "Change status…", key: "S" },
   { action: "task-priority", label: "Set priority…", key: "P" },
@@ -126,6 +136,7 @@ export const SWITCHER_TASK_ACTIONS: readonly {
 export const SWITCHER_SEND_ACTION: (typeof SWITCHER_TASK_ACTIONS)[number] = {
   action: "task-send",
   label: "Send to agent…",
+  keys: SEND_TO_AGENT_SHORTCUT.keys,
 };
 
 /** The open task's actions: Send to agent… after Add label… when the task can be sent. */
@@ -191,12 +202,14 @@ const taskActionItem = ({
   action,
   label,
   key,
+  keys,
 }: (typeof SWITCHER_TASK_ACTIONS)[number]): SwitcherItem => ({
   kind: "task-action",
   value: `task-action:${action}`,
   action,
   label,
   ...(key ? { key } : {}),
+  ...(keys ? { keys } : {}),
 });
 const personItem = (person: Mentionable): SwitcherItem => ({
   kind: "person",

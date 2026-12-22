@@ -10,8 +10,10 @@
 // While a run is open, the header shows the run chip with Stop instead, and Send moves focus there.
 // Mod+Shift+Enter and Mod+K's "Send to agent…" open the open task's menu; the note takes focus once
 // the menu has loaded (Mod+Enter sends), and Enter on the menu itself sends. A disabled button is
-// aria-disabled, not disabled, so a click still opens the menu with the reason and its link. At
-// phone width the menu is a bottom sheet with a full-width Send.
+// aria-disabled, not disabled, so a click still opens the menu with the reason and its link. Its
+// tooltip does not open again when focus comes back to it as the menu closes. At phone width the
+// header's button is its icon alone, and the menu is a bottom sheet with a full-width Send.
+import { cn } from "@birdwatch/factory-ui/src/lib/utils";
 import { Button } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/button";
 import {
   Menu,
@@ -36,13 +38,17 @@ import {
   SheetPopup,
   SheetTitle,
 } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/sheet";
-import { SharedTooltipTrigger } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/shared-tooltip";
+import {
+  SharedTooltipTrigger,
+  useSharedTooltip,
+  withSharedTooltip,
+} from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/shared-tooltip";
 import { Skeleton } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/skeleton";
 import { Textarea } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/textarea";
 import { useMediaQuery } from "@birdwatch/factory-ui/src/vendor/t3code/hooks/useMediaQuery";
 import { useQuery } from "@tanstack/react-query";
 import { BotIcon, KeyRoundIcon, ServerIcon } from "lucide-react";
-import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { type ReactElement, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { useHotkeys } from "react-hotkeys-hook";
 
 import { ErrorState } from "~/components/error-state";
@@ -58,6 +64,7 @@ import { isOverlayOpen, SEND_TO_AGENT_SHORTCUT, shortcutText, useIsMac } from "~
 
 import { rowLink, taskTargetKey } from "../task-keys";
 import { availabilityQuery, optionsQuery } from "./api";
+import { BlockLine } from "./block-line";
 import { RunChip } from "./run-chip";
 import "./run-hints";
 import {
@@ -168,6 +175,12 @@ function SendButton({
 }) {
   const task = root.task!;
   const [open, setOpen] = useState(false);
+  // The menu just closed, so the focus that comes back to the button is not a fresh one.
+  const [closing, setClosing] = useState(false);
+  const changeOpen = (next: boolean) => {
+    if (!next && open) setClosing(true);
+    setOpen(next);
+  };
   const phone = useMediaQuery("max-sm");
   const mac = useIsMac();
   const reasonId = useId();
@@ -196,8 +209,10 @@ function SendButton({
     : `Send to agent (${shortcutText(SEND_TO_AGENT_SHORTCUT.keys, mac)})`;
   // Starts with the visible words, so a voice command "click Send to agent" finds it.
   const label = `Send to agent: #${root.id}`;
+  // At phone width the header's button is its icon alone, so it shares a line with Labels and
+  // the task's number (task-header-controls.tsx); its aria-label still names it.
   const triggerProps = header
-    ? ({ size: "xs", variant: "outline" } as const)
+    ? ({ className: "shrink-0", size: "xs", variant: "outline" } as const)
     : ({
         className:
           "relative z-10 opacity-0 group-hover/task:opacity-100 focus-visible:opacity-100 data-popup-open:opacity-100 max-sm:hidden",
@@ -206,7 +221,7 @@ function SendButton({
       } as const);
   const content = (
     <span className={header ? "contents" : "sr-only"}>
-      <span className={block ? "text-muted-foreground" : undefined}>Send to agent</span>
+      <span className={cn("max-sm:hidden", block && "text-muted-foreground")}>Send to agent</span>
       {block ? (
         <span hidden id={reasonId}>
           {block.text}
@@ -218,11 +233,15 @@ function SendButton({
   const blockedProps = block
     ? ({ "aria-disabled": true, "aria-describedby": reasonId } as const)
     : {};
-  const menu = <SendMenu onDone={() => setOpen(false)} phone={phone} place={place} root={root} />;
+  const menu = (
+    <SendMenu onDone={() => changeOpen(false)} phone={phone} place={place} root={root} />
+  );
   if (phone) {
     return (
       <>
-        <SharedTooltipTrigger
+        <SendTooltip
+          closing={closing}
+          onReturn={() => setClosing(false)}
           label={tooltip}
           render={
             <Button
@@ -236,9 +255,9 @@ function SendButton({
         >
           <BotIcon aria-hidden="true" />
           {content}
-        </SharedTooltipTrigger>
-        <Sheet onOpenChange={setOpen} open={open}>
-          <SheetPopup className="max-h-[90dvh]" side="bottom">
+        </SendTooltip>
+        <Sheet onOpenChange={changeOpen} open={open}>
+          <SheetPopup className="max-h-[90dvh]" data-send-menu="" side="bottom">
             <SheetHeader>
               <SheetTitle>Send #{root.id} to Claude</SheetTitle>
             </SheetHeader>
@@ -251,8 +270,10 @@ function SendButton({
     );
   }
   return (
-    <Popover onOpenChange={setOpen} open={open}>
-      <SharedTooltipTrigger
+    <Popover onOpenChange={changeOpen} open={open}>
+      <SendTooltip
+        closing={closing}
+        onReturn={() => setClosing(false)}
         label={tooltip}
         render={
           <PopoverTrigger
@@ -262,10 +283,11 @@ function SendButton({
       >
         <BotIcon aria-hidden="true" />
         {content}
-      </SharedTooltipTrigger>
+      </SendTooltip>
       <PopoverPopup
         align="start"
         className="w-[min(24rem,calc(100vw-2rem))]"
+        data-send-menu=""
         onKeyDown={(event) => {
           // Enter on the menu itself (it has focus while the options load): Send.
           if (event.key !== "Enter" || event.target !== event.currentTarget) return;
@@ -277,6 +299,55 @@ function SendButton({
         {menu}
       </PopoverPopup>
     </Popover>
+  );
+}
+
+/**
+ * The button's tooltip (its shortcut, or why it is disabled). Hover and a fresh keyboard focus
+ * open it, but not the focus that comes back to the button when its menu closes: the tooltip
+ * would then cover the task's title and controls until focus moved on.
+ */
+function SendTooltip({
+  label,
+  render,
+  closing,
+  onReturn,
+  children,
+}: {
+  label: string;
+  render: ReactElement;
+  /** The menu has closed and the button has not had focus since. */
+  closing: boolean;
+  /** The button has had focus since the menu closed. */
+  onReturn: () => void;
+  children: ReactNode;
+}) {
+  const tooltip = useSharedTooltip({ render: () => label, contentKey: label, side: "top" });
+  if (!tooltip) {
+    return (
+      <SharedTooltipTrigger label={label} render={render}>
+        {children}
+      </SharedTooltipTrigger>
+    );
+  }
+  return withSharedTooltip(
+    render,
+    {
+      ...tooltip,
+      onFocus: (event) => {
+        if (closing) onReturn();
+        const from = event.relatedTarget;
+        // From the menu, or from nothing (the menu was gone first): focus coming back.
+        if (
+          closing &&
+          (!(from instanceof Element) || !from.isConnected || from.closest("[data-send-menu]"))
+        ) {
+          return;
+        }
+        tooltip.onFocus(event);
+      },
+    },
+    children,
   );
 }
 
@@ -466,22 +537,6 @@ function SendForm({
         Send
       </Button>
     </form>
-  );
-}
-
-function BlockLine({ block }: { block: SendBlock }): ReactNode {
-  return (
-    <p
-      className="rounded-md bg-warning/10 px-2 py-1.5 text-warning-foreground text-xs"
-      role="status"
-    >
-      {block.text}{" "}
-      {block.settings ? (
-        <Link className="font-medium underline underline-offset-2" to="/settings/machines">
-          Open Settings → Machines
-        </Link>
-      ) : null}
-    </p>
   );
 }
 

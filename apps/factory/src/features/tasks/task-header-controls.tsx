@@ -3,11 +3,13 @@
 // the Blocked flag, the task's number (a click copies its link), and the task's "..." menu (Edit
 // title, Description history, Copy link, Copy ID, Agent runs, Delete task). The row wraps when the
 // panel is narrow. At phone width Priority and Assignee show their icon alone, so Status, Priority
-// and Assignee share the first line, and Labels, the Blocked flag and the number start a second one.
+// and Assignee share the first line; Labels (its icon alone when the task has none), Send to agent
+// (its icon alone) and the number share a second one, and the Blocked flag goes below them.
 // On a touch phone Priority and Assignee have 44 px touch targets, as the Tasks page rows'
 // buttons do. The menus open as dropdowns that fit the screen there.
 // S, P, A, L and I act here while the panel is open (task-keys.ts).
 import { anchoredToastManager, toastManager } from "@birdwatch/factory-ui/src/components/toast";
+import { cn } from "@birdwatch/factory-ui/src/lib/utils";
 import { Button } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/button";
 import {
   Menu,
@@ -122,30 +124,46 @@ export function TaskHeaderControls({
       />
       {/* At phone width the rest starts a second line. */}
       <span aria-hidden="true" className="h-0 basis-full sm:hidden" />
-      <LabelsMenu disabled={disabled} root={root} {...control("labels")} />
-      {sendToAgent}
-      {blocked ? (
-        <span className="rounded-md bg-warning/10 px-1.5 py-0.5 text-warning-foreground text-xs">
-          {blocked}
-        </span>
-      ) : null}
-      <SharedTooltipTrigger
-        label="Copy link"
-        render={
-          <Button
-            aria-label={`Copy the link to task #${root.id}`}
-            onClick={(event) =>
-              void copyWithToast(taskLink(root.board, root.id), "Copied", event.currentTarget)
-            }
-            size="xs"
-            type="button"
-            variant="ghost-muted"
-          />
-        }
-      >
-        <span className="font-mono tabular-nums">#{root.id}</span>
-      </SharedTooltipTrigger>
+      {/* Labels, Send to agent and the number share that line, as icons where needed; the
+          Blocked flag goes below them there. Wider, the group is not a box of its own. */}
+      <div className="flex min-w-0 max-w-full items-center gap-1.5 max-sm:pointer-coarse:gap-x-4.5 sm:contents">
+        <LabelsMenu disabled={disabled} root={root} {...control("labels")} />
+        {sendToAgent}
+        {blocked ? <BlockedFlag className="max-sm:hidden" text={blocked} /> : null}
+        <SharedTooltipTrigger
+          label="Copy link"
+          render={
+            <Button
+              aria-label={`Copy the link to task #${root.id}`}
+              className="shrink-0"
+              onClick={(event) =>
+                void copyWithToast(taskLink(root.board, root.id), "Copied", event.currentTarget)
+              }
+              size="xs"
+              type="button"
+              variant="ghost-muted"
+            />
+          }
+        >
+          <span className="font-mono tabular-nums">#{root.id}</span>
+        </SharedTooltipTrigger>
+      </div>
+      {blocked ? <BlockedFlag className="sm:hidden" text={blocked} /> : null}
     </div>
+  );
+}
+
+/** "Blocked by #9, #11" beside the task's controls. */
+function BlockedFlag({ text, className }: { text: string; className: string }) {
+  return (
+    <span
+      className={cn(
+        "rounded-md bg-warning/10 px-1.5 py-0.5 text-warning-foreground text-xs",
+        className,
+      )}
+    >
+      {text}
+    </span>
   );
 }
 
