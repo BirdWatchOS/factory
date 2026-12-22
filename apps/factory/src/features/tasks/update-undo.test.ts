@@ -5,6 +5,7 @@ import type { MessageView, TaskView } from "~/lib/board";
 
 const toasts = vi.hoisted(() => ({ add: vi.fn(), close: vi.fn() }));
 const sendMutation = vi.hoisted(() => vi.fn());
+const labelsMutate = vi.hoisted(() => vi.fn());
 /** The page: what each task's optimistic patch set, newest last. */
 const patches = vi.hoisted(() => [] as Record<string, unknown>[]);
 /** How each Undo press's earlier values ended: kept (true) or put back (false). */
@@ -12,7 +13,10 @@ const ends = vi.hoisted(() => [] as boolean[]);
 
 vi.mock("@birdwatch/factory-ui/src/components/toast", () => ({ toastManager: toasts }));
 vi.mock("@tanstack/react-query", () => ({ useQueryClient: () => ({}) }));
-vi.mock("~/data/mutations", () => ({ sendMutation, useBoardMutation: vi.fn() }));
+vi.mock("~/data/mutations", () => ({
+  sendMutation,
+  useBoardMutation: () => ({ mutate: labelsMutate }),
+}));
 vi.mock("~/data/local-store", () => ({ cacheStore: () => ({ getAllQueries: () => [] }) }));
 vi.mock("~/data/optimistic", async (importOriginal) => ({
   ...(await importOriginal<typeof import("~/data/optimistic")>()),
@@ -34,7 +38,7 @@ vi.mock("./task-keys", () => ({
   trackFocusOutsideToasts: () => {},
 }));
 
-import { useUpdateTask } from "./mutations";
+import { useRenameTask, useSetLabels, useUpdateTask } from "./mutations";
 import { runLatestUndo, UNDO_NOTICE_ID_PREFIX } from "./undo";
 
 const root = {
@@ -235,5 +239,23 @@ describe("Undo of one task change", () => {
     update({ ...root, id: "13" } as MessageView, { priority: "low" });
     expect([...open.keys()]).toHaveLength(1);
     expect(open.has(first[0]!)).toBe(false);
+  });
+
+  it("a later change without an Undo ends the earlier change's notice and Mod+Z", () => {
+    const update = useUpdateTask();
+    const later: [string, () => void][] = [
+      ["a label change", () => useSetLabels()({ board: "main", id: "12", set: { area: "db" } })],
+      ["a rename", () => useRenameTask()(root, "A new title")],
+      ["a change with undo: false", () => update(root, { status: "done" }, { undo: false })],
+    ];
+    for (const [what, change] of later) {
+      update(root, { priority: "low" });
+      // The change's notice is the toast it just opened.
+      const notice = [...open.keys()].at(-1)!;
+      change();
+      expect(open.has(notice), what).toBe(false);
+      expect(runLatestUndo(), what).toBe(false);
+    }
+    expect(labelsMutate).toHaveBeenCalledOnce();
   });
 });

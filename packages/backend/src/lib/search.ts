@@ -45,14 +45,18 @@ interface Term {
   negate: boolean;
   /** Typed in quotes: "exact phrase". */
   quoted: boolean;
+  /** A quoted phrase with no closing quote yet: still being typed. */
+  open: boolean;
 }
 
 /** How a search reads its words. */
 export interface SearchOptions {
   /**
-   * Every word of an unquoted term matches the start of a word, as a filter does while you type:
-   * "bul" finds "bulk", "e2e-p" finds "e2e-p4". A word of one character matches a whole word,
-   * unless it ends a term of several words ("e2e-p"), which keeps it bounded.
+   * Words match the start of a word, as a filter does while you type: every word of an unquoted
+   * term ("b" and "bul" find "bulk", "e2e-p" finds "e2e-p4"), and the last word of a quoted
+   * phrase with no closing quote yet ('"bul' finds "bulk"). A closed phrase and an excluded word
+   * match whole words. Only for a list that is limited and paged: a word start of one character
+   * reads many words.
    */
   wordStarts?: boolean;
 }
@@ -64,11 +68,15 @@ function quote(part: string): string {
 
 function termQuery(term: Term, { wordStarts = false }: SearchOptions): string {
   const last = term.parts.length - 1;
-  const starts = wordStarts && !term.negate && !term.quoted;
+  const typing = wordStarts && !term.negate;
   const parts = term.parts.map((part, i) => {
-    // A 1-character prefix is matched as a whole word, so `a*` never reads every word on a.
-    const long = [...part].length >= 2;
-    const prefix = starts ? long || (i === last && last > 0) : i === last && term.prefix && long;
+    const prefix =
+      typing && !term.quoted
+        ? true
+        : typing && term.open
+          ? i === last
+          : // A 1-character prefix is matched as a whole word, so `a*` never reads every word on a.
+            i === last && term.prefix && [...part].length >= 2;
     return prefix ? `${quote(part)}:*` : quote(part);
   });
   const body = parts.length === 1 ? parts[0]! : `(${parts.join(" <-> ")})`;
@@ -109,10 +117,12 @@ export function parseSearch(
     }
     let raw: string;
     let prefix = false;
+    let open = false;
     const quoted = q[i] === '"';
     if (quoted) {
       // A phrase runs to the next quote, or to the end. A * inside it is punctuation.
       const end = q.indexOf('"', i + 1);
+      open = end < 0;
       raw = q.slice(i + 1, end < 0 ? q.length : end);
       i = end < 0 ? q.length : end + 1;
     } else {
@@ -123,7 +133,7 @@ export function parseSearch(
       prefix = raw.endsWith("*");
     }
     const parts = raw.split(SPLIT).filter((part) => /[\p{L}\p{N}]/u.test(part));
-    if (parts.length > 0) terms.push({ parts, prefix, negate, quoted });
+    if (parts.length > 0) terms.push({ parts, prefix, negate, quoted, open });
   }
   const positive = terms.filter((term) => !term.negate);
   if (positive.length === 0) return { tsquery: null, words: [], required: [] };

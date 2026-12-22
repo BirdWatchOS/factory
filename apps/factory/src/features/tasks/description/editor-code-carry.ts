@@ -8,7 +8,9 @@
 // after React's layout effects: a takeover in those effects found no code block, so the code's
 // scroll went back to 0 and focus fell to the page as the read-only view left. The editor
 // counts as drawn only once every node view is (whenNodeViewsDrawn), and the read-only view
-// leaves then, in the same frame.
+// leaves then, in the same frame. When they take longer than NODE_VIEWS_WAIT_MS (a slow device),
+// the editor shows without them, and its code blocks take over the scroll and focus once they
+// are drawn (takeOverCode).
 // Ours, written for Factory.
 import type { Editor } from "@tiptap/core";
 import { TextSelection } from "@tiptap/pm/state";
@@ -22,6 +24,8 @@ const NODE_VIEW = ".react-renderer";
 const DRAWN_NODE_VIEW = ":scope > [data-node-view-wrapper]:not([data-node-view-content-react])";
 /** How long the editor waits for its node views before it shows anyway. */
 const NODE_VIEWS_WAIT_MS = 1000;
+/** How long an editor that showed before its node views still waits to take over the code. */
+const LATE_NODE_VIEWS_WAIT_MS = 10_000;
 
 /** Whether React has drawn every node view under `root` (the editor's element). */
 export function nodeViewsDrawn(root: ParentNode): boolean {
@@ -117,4 +121,29 @@ export function keepCodeBlocks(editor: Editor, carry: CodeCarry, focus: boolean)
   view.focus();
   // Putting the caret in may scroll the code to it; the code stays where it was.
   applyCodeScroll(pres, carry);
+}
+
+/**
+ * keepCodeBlocks as soon as the editor's node views are drawn: now when they are, else once they
+ * are, as when the editor showed without them on a slow device. Then the code takes its scroll,
+ * and focus only when the page has none by then (it fell to the page as the read-only view left),
+ * so a click or a key since keeps its place. Answers how to stop waiting.
+ */
+export function takeOverCode(editor: Editor, carry: CodeCarry, focus: boolean): () => void {
+  if (editor.isDestroyed) return () => {};
+  const root = editor.view.dom;
+  if (nodeViewsDrawn(root)) {
+    keepCodeBlocks(editor, carry, focus);
+    return () => {};
+  }
+  return whenNodeViewsDrawn(
+    root,
+    () => {
+      // Never drawn: there is no code block to take over.
+      if (editor.isDestroyed || !nodeViewsDrawn(root)) return;
+      const active = document.activeElement;
+      keepCodeBlocks(editor, carry, focus && (active === null || active === document.body));
+    },
+    LATE_NODE_VIEWS_WAIT_MS,
+  );
 }

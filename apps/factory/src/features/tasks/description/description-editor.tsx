@@ -79,7 +79,7 @@ import {
 } from "./extensions";
 import type { CodeCarry } from "./code-carry";
 import { descriptionImageUrl } from "./description-view";
-import { keepCodeBlocks, nodeViewsDrawn, whenNodeViewsDrawn } from "./editor-code-carry";
+import { nodeViewsDrawn, takeOverCode, whenNodeViewsDrawn } from "./editor-code-carry";
 import { createFileInserter, type FileInserter } from "./file-image";
 import { mergeDescriptions } from "./merge";
 import { filterSlashItems, type SlashStorage } from "./slash-menu";
@@ -705,6 +705,13 @@ export default function DescriptionEditor({
   const dropAt = useRef<number | null>(null);
   const entered = useRef(false);
   const editorRef = useRef<Editor | null>(null);
+  // Stops a takeover of the code that waits for the node views (editor-code-carry.ts
+  // takeOverCode), when the editor goes first.
+  const stopKeepCode = useRef<() => void>(() => {});
+  useEffect(() => {
+    const stop = stopKeepCode;
+    return () => stop.current();
+  }, []);
   useEffect(() => {
     // A live update of the task passes a new list with the same files: nothing is drawn again.
     const changed =
@@ -967,8 +974,9 @@ export default function DescriptionEditor({
         setTheirsDraft(mine);
       },
       keepCode: (carry, focus) => {
+        stopKeepCode.current();
         const current = editorRef.current;
-        if (current) keepCodeBlocks(current, carry, focus);
+        stopKeepCode.current = current ? takeOverCode(current, carry, focus) : () => {};
       },
     }),
     [],

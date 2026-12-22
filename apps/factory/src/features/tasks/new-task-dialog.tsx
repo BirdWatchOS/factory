@@ -1,8 +1,9 @@
 // New standalone tasks, as in Linear: a title, a description, a status (Todo unless the caller
 // picks one), a priority, an assignee, blockers, labels and optional links to threads and tasks.
 // New linked task (a thread's or a task's Linked section) locks its root in. A draft survives
-// closing, as in Linear: Escape, a click outside or the close button keep what was typed, and
-// the next New task (C) with the same links shows it again; Discard throws it away. A refused
+// closing, as in Linear: Escape, a click outside or the close button keep what was typed (a
+// prefilled title alone is not a draft), and the next New task (C) with the same links shows it
+// again; Discard throws it away. A refused
 // create's draft comes back the same way. The description is the task description editor without autosave
 // (description/new-task-description.tsx). Files pasted anywhere in the dialog or dropped on it
 // upload into the description; Create waits for uploads still running, then creates the task
@@ -142,9 +143,17 @@ const EMPTY: Draft = {
   files: [],
 };
 
-/** Whether a draft holds something to keep when the dialog closes: a title or a description. */
-export function draftHasText(draft: Pick<Draft, "title" | "description">): boolean {
-  return draft.title.trim() !== "" || draft.description.trim() !== "";
+type DraftText = Pick<Draft, "title" | "description">;
+
+/**
+ * Whether a draft holds something to keep when the dialog closes: a title or a description, and
+ * not just what the form opened with (`start`, such as a New linked task's title).
+ */
+export function draftToKeep(draft: DraftText, start: DraftText): boolean {
+  const title = draft.title.trim();
+  const description = draft.description.trim();
+  if (title === "" && description === "") return false;
+  return title !== start.title.trim() || description !== start.description.trim();
 }
 
 /** The files a description's text still shows, of those uploaded into it. */
@@ -253,9 +262,10 @@ function NewTaskForm({
       mounted.current = false;
     };
   }, []);
-  const [draft, setDraft] = useState<Draft>(
-    () => keptDrafts.get(draftKey) ?? { ...EMPTY, ...preset, title: prefill ?? "" },
-  );
+  // What the form opens with when no draft was kept: a closed form keeps a draft only when it
+  // differs from this.
+  const start: Draft = { ...EMPTY, ...preset, title: prefill ?? "" };
+  const [draft, setDraft] = useState<Draft>(() => keptDrafts.get(draftKey) ?? start);
   const [editorVersion, setEditorVersion] = useState(0);
   const [linkOpen, setLinkOpen] = useState(false);
   const [another, setAnother] = useState(false);
@@ -388,7 +398,7 @@ function NewTaskForm({
     }
     const live = descriptionRef.current?.read();
     const kept: Draft = live ? { ...draft, description: live.markdown, files: live.files } : draft;
-    if (draftHasText(kept)) keptDrafts.set(draftKey, kept);
+    if (draftToKeep(kept, start)) keptDrafts.set(draftKey, kept);
     else keptDrafts.delete(draftKey);
     onOpenChange(false);
   });
@@ -401,7 +411,7 @@ function NewTaskForm({
     if (uploads.list(tray).some(inFlight)) setConfirmDiscard(true);
     else discard();
   };
-  const hasText = draftHasText(draft);
+  const hasDraft = draftToKeep(draft, start);
   useEffect(() => {
     closeGuardRef.current = cancel;
     return () => {
@@ -653,9 +663,9 @@ function NewTaskForm({
             </Label>
           </div>
           <span className="hidden flex-1 sm:block" />
-          {/* With something typed, closing keeps the draft (Escape too): this button is the way
-              to throw it away. */}
-          {hasText ? (
+          {/* Once the title or description differs from what the form opened with, closing
+              keeps the draft (Escape too): this button is the way to throw it away. */}
+          {hasDraft ? (
             <Button
               aria-label="Discard draft"
               onClick={discardPressed}

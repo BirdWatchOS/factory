@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
 import {
-  draftHasText,
+  draftToKeep,
   filesInText,
   linkChipText,
   linksLabel,
@@ -112,17 +112,24 @@ describe("New task form controls", () => {
 });
 
 describe("the New task draft", () => {
-  it("is kept on close once it has a title or a description", () => {
-    expect(draftHasText({ title: " ", description: "\n" })).toBe(false);
-    expect(draftHasText({ title: "Fix login", description: "" })).toBe(true);
-    expect(draftHasText({ title: "", description: "Steps" })).toBe(true);
+  it("is kept on close once it has a title or a description the form did not open with", () => {
+    const empty = { title: "", description: "" };
+    expect(draftToKeep({ title: " ", description: "\n" }, empty)).toBe(false);
+    expect(draftToKeep({ title: "Fix login", description: "" }, empty)).toBe(true);
+    expect(draftToKeep({ title: "", description: "Steps" }, empty)).toBe(true);
+    // New linked task opens with the thread's title: that alone is no draft.
+    const linked = { title: "Login fails", description: "" };
+    expect(draftToKeep({ title: "Login fails ", description: "" }, linked)).toBe(false);
+    expect(draftToKeep({ title: "", description: "" }, linked)).toBe(false);
+    expect(draftToKeep({ title: "Login fails on Safari", description: "" }, linked)).toBe(true);
+    expect(draftToKeep({ title: "Login fails", description: "Steps" }, linked)).toBe(true);
   });
 
-  it("offers Discard, the way to throw the draft away, once something is typed", () => {
-    const html = form("A new task");
-    expect(html).toMatch(/<button[^>]*aria-label="Discard draft"[^>]*>Discard<\/button>/);
-    expect(html).not.toMatch(/>Cancel<\/button>/);
+  it("offers Cancel until something is typed, also with a prefilled title", () => {
     expect(form()).toMatch(/>Cancel<\/button>/);
+    const prefilled = form("A thread's title");
+    expect(prefilled).toMatch(/>Cancel<\/button>/);
+    expect(prefilled).not.toMatch(/Discard/);
   });
 });
 

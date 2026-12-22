@@ -735,7 +735,7 @@ export function LabelsMenu({
       if (!(key in next)) unset.push(key);
     }
     if (Object.keys(set).length === 0 && unset.length === 0) return;
-    setLabels.mutate({
+    setLabels({
       board: root.board,
       id: root.id,
       ...(Object.keys(set).length > 0 ? { set } : {}),

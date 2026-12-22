@@ -36,8 +36,10 @@ Make a task on the Tasks page with **New task**, or use **Create task** in a thr
 
 The New task dialog keeps its draft when it closes without creating, as in Linear: Escape, a
 click outside or the close button keep the title and description, and the next New task (C)
-with the same links shows them again. Once something is typed, the dialog's **Discard** button
-throws the draft away.
+with the same links shows them again. A title the dialog opened with (New linked task fills in
+the thread's title) is not a draft on its own. Once the title or description differs from what
+the dialog opened with, its **Discard** button takes the place of **Cancel** and throws the
+draft away.
 
 **Proposed ([P108](../../design/decisions.md#p108)).** The API is `POST /tasks` with `title`,
 `description` (Markdown, may be empty; `text` is accepted as the same field), and optional
@@ -324,7 +326,8 @@ selection.
   its toast closes. The toast's Undo button still works while the toast fades out. When Mod+Z
   comes while the change is being saved and the server then saves none of it, the failure shows
   without Retry. One change toast shows at a time, for one task or many: a newer change closes
-  the older one's toast, and its Undo goes with it. After an Undo, focus goes back to the list's
+  the older one's toast, and its Undo goes with it. A change with no toast of its own (a label
+  change, a rename) closes it too, so Mod+Z never undoes a change older than the latest one. After an Undo, focus goes back to the list's
   row, and a status change that moves the selected rows to another group keeps focus on the
   focused row.
 - A run token may not call it.
@@ -363,7 +366,8 @@ quiet history rows in its chat.
 `active`), `priority` (a comma list of priority ids), `assignee` (`me`, `none` or a principal),
 `creator`, `label`, `blocked=true`, `run=active|failed`, `q` (full-text search on the server,
 in the search language; each word of `q` matches the start of a word, so Find tasks narrows the
-list as you type: `bul` finds "bulk", `e2e-p` finds "e2e-p4"),
+list as you type: `b` and `bul` find "bulk", `e2e-p` finds "e2e-p4", and `"bul` finds "bulk"
+until the closing quote makes the phrase exact),
 `sort` (`updated`, `created`, `created_asc`, `status_changed` or `priority`), `cursor` and `limit`
 (at most 200). The answer carries `counts` for every status plus `active` and `all`, and
 `priorityCounts` for every priority, with the same filters. The web app asks once per status

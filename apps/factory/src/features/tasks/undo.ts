@@ -21,7 +21,7 @@ import { useHotkeys } from "react-hotkeys-hook";
 
 import { errorText } from "~/lib/board";
 
-import { keyboardBusy } from "./list-keys";
+import { taskKeysBusy } from "./task-keys";
 
 /** What an Undo did, for its notice. */
 export interface UndoNotice {
@@ -251,6 +251,15 @@ export function startTaskChange(
   };
 }
 
+/**
+ * A task change without an Undo of its own is made (a label change, a rename, or a change made
+ * with { undo: false }): the earlier change's notice closes with its Undo, so Mod+Z never undoes
+ * a change older than the latest one.
+ */
+export function endTaskChange(): void {
+  latestChange?.replace();
+}
+
 /** Runs the Undo of the latest task change while Mod+Z may (see startTaskChange). True: it ran. */
 export function runLatestUndo(): boolean {
   const change = latestChange;
@@ -262,7 +271,9 @@ export function runLatestUndo(): boolean {
 /**
  * Mod+Z on the board's pages: undoes the latest task change while its notice shows. Never while
  * you type in a text field or the description (react-hotkeys-hook leaves form fields and
- * editable text alone), nor while a dialog or menu has the keyboard.
+ * editable text alone), nor while a dialog or menu has the keyboard. The right panel is no such
+ * dialog, also when it opens as a sheet in a narrow window: Mod+Z works there as the task keys
+ * do (taskKeysBusy).
  */
 export function useUndoKey(): void {
   useHotkeys(
@@ -270,6 +281,6 @@ export function useUndoKey(): void {
     (event) => {
       if (runLatestUndo()) event.preventDefault();
     },
-    { ignoreEventWhen: keyboardBusy },
+    { ignoreEventWhen: taskKeysBusy },
   );
 }

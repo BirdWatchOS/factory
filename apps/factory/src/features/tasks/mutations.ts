@@ -39,7 +39,7 @@ import { taskPriorityLabel } from "~/components/task-priority";
 import { taskStatusLabel } from "~/components/task-status";
 
 import { restoreFocusAfterUndo, trackFocusOutsideToasts } from "./task-keys";
-import { createUndo, startTaskChange } from "./undo";
+import { createUndo, endTaskChange, startTaskChange } from "./undo";
 
 /** What a person changes on one task from a menu or a key. */
 export interface TaskFields {
@@ -277,7 +277,11 @@ export function useUpdateTask(): (
       closeNotice?.();
       toastManager.add({ type: "error", title: changeErrorTitle(root.id, error) });
     });
-    if (!undoable) return;
+    if (!undoable) {
+      // The latest task change has no Undo: Mod+Z no longer undoes the change before it.
+      endTaskChange();
+      return;
+    }
     const undo = createUndo(
       saved,
       async (server) => {
@@ -315,10 +319,14 @@ export function useUpdateTask(): (
   };
 }
 
-/** Renames a task: anyone who may post in it may, as in Linear. Shown at once. */
+/**
+ * Renames a task: anyone who may post in it may, as in Linear. Shown at once. A rename has no
+ * Undo notice; it ends the earlier change's (undo.ts endTaskChange).
+ */
 export function useRenameTask(): (root: MessageView, title: string) => void {
   const queryClient = useQueryClient();
   return (root, title) => {
+    endTaskChange();
     sendMutation(
       queryClient,
       api.board.updateTask,
@@ -403,9 +411,12 @@ export function useCreateTask() {
   });
 }
 
-/** Sets and removes a message's labels, shown at once. */
-export function useSetLabels() {
-  return useBoardMutation(
+/**
+ * Sets and removes a message's labels, shown at once. A label change has no Undo notice; it ends
+ * the earlier change's, so Mod+Z never undoes a change older than it (undo.ts endTaskChange).
+ */
+export function useSetLabels(): (args: FunctionArgs<typeof api.board.labels>) => void {
+  const labels = useBoardMutation(
     api.board.labels,
     (store, args) =>
       patchMessageEverywhere(store, args.board, args.id, (m) =>
@@ -416,4 +427,8 @@ export function useSetLabels() {
       ),
     { errorToast: (error, args) => changeErrorTitle(args.id, error) },
   );
+  return (args) => {
+    endTaskChange();
+    labels.mutate(args);
+  };
 }

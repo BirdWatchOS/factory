@@ -27,7 +27,7 @@ vi.mock("~/features/chat/queries", () => ({ useActorNames: () => new Map() }));
 vi.mock("~/components/message-text", () => ({ appOrigin: () => "https://factory.test" }));
 vi.mock("./mutations", () => ({
   useUpdateTask: () => vi.fn(),
-  useSetLabels: () => ({ mutate: vi.fn() }),
+  useSetLabels: () => vi.fn(),
 }));
 vi.mock("~/features/chat/mutations", () => ({ useRemoveMutation: () => ({ mutate: vi.fn() }) }));
 

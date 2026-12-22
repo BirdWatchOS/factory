@@ -3,7 +3,12 @@
 // at once. No DOM package is installed: the elements are plain objects with what the code reads.
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { keepCodeBlocks, nodeViewsDrawn, whenNodeViewsDrawn } from "./editor-code-carry";
+import {
+  keepCodeBlocks,
+  nodeViewsDrawn,
+  takeOverCode,
+  whenNodeViewsDrawn,
+} from "./editor-code-carry";
 
 /** A node view's element: drawn once React put its NodeViewWrapper in it. */
 function nodeView(drawn: boolean) {
@@ -73,7 +78,7 @@ describe("the editor's node views", () => {
 
 describe("taking over the read-only view's code", () => {
   /** An editor with one code block whose pre logs every scroll set, and what it is asked. */
-  function editorWithBlock() {
+  function editorWithBlock(views: ReturnType<typeof nodeView>[] = []) {
     const log: string[] = [];
     let left = 0;
     const pre = {
@@ -92,7 +97,9 @@ describe("taking over the read-only view's code", () => {
     const block = { querySelector: () => pre, querySelectorAll: () => [] };
     const doc = { content: { size: 40 }, resolve: () => ({}) };
     const view = {
-      dom: { querySelectorAll: () => [block] },
+      dom: {
+        querySelectorAll: (selector: string) => (selector === ".react-renderer" ? views : [block]),
+      },
       state: {
         doc,
         tr: {
@@ -139,6 +146,83 @@ describe("taking over the read-only view's code", () => {
       { scroll: [{ left: 0, top: 0 }], focus: { block: 0, button: null } },
       false,
     );
+    expect(log).toEqual([]);
+  });
+});
+
+describe("taking over the code when the editor showed before its node views", () => {
+  function stubObserver() {
+    const observers: (() => void)[] = [];
+    vi.stubGlobal(
+      "MutationObserver",
+      class {
+        constructor(callback: () => void) {
+          observers.push(callback);
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    return () => observers.forEach((fire) => fire());
+  }
+
+  /** An editor whose one node view is drawn once `draw` is called, with what it is asked. */
+  function lateEditor(focused: "page" | "elsewhere") {
+    const views = [nodeView(false)];
+    const log: string[] = [];
+    const pre = {
+      set scrollLeft(value: number) {
+        log.push(`scroll ${value}`);
+      },
+      scrollTop: 0,
+      querySelector: () => ({}),
+    };
+    const block = {
+      querySelector: () => pre,
+      querySelectorAll: () => [{ focus: () => log.push("button focus") }],
+    };
+    const view = {
+      dom: {
+        querySelectorAll: (selector: string) =>
+          selector === ".react-renderer" ? views : views[0]!.querySelector() ? [block] : [],
+      },
+    };
+    const body = {};
+    vi.stubGlobal("document", { body, activeElement: focused === "page" ? body : {} });
+    return {
+      editor: { isDestroyed: false, view } as never,
+      log,
+      draw: () => (views[0] = nodeView(true)),
+    };
+  }
+
+  const carry = { scroll: [{ left: 82, top: 0 }], focus: { block: 0, button: 0 } };
+
+  it("scrolls the code and gives it focus once it is drawn, when the page has none", () => {
+    const fire = stubObserver();
+    const { editor, log, draw } = lateEditor("page");
+    takeOverCode(editor, carry, true);
+    expect(log).toEqual([]);
+    draw();
+    fire();
+    expect(log).toEqual(["scroll 82", "button focus"]);
+  });
+
+  it("keeps focus where it went in the meantime", () => {
+    const fire = stubObserver();
+    const { editor, log, draw } = lateEditor("elsewhere");
+    takeOverCode(editor, carry, true);
+    draw();
+    fire();
+    expect(log).toEqual(["scroll 82"]);
+  });
+
+  it("takes nothing over once stopped", () => {
+    const fire = stubObserver();
+    const { editor, log, draw } = lateEditor("page");
+    takeOverCode(editor, carry, true)();
+    draw();
+    fire();
     expect(log).toEqual([]);
   });
 });
