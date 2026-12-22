@@ -59,8 +59,8 @@ made inside code or links. The app calls it through `MessageText`
 path), `PlainMarkdown` and `isPlainText` (the fast path for text with no Markdown); see
 [libraries.md](./libraries.md#streamdown-markdown). `markdown-code.ts` is the code highlighter
 that loads `@streamdown/code` on its first use, and waits offline. `code-block-frame.tsx` draws
-Streamdown's code block frame (the language row, Download and Copy, line numbers) for the task
-description editor's code blocks, so they match the read-only view.
+Streamdown's code block frame (the language row, Download and Copy, line numbers in the code's
+font) for the task description editor's code blocks, so they match the read-only view.
 
 ## `src/components/app-modal.tsx`: ours
 

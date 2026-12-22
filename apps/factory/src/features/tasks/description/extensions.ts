@@ -44,6 +44,7 @@ import type { TriggerStore } from "~/features/chat/composer/use-trigger-state";
 import { fileUrl } from "~/features/files/file-urls";
 
 import { CodeBlockView } from "./code-block-view";
+import { codeHighlightPlugin } from "./code-highlight";
 import { createSlashCommand } from "./slash-menu";
 import { createTaskReference } from "./task-ref-suggestion";
 
@@ -508,6 +509,10 @@ const DescriptionParagraph = Paragraph.extend({
  * text stays as typed.
  */
 const DescriptionCodeBlock = CodeBlock.extend({
+  // Highlighted as the read-only view highlights it (code-highlight.ts).
+  addProseMirrorPlugins() {
+    return [...(this.parent?.() ?? []), codeHighlightPlugin()];
+  },
   // Drawn in Streamdown's frame, as the read-only view draws it (code-block-view.tsx).
   addNodeView() {
     return ReactNodeViewRenderer(CodeBlockView, {

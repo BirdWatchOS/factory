@@ -33,10 +33,10 @@ import {
 } from "lucide-react";
 import {
   type CSSProperties,
-  type ReactNode,
   type Ref,
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -140,8 +140,11 @@ export interface DescriptionEditorProps {
   previews: readonly string[];
   /** Put the caret in at once (the person clicked or tabbed in), or null to load quietly. */
   entry: DescriptionEntry | null;
-  /** Shown until the editor has drawn its first frame (the read-only view). */
-  fallback: ReactNode;
+  /**
+   * Whether the editor has drawn: true in the frame its text is first on the page, so the task
+   * panel takes the read-only view away in that same frame; false when it goes.
+   */
+  onDrawn: (drawn: boolean) => void;
   /** Status changes, for the status line under the editor. */
   onStatus: (status: SaveStatus) => void;
   /** A confirmed save; `files`: it changed the task's files (added ones, or a restore). */
@@ -659,7 +662,7 @@ export default function DescriptionEditor({
   files,
   previews,
   entry,
-  fallback,
+  onDrawn,
   onStatus,
   onSaved,
   onLeave,
@@ -867,6 +870,15 @@ export default function DescriptionEditor({
     editorRef.current = editor;
   }, [editor]);
 
+  // Before the browser paints: EditorContent (a child, so its layout work runs first) has put the
+  // editor's text on the page, and the read-only view leaves in the same frame.
+  const drawn = useStableCallback(onDrawn);
+  useLayoutEffect(() => {
+    if (!editor) return;
+    drawn(true);
+    return () => drawn(false);
+  }, [editor, drawn]);
+
   useTaskReferenceRefresh(editor, board);
 
   // The person clicked or typed before the editor loaded: the caret goes there, once the editor
@@ -985,7 +997,6 @@ export default function DescriptionEditor({
           </Button>
         </div>
       ) : null}
-      {editor ? null : fallback}
       <EditorContent editor={editor} />
       <div
         aria-hidden="true"

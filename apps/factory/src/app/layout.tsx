@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 
 import { THEME_SCRIPT } from "~/lib/theme-script";
+import { FRAME_SCRIPT } from "~/shell/frame-skeleton";
 import "~/styles/app.css";
 
 import { Providers } from "./providers";
@@ -24,12 +25,14 @@ export const viewport: Viewport = {
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
-  // The theme script sets the html class before the first paint (lib/theme-script.ts), so React leaves
-  // that attribute alone.
+  // The theme script sets the html class before the first paint (lib/theme-script.ts), and the
+  // frame script marks a board page's loading frame on it (shell/frame-skeleton.tsx), so React
+  // leaves those attributes alone.
   return (
     <html lang="en" suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
+        <script dangerouslySetInnerHTML={{ __html: FRAME_SCRIPT }} />
       </head>
       <body>
         <a

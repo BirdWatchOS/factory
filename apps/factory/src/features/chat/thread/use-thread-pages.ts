@@ -78,6 +78,10 @@ export function useThreadPages({
   // The "New" line: your mark when the panel opened. It stays put while you read and across
   // jumps; "Mark unread from here" moves it.
   const [newAfter, setNewAfter] = useState<number | null>(null);
+  // Your own replies count under the line up to this number: posting moves your mark past your
+  // own reply, so one after the mark when the panel opens is there only because you marked
+  // unread from it (timeline-model.ts TimelineOptions.ownNewThrough).
+  const [ownNewThrough, setOwnNewThrough] = useState<number | null>(null);
   // The last message the window was opened around, so a message that is not in the thread is
   // asked for only once.
   const [openedAt, setOpenedAt] = useState<string | undefined>(highlight);
@@ -87,6 +91,7 @@ export function useThreadPages({
     current = openWindow(openingFor(headData, highlight));
     setWindow(current);
     setNewAfter(newAfterMark(headData.readThrough, newestIn(headData)));
+    setOwnNewThrough(newestIn(headData));
   }
 
   const slots = current ? windowSlots(current) : [];
@@ -250,7 +255,12 @@ export function useThreadPages({
     canTrim: trimmed !== null,
     trim,
     newAfter,
-    setNewAfter,
+    ownNewThrough,
+    /** "Mark unread from here": the line moves above reply `n`, yours or not, as in Slack. */
+    markNewFrom: (n: number) => {
+      setNewAfter(n - 1);
+      setOwnNewThrough(Math.max(n, newestNumber(merged.replies) ?? 0));
+    },
     showRange,
     loadOlder,
     loadNewer,

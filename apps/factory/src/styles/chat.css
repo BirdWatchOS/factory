@@ -284,6 +284,20 @@
   color: color-mix(in srgb, var(--contrast-foreground) 72%, transparent);
 }
 
+/* Download and Copy sit in the header row, so they never cover the first line of code, which
+   runs under them in a narrow column (the description history's two versions side by side). */
+:is(.chat-markdown, .description-editor)
+  [data-streamdown="code-block"]
+  div:has(> [data-streamdown="code-block-actions"]) {
+  top: 0;
+  right: 0.4rem;
+  height: 1.75rem;
+}
+
+:is(.chat-markdown, .description-editor) [data-streamdown="code-block-actions"] {
+  padding-block: 0;
+}
+
 :is(.chat-markdown, .description-editor) [data-streamdown="code-block-body"] {
   border: none;
   border-radius: 0 0 0.5rem 0.5rem;
@@ -302,11 +316,15 @@
 
 /* A text file's first lines in its card (features/files/text-preview.tsx): the code block
    without its own header, border or padding, at a fixed 20px line, so the body's reserved height
-   holds exactly its lines. Logs and plain text wrap long lines; code scrolls sideways. */
+   holds exactly its lines. Logs and plain text wrap long lines; for code, the card's body scrolls
+   sideways. */
 .file-text-body .chat-markdown [data-streamdown="code-block"] {
   border: none;
   border-radius: 0;
   background: transparent;
+  /* Streamdown sets content-visibility: auto inline on this wrapper. Its paint containment clips the
+     wide block to the wrapper, so the card's body would have nothing to scroll sideways. */
+  content-visibility: visible !important;
 }
 
 .file-text-body .chat-markdown [data-streamdown="code-block-header"],
@@ -319,6 +337,28 @@
   padding: 0.5rem 0.75rem;
   font-size: 0.75rem;
   line-height: 1.25rem;
+  /* The card's body shows or scrolls the lines, and the keyboard can reach it; the block is no
+     scroll region at all (Streamdown sets its max-height inline and scrolls it sideways). */
+  max-height: none !important;
+  overflow: visible;
+}
+
+/* Lines that don't wrap make the block as wide as the widest one, padding included, so the card's
+   body scrolls to the end of it. */
+.file-text-body:not([data-wrap]) .chat-markdown [data-streamdown="code-block-body"] {
+  width: max-content;
+  min-width: 100%;
+}
+
+/* A wrapped line goes on under its text, not under its number: the number is an inline block
+   1.5rem wide with 1rem after it (Streamdown's line classes). */
+.file-text-body[data-wrap] .chat-markdown [data-streamdown="code-block-body"] code > span {
+  padding-inline-start: 2.5rem;
+  text-indent: -2.5rem;
+}
+
+.file-text-body[data-wrap] .chat-markdown [data-streamdown="code-block-body"] code > span::before {
+  text-indent: 0;
 }
 
 .file-text-body .chat-markdown pre,
@@ -534,10 +574,92 @@
   border-radius: 6px;
 }
 
-/* The task description editor (features/tasks/description, D153). Checklists: the box replaces
-   the list marker and can be ticked. Images of the task's files show inline; an image from
-   anywhere else shows only its alt text. "#12" looks like the link it becomes. */
-.description-editor ul[data-type="taskList"] {
+/* The task description editor (features/tasks/description, D153). It draws every block in the
+   same box as the read-only view, so nothing moves when the editor takes over. Each block has the
+   read-only view's margins: Streamdown's classes (headings mt-6 mb-2, quotes and code blocks my-4,
+   rules my-6), markdown.tsx's MARKDOWN_RHYTHM (paragraphs my-2, tables my-3, none at the edges
+   and at a list item's edges) and Streamdown's space-y-4 root (16px below each top-level block
+   without its own margin, such as a list). Two neighbours' margins merge into the larger, there as
+   here: 8px between paragraphs, 24px above a heading and 8px below it, 16px around quotes, code
+   blocks and after a list, 24px around rules. Lists are indented 1.25rem with 4px between items,
+   and text is at most 640px wide. The .composer-tiptap rules above space blocks for the chat
+   composer; these win over them. */
+.description-editor.composer-tiptap > * {
+  margin-block: 0 16px;
+}
+
+.description-editor.composer-tiptap :where(blockquote, li:not([data-checked])) > * {
+  margin-block: 0;
+}
+
+.description-editor.composer-tiptap > p,
+.description-editor.composer-tiptap :where(blockquote, li:not([data-checked])) > p {
+  margin-block: 8px;
+}
+
+.description-editor.composer-tiptap > :is(h1, h2, h3, h4, h5, h6),
+.description-editor.composer-tiptap
+  :where(blockquote, li:not([data-checked]))
+  > :is(h1, h2, h3, h4, h5, h6) {
+  margin-block: 24px 8px;
+}
+
+.description-editor.composer-tiptap > :is(blockquote, .description-code-block),
+.description-editor.composer-tiptap
+  :where(blockquote, li:not([data-checked]))
+  > :is(blockquote, .description-code-block) {
+  margin-block: 16px;
+}
+
+.description-editor.composer-tiptap > hr,
+.description-editor.composer-tiptap :where(blockquote, li:not([data-checked])) > hr {
+  margin-block: 24px;
+}
+
+/* Markdown kept as written (below) is most often a table, which the read-only view spaces 12px. */
+.description-editor.composer-tiptap > .description-raw {
+  margin-block: 12px;
+}
+
+/* A list inside a list item sits 4px below its item's text, as in the read-only view. */
+.description-editor.composer-tiptap :where(li:not([data-checked])) > :where(ul, ol) {
+  margin-block: 0.25rem 0;
+}
+
+.description-editor.composer-tiptap li:not([data-checked]) > :first-child {
+  margin-top: 0;
+}
+
+.description-editor.composer-tiptap li:not([data-checked]) > :is(:last-child, :has(+ :is(ul, ol))) {
+  margin-bottom: 0;
+}
+
+.description-editor.composer-tiptap > :first-child {
+  margin-top: 0;
+}
+
+.description-editor.composer-tiptap > :last-child {
+  margin-bottom: 0;
+}
+
+.description-editor.composer-tiptap :is(ul, ol) {
+  padding-inline-start: 1.25rem;
+}
+
+.description-editor.composer-tiptap li + li {
+  margin-top: 0.25rem;
+}
+
+.description-editor :is(p, ul, ol, h1, h2, h3, h4, h5, h6, blockquote) {
+  max-width: 640px;
+}
+
+/* Checklists, drawn as the read-only view draws them (.markdown-task-checkbox and T3 Code's
+   CheckboxMark): a 16px box (18px below the sm breakpoint) in place of the list marker, 0.35em
+   before the text, in the middle of the first line. The box is the label's ::before and the tick
+   its ::after; the real checkbox lies over them, unseen, and takes the clicks and the keys. A
+   ticked item's text is muted and struck through in both views. */
+.description-editor.composer-tiptap ul[data-type="taskList"] {
   list-style: none;
   padding-inline-start: 0;
 }
@@ -545,13 +667,52 @@
 .description-editor ul[data-type="taskList"] li {
   display: flex;
   align-items: flex-start;
-  gap: 0.5rem;
+  gap: 0.35em;
 }
 
 .description-editor ul[data-type="taskList"] li > label {
+  position: relative;
+  display: flex;
   flex: none;
-  margin-top: 0.3rem;
+  align-items: center;
+  height: 1.5rem;
   user-select: none;
+}
+
+.description-editor ul[data-type="taskList"] li > label > input {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.description-editor ul[data-type="taskList"] li > label::before {
+  content: "";
+  @apply block size-4.5 shrink-0 rounded-[.25rem] border border-input bg-background shadow-xs/5 not-dark:bg-clip-padding sm:size-4 dark:bg-input/32;
+}
+
+.description-editor ul[data-type="taskList"] li[data-checked="true"] > label::before {
+  @apply border-primary bg-primary shadow-none dark:bg-primary;
+}
+
+.description-editor ul[data-type="taskList"] li[data-checked="true"] > label::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  background-color: var(--primary-foreground);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5.252 12.7 10.2 18.63 18.748 5.37'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+  @apply size-3.5 sm:size-3;
+}
+
+.description-editor ul[data-type="taskList"] li > label:has(> input:focus-visible)::before {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
 }
 
 .description-editor ul[data-type="taskList"] li > div {
@@ -559,9 +720,18 @@
   min-width: 0;
 }
 
-.description-editor ul[data-type="taskList"] li[data-checked="true"] > div {
+:is(
+  .description-editor ul[data-type="taskList"] li[data-checked="true"] > div,
+  .description-view li.task-list-item:has(> .markdown-task-checkbox [data-checked])
+) {
   color: var(--muted-foreground);
   text-decoration: line-through;
+}
+
+/* The read-only view draws its code blocks at once: Streamdown's content-visibility: auto would
+   show a block at a 200px placeholder height for its first frame. */
+.description-view [data-streamdown="code-block"] {
+  content-visibility: visible !important;
 }
 
 .description-editor img.description-image {
@@ -603,14 +773,9 @@
   vertical-align: -2px;
 }
 
-/* A code block in the editor keeps the read-only view's spacing: 8px from the blocks beside it. */
+/* A code block in the editor is spaced by its node view's wrapper, as any block (above). */
 .description-editor [data-streamdown="code-block"] {
   margin-block: 0;
-}
-
-.description-editor > * + .description-code-block,
-.description-editor > .description-code-block + * {
-  margin-top: 8px;
 }
 
 /* Markdown the editor keeps as written (raw HTML, comments, tables, definitions): shown as its

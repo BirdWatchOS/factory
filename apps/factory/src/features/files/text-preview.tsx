@@ -9,7 +9,9 @@
 // (a Range request), cut at the last whole line, at most 200 lines, cached by file ID (a file's
 // bytes never change). It shows 12 lines; Expand shows up to 200, with a footer when the file is
 // longer. Logs and plain text wrap long lines, so even a few lines can be taller than the body:
-// the card measures that once they show, fades the bottom edge and offers Expand. If the lines
+// the card measures that once they show, fades the bottom edge and offers Expand. Other files keep
+// their lines whole: the body scrolls sideways when one is too wide, and is then a scroll region
+// the keyboard can reach (Tab, then the arrow keys). If the lines
 // can't be fetched, the reserved body says so and offers the download. Open goes to the file
 // page's full text view (text-view.tsx), in a new tab.
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
@@ -109,25 +111,49 @@ export function hasFooter(lines: number | null, wraps = false): boolean {
   return wraps || lines === null || lines >= SHOWN_LINES;
 }
 
-/** Whether the body's content is taller than the body, measured whenever either changes size. */
+export interface BodyOverflow {
+  /** The lines are taller than the body. */
+  tall: boolean;
+  /** A line is wider than the body, so the body scrolls sideways. */
+  wide: boolean;
+}
+
+/**
+ * Whether the body's content is taller or wider than the body, measured whenever either changes
+ * size. Until it is measured, a card whose lines don't wrap counts as wide: its body is a scroll
+ * region the keyboard can reach from the first paint, and stops being one once its lines fit.
+ */
 function useOverflows(
   body: RefObject<HTMLElement | null>,
   content: RefObject<HTMLElement | null>,
   active: boolean,
-): boolean {
-  const [overflows, setOverflows] = useState(false);
+  wraps: boolean,
+): BodyOverflow {
+  const [overflow, setOverflow] = useState<BodyOverflow>({ tall: false, wide: !wraps });
   useEffect(() => {
     const outer = body.current;
     const inner = content.current;
     if (!active || !outer || !inner || typeof ResizeObserver === "undefined") return;
-    const measure = () => setOverflows(inner.scrollHeight > outer.clientHeight + 1);
+    const measure = () => {
+      const tall = inner.scrollHeight > outer.clientHeight + 1;
+      const wide = outer.scrollWidth > outer.clientWidth + 1;
+      setOverflow((now) => (now.tall === tall && now.wide === wide ? now : { tall, wide }));
+    };
     const observer = new ResizeObserver(measure);
     observer.observe(outer);
     observer.observe(inner);
     measure();
     return () => observer.disconnect();
   }, [body, content, active]);
-  return overflows;
+  return overflow;
+}
+
+/**
+ * Whether the card's body is a scroll region, which the keyboard must be able to reach: expanded
+ * it scrolls up and down, and lines that don't wrap scroll it sideways when one is too wide.
+ */
+export function bodyScrolls(expanded: boolean, overflow: BodyOverflow): boolean {
+  return expanded || overflow.wide;
 }
 
 /** The footer of an expanded card whose file is longer: "Showing the first 200 lines of 1.2 MB". */
@@ -161,7 +187,9 @@ export function TextAttachment({
   const lines = head.data?.lines ?? [];
   const shown = expanded ? lines : lines.slice(0, SHOWN_LINES);
   // Measured only while collapsed: expanded, the body scrolls on its own.
-  const overflows = useOverflows(body, content, !expanded && head.data !== undefined);
+  const overflow = useOverflows(body, content, !expanded && head.data !== undefined, wrap);
+  const overflows = overflow.tall;
+  const scrolls = bodyScrolls(expanded, overflow);
   const canExpand = lines.length > SHOWN_LINES || overflows || expanded;
   const reserved = reservedHeight(file.lines);
   // The footer's row is there from the start whenever the file may be longer than 12 lines or
@@ -223,31 +251,42 @@ export function TextAttachment({
           <RemoveFileButton file={file} />
         </span>
       </div>
-      <div
-        className={cn(
-          "file-text-body relative overflow-hidden",
-          expanded && "max-h-[60vh] overflow-y-auto",
-        )}
-        data-wrap={wrap ? "" : undefined}
-        ref={body}
-        style={expanded ? { minHeight: `${reserved}px` } : { height: `${reserved}px` }}
-      >
-        {head.isError ? (
-          <div className="flex h-full items-center justify-center gap-2 px-3 text-xs text-muted-foreground">
-            Preview unavailable.
-            <a
-              className="underline underline-offset-2"
-              download={file.name}
-              href={downloadUrl(file.id)}
-            >
-              Download
-            </a>
-          </div>
-        ) : head.data ? (
-          <div ref={content}>
-            <MessageText text={fenced(shown, languageFor(file))} />
-          </div>
-        ) : null}
+      <div className="relative">
+        <div
+          // The body itself scrolls (up and down expanded, sideways for lines that don't wrap),
+          // never the code block inside it, so the keyboard can reach and scroll it.
+          {...(scrolls
+            ? { "aria-label": `Lines of ${file.name}`, role: "region", tabIndex: 0 }
+            : {})}
+          className={cn(
+            "file-text-body",
+            wrap ? "overflow-x-hidden" : "overflow-x-auto",
+            expanded ? "max-h-[60vh] overflow-y-auto" : "overflow-y-hidden",
+            scrolls &&
+              "focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
+          )}
+          data-wrap={wrap ? "" : undefined}
+          ref={body}
+          style={expanded ? { minHeight: `${reserved}px` } : { height: `${reserved}px` }}
+        >
+          {head.isError ? (
+            <div className="flex h-full items-center justify-center gap-2 px-3 text-xs text-muted-foreground">
+              Preview unavailable.
+              <a
+                className="underline underline-offset-2"
+                download={file.name}
+                href={downloadUrl(file.id)}
+              >
+                Download
+              </a>
+            </div>
+          ) : head.data ? (
+            <div ref={content}>
+              <MessageText text={fenced(shown, languageFor(file))} />
+            </div>
+          ) : null}
+        </div>
+        {/* Outside the body, so it stays put when the body scrolls sideways. */}
         {overflows && !expanded ? (
           <div
             aria-hidden="true"

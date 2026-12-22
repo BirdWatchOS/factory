@@ -11,6 +11,7 @@ import {
   filteredCounts,
   groupArgs,
   labelFilter,
+  labelFilterText,
   listGroups,
   NO_FILTERS,
   shownStatuses,
@@ -133,6 +134,9 @@ describe("filters", () => {
   it("reads a label filter as key=value or a bare key", () => {
     expect(labelFilter("area=db")).toEqual({ area: "db" });
     expect(labelFilter("urgent")).toEqual({ urgent: "" });
+    // Its chip shows the label as rows and the panel do.
+    expect(labelFilterText("qa=bulk")).toBe("qa: bulk");
+    expect(labelFilterText("urgent")).toBe("urgent");
   });
 });
 

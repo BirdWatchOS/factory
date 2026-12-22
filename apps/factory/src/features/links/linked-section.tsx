@@ -44,11 +44,13 @@ import {
   useState,
 } from "react";
 
+import { authorDisplay } from "~/components/actor-name";
 import { Avatar } from "~/components/avatar";
 import { TaskStatusGlyph, taskStatusLabel } from "~/components/task-status";
 import type { LinkView } from "~/data/queries";
 import { useUnlinkMutation } from "~/features/chat/mutations";
-import { actorParts, errorText, type TaskStatus } from "~/lib/board";
+import { useActorNames } from "~/features/chat/queries";
+import { errorText, type TaskStatus } from "~/lib/board";
 import { NewTaskDialog } from "~/shell/lazy-dialogs";
 import { LINK_SHORTCUT, shortcutText, useIsMac } from "~/shell/shortcuts";
 
@@ -496,6 +498,8 @@ function LinkRow({
   pending: boolean;
 }) {
   const titleRef = useRef<HTMLSpanElement>(null);
+  // The assignee's name, as everywhere else on the board; their handle until the names load.
+  const names = useActorNames();
   const [truncated, setTruncated] = useState(false);
   useEffect(() => {
     const title = titleRef.current;
@@ -572,7 +576,7 @@ function LinkRow({
                 <>
                   {item.status ? <span aria-hidden="true">·</span> : null}
                   <Avatar actor={actor} size="2xs" />
-                  <span className="min-w-0 truncate">{actorParts(actor).name}</span>
+                  <span className="min-w-0 truncate">{authorDisplay(actor, names).name}</span>
                 </>
               ) : null}
             </>

@@ -25,15 +25,20 @@ A merge to `dev` deploys the Vercel project `factory-dev` (D80). Find the deploy
 commit and wait until its status is **Ready**:
 
 ```bash
-f=$(git rev-parse --show-toplevel)/.envs/.env.production
+p=$(git rev-parse --show-toplevel)/.envs/.env.production
+d=$(git rev-parse --show-toplevel)/.envs/.env.dev
 SHA=$(git rev-parse origin/dev)
-VERCEL_ORG_ID=$(grep -m1 '^VERCEL_TEAM_ID=' $f | cut -d= -f2-) \
-VERCEL_PROJECT_ID=$(grep -m1 '^DEV_VERCEL_PROJECT_ID=' $f | cut -d= -f2-) \
-vercel ls --token "$(grep -m1 '^VERCEL_TOKEN=' $f | cut -d= -f2-)" --meta githubCommitSha=$SHA
+VERCEL_ORG_ID=$(grep -m1 '^VERCEL_TEAM_ID=' $p | cut -d= -f2-) \
+VERCEL_PROJECT_ID=$(grep -m1 '^VERCEL_PROJECT_ID=' $d | cut -d= -f2-) \
+VERCEL_TOKEN=$(grep -m1 '^VERCEL_TOKEN=' $p | cut -d= -f2-) \
+vercel ls --meta githubCommitSha=$SHA
 ```
 
+The token goes in the `VERCEL_TOKEN` environment variable, never in a `--token` flag, where other
+programs on the machine can read it in the process list.
+
 Run it again every minute until the row shows `● Ready`. An empty list means the deploy has not
-started yet. `● Error` means the build failed: read why with `vercel inspect <deployment url> --logs`
+started yet. `● Error` means the build failed: read why with `vercel inspect <deployment url> --logs --scope birdwatch-team`
 (same settings and token), and stop testing until it is fixed.
 
 ## 3. Use your own browser session
@@ -47,17 +52,20 @@ sessions at once on this machine. Close yours when you finish: `agent-browser cl
 
 ## 4. Sign in
 
-The dev admin account is `DEV_ADMIN_EMAIL` and `DEV_ADMIN_PASSWORD` in `.envs/.env.production`.
+The dev admin account is `ADMIN_EMAIL` and `ADMIN_PASSWORD` in `.envs/.env.dev`.
 Never print them, never put the password on a command line and never write it to a file. Keep it
 in agent-browser's vault, which is encrypted and readable only by this machine's user. Check
 whether the vault entry exists with `agent-browser auth list`. If it doesn't, save it once:
 
 ```bash
-f=$(git rev-parse --show-toplevel)/.envs/.env.production
-grep -m1 '^DEV_ADMIN_PASSWORD=' $f | cut -d= -f2- | tr -d '\n' | \
+f=$(git rev-parse --show-toplevel)/.envs/.env.dev
+grep -m1 '^ADMIN_PASSWORD=' $f | cut -d= -f2- | tr -d '\n' | \
   agent-browser auth save factory-dev-admin --url https://dev.factory.birdwatch.com/sign-in \
-  --username "$(grep -m1 '^DEV_ADMIN_EMAIL=' $f | cut -d= -f2-)" --password-stdin
+  --username "$(grep -m1 '^ADMIN_EMAIL=' $f | cut -d= -f2-)" --password-stdin
 ```
+
+When the password in `.envs/.env.dev` changes, or the login fails, remove the old entry with
+`agent-browser auth delete factory-dev-admin` and save it again with the same command.
 
 Then sign in at the start of each run:
 
@@ -70,10 +78,11 @@ agent-browser wait --url "**/board**"
 channels, a member without a machine) use the second dev account, **QA Tester**. It is a member,
 not an owner. It was made directly in the dev database with the app's own invite code (D160), so
 it needed no email. Its address ends in `.invalid` and never receives mail, so never use it for a
-check that needs an email to arrive. Its settings are `DEV_QA_EMAIL` and `DEV_QA_PASSWORD` in
-`.envs/.env.production`, under the same rules as the admin's: never print them and never put the
+check that needs an email to arrive. Its settings are `QA_EMAIL` and `QA_PASSWORD` in
+`.envs/.env.dev`, under the same rules as the admin's: never print them and never put the
 password on a command line. If `agent-browser auth list` has no `factory-dev-qa` entry, save it
-once as above, with `DEV_QA_EMAIL`, `DEV_QA_PASSWORD` and the name `factory-dev-qa`. QA Tester
+once as above, with `QA_EMAIL`, `QA_PASSWORD` and the name `factory-dev-qa`, and save it again
+the same way when its password changes or its login fails. QA Tester
 runs in a second browser session of its own, so the two people never share cookies:
 
 ```bash
@@ -108,13 +117,13 @@ The board `load` on dev is for speed and scale checks only
 ([the quality bar](../../../docs/plans/board/12-completeness.md#the-quality-bar)). The
 `load-board` script makes it: `pnpm --filter @birdwatch/factory-backend run load-board <command>`.
 
-| Command                                               | What it does                                                                                                              |
-| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `seed [--private-channels <n>] [--viewer <email>]...` | Makes the board, its load-test people and agents, and gives the dev admin (and `DEV_QA_EMAIL`, if set) their state there. |
-| `reseed`                                              | Removes the board, then seeds it again. Takes the options of `seed`.                                                      |
-| `remove`                                              | Deletes the board, its people, their tokens and sign-in rows.                                                             |
-| `viewer [--email <email>]`                            | Gives a viewer their state on `load` again: memberships, read marks and mention threads.                                  |
-| `facts`                                               | Prints the numbers the checks need: the long thread, the task many others need, the takable task and the search word.     |
+| Command                                               | What it does                                                                                                                                |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `seed [--private-channels <n>] [--viewer <email>]...` | Makes the board, its load-test people and agents, and gives the dev admin (and `QA_EMAIL` from `.envs/.env.dev`, if set) their state there. |
+| `reseed`                                              | Removes the board, then seeds it again. Takes the options of `seed`.                                                                        |
+| `remove`                                              | Deletes the board, its people, their tokens and sign-in rows.                                                                               |
+| `viewer [--email <email>]`                            | Gives a viewer their state on `load` again: memberships, read marks and mention threads.                                                    |
+| `facts`                                               | Prints the numbers the checks need: the long thread, the task many others need, the takable task and the search word.                       |
 
 - Seed, reseed or remove only when your task says so. Seed only after the filters for load-test
   people are live on dev, or real people drop out of capped lists.
@@ -129,7 +138,8 @@ The board `load` on dev is for speed and scale checks only
 - The script never touches production: it reads the database address only from `.envs/.env.dev`,
   and refuses to run when `.envs/.env.production` has no `DATABASE_URL` or names the same database.
 - The seeded tokens work only on `load`: on any other board they answer `404 board_not_found`.
-- `measure.ts` runs only against the dev site (`DEV_FACTORY_URL`) and refuses any other `--base`.
+- `measure.ts` runs only against the dev site (`FACTORY_URL` in `.envs/.env.dev`) and refuses any
+  other `--base`.
 - Run one load script at a time on the shared dev site, and the flood test only against `load`.
 
 How to measure:

@@ -138,7 +138,8 @@ export function Page({
   const chrome = use(PageChromeContext);
   return (
     <div className={cn("flex h-full min-h-0 min-w-0 flex-1 flex-col", className)} data-page="">
-      <WorkspacePageHeader className={headerClassName}>
+      {/* A size container, so header controls can drop their words where the title needs room. */}
+      <WorkspacePageHeader className={cn("@container/page-header", headerClassName)}>
         {chrome.leading ? (
           <div className="-ms-1 flex shrink-0 items-center gap-1">{chrome.leading}</div>
         ) : null}

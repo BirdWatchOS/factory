@@ -3,6 +3,7 @@
 // its own, and one for the counts. Linear is the model (docs/plans/board/04-tasks.md).
 // After t3code@cba2f06 apps/web/src/components/issue/IssuesPage.tsx (search params) and
 // pullRequest/pullRequestList.logic.ts (groups).
+import { labelText } from "~/components/label-chips";
 import { PRIORITY_LIST_ORDER, taskPriorityLabel } from "~/components/task-priority";
 import { taskStatusLabel } from "~/components/task-status";
 import { TASK_STATUS_IDS, type MessageView, type TaskPriority, type TaskStatus } from "~/lib/board";
@@ -178,6 +179,12 @@ export function shownStatuses(search: TasksSearch): TaskStatus[] {
 export function labelFilter(label: string): Record<string, string> {
   const at = label.indexOf("=");
   return at < 0 ? { [label]: "" } : { [label.slice(0, at)]: label.slice(at + 1) };
+}
+
+/** The Label filter's value as the board shows labels: "area=db" -> "area: db". */
+export function labelFilterText(label: string): string {
+  const [entry] = Object.entries(labelFilter(label));
+  return entry ? labelText(entry[0], entry[1]) : label;
 }
 
 /**

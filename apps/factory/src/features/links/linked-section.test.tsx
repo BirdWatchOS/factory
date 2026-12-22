@@ -78,6 +78,9 @@ vi.mock("@birdwatch/factory-ui/src/vendor/t3code/components/ui/shared-tooltip", 
   }) => cloneElement(render, { "data-tooltip": disabled ? undefined : label }, children),
 }));
 vi.mock("~/features/chat/mutations", () => ({ useUnlinkMutation: () => ({}) }));
+vi.mock("~/features/chat/queries", () => ({
+  useActorNames: () => new Map([["user:jonas", "Jonas Berg"]]),
+}));
 vi.mock("./mutations", () => ({ useLinkRoot: () => ({}), useSetBlocker: () => vi.fn() }));
 vi.mock("./root-picker", () => ({ RootPicker: () => null }));
 vi.mock("~/shell/lazy-dialogs", () => ({ NewTaskDialog: () => null }));
@@ -171,10 +174,11 @@ describe("linked panel rows", () => {
     expect(render([])).toBe("");
   });
 
-  it("shows an assignee name beside the 16px avatar without a state chip", () => {
+  it("shows the assignee's name, not their handle, beside the 16px avatar without a state chip", () => {
     const html = render([{ ...task, assignee: "user:jonas" }]);
     expect(html).toContain('data-avatar-size="2xs"');
-    expect(html).toContain(">jonas</span>");
+    expect(html).toContain(">Jonas Berg</span>");
+    expect(html).not.toContain(">jonas</span>");
     expect(html).toContain("text-warning-foreground");
     expect(html).not.toContain('data-slot="chip"');
   });

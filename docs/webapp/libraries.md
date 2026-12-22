@@ -126,7 +126,10 @@ Three things keep messages fast:
   only when the text has a code fence, so Shiki is not in the message chunk. Before it hands a
   block to the plugin, it loads that language's and theme's code itself: offline it waits for the
   network, and a failed load is forgotten, so the next block tries again. The plugin would keep a
-  failed load until a reload. Until then the block shows plain code.
+  failed load until a reload. Until then the block shows plain code. It highlights with GitHub's
+  `github-light-high-contrast` and `github-dark-default` themes, whose token colours all reach
+  4.5:1 on the code block (the plugin's own `github-light` and `github-dark` do not). The task
+  description editor highlights its code blocks through it too (`code-highlight.ts`).
 - **Previews never parse.** `MessageText`'s `preview` prop, used by Activity and the inbox,
   drops Markdown symbols and joins lines instead of rendering Markdown.
 

@@ -1,0 +1,96 @@
+// The board's frame while the signed-in pages load in the browser (D141): the sidebar, the top
+// bar, a few rows in the page and, on a ?thread= or ?task= link, the right panel, as grey shapes in
+// their final places, in the static HTML, so a cold load never shows a blank page and a deep link's
+// panel does not pop in beside the page. It renders on the server with no data. FRAME_SCRIPT,
+// which the root layout runs before the first paint, marks the html element on board pages only,
+// sizes the sidebar from the remembered layout (lib/ui-cookies.ts) and, when the URL opens a
+// thread or task and the panel fits beside the page, marks and sizes the panel by the same rules
+// as the real one (panel-width.ts); every other signed-in page keeps a plain background.
+// It only shapes the wait: the page's content still comes once the app's code has loaded.
+import { Skeleton } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/skeleton";
+
+import { UI_COOKIES } from "~/lib/ui-cookies";
+
+import {
+  PAGE_MIN_WIDTH,
+  PANEL_DEFAULT_WIDTH,
+  PANEL_MAX_WIDTH,
+  PANEL_MIN_WIDTH,
+} from "./panel-width";
+
+/** The sidebar's narrowest and default widths, and the room the page keeps beside it (threadSidebarWidth.ts). */
+const MIN_WIDTH = 13 * 16;
+const DEFAULT_WIDTH = 16 * 16;
+const MAIN_MIN_WIDTH = 40 * 16;
+/** Tailwind's md breakpoint, where the sidebar shows beside the page. */
+const MD = 768;
+
+const cookie = (name: string) => `(document.cookie.match(/(?:^|;\\s*)${name}=([^;]*)/)||[])[1]`;
+const width = (value: string) => `(${value}>0&&${value}<1e4)`;
+
+// Kept tiny and dependency free, like the theme script (lib/theme-script.ts).
+export const FRAME_SCRIPT = `(function(){if(!/^\\/board\\//.test(location.pathname))return;var d=document.documentElement,o=${cookie(UI_COOKIES.sidebarOpen)},w=Number(${cookie(UI_COOKIES.sidebarWidth)}),t=Number(${cookie(UI_COOKIES.threadWidth)}),open=!(o==="0"||o==="false"),s=${DEFAULT_WIDTH},q=new URLSearchParams(location.search),r;d.dataset.frame=open?"open":"closed";if(${width("w")}){s=Math.max(${MIN_WIDTH},Math.min(Math.round(w),innerWidth-${MAIN_MIN_WIDTH}));d.style.setProperty("--frame-sidebar-width",s+"px")}if(!q.get("thread")&&!q.get("task"))return;r=innerWidth-(open&&innerWidth>=${MD}?s:0);if(r-${PANEL_MIN_WIDTH}<${PAGE_MIN_WIDTH})return;d.dataset.framePanel="";d.style.setProperty("--frame-panel-width",Math.min(Math.max(${PANEL_MIN_WIDTH},Math.min(${PANEL_MAX_WIDTH},Math.floor(r-${PAGE_MIN_WIDTH}))),Math.max(${PANEL_MIN_WIDTH},Math.round(${width("t")}?t:${PANEL_DEFAULT_WIDTH})))+"px")})();`;
+
+function SidebarRows({ count, label = false }: { count: number; label?: boolean }) {
+  return (
+    <div className="flex flex-col gap-3 px-2 py-1.5">
+      {label ? <Skeleton className="h-3 w-16" /> : null}
+      {Array.from({ length: count }, (_, index) => (
+        <Skeleton className={index % 2 === 0 ? "h-4 w-28" : "h-4 w-20"} key={index} />
+      ))}
+    </div>
+  );
+}
+
+export function FrameSkeleton() {
+  return (
+    <div aria-busy="true" aria-label="Loading" className="flex h-dvh bg-background" role="status">
+      <div className="hidden w-(--frame-sidebar-width,16rem) shrink-0 flex-col gap-3 border-e bg-sidebar p-2 md:[html[data-frame=open]_&]:flex">
+        <div className="flex h-8 items-center gap-2 px-2">
+          <Skeleton className="size-5" />
+          <Skeleton className="h-4 w-20" />
+        </div>
+        <SidebarRows count={4} />
+        <SidebarRows count={3} label />
+      </div>
+      {/* The page column and, beside it at full height, the right panel, as in ShellMain. */}
+      <div className="hidden min-w-0 flex-1 [html[data-frame]_&]:flex">
+        <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+          <div className="flex h-(--workspace-topbar-height) shrink-0 items-center gap-3 ps-(--workspace-gutter-start) pe-(--workspace-gutter-end)">
+            <Skeleton className="h-4 w-40" />
+            <Skeleton className="ms-auto size-7" />
+            <Skeleton className="size-7" />
+          </div>
+          <div className="flex min-h-0 flex-1 flex-col justify-end ps-(--workspace-gutter-start) pe-(--workspace-gutter-end) pb-4">
+            <MessageRows count={4} />
+          </div>
+        </div>
+        <div className="hidden w-(--frame-panel-width) shrink-0 flex-col overflow-hidden border-s bg-background [html[data-frame-panel]_&]:flex">
+          <div className="flex h-(--workspace-topbar-height) shrink-0 items-center px-4">
+            <Skeleton className="h-4 w-40" />
+          </div>
+          <div className="px-4 pt-2">
+            <MessageRows count={3} />
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Message rows: an avatar, a name and a line or two of text. */
+function MessageRows({ count }: { count: number }) {
+  return (
+    <div className="flex flex-col gap-5">
+      {Array.from({ length: count }, (_, index) => (
+        <div className="flex gap-3" key={index}>
+          <Skeleton className="size-8 shrink-0" />
+          <div className="flex min-w-0 flex-1 flex-col gap-2 pt-0.5">
+            <Skeleton className="h-3.5 w-28" />
+            <Skeleton className={index % 2 === 0 ? "h-3.5 w-3/4" : "h-3.5 w-1/2"} />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}

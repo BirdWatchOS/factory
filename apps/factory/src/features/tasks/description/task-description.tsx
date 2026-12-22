@@ -158,6 +158,8 @@ export function TaskDescription({
   const [status, setStatus] = useState<SaveStatus>({ kind: "idle" });
   const [editing, setEditing] = useState<{ by: string; until: number } | null>(null);
   const [compare, setCompare] = useState<string | null>(null);
+  // The editor has drawn its text: the read-only view gives way in the same frame.
+  const [drawn, setDrawn] = useState(false);
   const editor = useRef<DescriptionEditorHandle>(null);
   const leaveTo = useRef<HTMLSpanElement>(null);
   const entryButton = useRef<HTMLButtonElement>(null);
@@ -286,6 +288,8 @@ export function TaskDescription({
       at={root.createdAt}
       board={board}
       author={root.author.actor}
+      // The editor's size: on a touch phone its text is 16px, so the phone does not zoom in.
+      className={editable ? "max-sm:pointer-coarse:text-base" : undefined}
       files={files}
       me={me}
       text={server.text}
@@ -310,7 +314,9 @@ export function TaskDescription({
     >
       {server.text.trim() === "" ? (
         // The editor's empty line is as tall (leading-6), so nothing moves when it swaps in.
-        <p className="text-sm leading-6 text-muted-foreground">Add description…</p>
+        <p className="text-sm leading-6 text-muted-foreground max-sm:pointer-coarse:text-base">
+          Add description…
+        </p>
       ) : (
         view
       )}
@@ -351,15 +357,18 @@ export function TaskDescription({
           >
             Edit description
           </button>
+          {/* The read-only view stays in one place in the tree until the editor has drawn, and
+              then leaves in the same frame: drawn again (as Suspense's or the editor's stand-in),
+              its code block lost its colours and showed at a placeholder height for a frame. */}
           {loaded ? (
-            <Suspense fallback={readView}>
+            <Suspense fallback={null}>
               <DescriptionEditor
                 board={board}
                 entry={wanted === "idle" ? null : wanted}
-                fallback={readView}
                 files={fileIds}
                 id={id}
                 previews={previewIds}
+                onDrawn={setDrawn}
                 onLeave={() => leaveTo.current?.focus({ preventScroll: true })}
                 onSaved={onSaved}
                 onStatus={(next) => {
@@ -372,9 +381,8 @@ export function TaskDescription({
               {/* Escape in the editor moves focus here, so a second Escape closes the panel. */}
               <span aria-hidden="true" ref={leaveTo} tabIndex={-1} />
             </Suspense>
-          ) : (
-            readView
-          )}
+          ) : null}
+          {loaded && drawn ? null : readView}
         </div>
       ) : (
         view
