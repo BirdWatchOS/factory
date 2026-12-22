@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { MessageView, TaskView } from "~/lib/board";
 
@@ -46,7 +46,7 @@ vi.mock("~/data/writes", () => ({
 }));
 
 import { NOTHING_TO_UNDO, useBulkUpdate } from "./bulk-update";
-import { runLatestUndo, UNDO_NOTICE_ID_PREFIX } from "../undo";
+import { runLatestUndo, UNDO_NOTICE_ID_PREFIX, UNDO_NOTICE_MIN_MS } from "../undo";
 
 function task(id: string, patch: Partial<TaskView> = {}): MessageView {
   const view = {
@@ -114,7 +114,8 @@ sendMutation.mockImplementation(
     }),
 );
 
-const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+/** Lets the Undo answer, and its "Undoing…" notice show long enough for the result to replace it. */
+const flush = () => vi.advanceTimersByTimeAsync(UNDO_NOTICE_MIN_MS);
 
 /** The change toast's Undo button and its close, from the last toast with an action. */
 function changeToast() {
@@ -128,15 +129,24 @@ function changeToast() {
 }
 
 function notices() {
-  return toasts.add.mock.calls
-    .map(([options]) => options as { id?: string; title: string })
-    .filter((options) => options.id?.startsWith(UNDO_NOTICE_ID_PREFIX));
+  return (
+    toasts.add.mock.calls
+      .map(([options]) => options as { id?: string; title: string })
+      .filter((options) => options.id?.startsWith(UNDO_NOTICE_ID_PREFIX))
+      // The results, not the "Undoing…" notice that shows while an Undo is on its way.
+      .filter((options) => (options as { type?: string }).type !== "loading")
+  );
 }
 
 /** The toasts that show, by id: closing one runs its onClose, as the toast manager does. */
 const open = new Map<string, { onClose?: () => void }>();
 
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 beforeEach(() => {
+  vi.useFakeTimers();
   // An earlier test's change leaves Mod+Z with nothing to undo.
   runLatestUndo();
   calls.length = 0;

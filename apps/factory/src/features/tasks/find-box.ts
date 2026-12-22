@@ -1,18 +1,33 @@
 // The Find tasks box and the URL's q. The box shows what you type at once and writes it to the
-// URL a little later (debounced), and the URL takes a moment more to show it. The box follows
-// the URL only when the URL changes some other way: Back, or a filter cleared with the find text.
-// A q this box wrote is never such a change, however late it arrives: the box keeps what you
-// typed since. Writes the URL skipped are let go once it has shown the latest one for a while
-// (findSettled), so a later change from outside to one of their values is not taken for them.
+// URL a little later (debounced), with the browser's own history.replaceState (replaceSearch in
+// lib/router.tsx): no Next.js navigation, so no copy of the page with an older q is made.
+//
+// What the box holds lives here, outside React, one per board (useFindText), so a copy of the
+// page that renders late with an older URL, or a page that mounts again, shows the same text.
+// While you type, every q the box wrote is its own: a render that shows one of them, however
+// late or out of order, is the URL catching up, and the text stays. The box takes a new text
+// only from a change from outside:
+// - Back or Forward (popstate), which always brings the entry's q back;
+// - a navigation in the app with a search of its own (a link, the switcher, the sidebar), or one
+//   that keeps the search but brings a q the box never wrote;
+// - a render with a q the box never wrote (a way in that sends no event).
+// Leaving the page ends the typing session: the next visit starts from its URL.
+import { Debouncer } from "@tanstack/react-pacer";
+import { useState, useSyncExternalStore } from "react";
 
-/** What the find box holds, kept in state. */
-export interface FindDraft {
+import { onNavigation, parseSearch } from "~/lib/router";
+
+import { validateTasksSearch } from "./task-list-model";
+
+/** What the find box holds. */
+export interface FindState {
   /** The text in the box, as typed (spaces kept). */
   text: string;
-  /** The URL's q the box last agreed with. */
-  seen: string | undefined;
-  /** The q values the box wrote that the URL has not shown yet, oldest first. */
-  sent: readonly (string | undefined)[];
+  /**
+   * The q values this box wrote since the last change from outside, and the q it started from.
+   * A render showing one of them is never a change from outside.
+   */
+  own: readonly (string | undefined)[];
 }
 
 /** The URL's q for a text: trimmed, and none when empty. */
@@ -20,56 +35,208 @@ export function findQuery(text: string): string | undefined {
   return text.trim() || undefined;
 }
 
-/** The box for a URL's q, with nothing written. */
-export function findDraft(q: string | undefined): FindDraft {
-  return { text: q ?? "", seen: q, sent: [] };
+/** The box for a URL's q, with nothing written: what a change from outside brings. */
+export function findStart(q: string | undefined): FindState {
+  return { text: q ?? "", own: [q] };
 }
 
 /** You typed: the box shows the text; the URL is written later. */
-export function findTyped(draft: FindDraft, text: string): FindDraft {
-  return draft.text === text ? draft : { ...draft, text };
+export function findTyped(state: FindState, text: string): FindState {
+  return state.text === text ? state : { ...state, text };
 }
 
-/** The box wrote q to the URL. A write the URL already shows, with none waiting, changes nothing. */
-export function findWrote(draft: FindDraft, q: string | undefined): FindDraft {
-  if (draft.sent.length === 0 && q === draft.seen) return draft;
-  return { ...draft, sent: [...draft.sent, q] };
-}
-
-/**
- * The URL's q is now `q`. One this box wrote is the URL catching up: the text stays, and that
- * write and the ones before it are done (the URL may skip some). Anything else is a change from
- * outside, and the box takes it. Returns the same draft when nothing changes.
- */
-export function findFollow(draft: FindDraft, q: string | undefined): FindDraft {
-  if (q === draft.seen) return draft;
-  const index = draft.sent.indexOf(q);
-  if (index >= 0) return { ...draft, seen: q, sent: draft.sent.slice(index + 1) };
-  if (q === findQuery(draft.text)) return { ...draft, seen: q };
-  return findDraft(q);
+/** The box wrote q to the URL: from now on, a render showing it is the URL catching up. */
+export function findWrote(state: FindState, q: string | undefined): FindState {
+  return state.own.includes(q) ? state : { ...state, own: [...state.own, q] };
 }
 
 /**
- * How long the URL must show the box's latest write before the box lets go of its older writes
- * (findSettled). Longer than the URL takes to show a write, even on a slow device.
+ * A render shows the URL's q. One this box wrote, or the q of what is typed, keeps the text
+ * (the URL catching up, late or out of order, or an older copy of the page). Any other q came
+ * from outside, and the box takes it. Returns the same state when nothing changes.
  */
-export const FIND_SETTLE_MS = 1000;
-
-/**
- * Whether the URL shows the box's latest write while older writes are still listed. The URL
- * skipped those, or the latest write equals an older one (b, then none, then b again) and the URL
- * showed that older one, with the rest still to come. Only waiting tells the two apart.
- */
-export function findSettling(draft: FindDraft): boolean {
-  return draft.sent.length > 0 && draft.sent.at(-1) === draft.seen;
+export function findSeen(state: FindState, q: string | undefined): FindState {
+  if (state.own.includes(q) || q === findQuery(state.text)) return state;
+  return findStart(q);
 }
 
 /**
- * The URL has shown the box's latest write for FIND_SETTLE_MS: the older writes are taken as
- * skipped and let go, so the next q from outside is followed even when it equals one of them
- * (Clear filters after b, none, b). If one of them does still arrive, the box follows it, and
- * then the latest write, which brings the box back to it.
+ * Whether the URL lost the box's latest write: the text's q was written, yet the URL now holds
+ * another (a navigation that was on its way when it was written landed with the older q).
+ * The box then writes it again.
  */
-export function findSettled(draft: FindDraft): FindDraft {
-  return findSettling(draft) ? { ...draft, sent: [] } : draft;
+export function findLost(state: FindState, urlQ: string | undefined): boolean {
+  const q = findQuery(state.text);
+  return q !== urlQ && state.own.includes(q);
+}
+
+/** The q of a query string ("?view=all&q=bug"), as the Tasks page reads it. */
+export function queryOf(search: string): string | undefined {
+  return validateTasksSearch(parseSearch(search)).q;
+}
+
+// ---------- the store, one find box per board ----------
+
+interface Entry {
+  /** The Tasks page's path, "/board/main/tasks". */
+  path: string;
+  state: FindState;
+}
+
+const entries = new Map<string, Entry>();
+const listeners = new Set<() => void>();
+
+function emit(): void {
+  for (const listener of listeners) listener();
+}
+
+function setState(board: string, state: FindState): void {
+  const entry = entries.get(board);
+  if (!entry || entry.state === state) return;
+  entries.set(board, { ...entry, state });
+  emit();
+}
+
+/** The board's find box, made from the URL's q when there is none yet. */
+export function findEntry(board: string, path: string, q: string | undefined): FindState {
+  let entry = entries.get(board);
+  if (!entry) {
+    entry = { path, state: findStart(q) };
+    entries.set(board, entry);
+  }
+  return entry.state;
+}
+
+/** The board's find box now, or null when it has none. */
+export function findNow(board: string): FindState | null {
+  return entries.get(board)?.state ?? null;
+}
+
+/** How long the box waits after the last key before it writes the text to the URL. */
+export const FIND_WAIT_MS = 250;
+
+/**
+ * The write waiting for the last key of each board's box. It lives here, not in the page, so a
+ * page that mounts again while it waits still writes.
+ */
+const writers = new Map<string, Debouncer<(text: string, write: FindWrite) => void>>();
+
+/** Writes q to the URL (the page's replaceSearch). */
+export type FindWrite = (q: string | undefined) => void;
+
+/**
+ * You typed `text` in the board's find box. `write` puts its q in the URL FIND_WAIT_MS after the
+ * last key, unless the box took a change from outside meanwhile (the typing is gone then).
+ */
+export function typeFind(board: string, text: string, write: FindWrite): void {
+  const state = findNow(board);
+  if (!state) return;
+  setState(board, findTyped(state, text));
+  let writer = writers.get(board);
+  if (!writer) {
+    writer = new Debouncer(
+      (typed: string, send: FindWrite) => {
+        if (findNow(board)?.text !== typed) return;
+        const q = findQuery(typed);
+        wroteFind(board, q);
+        send(q);
+      },
+      { wait: FIND_WAIT_MS },
+    );
+    writers.set(board, writer);
+  }
+  writer.maybeExecute(text, write);
+}
+
+/** The board's find box wrote q to the URL. */
+export function wroteFind(board: string, q: string | undefined): void {
+  const state = findNow(board);
+  if (state) setState(board, findWrote(state, q));
+}
+
+/** A render of the board's page shows the URL's q (findSeen). */
+export function seeFind(board: string, q: string | undefined): void {
+  const state = findNow(board);
+  if (state) setState(board, findSeen(state, q));
+}
+
+/**
+ * Back or Forward landed on `pathname` with `search`: the find box on that page takes the entry's
+ * q; a box whose page was left ends its typing session.
+ */
+export function findPopState(pathname: string, search: string): void {
+  for (const [board, entry] of entries) {
+    if (entry.path === pathname) setState(board, findStart(queryOf(search)));
+    else entries.delete(board);
+  }
+}
+
+/**
+ * A navigation in the app goes from `from` to `to` (paths with their search). `keepsSearch`: its
+ * search was made from the current one (a filter, a row that opens the task panel). One that
+ * keeps the search on the page brings its q only when the box never wrote it: it keeps the q the
+ * box wrote, even one older than what is typed now, and the box writes its text again once it
+ * lands (findLost). Any other one that opens a board's Tasks page brings its q (a link, the
+ * switcher, the sidebar's Tasks). One that leaves the page ends its typing session.
+ */
+export function findNavigation(from: string, to: string, keepsSearch: boolean): void {
+  const fromPath = pathOf(from);
+  const toUrl = new URL(to, "http://n");
+  for (const [board, entry] of entries) {
+    if (toUrl.pathname === entry.path) {
+      const q = queryOf(toUrl.search);
+      const stays = keepsSearch && fromPath === entry.path;
+      setState(board, stays ? findSeen(entry.state, q) : findStart(q));
+    } else if (fromPath === entry.path) {
+      entries.delete(board);
+    }
+  }
+}
+
+function pathOf(href: string): string {
+  return href.split(/[?#]/, 1)[0] ?? "";
+}
+
+let listening = false;
+
+/** Hears Back, Forward and the app's navigations, from the first find box on. */
+function listen(): void {
+  if (listening || typeof window === "undefined") return;
+  listening = true;
+  window.addEventListener("popstate", () =>
+    findPopState(window.location.pathname, window.location.search),
+  );
+  onNavigation(findNavigation);
+}
+
+function subscribe(listener: () => void): () => void {
+  listen();
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+/** Forgets every find box (tests). */
+export function resetFindBoxes(): void {
+  for (const writer of writers.values()) writer.cancel();
+  writers.clear();
+  entries.clear();
+  emit();
+}
+
+/**
+ * The board's find box, shared by every copy of its Tasks page (at `path`): the text survives a
+ * late render with an older q and a page that mounts again. `q` is the URL's q this render shows;
+ * it starts the box when there is none yet.
+ */
+export function useFindText(board: string, path: string, q: string | undefined): FindState {
+  // The server, and the first render in the browser, start from the URL; the store is the
+  // browser's only.
+  const [first] = useState(() => findStart(q));
+  return useSyncExternalStore(
+    subscribe,
+    () => findEntry(board, path, q),
+    () => first,
+  );
 }

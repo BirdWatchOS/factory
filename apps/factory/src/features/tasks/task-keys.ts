@@ -403,6 +403,8 @@ export interface RowFocusSeen {
   links: readonly HTMLElement[];
   /** Where the task's row was among the row links before the change. */
   index: number;
+  /** What takes focus when no row is left to stand in (the empty list's message), or null. */
+  fallback?: HTMLElement | null;
 }
 
 /** What keepRowFocus does after one check. */
@@ -427,9 +429,15 @@ export function rowFocusStep(seen: RowFocusSeen): RowFocusStep {
   if (!seen.lost && !seen.onStandIn) return { focus: null, standIn: false, done: true };
   if (seen.own) return { focus: seen.own, standIn: false, done: false };
   if (seen.onStandIn) return { focus: null, standIn: true, done: false };
-  const next = rowFocusAfterPick(seen.links, null, seen.index);
+  const next = rowFocusAfterPick(seen.links, null, seen.index) ?? seen.fallback ?? null;
   return { focus: next, standIn: next !== null, done: false };
 }
+
+/**
+ * Marks what takes focus when a change leaves no row in the list (rowFocusStep's fallback): the
+ * Tasks list, and its empty state.
+ */
+const ROW_FOCUS_FALLBACK = "data-row-focus-fallback";
 
 const SETTLE_MS = 40;
 /**
@@ -496,6 +504,7 @@ export function keepRowFocus(target: string): void {
       own: rowLink(target),
       links: rowLinks(),
       index,
+      fallback: document.querySelector<HTMLElement>(`[${ROW_FOCUS_FALLBACK}]`),
     });
     if (step.done) {
       stop();

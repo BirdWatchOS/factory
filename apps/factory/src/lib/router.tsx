@@ -9,6 +9,12 @@
 // The pending navigation: a link or navigate() call remembers where it is going until the
 // address changes, so the sidebar can mark the clicked row at once and the progress bar can show
 // while the next page loads (NavigationEvents, mounted once in app/providers.tsx).
+//
+// replaceSearch changes only the search of the current entry, with the browser's own
+// history.replaceState: no navigation, so no new copy of the page. Next.js 16 takes such a change
+// into its router, and usePathname and useSearchParams follow it in a transition
+// (node_modules/next/dist/docs/app/getting-started/linking-and-navigating.md, "Native History
+// API"). The page loads its data in the browser (D141), so the server needs no such search.
 import NextLink from "next/link";
 import {
   useParams as useNextParams,
@@ -133,7 +139,60 @@ const pendingListeners = new Set<() => void>();
 function setPending(href: string | null): void {
   if (pendingHref === href) return;
   pendingHref = href;
+  if (href === null) writeWaitingSearch();
   for (const listener of pendingListeners) listener();
+}
+
+/** A search change replaceSearch keeps until the navigation on its way lands, and its page. */
+let waitingSearch: { pathname: string; update: (prev: Search) => Search } | null = null;
+
+function writeSearch(update: (prev: Search) => Search): void {
+  const from = windowPlace();
+  const hash = window.location.hash.slice(1);
+  const href = hrefOf({ search: update, ...(hash ? { hash } : {}) }, from);
+  if (href !== from.href) window.history.replaceState(null, "", href);
+}
+
+/** Writes the search change that waited for a navigation, if it is still on the same page. */
+function writeWaitingSearch(): void {
+  const waiting = waitingSearch;
+  waitingSearch = null;
+  if (waiting && waiting.pathname === window.location.pathname) writeSearch(waiting.update);
+}
+
+/**
+ * Changes the current entry's search without a navigation (see the top of this file). While a
+ * navigation is on its way, the change waits until it lands and then applies to its address, so
+ * it never cuts that navigation short or is lost under it; Back or Forward drops it.
+ */
+export function replaceSearch(update: (prev: Search) => Search): void {
+  if (typeof window === "undefined") return;
+  if (pendingHref === null) {
+    writeSearch(update);
+    return;
+  }
+  const pathname = window.location.pathname;
+  const earlier = waitingSearch?.pathname === pathname ? waitingSearch.update : null;
+  waitingSearch = { pathname, update: earlier ? (prev) => update(earlier(prev)) : update };
+}
+
+/** Hears every navigation the app starts: where from, where to, and whether its search was made from the current one. */
+export type NavigationListener = (from: string, to: string, keepsSearch: boolean) => void;
+
+const navigationListeners = new Set<NavigationListener>();
+
+/** Calls `listener` at the start of each navigation through Link or navigate(). Answers how to stop. */
+export function onNavigation(listener: NavigationListener): () => void {
+  navigationListeners.add(listener);
+  return () => {
+    navigationListeners.delete(listener);
+  };
+}
+
+function announceNavigation(to: string, search: SearchUpdate | undefined): void {
+  const from = windowPlace().href;
+  const keepsSearch = search === true || typeof search === "function";
+  for (const listener of navigationListeners) listener(from, to, keepsSearch);
 }
 
 function subscribePending(listener: () => void): () => void {
@@ -162,11 +221,23 @@ export function useNavigationPending(): boolean {
   return usePendingHref() !== null;
 }
 
+/**
+ * The pending navigation landed (the address changed): nothing is on its way any more, and a
+ * search change that waited for it is written now.
+ */
+export function navigationLanded(): void {
+  setPending(null);
+}
+
 /** Ends the pending navigation once the address changes, or the person goes Back or Forward. */
 export function NavigationEvents(): null {
-  useAddressEffect(() => setPending(null));
+  useAddressEffect(navigationLanded);
   useEffect(() => {
-    const clear = () => setPending(null);
+    // Back or Forward: a search change still waiting belonged to the entry that was left.
+    const clear = () => {
+      waitingSearch = null;
+      setPending(null);
+    };
     window.addEventListener("popstate", clear);
     return () => window.removeEventListener("popstate", clear);
   }, []);
@@ -217,6 +288,7 @@ export function useNavigate(): (options: NavigateOptions) => Promise<void> {
     const href = hrefOf(options, from);
     const step = navigationStep(href, from.href, pendingHref);
     if (!step.navigate) return Promise.resolve();
+    announceNavigation(href, options.search);
     setPending(step.pending);
     const scroll = pathOf(href) !== from.pathname;
     if (options.replace) router.replace(href, { scroll });
@@ -318,7 +390,7 @@ function AnchorLink({
   pathname,
   to: _to,
   params: _params,
-  search: _search,
+  search,
   hash: _hash,
   replace,
   preload,
@@ -333,6 +405,7 @@ function AnchorLink({
       replace={replace}
       {...(preload === false ? { prefetch: false } : {})}
       onNavigate={() => {
+        announceNavigation(href, search);
         if (href !== windowPlace().href) setPending(href);
       }}
     />

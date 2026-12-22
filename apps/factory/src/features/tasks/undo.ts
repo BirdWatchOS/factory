@@ -17,9 +17,10 @@
 // in front of the stack and hides the Undo button of the toast behind it, which on a touch
 // screen cannot be reached until the stack expands.
 //
-// Pressing Undo closes the change notice at once. When the Undo then takes a moment (it waits
-// for the change to be saved, then sends), a notice says it is on its way (UNDO_PENDING_MS), and
-// its result replaces it, so every Undo shows what it did.
+// Pressing Undo closes the change notice at once, and a notice says the Undo is on its way
+// ("Undoing #12…") in its place, so there is never a moment with no notice. Its result replaces
+// it once the Undo answered (it waits for the change to be saved, then sends), but never before
+// it has shown for UNDO_NOTICE_MIN_MS: a notice that flashes by is not read.
 import { toastManager } from "@birdwatch/factory-ui/src/components/toast";
 import { useHotkeys } from "react-hotkeys-hook";
 
@@ -108,21 +109,39 @@ export function holdUndoNotices(): () => void {
   };
 }
 
-/** How long an Undo runs before a notice says it is on its way. */
-export const UNDO_PENDING_MS = 400;
+/** The shortest time the "Undoing #12…" notice shows before the Undo's result replaces it. */
+export const UNDO_NOTICE_MIN_MS = 300;
+
+/** The "Undoing #12…" notice: wait until it has shown long enough, then close it. */
+interface PendingNotice {
+  /** Answers once the notice has shown for UNDO_NOTICE_MIN_MS, or at once when it is gone. */
+  shown: () => Promise<void>;
+  close: () => void;
+}
+
+const NO_PENDING_NOTICE: PendingNotice = { shown: async () => {}, close: () => {} };
 
 /**
  * Says an Undo is on its way ("Undoing #12…"), unless a change toast with Undo shows (it would
- * cover its Undo button); a change toast that opens later closes it. Answers how to close it.
+ * cover its Undo button); a change toast that opens later closes it.
  */
-function showPendingNotice(title: string): () => void {
-  if (holds.size > 0) return () => {};
+function showPendingNotice(title: string): PendingNotice {
+  if (holds.size > 0) return NO_PENDING_NOTICE;
   noticeCount += 1;
   const id = `${UNDO_NOTICE_ID_PREFIX}${noticeCount}`;
   pendingNotices.add(id);
   toastManager.add({ id, type: "loading", title, timeout: 0 });
-  return () => {
-    if (pendingNotices.delete(id)) toastManager.close(id);
+  const until = Date.now() + UNDO_NOTICE_MIN_MS;
+  return {
+    shown: async () => {
+      const left = until - Date.now();
+      if (left > 0 && pendingNotices.has(id)) {
+        await new Promise((resolve) => setTimeout(resolve, left));
+      }
+    },
+    close: () => {
+      if (pendingNotices.delete(id)) toastManager.close(id);
+    },
   };
 }
 
@@ -169,11 +188,7 @@ export function createUndo<Saved>(
   const run = () => {
     running ??= (async () => {
       const end = show?.();
-      let closePending = () => {};
-      const timer =
-        pending === undefined
-          ? null
-          : setTimeout(() => (closePending = showPendingNotice(pending)), UNDO_PENDING_MS);
+      const notice = pending === undefined ? NO_PENDING_NOTICE : showPendingNotice(pending);
       const save = await settled;
       let outcome: UndoOutcome = { notice: null, keep: true };
       if (save.ok) {
@@ -183,9 +198,10 @@ export function createUndo<Saved>(
           outcome = { notice: undoFailedNotice(error), keep: false };
         }
       }
-      if (timer !== null) clearTimeout(timer);
-      closePending();
+      // The page shows the outcome at once; the notice waits until "Undoing…" could be read.
       end?.(outcome.keep);
+      await notice.shown();
+      notice.close();
       if (outcome.notice) notify(outcome.notice);
     })();
     return running;

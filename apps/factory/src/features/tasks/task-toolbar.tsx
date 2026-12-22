@@ -35,7 +35,6 @@ import {
   Toggle as SegmentToggle,
   ToggleGroup,
 } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/toggle-group";
-import { useDebouncedCallback } from "@tanstack/react-pacer";
 import { useQuery } from "@tanstack/react-query";
 import {
   BotIcon,
@@ -51,7 +50,7 @@ import {
   UserRoundIcon,
   XIcon,
 } from "lucide-react";
-import { type ReactNode, type Ref, useEffect, useState } from "react";
+import { type ReactNode, type Ref, useEffect, useEffectEvent, useRef } from "react";
 
 import { Chip } from "~/components/chip";
 import { CountTotal } from "~/components/count-badge";
@@ -63,17 +62,9 @@ import {
 } from "~/components/task-priority";
 import { TaskStatusGlyph, taskStatusLabel } from "~/components/task-status";
 import { actorName, TASK_STATUS_IDS, type TaskPriority, type TaskStatus } from "~/lib/board";
+import { fillPath } from "~/lib/router";
 
-import {
-  FIND_SETTLE_MS,
-  findDraft,
-  findFollow,
-  findQuery,
-  findSettled,
-  findSettling,
-  findTyped,
-  findWrote,
-} from "./find-box";
+import { findLost, findNow, findQuery, queryOf, seeFind, typeFind, useFindText } from "./find-box";
 import { taskQueries } from "./queries";
 import {
   activeFilters,
@@ -252,6 +243,14 @@ function LabelRows({ board }: { board: string }) {
     ));
 }
 
+/**
+ * The chip whose x takes focus when the chip at `index` is cleared: the next one, else the one
+ * before; null when none is left (the Filter button takes it).
+ */
+export function chipAfterClear<T>(keys: readonly T[], index: number): T | null {
+  return keys[index + 1] ?? keys[index - 1] ?? null;
+}
+
 export function TaskToolbar({
   board,
   search,
@@ -265,30 +264,23 @@ export function TaskToolbar({
   const view = search.view ?? "active";
   const sort = search.sort ?? "updated";
   const grouping = search.group ?? "status";
-  // The find box shows what you type, and follows the URL only when the URL changes some other
-  // way (Back, a cleared filter): a q it wrote stays its own, however late the URL shows it
-  // (find-box.ts). The draft catches up with the URL while rendering.
-  const [draft, setDraft] = useState(() => findDraft(search.q));
-  const followed = findFollow(draft, search.q);
-  if (followed !== draft) setDraft(followed);
-  // Older writes the URL skipped are let go once it has shown the latest one for a while.
-  useEffect(() => {
-    if (!findSettling(followed)) return;
-    const timer = setTimeout(() => setDraft(findSettled), FIND_SETTLE_MS);
-    return () => clearTimeout(timer);
-  }, [followed]);
-  const text = followed.text;
-  const setText = (value: string) => setDraft((current) => findTyped(current, value));
-  const writeText = useDebouncedCallback(
-    (value: string) => {
-      // The box took a change from outside since this was typed: the typing is gone.
-      if (value !== text) return;
-      const q = findQuery(value);
-      setDraft((current) => findWrote(current, q));
-      onChange({ q });
-    },
-    { wait: 250 },
-  );
+  // The find box shows what you type, kept outside React for the board (find-box.ts), so a
+  // late render with an older q, or the page mounting again, never takes letters away. It takes
+  // a new text only from a change from outside: Back, a link, a q it never wrote.
+  const text = useFindText(board, fillPath("/board/$board/tasks", { board }), search.q).text;
+  // Written to the URL a moment after the last key, also when the page mounted again meanwhile.
+  const setText = (value: string) => typeFind(board, value, (q) => onChange({ q }));
+  // Each q a render shows: one the box never wrote came from outside, and the box takes it. A
+  // navigation that was on its way when the box wrote can land with an older q: the box writes
+  // its text again.
+  const onSeen = useEffectEvent((q: string | undefined) => {
+    seeFind(board, q);
+    const state = findNow(board);
+    if (state && findLost(state, queryOf(window.location.search))) {
+      onChange({ q: findQuery(state.text) });
+    }
+  });
+  useEffect(() => onSeen(search.q), [search.q]);
   const people = actors.filter((actor) => actor.kind === "person" && !actor.actor.includes("+"));
   const nameOf = (actor: string) =>
     actor === "me"
@@ -324,8 +316,34 @@ export function TaskToolbar({
     });
   }
 
+  // A chip's x removes the chip it sits on: focus goes to the next chip's x (else the one
+  // before), else to the Filter button, once the chip is gone, so the keyboard keeps its place.
+  const rootRef = useRef<HTMLDivElement>(null);
+  const focusAfterClear = useRef<{ cleared: string; next: string | null } | null>(null);
+  const chipKeys = chips.map((chip) => chip.key).join(" ");
+  useEffect(() => {
+    const after = focusAfterClear.current;
+    const root = rootRef.current;
+    if (!after || !root || chipKeys.split(" ").includes(after.cleared)) return;
+    focusAfterClear.current = null;
+    const active = document.activeElement;
+    // Focus the person moved since stays where it is.
+    if (active && active !== document.body) return;
+    const target =
+      (after.next === null
+        ? null
+        : root.querySelector<HTMLElement>(`[data-filter-chip="${after.next}"] button`)) ??
+      root.querySelector<HTMLElement>("[data-filter-trigger]");
+    target?.focus();
+  }, [chipKeys]);
+  const clearChip = (index: number) => {
+    const keys = chips.map((chip) => chip.key);
+    focusAfterClear.current = { cleared: keys[index]!, next: chipAfterClear(keys, index) };
+    onChange({ [keys[index]!]: undefined });
+  };
+
   return (
-    <div className="flex flex-col gap-2">
+    <div className="flex flex-col gap-2" ref={rootRef}>
       <div className="flex min-w-0 flex-wrap items-center gap-2 lg:flex-nowrap">
         {/* A container, so the "/" hint hides when the box is squeezed to little more than its
             icon (the task panel open beside it) instead of spilling over the view tabs. */}
@@ -341,16 +359,12 @@ export function TaskToolbar({
             <InputGroupInput
               size="sm"
               aria-label="Find tasks"
-              onChange={(event) => {
-                setText(event.target.value);
-                writeText(event.target.value);
-              }}
+              onChange={(event) => setText(event.target.value)}
               onKeyDown={(event) => {
                 if (event.key === "Escape" && text) {
                   event.preventDefault();
+                  // Written as typing is, so a write still waiting cannot bring the text back.
                   setText("");
-                  // Through the debouncer, so a write still waiting cannot bring the text back.
-                  writeText("");
                 }
               }}
               placeholder="Find tasks"
@@ -405,7 +419,11 @@ export function TaskToolbar({
             <SharedTooltipTrigger
               label="Filter tasks"
               render={
-                <MenuTrigger render={<Button size="compact" type="button" variant="outline" />} />
+                <MenuTrigger
+                  render={
+                    <Button data-filter-trigger="" size="compact" type="button" variant="outline" />
+                  }
+                />
               }
             >
               <ListFilterIcon aria-hidden="true" />
@@ -562,13 +580,13 @@ export function TaskToolbar({
       </div>
       {chips.length > 0 ? (
         <ul aria-label="Filters in use" className="flex flex-wrap items-center gap-1.5">
-          {chips.map((chip) => (
-            <li key={chip.key}>
+          {chips.map((chip, index) => (
+            <li data-filter-chip={chip.key} key={chip.key}>
               <Chip>
                 {chip.label}
                 <Button
                   aria-label={`Clear ${chip.label}`}
-                  onClick={() => onChange({ [chip.key]: undefined })}
+                  onClick={() => clearChip(index)}
                   size="icon-micro"
                   type="button"
                   variant="ghost-muted"

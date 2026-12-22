@@ -1,5 +1,5 @@
 import { BoardError } from "@birdwatch/factory-backend/lib/errors";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { MessageView, TaskView } from "~/lib/board";
 
@@ -39,7 +39,7 @@ vi.mock("./task-keys", () => ({
 }));
 
 import { useRenameTask, useSetLabels, useUpdateTask } from "./mutations";
-import { runLatestUndo, UNDO_NOTICE_ID_PREFIX } from "./undo";
+import { runLatestUndo, UNDO_NOTICE_ID_PREFIX, UNDO_NOTICE_MIN_MS } from "./undo";
 
 const root = {
   id: "12",
@@ -92,7 +92,8 @@ sendMutation.mockImplementation(
     }),
 );
 
-const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+/** Lets the Undo answer, and its "Undoing…" notice show long enough for the result to replace it. */
+const flush = () => vi.advanceTimersByTimeAsync(UNDO_NOTICE_MIN_MS);
 
 function undoButton() {
   const options = toasts.add.mock.calls.find(([o]) => o.actionProps)![0] as {
@@ -102,16 +103,25 @@ function undoButton() {
 }
 
 function notices() {
-  return toasts.add.mock.calls
-    .map(([options]) => options as { id?: string; title: string })
-    .filter((options) => options.id?.startsWith(UNDO_NOTICE_ID_PREFIX))
-    .map((options) => options.title);
+  return (
+    toasts.add.mock.calls
+      .map(([options]) => options as { id?: string; title: string })
+      .filter((options) => options.id?.startsWith(UNDO_NOTICE_ID_PREFIX))
+      // The results, not the "Undoing…" notice that shows while an Undo is on its way.
+      .filter((options) => (options as { type?: string }).type !== "loading")
+      .map((options) => options.title)
+  );
 }
 
 /** The toasts that show, by id: closing one runs its onClose, as the toast manager does. */
 const open = new Map<string, { onClose?: () => void }>();
 
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 beforeEach(() => {
+  vi.useFakeTimers();
   // An earlier test's change leaves Mod+Z with nothing to undo.
   runLatestUndo();
   vi.stubGlobal("navigator", { onLine: true });

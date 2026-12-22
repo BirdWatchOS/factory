@@ -344,9 +344,9 @@ function changedSince(failure: BulkFailure): boolean {
   return failure.code === "task_changed" || failure.code === "label_conflict";
 }
 
-/** What the notice says while an Undo of many tasks is on its way: "Undoing for 8 tasks…" */
+/** What the notice says while an Undo of many tasks is on its way: "Undoing the change to 8 tasks…" */
 export function undoingToast(count: number): string {
-  return `Undoing for ${tasks(count)}…`;
+  return `Undoing the change to ${tasks(count)}…`;
 }
 
 /** What the toast says after Undo: "Undone for 8 tasks. #16 changed since." */

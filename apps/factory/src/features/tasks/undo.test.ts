@@ -24,7 +24,7 @@ import {
   showUndoNotice,
   startTaskChange,
   UNDO_NOTICE_ID_PREFIX,
-  UNDO_PENDING_MS,
+  UNDO_NOTICE_MIN_MS,
   type UndoOutcome,
   useUndoKey,
 } from "./undo";
@@ -87,7 +87,7 @@ describe("an Undo", () => {
     expect(end).toHaveBeenCalledWith(false);
   });
 
-  it("says it is on its way when it takes a moment, then shows its result in its place", async () => {
+  it("says it is on its way at once, then shows its result in its place", async () => {
     vi.useFakeTimers();
     toasts.add.mockClear();
     toasts.close.mockClear();
@@ -100,11 +100,12 @@ describe("an Undo", () => {
       { notify, pending: "Undoing #12…" },
     );
     const running = one.run();
-    await vi.advanceTimersByTimeAsync(UNDO_PENDING_MS);
+    // No moment without a notice: the waiting one shows as the change notice leaves.
     expect(toasts.add).toHaveBeenCalledOnce();
     const [{ id, type, title }] = toasts.add.mock.calls[0]!;
     expect([type, title]).toEqual(["loading", "Undoing #12…"]);
     expect(String(id).startsWith(UNDO_NOTICE_ID_PREFIX)).toBe(true);
+    await vi.advanceTimersByTimeAsync(UNDO_NOTICE_MIN_MS * 2);
     save(1);
     await running;
     expect(toasts.close).toHaveBeenCalledWith(id);
@@ -112,17 +113,27 @@ describe("an Undo", () => {
     vi.useRealTimers();
   });
 
-  it("shows only its result when it is quick", async () => {
+  it("never flashes the waiting notice when the Undo is quick", async () => {
     vi.useFakeTimers();
     toasts.add.mockClear();
+    toasts.close.mockClear();
     const notify = vi.fn();
-    await createUndo(
+    const end = vi.fn();
+    const running = createUndo(
       Promise.resolve(1),
       async () => ({ notice: { type: "success", title: "Undone for #12." }, keep: true }),
-      { notify, pending: "Undoing #12…" },
+      { notify, pending: "Undoing #12…", show: () => end },
     ).run();
-    await vi.advanceTimersByTimeAsync(UNDO_PENDING_MS * 2);
-    expect(toasts.add).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(0);
+    // The page shows the outcome at once; the notice keeps "Undoing…" up long enough to read.
+    expect(end).toHaveBeenCalledWith(true);
+    expect(notify).not.toHaveBeenCalled();
+    expect(toasts.close).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(UNDO_NOTICE_MIN_MS - 1);
+    expect(notify).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    await running;
+    expect(toasts.close).toHaveBeenCalledOnce();
     expect(notify).toHaveBeenCalledOnce();
     vi.useRealTimers();
   });
@@ -191,10 +202,10 @@ describe("an Undo's notice", () => {
     vi.useFakeTimers();
     const { answer } = slowUndoneChange();
     expect(titles()).toEqual(["Moved #163 to In Review"]);
-    // Mod+Z: the change toast closes at once.
+    // Mod+Z: the change toast closes at once, and the waiting notice takes its place.
     expect(runLatestUndo()).toBe(true);
-    expect(titles()).toEqual([]);
-    await vi.advanceTimersByTimeAsync(UNDO_PENDING_MS);
+    expect(titles()).toEqual(["Undoing #163…"]);
+    await vi.advanceTimersByTimeAsync(UNDO_NOTICE_MIN_MS);
     expect(titles()).toEqual(["Undoing #163…"]);
     answer();
     await vi.advanceTimersByTimeAsync(0);
@@ -206,7 +217,7 @@ describe("an Undo's notice", () => {
     vi.useFakeTimers();
     const { answer } = slowUndoneChange();
     runLatestUndo();
-    await vi.advanceTimersByTimeAsync(UNDO_PENDING_MS);
+    await vi.advanceTimersByTimeAsync(UNDO_NOTICE_MIN_MS);
     const newer = startTaskChange(() => {});
     newer.show({ type: "success", title: "Set the priority of #162 to High" });
     // The Undoing notice would cover the newer toast's Undo button.

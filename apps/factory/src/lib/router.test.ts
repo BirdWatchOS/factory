@@ -1,6 +1,26 @@
-import { describe, expect, it } from "vitest";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { navigationStep } from "./router";
+import {
+  navigationLanded,
+  navigationStep,
+  onNavigation,
+  replaceSearch,
+  useNavigate,
+} from "./router";
+
+/** What the faked Next.js router was asked to do. */
+const routerCalls = vi.hoisted(() => [] as [string, string][]);
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({
+    push: (href: string) => routerCalls.push(["push", href]),
+    replace: (href: string) => routerCalls.push(["replace", href]),
+  }),
+  useParams: () => ({}),
+  usePathname: () => "/",
+  useSearchParams: () => new URLSearchParams(),
+}));
 
 describe("navigationStep", () => {
   it("skips a navigation to where the window already is, with nothing on its way", () => {
@@ -37,5 +57,95 @@ describe("navigationStep", () => {
       navigate: true,
       pending: "/t?q=bugx",
     });
+  });
+});
+
+/** A window at `href` whose replaceState moves it, as the browser's does. */
+function stubWindow(href: string) {
+  let url = new URL(href, "https://factory.test");
+  const replaced: string[] = [];
+  vi.stubGlobal("window", {
+    location: {
+      get pathname() {
+        return url.pathname;
+      },
+      get search() {
+        return url.search;
+      },
+      get hash() {
+        return url.hash;
+      },
+    },
+    history: {
+      replaceState: (_data: unknown, _unused: string, next: string) => {
+        replaced.push(next);
+        url = new URL(next, url);
+      },
+    },
+  });
+  return {
+    replaced,
+    go: (next: string) => {
+      url = new URL(next, url);
+    },
+  };
+}
+
+/** The app's navigate(), from a render with Next.js's router faked. */
+function captureNavigate() {
+  let navigate: ReturnType<typeof useNavigate> | null = null;
+  function Capture() {
+    navigate = useNavigate();
+    return null;
+  }
+  renderToStaticMarkup(createElement(Capture));
+  return navigate!;
+}
+
+describe("replaceSearch", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("changes the entry's search with replaceState, keeping the path and hash", () => {
+    const win = stubWindow("/board/main/tasks?view=all#top");
+    replaceSearch((prev) => ({ ...prev, q: "bug" }));
+    expect(win.replaced).toEqual(["/board/main/tasks?view=all&q=bug#top"]);
+    // Nothing to change: no write.
+    replaceSearch((prev) => ({ ...prev, q: "bug" }));
+    expect(win.replaced).toHaveLength(1);
+    replaceSearch((prev) => ({ ...prev, q: undefined }));
+    expect(win.replaced.at(-1)).toBe("/board/main/tasks?view=all#top");
+  });
+
+  it("waits for a navigation on its way, then applies to the address it landed on", () => {
+    const win = stubWindow("/t?q=bug");
+    const navigate = captureNavigate();
+    void navigate({ search: (prev) => ({ ...prev, blocked: 1 }) });
+    expect(routerCalls).toEqual([["push", "/t?q=bug&blocked=1"]]);
+    replaceSearch((prev) => ({ ...prev, q: "bugs" }));
+    replaceSearch((prev) => ({ ...prev, q: "bugsy" }));
+    expect(win.replaced).toEqual([]);
+    // The filter lands.
+    win.go("/t?q=bug&blocked=1");
+    navigationLanded();
+    expect(win.replaced).toEqual(["/t?q=bugsy&blocked=1"]);
+  });
+});
+
+describe("onNavigation", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("tells where each navigation goes, and whether it kept the search", () => {
+    stubWindow("/board/main/tasks?q=bug");
+    const heard: [string, string, boolean][] = [];
+    const stop = onNavigation((from, to, keeps) => heard.push([from, to, keeps]));
+    const navigate = captureNavigate();
+    void navigate({ search: (prev) => ({ ...prev, view: "all" }) });
+    void navigate({ to: "/board/$board/inbox", params: { board: "main" } });
+    stop();
+    void navigate({ to: "/board/$board", params: { board: "main" } });
+    expect(heard).toEqual([
+      ["/board/main/tasks?q=bug", "/board/main/tasks?q=bug&view=all", true],
+      ["/board/main/tasks?q=bug", "/board/main/inbox", false],
+    ]);
   });
 });
