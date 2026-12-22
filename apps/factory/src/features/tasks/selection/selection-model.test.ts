@@ -11,7 +11,7 @@ import {
   labelState,
   MIXED,
   NO_SELECTION,
-  parseLabelPair,
+  labelToAdd,
   planBulk,
   rowsBetween,
   selectAll,
@@ -190,14 +190,30 @@ describe("the bar", () => {
     expect(commonValue([])).toBeNull();
   });
 
-  it("reads labels as key=value, and says whether all, some or none have one", () => {
-    expect(parseLabelPair("Area=db")).toEqual({ key: "area", value: "db" });
-    // A label needs a value of 1 to 256 characters, as the server says.
-    expect(parseLabelPair("urgent")).toBeNull();
-    expect(parseLabelPair("urgent=")).toBeNull();
-    expect(parseLabelPair(`area=${"x".repeat(257)}`)).toBeNull();
-    expect(parseLabelPair("board.task=x")).toBeNull();
-    expect(parseLabelPair("=x")).toBeNull();
+  it("reads labels as key: value or key=value, and says whether all, some or none have one", () => {
+    expect(labelToAdd("Area=db")).toEqual({ key: "area", value: "db" });
+    // The form the board shows, as every other label box takes it.
+    expect(labelToAdd("qa: bulk")).toEqual({ key: "qa", value: "bulk" });
+    expect(labelToAdd("qa:bulk")).toEqual({ key: "qa", value: "bulk" });
+    // A value may hold a comma, as the server allows: the menu adds one label.
+    expect(labelToAdd("note: a, b")).toEqual({ key: "note", value: "a, b" });
+    // Text still being typed keeps the hint; after Enter it says why it is no label.
+    expect(labelToAdd("urgent")).toBeNull();
+    expect(labelToAdd("urgent", true)).toEqual({
+      error: 'Write labels as key: value, not "urgent".',
+    });
+    // Text that is no label says why, instead of being dropped.
+    expect(labelToAdd("urgent=")).toEqual({
+      error: 'Write a value after "urgent:", such as "urgent: yes".',
+    });
+    expect(labelToAdd(`area=${"x".repeat(257)}`)).toEqual({
+      error: "A label's value is 256 characters at most.",
+    });
+    expect(labelToAdd("board.task=x")).toEqual({
+      error: "Labels that start with board. belong to the board.",
+    });
+    expect(labelToAdd("=x")).toMatchObject({ error: expect.any(String) });
+    expect(labelToAdd("my area: db")).toMatchObject({ error: expect.stringContaining("my area") });
     const roots = [task("1", {}, { area: "db" }), task("2", {}, { area: "ui" })];
     expect(labelState(roots, "area", "db")).toBe("some");
     expect(labelState(roots.slice(0, 1), "area", "db")).toBe("all");
@@ -304,7 +320,7 @@ describe("what the toast says", () => {
     );
     expect(
       bulkToast({ label: { key: "area", value: "db", remove: false } }, 2, [], nameOf, me).title,
-    ).toBe("Added the label area=db to 2 tasks");
+    ).toBe("Added the label area: db to 2 tasks");
   });
 
   it("names up to 3 failed tasks, then how many more", () => {

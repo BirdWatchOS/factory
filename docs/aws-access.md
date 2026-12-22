@@ -118,10 +118,11 @@ Set them with the Vercel token in the environment, never on the command line, wh
 machine's process list would show it:
 
 ```bash
-f=.envs/.env.production
-export VERCEL_TOKEN=$(grep -m1 '^VERCEL_TOKEN=' $f | cut -d= -f2-)
-export VERCEL_ORG_ID=$(grep -m1 '^VERCEL_TEAM_ID=' $f | cut -d= -f2-)
-export VERCEL_PROJECT_ID=$(grep -m1 '^DEV_VERCEL_PROJECT_ID=' $f | cut -d= -f2-)
+p=.envs/.env.production
+d=.envs/.env.dev
+export VERCEL_TOKEN=$(grep -m1 '^VERCEL_TOKEN=' $p | cut -d= -f2-)
+export VERCEL_ORG_ID=$(grep -m1 '^VERCEL_TEAM_ID=' $p | cut -d= -f2-)
+export VERCEL_PROJECT_ID=$(grep -m1 '^VERCEL_PROJECT_ID=' $d | cut -d= -f2-)
 ROLE=$(aws cloudformation describe-stacks --region us-east-2 --stack-name factory-files-dev \
   --query "Stacks[0].Outputs[?OutputKey=='RoleArn'].OutputValue" --output text)
 printf '%s' "$ROLE"           | vercel env add AWS_ROLE_ARN production

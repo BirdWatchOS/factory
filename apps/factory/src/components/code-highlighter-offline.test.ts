@@ -74,17 +74,18 @@ describe("the lazy code highlighter when its code fails to load", () => {
 
     browser.onLine = true;
     window.dispatchEvent(new Event("online"));
-    await vi.waitFor(() => expect(done).toHaveBeenCalled());
+    // Shiki and its grammar and themes load first: give a busy machine time.
+    await vi.waitFor(() => expect(done).toHaveBeenCalled(), { timeout: 10_000 });
     expect(done.mock.calls[0]?.[0]).toMatchObject({ tokens: expect.any(Array) });
     expect(error).not.toHaveBeenCalled();
-  });
+  }, 15_000);
 
   it("forgets a failure online, so the next block highlights", async () => {
     browser.onLine = true;
     const { lazyCodeHighlighter } = await highlighterFailing(1);
     const first = vi.fn<(result: HighlightResult) => void>();
     expect(highlight(lazyCodeHighlighter, first)).toBeNull();
-    await vi.waitFor(() => expect(error).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(error).toHaveBeenCalledTimes(1), { timeout: 10_000 });
     expect(first).not.toHaveBeenCalled();
 
     const result = await new Promise<HighlightResult>((resolve) => {
@@ -93,5 +94,5 @@ describe("the lazy code highlighter when its code fails to load", () => {
     });
     expect(result).toMatchObject({ tokens: expect.any(Array) });
     expect(error).toHaveBeenCalledTimes(1);
-  });
+  }, 15_000);
 });

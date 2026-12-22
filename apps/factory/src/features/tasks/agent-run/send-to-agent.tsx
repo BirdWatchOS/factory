@@ -62,6 +62,7 @@ import { actorName, type MessageView } from "~/lib/board";
 import { Link } from "~/lib/router";
 import { isOverlayOpen, SEND_TO_AGENT_SHORTCUT, shortcutText, useIsMac } from "~/shell/shortcuts";
 
+import { useMenuFocus } from "../menu-focus";
 import { rowLink, taskTargetKey } from "../task-keys";
 import { availabilityQuery, optionsQuery } from "./api";
 import { BlockLine } from "./block-line";
@@ -175,9 +176,22 @@ function SendButton({
 }) {
   const task = root.task!;
   const [open, setOpen] = useState(false);
+  // When the menu closes, focus stays where the person put it, or goes back to what had it before
+  // Mod+Shift+Enter opened the menu, else to this button, also from the sheet at phone width,
+  // which has no trigger (menu-focus.ts). Once Send has started a run the button is gone, and the
+  // run's Stop (or the task's row) takes focus a frame later (RunControls, focusRow); until then
+  // nothing else is focused, where Base UI would pick whatever had focus last on the page, such
+  // as the top bar's Back.
+  const {
+    triggerRef,
+    popupRef,
+    pressed,
+    finalFocus: returnFocus,
+  } = useMenuFocus(open, { fallback: false });
   // The menu just closed, so the focus that comes back to the button is not a fresh one.
   const [closing, setClosing] = useState(false);
   const changeOpen = (next: boolean) => {
+    if (next) pressed();
     if (!next && open) setClosing(true);
     setOpen(next);
   };
@@ -246,7 +260,11 @@ function SendButton({
           render={
             <Button
               aria-label={label}
-              onClick={() => setOpen(true)}
+              onClick={() => {
+                pressed();
+                setOpen(true);
+              }}
+              ref={triggerRef}
               type="button"
               {...blockedProps}
               {...triggerProps}
@@ -257,7 +275,13 @@ function SendButton({
           {content}
         </SendTooltip>
         <Sheet onOpenChange={changeOpen} open={open}>
-          <SheetPopup className="max-h-[90dvh]" data-send-menu="" side="bottom">
+          <SheetPopup
+            className="max-h-[90dvh]"
+            data-send-menu=""
+            finalFocus={returnFocus}
+            ref={popupRef}
+            side="bottom"
+          >
             <SheetHeader>
               <SheetTitle>Send #{root.id} to Claude</SheetTitle>
             </SheetHeader>
@@ -277,7 +301,15 @@ function SendButton({
         label={tooltip}
         render={
           <PopoverTrigger
-            render={<Button aria-label={label} type="button" {...blockedProps} {...triggerProps} />}
+            render={
+              <Button
+                aria-label={label}
+                ref={triggerRef}
+                type="button"
+                {...blockedProps}
+                {...triggerProps}
+              />
+            }
           />
         }
       >
@@ -288,6 +320,8 @@ function SendButton({
         align="start"
         className="w-[min(24rem,calc(100vw-2rem))]"
         data-send-menu=""
+        finalFocus={returnFocus}
+        ref={popupRef}
         onKeyDown={(event) => {
           // Enter on the menu itself (it has focus while the options load): Send.
           if (event.key !== "Enter" || event.target !== event.currentTarget) return;

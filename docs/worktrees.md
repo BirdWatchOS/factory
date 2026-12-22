@@ -46,7 +46,8 @@ is set up with the copy in the checkout you ran the command from.
    from the worktree.
 3. **Links** these git-ignored paths to the main checkout's, so a change in one worktree is seen
    in all of them:
-   - `.envs/`: deploy keys and secrets ([D71](./design/decisions.md#d71)).
+   - `.envs/`: credentials in `.env.dev` for the dev site and `.env.production` for the rest
+     ([D71](./design/decisions.md#d71), [D162](./design/decisions.md#d162)).
    - `_references/`: the read-only T3 Code clone.
    - `.claude/settings.local.json`: Claude Code's permission allowlist, so an approval given in
      one checkout holds in all of them. If the main checkout has none, an empty one is made

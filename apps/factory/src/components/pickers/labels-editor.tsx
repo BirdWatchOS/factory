@@ -1,6 +1,7 @@
-// Edit a message's labels: chips you can remove, and a field that adds "key: value" pairs (Enter or
-// a comma adds; Backspace in the empty field removes the last). Keys under board.* belong to the
-// board: they stay hidden and are kept as they are.
+// Edit a message's labels: chips you can remove, and a field that adds "key: value" or key=value
+// pairs (Enter or a comma adds; Backspace in the empty field removes the last), read as every
+// label box reads them (lib/board.ts parseLabels); text that is no label says why and stays.
+// Keys under board.* belong to the board: they stay hidden and are kept as they are.
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
 import {
   Autocomplete,
@@ -59,10 +60,6 @@ export function LabelsEditor({
       parsed = parseLabels(text);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Write labels as key: value.");
-      return false;
-    }
-    if (Object.keys(parsed).some((key) => key.startsWith("board."))) {
-      setError("Labels that start with board. belong to the board.");
       return false;
     }
     setError(null);
