@@ -77,6 +77,10 @@ export function PageChromeProvider({
   );
 }
 
+/** The uploads' status slot in the header. The narrow breakpoints match UploadStatus's label. */
+const PAGE_STATUS_CLASS =
+  "hidden h-8 min-w-0 shrink-[1000] flex-wrap items-center justify-end overflow-hidden has-[button]:flex max-sm:-mx-1 max-sm:shrink-0 @max-3xl/page-header:-mx-1 @max-3xl/page-header:shrink-0";
+
 const CRUMB_LINK_CLASS =
   "min-w-0 rounded-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2";
 
@@ -164,13 +168,14 @@ export function Page({
           ))}
         </WorkspaceBreadcrumb>
         {chrome.status ? (
-          // Shown while it has a button. When the title needs the room, the button wraps onto a
-          // second line that is cut off, so it goes whole instead of half. data-page-status:
-          // lib/toast-place.ts keeps toasts clear of it.
-          <div
-            className="hidden h-8 min-w-0 shrink-[1000] flex-wrap items-center justify-end overflow-hidden has-[button]:flex"
-            data-page-status=""
-          >
+          // Shown while it has a button. In a wide header, when the title needs the room, the
+          // button with its words wraps onto a second line that is cut off, so it goes whole
+          // instead of half. In a narrow one (a phone, or beside the right panel) the button is
+          // an icon alone and never gives way: it stays whole and clickable, and the title gives
+          // up the little room it needs, chevron first. The negative margins take back part of
+          // the header's 12px gaps, which the ghost button's own padding already gives.
+          // data-page-status: lib/toast-place.ts keeps toasts clear of it.
+          <div className={PAGE_STATUS_CLASS} data-page-status="">
             <span aria-hidden="true" className="h-8 w-0" />
             {chrome.status}
           </div>

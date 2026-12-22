@@ -116,6 +116,18 @@ export function MessageRow({
   const editing = actions.editingId === message.id && !pending && !deleted;
   const settled = !pending && !deleted;
   const tools = settled && !editing && (engaged || popupOpen || lingering);
+  // When an edit ends, focus goes back to the message box. The editor is gone by then, so the row
+  // never hears a blur and would keep its highlight and toolbar over its own text. Adjusted while
+  // rendering, so the toolbar never shows for a frame. A pointer still over the row brings the
+  // toolbar back as soon as it moves (onPointerMove).
+  const [wasEditing, setWasEditing] = useState(editing);
+  if (wasEditing !== editing) {
+    setWasEditing(editing);
+    if (!editing) {
+      setEngaged(false);
+      setPopupOpen(false);
+    }
+  }
   const mentioned =
     message.mentions.includes(actions.me.actor) && message.author.actor !== actions.me.actor;
   const author = authorDisplay(message.author.actor, actions.names);
@@ -248,6 +260,10 @@ export function MessageRow({
         setEngaged(true);
       }}
       onPointerLeave={onPointerLeave}
+      onPointerMove={(event) => {
+        if (event.pointerType === "touch" || engaged || quiet.current || editing) return;
+        setEngaged(true);
+      }}
       ref={row}
       role="article"
       tabIndex={tabStop ? 0 : -1}

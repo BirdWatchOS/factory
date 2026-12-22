@@ -298,6 +298,22 @@ describe("structural Markdown previews", () => {
     );
     expect(previewMarkdown("~~~\n`code`\n~~~", "Topic").markdown).toBe("`` `code` ``");
   });
+  it("leaves out fence lines typed as text, and keeps their words", () => {
+    // What the composer stores for "```ts" typed after Shift+Enter: escaped, with hard breaks.
+    const typed =
+      "[e2e] code colour check  \n\\`\\`\\`ts  \nconst answer = 42;  \nfunction add() {}  \n\\`\\`\\`";
+    expect(previewMarkdown(typed, "Topic").markdown).toBe(
+      "[e2e] code colour check  \nconst answer = 42;  \nfunction add() {}",
+    );
+    expect(previewMarkdown("Wide:\\\n\\`\\`\\`ts\\\nx = 1\\\n\\`\\`\\`", "Topic").markdown).toBe(
+      "Wide:\\\nx = 1",
+    );
+    expect(previewMarkdown("\\`\\`\\`", "Topic").markdown).toBe("");
+    // Backticks inside a line are the author's words.
+    expect(previewMarkdown("Use \\`\\`\\` to fence", "Topic").markdown).toBe(
+      "Use \\`\\`\\` to fence",
+    );
+  });
   it("keeps inline syntax, mentions and thread references but drops images and other blocks", () => {
     const preview = previewMarkdown(
       "![only](image.png)\n\nHello @[user:ana], #12, **bold**, `code`, [link][ref] ![gone](image.png)\n\n---\n\n<div>hidden</div>\n\n[ref]: https://example.com",

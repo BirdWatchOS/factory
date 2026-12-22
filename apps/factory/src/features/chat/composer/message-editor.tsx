@@ -342,8 +342,10 @@ export function MessageEditor({ message, onDone }: MessageEditorProps) {
         footerStart={
           <>
             {files.enabled ? <AttachButton disabled={!editor} onOpen={files.openPicker} /> : null}
-            <span className="min-w-0 flex-1 truncate ps-1 text-2xs text-muted-foreground">
-              Escape to cancel · Enter to save
+            {/* Wraps between its two halves in a narrow panel instead of cutting off. */}
+            <span className="min-w-0 flex-1 ps-1 text-2xs leading-3.5 text-muted-foreground">
+              <span className="whitespace-nowrap">Escape to cancel ·</span>{" "}
+              <span className="whitespace-nowrap">Enter to save</span>
             </span>
           </>
         }
