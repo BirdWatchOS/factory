@@ -10,7 +10,7 @@
 // actions, grouped rows).
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
 import { Button } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/button";
-import { ListTooltipTrigger } from "~/components/list-tooltip";
+import { ListTooltipSide, ListTooltipTrigger } from "~/components/list-tooltip";
 import { TZDate } from "@date-fns/tz";
 import { format } from "date-fns";
 import { validateBoardSearch } from "~/lib/board-search";
@@ -51,10 +51,18 @@ import { Reactions } from "./reactions";
 import { enteredByScroll, whenScrollSettles } from "./scroll-hover";
 import { useTimelineActions } from "./timeline-actions";
 import {
+  forgetReach,
+  keepWhileOnTooltip,
+  keepWhileReaching,
+  reached,
+  waitForReach,
+} from "./toolbar-reach";
+import {
   chooseToolbarPlace,
   FIRST_ROW_ROOM_CLASS,
   measureToolbarPlace,
   roomAfterScroll,
+  rowTooltipSide,
   type ToolbarPlace,
 } from "./toolbar-place";
 
@@ -303,12 +311,41 @@ export function MessageRow({
     }
   };
 
+  // Where the pointer last moved inside the row: the course it leaves on (toolbar-reach.ts).
+  const lastPoint = useRef<{ x: number; y: number } | null>(null);
+  // Shows the toolbar, unless the pointer is on its way to another row's toolbar: then once that
+  // ends without it arriving, if the pointer is still here.
+  const engage = (self: HTMLElement) => {
+    const waits = waitForReach(self, () => {
+      if (!quiet.current && self.matches(":hover")) setEngaged(true);
+    });
+    if (!waits) setEngaged(true);
+  };
+  useEffect(() => {
+    const self = row.current;
+    return () => {
+      if (self) forgetReach(self);
+    };
+  }, []);
+
   const onPointerLeave = (event: PointerEvent<HTMLDivElement>) => {
     stopSettleWait();
     // Keep the toolbar while focus is inside it, so a keyboard user does not lose their place.
+    const self = event.currentTarget;
     const focused = document.activeElement;
-    const quietRow = quietFocus.current && focused === event.currentTarget;
-    if (quietRow || !event.currentTarget.contains(focused)) setEngaged(false);
+    const quietRow = quietFocus.current && focused === self;
+    if (!quietRow && self.contains(focused)) return;
+    const hide = () => setEngaged(false);
+    // The pointer moved onto one of the row's tooltips: the toolbar stays while it is there.
+    if (keepWhileOnTooltip(self, event.relatedTarget, hide)) return;
+    // The pointer left on its way up to the toolbar, over the gap or the row above: the toolbar
+    // stays until it arrives or turns away.
+    const toolbar = place === "hidden" ? null : self.querySelector(':scope > [role="toolbar"]');
+    const from = lastPoint.current;
+    const to = { x: event.clientX, y: event.clientY };
+    if (toolbar && from && keepWhileReaching(self, from, to, toolbar.getBoundingClientRect(), hide))
+      return;
+    hide();
   };
 
   const onBlur = (event: FocusEvent<HTMLDivElement>) => {
@@ -358,6 +395,8 @@ export function MessageRow({
         actions.coarsePointer && settled && "pe-11",
       )}
       data-engaged={tools ? "" : undefined}
+      // The opening post's toolbar stays on its top edge (toolbar-place.ts FIRST_ROW_ATTRIBUTE).
+      data-first-row={first ? "" : undefined}
       data-grouped={grouped}
       data-row-id={message.id}
       data-timeline-row=""
@@ -370,16 +409,21 @@ export function MessageRow({
       onPointerEnter={(event) => {
         if (event.pointerType === "touch") return;
         quiet.current = false;
+        lastPoint.current = { x: event.clientX, y: event.clientY };
+        // Back from the way to its own toolbar, which it kept meanwhile.
+        if (reached(event.currentTarget)) return;
         // The list scrolled this row under a resting pointer: hover only, until the pointer moves
         // or the scroll settles.
         if (enteredByScroll(event)) waitForSettle();
-        else setEngaged(true);
+        else engage(event.currentTarget);
       }}
       onPointerLeave={onPointerLeave}
       onPointerMove={(event) => {
-        if (event.pointerType === "touch" || engaged || quiet.current || editing) return;
+        if (event.pointerType === "touch") return;
+        lastPoint.current = { x: event.clientX, y: event.clientY };
+        if (engaged || quiet.current || editing) return;
         if (enteredByScroll(event)) waitForSettle();
-        else setEngaged(true);
+        else engage(event.currentTarget);
       }}
       ref={row}
       role="article"
@@ -406,92 +450,96 @@ export function MessageRow({
           )}
         </div>
       )}
-      <div className="@container/message min-w-0 flex-1">
-        {grouped || deleted || hideBody ? null : (
-          <div className="flex min-w-0 items-baseline gap-2 leading-tight" data-row-header="">
-            {panelAgent ? (
-              // One line: "via …" truncates first. The agent name never shrinks (even a sub-pixel
-              // shrink ellipsizes it); a very long one is capped and truncates on its own.
-              <span className="flex min-w-0 items-baseline gap-1.5">
-                <ActorName
-                  actor={message.author.actor}
-                  showVia={false}
-                  className="max-w-[45%] shrink-0 items-baseline text-sm leading-5 font-semibold"
-                />
-                <span aria-hidden className="shrink-0 text-xs leading-4 text-muted-foreground">
-                  ·
+      {/* Its tooltips open away from the toolbar (toolbar-place.ts rowTooltipSide). */}
+      <ListTooltipSide value={rowTooltipSide(place)}>
+        <div className="@container/message min-w-0 flex-1">
+          {grouped || deleted || hideBody ? null : (
+            <div className="flex min-w-0 items-baseline gap-2 leading-tight" data-row-header="">
+              {panelAgent ? (
+                // One line: "via …" truncates first. The agent name never shrinks (even a sub-pixel
+                // shrink ellipsizes it); a very long one is capped and truncates on its own.
+                <span className="flex min-w-0 items-baseline gap-1.5">
+                  <ActorName
+                    actor={message.author.actor}
+                    showVia={false}
+                    className="max-w-[45%] shrink-0 items-baseline text-sm leading-5 font-semibold"
+                  />
+                  <span aria-hidden className="shrink-0 text-xs leading-4 text-muted-foreground">
+                    ·
+                  </span>
+                  <ListTooltipTrigger
+                    label={
+                      namesLoading(actions.names)
+                        ? `${author.name} (agent)`
+                        : `${author.name} (agent) via ${author.via}`
+                    }
+                    render={
+                      <span
+                        tabIndex={0}
+                        className="min-w-0 shrink-[1000] truncate rounded-sm text-xs leading-4 text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      />
+                    }
+                  >
+                    via{" "}
+                    {nameText(actions.names, message.author.actor, { part: "via", short: true })}
+                  </ListTooltipTrigger>
+                  <span aria-hidden className="shrink-0 text-xs leading-4 text-muted-foreground">
+                    ·
+                  </span>
+                  {timestamp}
                 </span>
-                <ListTooltipTrigger
-                  label={
-                    namesLoading(actions.names)
-                      ? `${author.name} (agent)`
-                      : `${author.name} (agent) via ${author.via}`
-                  }
-                  render={
-                    <span
-                      tabIndex={0}
-                      className="min-w-0 shrink-[1000] truncate rounded-sm text-xs leading-4 text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                    />
-                  }
-                >
-                  via {nameText(actions.names, message.author.actor, { part: "via", short: true })}
-                </ListTooltipTrigger>
-                <span aria-hidden className="shrink-0 text-xs leading-4 text-muted-foreground">
-                  ·
-                </span>
-                {timestamp}
-              </span>
-            ) : (
-              <>
-                <ActorName
-                  actor={message.author.actor}
-                  className="text-sm leading-5 font-semibold"
-                />
-                {timestamp}
-              </>
-            )}
-            {message.editedAt && !editing ? <EditedMark at={message.editedAt} /> : null}
-          </div>
-        )}
-        {deleted ? (
-          <DeletedBody />
-        ) : editing ? (
-          <MessageEditor message={message} onDone={actions.stopEditing} />
-        ) : hideBody ? null : (
-          <div className={cn("text-sm", pending && PENDING_BODY_CLASS)} data-code-place={byline}>
-            {collapsible ? (
-              <CollapsibleBody>
+              ) : (
+                <>
+                  <ActorName
+                    actor={message.author.actor}
+                    className="text-sm leading-5 font-semibold"
+                  />
+                  {timestamp}
+                </>
+              )}
+              {message.editedAt && !editing ? <EditedMark at={message.editedAt} /> : null}
+            </div>
+          )}
+          {deleted ? (
+            <DeletedBody />
+          ) : editing ? (
+            <MessageEditor message={message} onDone={actions.stopEditing} />
+          ) : hideBody ? null : (
+            <div className={cn("text-sm", pending && PENDING_BODY_CLASS)} data-code-place={byline}>
+              {collapsible ? (
+                <CollapsibleBody>
+                  <MessageText
+                    className="chat-markdown text-sm leading-5 text-foreground/90"
+                    me={actions.me.actor}
+                    text={message.text}
+                  />
+                </CollapsibleBody>
+              ) : (
                 <MessageText
                   className="chat-markdown text-sm leading-5 text-foreground/90"
                   me={actions.me.actor}
                   text={message.text}
                 />
-              </CollapsibleBody>
-            ) : (
-              <MessageText
-                className="chat-markdown text-sm leading-5 text-foreground/90"
-                me={actions.me.actor}
-                text={message.text}
-              />
-            )}
-            {grouped && message.editedAt ? <EditedMark at={message.editedAt} /> : null}
-          </div>
-        )}
-        {/* Outside CollapsibleBody, so "Show more" never hides a long opening post's files.
+              )}
+              {grouped && message.editedAt ? <EditedMark at={message.editedAt} /> : null}
+            </div>
+          )}
+          {/* Outside CollapsibleBody, so "Show more" never hides a long opening post's files.
             While the message is edited, its files show as chips in the editor's tray. */}
-        {files.length > 0 && !hideBody && !editing ? (
-          <AttachmentList
-            message={message}
-            messageLink={pending ? undefined : () => actions.linkTo(message)}
-          />
-        ) : null}
-        {!deleted && !hideBody && visibleLabels(message.labels).length > 0 ? (
-          <LabelChips className="mt-1" labels={message.labels} />
-        ) : null}
-        {deleted ? null : (
-          <Reactions className={collapsible ? "mt-1.5" : undefined} message={message} />
-        )}
-      </div>
+          {files.length > 0 && !hideBody && !editing ? (
+            <AttachmentList
+              message={message}
+              messageLink={pending ? undefined : () => actions.linkTo(message)}
+            />
+          ) : null}
+          {!deleted && !hideBody && visibleLabels(message.labels).length > 0 ? (
+            <LabelChips className="mt-1" labels={message.labels} />
+          ) : null}
+          {deleted ? null : (
+            <Reactions className={collapsible ? "mt-1.5" : undefined} message={message} />
+          )}
+        </div>
+      </ListTooltipSide>
       {tools ? (
         <MessageToolbar
           message={message}

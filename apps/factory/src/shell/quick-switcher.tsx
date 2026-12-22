@@ -86,11 +86,17 @@ import { nextTheme, themeLabel } from "./theme-choice";
 export function QuickSwitcher({
   open,
   initialQuery,
+  opening,
   onOpenChange,
 }: {
   open: boolean;
   /** Text already in the box when it opens. */
   initialQuery: string;
+  /**
+   * Which opening this is (switcher-state.ts): a new one starts the content afresh, even while
+   * the last one is still closing.
+   */
+  opening: number;
   onOpenChange: (open: boolean) => void;
 }) {
   // A task action that opens a menu waits until the switcher has finished closing, and the
@@ -109,11 +115,14 @@ export function QuickSwitcher({
       {/* Offset T3's viewport padding to 160px at 900px; retain at least 16px on short screens. */}
       <CommandDialogPopup
         aria-label="Search"
+        // switcher-state.ts SWITCHER_ATTRIBUTE: Mod+K while it closes keeps focus's way back.
+        data-quick-switcher=""
         className="sm:mt-[calc(max(16px,min(160px,17.777778vh))-max(min(25vh,calc(90vh-26.25rem)),10vh))] max-h-[min(80dvh,564px)] max-w-[560px]"
         {...(afterClose ? { finalFocus: false } : {})}
       >
         <SwitcherContent
           initialQuery={initialQuery}
+          key={opening}
           onClose={(then) => {
             if (then) setAfterClose(() => then);
             onOpenChange(false);
