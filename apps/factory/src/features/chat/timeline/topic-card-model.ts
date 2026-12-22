@@ -74,10 +74,11 @@ function codeLine(line: string): string {
 
 /**
  * A line that only opens or closes a code fence, as text: "```ts" typed after Shift+Enter stays in
- * its paragraph, and the composer stores it escaped ("\\`\\`\\`ts"). A trailing hard break
- * (two spaces or a backslash) may follow.
+ * its paragraph (or list item), and the composer stores it escaped ("\\`\\`\\`ts"). Its info
+ * string may hold spaces ("```ts title"), not backticks. A trailing hard break (two spaces or a
+ * backslash) may follow.
  */
-const FENCE_LINE = /^ {0,3}(?:(?:\\?`){3,}|(?:\\?~){3,})[\w+#.-]*(?: *|\\)$/;
+const FENCE_LINE = /^ {0,3}(?:(?:\\?`){3,}|(?:\\?~){3,})(?: *[^`\s][^`]*)?(?: *|\\)$/;
 const HARD_BREAK = /(?: {2,}|\\)$/;
 
 /**
@@ -148,7 +149,9 @@ export function previewMarkdown(text: string, title: string): TopicPreview {
                 (part) => part.type !== "list" && part.type !== "checkbox" && part.type !== "space",
               )
               .map((part) =>
-                part.type === "text" ? withoutImages(part).trim() : blockOf(part, false),
+                part.type === "text"
+                  ? withoutFenceLines(withoutImages(part).trim().split("\n")).join("\n").trim()
+                  : blockOf(part, false),
               )
               .filter(Boolean)
               .join(item.loose ? "\n\n" : "\n");

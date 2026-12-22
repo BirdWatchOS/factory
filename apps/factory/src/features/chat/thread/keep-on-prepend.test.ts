@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { replyToHold } from "./keep-on-prepend";
+import { changedAbove, replyToHold } from "./keep-on-prepend";
 
 const head = (keys: string[], above = "/") => ({ above, keys });
 
@@ -44,5 +44,28 @@ describe("the reply held still when the list changes above the replies", () => {
       replyToHold(head(["400", "401"]), head(["399", "400", "401"]), ["root", "400", "401"]),
     ).toBe("401");
     expect(replyToHold(head(["400", "401"]), head(["399", "400", "401"]), ["root"])).toBeNull();
+  });
+});
+
+describe("whether the list changed above its replies", () => {
+  it("is true for older replies landing and for a change above the replies", () => {
+    expect(changedAbove(head(["400", "401"]), head(["399", "400", "401"]))).toBe(true);
+    expect(changedAbove(head(["400"]), head(["400"], "retry/"))).toBe(true);
+  });
+
+  it("is false for newer replies, pages let go from the top and new windows", () => {
+    expect(changedAbove(head(["400"]), head(["400", "401"]))).toBe(false);
+    expect(changedAbove(head(["1", "2", "3"]), head(["3"]))).toBe(false);
+    expect(changedAbove(head(["1", "2"]), head(["8", "9"]))).toBe(false);
+    expect(changedAbove(head([]), head(["1"]))).toBe(false);
+  });
+
+  // KeepOnPrepend then measures the rows on screen itself: the scroller's list can still be empty.
+  it("can change while the scroller's list of items on screen names no reply", () => {
+    const before = head(["400", "401"]);
+    const after = head(["399", "400", "401"]);
+    expect(changedAbove(before, after)).toBe(true);
+    expect(replyToHold(before, after, [])).toBeNull();
+    expect(replyToHold(before, after, ["400", "401"])).toBe("401");
   });
 });

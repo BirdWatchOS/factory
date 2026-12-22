@@ -309,6 +309,16 @@ describe("structural Markdown previews", () => {
       "Wide:\\\nx = 1",
     );
     expect(previewMarkdown("\\`\\`\\`", "Topic").markdown).toBe("");
+    // An info string with a space, and a fence typed in a list item or a quote.
+    expect(
+      previewMarkdown('x  \n\\`\\`\\`ts title="a.ts"  \ny  \n\\`\\`\\`', "Topic").markdown,
+    ).toBe("x  \ny");
+    expect(previewMarkdown("- \\`\\`\\`ts  \n  const a = 1  \n  \\`\\`\\`", "Topic").markdown).toBe(
+      "- const a = 1",
+    );
+    expect(previewMarkdown("> \\`\\`\\`ts  \n> const a = 1  \n> \\`\\`\\`", "Topic").markdown).toBe(
+      "> const a = 1",
+    );
     // Backticks inside a line are the author's words.
     expect(previewMarkdown("Use \\`\\`\\` to fence", "Topic").markdown).toBe(
       "Use \\`\\`\\` to fence",

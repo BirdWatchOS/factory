@@ -1073,11 +1073,14 @@ function ThreadBody({
             aria-label={direct ? "Messages" : root.task && !root.deleted ? "Task chat" : "Thread"}
             // The shared viewport mask fades 24px under the header, which left a ghost row there.
             // Panels have no top fade (the header's border marks the scroll) and a 12px bottom fade.
+            // The shared viewport's scroll-driven fade animations (theme.css) only feed the mask
+            // this replaces, so they are off: they would restyle the viewport on every scroll frame.
             style={{
               scrollPaddingBottom: PANEL_END_PADDING_PX,
               scrollbarGutter: "stable",
               maskImage: scrollMask,
               WebkitMaskImage: scrollMask,
+              animation: "none",
             }}
             onScroll={(event) => onListScroll(event.currentTarget)}
             // KeepOnPrepend holds the screen still when older replies land.

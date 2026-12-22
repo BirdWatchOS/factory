@@ -26,6 +26,18 @@ export interface ListHead {
 }
 
 /**
+ * Whether the list changed above its replies: older replies landed above the first one (still
+ * loaded, further down), or what sits above them changed. Not a page let go from the top, a new
+ * window or a thread's first page.
+ */
+export function changedAbove(previous: ListHead, next: ListHead): boolean {
+  const previousFirst = previous.keys[0];
+  if (previousFirst === undefined) return false;
+  if (next.keys[0] !== previousFirst) return next.keys.indexOf(previousFirst) > 0;
+  return previous.above !== next.above;
+}
+
+/**
  * The reply to hold still while the list changes above its replies: older replies landed above
  * the first one, or what sits above them changed. The first reply on screen that is still loaded,
  * except a first reply that older ones now precede (the only loaded reply such a page changes),
@@ -36,12 +48,9 @@ export function replyToHold(
   next: ListHead,
   visible: readonly string[],
 ): string | null {
-  const previousFirst = previous.keys[0];
-  if (previousFirst === undefined) return null;
+  if (!changedAbove(previous, next)) return null;
+  const previousFirst = previous.keys[0]!;
   const prepended = next.keys[0] !== previousFirst;
-  // Older replies came in only when the old first one is still there, further down.
-  if (prepended && next.keys.indexOf(previousFirst) <= 0) return null;
-  if (!prepended && previous.above === next.above) return null;
   const was = new Set(previous.keys);
   const loaded = new Set(next.keys);
   const shown = visible.filter((key) => was.has(key) && loaded.has(key));
@@ -65,10 +74,30 @@ function topIn(port: HTMLElement, node: HTMLElement): number {
 
 export class KeepOnPrepend extends Component<KeepOnPrependProps> {
   override getSnapshotBeforeUpdate(previous: KeepOnPrependProps): Held | null {
-    const key = replyToHold(previous.head, this.props.head, previous.visible);
+    const next = this.props.head;
     const port = this.props.viewport.current;
+    if (!port || !changedAbove(previous.head, next)) return null;
+    // The scroller's list of items on screen comes a frame after its observer reports, so it can
+    // still be empty (a cached older page that lands right after the panel opens) or hold no
+    // reply. The replies on screen are then measured here, as the scroller's own restore did.
+    const key =
+      replyToHold(previous.head, next, previous.visible) ??
+      replyToHold(previous.head, next, this.repliesOnScreen(port, previous.head.keys));
     const node = key === null ? null : this.props.rowFor(key);
-    return key !== null && port && node ? { key, top: topIn(port, node) } : null;
+    return key !== null && node ? { key, top: topIn(port, node) } : null;
+  }
+
+  /** The loaded replies whose rows show in the viewport, oldest first. */
+  private repliesOnScreen(port: HTMLElement, keys: readonly string[]): string[] {
+    const { top, bottom } = port.getBoundingClientRect();
+    const shown: string[] = [];
+    for (const key of keys) {
+      const rect = this.props.rowFor(key)?.getBoundingClientRect();
+      if (!rect) continue;
+      if (rect.top >= bottom) break;
+      if (rect.bottom > top) shown.push(key);
+    }
+    return shown;
   }
 
   override componentDidUpdate(
