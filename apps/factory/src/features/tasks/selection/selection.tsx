@@ -43,8 +43,13 @@ interface SelectionState {
   allLoaded: boolean;
   enter: (scope: string | null) => void;
   set: (selection: Selection, roots?: readonly MessageView[], allLoaded?: boolean) => void;
-  /** Keeps only the selected tasks `listed` says are still in the list. */
-  keep: (listed: (id: string) => boolean) => void;
+  /**
+   * Keeps only the selected tasks `listed` says are still in the list, and keeps `seen` (their
+   * copies the cache holds now) for when the cache no longer holds them.
+   */
+  keep: (listed: (id: string) => boolean, seen?: ReadonlyMap<string, MessageView>) => void;
+  /** Keeps these copies of selected tasks, as a change shows them. */
+  remember: (roots: readonly MessageView[]) => void;
   clear: () => void;
 }
 
@@ -69,16 +74,46 @@ export const useSelectionStore = create<SelectionState>()((set) => ({
       }
       return { selection, known, allLoaded };
     }),
-  keep: (listed) =>
+  keep: (listed, seen) =>
     set((state) => {
       const selection = keepListed(state.selection, listed);
-      if (selection === state.selection) return state;
-      const known: Record<string, MessageView> = {};
-      for (const id of selection.ids) if (state.known[id]) known[id] = state.known[id];
+      const known = knownFor(selection.ids, state.known, seen);
+      if (selection === state.selection && known === state.known) return state;
       return { selection, known };
+    }),
+  remember: (roots) =>
+    set((state) => {
+      const known = knownFor(
+        state.selection.ids,
+        state.known,
+        new Map(roots.map((root) => [root.id, root])),
+      );
+      return known === state.known ? state : { known };
     }),
   clear: () => set({ selection: NO_SELECTION, known: {}, allLoaded: false }),
 }));
+
+/**
+ * The copies kept for `ids`: from `seen` when it has one, else as kept before. The same object when
+ * nothing changes.
+ */
+function knownFor(
+  ids: readonly string[],
+  before: Record<string, MessageView>,
+  seen: ReadonlyMap<string, MessageView> = new Map(),
+): Record<string, MessageView> {
+  const known: Record<string, MessageView> = {};
+  let count = 0;
+  let changed = false;
+  for (const id of ids) {
+    const root = seen.get(id) ?? before[id];
+    if (!root) continue;
+    known[id] = root;
+    count += 1;
+    if (root !== before[id]) changed = true;
+  }
+  return changed || count !== Object.keys(before).length ? known : before;
+}
 
 /** The selected task IDs, in the order they were selected. */
 export function useSelectedIds(): readonly string[] {
@@ -129,12 +164,14 @@ export function useKeepListed(
       const current = listRef.current;
       const shown = new Set(current?.isConnected ? rowOrder(current) : []);
       const copies = findMessages(cacheStore(queryClient), board, new Set(selection.ids));
+      // The copies are kept too: a change can move a selected task out of every loaded list
+      // (into a group not loaded yet), and the selection still knows it then.
       keep((id) => {
         const root = copies.get(id) ?? known[id];
         if (!root?.task || root.deleted) return false;
         if (shown.has(id)) return true;
         return matches.current ? matches.current(root) !== false : false;
-      });
+      }, copies);
     };
     const schedule = () => {
       if (frame === null) frame = window.requestAnimationFrame(prune);
@@ -388,7 +425,8 @@ export function useRowSelection(root: MessageView, enabled: boolean) {
 
 /**
  * A row's selection checkbox: shown on hover and focus, on every row while any row is selected,
- * and always on a touch screen, which has no hover. `group` is the row's Tailwind group name.
+ * and always on a touch screen or at phone width, which have no hover. `group` is the row's
+ * Tailwind group name.
  */
 export function SelectionCheckbox({
   label,
@@ -409,7 +447,7 @@ export function SelectionCheckbox({
         "relative z-10 flex size-5 shrink-0 items-center justify-center",
         !any &&
           !selected &&
-          "opacity-0 group-hover/select:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100",
+          "opacity-0 group-hover/select:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100 max-sm:opacity-100",
         className,
       )}
     >

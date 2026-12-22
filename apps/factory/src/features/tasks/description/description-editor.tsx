@@ -74,8 +74,10 @@ import {
   looksLikeDescriptionMarkdown,
   normalizeDescription,
   parseDescription,
+  refreshFileImages,
   validDoc,
 } from "./extensions";
+import { descriptionImageUrl } from "./description-view";
 import { createFileInserter, type FileInserter } from "./file-image";
 import { mergeDescriptions } from "./merge";
 import { filterSlashItems, type SlashStorage } from "./slash-menu";
@@ -134,6 +136,8 @@ export interface DescriptionEditorProps {
   server: DescriptionView;
   /** The task root's files, so a new one is refused past the task's file limit. */
   files: readonly string[];
+  /** The task's files whose preview is ready: their images load it, as the read-only view's do. */
+  previews: readonly string[];
   /** Put the caret in at once (the person clicked or tabbed in), or null to load quietly. */
   entry: DescriptionEntry | null;
   /** Shown until the editor has drawn its first frame (the read-only view). */
@@ -634,11 +638,26 @@ export function PhoneToolbar({
 
 // ---------- the editor ----------
 
+/** Draws the images again, after the composition (an accent, Japanese input) when one is open. */
+function refreshImagesWhenIdle(editor: Editor): void {
+  if (editor.isDestroyed) return;
+  if (!editor.view.composing) {
+    refreshFileImages(editor);
+    return;
+  }
+  editor.view.dom.addEventListener(
+    "compositionend",
+    () => setTimeout(() => refreshImagesWhenIdle(editor), 0),
+    { once: true },
+  );
+}
+
 export default function DescriptionEditor({
   board,
   id,
   server,
   files,
+  previews,
   entry,
   fallback,
   onStatus,
@@ -665,16 +684,42 @@ export default function DescriptionEditor({
   const saver = useRef<DescriptionSaver | null>(null);
   const inserter = useRef<FileInserter | null>(null);
   const filesRef = useRef(files);
+  const previewsRef = useRef(previews);
+  // Files uploaded in this editor: the task carries them once a save sends them, before its files
+  // list says so.
+  const uploadedHere = useRef(new Set<string>());
   const filesOn = useRef(filesEnabled);
   const lastHint = useRef(0);
   const dropAt = useRef<number | null>(null);
   const entered = useRef(false);
   const editorRef = useRef<Editor | null>(null);
   useEffect(() => {
+    // A live update of the task passes a new list with the same files: nothing is drawn again.
+    const changed =
+      files.length !== filesRef.current.length ||
+      files.some((file, index) => file !== filesRef.current[index]);
     filesRef.current = files;
+    previewsRef.current = previews;
     filesOn.current = filesEnabled;
-  }, [files, filesEnabled]);
+    if (!changed) return;
+    // The task's files changed (one was removed from the task): its images are drawn again.
+    const current = editorRef.current;
+    if (current) refreshImagesWhenIdle(current);
+  }, [files, previews, filesEnabled]);
 
+  // An image of a file removed from the task shows as its name, as the read-only view shows it. A
+  // file uploaded here counts from the moment its image goes in: the inserter lists it as added
+  // before it puts the image in the text.
+  const carried = useStableCallback(
+    (file: string) =>
+      filesRef.current.includes(file) ||
+      uploadedHere.current.has(file) ||
+      (inserter.current?.added().includes(file) ?? false),
+  );
+  // The same picture as the read-only view's: the preview once it is ready.
+  const imageSource = useStableCallback((file: string) =>
+    descriptionImageUrl(file, previewsRef.current.includes(file)),
+  );
   const status = useStableCallback(onStatus);
   const saved = useStableCallback(onSaved);
   const leave = useStableCallback(onLeave);
@@ -697,6 +742,8 @@ export default function DescriptionEditor({
         placeholder: () => "Add description…",
         trigger,
         taskStatus: (task) => cachedTaskStatus(queryClient, board, task),
+        carried,
+        imageSource,
       }),
       editorProps: {
         attributes: {
@@ -766,7 +813,10 @@ export default function DescriptionEditor({
         board,
         id,
         existing: () => filesRef.current,
-        onAdded: () => saver.current?.change(),
+        onAdded: () => {
+          for (const file of inserter.current?.added() ?? []) uploadedHere.current.add(file);
+          saver.current?.change();
+        },
       });
       saver.current = new DescriptionSaver({
         board,

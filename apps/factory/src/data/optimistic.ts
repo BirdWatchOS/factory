@@ -914,10 +914,42 @@ export function taskPagesAfterUpdate(
 }
 
 /**
- * The rows a `tasks` query not loaded yet would show, from the task lists already loaded: each
- * task that fits its filters (the text search and channel only when the server listed the task
- * under the same ones), the newest copy of each, in the query's order. A task group a change to
- * many tasks at once just filled shows its rows from these while its own page loads.
+ * Each task a change in this tab moved, as it showed it last, by board and id, with the lists the
+ * server had put it in. A task that leaves every loaded list (Todo was loaded, In Review was not)
+ * is still here, so the group it now fits shows it at once (cachedTasksFor). Forgotten once this
+ * tab's writes have answered and the lists were fetched again (data/writes.ts).
+ */
+const movedTasks = new Map<string, Map<string, { summary: Summary; listed: TasksQueryArgs[] }>>();
+
+function noteMovedTask(board: string, summary: Summary, listed: TasksQueryArgs[]): void {
+  let tasks = movedTasks.get(board);
+  if (!tasks) {
+    tasks = new Map();
+    movedTasks.set(board, tasks);
+  }
+  const before = tasks.get(summary.root.id);
+  tasks.set(summary.root.id, {
+    summary,
+    listed: listed.length > 0 ? listed : (before?.listed ?? []),
+  });
+}
+
+/** Forgets the tasks changes moved: the lists hold them as the server has them now. */
+export function forgetMovedTasks(): void {
+  movedTasks.clear();
+}
+
+/** Forgets one moved task: it was deleted, so no group shows it again. */
+function forgetMovedTask(board: string, id: string): void {
+  movedTasks.get(board)?.delete(id);
+}
+
+/**
+ * The rows a `tasks` query not loaded yet would show, from the task lists already loaded and the
+ * tasks a change in this tab moved: each task that fits its filters (the text search and channel
+ * only when the server listed the task under the same ones), the newest copy of each, in the
+ * query's order. A task group a change just filled shows its rows from these while its own page
+ * loads.
  */
 export function cachedTasksFor(
   store: OptimisticLocalStore,
@@ -925,21 +957,34 @@ export function cachedTasksFor(
   me: Actor,
 ): Summary[] {
   const found = new Map<string, { summary: Summary; known: boolean }>();
+  const add = (summary: Summary, same: boolean) => {
+    const had = found.get(summary.root.id);
+    const newer =
+      !had ||
+      summary.root.version > had.summary.root.version ||
+      (summary.root.version === had.summary.root.version &&
+        summary.root.revision > had.summary.root.revision);
+    found.set(summary.root.id, {
+      summary: newer ? summary : had.summary,
+      known: same || (had?.known ?? false),
+    });
+  };
   for (const { args: listed, value } of store.getAllQueries(api.board.tasks)) {
     if (!value || listed.board !== args.board) continue;
     const same = sameServerFilters(listed, args);
-    for (const summary of value.tasks) {
-      const had = found.get(summary.root.id);
-      const newer =
-        !had ||
-        summary.root.version > had.summary.root.version ||
-        (summary.root.version === had.summary.root.version &&
-          summary.root.revision > had.summary.root.revision);
-      found.set(summary.root.id, {
-        summary: newer ? summary : had.summary,
-        known: same || (had?.known ?? false),
-      });
-    }
+    for (const summary of value.tasks) add(summary, same);
+  }
+  // A moved task a loaded list still holds is there as the change made it already. Any other
+  // shows as its newest loaded copy (a thread's), when there is one: a failed change put that
+  // back, or a delete marked it; else as the change left it.
+  for (const { summary, listed } of movedTasks.get(args.board)?.values() ?? []) {
+    if (found.has(summary.root.id)) continue;
+    const root = findMessage(store, args.board, summary.root.id) ?? summary.root;
+    if (root.deleted || !root.task) continue;
+    add(
+      root === summary.root ? summary : { ...summary, root },
+      listed.some((other) => sameServerFilters(other, args)),
+    );
   }
   const rows = [...found.values()]
     .filter(
@@ -1042,6 +1087,7 @@ export function patchTaskEverywhere(
     families.set(key, [...(families.get(key) ?? []), { args, value }]);
     if (value.tasks.some((s) => s.root.id === id)) listedIn.push(args);
   }
+  noteMovedTask(board, summary, listedIn);
   for (const pages of families.values()) {
     const args = pages[0]!.args;
     const known = listedIn.some((listed) => sameServerFilters(listed, args));
@@ -1140,6 +1186,7 @@ export function removeMessageEverywhere(
     patchTaskEverywhere(store, board, id, { status: "canceled" }, me, now);
   }
   patchMessageEverywhere(store, board, id, (m) => (m.deleted ? m : deletedMessage(m, me, now)));
+  forgetMovedTask(board, id);
   if (found?.re === null) {
     eachBoardQuery(store, MESSAGE_QUERIES, board, (value) =>
       mapThreadSummaries(value, id, (summary) => ({
