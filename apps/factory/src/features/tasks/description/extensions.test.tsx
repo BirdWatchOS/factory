@@ -2,9 +2,11 @@
 // in as, Markdown it does not model comes back exactly as written, other people's text loads
 // without joining the undo history, and the shortcuts type the blocks. The editor runs headless,
 // as in the composer's tests.
+import { RichMarkdown } from "@birdwatch/factory-ui/src/components/markdown";
 import { Editor, type JSONContent } from "@tiptap/core";
 import { Selection } from "@tiptap/pm/state";
 import type { DecorationSet } from "@tiptap/pm/view";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it } from "vitest";
 
 import type { TaskStatus } from "~/components/task-status";
@@ -67,6 +69,9 @@ const ROUND_TRIP: Array<[string, string]> = [
   ["numbered list", "1. one\n2. two"],
   ["checklist", "- [ ] open\n- [x] done"],
   ["nested checklist", "- [ ] parent\n  - [x] child"],
+  ["bulleted list then a checklist", "- one\n- two\n\n* [ ] open\n* [x] done"],
+  ["checklist then a bulleted list", "- [ ] open\n\n* one"],
+  ["three lists in a row", "- one\n\n* [ ] open\n\n- two"],
   ["code block", "```ts\nconst a = 1;\n```"],
   ["quote", "> quoted"],
   ["divider", "above\n\n---\n\nbelow"],
@@ -121,6 +126,56 @@ describe("the description's Markdown", () => {
   it("normalizes stored text the way the editor writes it", () => {
     const editor = makeEditor();
     expect(normalizeDescription(editor, "* one\n* two")).toBe("- one\n- two");
+  });
+
+  it("writes a checklist after a bulleted list so every Markdown reader sees two lists", () => {
+    const editor = makeEditor();
+    editor.commands.setContent({
+      type: "doc",
+      content: [
+        {
+          type: "bulletList",
+          content: ["first bullet", "second bullet"].map((text) => ({
+            type: "listItem",
+            content: [{ type: "paragraph", content: [{ type: "text", text }] }],
+          })),
+        },
+        {
+          type: "taskList",
+          content: ["first item", "second item"].map((text) => ({
+            type: "taskItem",
+            attrs: { checked: false },
+            content: [{ type: "paragraph", content: [{ type: "text", text }] }],
+          })),
+        },
+        { type: "paragraph", content: [{ type: "text", text: "After" }] },
+      ],
+    });
+    const markdown = getDescriptionMarkdown(editor);
+    expect(markdown).toBe(
+      "- first bullet\n- second bullet\n\n* [ ] first item\n* [ ] second item\n\nAfter",
+    );
+    // The read-only view draws the two lists the editor holds.
+    const html = renderToStaticMarkup(
+      <RichMarkdown origin="https://factory.test" renderMention={(actor) => actor}>
+        {markdown}
+      </RichMarkdown>,
+    );
+    expect(html.match(/<ul/g)).toHaveLength(2);
+    expect(html).toMatch(
+      /<ul[^>]*>\s*<li[^>]*>first bullet<\/li>\s*<li[^>]*>second bullet<\/li>\s*<\/ul>/,
+    );
+    // And the editor reads them back as two lists.
+    expect(
+      makeEditor(markdown)
+        .getJSON()
+        .content?.map((node) => node.type),
+    ).toEqual(["bulletList", "taskList", "paragraph"]);
+  });
+
+  it("writes text saved as one list of bullets and checklist items as two", () => {
+    const editor = makeEditor();
+    expect(normalizeDescription(editor, "- a\n\n- [ ] b")).toBe("- a\n\n* [ ] b");
   });
 
   it("finds a pasted table, which it keeps as written", () => {

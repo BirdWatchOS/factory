@@ -143,6 +143,23 @@ describe("checklists", () => {
     expect(html).toContain('aria-label="Ship it"');
     expect(html).toContain('aria-label="nested"');
   });
+
+  it("split a list where its items turn into checklist items, as the editor holds them", () => {
+    for (const text of ["- a\n- b\n\n- [ ] c\n- [x] d", "- a\n- [ ] c\n- b"]) {
+      const html = rich(text);
+      const lists = [...html.matchAll(/<ul([^>]*)>([\s\S]*?)<\/ul>/g)];
+      expect(lists.length).toBe(text.includes("- b\n\n") ? 2 : 3);
+      for (const [, attributes, items] of lists) {
+        const tasks = items?.includes("task-list-item") ?? false;
+        // Every item of a list is of one kind, and only a checklist has the checklist class.
+        const count = (items?.match(/<li /g) ?? []).length;
+        expect((items?.match(/<li [^>]*task-list-item/g) ?? []).length).toBe(tasks ? count : 0);
+        expect(attributes?.includes("contains-task-list")).toBe(tasks);
+      }
+    }
+    // A checklist alone stays one list.
+    expect(rich("- [ ] a\n- [x] b").match(/<ul/g)).toHaveLength(1);
+  });
 });
 
 describe("line breaks", () => {

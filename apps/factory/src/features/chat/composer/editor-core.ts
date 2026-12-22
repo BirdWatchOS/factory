@@ -2,7 +2,8 @@
 // editor and the tests build the same editor from here. Text goes in and out as Markdown;
 // mentions are chips stored as @[actor]; `:` and @ open menus; Enter sends.
 // After t3code@cba2f06 apps/web/src/components/ComposerPromptEditorTiptap.tsx.
-import type { Editor, Extensions } from "@tiptap/core";
+import { type Editor, type Extensions, InputRule, type JSONContent } from "@tiptap/core";
+import CodeBlock from "@tiptap/extension-code-block";
 import { Placeholder } from "@tiptap/extensions";
 import { Markdown } from "@tiptap/markdown";
 import type { Node as PMNode } from "@tiptap/pm/model";
@@ -21,6 +22,45 @@ const ComposerMarkdown = Markdown.extend({
     this.parent?.(event);
     if (this.editor.markdown) applyTidyEscaping(this.editor.markdown);
   },
+});
+
+/** "```" or "```ts", then a space, typed on a new line after a line break (Shift+Enter). */
+const FENCE_AFTER_BREAK = /```([a-z]+)?\s$/;
+
+/** A code block's Markdown: a last line of "```" only closed the block, so it is not code. */
+export function renderComposerCodeBlock(
+  node: JSONContent,
+  h: { renderChildren: (nodes: JSONContent[]) => string },
+): string {
+  const language = typeof node.attrs?.language === "string" ? node.attrs.language : "";
+  const code = node.content ? h.renderChildren(node.content).replace(/(?:^|\n)```$/, "") : "";
+  return [`\`\`\`${language}`, code, "```"].join("\n");
+}
+
+/**
+ * Code blocks as StarterKit's, and also typed after a line break, as in Slack: "line", Shift+Enter,
+ * "```ts " puts a code block under the paragraph. A last line of "```" (the person closing the
+ * block) is left out of the Markdown, so the block still posts as one.
+ */
+const ComposerCodeBlock = CodeBlock.extend({
+  addInputRules() {
+    return [
+      ...(this.parent?.() ?? []),
+      new InputRule({
+        find: FENCE_AFTER_BREAK,
+        handler: ({ state, range, match, chain }) => {
+          if (state.doc.resolve(range.from).nodeBefore?.type.name !== "hardBreak") return null;
+          const language = match[1];
+          chain()
+            .deleteRange({ from: range.from - 1, to: range.to })
+            .splitBlock()
+            .setCodeBlock(language ? { language } : undefined)
+            .run();
+        },
+      }),
+    ];
+  },
+  renderMarkdown: renderComposerCodeBlock,
 });
 
 /**
@@ -55,6 +95,7 @@ export function composerExtensions(config: ComposerExtensionConfig): Extensions 
     StarterKit.configure({
       heading: { levels: [1, 2, 3, 4, 5, 6] },
       underline: false,
+      codeBlock: false,
       link: {
         openOnClick: false,
         autolink: false,
@@ -62,6 +103,7 @@ export function composerExtensions(config: ComposerExtensionConfig): Extensions 
         defaultProtocol: "https",
       },
     }),
+    ComposerCodeBlock,
     ComposerMarkdown,
     Placeholder.configure({ placeholder: () => config.placeholder() }),
     createMention(config.trigger),

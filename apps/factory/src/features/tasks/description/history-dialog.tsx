@@ -1,9 +1,13 @@
 // Description history (D153): the task "···" menu's Description history, or a click on "Edited 5 min
 // ago by Maya". Newest first; each row says who, when and what kind ("Restored from 3 Dec",
-// "Unsaved draft"). The picked version shows read-only beside the words it changed from the one
-// before it (tabs at phone width). Restore saves its text and files as a new version; board
-// owners may delete a version (for a pasted secret), except the first and the current one.
+// "Unsaved draft"). The picked version shows read-only beside the version before it (tabs at phone
+// width), both drawn as the description is, as in Linear's history: "This version" marks the
+// blocks it added or changed in green, and "Before" marks the blocks it removed or changed in red.
+// A list is compared item by item, so a ticked box marks only its own item. Restore saves its
+// text and files as a new version; board owners may delete a version (for a pasted secret), except
+// the first and the current one.
 import { AppModal, AppModalClose } from "@birdwatch/factory-ui/src/components/app-modal";
+import { markdownBlocks } from "@birdwatch/factory-ui/src/components/markdown";
 import { toastManager } from "@birdwatch/factory-ui/src/components/toast";
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
 import { Button } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/button";
@@ -21,9 +25,9 @@ import { api, type FunctionReturnType } from "~/lib/api";
 import { errorText } from "~/lib/board";
 import { formatFull, useTimeZone } from "~/lib/time";
 
-import { TwoTexts, WordDiff } from "./conflict-dialog";
+import { TwoTexts } from "./conflict-dialog";
 import { DescriptionView } from "./description-view";
-import { wordChanges } from "./merge";
+import { blockRuns } from "./merge";
 
 export type VersionView = FunctionReturnType<
   typeof api.taskDescription.versions
@@ -56,6 +60,58 @@ export function versionLabel(
             timeZone: zone,
           })}`;
   }
+}
+
+type ViewProps = Omit<Parameters<typeof DescriptionView>[0], "text" | "className">;
+
+/**
+ * A version drawn as the description is, with the blocks the other version does not have marked:
+ * added (this version's new or changed blocks) or removed (the earlier version's blocks this
+ * version removed or changed). Without the other version, the text alone.
+ */
+function MarkedVersion({
+  text,
+  other,
+  mark,
+  view,
+}: {
+  text: string;
+  other: string | null;
+  mark: "added" | "removed";
+  view: ViewProps;
+}) {
+  if (other === null || text.trim() === "") return <DescriptionView {...view} text={text} />;
+  const runs = blockRuns(text, other, markdownBlocks);
+  return (
+    <div className="flex flex-col gap-2">
+      {runs.map((run, index) => {
+        // Blank lines alone draw nothing (DescriptionView would say "No description.").
+        if (run.text.trim() === "") return null;
+        const body = <DescriptionView {...view} text={run.text} />;
+        if (!run.changed) {
+          // oxlint-disable-next-line react/no-array-index-key -- a run's place is its identity
+          return <div key={index}>{body}</div>;
+        }
+        const Mark = mark === "added" ? "ins" : "del";
+        return (
+          <Mark
+            className={cn(
+              "-mx-1.5 block rounded-md border-s-2 px-1.5 py-0.5 no-underline",
+              // --row-bg repeats the tint for a code block's line numbers (chat.css).
+              mark === "added"
+                ? "border-success bg-success/10 [--row-bg:color-mix(in_oklab,var(--success)_10%,transparent)]"
+                : "border-destructive bg-destructive/10 [--row-bg:color-mix(in_oklab,var(--destructive)_10%,transparent)]",
+            )}
+            // oxlint-disable-next-line react/no-array-index-key -- a run's place is its identity
+            key={index}
+          >
+            <span className="sr-only">{mark === "added" ? "Added: " : "Removed: "}</span>
+            {body}
+          </Mark>
+        );
+      })}
+    </div>
+  );
 }
 
 export function HistoryDialog({
@@ -161,6 +217,7 @@ export function HistoryDialog({
 
   const who = (actor: string) => authorDisplay(actor, names).name;
   const single = list.isSuccess && versions.length <= 1;
+  const view: ViewProps = { at, board, author, files, me };
 
   return (
     <AppModal label="Description history" onOpenChange={onOpenChange} open={open} size="panel">
@@ -229,13 +286,11 @@ export function HistoryDialog({
                 left={{
                   label: "This version",
                   body: (
-                    <DescriptionView
-                      at={at}
-                      board={board}
-                      author={author}
-                      files={files}
-                      me={me}
+                    <MarkedVersion
+                      mark="added"
+                      other={before ? (beforeText ?? null) : null}
                       text={selectedText}
+                      view={view}
                     />
                   ),
                 }}
@@ -245,7 +300,12 @@ export function HistoryDialog({
                     beforeText === undefined ? (
                       <Spinner />
                     ) : (
-                      <WordDiff changes={wordChanges(beforeText, selectedText)} />
+                      <MarkedVersion
+                        mark="removed"
+                        other={selectedText}
+                        text={beforeText}
+                        view={view}
+                      />
                     )
                   ) : (
                     <p className="text-sm text-muted-foreground">The first version.</p>

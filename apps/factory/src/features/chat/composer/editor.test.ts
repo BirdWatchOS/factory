@@ -98,6 +98,14 @@ function inline(editor: Editor, block = 0): Array<[string, string, string[]]> {
   ]);
 }
 
+/** The document's blocks by type, without the empty paragraph the editor keeps after a code block. */
+function blocks(editor: Editor): string[] {
+  const content = editor.getJSON().content ?? [];
+  const last = content.at(-1);
+  const trailing = last?.type === "paragraph" && !last.content?.length && content.length > 1;
+  return (trailing ? content.slice(0, -1) : content).map((node) => node.type ?? "");
+}
+
 /** Saves the text as a draft does, then loads it into a fresh editor. */
 function reload(editor: Editor): Editor {
   return makeEditor(serializeDoc(editor, editor.state.doc));
@@ -186,6 +194,59 @@ describe("typing", () => {
     typeText(editor, "let b = 2;");
     expect(sent).toEqual([]);
     expect(getComposerMarkdown(editor)).toBe("```ts\nlet a = 1;\nlet b = 2;\n```");
+  });
+
+  it("starts a code block on a new line after Shift+Enter, and closes it with ```", () => {
+    const sent: string[] = [];
+    const editor = makeEditor("", sent);
+    typeText(editor, "Look at this:");
+    press(editor, "Enter", { shift: true });
+    typeText(editor, "```ts");
+    press(editor, "Enter", { shift: true });
+    typeText(editor, "const a = 1;");
+    press(editor, "Enter", { shift: true });
+    typeText(editor, "```");
+    // Posting right after the closing fence keeps it out of the code.
+    expect(press(editor, "Enter", { ctrl: true })).toBe(true);
+    expect(sent).toEqual(["Look at this:\n\n```ts\nconst a = 1;\n```"]);
+    expect(blocks(editor)).toEqual(["paragraph", "codeBlock"]);
+
+    // Shift+Enter after the closing fence leaves the block for a new line.
+    press(editor, "Enter", { shift: true });
+    typeText(editor, "after");
+    expect(getComposerMarkdown(editor)).toBe("Look at this:\n\n```ts\nconst a = 1;\n```\n\nafter");
+  });
+
+  it("starts a code block from ``` and a space on a new line after Shift+Enter", () => {
+    const editor = makeEditor();
+    typeText(editor, "first");
+    press(editor, "Enter", { shift: true });
+    typeText(editor, "second");
+    press(editor, "Enter", { shift: true });
+    typeText(editor, "```js let a = 1;");
+    expect(blocks(editor)).toEqual(["paragraph", "codeBlock"]);
+    expect(
+      ["first  \nsecond", "first\\\nsecond"].map(
+        (lines) => `${lines}\n\n\`\`\`js\nlet a = 1;\n\`\`\``,
+      ),
+    ).toContain(getComposerMarkdown(editor));
+  });
+
+  it("keeps ``` in the middle of a line as text", () => {
+    const editor = makeEditor();
+    typeText(editor, "use ```ts here");
+    expect(blocks(editor)).toEqual(["paragraph"]);
+  });
+
+  it("turns a block holding only ``` back into a paragraph on Enter", () => {
+    const sent: string[] = [];
+    const editor = makeEditor("", sent);
+    typeText(editor, "```");
+    press(editor, "Enter");
+    typeText(editor, "```");
+    expect(press(editor, "Enter")).toBe(true);
+    expect(sent).toEqual([]);
+    expect(blocks(editor)).toEqual(["paragraph"]);
   });
 
   it("makes lists and quotes", () => {
