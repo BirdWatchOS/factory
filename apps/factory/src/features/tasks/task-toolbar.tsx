@@ -64,6 +64,7 @@ import {
 import { TaskStatusGlyph, taskStatusLabel } from "~/components/task-status";
 import { actorName, TASK_STATUS_IDS, type TaskPriority, type TaskStatus } from "~/lib/board";
 
+import { findDraft, findFollow, findQuery, findTyped, findWrote } from "./find-box";
 import { taskQueries } from "./queries";
 import {
   activeFilters,
@@ -255,17 +256,22 @@ export function TaskToolbar({
   const view = search.view ?? "active";
   const sort = search.sort ?? "updated";
   const grouping = search.group ?? "status";
-  // The find box shows what you type, and follows the URL when it changes some other way (Back,
-  // a cleared filter). `seen` is the URL's text when you last typed.
-  const [draft, setDraft] = useState<{ text: string; seen: string | undefined }>({
-    text: search.q ?? "",
-    seen: search.q,
-  });
-  const external = search.q !== draft.seen && (search.q ?? "") !== draft.text.trim();
-  const text = external ? (search.q ?? "") : draft.text;
-  const setText = (value: string) => setDraft({ text: value, seen: search.q });
+  // The find box shows what you type, and follows the URL only when the URL changes some other
+  // way (Back, a cleared filter): a q it wrote stays its own, however late the URL shows it
+  // (find-box.ts). The draft catches up with the URL while rendering.
+  const [draft, setDraft] = useState(() => findDraft(search.q));
+  const followed = findFollow(draft, search.q);
+  if (followed !== draft) setDraft(followed);
+  const text = followed.text;
+  const setText = (value: string) => setDraft((current) => findTyped(current, value));
   const writeText = useDebouncedCallback(
-    (value: string) => onChange({ q: value.trim() || undefined }),
+    (value: string) => {
+      // The box took a change from outside since this was typed: the typing is gone.
+      if (value !== text) return;
+      const q = findQuery(value);
+      setDraft((current) => findWrote(current, q));
+      onChange({ q });
+    },
     { wait: 250 },
   );
   const people = actors.filter((actor) => actor.kind === "person" && !actor.actor.includes("+"));

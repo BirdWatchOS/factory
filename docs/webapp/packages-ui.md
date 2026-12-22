@@ -81,8 +81,10 @@ one's scroll position and keyboard focus. The description editor marks its own c
 the tab stop only while the editor does not have focus: in the editor the caret is how the
 keyboard scrolls a code block. When the editor takes over from the read-only view, its code
 blocks keep the read-only blocks' scroll. A block whose code had keyboard focus gets the caret
-where its code shows, and a block whose Download or Copy button had focus gives focus to the
-editor's same button (`code-carry.ts`).
+where its code shows: at its visible left edge, on the first line from the top of what shows
+that reaches it. A block whose Download or Copy button had focus gives focus to the editor's
+same button (`code-carry.ts`). While the caret moves in a code block, the block scrolls
+sideways to keep it in view (`editor-code-carry.ts`).
 
 ## `src/components/app-modal.tsx`: ours
 

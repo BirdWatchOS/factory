@@ -6,7 +6,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   keepCodeBlocks,
   nodeViewsDrawn,
+  revealCodeCaret,
+  scrollLeftToShow,
   takeOverCode,
+  visibleCodePosition,
   whenNodeViewsDrawn,
 } from "./editor-code-carry";
 
@@ -111,6 +114,7 @@ describe("taking over the read-only view's code", () => {
       },
       dispatch: (tr: string) => log.push(`dispatch ${tr}`),
       focus: () => log.push("focus"),
+      hasFocus: () => false,
       posAtCoords: () => ({ pos: 7 }),
       coordsAtPos: () => ({ left: 10 }),
       posAtDOM: () => 3,
@@ -224,5 +228,102 @@ describe("taking over the code when the editor showed before its node views", ()
     draw();
     fire();
     expect(log).toEqual([]);
+  });
+});
+
+/**
+ * A code block of monospace lines, 8px a letter and 20px a line, in a pre whose box is 300px
+ * wide at left 100, with 16px of padding before the text.
+ */
+function monospace(lines: string[], scrollLeft: number, scrollTop = 0, height = 20 * lines.length) {
+  const starts: number[] = [];
+  let pos = 1;
+  for (const text of lines) {
+    starts.push(pos);
+    pos += text.length + 1;
+  }
+  const x = (column: number) => 100 + 16 + column * 8 - scrollLeft;
+  const pre = {
+    scrollLeft,
+    scrollTop,
+    scrollHeight: 20 * lines.length,
+    getBoundingClientRect: () => ({ top: 0, bottom: height, left: 100, right: 400 }),
+  };
+  const view = {
+    state: { doc: { content: { size: pos + 1 } } },
+    posAtCoords: ({ left, top }: { left: number; top: number }) => {
+      const line = Math.min(lines.length - 1, Math.max(0, Math.floor((top + scrollTop) / 20)));
+      const column = Math.min(lines[line]!.length, Math.max(0, Math.round((left - x(0)) / 8)));
+      return { pos: starts[line]! + column, inside: -1 };
+    },
+    coordsAtPos: (at: number) => {
+      let line = 0;
+      while (line + 1 < starts.length && starts[line + 1]! <= at) line++;
+      const top = line * 20 - scrollTop;
+      return { left: x(at - starts[line]!), right: 0, top, bottom: top + 20 };
+    },
+  };
+  return { pre, view: view as never, starts };
+}
+
+const STYLE = { lineHeight: "20px", paddingTop: "0px" };
+
+describe("the caret in a scrolled code block", () => {
+  it("goes to the visible left edge, not to the letter gap just left of it", () => {
+    const { pre, view, starts } = monospace(["const answer = computeTheAnswer(42); // more"], 64);
+    // The gap nearest the edge (102) is at 100, under it; the next one, at 108, shows.
+    expect(visibleCodePosition(view, pre, STYLE)).toBe(starts[0]! + 7);
+  });
+
+  it("goes to the first line that reaches the edge", () => {
+    const { pre, view, starts } = monospace(["ab", "const answer = computeTheAnswer(42);"], 64);
+    expect(visibleCodePosition(view, pre, STYLE)).toBe(starts[1]! + 7);
+  });
+
+  it("starts from the line at the top of the visible part", () => {
+    const lines = ["const first = 1;", "const second = 2;", "const third = 3;"];
+    const { pre, view, starts } = monospace(lines, 0, 20, 40);
+    expect(visibleCodePosition(view, pre, STYLE)).toBe(starts[1]!);
+  });
+
+  it("has no place when no visible line reaches the edge", () => {
+    const { pre, view } = monospace(["ab", "cd"], 64);
+    expect(visibleCodePosition(view, pre, STYLE)).toBeNull();
+  });
+
+  it("scrolls the code sideways just enough to show the caret", () => {
+    const box = { left: 100, right: 400 };
+    expect(scrollLeftToShow(box, 30, 250)).toBe(30);
+    expect(scrollLeftToShow(box, 30, 410)).toBe(42);
+    expect(scrollLeftToShow(box, 30, 90)).toBe(18);
+    expect(scrollLeftToShow(box, 5, 40)).toBe(0);
+  });
+
+  function caretIn(code: boolean, focused: boolean, scrollLeft: number, caret: number) {
+    const pre = {
+      scrollLeft,
+      getBoundingClientRect: () => ({ top: 0, bottom: 20, left: 100, right: 400 }),
+    };
+    const view = {
+      hasFocus: () => focused,
+      state: { selection: { head: 5, $head: { parent: { type: { spec: { code } } } } } },
+      domAtPos: () => ({ node: { nodeType: 3, parentElement: { closest: () => pre } } }),
+      dom: { contains: () => true },
+      coordsAtPos: () => ({ left: caret }),
+    };
+    revealCodeCaret(view as never);
+    return pre.scrollLeft;
+  }
+
+  it("keeps the caret in view as it moves in the code", () => {
+    // ArrowRight past the right edge, and ArrowLeft past the left one.
+    expect(caretIn(true, true, 30, 405)).toBe(37);
+    expect(caretIn(true, true, 30, 96)).toBe(24);
+    expect(caretIn(true, true, 30, 200)).toBe(30);
+  });
+
+  it("leaves the code alone without focus, or with the caret outside code", () => {
+    expect(caretIn(true, false, 30, 405)).toBe(30);
+    expect(caretIn(false, true, 30, 405)).toBe(30);
   });
 });

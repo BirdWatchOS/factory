@@ -16,6 +16,10 @@
 // change notice with Undo shows (holdUndoNotices), notices wait until it closes: a new toast goes
 // in front of the stack and hides the Undo button of the toast behind it, which on a touch
 // screen cannot be reached until the stack expands.
+//
+// Pressing Undo closes the change notice at once. When the Undo then takes a moment (it waits
+// for the change to be saved, then sends), a notice says it is on its way (UNDO_PENDING_MS), and
+// its result replaces it, so every Undo shows what it did.
 import { toastManager } from "@birdwatch/factory-ui/src/components/toast";
 import { useHotkeys } from "react-hotkeys-hook";
 
@@ -99,6 +103,21 @@ export function holdUndoNotices(): () => void {
   };
 }
 
+/** How long an Undo runs before a notice says it is on its way. */
+export const UNDO_PENDING_MS = 400;
+
+/**
+ * Says an Undo is on its way ("Undoing #12…"), unless a change toast with Undo shows (it would
+ * cover its Undo button). Answers how to close it.
+ */
+function showPendingNotice(title: string): () => void {
+  if (holds.size > 0) return () => {};
+  noticeCount += 1;
+  const id = `${UNDO_NOTICE_ID_PREFIX}${noticeCount}`;
+  toastManager.add({ id, type: "loading", title, timeout: 0 });
+  return () => toastManager.close(id);
+}
+
 /** The notice when an Undo failed in a way the server did not explain. */
 export function undoFailedNotice(error: unknown): UndoNotice {
   return { type: "error", title: `Couldn't undo: ${errorText(error)}` };
@@ -119,6 +138,8 @@ export interface UndoOptions {
   show?: () => (keep: boolean) => void;
   /** Shows the Undo's notice. Default: showUndoNotice. */
   notify?: (notice: UndoNotice) => void;
+  /** What the notice says while the Undo is on its way ("Undoing #12…"). None: no such notice. */
+  pending?: string;
 }
 
 /**
@@ -129,7 +150,7 @@ export interface UndoOptions {
 export function createUndo<Saved>(
   saved: Promise<Saved>,
   undo: (saved: Saved) => Promise<UndoOutcome>,
-  { show, notify = showUndoNotice }: UndoOptions = {},
+  { show, notify = showUndoNotice, pending }: UndoOptions = {},
 ): Undo {
   // The save's own handler shows its error; this copy only waits for it.
   const settled = saved.then(
@@ -140,6 +161,11 @@ export function createUndo<Saved>(
   const run = () => {
     running ??= (async () => {
       const end = show?.();
+      let closePending = () => {};
+      const timer =
+        pending === undefined
+          ? null
+          : setTimeout(() => (closePending = showPendingNotice(pending)), UNDO_PENDING_MS);
       const save = await settled;
       let outcome: UndoOutcome = { notice: null, keep: true };
       if (save.ok) {
@@ -149,6 +175,8 @@ export function createUndo<Saved>(
           outcome = { notice: undoFailedNotice(error), keep: false };
         }
       }
+      if (timer !== null) clearTimeout(timer);
+      closePending();
       end?.(outcome.keep);
       if (outcome.notice) notify(outcome.notice);
     })();

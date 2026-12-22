@@ -29,6 +29,7 @@ import {
   chunks,
   planBulk,
   undoFor,
+  undoingToast,
   undoToast,
 } from "./selection-model";
 import { restoreFocusAfterUndo, trackFocusOutsideToasts } from "../task-keys";
@@ -190,6 +191,7 @@ export function useBulkUpdate(): (
     };
     const undoing = createUndo(saving, (answer) => undo(board, plans, answer), {
       show: showBefore,
+      pending: undoingToast(plans.length),
     });
     // The row focus goes back to after Undo when nothing better is known: the focused row the
     // change moved, else the first task it changed.

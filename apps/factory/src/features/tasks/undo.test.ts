@@ -23,6 +23,7 @@ import {
   showUndoNotice,
   startTaskChange,
   UNDO_NOTICE_ID_PREFIX,
+  UNDO_PENDING_MS,
   type UndoOutcome,
   useUndoKey,
 } from "./undo";
@@ -83,6 +84,46 @@ describe("an Undo", () => {
     ).run();
     expect(notify).toHaveBeenCalledWith({ type: "error", title: "Couldn't undo: You can't." });
     expect(end).toHaveBeenCalledWith(false);
+  });
+
+  it("says it is on its way when it takes a moment, then shows its result in its place", async () => {
+    vi.useFakeTimers();
+    toasts.add.mockClear();
+    toasts.close.mockClear();
+    let save!: (value: number) => void;
+    const saved = new Promise<number>((resolve) => (save = resolve));
+    const notify = vi.fn();
+    const one = createUndo(
+      saved,
+      async () => ({ notice: { type: "success", title: "Undone for #12." }, keep: true }),
+      { notify, pending: "Undoing #12…" },
+    );
+    const running = one.run();
+    await vi.advanceTimersByTimeAsync(UNDO_PENDING_MS);
+    expect(toasts.add).toHaveBeenCalledOnce();
+    const [{ id, type, title }] = toasts.add.mock.calls[0]!;
+    expect([type, title]).toEqual(["loading", "Undoing #12…"]);
+    expect(String(id).startsWith(UNDO_NOTICE_ID_PREFIX)).toBe(true);
+    save(1);
+    await running;
+    expect(toasts.close).toHaveBeenCalledWith(id);
+    expect(notify).toHaveBeenCalledWith({ type: "success", title: "Undone for #12." });
+    vi.useRealTimers();
+  });
+
+  it("shows only its result when it is quick", async () => {
+    vi.useFakeTimers();
+    toasts.add.mockClear();
+    const notify = vi.fn();
+    await createUndo(
+      Promise.resolve(1),
+      async () => ({ notice: { type: "success", title: "Undone for #12." }, keep: true }),
+      { notify, pending: "Undoing #12…" },
+    ).run();
+    await vi.advanceTimersByTimeAsync(UNDO_PENDING_MS * 2);
+    expect(toasts.add).not.toHaveBeenCalled();
+    expect(notify).toHaveBeenCalledOnce();
+    vi.useRealTimers();
   });
 });
 
