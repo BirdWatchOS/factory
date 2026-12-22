@@ -173,7 +173,8 @@ texts for the owned copies (Decided, D58).
 - Streamdown `streamdown` 2.8.1 and `@streamdown/code` 2.0.1 (Apache-2.0),
   read 2026-12-06: https://github.com/vercel/streamdown.
 - Shiki `shiki` 4.6.0 (MIT), read 2026-12-06:
-  https://www.npmjs.com/package/shiki. The app gets Shiki through `@streamdown/code`.
+  https://www.npmjs.com/package/shiki. `packages/ui` depends on `shiki` 4.6.0 directly, pinned
+  to the version `@streamdown/code` uses, for its language and theme tables.
 - `@pierre/diffs` 1.7.2 and `@pierre/trees` 1.1.1 (Apache-2.0), read 2026-12-06:
   https://www.npmjs.com/package/@pierre/diffs and
   https://www.npmjs.com/package/@pierre/trees. **Proposed (P31).** The diff viewer needs
