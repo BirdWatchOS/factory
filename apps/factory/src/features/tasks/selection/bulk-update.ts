@@ -4,8 +4,9 @@
 // calls of 100, one after another (data/call.ts keeps writes in order), with one toast for all.
 // The page then shows each task as the server answered it: the changed ones, and the refused
 // ones as they are now (a task changed since) or as they were. The toast's Undo (or Mod+Z while
-// the toast shows) sends each changed task's earlier values in one change, built from the
-// server's answer, leaving alone a task someone changed since.
+// the change is saved and its toast shows) sends each changed task's earlier values in one
+// change, built from the server's answer, leaving alone a task someone changed since; it waits
+// for the save, runs once, and its result shows in the one Undo notice (../undo.ts).
 import { toastManager } from "@birdwatch/factory-ui/src/components/toast";
 import { useQueryClient } from "@tanstack/react-query";
 
@@ -28,6 +29,7 @@ import {
   undoFor,
   undoToast,
 } from "./selection-model";
+import { createUndo, type UndoNotice } from "../undo";
 import { clearPendingUndo, setPendingUndo, useSelectionStore } from "./selection";
 
 const UNDO_MS = 5000;
@@ -101,9 +103,14 @@ async function sendBulk(
   return { ok, failures };
 }
 
+/** The notice when an Undo of many tasks finds the server moved none of them. */
+export const NOTHING_TO_UNDO = "Nothing to undo: no task was changed.";
+
 /**
  * Changes every task in `roots` the same way (Status, Assignee, Priority or a label from the
- * bar), with one toast and one Undo. Tasks the change leaves as they are send nothing.
+ * bar), with one toast and one Undo. Tasks the change leaves as they are send nothing. Mod+Z
+ * runs the Undo from the moment the change is made, while it is still being saved, until its
+ * toast closes; the toast's Undo button works until the toast is gone, also while it fades out.
  */
 export function useBulkUpdate(): (
   board: string,
@@ -115,23 +122,31 @@ export function useBulkUpdate(): (
   const names = useActorNames();
   const nameOf = (actor: string) => names.get(actor) ?? actorName(actor);
 
+  /** Sends the Undo of the tasks the change moved, and answers what its notice says. */
   const undo = async (
     board: string,
-    changed: readonly { plan: BulkPlan; server: MessageView }[],
-  ) => {
+    plans: readonly BulkPlan[],
+    sent: Sent,
+  ): Promise<UndoNotice | null> => {
+    const changed = plans.flatMap((plan) => {
+      const server = sent.ok.get(plan.id);
+      return server ? [{ plan, server }] : [];
+    });
+    // Nothing was saved: the change's own notice says so.
+    if (changed.length === 0) return null;
     const undone = changed.flatMap(({ plan, server }) => {
       const item = undoFor(plan, server);
       return item ? [{ plan, server, item }] : [];
     });
-    if (undone.length === 0) return;
+    if (undone.length === 0) return { type: "info", title: NOTHING_TO_UNDO };
     const items = undone.map(({ item }) => item);
     const shown = new Map(undone.map(({ plan }) => [plan.id, plan.before]));
     const rollback = new Map(undone.map(({ plan, server }) => [plan.id, server]));
     const { ok, failures } = await sendBulk(queryClient, board, items, shown, rollback, me);
-    toastManager.add({
+    return {
       type: failures.length > 0 ? "info" : "success",
       title: undoToast(ok.size, failures),
-    });
+    };
   };
 
   const run = async (
@@ -139,15 +154,27 @@ export function useBulkUpdate(): (
     roots: readonly MessageView[],
     change: BulkChange,
     now: number,
-  ) => {
+  ): Promise<void> => {
     const plans = planBulk(roots, change, me, now);
     if (plans.length === 0) return;
     const shown = new Map(plans.map((plan) => [plan.id, plan.after]));
     const rollback = new Map(plans.map((plan) => [plan.id, plan.before]));
     const items = plans.map((plan) => plan.item);
-    const { ok, failures } = await sendBulk(queryClient, board, items, shown, rollback, me);
+    const saving = sendBulk(queryClient, board, items, shown, rollback, me);
+    const undoing = createUndo(saving, (sent) => undo(board, plans, sent));
+    let toastId: string | null = null;
+    const runUndo = () => {
+      clearPendingUndo(runUndo);
+      if (toastId) toastManager.close(toastId);
+      void undoing.run();
+    };
+    // Mod+Z undoes this change at once, also before the server has answered: the Undo waits
+    // for the save.
+    setPendingUndo(runUndo);
+    const { ok, failures } = await saving;
     const toast = bulkToast(change, ok.size, failures, nameOf, me);
     if (!toast.ok) {
+      clearPendingUndo(runUndo);
       const retry = () => {
         // The tasks as the page shows them now, so a retry changes what is still to change.
         const ids = new Set(plans.map((plan) => plan.id));
@@ -159,47 +186,32 @@ export function useBulkUpdate(): (
           Date.now(),
         );
       };
-      let toastId: string | null = null;
-      toastId = toastManager.add({
+      let retryId: string | null = null;
+      retryId = toastManager.add({
         type: "error",
         title: toast.title,
         actionProps: {
           children: "Retry",
           onClick: () => {
-            if (toastId) toastManager.close(toastId);
+            if (retryId) toastManager.close(retryId);
             retry();
           },
         },
       });
       return;
     }
-    const changed = plans.flatMap((plan) => {
-      const server = ok.get(plan.id);
-      return server ? [{ plan, server }] : [];
-    });
-    let toastId: string | null = null;
-    let done = false;
-    const runUndo = () => {
-      if (done) return;
-      done = true;
-      clearPendingUndo(runUndo);
-      if (toastId) toastManager.close(toastId);
-      void undo(board, changed);
-    };
-    // The toast's own close ends the Undo, so Undo and Mod+Z work exactly while it shows: the
-    // toast pauses its timer while the pointer is on it or the window is in the background.
-    const expire = () => {
-      done = true;
-      clearPendingUndo(runUndo);
-    };
+    // Undone while it was being saved: the Undo's notice is the only one.
+    if (undoing.started()) return;
+    // The toast's close ends Mod+Z, so it works exactly while the toast shows: the toast pauses
+    // its timer while the pointer is on it or the window is in the background. Its button
+    // still undoes while the toast fades out, so a press that lands as time runs out counts.
     toastId = toastManager.add({
       type: failures.length > 0 ? "info" : "success",
       title: toast.title,
       timeout: UNDO_MS,
       actionProps: { children: "Undo", onClick: runUndo },
-      onClose: expire,
+      onClose: () => clearPendingUndo(runUndo),
     });
-    setPendingUndo(runUndo);
   };
 
   return (board, roots, change) => void run(board, roots, change, Date.now());

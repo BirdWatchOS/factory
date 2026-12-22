@@ -314,7 +314,9 @@ selection.
 - Each changed task gets its own events, carrying the call's `bulk` id; the board publishes once.
 - The web app's Undo is one more call with each task's previous values and, as expect values (or
   label `if` values), what the change set, so a task someone changed since stays as it is and is
-  named in the toast.
+  named in the toast. Mod+Z gives the same Undo from the moment of the change, while it is still
+  being saved (the Undo then waits for the answer), until its toast closes. The toast's Undo
+  button still works while the toast fades out.
 - A run token may not call it.
 
 ## Edits and deletes

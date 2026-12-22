@@ -272,8 +272,10 @@ A person or an agent who needs an answer asks in the task's chat and @mentions s
 review goes to In Review, and a person moves it to Done or back to In Progress with a reply.
 
 The target task panel uses the header, Linked section and task chat described above (Proposed,
-P109). Every change shows at once and offers Undo. Undo is refused when someone changed the task
-since (`409 task_changed`), and the toast says so. A double click sends a change once.
+P109). Every change shows at once and offers Undo. Undo waits for the change to be saved and puts
+back what the server saved, once however often it is pressed. Undo is refused when someone changed
+the task since (`409 task_changed`), and a notice says so. Each Undo's result shows in one notice,
+which the next Undo replaces. A double click sends a change once.
 
 ### Messages
 
