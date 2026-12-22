@@ -36,6 +36,8 @@ const VIEWER_ONLY: Record<string, string> = {
   markInboxRead: "read marks are the viewer's today",
   linkSuggestions:
     "the link picker's suggestions from the roots this browser opened; agents find roots with search and read links with read_thread",
+  searchWithTotal:
+    "Mod+K's first page with its match count; agents page search with next, so GET /search and search keep { results, next }",
 };
 
 /** HTTP routes (boardApi.ts) with no MCP tool today, and why. */

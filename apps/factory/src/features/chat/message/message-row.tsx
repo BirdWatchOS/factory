@@ -10,7 +10,7 @@
 // actions, grouped rows).
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
 import { Button } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/button";
-import { ListTooltipSide, ListTooltipTrigger } from "~/components/list-tooltip";
+import { ListTooltipPlacement, ListTooltipTrigger } from "~/components/list-tooltip";
 import { TZDate } from "@date-fns/tz";
 import { format } from "date-fns";
 import { validateBoardSearch } from "~/lib/board-search";
@@ -58,12 +58,14 @@ import {
   waitForReach,
 } from "./toolbar-reach";
 import {
-  chooseToolbarPlace,
   FIRST_ROW_ROOM_CLASS,
   measureToolbarPlace,
+  NAME_TIP_ABOVE,
+  placeRow,
   roomAfterScroll,
+  type RowPlacement,
   rowTooltipSide,
-  type ToolbarPlace,
+  samePlacement,
 } from "./toolbar-place";
 
 /**
@@ -122,6 +124,15 @@ export interface MessageRowProps {
   first?: boolean;
 }
 
+/**
+ * Whether focus goes back to the row after Mark unread: it sits on something inside the row (the
+ * control Base UI fell back to), or on nothing. Not when it already moved somewhere else.
+ */
+export function returnsFocusToRow(row: Element, active: Element | null, body: Element | null) {
+  if (active === row) return false;
+  return active === null || active === body || row.contains(active);
+}
+
 export function MessageRow({
   message,
   grouped = false,
@@ -162,10 +173,12 @@ export function MessageRow({
   // Where the toolbar floats: measured when it mounts, before paint, from the room around the row
   // on screen, so it stays whole in sight (under the context strip, inside the list) and clear of
   // the row's name line and small controls (toolbar-place.ts). Measured again each time it mounts,
-  // and moved on as the list scrolls while it shows.
-  const [measuredPlace, setMeasuredPlace] = useState<ToolbarPlace | null>(null);
-  if (!tools && measuredPlace !== null) setMeasuredPlace(null);
-  const place = measuredPlace ?? "above";
+  // and moved on as the list scrolls while it shows. The name line's tooltips open away from it
+  // (toolbar-place.ts nameLineTip).
+  const [rowPlace, setRowPlace] = useState<RowPlacement | null>(null);
+  if (!tools && rowPlace !== null) setRowPlace(null);
+  const place = rowPlace?.place ?? "above";
+  const nameTip = rowPlace?.tip ?? NAME_TIP_ABOVE;
   const mentioned =
     message.mentions.includes(actions.me.actor) && message.author.actor !== actions.me.actor;
   const author = authorDisplay(message.author.actor, actions.names);
@@ -190,6 +203,8 @@ export function MessageRow({
   const quiet = useRef(false);
   // The row took focus that way: focus on the row alone then keeps no toolbar once the pointer goes.
   const quietFocus = useRef(false);
+  // The menu closed after Mark unread: focus that lands inside the row goes to the row itself.
+  const returningFocus = useRef(false);
   const onMarkedUnread = () => {
     quiet.current = true;
     setEngaged(false);
@@ -202,12 +217,21 @@ export function MessageRow({
       setLingering(true);
       return;
     }
-    // The toolbar unmounts with its menu, so the menu may not get to hand focus back: the row
-    // takes it (without showing the toolbar), and a keyboard user keeps their place.
-    window.requestAnimationFrame(() => {
-      const target = row.current;
-      if (target && !target.contains(document.activeElement)) target.focus({ preventScroll: true });
-    });
+    // The toolbar unmounts with its menu, so the menu cannot hand focus back to its More actions
+    // button: Base UI then focuses the nearest control instead, such as the row's reaction chip,
+    // where Enter or Space would toggle a reaction. The row takes focus (without showing the
+    // toolbar) from wherever in it focus lands meanwhile, or from nowhere, two frames on, after
+    // the menu's own focus return; a keyboard user keeps their place.
+    returningFocus.current = true;
+    window.requestAnimationFrame(() =>
+      window.requestAnimationFrame(() => {
+        returningFocus.current = false;
+        const target = row.current;
+        if (target && returnsFocusToRow(target, document.activeElement, document.body)) {
+          target.focus({ preventScroll: true });
+        }
+      }),
+    );
   };
   // An edit that ends under a resting pointer (Save or Escape with the mouse still) gives the row
   // its hover toolbar back at once, as Slack does, instead of waiting for the pointer to move. A
@@ -231,7 +255,7 @@ export function MessageRow({
     let measured = toolbar && target ? measureToolbarPlace(target) : null;
     if (measured === null) return;
     const port = measured.port;
-    setMeasuredPlace(chooseToolbarPlace(measured.room));
+    setRowPlace(placeRow(measured.room));
     // The list scrolled while the toolbar shows (a tall row stays under the pointer): the toolbar
     // moves on from the scroll offset alone, rendered at once (flushSync) so it moves in the same
     // frame as the scroll and never shows a frame under the strip or out of sight.
@@ -240,7 +264,8 @@ export function MessageRow({
     const onScroll = (event: Event) => {
       const current = measured;
       if (event.target !== port || !current) return;
-      flushSync(() => setMeasuredPlace(chooseToolbarPlace(roomAfterScroll(current))));
+      const next = placeRow(roomAfterScroll(current));
+      flushSync(() => setRowPlace((last) => (samePlacement(last, next) ? last : next)));
     };
     const scroller = port.parentElement ?? port;
     scroller.addEventListener("scroll", onScroll, { capture: true, passive: true });
@@ -248,7 +273,7 @@ export function MessageRow({
     // focus event that showed the toolbar.
     const frame = window.requestAnimationFrame(() => {
       measured = row.current ? measureToolbarPlace(row.current) : null;
-      if (measured) setMeasuredPlace(chooseToolbarPlace(measured.room));
+      if (measured) setRowPlace(placeRow(measured.room));
     });
     return () => {
       window.cancelAnimationFrame(frame);
@@ -402,6 +427,10 @@ export function MessageRow({
       data-timeline-row=""
       onBlur={onBlur}
       onFocus={(event) => {
+        if (returningFocus.current && event.target !== event.currentTarget) {
+          event.currentTarget.focus({ preventScroll: true });
+          return;
+        }
         if (!quiet.current) setEngaged(true);
         else if (event.target === event.currentTarget) quietFocus.current = true;
       }}
@@ -451,54 +480,56 @@ export function MessageRow({
         </div>
       )}
       {/* Its tooltips open away from the toolbar (toolbar-place.ts rowTooltipSide). */}
-      <ListTooltipSide value={rowTooltipSide(place)}>
+      <ListTooltipPlacement value={{ side: rowTooltipSide(place) }}>
         <div className="@container/message min-w-0 flex-1">
           {grouped || deleted || hideBody ? null : (
-            <div className="flex min-w-0 items-baseline gap-2 leading-tight" data-row-header="">
-              {panelAgent ? (
-                // One line: "via …" truncates first. The agent name never shrinks (even a sub-pixel
-                // shrink ellipsizes it); a very long one is capped and truncates on its own.
-                <span className="flex min-w-0 items-baseline gap-1.5">
-                  <ActorName
-                    actor={message.author.actor}
-                    showVia={false}
-                    className="max-w-[45%] shrink-0 items-baseline text-sm leading-5 font-semibold"
-                  />
-                  <span aria-hidden className="shrink-0 text-xs leading-4 text-muted-foreground">
-                    ·
+            <ListTooltipPlacement value={nameTip}>
+              <div className="flex min-w-0 items-baseline gap-2 leading-tight" data-row-header="">
+                {panelAgent ? (
+                  // One line: "via …" truncates first. The agent name never shrinks (even a sub-pixel
+                  // shrink ellipsizes it); a very long one is capped and truncates on its own.
+                  <span className="flex min-w-0 items-baseline gap-1.5">
+                    <ActorName
+                      actor={message.author.actor}
+                      showVia={false}
+                      className="max-w-[45%] shrink-0 items-baseline text-sm leading-5 font-semibold"
+                    />
+                    <span aria-hidden className="shrink-0 text-xs leading-4 text-muted-foreground">
+                      ·
+                    </span>
+                    <ListTooltipTrigger
+                      label={
+                        namesLoading(actions.names)
+                          ? `${author.name} (agent)`
+                          : `${author.name} (agent) via ${author.via}`
+                      }
+                      render={
+                        <span
+                          tabIndex={0}
+                          className="min-w-0 shrink-[1000] truncate rounded-sm text-xs leading-4 text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        />
+                      }
+                    >
+                      via{" "}
+                      {nameText(actions.names, message.author.actor, { part: "via", short: true })}
+                    </ListTooltipTrigger>
+                    <span aria-hidden className="shrink-0 text-xs leading-4 text-muted-foreground">
+                      ·
+                    </span>
+                    {timestamp}
                   </span>
-                  <ListTooltipTrigger
-                    label={
-                      namesLoading(actions.names)
-                        ? `${author.name} (agent)`
-                        : `${author.name} (agent) via ${author.via}`
-                    }
-                    render={
-                      <span
-                        tabIndex={0}
-                        className="min-w-0 shrink-[1000] truncate rounded-sm text-xs leading-4 text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                      />
-                    }
-                  >
-                    via{" "}
-                    {nameText(actions.names, message.author.actor, { part: "via", short: true })}
-                  </ListTooltipTrigger>
-                  <span aria-hidden className="shrink-0 text-xs leading-4 text-muted-foreground">
-                    ·
-                  </span>
-                  {timestamp}
-                </span>
-              ) : (
-                <>
-                  <ActorName
-                    actor={message.author.actor}
-                    className="text-sm leading-5 font-semibold"
-                  />
-                  {timestamp}
-                </>
-              )}
-              {message.editedAt && !editing ? <EditedMark at={message.editedAt} /> : null}
-            </div>
+                ) : (
+                  <>
+                    <ActorName
+                      actor={message.author.actor}
+                      className="text-sm leading-5 font-semibold"
+                    />
+                    {timestamp}
+                  </>
+                )}
+                {message.editedAt && !editing ? <EditedMark at={message.editedAt} /> : null}
+              </div>
+            </ListTooltipPlacement>
           )}
           {deleted ? (
             <DeletedBody />
@@ -539,7 +570,7 @@ export function MessageRow({
             <Reactions className={collapsible ? "mt-1.5" : undefined} message={message} />
           )}
         </div>
-      </ListTooltipSide>
+      </ListTooltipPlacement>
       {tools ? (
         <MessageToolbar
           message={message}

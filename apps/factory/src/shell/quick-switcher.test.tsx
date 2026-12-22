@@ -6,7 +6,7 @@ import { taskRunKeys } from "~/features/tasks/agent-run/api";
 import { NO_MACHINE_TEXT } from "~/features/tasks/agent-run/run-model";
 import type { TaskRunAvailability } from "~/harness/api-types";
 
-import { SendActionRow } from "./quick-switcher";
+import { SearchCutNote, SendActionRow } from "./quick-switcher";
 import { SEND_TO_AGENT_SHORTCUT } from "./shortcuts";
 
 function renderRow(availability: TaskRunAvailability): string {
@@ -50,5 +50,14 @@ describe("Mod+K's Send to agent…", () => {
     expect(html).toMatch(
       /<span class="ms-auto max-sm:hidden"><kbd[^>]*>Ctrl\+Shift\+Enter<\/kbd><\/span>/,
     );
+  });
+});
+
+describe("Mod+K's cut search list", () => {
+  it("says how many matched in a polite status line, with the hint hidden at phone width", () => {
+    const html = renderToStaticMarkup(<SearchCutNote text="20 of 57 matching messages shown." />);
+    expect(html).toContain('role="status"');
+    expect(html).toContain("20 of 57 matching messages shown.");
+    expect(html).toContain('<span class="max-sm:hidden"> Add a word to narrow the search.</span>');
   });
 });

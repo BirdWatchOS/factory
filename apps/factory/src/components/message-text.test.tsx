@@ -470,3 +470,12 @@ describe("images of the app's own files", () => {
     expect(fileImageHref("/api/files/att_x?download=1", "")).toBe("/api/files/att_x?download=1");
   });
 });
+
+describe("a code block's Copy", () => {
+  it("has a polite status line beside the message, there before any copy so it is read out", () => {
+    const html = rich("```ts\nconst a = 1;\n```");
+    expect(html).toContain('<span class="sr-only" data-code-copied="" role="status"></span>');
+    // Text with no code block has none.
+    expect(rich("**bold** text")).not.toContain("data-code-copied");
+  });
+});

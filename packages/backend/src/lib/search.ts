@@ -240,12 +240,15 @@ export interface SearchInput {
    * the board; their hits carry kind "direct" and the conversation's key as `board`.
    */
   direct?: readonly Board[];
+  /** Also count every hit from the cursor on (`total`), in the same query (the quick switcher). */
+  count?: boolean;
 }
 
 /**
  * A page of hits, open work first and then best match first, and the cursor for the next page
  * (null at the end). On a direct board (a search in one conversation), every hit is a direct
- * message.
+ * message. With `count`, `total` is how many hits there are from the cursor on, this page's
+ * included.
  */
 export async function searchMessages(db: Reader, board: Board, caller: Caller, input: SearchInput) {
   const direct = input.direct ?? [];
@@ -260,7 +263,7 @@ export async function searchMessages(db: Reader, board: Board, caller: Caller, i
   const scope = check.channelScope(input.channel);
   const after = input.next === undefined || input.next === "" ? null : decodeCursor(input.next);
   const { tsquery, words, required } = parseSearch(q);
-  if (tsquery === null) return { results: [], next: null };
+  if (tsquery === null) return { results: [], next: null, ...(input.count ? { total: 0 } : {}) };
 
   // One query: the matches in channels the caller may read, ranked, then one page. The readable
   // set (lib/access.ts) is checked before the limit, so hidden hits never take a page's places.
@@ -298,8 +301,12 @@ export async function searchMessages(db: Reader, board: Board, caller: Caller, i
       : spans
         ? sql`(hit.rank, hit.n, hit.board_id) < (${after.r}::real, ${after.n}::bigint, ${after.b ?? "ffffffff-ffff-ffff-ffff-ffffffffffff"}::uuid)`
         : sql`(hit.rank, hit.n) < (${after.r}::real, ${after.n}::bigint)`;
-  const hits = await db.many<Message & { rankKey: string; closed: boolean }>(
-    sql`select hit.*, hit.rank::float8::text as rank_key from (
+  // The window counts every hit the where clause keeps, before the limit: the same ranked set,
+  // so the count costs no second search.
+  const hits = await db.many<Message & { rankKey: string; closed: boolean; total?: string }>(
+    sql`select hit.*, hit.rank::float8::text as rank_key${
+      input.count ? sql`, count(*) over () as total` : sql.empty
+    } from (
           select m.*, ${ranked}, ${closed} from messages m where ${onBoard}
           ${
             spans
@@ -392,5 +399,6 @@ export async function searchMessages(db: Reader, board: Board, caller: Caller, i
       rootTitle: (root && !root.deleted ? (root.title ?? titleOf(root.text)) : "") || `#${rootN}`,
     };
   });
-  return { results, next };
+  if (!input.count) return { results, next };
+  return { results, next, total: hits.length > 0 ? Number(hits[0]!.total) : 0 };
 }

@@ -179,6 +179,24 @@ test("next pages exactly across equal ranks, with no repeats or gaps", async () 
   expect(all.next).toBeNull();
 });
 
+test("searchWithTotal counts every hit the reader may see, past the page's limit", async () => {
+  const { toan, ana } = await setup();
+  for (let i = 0; i < 5; i++) await thread(toan, `wombat note ${i}`);
+  await toan.mutation(api.board.createChannel, { board, path: "hidden", visibility: "private" });
+  await thread(toan, "wombat secret", { channel: "hidden" });
+  const page = await ana.query(api.board.searchWithTotal, { board, q: "wombat", limit: 2 });
+  expect(page.results).toHaveLength(2);
+  expect(page.total).toBe(5);
+  // Toan, who is in the private channel, counts its hit too.
+  expect((await toan.query(api.board.searchWithTotal, { board, q: "wombat" })).total).toBe(6);
+  expect(await ana.query(api.board.searchWithTotal, { board, q: "   " })).toEqual({
+    results: [],
+    total: 0,
+  });
+  // The plain search and the HTTP API's answer keep their shapes, with no total.
+  expect(await ana.query(api.board.search, { board, q: "wombat", limit: 2 })).toHaveLength(2);
+});
+
 test("open work comes first: a done or canceled task never pushes an open match off a page", async () => {
   const { t, toan } = await setup();
   // The open task is the oldest and the weakest match, in its description only: the closed ones

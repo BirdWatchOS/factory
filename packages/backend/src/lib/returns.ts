@@ -175,6 +175,8 @@ export const returns = {
   sidebar: sidebarV,
   /** The viewer's search: the first page's hits (or the page at `next`), without the cursor. */
   searchResults: z.array(searchResultV),
+  /** The viewer's search with its total: every message that matches, this page's included. */
+  searchWithTotal: z.strictObject({ results: z.array(searchResultV), total: z.number() }),
   mentionables: z.array(mentionableV),
   mark: z.null(),
 

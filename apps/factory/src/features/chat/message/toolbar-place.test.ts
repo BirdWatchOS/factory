@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import {
   chooseToolbarPlace,
   CLEAR_CONTROLS,
+  nameLineTip,
+  type NameLineRoom,
   rowTooltipSide,
   MAX_DROP_PX,
   roomAfterScroll,
@@ -58,6 +60,34 @@ describe("where the hover toolbar floats", () => {
     expect(chooseToolbarPlace({ ...room, toolbarHeight: 34, rowTop: 136, edge: 100 })).toBe(
       "above",
     );
+  });
+
+  it("keeps the opening post's toolbar on its name line's empty right side while the name line shows", () => {
+    // Thread 164 at 1280 by 900: the list's top at 63px; the name line 4-24px down the post, its
+    // time ending where the toolbar's span begins (1086px), the first text line from 25px.
+    const header: NameLineRoom = {
+      band: { top: 4, bottom: 24 },
+      clear: true,
+      tipTop: 7,
+      start: 963,
+      end: 1086,
+      toolbarLeft: 1086,
+    };
+    const post = { ...room, rowHeight: 68, edge: 63, first: true, header };
+    expect(chooseToolbarPlace({ ...post, rowTop: 95 })).toBe("above");
+    // Scrolled 20px: at the top right of what shows, whole, its bottom above the first text line.
+    expect(chooseToolbarPlace({ ...post, rowTop: 75 })).toBe(-10);
+    // Scrolled 30px and 50px: its bottom stays on the name line's bottom, never over the text,
+    // and the list's top edge cuts off the rest.
+    expect(chooseToolbarPlace({ ...post, rowTop: 65 })).toBe(-6);
+    expect(chooseToolbarPlace({ ...post, rowTop: 45 })).toBe(-6);
+    // The name line is out of sight: so is the toolbar.
+    expect(chooseToolbarPlace({ ...post, rowTop: 39 })).toBe("hidden");
+    expect(chooseToolbarPlace({ ...post, rowTop: 10 })).toBe("hidden");
+    // When the time runs under the toolbar's span, it stays above the name line instead.
+    const narrow = { ...post, header: { ...header, clear: false } };
+    expect(chooseToolbarPlace({ ...narrow, rowTop: 76 })).toBe("above");
+    expect(chooseToolbarPlace({ ...narrow, rowTop: 75 })).toBe("hidden");
   });
 
   it("keeps the opening post's toolbar on the post's top edge, never over its name line or text", () => {
@@ -198,5 +228,57 @@ describe("where the hover toolbar floats", () => {
     expect(rowTooltipSide(-25)).toBe("bottom");
     // Moved down past the name line: above it.
     expect(rowTooltipSide(26)).toBe("top");
+  });
+
+  describe("the name line's tooltips", () => {
+    // A reply in the thread panel at 1280: the name line 963-1086px, the time 7px down the row,
+    // the toolbar 30px tall.
+    const header: NameLineRoom = {
+      band: { top: 4, bottom: 24 },
+      clear: true,
+      tipTop: 7,
+      start: 963,
+      end: 1086,
+      toolbarLeft: 1200,
+    };
+
+    it("open above the time, ending at the name line's end, when that is clear of the toolbar", () => {
+      expect(nameLineTip("above", { header, toolbarHeight: 30 })).toEqual({
+        side: "top",
+        align: "end",
+      });
+      // A toolbar moved down past the name line, or out of sight, is not in the way above.
+      expect(
+        nameLineTip(26, { header: { ...header, toolbarLeft: 1086 }, toolbarHeight: 30 }),
+      ).toEqual({
+        side: "top",
+        align: "end",
+      });
+      expect(
+        nameLineTip("hidden", { header: { ...header, toolbarLeft: 1000 }, toolbarHeight: 30 }),
+      ).toEqual({ side: "top", align: "end" });
+    });
+
+    it("open beside the time, on the name's side, when one above would cover the toolbar", () => {
+      // The toolbar begins where the time ends (1086px): never over its own text below, nor the
+      // toolbar above.
+      expect(
+        nameLineTip("above", { header: { ...header, toolbarLeft: 1086 }, toolbarHeight: 30 }),
+      ).toEqual({ side: "left", align: "end" });
+      expect(
+        nameLineTip(-10, { header: { ...header, toolbarLeft: 1086 }, toolbarHeight: 30 }),
+      ).toEqual({ side: "left", align: "end" });
+    });
+
+    it("open above the toolbar on a phone, where there is no room beside the time", () => {
+      // 375px wide: the name line 67-190px, the toolbar 34px tall from 157px.
+      const phone = { ...header, start: 67, end: 190, toolbarLeft: 157 };
+      // The toolbar's top is 32px above the row's: the tooltip ends 2px above it.
+      expect(nameLineTip("above", { header: phone, toolbarHeight: 34 })).toEqual({
+        side: "top",
+        align: "end",
+        sideOffset: 41,
+      });
+    });
   });
 });
