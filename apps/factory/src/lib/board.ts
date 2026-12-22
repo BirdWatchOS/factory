@@ -186,24 +186,52 @@ export function newKey(): string {
   return crypto.randomUUID();
 }
 
+/** A label key as the server takes it (packages/backend/src/lib/validate.ts labelKey). */
+const LABEL_KEY = /^[a-z0-9][a-z0-9_.-]{0,63}$/;
+/** The longest label value the server takes (labelValue). */
+const LABEL_VALUE_MAX = 256;
+
 /**
- * "kind=bug, area: db" -> { kind: "bug", area: "db" }. A label is written key: value, as the
- * board shows it, or key=value; the first = or : splits it (a key never holds either). A web
- * address on its own ("https://example.com") is refused, not read as the label https: //example.com;
- * "link: https://example.com" is fine.
+ * One label, written key: value, as the board shows it, or key=value: the first = or : splits it
+ * (a key never holds either). The key is lowercased, as the server keeps keys. Throws, with the
+ * words to show, for text the server would refuse: no key, a key with other characters, a key
+ * under board., no value or a value over 256 characters. A web address on its own
+ * ("https://example.com") is refused, not read as the label https: //example.com;
+ * "link: https://example.com" is fine. Every place that takes typed labels reads them here.
+ */
+export function parseLabel(text: string): { key: string; value: string } {
+  const trimmed = text.trim();
+  const at = trimmed.search(/[=:]/);
+  if (at < 1) throw new Error(`Write labels as key: value, not "${trimmed}".`);
+  const value = trimmed.slice(at + 1).trim();
+  if (trimmed[at] === ":" && value.startsWith("//")) {
+    throw new Error(`Write labels as key: value, such as "link: ${trimmed}".`);
+  }
+  const key = trimmed.slice(0, at).trim().toLowerCase();
+  if (key.startsWith("board."))
+    throw new Error("Labels that start with board. belong to the board.");
+  if (!LABEL_KEY.test(key)) {
+    throw new Error(
+      `A label's name is up to 64 letters a to z, digits, dots, dashes and underscores, not "${key}".`,
+    );
+  }
+  if (!value) throw new Error(`Write a value after "${key}:", such as "${key}: yes".`);
+  if (value.length > LABEL_VALUE_MAX) {
+    throw new Error(`A label's value is ${LABEL_VALUE_MAX} characters at most.`);
+  }
+  return { key, value };
+}
+
+/**
+ * "kind=bug, area: db" -> { kind: "bug", area: "db" }: labels split by commas or new lines, each
+ * read by parseLabel (which throws for one the server would refuse).
  */
 export function parseLabels(input: string): Record<string, string> {
   const out: Record<string, string> = {};
   for (const part of input.split(/[,\n]/)) {
-    const trimmed = part.trim();
-    if (!trimmed) continue;
-    const at = trimmed.search(/[=:]/);
-    if (at < 1) throw new Error(`Write labels as key: value, not "${trimmed}".`);
-    const value = trimmed.slice(at + 1).trim();
-    if (trimmed[at] === ":" && value.startsWith("//")) {
-      throw new Error(`Write labels as key: value, such as "link: ${trimmed}".`);
-    }
-    out[trimmed.slice(0, at).trim()] = value;
+    if (!part.trim()) continue;
+    const { key, value } = parseLabel(part);
+    out[key] = value;
   }
   return out;
 }

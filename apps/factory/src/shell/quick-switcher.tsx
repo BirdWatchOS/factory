@@ -569,10 +569,16 @@ function SwitcherRow({ board, item, query }: { board: string; item: SwitcherItem
 
 /**
  * Send to agent… in the same state as the header's button: for a person with no machine, or none
- * signed in, its label is muted and the reason takes the shortcut's place. Choosing it still opens
- * the Send menu, which says the same and links to Settings → Machines.
+ * signed in, its label is muted and the reason shows before the shortcut, which still opens the
+ * Send menu, as choosing the row does. The menu says the same and links to Settings → Machines.
  */
-function SendActionRow({ label, keys }: { label: string; keys: readonly string[] | undefined }) {
+export function SendActionRow({
+  label,
+  keys,
+}: {
+  label: string;
+  keys: readonly string[] | undefined;
+}) {
   const mac = useIsMac();
   const availability = useQuery(availabilityQuery()).data;
   const block = availability ? sendBlock(availability) : null;
@@ -589,9 +595,8 @@ function SendActionRow({ label, keys }: { label: string; keys: readonly string[]
         >
           {block.text}
         </span>
-      ) : keys ? (
-        <CommandShortcut>{shortcutText(keys, mac)}</CommandShortcut>
       ) : null}
+      {keys ? <CommandShortcut>{shortcutText(keys, mac)}</CommandShortcut> : null}
     </>
   );
 }

@@ -40,11 +40,13 @@ export function CodeBlockTop({ code, language }: { code: string; language: strin
 
 /**
  * Numbers for `count` lines, each drawn as Streamdown draws a line (a block holding its number),
- * so a number takes the height of the line beside it.
+ * so a number takes the height of the line beside it. The column is in the code's font, as
+ * Streamdown's lines are: a line of the body's font holding a number in the code font is taller
+ * than a line of code, and made the editor's block 2px taller than the read-only view's.
  */
 export function CodeLineNumbers({ count }: { count: number }): ReactNode {
   return (
-    <span aria-hidden="true" className="shrink-0 select-none">
+    <span aria-hidden="true" className="shrink-0 font-mono select-none">
       {Array.from({ length: count }, (_, index) => (
         <span className="block" key={index}>
           <span className={LINE_NUMBER_CLASS}>{index + 1}</span>

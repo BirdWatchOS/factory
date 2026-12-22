@@ -74,6 +74,7 @@ import {
   type TaskListView,
   type TaskSort,
   type TasksSearch,
+  labelFilterText,
   VIEW_LABELS,
 } from "./task-list-model";
 
@@ -293,7 +294,7 @@ export function TaskToolbar({
     chips.push({ key: "assignee", label: `Assignee: ${nameOf(search.assignee)}` });
   }
   if (search.creator) chips.push({ key: "creator", label: `Creator: ${nameOf(search.creator)}` });
-  if (search.label) chips.push({ key: "label", label: `Label: ${search.label}` });
+  if (search.label) chips.push({ key: "label", label: `Label: ${labelFilterText(search.label)}` });
   if (search.blocked) chips.push({ key: "blocked", label: "Blocked" });
   if (search.run) {
     chips.push({
