@@ -120,7 +120,8 @@ for Compute Engine. **Proposed ([P141](./design/decisions.md#p141)).** It uses t
 and the `google-auth-library` package signs the calls.
 
 - **The key.** The server setting `GCP_SERVICE_ACCOUNT_KEY` holds a service account's JSON key: a
-  Sensitive variable in the Vercel projects, and a line in `.envs/.env.production`
+  Sensitive variable in both Vercel projects. It is not in the `.envs/` files: local tools use the
+  key file named by `GCP_KEY_FILE` in `.envs/.env.production`
   ([D71](./design/decisions.md#d71)). Vercel has no key file, so the code parses the setting and
   passes the key's fields to google-auth-library's JWT client, with the scope
   `https://www.googleapis.com/auth/compute`. The client signs every call with it. Only a service

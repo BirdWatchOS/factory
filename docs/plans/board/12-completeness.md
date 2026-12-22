@@ -159,7 +159,7 @@ end, read marks on most everyone channels and 100 threads that mention them.
 one warm-up and read the server time from `Server-Timing`. `flood` sends 1,000 requests in 10 s with
 one token and records the 429 answers, while a second token and a signed-in person keep working.
 Token calls rotate through the seeded tokens, so no limit that is not being tested is hit. It runs
-only against the dev site, `DEV_FACTORY_URL` in `.envs/.env.production`, and refuses every other
+only against the dev site, `FACTORY_URL` in `.envs/.env.dev`, and refuses every other
 address before it reads a token or a password. The
 results go to a JSON file in the scratchpad; tokens and passwords never appear in it.
 
@@ -704,7 +704,8 @@ typing and speed all need them.
   device doesn't show its own: browsers expect every push to show a notification. Chrome shows its
   own "updated in the background" notice after a silent one, and Safari may cancel the
   subscription; both rules are **unverified** and checked in the wave. It needs VAPID keys, a new
-  credential that goes in `.envs/.env.production` (D71). On an iPhone or iPad, Web Push works
+  credential that goes in the env file of the site that uses it
+  ([D71](../../design/decisions.md#d71), [D162](../../design/decisions.md#d162)). On an iPhone or iPad, Web Push works
   only for an app added to the Home Screen (WebKit, read 2026-12-20), so there the app shows how
   to add it before it asks.
 - **Saved items and reminders.** Table `saved_items (principal, board_id, n, remind_at, done_at)`,

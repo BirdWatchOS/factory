@@ -9,7 +9,7 @@
 //
 // The database address comes only from DATABASE_URL in .envs/.env.dev, never from the shell. The
 // script refuses to run when .envs/.env.production has no DATABASE_URL to compare it with, or when
-// the two name the same database. Neither value is printed. The viewers default to DEV_ADMIN_EMAIL and DEV_QA_EMAIL from .envs/.env.production.
+// the two name the same database. Neither value is printed. The viewers default to ADMIN_EMAIL and QA_EMAIL from .envs/.env.dev.
 // The tokens' secrets go only to .envs/load-test.json (mode 0600, git-ignored), never to the
 // terminal. Run one load script at a time on the shared dev database.
 import { chmodSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -66,7 +66,8 @@ function databaseOf(url: string): string {
   return `${parsed.hostname.replace("-pooler.", ".")}${parsed.pathname}`;
 }
 
-const dev = readEnv(".env.dev").DATABASE_URL;
+const devEnv = readEnv(".env.dev");
+const dev = devEnv.DATABASE_URL;
 if (!dev) {
   console.error("DATABASE_URL is missing from .envs/.env.dev.");
   process.exit(1);
@@ -117,9 +118,7 @@ function writeTokens(facts: LoadFacts, tokens: LoadToken[]): void {
 function viewers(): string[] {
   if (values["no-viewer"]) return [];
   if (values.viewer?.length) return values.viewer;
-  return [production.DEV_ADMIN_EMAIL, production.DEV_QA_EMAIL].filter((email): email is string =>
-    Boolean(email),
-  );
+  return [devEnv.ADMIN_EMAIL, devEnv.QA_EMAIL].filter((email): email is string => Boolean(email));
 }
 
 function number(name: "scale" | "private-channels"): number | undefined {
@@ -153,8 +152,8 @@ try {
     rmSync(TOKENS_FILE, { force: true });
     console.log(removed ? "Removed the board load and its people." : "There is no board load.");
   } else if (command === "viewer") {
-    const email = values.email ?? production.DEV_ADMIN_EMAIL;
-    if (!email) throw new Error("Pass --email, or set DEV_ADMIN_EMAIL in .envs/.env.production.");
+    const email = values.email ?? devEnv.ADMIN_EMAIL;
+    if (!email) throw new Error("Pass --email, or set ADMIN_EMAIL in .envs/.env.dev.");
     const { handle } = await resetViewer(phase, email);
     console.log(`Gave @${handle} the viewer state on load again.`);
   } else {

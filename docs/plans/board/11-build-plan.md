@@ -56,8 +56,8 @@ database, then builds the web app (Proposed, [P128](../../design/decisions.md#p1
 ships with the web app. By hand, deploy the web app with `vercel deploy --prod` from the repo root.
 For a new database, run `pnpm --filter @birdwatch/factory-backend run seed` as described in
 [05](./05-identity-access.md#proving-who-you-are) to create the first owner and the board `main`.
-Credentials live in the git-ignored `.envs/.env.production`, never in the
-repo, and new ones go there too (Decided, [D71](../../design/decisions.md#d71)).
+Credentials live in the git-ignored `.envs/.env.dev` for the dev site and `.envs/.env.production`
+for the rest, never in the repo, and new ones go there too (Decided, [D71](../../design/decisions.md#d71), [D162](../../design/decisions.md#d162)).
 
 ## Milestones
 

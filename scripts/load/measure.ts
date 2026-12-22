@@ -8,10 +8,10 @@
 // records when the rate limit answers 429, while a second token and a signed-in person keep
 // working. Token calls take the seeded tokens from .envs/load-test.json (made by
 // `pnpm --filter @birdwatch/factory-backend run load-board seed`) and rotate through them, so no
-// limit that is not being tested is hit. rpc calls sign in as DEV_ADMIN_EMAIL (or DEV_QA_EMAIL with
-// --as qa) from .envs/.env.production. Tokens, passwords and cookies are never printed or
+// limit that is not being tested is hit. rpc calls sign in as ADMIN_EMAIL (or QA_EMAIL with
+// --as qa) from .envs/.env.dev. Tokens, passwords and cookies are never printed or
 // written: the JSON at --out (a scratchpad path) holds only timings, statuses and counts.
-// --base must be the dev site, DEV_FACTORY_URL in .envs/.env.production; every other address is
+// --base must be the dev site, FACTORY_URL in .envs/.env.dev; every other address is
 // refused before any token or password is read. Run one load script at a time on the shared dev site.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
@@ -68,22 +68,49 @@ const command = positionals[0];
 if (!command || !["search", "thread", "flood"].includes(command) || !values.out) fail(USAGE);
 const out = values.out;
 
-/** The dev site's origin from DEV_FACTORY_URL in .envs/.env.production: the only allowed --base. */
+/** The dev site's origin from FACTORY_URL in .envs/.env.dev: the only allowed --base. */
 function devOrigin(): string {
-  const path = `${ROOT}.envs/.env.production`;
-  if (!existsSync(path)) fail("No .envs/.env.production: measure.ts cannot tell the dev site.");
+  const path = `${ROOT}.envs/.env.dev`;
+  if (!existsSync(path)) fail("No .envs/.env.dev: measure.ts cannot tell the dev site.");
   const env = parseEnv(readFileSync(path, "utf8"));
+  // The origin with any trailing dot dropped from the host name, so `factory.birdwatch.com.`
+  // compares equal to `factory.birdwatch.com`.
   const origin = (url: string | undefined) => {
     try {
-      return url ? new URL(url).origin : null;
+      if (!url) return null;
+      const parsed = new URL(url);
+      parsed.hostname = parsed.hostname.replace(/\.$/, "");
+      return parsed.origin;
     } catch {
       return null;
     }
   };
-  const dev = origin(env.DEV_FACTORY_URL);
-  if (!dev) fail("DEV_FACTORY_URL is missing from .envs/.env.production.");
-  if (dev === origin(env.FACTORY_URL) || dev === origin(env.SITE_URL)) {
-    fail("DEV_FACTORY_URL names the production site. measure.ts never runs against production.");
+  const dev = origin(env.FACTORY_URL);
+  if (!dev) fail("FACTORY_URL is missing or not a URL in .envs/.env.dev.");
+  const productionPath = `${ROOT}.envs/.env.production`;
+  if (!existsSync(productionPath)) {
+    fail(
+      "No .envs/.env.production: measure.ts cannot check the production site. It refuses to run.",
+    );
+  }
+  const production = parseEnv(readFileSync(productionPath, "utf8"));
+  const productionOrigins = [origin(production.FACTORY_URL), origin(production.SITE_URL)].filter(
+    (value) => value !== null,
+  );
+  if (productionOrigins.length === 0) {
+    fail(
+      "FACTORY_URL is missing from .envs/.env.production, so measure.ts cannot check the dev address is not production. It refuses to run.",
+    );
+  }
+  const host = new URL(dev).hostname;
+  if (
+    productionOrigins.includes(dev) ||
+    host === "factory.birdwatch.com" ||
+    (host.endsWith(".factory.birdwatch.com") && !host.startsWith("dev."))
+  ) {
+    fail(
+      "FACTORY_URL in .envs/.env.dev names the production site. measure.ts never runs against production.",
+    );
   }
   return dev;
 }
@@ -96,7 +123,7 @@ try {
   fail("--base is not a URL.");
 }
 if (base !== devOrigin()) {
-  fail("measure.ts runs only against the dev site (DEV_FACTORY_URL in .envs/.env.production).");
+  fail("measure.ts runs only against the dev site (FACTORY_URL in .envs/.env.dev).");
 }
 
 type Seeded = {
@@ -159,12 +186,11 @@ function apiHeaders(token: Seeded["tokens"][number]): Headers {
 
 /** Signs in with the dev account's email and password and returns the session's cookie header. */
 async function signIn(): Promise<string> {
-  const env = parseEnv(readFileSync(`${ROOT}.envs/.env.production`, "utf8"));
-  const who = values.as === "qa" ? "DEV_QA" : "DEV_ADMIN";
+  const env = parseEnv(readFileSync(`${ROOT}.envs/.env.dev`, "utf8"));
+  const who = values.as === "qa" ? "QA" : "ADMIN";
   const email = env[`${who}_EMAIL`];
   const password = env[`${who}_PASSWORD`];
-  if (!email || !password)
-    fail(`${who}_EMAIL and ${who}_PASSWORD are not in .envs/.env.production.`);
+  if (!email || !password) fail(`${who}_EMAIL and ${who}_PASSWORD are not in .envs/.env.dev.`);
   const response = await fetch(`${base}/api/auth/sign-in/email`, {
     method: "POST",
     headers: { "content-type": "application/json", origin: base },
