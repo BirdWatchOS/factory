@@ -590,6 +590,26 @@ export async function getThread(
   const dependents = (await Promise.all(dependentEdges.map((e) => ref(e.task)))).filter(
     (x) => x !== null,
   );
+  // Blockers and blocked tasks in channels the caller cannot read: only their statuses, so the
+  // panel can show "A private task" rows and count them, never a number or a title.
+  const privateNeeds: Array<{ status: TaskStatus }> = [];
+  for (const k of task?.needs ?? []) {
+    const t = await rows.task(k);
+    const m = await rows.message(k);
+    if (t && m && !m.deleted && !can(caller, m.channel, "read")) {
+      privateNeeds.push({ status: t.status });
+    }
+  }
+  const privateDependents = task
+    ? await db.many<{ status: TaskStatus }>(
+        sql`select dt.status from task_needs tn
+            join messages dm on dm.board_id = tn.board_id and dm.n = tn.task
+            join tasks dt on dt.board_id = tn.board_id and dt.n = tn.task
+            where tn.board_id = ${board.id} and tn.need = ${root.n} and not dm.deleted
+              and not ${readable(caller, board.id, "dm.channel")}
+            order by tn.task, tn.id limit 100`,
+      )
+    : [];
   // The files of the root and the page, in one query.
   await rows.loadFiles([root, ...list].flatMap((m) => (m.deleted ? [] : [m.n])));
   // A task's history: its last 200 task events and label changes, newest first, the 0008
@@ -607,6 +627,7 @@ export async function getThread(
   const related = cutForRun(caller, {
     needs,
     dependents,
+    ...(task ? { privateNeeds, privateDependents } : {}),
     links: await linkViews(db, board, caller, root.n, now),
   });
   return {
@@ -971,13 +992,14 @@ function taskFilterSql(board: Board, caller: Caller, f: TaskFilters): SqlQuery {
         where l ->> 'key' = ${key}::text and l ->> 'value' = any(${values}::text[]))`);
     }
   }
+  // Any open blocker counts, one in a channel the caller cannot read too: the task shows the
+  // Blocked flag for it ("Blocked by a private task", task.privateBlockers).
   if (f.blocked) {
     where.push(sql`exists (
       select 1 from task_needs tn
       join tasks bt on bt.board_id = tn.board_id and bt.n = tn.need
       where tn.board_id = t.board_id and tn.task = t.n
-        and bt.status = any(${[...OPEN_STATUSES]}::text[])
-        and ${readable(caller, board.id, "bt.channel")})`);
+        and bt.status = any(${[...OPEN_STATUSES]}::text[]))`);
   }
   // Agent running: an open run. Agent failed: the latest run ended failed, lost, at a limit or
   // with no reply in 7 days. A stopped run is a person's choice, not a failure.

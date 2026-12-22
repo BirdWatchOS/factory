@@ -95,9 +95,12 @@ export function sidebarConversations(
   return [...unread, ...rest].slice(0, limit);
 }
 
-/** Every unread direct message that counts (not muted), for the tab title. */
+/**
+ * Every unread direct message that counts, for the tab title: not muted, and not in a
+ * conversation you closed (the sidebar hides it until a newer message, which opens it again).
+ */
 export function directUnreadCount(conversations: readonly DirectConversation[]): number {
-  return conversations.reduce((sum, c) => sum + unreadOf(c).count, 0);
+  return conversations.reduce((sum, c) => sum + (c.closed ? 0 : unreadOf(c).count), 0);
 }
 
 /** The principals to send to the server for these picked people, without you. */

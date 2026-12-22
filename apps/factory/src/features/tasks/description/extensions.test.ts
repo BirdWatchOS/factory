@@ -4,8 +4,10 @@
 // as in the composer's tests.
 import { Editor, type JSONContent } from "@tiptap/core";
 import { Selection } from "@tiptap/pm/state";
+import type { DecorationSet } from "@tiptap/pm/view";
 import { afterEach, describe, expect, it } from "vitest";
 
+import type { TaskStatus } from "~/components/task-status";
 import { createTriggerStore } from "~/features/chat/composer/use-trigger-state";
 
 import {
@@ -15,6 +17,11 @@ import {
   hasTable,
   loadDescription,
   normalizeDescription,
+  parseDescription,
+  refreshFileImages,
+  refreshTaskReferences,
+  taskReferencesIn,
+  validDoc,
 } from "./extensions";
 import { fileContent } from "./file-image";
 import { runSlashItem } from "./slash-menu";
@@ -217,10 +224,221 @@ describe("Markdown shortcuts", () => {
     expect(editor.state.doc.firstChild?.type.name).toBe(type);
   });
 
+  it("``` then a word and a space keeps the word as text, not the language", () => {
+    const editor = makeEditor();
+    typeText(editor, "```const x = 1;");
+    expect(editor.state.doc.firstChild?.type.name).toBe("paragraph");
+    expect(editor.state.doc.textContent).toBe("```const x = 1;");
+  });
+
+  it("```ts then Enter starts a code block in that language", () => {
+    const editor = makeEditor();
+    typeText(editor, "```ts");
+    const { from } = editor.state.selection;
+    const insert = () => editor.state.tr.insertText("\n", from, from);
+    const handled = editor.state.plugins.some(
+      (plugin) =>
+        plugin.props.handleKeyDown?.call(plugin, editor.view, { key: "Enter" } as KeyboardEvent) ===
+        true,
+    );
+    if (!handled) editor.view.dispatch(insert());
+    expect(editor.state.doc.firstChild?.type.name).toBe("codeBlock");
+    expect(editor.state.doc.firstChild?.attrs.language).toBe("ts");
+  });
+
   it("**bold** types bold", () => {
     const editor = makeEditor();
     typeText(editor, "**bold**");
     expect(getDescriptionMarkdown(editor)).toBe("**bold**");
     expect(editor.state.doc.firstChild?.firstChild?.marks[0]?.type.name).toBe("bold");
+  });
+});
+
+describe("Markdown that does not fit the editor as parsed", () => {
+  const IMAGE = "![shot.png](/api/files/att_aaaaaaaaaaaaaaaa)";
+
+  it("loads an image alone on its line inside a paragraph, so later changes work", () => {
+    const editor = makeEditor(`Intro\n\n${IMAGE}`);
+    expect(() => editor.state.doc.check()).not.toThrow();
+    // The trailing paragraph and a drop at the end insert after it without an error.
+    editor.view.dispatch(
+      editor.state.tr.insert(
+        editor.state.doc.content.size,
+        editor.schema.nodes.paragraph!.create(),
+      ),
+    );
+    expect(getDescriptionMarkdown(editor)).toBe(`Intro\n\n${IMAGE}`);
+  });
+
+  it.each([
+    ["at the top level", (a: string, b: string) => `${a}\n\n${b}`],
+    ["in a quote", (a: string, b: string) => `> ${a}\n>\n> ${b}`],
+    ["in a list item", (a: string, b: string) => `- ${a}\n\n  ${b}`],
+  ])("keeps two images on lines of their own apart %s", (_where, write) => {
+    const markdown = write(IMAGE, IMAGE.replace("shot", "next").replace(/a{16}/, "b".repeat(16)));
+    const editor = makeEditor();
+    // Each way the text reaches the editor: a load, a parse (paste) and the first content.
+    loadDescription(editor, markdown);
+    expect(() => editor.state.doc.check()).not.toThrow();
+    expect(getDescriptionMarkdown(editor)).toBe(markdown);
+    expect(normalizeDescription(editor, markdown)).toBe(markdown);
+    expect(() => parseDescription(editor, markdown).check()).not.toThrow();
+    const created = new Editor({
+      content: markdown,
+      contentType: "markdown",
+      extensions: descriptionExtensions({ placeholder: () => "", trigger: createTriggerStore() }),
+    });
+    open.push(created);
+    // The first content fits as parsed, so the editor's first repair (repairFirstDoc) changes nothing.
+    expect(validDoc(created.schema, created.state.doc)).toBe(created.state.doc);
+    expect(getDescriptionMarkdown(created)).toBe(markdown);
+  });
+
+  it("fills an empty list item or quote", () => {
+    const editor = makeEditor();
+    for (const markdown of ["1. ", "> ", `> ${IMAGE}`]) {
+      expect(() => parseDescription(editor, markdown).check()).not.toThrow();
+    }
+  });
+
+  it("repairs a document made from unchecked Markdown", () => {
+    const editor = makeEditor();
+    const bare = editor.schema.nodeFromJSON({
+      type: "doc",
+      content: [
+        { type: "paragraph", content: [{ type: "text", text: "Intro" }] },
+        { type: "image", attrs: { src: "/api/files/att_aaaaaaaaaaaaaaaa", alt: "shot.png" } },
+      ],
+    });
+    expect(() => bare.check()).toThrow();
+    const fixed = validDoc(editor.schema, bare);
+    expect(() => fixed.check()).not.toThrow();
+    expect(fixed.childCount).toBe(2);
+    expect(fixed.lastChild?.type.name).toBe("paragraph");
+  });
+
+  it("repairs two bare images into a paragraph each", () => {
+    const editor = makeEditor();
+    const image = (id: string) => ({
+      type: "image",
+      attrs: { src: `/api/files/att_${id.repeat(16)}`, alt: `${id}.png` },
+    });
+    const bare = editor.schema.nodeFromJSON({ type: "doc", content: [image("a"), image("b")] });
+    const fixed = validDoc(editor.schema, bare);
+    expect(() => fixed.check()).not.toThrow();
+    expect(fixed.childCount).toBe(2);
+  });
+});
+
+describe("#12 task links", () => {
+  it("show the task's status glyph before the number, and follow a change", () => {
+    const statuses = new Map<string, TaskStatus>([["12", "in_progress"]]);
+    const editor = new Editor({
+      content: EMPTY_DOC,
+      extensions: descriptionExtensions({
+        placeholder: () => "",
+        trigger: createTriggerStore(),
+        taskStatus: (id) => statuses.get(id),
+      }),
+    });
+    open.push(editor);
+    editor.view.updateState(editor.state.reconfigure({ plugins: editor.extensionManager.plugins }));
+    loadDescription(editor, "See #12 and #13, not `#12`.");
+    expect(taskReferencesIn(editor.state.doc)).toEqual(["12", "13"]);
+    // The editor runs headless here: the glyphs are read from the decorations' keys.
+    const glyphs = () => {
+      const plugin = editor.state.plugins.find((p) =>
+        (p as unknown as { key: string }).key.startsWith("descriptionTaskReferenceLook"),
+      );
+      const look = plugin?.getState(editor.state) as { decorations: DecorationSet } | undefined;
+      const set = look?.decorations;
+      return (set?.find() ?? [])
+        .map((decoration) => (decoration.spec as { key?: string }).key)
+        .filter((key): key is string => key !== undefined);
+    };
+    expect(glyphs()).toEqual(["task-12-in_progress"]);
+    statuses.set("12", "done");
+    statuses.set("13", "todo");
+    refreshTaskReferences(editor);
+    expect(glyphs()).toEqual(["task-12-done", "task-13-todo"]);
+    // The glyph is drawn only: the Markdown keeps the plain reference.
+    expect(getDescriptionMarkdown(editor)).toBe("See #12 and #13, not `#12`.");
+  });
+});
+
+describe("images of files removed from the task", () => {
+  it("are marked so the editor draws them as their names, and follow the task's files", () => {
+    const carried = new Set(["att_aaaaaaaaaaaaaaaa", "att_bbbbbbbbbbbbbbbb"]);
+    const editor = new Editor({
+      content: EMPTY_DOC,
+      extensions: descriptionExtensions({
+        placeholder: () => "",
+        trigger: createTriggerStore(),
+        carried: (file) => carried.has(file),
+      }),
+    });
+    open.push(editor);
+    editor.view.updateState(editor.state.reconfigure({ plugins: editor.extensionManager.plugins }));
+    const text =
+      "Before ![a.png](/api/files/att_aaaaaaaaaaaaaaaa) and ![b.png](/api/files/att_bbbbbbbbbbbbbbbb)";
+    loadDescription(editor, text);
+    // The editor runs headless here: what it draws is read from the marks' specs.
+    const marks = () => {
+      const plugin = editor.state.plugins.find((p) =>
+        (p as unknown as { key: string }).key.startsWith("descriptionFileImages"),
+      );
+      const set = plugin?.getState(editor.state) as DecorationSet | undefined;
+      return (set?.find() ?? []).map(
+        (decoration) => (decoration.spec as { carried: boolean }).carried,
+      );
+    };
+    expect(marks()).toEqual([true, true]);
+    carried.delete("att_bbbbbbbbbbbbbbbb");
+    refreshFileImages(editor);
+    expect(marks()).toEqual([true, false]);
+    // Only the look changes: the Markdown keeps the image as written.
+    expect(getDescriptionMarkdown(editor)).toBe(text);
+  });
+
+  it("keep their marks as text is typed and images come and go, without reading the whole text", () => {
+    const carried = new Set(["att_aaaaaaaaaaaaaaaa"]);
+    const editor = new Editor({
+      content: EMPTY_DOC,
+      extensions: descriptionExtensions({
+        placeholder: () => "",
+        trigger: createTriggerStore(),
+        carried: (file) => carried.has(file),
+      }),
+    });
+    open.push(editor);
+    editor.view.updateState(editor.state.reconfigure({ plugins: editor.extensionManager.plugins }));
+    loadDescription(
+      editor,
+      "![a.png](/api/files/att_aaaaaaaaaaaaaaaa)\n\nMiddle\n\n![b.png](/api/files/att_bbbbbbbbbbbbbbbb)",
+    );
+    const marks = () => {
+      const plugin = editor.state.plugins.find((p) =>
+        (p as unknown as { key: string }).key.startsWith("descriptionFileImages"),
+      );
+      const set = plugin?.getState(editor.state) as DecorationSet | undefined;
+      return (set?.find() ?? []).map((decoration) => {
+        const node = editor.state.doc.nodeAt(decoration.from);
+        return `${node?.type.name}:${String(node?.attrs.alt)}:${String((decoration.spec as { carried: boolean }).carried)}`;
+      });
+    };
+    expect(marks()).toEqual(["image:a.png:true", "image:b.png:false"]);
+    // Typing right beside the first image and in the middle moves the marks with the images.
+    editor.view.dispatch(editor.state.tr.insertText("Before ", 1));
+    editor.commands.setTextSelection(Selection.atStart(editor.state.doc).from);
+    typeText(editor, "x");
+    expect(marks()).toEqual(["image:a.png:true", "image:b.png:false"]);
+    // A new image is marked as it goes in; a deleted one loses its mark.
+    editor.commands.insertContentAt(1, {
+      type: "image",
+      attrs: { src: "/api/files/att_aaaaaaaaaaaaaaaa", alt: "c.png" },
+    });
+    expect(marks()).toEqual(["image:c.png:true", "image:a.png:true", "image:b.png:false"]);
+    editor.commands.deleteRange({ from: 1, to: 2 });
+    expect(marks()).toEqual(["image:a.png:true", "image:b.png:false"]);
   });
 });

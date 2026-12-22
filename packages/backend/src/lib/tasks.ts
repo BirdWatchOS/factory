@@ -193,17 +193,23 @@ async function validateBlockers(
  */
 async function checkCycles(w: BoardWrite, task: number, added: number[]): Promise<void> {
   const seen = new Set<number>();
-  const queue = [...added];
+  // Each task reached, with the added blocker the walk started from, for the error.
+  const queue = added.map((n) => ({ n, from: n }));
   while (queue.length > 0) {
-    const n = queue.shift()!;
-    if (n === task) fail("invalid_needs", NEEDS_ERROR);
+    const { n, from } = queue.shift()!;
+    if (n === task) {
+      fail(
+        "invalid_needs",
+        `Would make a loop: #${task} already blocks #${from}, directly or through other tasks.`,
+      );
+    }
     if (seen.has(n)) continue;
     seen.add(n);
     if (seen.size > check.LIMITS.cycleWalk)
       fail("invalid_needs", "The blockers graph is too large to check.");
     const t = await findTask(w.db, w.board, n);
     if (!t) continue;
-    queue.push(...t.needs);
+    queue.push(...t.needs.map((need) => ({ n: need, from })));
   }
 }
 
@@ -420,7 +426,8 @@ export type BulkResult =
  * Changes many tasks at once (docs/plans/board/04-tasks.md#changing-many-tasks-at-once): each
  * change runs updateTask's checks and moves for its own task, in a savepoint inside the one
  * board write, so a task that fails (deleted, not changeable, an expect value or a label `if`
- * that no longer holds) is left as it was while the others change. A change of labels alone
+ * that no longer holds) is left as it was while the others change. A missing, unreadable or
+ * deleted task answers not_found. A change of labels alone
  * needs what a label change on one task needs (changeLabels: read and label), not post. The
  * answer has one result per change, in input order. Only a bad request (no changes, more than
  * 100, the same task twice, a bad label) fails the whole call, with nothing changed. Every
@@ -477,7 +484,15 @@ export async function updateTasks(
       if (!isBoardError(error)) throw error;
       const { code, message, current } = error.data;
       const now = code === "task_changed" && current ? { task: current as MessageView } : {};
-      results.push({ id, ok: false, error: { code, message, ...now } });
+      // A missing, unreadable or deleted task is not_found here, whatever the message lookup said.
+      const gone = code === "message_not_found" || code === "message_deleted";
+      results.push({
+        id,
+        ok: false,
+        error: gone
+          ? { code: "not_found", message: code === "message_deleted" ? message : `No task #${n}.` }
+          : { code, message, ...now },
+      });
     }
   }
   return { results };

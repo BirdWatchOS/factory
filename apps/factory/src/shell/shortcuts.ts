@@ -182,6 +182,25 @@ export function isOverlayOpen({ ignorePanels = false }: { ignorePanels?: boolean
   return false;
 }
 
+/** A box that sends messages (features/chat/composer/editor.tsx, messageBox). */
+const MESSAGE_BOX = "[data-message-box]";
+/** Fields that use Alt+Up and Alt+Down themselves: the caret on a Mac, or opening a list. */
+const FIELDS =
+  'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="combobox"], [role="textbox"]';
+
+/**
+ * True when Alt+Up and Alt+Down may move between channels from this key's target: from the page
+ * and from a message box, as in Slack (a direct message puts focus in its box). Every other field
+ * keeps the keys: on a Mac Option+Up and Option+Down move the caret, and Alt+Down opens a select
+ * or a combobox.
+ */
+export function channelKeysAllowed(target: EventTarget | null): boolean {
+  const element = target as Element | null;
+  if (!element || typeof element.closest !== "function") return true;
+  if (element.closest(MESSAGE_BOX)) return true;
+  return element.closest(FIELDS) === null;
+}
+
 export interface ShellKeyHandlers {
   switcherOpen: boolean;
   toggleSwitcher: () => void;
@@ -194,8 +213,9 @@ export interface ShellKeyHandlers {
 }
 
 /**
- * Binds the shell's keys. They are skipped while typing in a field, except Mod+K, which works
- * everywhere. Callbacks are read fresh on every key press.
+ * Binds the shell's keys. They are skipped while typing in a field, except Mod+K and Mod+Shift+K,
+ * which work everywhere, and Alt+Up/Down, which also work in a message box (channelKeysAllowed).
+ * Callbacks are read fresh on every key press.
  */
 export function useShellHotkeys(handlers: ShellKeyHandlers): void {
   useHotkeys(
@@ -222,16 +242,26 @@ export function useShellHotkeys(handlers: ShellKeyHandlers): void {
     if (event.defaultPrevented || isOverlayOpen()) return;
     handlers.escape();
   });
-  useHotkeys(SHORTCUTS.previousChannel.hotkey, (event) => {
-    if (isOverlayOpen({ ignorePanels: true })) return;
-    event.preventDefault();
-    handlers.moveChannel(-1);
-  });
-  useHotkeys(SHORTCUTS.nextChannel.hotkey, (event) => {
-    if (isOverlayOpen({ ignorePanels: true })) return;
-    event.preventDefault();
-    handlers.moveChannel(1);
-  });
+  // Alt+Up and Alt+Down work in the message box too, as in Slack: a page that puts focus there
+  // (a direct message) would otherwise stop the walk. Other fields keep the keys.
+  useHotkeys(
+    SHORTCUTS.previousChannel.hotkey,
+    (event) => {
+      if (!channelKeysAllowed(event.target) || isOverlayOpen({ ignorePanels: true })) return;
+      event.preventDefault();
+      handlers.moveChannel(-1);
+    },
+    { enableOnFormTags: true, enableOnContentEditable: true },
+  );
+  useHotkeys(
+    SHORTCUTS.nextChannel.hotkey,
+    (event) => {
+      if (!channelKeysAllowed(event.target) || isOverlayOpen({ ignorePanels: true })) return;
+      event.preventDefault();
+      handlers.moveChannel(1);
+    },
+    { enableOnFormTags: true, enableOnContentEditable: true },
+  );
   useHotkeys(
     SHORTCUTS.directMessages.hotkey,
     (event) => {

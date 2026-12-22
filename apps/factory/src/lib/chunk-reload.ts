@@ -37,3 +37,20 @@ export function handleChunkLoadErrors(): void {
     event.preventDefault();
   });
 }
+
+/**
+ * Loads a code file the page can do without for a while (a lazy component). Offline, a failed
+ * load waits and is tried again once the browser is back online: the promise stays pending, so
+ * the lazy component keeps showing its Suspense fallback instead of an error. Online, a failure
+ * rejects as before, for the page's error screen.
+ */
+export function loadWhenOnline<T>(load: () => Promise<T>): Promise<T> {
+  return load().catch((error: unknown) => {
+    if (typeof window === "undefined" || navigator.onLine) throw error;
+    return new Promise<T>((resolve, reject) => {
+      window.addEventListener("online", () => loadWhenOnline(load).then(resolve, reject), {
+        once: true,
+      });
+    });
+  });
+}

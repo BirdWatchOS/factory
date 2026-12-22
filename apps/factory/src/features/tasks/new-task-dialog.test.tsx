@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
-import { linkChipText, linksLabel, NewTaskDialog } from "./new-task-dialog";
+import { filesInText, linkChipText, linksLabel, NewTaskDialog } from "./new-task-dialog";
 
 vi.mock("@birdwatch/factory-ui/src/vendor/t3code/components/ui/dialog", () => {
   const Container = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
@@ -120,5 +120,13 @@ describe("the Link field's words", () => {
     );
     expect(linkChipText(root("9", "task"))).toBe("#9 Root 9");
     expect(linkChipText(root("4", "thread"))).toBe("Root 4");
+  });
+});
+
+describe("New task description files", () => {
+  it("sends only the uploaded files the text still shows", () => {
+    const text = "Look: ![shot.png](/api/files/f1) and [notes.txt](/api/files/f3)";
+    expect(filesInText(text, ["f1", "f2", "f3"])).toEqual(["f1", "f3"]);
+    expect(filesInText("", ["f1"])).toEqual([]);
   });
 });

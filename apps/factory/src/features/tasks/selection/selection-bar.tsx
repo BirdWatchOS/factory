@@ -3,16 +3,18 @@
 // menu as on one task; a value the tasks do not share shows as "Mixed", and a pick changes every
 // selected task to it. Labels adds a label to every selected task, or removes it when they all
 // have it. S, A, P and L open the menus (task-keys.ts), Escape or Cancel clears the selection. At
-// phone width the bar is full width at the bottom.
+// phone width the bar is full width at the bottom edge of the screen, and its menus open above it
+// as wide as the screen less a small margin, like bottom sheets.
 // An owned bar of the copied UI's buttons and separator (D92: nothing restyled).
 // After t3code@cba2f06 apps/web/src/components/chat/ComposerFooter.tsx (a row of compact
 // pickers in a floating bar).
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
 import { Button } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/button";
 import { Separator } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/separator";
+import { useMediaQuery } from "@birdwatch/factory-ui/src/vendor/t3code/hooks/useMediaQuery";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckIcon, MinusIcon, PlusIcon, TagIcon, UserRoundIcon, XIcon } from "lucide-react";
-import { useState, useSyncExternalStore } from "react";
+import { useRef, useState, useSyncExternalStore } from "react";
 
 import { Avatar } from "~/components/avatar";
 import { visibleLabels } from "~/components/label-chips";
@@ -99,6 +101,12 @@ export function SelectionBar({ board, className }: { board: string; className?: 
   // The bar counts the tasks a change acts on (useKeepListed drops the ones that left the list).
   const shown = roots.length > 0;
   useSelectionMenus(setMenu, shown);
+  const phone = useMediaQuery("max-sm");
+  // At phone width the menus open above the bar, as wide as the screen less 0.5rem a side: the
+  // anchor is that wide, so a menu (at least as wide as its anchor) never makes the page scroll
+  // sideways.
+  const sheetAnchor = useRef<HTMLDivElement>(null);
+  const sheet = phone ? { side: "top" as const, anchor: sheetAnchor } : {};
 
   const people = (useQuery({ ...q.mentionables(board), enabled: shown }).data ?? [])
     .filter((option) => option.kind === "person" && !option.actor.includes("+"))
@@ -165,125 +173,139 @@ export function SelectionBar({ board, className }: { board: string; className?: 
   };
 
   return (
-    <div
-      className={cn(
-        "pointer-events-none sticky bottom-4 z-30 mt-4 flex justify-center max-sm:bottom-0 max-sm:-mx-3",
-        className,
-      )}
-    >
+    <>
+      {/* At phone width the bar is fixed to the screen's bottom edge: this keeps the list's last
+          rows clear of it. */}
+      <div aria-hidden="true" className="hidden h-14 max-sm:block" />
       <div
-        aria-label={`Change ${what}`}
-        className="pointer-events-auto flex max-w-full items-center gap-1 overflow-x-auto rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-lg max-sm:w-full max-sm:rounded-none max-sm:border-x-0 max-sm:border-b-0 max-sm:pb-[max(0.25rem,env(safe-area-inset-bottom))]"
-        role="toolbar"
+        className={cn(
+          "pointer-events-none sticky bottom-4 z-30 mt-4 flex justify-center max-sm:fixed max-sm:inset-x-0 max-sm:bottom-0 max-sm:mt-0",
+          className,
+        )}
       >
-        <span aria-live="polite" className="shrink-0 px-2 font-medium text-sm tabular-nums">
-          {selectedText(count)}
-        </span>
-        <Separator className="h-5" orientation="vertical" />
-        <OptionMenu
-          label="Status"
-          onPick={(value) => update(board, roots, { status: value as TaskStatus })}
-          options={STATUS_OPTIONS}
-          placeholder="Change status…"
-          trigger={barButton(`Change status of ${what} (S)`)}
-          value={status === MIXED ? null : status}
-          {...control("status")}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-2 top-0 h-px"
+          ref={sheetAnchor}
+        />
+        <div
+          aria-label={`Change ${what}`}
+          className="pointer-events-auto flex max-w-full items-center gap-1 overflow-x-auto rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-lg max-sm:w-full max-sm:rounded-none max-sm:border-x-0 max-sm:border-b-0 max-sm:pb-[max(0.25rem,env(safe-area-inset-bottom))]"
+          role="toolbar"
         >
-          {status === MIXED || status === null ? (
-            <MixedText />
-          ) : (
-            <>
-              <TaskStatusGlyph decorative status={status} />
-              <span className="truncate max-sm:sr-only">{taskStatusLabel(status)}</span>
-            </>
-          )}
-        </OptionMenu>
-        <OptionMenu
-          empty="No one matches."
-          label="Assignee"
-          onPick={(value) =>
-            update(board, roots, {
-              assignee: value === NONE ? null : value === ME ? me.principal : value,
-            })
-          }
-          options={assigneeOptions}
-          placeholder="Assign to…"
-          trigger={barButton(`Change assignee of ${what} (A)`)}
-          value={assigneeValue}
-          {...control("assignee")}
-        >
-          {assignee === MIXED || assignee === null ? (
-            assignee === null ? (
-              <>
-                <UserRoundIcon aria-hidden="true" />
-                <span className="text-muted-foreground max-sm:sr-only">Assign</span>
-              </>
+          <span aria-live="polite" className="shrink-0 px-2 font-medium text-sm tabular-nums">
+            {selectedText(count)}
+          </span>
+          <Separator className="h-5" orientation="vertical" />
+          <OptionMenu
+            label="Status"
+            onPick={(value) => update(board, roots, { status: value as TaskStatus })}
+            options={STATUS_OPTIONS}
+            placeholder="Change status…"
+            trigger={barButton(`Change status of ${what} (S)`)}
+            value={status === MIXED ? null : status}
+            {...control("status")}
+            {...sheet}
+          >
+            {status === MIXED || status === null ? (
+              <MixedText />
             ) : (
               <>
-                <UserRoundIcon aria-hidden="true" />
-                <MixedText />
+                <TaskStatusGlyph decorative status={status} />
+                <span className="truncate max-sm:sr-only">{taskStatusLabel(status)}</span>
               </>
-            )
-          ) : (
-            <>
-              <Avatar actor={assignee} size="2xs" />
-              <span className="truncate max-sm:sr-only">{nameOf(assignee)}</span>
-            </>
-          )}
-        </OptionMenu>
-        <OptionMenu
-          label="Priority"
-          onPick={(value) => update(board, roots, { priority: value as TaskPriority })}
-          options={PRIORITY_OPTIONS}
-          placeholder="Set priority…"
-          trigger={barButton(`Set priority of ${what} (P)`)}
-          value={priority === MIXED ? null : priority}
-          {...control("priority")}
-        >
-          {priority === MIXED || priority === null ? (
-            <MixedText />
-          ) : (
-            <>
-              <TaskPriorityIcon decorative priority={priority} />
-              <span className="truncate max-sm:sr-only">{taskPriorityLabel(priority)}</span>
-            </>
-          )}
-        </OptionMenu>
-        <OptionMenu
-          create={(query) => {
-            const parsed = parseLabelPair(query);
-            if (!parsed) return null;
-            const pair = labelPair(parsed.key, parsed.value);
-            return {
-              value: pair,
-              label: `Add label ${pair}`,
-              icon: <PlusIcon aria-hidden="true" className="size-3.5" />,
-            };
-          }}
-          empty="Type a label, such as area=db."
-          label="Labels"
-          onPick={pickLabel}
-          options={labelOptions}
-          placeholder="Add or remove a label…"
-          trigger={barButton(`Labels of ${what} (L)`)}
-          value={null}
-          {...control("labels")}
-        >
-          <TagIcon aria-hidden="true" />
-          <span className="max-sm:sr-only">Labels</span>
-        </OptionMenu>
-        <Separator className="h-5" orientation="vertical" />
-        <Button
-          aria-label="Cancel: clear the selection (Esc)"
-          onClick={clear}
-          size="xs"
-          type="button"
-          variant="ghost"
-        >
-          <XIcon aria-hidden="true" />
-          <span className="max-sm:sr-only">Cancel</span>
-        </Button>
+            )}
+          </OptionMenu>
+          <OptionMenu
+            empty="No one matches."
+            label="Assignee"
+            onPick={(value) =>
+              update(board, roots, {
+                assignee: value === NONE ? null : value === ME ? me.principal : value,
+              })
+            }
+            options={assigneeOptions}
+            placeholder="Assign to…"
+            trigger={barButton(`Change assignee of ${what} (A)`)}
+            value={assigneeValue}
+            {...control("assignee")}
+            {...sheet}
+          >
+            {assignee === MIXED || assignee === null ? (
+              assignee === null ? (
+                <>
+                  <UserRoundIcon aria-hidden="true" />
+                  <span className="text-muted-foreground max-sm:sr-only">Assign</span>
+                </>
+              ) : (
+                <>
+                  <UserRoundIcon aria-hidden="true" />
+                  <MixedText />
+                </>
+              )
+            ) : (
+              <>
+                <Avatar actor={assignee} size="2xs" />
+                <span className="truncate max-sm:sr-only">{nameOf(assignee)}</span>
+              </>
+            )}
+          </OptionMenu>
+          <OptionMenu
+            label="Priority"
+            onPick={(value) => update(board, roots, { priority: value as TaskPriority })}
+            options={PRIORITY_OPTIONS}
+            placeholder="Set priority…"
+            trigger={barButton(`Set priority of ${what} (P)`)}
+            value={priority === MIXED ? null : priority}
+            {...control("priority")}
+            {...sheet}
+          >
+            {priority === MIXED || priority === null ? (
+              <MixedText />
+            ) : (
+              <>
+                <TaskPriorityIcon decorative priority={priority} />
+                <span className="truncate max-sm:sr-only">{taskPriorityLabel(priority)}</span>
+              </>
+            )}
+          </OptionMenu>
+          <OptionMenu
+            create={(query) => {
+              const parsed = parseLabelPair(query);
+              if (!parsed) return null;
+              const pair = labelPair(parsed.key, parsed.value);
+              return {
+                value: pair,
+                label: `Add label ${pair}`,
+                icon: <PlusIcon aria-hidden="true" className="size-3.5" />,
+              };
+            }}
+            empty="Type a label, such as area=db."
+            label="Labels"
+            onPick={pickLabel}
+            options={labelOptions}
+            placeholder="Add or remove a label…"
+            trigger={barButton(`Labels of ${what} (L)`)}
+            value={null}
+            {...control("labels")}
+            {...sheet}
+          >
+            <TagIcon aria-hidden="true" />
+            <span className="max-sm:sr-only">Labels</span>
+          </OptionMenu>
+          <Separator className="h-5" orientation="vertical" />
+          <Button
+            aria-label="Cancel: clear the selection (Esc)"
+            onClick={clear}
+            size="xs"
+            type="button"
+            variant="ghost"
+          >
+            <XIcon aria-hidden="true" />
+            <span className="max-sm:sr-only">Cancel</span>
+          </Button>
+        </div>
       </div>
-    </div>
+    </>
   );
 }

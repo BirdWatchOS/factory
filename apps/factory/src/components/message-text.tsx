@@ -39,7 +39,7 @@ export function MentionChip({ actor, me }: { actor: string; me?: string | null }
         <span
           className={cn(
             "rounded px-1 font-medium [box-decoration-break:clone]",
-            mine ? "bg-warning/20 text-warning-foreground" : "bg-info/10 text-info-foreground",
+            mine ? "bg-warning/20 text-foreground" : "bg-info/10 text-info-foreground",
           )}
           data-slot="mention"
         />
@@ -50,11 +50,11 @@ export function MentionChip({ actor, me }: { actor: string; me?: string | null }
   );
 }
 
-/** "#12": opens thread 12 in the panel and keeps the current page. */
-export function ThreadLink({ number }: { number: number }) {
+/** "#12": opens thread 12 in the panel and keeps the current page. `glyph` goes before it. */
+export function ThreadLink({ number, glyph }: { number: number; glyph?: ReactNode }) {
   return (
     <Link search={threadSearch(number)} to=".">
-      #{number}
+      {glyph}#{number}
     </Link>
   );
 }
@@ -175,6 +175,7 @@ export function MessageText({
   inline = false,
   inlineFiles,
   renderFileImage,
+  renderThreadLink: renderLink,
   className,
 }: {
   text: string;
@@ -196,6 +197,8 @@ export function MessageText({
    */
   inlineFiles?: ReadonlySet<string>;
   renderFileImage?: (id: string, alt: string) => ReactNode;
+  /** Draws a #12 link (the task description adds the task's status glyph). */
+  renderThreadLink?: (number: number) => ReactNode;
   className?: string;
 }) {
   if (inline) {
@@ -209,7 +212,7 @@ export function MessageText({
     );
   }
   const renderMention = (actor: string) => <MentionChip actor={actor} me={me} />;
-  const renderThreadLink = (number: number) => <ThreadLink number={number} />;
+  const renderThreadLink = renderLink ?? ((number: number) => <ThreadLink number={number} />);
   // After t3code@cba2f06 apps/web/src/components/ChatMarkdown.tsx and index.css.
   const classes = cn(
     "min-w-0 text-sm leading-[21px] [&>:first-child]:mt-0! [&>:last-child]:mb-0!",

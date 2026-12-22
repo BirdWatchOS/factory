@@ -33,7 +33,7 @@ import {
 import { insertMember, type Visibility } from "./members";
 import { actorListedOn } from "./people";
 import { advanceOwnReads } from "./readState";
-import { deleteDescriptionHistory, writeDescription } from "./description";
+import { deleteDescriptionHistory, keepFilesInHistory, writeDescription } from "./description";
 import { onRootDeleted } from "./tasks";
 import { TASK_RUN_PROFILE } from "./runScope";
 import { taskRunHooks } from "./taskRuns";
@@ -542,6 +542,8 @@ export async function editMessage(
     fail("invalid_request", "A message needs text or a file.");
   }
   const filesChanged = !sameList(before, after);
+  // A task's files leave it but stay in its description's history (Remove from task).
+  if (filesChanged && taskRoot) await keepFilesInHistory(w, n);
   if (filesChanged) {
     await checkAttachments(
       w,

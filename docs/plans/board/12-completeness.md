@@ -270,7 +270,10 @@ notes to yourself.** **Proposed ([P147](../../design/decisions.md#p147)): the de
 - **Typing.** "Maya is typing…" in direct messages, from a short-lived hint with no storage.
 - **Search** finds direct messages for their members only, labelled "Direct message · Maya".
 - **Files** stay in the conversation: they cannot be attached anywhere else, and a token never
-  reaches them. The conversation's header lists them.
+  reaches them. The conversation's header lists them. Files attached to the first message on New
+  message start the conversation at once (with no message yet) and go to its own message box, so
+  they upload to its own board. Until a message is sent, only the person who started it sees the
+  conversation, as in Slack.
 - **Notifications.** A direct message counts in the sidebar and the browser tab title, not the
   Inbox, and writes no mention rows. Email after 10 minutes unread and desktop notifications
   ([P163](../../design/decisions.md#p163)) are later work, not in the task status release
@@ -1017,7 +1020,9 @@ one person at a time.** **Proposed ([P161](../../design/decisions.md#p161)): the
   that do not overlap with no dialog. Only overlapping changes show **Compare** (Theirs and Yours,
   with Keep mine, Use theirs, Edit theirs). The refused draft is always kept in history, so nothing
   is lost.
-- **Version history**: one version per editing session (same author within 10 minutes), conflict
+- **Version history**: one version per editing session (same author and session within 10
+  minutes, with no refused save of that session since; each opening of the editor is a new
+  session), conflict
   drafts and restores, each with its files, which stay stored while a version lists them; Restore
   saves an old version as a new one; board owners may delete a version that holds a pasted secret.
 - **Who edits**: any person who may post in the task, the title too; person tokens and service keys

@@ -6,12 +6,14 @@ import {
   addReplyEverywhere,
   addTaskEverywhere,
   applyTaskUpdate,
+  cachedTasksFor,
   compareTasks,
   channelMarkChanges,
   deletedMessage,
   editedMessage,
   findMessage,
   findMessages,
+  forgetMovedTasks,
   type InboxData,
   addPendingThread,
   isPendingId,
@@ -1225,6 +1227,42 @@ describe("changing many tasks at once", () => {
     return { store, roots, ids, counts };
   }
 
+  it("moves rows and counts under a text search, since the server listed the tasks there", () => {
+    const { store, set, get } = fakeStore();
+    const roots = ["7", "8", "9"].map((id) => taskMessage(id, task()));
+    const counts = { ...emptyCounts, active: 3, todo: 3, all: 3 };
+    const listed = (tasks: MessageView[]) => ({
+      tasks: tasks.map((root) => summary(root)),
+      cursor: "c",
+      next: null,
+      priorityCounts: { ...emptyPriorities, none: tasks.length },
+      counts,
+    });
+    // The Tasks page: the counts query, the Todo group and the In Progress group, all found by "bulk".
+    const countsArgs = { board: "main", status: "todo,in_progress", q: "bulk", limit: 1 };
+    const todoArgs = { board: "main", status: "todo", q: "bulk", limit: 50 };
+    const startedArgs = { board: "main", status: "in_progress", q: "bulk", limit: 50 };
+    set(api.board.tasks, countsArgs, { ...listed(roots.slice(0, 1)), next: "n" });
+    set(api.board.tasks, todoArgs, listed(roots));
+    set(api.board.tasks, startedArgs, listed([]));
+    const started = roots.map((root) => ({
+      ...root,
+      task: { ...root.task!, status: "in_progress" as const },
+    }));
+    setTasksEverywhere(store, "main", started, me, NOW);
+    type Page = { tasks: { root: MessageView }[]; counts: typeof emptyCounts };
+    const page = (args: Record<string, unknown>) => get<Page>(api.board.tasks, args);
+    expect(page(countsArgs).counts).toMatchObject({ todo: 0, in_progress: 3, active: 3 });
+    expect(page(todoArgs).tasks).toEqual([]);
+    expect(
+      page(startedArgs)
+        .tasks.map((s) => s.root.id)
+        .toSorted(),
+    ).toEqual(["7", "8", "9"]);
+    // A list with another text search never saw these tasks: only the server can tell.
+    expect(taskMatchesArgs({ board: "main", q: "other" }, started[0]!, me)).toBeNull();
+  });
+
   it("finds the newest copy of each selected task in one pass", () => {
     const { store } = lists();
     const found = findMessages(store, "main", new Set(["7", "9", "404"]));
@@ -1328,5 +1366,75 @@ describe("startRunEverywhere", () => {
     expect(after.status).toBe("todo");
     expect(after.assignee).toBeNull();
     expect(after.run ?? null).toBeNull();
+  });
+});
+
+describe("a group a change fills before its own list loads", () => {
+  it("shows the moved tasks, also when no loaded list holds them any more", () => {
+    forgetMovedTasks();
+    const { store, set } = fakeStore();
+    const roots = ["1", "2"].map((id) => taskMessage(id, task()));
+    set(
+      api.board.tasks,
+      { board: "main", status: "todo", limit: 50 },
+      {
+        tasks: roots.map((root) => summary(root)),
+        cursor: "c",
+        next: null,
+        priorityCounts: { ...emptyPriorities, none: 2 },
+        counts: { ...emptyCounts, active: 2, todo: 2, all: 2 },
+      },
+    );
+    const moved = roots.map((root) => ({
+      ...root,
+      task: { ...root.task!, status: "in_review" as const },
+    }));
+    setTasksEverywhere(store, "main", moved, me, NOW);
+    const inReview = { board: "main", status: "in_review", limit: 50 };
+    expect(
+      cachedTasksFor(store, inReview, me)
+        .map((s) => s.root.id)
+        .toSorted(),
+    ).toEqual(["1", "2"]);
+    expect(cachedTasksFor(store, { board: "main", status: "todo", limit: 50 }, me)).toEqual([]);
+    // Once the lists are fetched again, they hold the tasks as the server has them.
+    forgetMovedTasks();
+    expect(cachedTasksFor(store, inReview, me)).toEqual([]);
+  });
+
+  it("leaves out a moved task that was deleted, or whose change failed", () => {
+    forgetMovedTasks();
+    const { store, set } = fakeStore();
+    const roots = ["1", "2"].map((id) => taskMessage(id, task()));
+    set(
+      api.board.tasks,
+      { board: "main", status: "todo", limit: 50 },
+      {
+        tasks: roots.map((root) => summary(root)),
+        cursor: "c",
+        next: null,
+        priorityCounts: { ...emptyPriorities, none: 2 },
+        counts: { ...emptyCounts, active: 2, todo: 2, all: 2 },
+      },
+    );
+    // Both are open in the right panel, so a thread holds each after the lists no longer do.
+    for (const root of roots) set(api.board.thread, { board: "main", id: root.id }, thread(root));
+    const moved = roots.map((root) => ({
+      ...root,
+      task: { ...root.task!, status: "done" as const },
+    }));
+    setTasksEverywhere(store, "main", moved, me, NOW);
+    const done = { board: "main", status: "done", limit: 50 };
+    const shown = () =>
+      cachedTasksFor(store, done, me)
+        .map((s) => s.root.id)
+        .toSorted();
+    expect(shown()).toEqual(["1", "2"]);
+    // #1 is deleted before the change has answered.
+    removeMessageEverywhere(store, "main", "1", me, NOW);
+    expect(shown()).toEqual(["2"]);
+    // The change failed for #2: its thread has the task as it was again.
+    set(api.board.thread, { board: "main", id: "2" }, thread(roots[1]!));
+    expect(shown()).toEqual([]);
   });
 });

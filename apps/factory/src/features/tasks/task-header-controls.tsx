@@ -1,9 +1,9 @@
 // The task panel's header, under the title, as in Linear: one row of controls (Status, Priority,
 // Assignee, Labels, Send to agent or the open run's chip with Stop, agent-run/send-to-agent.tsx),
 // the Blocked flag, the task's number (a click copies its link), and the task's "..." menu (Edit
-// title, Copy link, Copy ID, Agent runs, Delete task). The row wraps when the panel
-// is narrow. At phone width Priority and Assignee show their icon alone, so Status, Priority and
-// Assignee share the first line, and Labels, the Blocked flag and the number start a second one.
+// title, Description history, Copy link, Copy ID, Agent runs, Delete task). The row wraps when the
+// panel is narrow. At phone width Priority and Assignee show their icon alone, so Status, Priority
+// and Assignee share the first line, and Labels, the Blocked flag and the number start a second one.
 // On a touch phone Priority and Assignee have 44 px touch targets, as the Tasks page rows'
 // buttons do. The menus open as dropdowns that fit the screen there.
 // S, P, A, L and I act here while the panel is open (task-keys.ts).
@@ -17,7 +17,15 @@ import {
   MenuTrigger,
 } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/menu";
 import { SharedTooltipTrigger } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/shared-tooltip";
-import { BotIcon, EllipsisIcon, HashIcon, LinkIcon, PencilIcon, TrashIcon } from "lucide-react";
+import {
+  BotIcon,
+  EllipsisIcon,
+  HashIcon,
+  HistoryIcon,
+  LinkIcon,
+  PencilIcon,
+  TrashIcon,
+} from "lucide-react";
 import { type ComponentProps, type ReactNode, useState } from "react";
 
 import { ConfirmDialog } from "~/components/confirm-dialog";
@@ -28,7 +36,10 @@ import type { MessageView } from "~/lib/board";
 
 import { AgentRunsDialog } from "./agent-run/runs-list";
 import { sendMenuAvailable } from "./agent-run/send-to-agent";
+import { openDescriptionHistory } from "./description/history-store";
+import { taskRowReason } from "./task-list-model";
 import { AssigneeMenu, LabelsMenu, PriorityMenu, StatusMenu, useTaskMenus } from "./task-menus";
+import { taskHeading } from "./task-title";
 
 /** The task's address in the web app: the Tasks page with the task open. */
 export function taskLink(board: string, id: string): string {
@@ -52,11 +63,12 @@ export async function copyWithToast(text: string, done: string, anchor?: Element
   }
 }
 
-/** Open blockers as "#9, #11", or null when nothing open blocks the task. */
+/**
+ * Open blockers as "Blocked by #9, #11" (a private one as "a private task"), or null when
+ * nothing open blocks the task.
+ */
 export function blockedLabel(root: MessageView): string | null {
-  const open =
-    root.task?.blockedBy.filter((b) => b.status !== "done" && b.status !== "canceled") ?? [];
-  return open.length > 0 ? `Blocked by ${open.map((b) => `#${b.id}`).join(", ")}` : null;
+  return taskRowReason(root);
 }
 
 export function TaskHeaderControls({
@@ -177,6 +189,13 @@ export function TaskMoreMenu({
             <MenuItem onClick={onEditTitle}>
               <PencilIcon aria-hidden="true" />
               Edit title
+            </MenuItem>
+          ) : null}
+          {/* An old task whose title is its text's first line has no description history. */}
+          {!root.deleted && !taskHeading(root).legacy ? (
+            <MenuItem onClick={() => openDescriptionHistory(root.board, root.id)}>
+              <HistoryIcon aria-hidden="true" />
+              Description history
             </MenuItem>
           ) : null}
           <MenuItem

@@ -474,7 +474,7 @@ function registerTools(server: McpServer, caller: Caller) {
     {
       title: "Read a thread",
       description:
-        "A thread or task: the root with its title, replies oldest first (the chat), links to tasks and threads, a task's status, priority, assignee, blockers (blockedBy) and how many tasks it blocks (blocking), its history (taskEvents), and your rights. Replies come 200 at a time, the newest by default; a reply's ID alone reads the replies around it. To page, pass older back as before (earlier replies) or next as after (later ones); each is null at its end. around centres the page on a message. replyCount is the whole thread's. An unreadable linked thread shows only { kind: \"thread\", private: true }. The newest reply's id is what reply takes as after.",
+        "A thread or task: the root with its title, replies oldest first (the chat), links to tasks and threads, a task's status, priority, assignee, blockers (blockedBy) and how many tasks it blocks (blocking), its history (taskEvents), and your rights. Replies come 200 at a time, the newest by default; a reply's ID alone reads the replies around it. To page, pass older back as before (earlier replies) or next as after (later ones); each is null at its end. around centres the page on a message. replyCount is the whole thread's. An unreadable linked thread shows only { kind: \"thread\", private: true }; blockers and blocked tasks you cannot read show only as statuses (privateNeeds, privateDependents, task.privateBlockers). The newest reply's id is what reply takes as after.",
       inputSchema: z.object({
         board,
         id,
@@ -966,7 +966,7 @@ function registerTools(server: McpServer, caller: Caller) {
     {
       title: "Change many tasks at once",
       description:
-        "Change 1 to 100 tasks in one call: each change is like update_task (status, assignee, priority, and the expect fields) plus labels { add, remove, if }. Each task is changed on its own: some may fail (deleted, not found, task_changed, label_conflict, not_assignable) while the others change. Returns { results } with one { id, ok: true, task } or { id, ok: false, error: { code, message, task? } } per change, in the order sent; on task_changed, error.task is the task as it is now. The whole call fails only when the request is bad (no changes, more than 100, the same task twice).",
+        "Change 1 to 100 tasks in one call: each change is like update_task (status, assignee, priority, and the expect fields) plus labels { add, remove, if }. Each task is changed on its own: some may fail (not_found for a missing or deleted task, task_changed, label_conflict, not_assignable) while the others change. Returns { results } with one { id, ok: true, task } or { id, ok: false, error: { code, message, task? } } per change, in the order sent; on task_changed, error.task is the task as it is now. The whole call fails only when the request is bad (no changes, more than 100, the same task twice).",
       inputSchema: z.object({
         board,
         updates: z

@@ -1,8 +1,11 @@
 // New message: as soon as To: names people, direct.find looks up their conversation, and its
-// history shows under the picker; with none, the first-message composer shows instead.
+// history shows under the picker; with none, the first-message composer shows instead. Files on
+// the first message start the conversation and go to its own message box, on its own board.
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { Picked } from "~/features/files/intake";
 
 import type { DirectConversation } from "./direct-model";
 import { NewMessagePage } from "./new-message-page";
@@ -11,7 +14,13 @@ const { state } = vi.hoisted(() => ({
   state: {
     to: "maya" as string | undefined,
     found: undefined as DirectConversation | null | undefined,
+    namesPending: false,
     asked: [] as Array<readonly string[] | null>,
+    onFiles: null as ((picked: Picked, options: { pasted: boolean }) => void) | null,
+    started: [] as unknown[],
+    attached: [] as unknown[][],
+    carried: [] as string[],
+    navigated: [] as unknown[],
   },
 }));
 
@@ -19,7 +28,9 @@ vi.mock("@tanstack/react-query", () => ({
   useQuery: (options: { queryKey: readonly unknown[] }) =>
     options.queryKey[0] === "find"
       ? { data: state.found, isError: false }
-      : { data: [], isError: false },
+      : state.namesPending
+        ? { data: undefined, isPending: true, isError: false }
+        : { data: [], isPending: false, isError: false },
 }));
 vi.mock("./queries", () => ({
   directQueries: {
@@ -39,12 +50,34 @@ vi.mock("./conversation-page", () => ({
   ),
 }));
 vi.mock("./first-message", () => ({
-  FirstMessage: ({ placeholder }: { placeholder: string }) => (
-    <div data-first-message="">{placeholder}</div>
-  ),
-  carryFirstMessage: () => {},
+  FirstMessage: ({
+    placeholder,
+    onFiles,
+  }: {
+    placeholder: string;
+    onFiles?: (picked: Picked, options: { pasted: boolean }) => void;
+  }) => {
+    state.onFiles = onFiles ?? null;
+    return <div data-first-message="">{placeholder}</div>;
+  },
+  carryFirstMessage: (target: string) => state.carried.push(target),
 }));
-vi.mock("./mutations", () => ({ useStartDirect: () => ({ mutateAsync: async () => ({}) }) }));
+vi.mock("./mutations", () => ({
+  useStartDirect: () => ({
+    isPending: false,
+    mutateAsync: async (args: unknown) => {
+      state.started.push(args);
+      return { key: "dm-newnewnewn", root: "1" };
+    },
+  }),
+}));
+vi.mock("~/features/files/files-settings", () => ({ useFilesEnabled: () => true }));
+vi.mock("~/features/files/drop-target", () => ({
+  useFileDrop: () => ({ dropProps: {}, overlay: null }),
+}));
+vi.mock("~/features/files/upload-store", () => ({
+  uploads: { attach: (...args: unknown[]) => state.attached.push(args) },
+}));
 vi.mock("~/features/channels/member-picker", () => ({ MemberPicker: () => null }));
 vi.mock("~/features/channels/channel-model", () => ({ memberOptions: () => [] }));
 vi.mock("~/components/page", () => ({
@@ -52,7 +85,7 @@ vi.mock("~/components/page", () => ({
 }));
 vi.mock("~/lib/router", () => ({
   Link: ({ children }: { children?: ReactNode }) => <a>{children}</a>,
-  useNavigate: () => () => {},
+  useNavigate: () => (to: unknown) => state.navigated.push(to),
   useParams: () => ({ board: "main" }),
   useSearch: (validate: (search: Record<string, unknown>) => unknown) =>
     validate(state.to === undefined ? {} : { to: state.to }),
@@ -64,7 +97,13 @@ const toan = { principal: "user:toan", handle: "toan", name: "Toan", disabled: f
 beforeEach(() => {
   state.to = "maya";
   state.found = undefined;
+  state.namesPending = false;
   state.asked = [];
+  state.onFiles = null;
+  state.started = [];
+  state.attached = [];
+  state.carried = [];
+  state.navigated = [];
 });
 
 describe("New message", () => {
@@ -92,6 +131,40 @@ describe("New message", () => {
     expect(html).toContain("data-first-message");
     expect(html).toContain("This is the start of a new conversation.");
     expect(html).not.toContain("data-history");
+  });
+
+  it("names the recipient in the first message's box", () => {
+    state.found = null;
+    expect(renderToStaticMarkup(<NewMessagePage />)).toContain("Message maya");
+    state.to = "toan";
+    expect(renderToStaticMarkup(<NewMessagePage />)).toContain("Jot something down");
+  });
+
+  it("waits for people's names before the first message's box takes its words", () => {
+    state.found = null;
+    state.namesPending = true;
+    const html = renderToStaticMarkup(<NewMessagePage />);
+    expect(html).not.toContain("data-first-message");
+    expect(html).not.toContain("Message maya");
+  });
+
+  it("starts the conversation for files, and gives them to its own message box", async () => {
+    state.found = null;
+    renderToStaticMarkup(<NewMessagePage />);
+    const file = new File(["hi"], "notes.txt", { type: "text/plain" });
+    const picked: Picked = { files: [file], folders: [] };
+    state.onFiles?.(picked, { pasted: false });
+    await vi.waitFor(() => expect(state.navigated).toHaveLength(1));
+    expect(state.started).toEqual([{ people: ["maya"] }]);
+    // The files upload to the new conversation's own board, never the board you are on.
+    expect(state.attached).toEqual([
+      ["dm-newnewnewn/t/1", "dm-newnewnewn", picked, { pasted: false }],
+    ]);
+    expect(state.carried).toEqual(["dm-newnewnewn/t/1"]);
+    expect(state.navigated[0]).toMatchObject({
+      params: { board: "main", key: "dm-newnewnewn" },
+      replace: true,
+    });
   });
 
   it("looks nothing up until someone is picked", () => {

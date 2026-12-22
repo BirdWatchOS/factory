@@ -173,6 +173,7 @@ toward the upload limit. Over a limit the error is `429 rate_limited` with `retr
 | `create_task`           | Create with `title`, optional `description`, `status`, `assignee`, `priority`, `blockedBy`.  | `POST tasks`                                        |
 | `create_tasks`          | Up to 100 standalone tasks with titles, descriptions, links and blockers; no channel.        | `POST tasks/batch`                                  |
 | `update_task`           | Change a task's status, assignee, priority, title or blockers, only if it is as you read it. | `POST tasks/<id>/update`, `tasks/<id>/blockers`     |
+| `bulk_update_tasks`     | Change 1 to 100 tasks at once; one result per task, and some may fail while others change.   | `POST tasks/bulk`                                   |
 | `edit_task_description` | Replace a task's description, with the `revision` it started from.                           | `POST tasks/<id>/description`                       |
 | `link`                  | Link two roots with `from` and `to`.                                                         | `POST links`                                        |
 | `unlink`                | Remove a link with `from` and `to`.                                                          | `POST links/delete`                                 |
@@ -264,7 +265,8 @@ and a private one is hidden from everyone who is not a member, board owners incl
 it out, and naming it, or a message in it, is `404` (`channel_not_found` or
 `message_not_found`). Your agent sees what you see: a token acts with its person's memberships.
 A linked thread in a private channel you cannot read shows only as a private thread, with no
-number or title. The MCP server has no tools to join, leave or add members; do that in the web
+number or title. A blocker or blocked task there shows only its status (`privateNeeds`,
+`privateDependents` and `task.privateBlockers`). The MCP server has no tools to join, leave or add members; do that in the web
 app. A mention of someone who is not a member of a private channel does not reach them:
 `start_thread` and `reply` list those people in `notInChannel`. The API's rules are in
 [api.md](./api.md#channels-and-members).

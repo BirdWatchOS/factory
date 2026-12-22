@@ -106,6 +106,8 @@ export function MemberPicker({
         </Badge>
       ))}
       <Combobox
+        // The first match is highlighted as you type, so Enter adds it.
+        autoHighlight
         disabled={disabled}
         filteredItems={rankMemberOptions(options, query)}
         isItemEqualToValue={(a: MemberOption, b: MemberOption) => a.actor === b.actor}
@@ -120,7 +122,9 @@ export function MemberPicker({
         }
         value={selected}
       >
+        {/* A combobox takes no name from its text, so the button says its words as its name. */}
         <ComboboxTrigger
+          aria-label={label}
           render={<Button disabled={disabled} size="compact" type="button" variant="ghost-muted" />}
         >
           <PlusIcon aria-hidden />

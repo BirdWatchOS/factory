@@ -7,6 +7,7 @@ import type { SearchResult } from "~/features/search/queries";
 
 import {
   buildSwitcherGroups,
+  isMessageCommand,
   pickRecentRoots,
   switcherListHeight,
   threadNumber,
@@ -266,6 +267,34 @@ describe("buildSwitcherGroups", () => {
     expect(
       groups.find((each) => each.value === "threads")?.items.map((item) => item.value),
     ).toEqual(["root:12"]);
+  });
+
+  it("finds Message <name> by the row's own words too", () => {
+    const groups = buildSwitcherGroups({ query: "Message T", channels, people, messages: [] });
+    expect(
+      groups.find((each) => each.value === "direct")?.items.map((item) => item.value),
+    ).toContain("message:user:toan");
+  });
+
+  it("puts Message <name> ahead of threads that only share the word message", () => {
+    const thread: SearchResult = {
+      ...result,
+      id: "30",
+      root: "30",
+      rootTitle: "Second message from the same person should group under the first",
+    };
+    for (const query of ["Message T", "message toan ng", "Message Nguyen"]) {
+      const groups = buildSwitcherGroups({ query, channels, people, messages: [thread] });
+      expect(groups[0]?.items[0]?.value).toBe("message:user:toan");
+    }
+    // Only the word "message", or another name: the threads keep their place.
+    for (const query of ["message", "Message Q"]) {
+      const groups = buildSwitcherGroups({ query, channels, people, messages: [thread] });
+      expect(groups[0]?.value).not.toBe("direct");
+    }
+    expect(isMessageCommand("Message Q", "Message QA Tester")).toBe(true);
+    expect(isMessageCommand("Message toan x", "Message Toan Nguyen")).toBe(false);
+    expect(isMessageCommand("Toan", "Message Toan Nguyen")).toBe(false);
   });
 
   it("offers Files, every file you can read, as an action", () => {

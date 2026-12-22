@@ -30,6 +30,7 @@ import {
   searchResultV,
   sidebarV,
   taskRefV,
+  taskStatusV,
   taskResultV,
   threadSummaryV,
 } from "./validators";
@@ -78,6 +79,12 @@ export const returns = {
       links: z.array(linkViewV),
       needs: z.array(taskRefV),
       dependents: z.array(taskRefV),
+      /**
+       * A task's blockers and the tasks it blocks that sit in channels the caller cannot read:
+       * only their statuses, never a number or a title. Only on task roots.
+       */
+      privateNeeds: z.array(z.strictObject({ status: taskStatusV })).optional(),
+      privateDependents: z.array(z.strictObject({ status: taskStatusV })).optional(),
       rights: z.strictObject({
         post: z.boolean(),
         react: z.boolean(),

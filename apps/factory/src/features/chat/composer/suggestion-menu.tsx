@@ -13,6 +13,7 @@ import {
   CommandList,
 } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/command";
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
+import { announce } from "@birdwatch/factory-ui/src/vendor/t3code/lib/announce";
 import { useQuery } from "@tanstack/react-query";
 import type { Editor } from "@tiptap/core";
 import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
@@ -55,6 +56,15 @@ export interface MenuEntry {
   id: string;
   group: string | null;
   content: ReactNode;
+}
+
+/** One source, so a newer word about the menu replaces one not yet spoken. */
+const MENU_ANNOUNCE_SOURCE = "suggestion-menu";
+
+/** What a screen reader hears as the menu opens or its rows change: "Tasks: 5 suggestions…". */
+export function menuAnnouncement(label: string, count: number, emptyText: string): string {
+  if (count === 0) return emptyText || `${label}: no suggestions`;
+  return `${label}: ${count} ${count === 1 ? "suggestion" : "suggestions"}, use the arrow keys to choose`;
 }
 
 function optionId(listId: string, itemId: string): string {
@@ -136,15 +146,20 @@ export function MenuList({
       ?.scrollIntoView({ block: "nearest" });
   }, [activeId]);
 
-  // The editor keeps focus, so it names the list and the highlighted row for screen readers.
+  // The editor keeps focus, so it names the list and the highlighted row for screen readers. The
+  // editors are textboxes (with aria-haspopup="listbox"), which may not carry aria-expanded, so
+  // the list's opening, its number of rows and its closing are said in the polite live region.
+  const count = entries.length;
+  useEffect(() => {
+    announce(menuAnnouncement(label, count, emptyText), MENU_ANNOUNCE_SOURCE);
+  }, [label, count, emptyText]);
+  useEffect(() => () => announce("Suggestions closed", MENU_ANNOUNCE_SOURCE), []);
   useEffect(() => {
     const dom = editor.view.dom;
-    dom.setAttribute("aria-expanded", "true");
     dom.setAttribute("aria-controls", listId);
     if (activeId === null) dom.removeAttribute("aria-activedescendant");
     else dom.setAttribute("aria-activedescendant", optionId(listId, activeId));
     return () => {
-      dom.setAttribute("aria-expanded", "false");
       dom.removeAttribute("aria-controls");
       dom.removeAttribute("aria-activedescendant");
     };

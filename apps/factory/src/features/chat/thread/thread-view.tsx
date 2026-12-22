@@ -185,6 +185,8 @@ function isEditable(target: EventTarget): boolean {
  * as a flat chat, with no visible root, links, reply count or context strip.
  */
 export interface DirectMode {
+  /** The conversation's name for screen readers ("Maya and Toan"): it has no header to name it. */
+  label: string;
   /** The composer's placeholder: "Message Maya", or "Jot something down" for notes. */
   placeholder: string;
   /** Shown instead of the composer (a one-to-one with a deactivated person). */
@@ -199,6 +201,8 @@ export interface DirectMode {
   highlightParam: string;
   /** Someone typed in the composer (for the typing hint). */
   onType?: () => void;
+  /** A message left the composer (New message then shows the conversation's own page). */
+  onSent?: () => void;
   /** The @ menu's people: the conversation's members first, people only. */
   mentions: MentionScope;
 }
@@ -309,7 +313,8 @@ export function ThreadView({
 
   return (
     <section
-      aria-labelledby={headingId}
+      // A conversation's page has no header, so its heading is not there to name the section.
+      {...(direct ? { "aria-label": direct.label } : { "aria-labelledby": headingId })}
       className="relative flex h-full min-h-0 w-full min-w-0 flex-col bg-background"
       onKeyDown={onKeyDown}
       ref={panel}
@@ -456,7 +461,13 @@ function ThreadBody({
   // The link picker suggests the threads and tasks opened last (features/links/recent-roots.ts).
   useRememberOpened(board, root.deleted || isPendingId(root.id) ? null : root.id);
   const taskOpening = Boolean(root.task) && !root.deleted;
-  const linkedTotal = thread.links.length + thread.needs.length + thread.dependents.length;
+  // Every row of the Linked section, the private blockers and blocked tasks included.
+  const linkedTotal =
+    thread.links.length +
+    thread.needs.length +
+    thread.dependents.length +
+    (thread.privateNeeds?.length ?? 0) +
+    (thread.privateDependents?.length ?? 0);
   const canLink = rights.post && !root.deleted;
 
   const replies = pages.replies;
@@ -476,7 +487,16 @@ function ThreadBody({
       board={board}
       root={pickedThread(thread)}
       links={thread.links}
-      relations={root.task ? { blockedBy: thread.needs, blocking: thread.dependents } : null}
+      relations={
+        root.task
+          ? {
+              blockedBy: thread.needs,
+              blocking: thread.dependents,
+              privateBlockedBy: thread.privateNeeds,
+              privateBlocking: thread.privateDependents,
+            }
+          : null
+      }
       canLink={canLink}
       canCreateTask
       menuRef={linkMenu}
@@ -1227,6 +1247,7 @@ function ThreadBody({
               : root.task?.run
                 ? { mentionScope: { agent: root.task.run.actor } }
                 : {})}
+            {...(direct?.onSent ? { onSent: direct.onSent } : {})}
           />
         )}
       </div>

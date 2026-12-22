@@ -26,7 +26,7 @@ import { runChip } from "./agent-run/run-model";
 import { SendToAgent } from "./agent-run/send-to-agent";
 import type { TaskSummary } from "./queries";
 import { taskTargetKey } from "./task-keys";
-import { taskRowReason } from "./task-list-model";
+import { taskRowFlag, taskRowReason } from "./task-list-model";
 import { AssigneeMenu, PriorityMenu, StatusMenu, useTaskMenus } from "./task-menus";
 import { SelectionCheckbox, useRowSelection } from "./selection/selection";
 import { taskTitle } from "./task-title";
@@ -64,7 +64,7 @@ export function TaskRow({ summary, selected }: { summary: TaskSummary; selected:
   if (!task) return null;
   const assignee = task.assignee;
   const assigneeName = assignee ? authorDisplay(assignee, names).name : null;
-  const reason = taskRowReason(root);
+  const flag = taskRowFlag(root);
   const updatedAt = Math.max(task.updatedAt, summary.lastActivityAt);
   const updatedDate = new Intl.DateTimeFormat("en-US", {
     month: "short",
@@ -144,12 +144,14 @@ export function TaskRow({ summary, selected }: { summary: TaskSummary; selected:
           {title}
         </Link>
       )}
-      {reason ? (
+      {flag ? (
+        // An opaque tint (10% warning over the page's background), so the selected row's colour
+        // beneath it never lowers the text's contrast.
         <span
           aria-hidden="true"
-          className="shrink-0 rounded-md bg-warning/10 px-1.5 py-0.5 text-warning-foreground text-xs max-sm:hidden"
+          className="shrink-0 rounded-md bg-[color-mix(in_srgb,var(--warning)_10%,var(--background))] px-1.5 py-0.5 text-warning-foreground text-xs max-sm:hidden"
         >
-          {reason.replace("Blocked by", "Blocked")}
+          {flag}
         </span>
       ) : null}
       {threads > 0 ? (

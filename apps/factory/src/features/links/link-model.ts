@@ -73,6 +73,76 @@ export function pickedThread(data: ThreadData): PickedRoot {
   };
 }
 
+/** A title's or a query's words, in lower case, split at anything not a letter or a digit. */
+function titleWords(text: string): string[] {
+  return text
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean);
+}
+
+/**
+ * Search hits ranked by how well their titles match what is typed, best first: the title
+ * itself, then titles that hold every typed word (the last one may be a word's start), then the
+ * rest, each part in the order it came. The results of a shorter query stay on screen while the
+ * next search runs, so this keeps the root that matches the whole text first, where Enter picks
+ * it ("link B" never picks "link C").
+ */
+export function rankByTitle(roots: readonly PickedRoot[], query: string): PickedRoot[] {
+  const typed = titleWords(query);
+  if (typed.length === 0) return [...roots];
+  return roots
+    .map((root, index) => ({ root, index, score: titleScore(root.title, typed) }))
+    .sort((a, b) => a.score - b.score || a.index - b.index)
+    .map((each) => each.root);
+}
+
+/** 0: the title is what is typed; 1: it holds every typed word (the last as a start); 2: neither. */
+function titleScore(title: string, typed: readonly string[]): number {
+  const own = titleWords(title);
+  if (own.join(" ") === typed.join(" ")) return 0;
+  const last = typed.length - 1;
+  const all = typed.every((word, i) =>
+    i === last ? own.some((each) => each.startsWith(word)) : own.includes(word),
+  );
+  return all ? 1 : 2;
+}
+
+/**
+ * The root an Enter held back during a search picks once the answer for the same text arrives:
+ * the top row, when it is the number typed or its title holds every typed word. Otherwise none,
+ * and the highlighted row waits for another Enter.
+ */
+export function heldEnterPick(
+  top: PickedRoot | undefined,
+  query: string,
+  number: string | null,
+): PickedRoot | null {
+  if (!top) return null;
+  if (number !== null) return top;
+  const typed = titleWords(query);
+  return typed.length > 0 && titleScore(top.title, typed) < 2 ? top : null;
+}
+
+/**
+ * Whether the picker's Enter waits instead of picking the highlighted row: while a search
+ * runs, the rows on screen answer an older or shorter query (the last results stay up while the
+ * next load), so the root that matches what is typed may not be among them yet. The picker
+ * keeps the Enter and acts on it when the answer arrives (heldEnterPick).
+ */
+export function holdsEnter(key: HeldKey, searching: boolean): boolean {
+  // The Enter that confirms an IME composition (Japanese, Chinese, Korean) only ends it.
+  if (key.isComposing || key.keyCode === 229) return false;
+  return key.key === "Enter" && searching;
+}
+
+/** The parts of a keydown that holdsEnter reads. */
+export interface HeldKey {
+  key: string;
+  isComposing?: boolean;
+  keyCode?: number;
+}
+
 /** Accept only a complete positive message number. */
 export function rootNumber(query: string): string | null {
   const match = /^#?([1-9]\d*)$/.exec(query.trim());
@@ -81,6 +151,23 @@ export function rootNumber(query: string): string | null {
 
 /** A task's blocker, or a task it blocks, as the thread read lists them (needs, dependents). */
 export type TaskRef = Thread["needs"][number];
+
+/** A blocker or blocked task in a channel you cannot read: only its status. */
+export interface PrivateTaskRef {
+  status: TaskStatus;
+}
+
+/**
+ * A task's blockers and the tasks it blocks: the readable ones (thread.needs and
+ * thread.dependents), and the ones in private channels you cannot read (privateNeeds and
+ * privateDependents), shown as "A private task" rows.
+ */
+export interface TaskRelations {
+  blockedBy: readonly TaskRef[];
+  blocking: readonly TaskRef[];
+  privateBlockedBy?: readonly PrivateTaskRef[] | undefined;
+  privateBlocking?: readonly PrivateTaskRef[] | undefined;
+}
 
 /** The four kinds of relation a task has; a thread has only the last two (related links). */
 export type Relation = "blockedBy" | "blocking" | "task" | "thread";
@@ -113,36 +200,34 @@ export function addRelations(isTask: boolean, status?: TaskStatus): Relation[] {
 }
 
 /**
- * The roots a relation's picker leaves out: the root itself and, for a blocker relation, the
- * tasks already in the opposite one (A blocking B and B blocking A is a cycle the server refuses).
+ * Why a candidate cannot be picked for this relation, or null when it can: a task already in
+ * the opposite relation would make a loop (A blocking B and B blocking A, which the server
+ * refuses), and a Canceled task cannot become a blocker. The picker lists it, disabled, with
+ * the reason, so it never looks missing. A longer loop, through tasks this root's read does not
+ * list, is found by the server: the picker then shows its reason beside the task
+ * (linked-section.tsx).
  */
-export function pickerExclude(
+export function unavailableReason(
   relation: Relation,
-  rootId: string,
-  relations: { blockedBy: readonly TaskRef[]; blocking: readonly TaskRef[] } | null,
-): string[] {
+  candidate: PickedRoot,
+  relations: TaskRelations | null = null,
+): string | null {
   const opposite =
     relation === "blockedBy"
       ? (relations?.blocking ?? [])
       : relation === "blocking"
         ? (relations?.blockedBy ?? [])
         : [];
-  return [rootId, ...opposite.map((ref) => ref.id)];
-}
-
-/**
- * Why a candidate cannot be picked for this relation, or null when it can: a Canceled task
- * cannot become a blocker.
- */
-export function unavailableReason(relation: Relation, candidate: PickedRoot): string | null {
+  if (opposite.some((ref) => ref.id === candidate.id)) return "Would make a loop";
   return relation === "blockedBy" && candidate.status === "canceled" ? "Canceled" : null;
 }
 
-/** One row of the Linked section, readable or a private thread. */
+/** One row of the Linked section: readable, or a private thread or task. */
 export type LinkedRow =
   | { relation: Relation; item: ReadableLink }
   | { relation: "blockedBy" | "blocking"; ref: TaskRef }
-  | { relation: "thread"; private: true; index: number };
+  | { relation: "thread"; private: true; index: number }
+  | { relation: "blockedBy" | "blocking"; private: true; index: number; status: TaskStatus };
 
 export interface LinkedGroup {
   relation: Relation;
@@ -159,12 +244,13 @@ const GROUP_LABELS: Record<Relation, string> = {
 
 /**
  * A task's Linked rows in Linear's groups: Blocked by, Blocking, Related tasks, Threads (the
- * private threads last), each in the server's order; empty groups are left out. A thread's
+ * private tasks and threads last in their group), each in the server's order; empty groups are
+ * left out. A thread's
  * rows are one group with no heading, as the server orders them.
  */
 export function linkedGroups(
   links: readonly LinkView[],
-  relations: { blockedBy: readonly TaskRef[]; blocking: readonly TaskRef[] } | null,
+  relations: TaskRelations | null,
 ): LinkedGroup[] {
   const linkRow = (item: LinkView, index: number): LinkedRow =>
     isPrivateLink(item)
@@ -179,12 +265,28 @@ export function linkedGroups(
     {
       relation: "blockedBy",
       label: GROUP_LABELS.blockedBy,
-      rows: relations.blockedBy.map((ref) => ({ relation: "blockedBy" as const, ref })),
+      rows: [
+        ...relations.blockedBy.map((ref) => ({ relation: "blockedBy" as const, ref })),
+        ...(relations.privateBlockedBy ?? []).map((ref, index) => ({
+          relation: "blockedBy" as const,
+          private: true as const,
+          index,
+          status: ref.status,
+        })),
+      ],
     },
     {
       relation: "blocking",
       label: GROUP_LABELS.blocking,
-      rows: relations.blocking.map((ref) => ({ relation: "blocking" as const, ref })),
+      rows: [
+        ...relations.blocking.map((ref) => ({ relation: "blocking" as const, ref })),
+        ...(relations.privateBlocking ?? []).map((ref, index) => ({
+          relation: "blocking" as const,
+          private: true as const,
+          index,
+          status: ref.status,
+        })),
+      ],
     },
     { relation: "task", label: GROUP_LABELS.task, rows: rows.filter((r) => r.relation === "task") },
     {
@@ -205,7 +307,7 @@ export function linkedCount(groups: readonly LinkedGroup[]): number {
 export function relatedIds(
   relation: Relation,
   links: readonly LinkView[],
-  relations: { blockedBy: readonly TaskRef[]; blocking: readonly TaskRef[] } | null,
+  relations: TaskRelations | null,
 ): string[] {
   if (relation === "blockedBy") return relations?.blockedBy.map((ref) => ref.id) ?? [];
   if (relation === "blocking") return relations?.blocking.map((ref) => ref.id) ?? [];

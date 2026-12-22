@@ -28,7 +28,7 @@ import {
   undoFor,
   undoToast,
 } from "./selection-model";
-import { clearPendingUndo, setPendingUndo } from "./selection";
+import { clearPendingUndo, setPendingUndo, useSelectionStore } from "./selection";
 
 const UNDO_MS = 5000;
 
@@ -57,6 +57,10 @@ async function sendBulk(
   const ok = new Map<string, MessageView>();
   const failures: BulkFailure[] = [];
   const current: MessageView[] = [];
+  // The selection keeps the tasks as the change shows them: a task it moves into a group not
+  // loaded yet is in no loaded list for a moment, and still matches the view.
+  const { remember } = useSelectionStore.getState();
+  remember([...shown.values()]);
   const calls = chunks(items).map((updates) =>
     sendMutation(queryClient, api.board.updateTasks, { board, updates }, (store) =>
       setTasksEverywhere(
@@ -90,8 +94,10 @@ async function sendBulk(
       if (back) current.push(back);
     }
   }
-  if (current.length > 0)
+  if (current.length > 0) {
     setTasksEverywhere(cacheStore(queryClient), board, current, me, Date.now());
+    remember(current);
+  }
   return { ok, failures };
 }
 

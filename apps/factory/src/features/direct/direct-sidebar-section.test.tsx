@@ -115,6 +115,12 @@ describe("the Direct messages section", () => {
   it("says when there are none, and hides its rows when folded", () => {
     state.list = { conversations: [], next: null };
     expect(render()).toContain("No direct messages yet.");
+    // Only closed ones: they wait on All direct messages, so it never says there are none.
+    state.list = { conversations: [conversation("maya", { unread: 1, closed: true })], next: null };
+    const closed = render();
+    expect(closed).toContain("No open conversations.");
+    expect(closed).toContain("All direct messages");
+    expect(closed).not.toContain("No direct messages yet.");
     state.open = false;
     state.list = { conversations: [conversation("maya", { unread: 1 })], next: null };
     const folded = render();

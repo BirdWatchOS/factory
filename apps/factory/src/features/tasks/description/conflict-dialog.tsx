@@ -68,6 +68,7 @@ export function TwoTexts({
   const [tab, setTab] = useState<"left" | "right">("left");
   return (
     <div className={cn("flex min-h-0 flex-1 flex-col gap-3", className)}>
+      {/* The outline toggles: the segmented ones' grey words on grey fall just short of 4.5:1. */}
       <ToggleGroup
         aria-label="Which text"
         className="sm:hidden"
@@ -75,7 +76,9 @@ export function TwoTexts({
           const next = value[0];
           if (next === "left" || next === "right") setTab(next);
         }}
+        size="sm"
         value={[tab]}
+        variant="outline"
       >
         <ToggleGroupItem value="left">{left.label}</ToggleGroupItem>
         <ToggleGroupItem value="right">{right.label}</ToggleGroupItem>
@@ -88,10 +91,12 @@ export function TwoTexts({
           <section
             aria-label={side.label}
             className={cn(
-              "min-h-0 min-w-0 overflow-y-auto rounded-lg border border-border p-3",
+              "min-h-0 min-w-0 overflow-y-auto rounded-lg border border-border p-3 outline-none focus-visible:ring-2 focus-visible:ring-ring",
               tab !== key && "max-sm:hidden",
             )}
             key={key}
+            // A long text scrolls here: the keyboard reaches it too.
+            tabIndex={0}
           >
             <h3 className="mb-2 text-xs font-medium text-muted-foreground max-sm:hidden">
               {side.label}

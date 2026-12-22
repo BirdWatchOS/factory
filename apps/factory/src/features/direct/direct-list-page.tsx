@@ -42,11 +42,15 @@ export function DirectListPage() {
       containerClassName="max-w-[calc(var(--chat-content-max-width)+3rem)] px-4 sm:px-6 pb-8 gap-3"
       width="readable"
     >
-      <PageHeading
-        title="Direct messages"
-        description="Only the people in a conversation can read it. Messages are not end-to-end encrypted: the people who run this server's database can read them."
-        className="mb-1"
-      />
+      <div className="mb-1">
+        <PageHeading title="Direct messages" />
+        {/* Its own paragraph, not the heading's one-line description: it wraps, so all of it
+            can be read at any width. */}
+        <p className="mt-0.5 text-muted-foreground text-xs leading-normal">
+          Only the people in a conversation can read it. Messages are not end-to-end encrypted: the
+          people who run this server's database can read them.
+        </p>
+      </div>
       <ul aria-label="Direct messages" className="flex flex-col">
         {cursors.map((cursor, index) => (
           <ListPage
