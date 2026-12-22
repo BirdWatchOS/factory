@@ -215,18 +215,26 @@ function pathOf(href: string): string {
 
 let listening = false;
 
-/** Hears Back, Forward and the app's navigations, from the first find box on. */
-function listen(): void {
+/**
+ * Hears Back, Forward and the app's navigations, from the first find box on. Back and Forward are
+ * heard in the capture phase, which runs before Next.js's own popstate listener on the window. That
+ * listener restores the entry and renders it; heard after it, a render showing the entry's q, which
+ * this box once wrote, would read as the URL catching up, and the box would write its text over
+ * the entry (findLost).
+ */
+export function listenFindBox(): void {
   if (listening || typeof window === "undefined") return;
   listening = true;
-  window.addEventListener("popstate", () =>
-    findPopState(window.location.pathname, window.location.search),
+  window.addEventListener(
+    "popstate",
+    () => findPopState(window.location.pathname, window.location.search),
+    { capture: true },
   );
   onNavigation(findNavigation);
 }
 
 function subscribe(listener: () => void): () => void {
-  listen();
+  listenFindBox();
   listeners.add(listener);
   return () => {
     listeners.delete(listener);
@@ -235,6 +243,7 @@ function subscribe(listener: () => void): () => void {
 
 /** Forgets every find box (tests). */
 export function resetFindBoxes(): void {
+  listening = false;
   for (const writer of writers.values()) writer.cancel();
   writers.clear();
   entries.clear();

@@ -12,6 +12,7 @@ import {
   findStart,
   findTyped,
   findWrote,
+  listenFindBox,
   queryOf,
   resetFindBoxes,
   seeFind,
@@ -244,6 +245,33 @@ describe("find box", () => {
     expect(writes).toEqual([]);
     vi.unstubAllGlobals();
     vi.useRealTimers();
+  });
+
+  it("hears Back and Forward before Next.js does, so Back to an earlier search keeps that search", () => {
+    const location = { pathname: PATH, search: "?q=regress&view=all" };
+    const added: { type: string; listener: () => void; options: unknown }[] = [];
+    vi.stubGlobal("window", {
+      location,
+      addEventListener: (type: string, listener: () => void, options: unknown) =>
+        added.push({ type, listener, options }),
+    });
+    listenFindBox();
+    const popstate = added.find((entry) => entry.type === "popstate");
+    expect(popstate?.options).toEqual({ capture: true });
+
+    // Typed "bulk", picked All, then typed "regress": the box wrote both.
+    findEntry(BOARD, PATH, undefined);
+    wroteFind(BOARD, "bulk");
+    typeFind(BOARD, PATH, "regress", noWrite);
+    wroteFind(BOARD, "regress");
+    // Back lands on the entry with q=bulk. The capture listener runs first...
+    location.search = "?q=bulk";
+    popstate!.listener();
+    // ...so Next.js's render of that entry is a change from outside, not the URL catching up.
+    seeFind(BOARD, "bulk");
+    expect(findNow(BOARD)!.text).toBe("bulk");
+    expect(findLost(findNow(BOARD)!, "bulk")).toBe(false);
+    vi.unstubAllGlobals();
   });
 
   it("ends the typing session when Back leaves the page", () => {
