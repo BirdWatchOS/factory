@@ -250,9 +250,10 @@ on Neon in AWS `us-east-2` (Ohio).
   credentials for the role through Vercel's OIDC federation. Without all three, uploads are
   off: the file functions answer `503 files_not_set_up` and the file jobs do nothing
   (`packages/backend/src/lib/s3.ts`).
-- `.envs/.env.production` holds production values, including `CRON_SECRET`,
-  and `DEV_*` values, including `DEV_CRON_SECRET` (D71). `.envs/.env.dev`
-  holds the dev database's `DATABASE_URL`. For `pnpm dev` (`next dev` in
+- `.envs/.env.production` holds the production site's values, such as `CRON_SECRET`,
+  and the accounts both sites share. `.envs/.env.dev` holds the dev site's values
+  under the names its Vercel project uses, such as its `DATABASE_URL` and `CRON_SECRET`
+  (D71, D162). For `pnpm dev` (`next dev` in
   `apps/factory`), use the dev database's `DATABASE_URL` and set
   `BETTER_AUTH_SECRET`, `SITE_URL`,
   `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN`. Uploads stay off unless the

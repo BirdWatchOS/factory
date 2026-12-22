@@ -944,8 +944,9 @@ How the calls behave:
 
 ### Server settings
 
-The web app's server needs these settings. Their values live in the Vercel projects and in
-`.envs/.env.production` (D71), never in the repo.
+The web app's server needs these settings. Their values live in the Vercel projects and in the
+git-ignored env files, never in the repo: `.envs/.env.production` for production and the
+accounts both sites share, `.envs/.env.dev` for the dev site (D71, D162).
 
 | Setting                   | What it holds                                                             |
 | ------------------------- | ------------------------------------------------------------------------- |
