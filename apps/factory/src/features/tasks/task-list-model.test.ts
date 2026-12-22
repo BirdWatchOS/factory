@@ -10,6 +10,7 @@ import {
   emptyText,
   filteredCounts,
   groupArgs,
+  headerSummary,
   labelFilter,
   labelFilterText,
   listGroups,
@@ -295,6 +296,48 @@ describe("the header line with filters", () => {
     expect(taskSummary(filteredCounts({ status: ["in_review", "backlog"] }, counts.counts))).toBe(
       "3 active · 3 in review · 4 backlog",
     );
+  });
+
+  it("never says the board has no active tasks when the find text or filters hide them", () => {
+    const none = { ...counts.counts, todo: 0, in_progress: 0, in_review: 0, active: 0, backlog: 0 };
+    // Nothing narrows the list: it is true of the board.
+    expect(headerSummary({}, none)).toBe("No active tasks");
+    for (const view of [undefined, "backlog", "all"] as const) {
+      const search = view ? { view } : {};
+      // The find text, or a filter the counts apply, hides every one.
+      expect(headerSummary({ ...search, q: "regress" }, none)).toBe("No active tasks match");
+      expect(headerSummary({ ...search, q: "regress", blocked: true }, none)).toBe(
+        "No active tasks match",
+      );
+      expect(headerSummary({ ...search, mine: true }, none)).toBe("No active tasks match");
+    }
+  });
+
+  it("says how many tasks only the Status filter hides", () => {
+    // Four Todo tasks match the text; the Status filter asks for Done.
+    const found = {
+      ...counts.counts,
+      backlog: 0,
+      todo: 4,
+      in_progress: 0,
+      in_review: 0,
+      active: 4,
+      done: 0,
+    };
+    for (const view of [undefined, "backlog", "all"] as const) {
+      const search = { ...(view ? { view } : {}), q: "e2e-p7-a", status: ["done" as const] };
+      expect(headerSummary(search, found)).toBe(
+        "None of the 4 active tasks match the Status filter",
+      );
+    }
+    expect(headerSummary({ status: ["done"] }, { ...found, todo: 1, active: 1 })).toBe(
+      "The 1 active task doesn't match the Status filter",
+    );
+    expect(headerSummary({ status: ["done"] }, { ...found, backlog: 2 })).toBe(
+      "None of the 6 active and backlog tasks match the Status filter",
+    );
+    // What the filters let through is counted as before.
+    expect(headerSummary({ q: "e2e", status: ["todo"] }, found)).toBe("4 active");
   });
 });
 
