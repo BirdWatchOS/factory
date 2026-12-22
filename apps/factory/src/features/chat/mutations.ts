@@ -71,13 +71,17 @@ export function useLabelsMutation() {
   );
 }
 
-/** Every message write, created once per timeline (not once per row). */
+/**
+ * The message writes a timeline's rows use, created once per timeline (not once per row), as
+ * their `mutate` functions. TanStack's useMutation answers a new object on every render but keeps
+ * its `mutate`, so the timeline's actions stay the same object while you scroll, and the rows
+ * that read them do not render again (features/chat/message/timeline-actions.tsx).
+ */
 export function useMessageMutations(me: Actor) {
   return {
-    react: useReactMutation(me),
-    edit: useEditMutation(),
-    remove: useRemoveMutation(me),
-    labels: useLabelsMutation(),
+    react: useReactMutation(me).mutate,
+    remove: useRemoveMutation(me).mutate,
+    labels: useLabelsMutation().mutate,
   };
 }
 

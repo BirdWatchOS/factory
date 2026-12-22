@@ -316,11 +316,15 @@
 
 /* A text file's first lines in its card (features/files/text-preview.tsx): the code block
    without its own header, border or padding, at a fixed 20px line, so the body's reserved height
-   holds exactly its lines. Logs and plain text wrap long lines; code scrolls sideways. */
+   holds exactly its lines. Logs and plain text wrap long lines; for code, the card's body scrolls
+   sideways. */
 .file-text-body .chat-markdown [data-streamdown="code-block"] {
   border: none;
   border-radius: 0;
   background: transparent;
+  /* Streamdown sets content-visibility: auto inline on this wrapper. Its paint containment clips the
+     wide block to the wrapper, so the card's body would have nothing to scroll sideways. */
+  content-visibility: visible !important;
 }
 
 .file-text-body .chat-markdown [data-streamdown="code-block-header"],
@@ -333,6 +337,28 @@
   padding: 0.5rem 0.75rem;
   font-size: 0.75rem;
   line-height: 1.25rem;
+  /* The card's body shows or scrolls the lines, and the keyboard can reach it; the block is no
+     scroll region at all (Streamdown sets its max-height inline and scrolls it sideways). */
+  max-height: none !important;
+  overflow: visible;
+}
+
+/* Lines that don't wrap make the block as wide as the widest one, padding included, so the card's
+   body scrolls to the end of it. */
+.file-text-body:not([data-wrap]) .chat-markdown [data-streamdown="code-block-body"] {
+  width: max-content;
+  min-width: 100%;
+}
+
+/* A wrapped line goes on under its text, not under its number: the number is an inline block
+   1.5rem wide with 1rem after it (Streamdown's line classes). */
+.file-text-body[data-wrap] .chat-markdown [data-streamdown="code-block-body"] code > span {
+  padding-inline-start: 2.5rem;
+  text-indent: -2.5rem;
+}
+
+.file-text-body[data-wrap] .chat-markdown [data-streamdown="code-block-body"] code > span::before {
+  text-indent: 0;
 }
 
 .file-text-body .chat-markdown pre,

@@ -1438,13 +1438,15 @@ const INBOX_MENTION_THREADS = 30;
 
 /**
  * The caller's last 200 mention rows on a board in threads they can read, newest first. A row
- * from before mention rows kept their channel is checked through its root's channel.
+ * from before mention rows kept their channel is checked through its root's channel. Someone
+ * mentioning themselves is never an Inbox item, so rows written by the actor they name are left out.
  */
 async function mentionRows(db: Reader, boardId: string, caller: Caller): Promise<Mention[]> {
   return await db.many<Mention>(
     sql`select mn.* from mentions mn
         left join messages r on r.board_id = mn.board_id and r.n = mn.root
         where mn.principal = ${caller.principal} and mn.board_id = ${boardId}
+          and mn.by <> mn.actor
           and coalesce(mn.channel, r.channel) is not null
           and ${readable(caller, boardId, "coalesce(mn.channel, r.channel)")}
         order by mn.at desc, mn.n desc, mn.id desc limit 200`,

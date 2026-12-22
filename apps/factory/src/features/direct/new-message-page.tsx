@@ -137,6 +137,8 @@ function NewMessage({ to }: { to: string[] }) {
         <div className="flex min-w-0 flex-1 flex-col gap-1.5">
           <MemberPicker
             aria-labelledby={toId}
+            // The cursor starts in To:, as in Slack, unless ?to= already named someone.
+            autoFocus={picked.length === 0 && !notes}
             // A note to yourself shows you in To:, as Slack does.
             me={noteToSelf ? { actor: me.principal, name: me.name } : undefined}
             label={picked.length === 0 ? "Add people" : "Add more"}

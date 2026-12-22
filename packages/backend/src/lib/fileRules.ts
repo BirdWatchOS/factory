@@ -96,6 +96,24 @@ export function cleanFileName(raw: string): string {
   );
 }
 
+/** Characters S3 advises against in object keys, swapped for "-" in keyFileName. */
+const KEY_AVOID = /[{}^%`[\]"<>~#|]/gu;
+/** The most bytes of a name kept at the end of a stored file's key (S3 allows 1024 in all). */
+const KEY_NAME_BYTES = 200;
+
+/**
+ * A cleaned file name (cleanFileName) as the last part of its stored key. A browser's PDF viewer
+ * titles a PDF without a title of its own by the last part of its link, so the link to the bytes
+ * ends in the file's name. A name too long for the key becomes "file" with its extension.
+ */
+export function keyFileName(name: string): string {
+  const safe = name.replace(KEY_AVOID, "-");
+  if (new TextEncoder().encode(safe).length <= KEY_NAME_BYTES) return safe;
+  const dot = safe.lastIndexOf(".");
+  const ext = dot > 0 ? safe.slice(dot) : "";
+  return new TextEncoder().encode(ext).length <= 32 ? `file${ext}` : "file";
+}
+
 const MIME = /^[a-z0-9.+-]+\/[a-z0-9.+-]+$/;
 const TYPE_ALIASES: Record<string, string> = {
   "audio/x-m4a": "audio/mp4",

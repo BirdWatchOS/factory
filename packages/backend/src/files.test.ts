@@ -123,7 +123,8 @@ describe("the upload start", () => {
     expect(r).toMatchObject({
       state: "pending",
       purpose: "attachment",
-      key: `attachment/${boardId}/${started.id}`,
+      // The link to the bytes ends in the name, which a PDF viewer shows as its title.
+      key: `attachment/${boardId}/${started.id}/report.pdf`,
       uploadedBy: "user:ada",
       principal: "user:ada",
       formExpiresAt: T0 + 600_000,

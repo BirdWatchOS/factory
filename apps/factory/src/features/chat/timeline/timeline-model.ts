@@ -43,8 +43,13 @@ export interface TimelineOptions {
    * above the first of them. null: nothing is new.
    */
   newAfter: number | null;
-  /** The reader's actor. Their own rows are never new. */
+  /** The reader's actor. Their own rows are never new, except as `ownNewThrough` says. */
   me: string;
+  /**
+   * "Mark unread from here" on your own message: the divider goes above the first row after the
+   * mark, yours too, up to this number, as in Slack. Rows you send later never count.
+   */
+  ownNewThrough?: number | null;
 }
 
 /** A confirmed message's number ("42" is 42), or null for a send the server has not stored. */
@@ -101,14 +106,22 @@ export function isNewFor(message: TimelineMessage, newAfter: number | null, me: 
   return n !== null && n > newAfter;
 }
 
-/** Where the "New" divider goes: the first new row, or -1. */
+/**
+ * Where the "New" divider goes: the first new row, or -1. With `ownNewThrough`, your own rows
+ * after the mark and up to that number count too (TimelineOptions.ownNewThrough).
+ */
 export function firstNewIndex(
   messages: readonly TimelineMessage[],
   newAfter: number | null,
   me: string,
+  ownNewThrough: number | null = null,
 ): number {
   if (newAfter === null) return -1;
-  return messages.findIndex((m) => isNewFor(m, newAfter, me));
+  return messages.findIndex((m) => {
+    if (isNewFor(m, newAfter, me)) return true;
+    const n = messageNumber(m);
+    return ownNewThrough !== null && n !== null && n > newAfter && n <= ownNewThrough;
+  });
 }
 
 /** How many rows are new for the reader ("3 new messages" on the jump button). */
@@ -157,7 +170,7 @@ export function buildTimeline<M extends TimelineMessage>(
   messages: readonly M[],
   options: TimelineOptions,
 ): TimelineRow<M>[] {
-  const unreadAt = firstNewIndex(messages, options.newAfter, options.me);
+  const unreadAt = firstNewIndex(messages, options.newAfter, options.me, options.ownNewThrough);
   const rows: TimelineRow<M>[] = [];
   let previousDay: string | null = null;
   for (let i = 0; i < messages.length; i++) {

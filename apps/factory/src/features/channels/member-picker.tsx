@@ -16,7 +16,7 @@ import {
   ComboboxTrigger,
 } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/combobox";
 import { CheckIcon, PlusIcon, XIcon } from "lucide-react";
-import { useRef, useState } from "react";
+import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 
 import { Avatar } from "~/components/avatar";
 
@@ -32,6 +32,7 @@ export function MemberPicker({
   max,
   disabled = false,
   className,
+  autoFocus = false,
   "aria-labelledby": labelledBy,
   "aria-describedby": describedBy,
 }: {
@@ -50,11 +51,32 @@ export function MemberPicker({
   max?: number;
   disabled?: boolean;
   className?: string;
+  /**
+   * Puts the cursor on the button when it mounts, as Slack puts it in To:. Typing there opens
+   * the search with what was typed. Read only on mount.
+   */
+  autoFocus?: boolean;
   "aria-labelledby"?: string;
   "aria-describedby"?: string;
 }) {
   const anchorRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const [query, setQuery] = useState("");
+  const [open, setOpen] = useState(false);
+  // Only when it mounts: later changes of autoFocus (the last person removed) leave focus alone,
+  // which may be in the open search.
+  const [focusOnMount] = useState(autoFocus);
+  useEffect(() => {
+    if (focusOnMount) triggerRef.current?.focus();
+  }, [focusOnMount]);
+  // A letter typed on the closed button starts the search with it, as typing in Slack's To: does.
+  const typeToSearch = (event: KeyboardEvent<HTMLButtonElement>) => {
+    const text = typedText(event);
+    if (open || disabled || text === null) return;
+    event.preventDefault();
+    setQuery(text);
+    setOpen(true);
+  };
   const byActor = new Map(options.map((option) => [option.actor, option]));
   const selected = value.map(
     (actor): MemberOption =>
@@ -114,9 +136,11 @@ export function MemberPicker({
         itemToStringLabel={(option: MemberOption) => option.name}
         items={options}
         multiple
-        onOpenChange={(open) => {
-          if (!open) setQuery("");
+        onOpenChange={(next) => {
+          setOpen(next);
+          if (!next) setQuery("");
         }}
+        open={open}
         onValueChange={(next: MemberOption[]) =>
           onChange(next.map((option) => option.actor).slice(0, max))
         }
@@ -125,6 +149,8 @@ export function MemberPicker({
         {/* A combobox takes no name from its text, so the button says its words as its name. */}
         <ComboboxTrigger
           aria-label={label}
+          onKeyDown={typeToSearch}
+          ref={triggerRef}
           render={<Button disabled={disabled} size="compact" type="button" variant="ghost-muted" />}
         >
           <PlusIcon aria-hidden />
@@ -167,4 +193,14 @@ export function MemberPicker({
       </Combobox>
     </div>
   );
+}
+
+/**
+ * The text a key press types, or null: one character, not a shortcut (Meta, or Ctrl without Alt;
+ * Ctrl with Alt is AltGr, which types). Space only presses the button.
+ */
+export function typedText(event: Pick<KeyboardEvent, "key" | "ctrlKey" | "altKey" | "metaKey">) {
+  if (event.metaKey || (event.ctrlKey && !event.altKey)) return null;
+  if (Array.from(event.key).length !== 1 || event.key === " ") return null;
+  return event.key;
 }

@@ -19,7 +19,6 @@ import { useStableCallback } from "@birdwatch/factory-ui/src/vendor/t3code/hooks
 import { useDebouncer } from "@tanstack/react-pacer";
 import type { Editor } from "@tiptap/core";
 import type { Node as PMNode } from "@tiptap/pm/model";
-import { useEditorState } from "@tiptap/react";
 import { ALargeSmall, AtSignIcon, SmileIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 
@@ -33,6 +32,7 @@ import {
   loadMarkdown,
   serializeDoc,
   useComposerEditor,
+  useEditorIsEmpty,
 } from "~/features/chat/composer/editor";
 import { FormattingToolbar } from "~/features/chat/composer/formatting-toolbar";
 import { isTooLong, LengthCounter, lengthError } from "~/features/chat/composer/length-counter";
@@ -182,7 +182,7 @@ function LiveFirstMessage({
     if (locked) saveDraft.flush();
     editor.setEditable(!locked, false);
   }, [editor, locked, saveDraft]);
-  const isEmpty = useEditorState({ editor, selector: ({ editor: e }) => e?.isEmpty ?? true });
+  const isEmpty = useEditorIsEmpty(editor);
   const pickerTip = useSharedTooltip(ADD_EMOJI_TIP, !!editor);
 
   const insertMentionTrigger = () => {

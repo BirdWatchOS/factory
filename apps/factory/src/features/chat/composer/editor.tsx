@@ -4,7 +4,7 @@
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
 import type { Editor } from "@tiptap/core";
 import type { EditorView } from "@tiptap/pm/view";
-import { EditorContent, useEditor } from "@tiptap/react";
+import { EditorContent, useEditor, useEditorState } from "@tiptap/react";
 import { useEffect, useRef, useState } from "react";
 
 import { type Picked, takePastedFiles } from "~/features/files/intake";
@@ -25,6 +25,12 @@ export interface ComposerEditorConfig {
   placeholder: () => string;
   ariaLabel: string;
   autoFocus: boolean;
+  /**
+   * Autofocus even while the page is marked as behind a popup. For an editor the person opened
+   * themselves (Edit, or Up in a message box): a menu that is still closing must not keep the
+   * cursor out of it. Without it, an editor behind an open dialog leaves focus in the dialog.
+   */
+  focusBehindPopup?: boolean;
   /** Height limits and the like, added to EDITOR_CLASS. */
   className: string;
   trigger: TriggerStore;
@@ -74,6 +80,7 @@ export function useComposerEditor(config: ComposerEditorConfig): Editor | null {
     return {
       content: config.initialMarkdown,
       autofocus: config.autoFocus && !coarsePointer(),
+      focusBehindPopup: config.focusBehindPopup === true,
       extensions: composerExtensions({
         placeholder: config.placeholder,
         trigger: config.trigger,
@@ -149,7 +156,8 @@ export function useComposerEditor(config: ComposerEditorConfig): Editor | null {
     onCreate: ({ editor }) => {
       if (setup.autofocus) {
         requestAnimationFrame(() => {
-          if (!editor.isDestroyed && !behindModal(editor.view.dom)) editor.commands.focus("end");
+          if (editor.isDestroyed) return;
+          if (setup.focusBehindPopup || !behindModal(editor.view.dom)) editor.commands.focus("end");
         });
       }
       config.onCreate?.(editor);
@@ -169,10 +177,38 @@ export function useComposerEditor(config: ComposerEditorConfig): Editor | null {
   return editor;
 }
 
-/** True while `element` sits in the inert background of an open modal dialog. */
+/**
+ * Whether the editor is empty, kept current. useEditorState's snapshot holds no editor until the
+ * first transaction after the editor is created, so the selector reads `editor` itself: an editor
+ * that opens on text (a draft, or a message to edit) never reads as empty meanwhile.
+ */
+export function useEditorIsEmpty(editor: Editor | null): boolean {
+  return useEditorState({ editor, selector: () => editor?.isEmpty ?? true }) ?? true;
+}
+
+/** Base UI's mark on the page outside an open popup: menus and popovers set it too, not only dialogs. */
+const POPUP_MARK = "data-base-ui-inert";
+
+/**
+ * True while `element` sits in the inert background of an open popup (a dialog, a menu, a
+ * popover). Base UI marks the page outside a popup while the popup is open, and takes the mark
+ * away when it closes. A mark with no open popup outside the marked page (the popup closed, or is
+ * only animating out) keeps nothing out, so it counts as no popup at all.
+ */
 export function behindModal(element: Element): boolean {
   if (!element.isConnected) return false;
-  return element.closest("[inert], [data-base-ui-inert]") !== null;
+  if (element.closest("[inert]") !== null) return true;
+  if (element.closest(`[${POPUP_MARK}]`) === null) return false;
+  return openPopupOutsideMark(element.ownerDocument.body);
+}
+
+/** Whether a part of the page left unmarked (a popup's portal) holds an open popup. */
+function openPopupOutsideMark(body: Element): boolean {
+  return Array.from(body.children).some(
+    (child) =>
+      !child.hasAttribute(POPUP_MARK) &&
+      (child.matches("[data-open]") || child.querySelector("[data-open]") !== null),
+  );
 }
 
 export function ComposerEditorContent({ editor }: { editor: Editor | null }) {

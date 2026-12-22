@@ -66,7 +66,9 @@ function selectFailed(mutation: Mutation<unknown, Error, unknown>): FailedEntry 
 /** The target's failed sends, oldest first. */
 export function useFailedSends(target: ComposerTarget): FailedSend[] {
   const queryClient = useQueryClient();
-  const { post } = useSendMutations(target);
+  // Its `mutate` stays the same across renders (TanStack's result object does not), so the list
+  // below stays the same array, and a thread's rows do not render again on every scroll step.
+  const post = useSendMutations(target).post.mutate;
   const draftKey = draftKeyFor(target);
   const failed = useMutationState({
     filters: { mutationKey: sendMutationKey(target), status: "error" },
@@ -101,7 +103,7 @@ export function useFailedSends(target: ComposerTarget): FailedSend[] {
       retry: () => {
         forget(entry.id);
         releaseDraft(key);
-        post.mutate(entry.args);
+        post(entry.args);
       },
       edit: () => {
         forget(entry.id);
