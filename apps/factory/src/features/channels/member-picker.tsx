@@ -53,7 +53,7 @@ export function MemberPicker({
   className?: string;
   /**
    * Puts the cursor on the button when it mounts, as Slack puts it in To:. Typing there opens
-   * the search with what was typed.
+   * the search with what was typed. Read only on mount.
    */
   autoFocus?: boolean;
   "aria-labelledby"?: string;
@@ -63,9 +63,12 @@ export function MemberPicker({
   const triggerRef = useRef<HTMLButtonElement>(null);
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
+  // Only when it mounts: later changes of autoFocus (the last person removed) leave focus alone,
+  // which may be in the open search.
+  const [focusOnMount] = useState(autoFocus);
   useEffect(() => {
-    if (autoFocus) triggerRef.current?.focus();
-  }, [autoFocus]);
+    if (focusOnMount) triggerRef.current?.focus();
+  }, [focusOnMount]);
   // A letter typed on the closed button starts the search with it, as typing in Slack's To: does.
   const typeToSearch = (event: KeyboardEvent<HTMLButtonElement>) => {
     const text = typedText(event);

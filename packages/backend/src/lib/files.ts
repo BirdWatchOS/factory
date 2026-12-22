@@ -6,7 +6,9 @@
 //
 // Keys: incoming/<board id>/<file id> (photos: incoming/people/<file id>) while uploading, then the
 // final key (attachment/<board id>/<file id>/<name>, avatar/<person id>/<file id>/<name>), which
-// no upload form ever names, and preview/<file id>.webp.
+// no upload form ever names, and preview/<file id>.webp. Files uploaded before the name was added
+// keep attachment/<board id>/<file id> and avatar/<person id>/<file id>; the final key is always
+// read from files.key.
 import * as z from "zod";
 
 import type { Board, FileRow, FilePurpose, Message } from "../db/rows";

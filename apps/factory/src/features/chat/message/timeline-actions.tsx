@@ -162,6 +162,17 @@ export function TimelineActionsProvider({
   linkTo?: (message: MessageView) => string;
   children: ReactNode;
 }) {
+  // The actions must stay the same object while the timeline scrolls: a new one renders every
+  // row again (hundreds in a long thread) on each step. So what the caller passes is narrowed to
+  // values that only change when they mean something new: the rights as their four answers, and
+  // the callbacks through stable functions, so an inline object or arrow can't break it.
+  const { post, react: mayReact, label: mayLabel, manage } = rights;
+  const steadyRights: TimelineRights = { post, react: mayReact, label: mayLabel, manage };
+  const link = useStableCallback((message: MessageView) =>
+    linkTo ? linkTo(message) : messageAddress(appOrigin(), board, message),
+  );
+  const offersMarkUnread = onMarkUnread !== undefined;
+  const markUnread = useStableCallback((message: MessageView) => onMarkUnread?.(message));
   const mutations = useMessageMutations(me);
   const editingId = useEditingStore((state) => state.editingId);
   const startEditing = useEditingStore((state) => state.startEditing);
@@ -197,25 +208,25 @@ export function TimelineActionsProvider({
     board,
     channel,
     me,
-    rights,
+    rights: steadyRights,
     kind,
     coarsePointer,
     names,
     editingId,
     react: (message, emoji) => {
-      if (!settled(message) || !rights.react) return;
+      if (!settled(message) || !mayReact) return;
       mutations.react({ board, id: message.id, emoji, remove: reacted(message, emoji) });
     },
     reacted,
-    canReact: (message) => rights.react && settled(message),
+    canReact: (message) => mayReact && settled(message),
     // A titled task's description is edited in place in the task panel (D153), not as a
     // message. An old task whose title is its text's first line keeps "Edit message".
     canEdit: (message) =>
       settled(message) &&
       isOwn(message, me) &&
       !(message.task && message.re === null && !taskHeading(message).legacy),
-    canDelete: (message) => settled(message) && (isOwn(message, me) || rights.manage),
-    linkTo: linkTo ?? ((message) => messageAddress(appOrigin(), board, message)),
+    canDelete: (message) => settled(message) && (isOwn(message, me) || manage),
+    linkTo: link,
     plainText: (message) => mentionsAsNames(message.text),
     openThread: (message) =>
       void navigate({
@@ -232,7 +243,7 @@ export function TimelineActionsProvider({
       openedFrom.current = rowSpot(message.id, origin);
       setLabelling(message);
     },
-    markUnread: onMarkUnread ?? null,
+    markUnread: offersMarkUnread ? markUnread : null,
   };
 
   return (

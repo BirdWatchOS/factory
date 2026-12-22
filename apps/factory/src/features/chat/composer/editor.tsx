@@ -186,10 +186,29 @@ export function useEditorIsEmpty(editor: Editor | null): boolean {
   return useEditorState({ editor, selector: () => editor?.isEmpty ?? true }) ?? true;
 }
 
-/** True while `element` sits in the inert background of an open modal dialog. */
+/** Base UI's mark on the page outside an open popup: menus and popovers set it too, not only dialogs. */
+const POPUP_MARK = "data-base-ui-inert";
+
+/**
+ * True while `element` sits in the inert background of an open popup (a dialog, a menu, a
+ * popover). Base UI marks the page outside a popup while the popup is open, and takes the mark
+ * away when it closes. A mark with no open popup outside the marked page (the popup closed, or is
+ * only animating out) keeps nothing out, so it counts as no popup at all.
+ */
 export function behindModal(element: Element): boolean {
   if (!element.isConnected) return false;
-  return element.closest("[inert], [data-base-ui-inert]") !== null;
+  if (element.closest("[inert]") !== null) return true;
+  if (element.closest(`[${POPUP_MARK}]`) === null) return false;
+  return openPopupOutsideMark(element.ownerDocument.body);
+}
+
+/** Whether a part of the page left unmarked (a popup's portal) holds an open popup. */
+function openPopupOutsideMark(body: Element): boolean {
+  return Array.from(body.children).some(
+    (child) =>
+      !child.hasAttribute(POPUP_MARK) &&
+      (child.matches("[data-open]") || child.querySelector("[data-open]") !== null),
+  );
 }
 
 export function ComposerEditorContent({ editor }: { editor: Editor | null }) {
