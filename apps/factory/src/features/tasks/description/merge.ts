@@ -2,7 +2,7 @@
 // meanwhile, the editor merges, by lines, the text its draft started from, their text and the
 // draft. Changes that do not overlap (Maya ticked a box while Toan typed a paragraph) merge with
 // no dialog; only changes to the same lines need the Compare view. Words added and removed show
-// in Compare; History marks the blocks a version added and the ones it removed.
+// in Compare; History marks the blocks (and list items) a version added and the ones it removed.
 import { diffArrays, diffWords } from "diff";
 import { diff3Merge } from "node-diff3";
 
@@ -76,20 +76,70 @@ export interface BlockRun {
   changed: boolean;
 }
 
+// A list item's first line: its indent and its marker ("-", "*", "+", "1." or "1)").
+const LIST_ITEM = /^( {0,3})([-*+]|\d{1,9}[.)])(?:[ \t]|$)/;
+
+/** The marker's kind: the bullet itself, or an ordered list's delimiter. */
+function markerKind(marker: string): string {
+  return /^\d/.test(marker) ? marker.slice(-1) : marker;
+}
+
 /**
- * `text` cut into blocks by `split` (Markdown's top-level blocks), in runs of the blocks `other`
- * also has and the ones it does not (blocks compare without their trailing blank lines). Joined,
- * the runs are `text`. History draws "This version" with the blocks it added marked (other: the
- * version before) and "Before" with the blocks this version removed or changed marked.
+ * A list block cut into its items, so History marks only the items that changed (each item
+ * still draws as a list item, and an ordered one keeps its number). Any other block stays whole.
+ * Joined, the pieces are the block.
+ */
+function listItems(block: string): string[] {
+  const lines = block.split(/(?<=\n)/);
+  const first = LIST_ITEM.exec(lines[0] ?? "");
+  if (!first) return [block];
+  const [, indent, marker = ""] = first;
+  const items: string[] = [];
+  for (const line of lines) {
+    const item = LIST_ITEM.exec(line);
+    const starts =
+      item !== null && item[1] === indent && markerKind(item[2] ?? "") === markerKind(marker);
+    if (starts || items.length === 0) items.push(line);
+    else items[items.length - 1] += line;
+  }
+  return items;
+}
+
+/** The blocks History compares: list items one by one, and blank lines kept with a block. */
+function historyBlocks(text: string, split: (text: string) => string[]): string[] {
+  const blocks: string[] = [];
+  let blank = "";
+  for (const block of split(text).flatMap(listItems)) {
+    // Blank lines alone (leading ones, say) go with the next block, so they never show as a
+    // marked block of their own.
+    if (block.trim() === "") blank += block;
+    else {
+      blocks.push(blank + block);
+      blank = "";
+    }
+  }
+  if (blank) {
+    if (blocks.length > 0) blocks[blocks.length - 1] += blank;
+    else blocks.push(blank);
+  }
+  return blocks;
+}
+
+/**
+ * `text` cut into blocks by `split` (Markdown's top-level blocks, and a list's items), in runs of
+ * the blocks `other` also has and the ones it does not (blocks compare without their blank lines
+ * around them). Joined, the runs are `text`. History draws "This version" with the blocks it added
+ * marked (other: the version before) and "Before" with the blocks this version removed or changed
+ * marked.
  */
 export function blockRuns(
   text: string,
   other: string,
   split: (text: string) => string[],
 ): BlockRun[] {
-  const mine = split(text);
-  const parts = diffArrays(split(other), mine, {
-    comparator: (left, right) => left.trimEnd() === right.trimEnd(),
+  const mine = historyBlocks(text, split);
+  const parts = diffArrays(historyBlocks(other, split), mine, {
+    comparator: (left, right) => left.trim() === right.trim(),
   });
   const runs: BlockRun[] = [];
   let at = 0;
@@ -97,7 +147,7 @@ export function blockRuns(
     if (part.removed) continue;
     const blocks = mine.slice(at, at + part.count);
     at += part.count;
-    const changed = Boolean(part.added);
+    const changed = Boolean(part.added) && blocks.some((block) => block.trim() !== "");
     const last = runs.at(-1);
     if (last && last.changed === changed) last.text += blocks.join("");
     else runs.push({ text: blocks.join(""), changed });

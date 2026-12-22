@@ -12,10 +12,12 @@ import {
 } from "@birdwatch/factory-ui/src/components/markdown";
 import {
   CODE_LANGUAGES,
+  codeHighlighterReady,
   fencedLanguages,
   highlightNow,
   lazyCodeHighlighter,
   loadCodeHighlighter,
+  warmCodeHighlighter,
 } from "@birdwatch/factory-ui/src/components/markdown-code";
 import type { ComponentType } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -328,6 +330,22 @@ describe("code blocks", () => {
       // Streamdown also passes the metastring on to the body as an attribute of no use.
       expect(ours).toBe(streamdown.replace(/ metastring="[^"]*"/, ""));
     }
+  });
+
+  it("draws a warmed language in its colours on the first draw, with no highlight before", async () => {
+    // A language no other test here has loaded.
+    const text = 'Intro\n\n```ruby\nputs "warm"\n```';
+    const languages = fencedLanguages(text);
+    expect(languages).toEqual(["ruby"]);
+    expect(codeHighlighterReady(languages)).toBe(false);
+    expect(rich(text)).not.toContain("--sdm-c:#");
+    const highlight = vi.spyOn(lazyCodeHighlighter, "highlight");
+    await warmCodeHighlighter(languages);
+    expect(codeHighlighterReady(languages)).toBe(true);
+    const html = rich(text);
+    expect(html).toContain("--sdm-c:#");
+    expect(highlight).not.toHaveBeenCalled();
+    highlight.mockRestore();
   });
 
   it("finds the languages of a text's code blocks", () => {

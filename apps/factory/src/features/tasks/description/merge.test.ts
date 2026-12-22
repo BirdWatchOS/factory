@@ -90,4 +90,45 @@ describe("blockRuns", () => {
       { text: "a\n\nb", changed: false },
     ]);
   });
+
+  it("marks nothing when only blank lines at the start differ", () => {
+    // Streamdown cuts the leading blank lines into a block of their own.
+    expect(markdownBlocks("\n\na\n\nb")[0]).toBe("\n\n");
+    expect(blockRuns("\n\na\n\nb", "a\n\nb", markdownBlocks)).toEqual([
+      { text: "\n\na\n\nb", changed: false },
+    ]);
+    expect(blockRuns("a\n\nb", "\n\na\n\nb", markdownBlocks)).toEqual([
+      { text: "a\n\nb", changed: false },
+    ]);
+  });
+
+  it("never makes a run of blank lines alone", () => {
+    const runs = blockRuns("\n\nnew first\n\nb", "b", markdownBlocks);
+    expect(runs.map((run) => run.text).join("")).toBe("\n\nnew first\n\nb");
+    expect(runs.every((run) => run.text.trim() !== "")).toBe(true);
+    expect(runs).toEqual([
+      { text: "\n\nnew first\n\n", changed: true },
+      { text: "b", changed: false },
+    ]);
+  });
+
+  it("marks only the list item that changed", () => {
+    const items = Array.from({ length: 12 }, (_, index) => `- [ ] item ${index + 1}\n`);
+    const before = `# Checklist\n\n${items.join("")}\nAfter the list`;
+    const after = before.replace("- [ ] item 7\n", "- [x] item 7\n");
+    const added = blockRuns(after, before, markdownBlocks);
+    expect(added.map((run) => run.text).join("")).toBe(after);
+    expect(added.filter((run) => run.changed).map((run) => run.text)).toEqual(["- [x] item 7\n"]);
+    const removed = blockRuns(before, after, markdownBlocks);
+    expect(removed.filter((run) => run.changed).map((run) => run.text)).toEqual(["- [ ] item 7\n"]);
+  });
+
+  it("keeps an item's own lines and nested list with it", () => {
+    const before = "1. first\n   more of it\n   - nested\n2. second\n3. third";
+    const after = before.replace("   - nested\n", "   - nested, edited\n");
+    expect(blockRuns(after, before, markdownBlocks)).toEqual([
+      { text: "1. first\n   more of it\n   - nested, edited\n", changed: true },
+      { text: "2. second\n3. third", changed: false },
+    ]);
+  });
 });

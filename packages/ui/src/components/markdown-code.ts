@@ -7,7 +7,8 @@
 // regex engine), but in Shiki's synchronous core: once a language's grammar and the two themes
 // have loaded, any code in that language is highlighted at once (highlightNow), so a code block
 // drawn after that paints in its colours on its first frame. warmCodeHighlighter loads that code
-// before a block asks for it.
+// before a block asks for it: a task's panel passes it its description's languages
+// (fencedLanguages), so the panel loads Shiki only for a description with code.
 // @streamdown/code keeps a failed load of a language's or a theme's code for good, so one load
 // that fails offline left that language unhighlighted until a reload. This file waits while the
 // browser is offline and forgets a failure, so the next block tries again. Until then the block
@@ -569,13 +570,24 @@ export function fencedLanguages(markdown: string): string[] {
   return [...found];
 }
 
+/** The grammars of `languages` (Streamdown's code language names) and the two themes have loaded. */
+export function codeHighlighterReady(languages: readonly string[]): boolean {
+  return (
+    loaded !== null &&
+    (languages.length > 0 ? languages : ["text"]).every((language) =>
+      prepared.has(preparedKey(language, THEMES)),
+    )
+  );
+}
+
 /**
  * Starts loading the highlighter, with the grammars of `languages`, before a code block asks: a
- * block whose code has loaded by its first draw paints in its colours. Failures are only logged.
+ * block whose code has loaded by its first draw paints in its colours. Resolves once it has
+ * loaded, or failed to; failures are only logged. Offline, it resolves when the code has loaded
+ * after the browser is back online.
  */
-export function warmCodeHighlighter(languages: readonly string[] = []): void {
-  if (typeof window === "undefined") return;
-  loadCode()
+export function warmCodeHighlighter(languages: readonly string[] = []): Promise<void> {
+  return loadCode()
     .then((code) =>
       Promise.all(
         // Plain text needs only the themes.
@@ -584,9 +596,12 @@ export function warmCodeHighlighter(languages: readonly string[] = []): void {
         ),
       ),
     )
-    .catch((error: unknown) => {
-      console.error("Couldn't load the code highlighter:", error);
-    });
+    .then(
+      () => {},
+      (error: unknown) => {
+        console.error("Couldn't load the code highlighter:", error);
+      },
+    );
 }
 
 export const lazyCodeHighlighter: CodeHighlighterPlugin = {

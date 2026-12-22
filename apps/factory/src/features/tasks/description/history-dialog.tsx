@@ -2,8 +2,10 @@
 // ago by Maya". Newest first; each row says who, when and what kind ("Restored from 3 Dec",
 // "Unsaved draft"). The picked version shows read-only beside the version before it (tabs at phone
 // width), both drawn as the description is, as in Linear's history: "This version" marks the
-// blocks it added or changed in green, and "Before" marks the blocks it removed or changed in red. Restore saves its text and files as a new version; board
-// owners may delete a version (for a pasted secret), except the first and the current one.
+// blocks it added or changed in green, and "Before" marks the blocks it removed or changed in red.
+// A list is compared item by item, so a ticked box marks only its own item. Restore saves its
+// text and files as a new version; board owners may delete a version (for a pasted secret), except
+// the first and the current one.
 import { AppModal, AppModalClose } from "@birdwatch/factory-ui/src/components/app-modal";
 import { markdownBlocks } from "@birdwatch/factory-ui/src/components/markdown";
 import { toastManager } from "@birdwatch/factory-ui/src/components/toast";
@@ -83,6 +85,8 @@ function MarkedVersion({
   return (
     <div className="flex flex-col gap-2">
       {runs.map((run, index) => {
+        // Blank lines alone draw nothing (DescriptionView would say "No description.").
+        if (run.text.trim() === "") return null;
         const body = <DescriptionView {...view} text={run.text} />;
         if (!run.changed) {
           // oxlint-disable-next-line react/no-array-index-key -- a run's place is its identity
