@@ -77,10 +77,21 @@ describe("the uploads' status in the header", () => {
   );
   const slot = /<div class="([^"]*)" data-page-status="">/.exec(html)?.[1]?.split(" ") ?? [];
   const label = /<span class="([^"]*)">Uploading 1 file…<\/span>/.exec(html)?.[1]?.split(" ") ?? [];
+  const count =
+    /<span aria-hidden="true" class="([^"]*)" data-upload-count="">1<\/span>/
+      .exec(html)?.[1]
+      ?.split(" ") ?? [];
 
   it("shows the button with its words and count", () => {
     expect(html).toContain('aria-label="Uploading 1 file… Show uploads"');
     expect(label.length).toBeGreaterThan(0);
+  });
+
+  it("shows the count beside the ring wherever the words are hidden", () => {
+    expect(count).toContain("hidden");
+    const iconOnly = label.filter((name) => name.endsWith(":sr-only"));
+    expect(iconOnly.length).toBeGreaterThan(0);
+    for (const name of iconOnly) expect(count).toContain(name.replace(/sr-only$/, "inline"));
   });
 
   it("gives way whole in a wide header", () => {
@@ -88,7 +99,7 @@ describe("the uploads' status in the header", () => {
     expect(slot).toContain("flex-wrap");
   });
 
-  it("never gives way where the button is an icon alone, so a phone can see and press it", () => {
+  it("never gives way where the button is its icon and count, so a phone can see and press it", () => {
     // Every header width where the label is hidden is one where the slot keeps its size.
     const iconOnly = label.filter((name) => name.endsWith(":sr-only"));
     expect(iconOnly.length).toBeGreaterThan(0);

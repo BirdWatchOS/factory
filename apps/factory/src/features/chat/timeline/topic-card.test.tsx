@@ -384,7 +384,7 @@ describe("topic card files", () => {
     scan: "off" as const,
   });
 
-  it("shows up to 3 thumbnails above the card's link and counts the opening post's images", () => {
+  it("shows up to 3 thumbnails above the card's link and counts the images past them", () => {
     const row = thread();
     const html = render({
       ...row,
@@ -395,7 +395,17 @@ describe("topic card files", () => {
     expect(thumbnails[0]).toContain("relative z-10");
     expect(thumbnails[0]).toContain('aria-label="Open image a.png, 1 of 4, shared by codex"');
     expect(html).toContain('src="/api/files/a?preview=1"');
-    expect(html).toContain(">4 images</span>");
+    expect(html).toContain(">+1 image</span>");
+  });
+
+  it("shows thumbnails alone when they show every image", () => {
+    const row = thread();
+    const html = render({
+      ...row,
+      root: { ...row.root, attachments: ["a", "b"].map(image) },
+    });
+    expect(html.match(/data-topic-thumbnail=""/g) ?? []).toHaveLength(2);
+    expect(html).not.toContain('data-slot="badge"');
   });
 
   it("shows no files row without files", () => {

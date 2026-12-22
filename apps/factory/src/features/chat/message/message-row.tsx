@@ -1,6 +1,7 @@
 // One message in a timeline: avatar and name on the first row of a group, the time in the gutter
 // on later ones, then the text, labels, reactions and the thread summary. The
-// toolbar mounts while the row is hovered or focused. ArrowUp and ArrowDown move between rows;
+// toolbar mounts while the row is hovered or focused; a row the list scrolls under a resting
+// pointer waits for the pointer to move (scroll-hover.ts). ArrowUp and ArrowDown move between rows;
 // E edits your message, T opens its thread. The editor (Tiptap) loads only when you edit.
 // After t3code@cba2f06 apps/web/src/components/chat/MessagesTimeline.tsx (row frame, hover
 // actions, grouped rows).
@@ -41,6 +42,7 @@ import { MessageMenu } from "./message-menu";
 import { MessageToolbar } from "./message-toolbar";
 import { PENDING_BODY_CLASS, PendingGutter, PendingStatus } from "./pending-row";
 import { Reactions } from "./reactions";
+import { enteredByScroll } from "./scroll-hover";
 import { useTimelineActions } from "./timeline-actions";
 
 /**
@@ -90,6 +92,8 @@ export interface MessageRowProps {
   hideBody?: boolean;
   /** Folds opening posts taller than 320px behind "Show more". */
   collapsible?: boolean;
+  /** The first row of its list: no row above for the hover toolbar to rise over. */
+  first?: boolean;
 }
 
 export function MessageRow({
@@ -99,6 +103,7 @@ export function MessageRow({
   tabStop = false,
   hideBody = false,
   collapsible = false,
+  first = false,
 }: MessageRowProps) {
   const actions = useTimelineActions();
   const openThread = useSearch(validateBoardSearch).thread;
@@ -271,12 +276,13 @@ export function MessageRow({
       onPointerEnter={(event) => {
         if (event.pointerType === "touch") return;
         quiet.current = false;
-        setEngaged(true);
+        // The list scrolled this row under a resting pointer: hover only, until it moves.
+        if (!enteredByScroll(event)) setEngaged(true);
       }}
       onPointerLeave={onPointerLeave}
       onPointerMove={(event) => {
         if (event.pointerType === "touch" || engaged || quiet.current || editing) return;
-        setEngaged(true);
+        if (!enteredByScroll(event)) setEngaged(true);
       }}
       ref={row}
       role="article"
@@ -394,6 +400,7 @@ export function MessageRow({
           message={message}
           onMarkedUnread={onMarkedUnread}
           onPopupChange={onPopupChange}
+          place={first ? "top" : "above"}
         />
       ) : null}
       {actions.coarsePointer && settled ? (

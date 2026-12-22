@@ -67,6 +67,7 @@ import { useWaitingSends } from "~/features/files/waiting-sends";
 import { TimelineDivider } from "~/features/chat/timeline/day-divider";
 import { FailedRow } from "~/features/chat/message/failed-row";
 import { MessageRow } from "~/features/chat/message/message-row";
+import { noteListScroll } from "~/features/chat/message/scroll-hover";
 import { authorDisplay, namesLoading } from "~/components/actor-name";
 import { TimelineActionsProvider } from "~/features/chat/message/timeline-actions";
 import { useActorNames } from "~/features/chat/queries";
@@ -180,6 +181,7 @@ function PageRetryRow({ side, onRetry }: { side: "older" | "newer"; onRetry: () 
  */
 const ReplyItem = memo(function ReplyItem({
   className,
+  first,
   flash,
   grouped,
   message,
@@ -188,6 +190,8 @@ const ReplyItem = memo(function ReplyItem({
   unread,
 }: {
   className: string;
+  /** The list's first item: nothing above it for the hover toolbar to rise over. */
+  first: boolean;
   flash: boolean;
   grouped: boolean;
   message: MessageView;
@@ -202,7 +206,13 @@ const ReplyItem = memo(function ReplyItem({
           <UnreadDivider />
         </div>
       ) : null}
-      <MessageRow flash={flash} grouped={grouped} message={message} tabStop={tabStop} />
+      <MessageRow
+        first={first && !unread}
+        flash={flash}
+        grouped={grouped}
+        message={message}
+        tabStop={tabStop}
+      />
     </MessageScrollerItem>
   );
 });
@@ -878,6 +888,8 @@ function ThreadBody({
     else if (load === "newer") loadNewer();
   };
   const onListScroll = (port: HTMLElement) => {
+    // Rows the list moves under a resting pointer wait for it to move before showing their toolbar.
+    noteListScroll();
     onScrolledChange(port.scrollTop > 0);
     if (!anchorArmed) checkEdges(port, false);
   };
@@ -991,19 +1003,18 @@ function ThreadBody({
     );
     if (!port || !opening) return;
     // A sliver of the opening post that would sit under the strip counts as hidden, so the strip
-    // covers it instead of leaving half a row at the top edge.
-    const update = () => {
-      setOpeningHidden(
-        opening.getBoundingClientRect().bottom <=
-          port.getBoundingClientRect().top + CONTEXT_STRIP_PX,
-      );
-    };
-    const observer = new IntersectionObserver(update, {
-      root: port,
-      rootMargin: `-${CONTEXT_STRIP_PX}px 0px 0px 0px`,
-    });
+    // covers it instead of leaving half a row at the top edge. The observer's own boxes say so
+    // (its root box starts under the strip): measured with the frame's layout, never forced.
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries.at(-1);
+        const edge = entry?.rootBounds?.top;
+        if (entry && edge !== undefined) setOpeningHidden(entry.boundingClientRect.bottom <= edge);
+      },
+      // 0.01 as well: a post that only touched the edge (ratio 0) reports again once it shows.
+      { root: port, rootMargin: `-${CONTEXT_STRIP_PX}px 0px 0px 0px`, threshold: [0, 0.01] },
+    );
     observer.observe(opening);
-    update();
     return () => observer.disconnect();
   }, [openingKey, showOpening]);
 
@@ -1014,23 +1025,26 @@ function ThreadBody({
       '[data-panel-section-label="linked"]',
     );
     if (!port || !label) return;
-    const update = () => {
-      setLinkedLabelVisible(
-        sectionVisibleBelowStrip(label.getBoundingClientRect(), port.getBoundingClientRect()),
-      );
-    };
-    const observer = new IntersectionObserver(update, {
-      root: port,
-      rootMargin: `-${CONTEXT_STRIP_PX}px 0px 0px 0px`,
-      threshold: 0,
-    });
+    // The observer reports each time the label crosses the strip's edge or the bottom, which is
+    // each time the answer changes, with boxes from the frame's own layout (0.01 as well: a label
+    // that only touched an edge reports again once it shows). Reading the boxes on every scroll
+    // event instead forced a layout there.
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries.at(-1);
+        const root = entry?.rootBounds;
+        if (!entry || !root) return;
+        setLinkedLabelVisible(
+          sectionVisibleBelowStrip(entry.boundingClientRect, {
+            top: root.top - CONTEXT_STRIP_PX,
+            bottom: root.bottom,
+          }),
+        );
+      },
+      { root: port, rootMargin: `-${CONTEXT_STRIP_PX}px 0px 0px 0px`, threshold: [0, 0.01] },
+    );
     observer.observe(label);
-    port.addEventListener("scroll", update, { passive: true });
-    update();
-    return () => {
-      observer.disconnect();
-      port.removeEventListener("scroll", update);
-    };
+    return () => observer.disconnect();
   }, [linkedTotal, showOpening]);
 
   const jumpToLinked = () => {
@@ -1156,6 +1170,7 @@ function ThreadBody({
                   <MessageScrollerItem className={ROW_ITEM} messageId="root">
                     <MessageRow
                       collapsible
+                      first={!failedOlder}
                       flash={flashKey === "root"}
                       message={root}
                       tabStop={lastKey === undefined}
@@ -1214,6 +1229,7 @@ function ThreadBody({
                               : "pt-0.5"
                             : !row.unread && index > 0 && "pt-3",
                         )}
+                        first={index === 0 && !showOpening && !failedOlder}
                         flash={flashKey === row.key}
                         grouped={grouped}
                         key={row.key}

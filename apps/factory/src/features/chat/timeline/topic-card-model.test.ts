@@ -298,26 +298,40 @@ describe("structural Markdown previews", () => {
     );
     expect(previewMarkdown("~~~\n`code`\n~~~", "Topic").markdown).toBe("`` `code` ``");
   });
-  it("leaves out fence lines typed as text, and keeps their words", () => {
+  it("shows code typed between fence lines as a code block shows, and keeps the words", () => {
     // What the composer stores for "```ts" typed after Shift+Enter: escaped, with hard breaks.
     const typed =
       "[e2e] code colour check  \n\\`\\`\\`ts  \nconst answer = 42;  \nfunction add() {}  \n\\`\\`\\`";
-    expect(previewMarkdown(typed, "Topic").markdown).toBe(
-      "[e2e] code colour check  \nconst answer = 42;  \nfunction add() {}",
-    );
+    expect(previewMarkdown(typed, "Topic")).toEqual({
+      markdown: "[e2e] code colour check  \n`const answer = 42;` …",
+      cut: true,
+      rich: true,
+      table: null,
+    });
+    // The same code in a real block looks the same.
+    expect(
+      previewMarkdown(
+        "[e2e] code colour check\n\n```ts\nconst answer = 42;\nfunction add() {}\n```",
+        "Topic",
+      ).markdown,
+    ).toBe("[e2e] code colour check\n\n`const answer = 42;` …");
     expect(previewMarkdown("Wide:\\\n\\`\\`\\`ts\\\nx = 1\\\n\\`\\`\\`", "Topic").markdown).toBe(
-      "Wide:\\\nx = 1",
+      "Wide:\\\n`x = 1`",
     );
     expect(previewMarkdown("\\`\\`\\`", "Topic").markdown).toBe("");
+    // Words after the code start a line of their own; escapes are the composer's, not the code's.
+    expect(
+      previewMarkdown("Before  \n\\`\\`\\`  \na \\* b  \n\\`\\`\\`  \nAfter", "Topic").markdown,
+    ).toBe("Before  \n`a * b`  \nAfter");
     // An info string with a space, and a fence typed in a list item or a quote.
     expect(
       previewMarkdown('x  \n\\`\\`\\`ts title="a.ts"  \ny  \n\\`\\`\\`', "Topic").markdown,
-    ).toBe("x  \ny");
+    ).toBe("x  \n`y`");
     expect(previewMarkdown("- \\`\\`\\`ts  \n  const a = 1  \n  \\`\\`\\`", "Topic").markdown).toBe(
-      "- const a = 1",
+      "- `const a = 1`",
     );
     expect(previewMarkdown("> \\`\\`\\`ts  \n> const a = 1  \n> \\`\\`\\`", "Topic").markdown).toBe(
-      "> const a = 1",
+      "> `const a = 1`",
     );
     // Backticks inside a line are the author's words.
     expect(previewMarkdown("Use \\`\\`\\` to fence", "Topic").markdown).toBe(
@@ -449,15 +463,22 @@ describe("topic card files", () => {
 
   it("names the badge after what the opening post carries", () => {
     expect(topicFiles(undefined).badge).toBeNull();
-    expect(topicFiles([png("a"), png("b"), png("c")]).badge).toEqual({
+    // The thumbnails show the images, so no badge repeats them.
+    expect(topicFiles([png("a"), png("b"), png("c")]).badge).toBeNull();
+    expect(topicFiles(["a", "b", "c", "d", "e"].map(png)).badge).toEqual({
       icon: "image",
-      text: "3 images",
+      text: "+2 images",
     });
     expect(topicFiles([pdf]).badge).toEqual({ icon: "file", text: "report.pdf" });
     expect(topicFiles([pdf, zip, pdf, zip]).badge).toEqual({ icon: "file", text: "4 files" });
     expect(topicFiles([png("a"), pdf, png("b")]).badge).toEqual({
       icon: "file",
-      text: "2 images, 1 file",
+      text: "report.pdf",
+    });
+    expect(topicFiles([png("a"), pdf, zip]).badge).toEqual({ icon: "file", text: "2 files" });
+    expect(topicFiles([..."abcd"].map(png).concat(pdf)).badge).toEqual({
+      icon: "file",
+      text: "+1 image, 1 file",
     });
   });
 

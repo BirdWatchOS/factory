@@ -3,6 +3,7 @@
 // popups is open), so a long channel does not carry hundreds of idle menus.
 // After t3code@cba2f06 apps/web/src/components/chat/MessagesTimeline.tsx (row actions) and
 // apps/web/src/components/ui/shared-tooltip.tsx.
+import { cn } from "@birdwatch/factory-ui/src/lib/utils";
 import { Button } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/button";
 import { Kbd } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/kbd";
 import {
@@ -21,15 +22,32 @@ import { threadSearch } from "~/lib/navigation";
 import { MessageMenu, QUICK_REACTIONS } from "./message-menu";
 import { useTimelineActions } from "./timeline-actions";
 
+/**
+ * Where the toolbar floats, at the row's top right, as in Slack:
+ * - "above": over the row above, or the gap above the row, so it never covers the row's own name
+ *   line or text (a follow-on reply has no name line: its text starts 2px under its top). Its
+ *   lower 2px overlap the row, so the pointer moves onto it without leaving the row.
+ * - "top": the first row of its list, with no row above to rise over: it sits on the list's top
+ *   padding and the right end of the name line, where it is never cut off.
+ */
+export type ToolbarPlace = "above" | "top";
+
+export const TOOLBAR_PLACE_CLASS: Record<ToolbarPlace, string> = {
+  above: "bottom-[calc(100%-2px)]",
+  top: "-top-3",
+};
+
 const ADD_REACTION_TIP = { render: () => "Add reaction", contentKey: "add-reaction" } as const;
 const MORE_TIP = { render: () => "More actions", contentKey: "more-actions" } as const;
 
 export function MessageToolbar({
   message,
+  place = "above",
   onPopupChange,
   onMarkedUnread,
 }: {
   message: MessageView;
+  place?: ToolbarPlace;
   /** Whether one of the toolbar's popups is open, so the row keeps it mounted. */
   onPopupChange: (open: boolean) => void;
   /** "Mark unread from here" was chosen: where focus goes when the menu closes. */
@@ -56,7 +74,10 @@ export function MessageToolbar({
   return (
     <div
       aria-label="Message actions"
-      className="dropdown-glass absolute -top-4 end-2 z-10 flex items-center gap-0.5 rounded-lg p-0.5 shadow-sm pointer-coarse:hidden"
+      className={cn(
+        "dropdown-glass absolute end-2 z-10 flex items-center gap-0.5 rounded-lg p-0.5 shadow-sm pointer-coarse:hidden",
+        TOOLBAR_PLACE_CLASS[place],
+      )}
       role="toolbar"
     >
       {canReact

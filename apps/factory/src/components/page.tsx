@@ -171,8 +171,8 @@ export function Page({
           // Shown while it has a button. In a wide header, when the title needs the room, the
           // button with its words wraps onto a second line that is cut off, so it goes whole
           // instead of half. In a narrow one (a phone, or beside the right panel) the button is
-          // an icon alone and never gives way: it stays whole and clickable, and the title gives
-          // up the little room it needs, chevron first. The negative margins take back part of
+          // its icon and count and never gives way: it stays whole and clickable, and the title
+          // gives up the little room it needs, chevron first. The negative margins take back part of
           // the header's 12px gaps, which the ghost button's own padding already gives.
           // data-page-status: lib/toast-place.ts keeps toasts clear of it.
           <div className={PAGE_STATUS_CLASS} data-page-status="">
