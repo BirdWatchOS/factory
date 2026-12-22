@@ -162,7 +162,9 @@ failed or sending).
 
 The top bar of board pages and Settings shows the tab's uploads and waiting sends
 (`shell/upload-status.tsx`): "Uploading 2 files…" with a ring of the bytes sent, or "1 message
-not sent" in red when a waiting send's file failed. Its popover lists each upload with where it
+not sent" in red when a waiting send's file failed. In a narrow top bar (a phone, or beside the
+right panel) it shows the ring or the red icon alone, and it never gives way, so it can be seen,
+clicked and reached with Tab; the page's title gives up the little room it needs. Its popover lists each upload with where it
 goes, its progress, Cancel (or Retry for a failed file of a waiting send) and Open. Open goes to
 the thread on its own board. `UploadsHost`, mounted once for every signed-in page
 (`app/(signed-in)/signed-in.tsx`), keeps waiting sends posting from any page, and shows the

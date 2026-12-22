@@ -116,6 +116,18 @@ export function MessageRow({
   const editing = actions.editingId === message.id && !pending && !deleted;
   const settled = !pending && !deleted;
   const tools = settled && !editing && (engaged || popupOpen || lingering);
+  // When an edit ends, focus goes back to the message box. The editor is gone by then, so the row
+  // never hears a blur and would keep its highlight and toolbar over its own text. Adjusted while
+  // rendering, so the toolbar never shows for a frame. A pointer still over the row brings the
+  // toolbar back right after (the effect below), or as soon as it moves (onPointerMove).
+  const [wasEditing, setWasEditing] = useState(editing);
+  if (wasEditing !== editing) {
+    setWasEditing(editing);
+    if (!editing) {
+      setEngaged(false);
+      setPopupOpen(false);
+    }
+  }
   const mentioned =
     message.mentions.includes(actions.me.actor) && message.author.actor !== actions.me.actor;
   const author = authorDisplay(message.author.actor, actions.names);
@@ -156,6 +168,20 @@ export function MessageRow({
       if (target && !target.contains(document.activeElement)) target.focus({ preventScroll: true });
     });
   };
+  // An edit that ends under a resting pointer (Save or Escape with the mouse still) gives the row
+  // its hover toolbar back at once, as Slack does, instead of waiting for the pointer to move. A
+  // frame later, so the hover state has caught up with the row's new height. Not on touch, where
+  // the tap on Save leaves a sticky hover behind.
+  const editedBefore = useRef(editing);
+  useEffect(() => {
+    const ended = editedBefore.current && !editing;
+    editedBefore.current = editing;
+    if (!ended || actions.coarsePointer) return;
+    const frame = window.requestAnimationFrame(() => {
+      if (!quiet.current && row.current?.matches(":hover")) setEngaged(true);
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [editing, actions.coarsePointer]);
   useEffect(() => {
     if (!lingering) return;
     const timer = window.setTimeout(() => setLingering(false), POPUP_FOCUS_RETURN_MS);
@@ -248,6 +274,10 @@ export function MessageRow({
         setEngaged(true);
       }}
       onPointerLeave={onPointerLeave}
+      onPointerMove={(event) => {
+        if (event.pointerType === "touch" || engaged || quiet.current || editing) return;
+        setEngaged(true);
+      }}
       ref={row}
       role="article"
       tabIndex={tabStop ? 0 : -1}

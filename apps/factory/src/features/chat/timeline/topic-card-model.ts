@@ -72,6 +72,27 @@ function codeLine(line: string): string {
   return `${fence}${padding}${line}${padding}${fence}`;
 }
 
+/**
+ * A line that only opens or closes a code fence, as text: "```ts" typed after Shift+Enter stays in
+ * its paragraph (or list item), and the composer stores it escaped ("\\`\\`\\`ts"). Its info
+ * string may hold spaces ("```ts title"), not backticks. A trailing hard break (two spaces or a
+ * backslash) may follow.
+ */
+const FENCE_LINE = /^ {0,3}(?:(?:\\?`){3,}|(?:\\?~){3,})(?: *[^`\s][^`]*)?(?: *|\\)$/;
+const HARD_BREAK = /(?: {2,}|\\)$/;
+
+/**
+ * A paragraph's lines without its fence lines, which the preview would show as raw "```ts": the
+ * words stay, as in Slack. A hard break that ended the last kept line is dropped with them.
+ */
+function withoutFenceLines(lines: string[]): string[] {
+  const kept = lines.filter((line) => !FENCE_LINE.test(line));
+  if (kept.length === lines.length) return lines;
+  const last = kept.length - 1;
+  if (last >= 0) kept[last] = kept[last]!.replace(HARD_BREAK, "");
+  return kept;
+}
+
 function normalizedTitle(text: string): string {
   return text
     .replace(/\p{Extended_Pictographic}|\p{Emoji_Modifier}|\u200d|\ufe0f|\p{P}/gu, "")
@@ -98,7 +119,8 @@ export function previewMarkdown(text: string, title: string): TopicPreview {
       case "paragraph": {
         const raw = withoutImages(token).trim();
         const [head = "", ...rest] = raw.split("\n");
-        block = skipTitle && sameTitle(titleOf(head), title) ? rest.join("\n").trim() : raw;
+        const lines = skipTitle && sameTitle(titleOf(head), title) ? rest : [head, ...rest];
+        block = withoutFenceLines(lines).join("\n").trim();
         break;
       }
       case "heading": {
@@ -127,7 +149,9 @@ export function previewMarkdown(text: string, title: string): TopicPreview {
                 (part) => part.type !== "list" && part.type !== "checkbox" && part.type !== "space",
               )
               .map((part) =>
-                part.type === "text" ? withoutImages(part).trim() : blockOf(part, false),
+                part.type === "text"
+                  ? withoutFenceLines(withoutImages(part).trim().split("\n")).join("\n").trim()
+                  : blockOf(part, false),
               )
               .filter(Boolean)
               .join(item.loose ? "\n\n" : "\n");
