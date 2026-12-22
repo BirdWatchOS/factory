@@ -4,7 +4,7 @@
 // files lists their names under its text.
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
 import { Button } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/button";
-import { SharedTooltipTrigger } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/shared-tooltip";
+import { ListTooltipTrigger } from "~/components/list-tooltip";
 import { CircleAlertIcon, PaperclipIcon } from "lucide-react";
 
 import { Avatar } from "~/components/avatar";
@@ -56,13 +56,13 @@ export function FailedRow({
           ) : null}
         </div>
         <div className="mt-1 flex flex-wrap items-center gap-1 text-destructive-foreground text-xs">
-          <SharedTooltipTrigger
+          <ListTooltipTrigger
             label={send.error || "The board did not get this message."}
             render={<span className="inline-flex items-center gap-1 font-medium" role="status" />}
           >
             <CircleAlertIcon aria-hidden="true" className="size-3.5" />
             Not sent
-          </SharedTooltipTrigger>
+          </ListTooltipTrigger>
           <span aria-hidden="true">·</span>
           <Button onClick={send.retry} size="xs" type="button" variant="ghost">
             Retry

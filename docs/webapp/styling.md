@@ -135,6 +135,21 @@ Do not add `text-[Npx]` classes or force heights on copied components.
 | Base UI            | Suppress focus rings on menu, select and popover popups; stack modal backdrops (`[data-base-ui-inert]:has(+ [data-slot$="-positioner"])`)                                                                                                                         |
 | Theme switching    | `.no-transitions` turns transitions off while the theme changes, so colors do not fade                                                                                                                                                                            |
 
+## Selectors that restyle the whole page
+
+Chrome restyles every child of a parent whose last child changes, with all they hold, when the
+stylesheet has a rule that tests an element's place from the end (`:last-child`, `:only-child`,
+`:last-of-type`, `:nth-last-child()`) on an element other than the one the rule styles, such as
+`.a > :last-child > .b`. Tooltips, menus and popovers add their popup to the end of the body, so
+each one that opened or closed restyled the whole page: 50-60 ms on a 600-reply thread. A test of
+the styled element itself (`.a > :last-child`) is fine.
+
+- `styles/selectors.test.ts` builds `app.css` with Tailwind and fails on such a rule.
+- Three corner rules of the copied `ComposerBanner` are such rules. They match nothing in the app,
+  so `app.css` leaves them out with `@source not inline(...)`.
+- On a page built like a 600-reply thread, opened as a file in headless Chrome, adding a `<div>` to
+  the body took 8-11 ms of style and layout with those rules and 0.1-0.6 ms without them.
+
 ## Chat text and the composer
 
 `chat.css` is after `t3code@cba2f06 apps/web/src/index.css` (its `.chat-markdown`,
@@ -152,8 +167,8 @@ Do not add `text-[Npx]` classes or force heights on copied components.
   checklists with tickable boxes, inline images of the task's files, the upload placeholder,
   the `#12` look, and `.description-raw` (blocks) and `.description-raw-inline` for Markdown the
   editor keeps as written.
-- **Jump to a message**: `animate-message-flash` (2.5 s) lights the row in the warning color
-  and fades out.
+- **Jump to a message**: `animate-message-flash` (4 s) lights the row in the warning color,
+  holds it for the first 40% and fades out, as Slack's jump does.
 
 ## Avatars (Proposed, P96)
 
@@ -161,7 +176,9 @@ Do not add `text-[Npx]` classes or force heights on copied components.
 actor ID. Agents and services share a bot icon on a rounded-square tile (8px radius at 32px).
 Their name selects a stable tint from lime through fuchsia, avoiding error-like red and amber.
 
-Initials use weight 600, line-height 1 and cap-height trimming where supported. The 16, 20,
+A person's initial is the first letter of their display name ("Q" for QA Tester), not of their
+handle; until the board's people load, the circle shows no letter. Initials use weight 600,
+line-height 1 and cap-height trimming where supported. The 16, 20,
 24, 32 and 40px avatars use 10, 10, 11, 12 and 14px text. Stacks overlap by 6px, with a 2px
 ring matching `--row-bg` or the page background. They show up to three faces by default,
 then a neutral +N disc of the same size that touches the last face without overlapping it, so

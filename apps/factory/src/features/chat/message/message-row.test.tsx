@@ -34,6 +34,8 @@ vi.mock("~/lib/time", async (original) => ({
   useTimeZone: () => "UTC",
 }));
 vi.mock("@birdwatch/factory-ui/src/vendor/t3code/components/ui/shared-tooltip", () => ({
+  // No provider: ListTooltipTrigger (components/list-tooltip.tsx) falls back to the trigger below.
+  useSharedTooltip: () => null,
   SharedTooltipTrigger: ({
     render,
     label,

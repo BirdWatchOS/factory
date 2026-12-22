@@ -17,7 +17,7 @@ vi.mock("react", async (original) => ({
   ...(await original<typeof import("react")>()),
   useId: () => "opening-body",
   useRef: () => state.ref,
-  useEffect: (effect: typeof state.effect) => {
+  useLayoutEffect: (effect: typeof state.effect) => {
     state.effect = effect;
   },
   useState: () =>

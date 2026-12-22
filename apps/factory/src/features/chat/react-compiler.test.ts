@@ -47,6 +47,8 @@ const HOT_PATH: Record<string, string[]> = {
   "./timeline/channel-timeline.tsx": ["ChannelTimeline", "ChannelTimelineBody"],
   "./timeline/use-channel-pages.ts": [],
   "./message/message-row.tsx": ["MessageRow"],
+  // Each row's timestamp and "via" tooltips.
+  "../../components/list-tooltip.tsx": ["ListTooltipTrigger"],
   "./message/timeline-actions.tsx": ["TimelineActionsProvider"],
   "./composer/failed-sends.ts": ["useFailedSends"],
   // Renders inside its row (not lazily) while you edit, so Up opens it at once.

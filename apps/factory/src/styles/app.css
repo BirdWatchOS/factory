@@ -14,3 +14,13 @@
 @source "../../../../packages/ui/src";
 @source "../../../../packages/ui/node_modules/streamdown/dist";
 @source "../../../../packages/ui/node_modules/@streamdown/code/dist";
+
+/* Chrome restyles the whole page each time an element is added to or taken out of the body (every
+   tooltip, menu and popover does that) once the stylesheet holds a rule that tests :last-child or
+   :only-child on an element other than the one it styles. On a 600-reply thread that cost 50-60 ms
+   per tooltip. These three corner rules of the copied composer banner are such rules. They match
+   nothing here: the app shows no detached banner and puts no wrapper around a banner's buttons.
+   styles/selectors.test.ts fails if a rule like them comes back. */
+@source not inline("[&>[data-composer-banner-row]:first-child>[data-slot=composer-banner-actions]>:last-child>[data-slot=button]:last-of-type]:rounded-se-(--composer-banner-corner-top)");
+@source not inline("data-[composer-banner-surface=detached]:[&>[data-composer-banner-row]:only-child>[data-slot=composer-banner-actions]>[data-slot=button]:last-child]:rounded-ee-xl");
+@source not inline("data-[composer-banner-surface=detached]:[&>[data-composer-banner-row]:only-child>[data-slot=composer-banner-actions]>:last-child>[data-slot=button]:last-of-type]:rounded-ee-xl");

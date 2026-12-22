@@ -5,12 +5,14 @@
    over the utility classes Streamdown puts on the same elements. Streamdown's own elements are
    matched by their data-streamdown attributes. */
 
-/* A linked message flashes, then fades back (?message=n). */
+/* A linked message (?message=n, a search result) lights up, holds for a moment, then fades back,
+   as Slack's jump to a message does. */
 @theme inline {
-  --animate-message-flash: message-flash 2.5s ease-out;
+  --animate-message-flash: message-flash 4s ease-out;
 
   @keyframes message-flash {
-    from {
+    0%,
+    40% {
       background-color: color-mix(in srgb, var(--warning) 25%, transparent);
       box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warning) 40%, transparent);
     }

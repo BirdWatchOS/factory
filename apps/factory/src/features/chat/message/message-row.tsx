@@ -1,14 +1,16 @@
 // One message in a timeline: avatar and name on the first row of a group, the time in the gutter
 // on later ones, then the text, labels, reactions and the thread summary. The
 // toolbar mounts while the row is hovered or focused; a row the list scrolls under a resting
-// pointer gets it once the scroll settles (scroll-hover.ts), and it floats where the room above
-// the row on screen allows (toolbar-place.ts). ArrowUp and ArrowDown move between rows;
+// pointer shows its hover color while the list scrolls and gets the toolbar once the pointer
+// moves or the scroll settles (scroll-hover.ts). The toolbar floats above the row when there is
+// room, and otherwise stays whole in sight inside the list, clear of the row's name line and time
+// (toolbar-place.ts). ArrowUp and ArrowDown move between rows;
 // E edits your message, T opens its thread. The editor (Tiptap) loads only when you edit.
 // After t3code@cba2f06 apps/web/src/components/chat/MessagesTimeline.tsx (row frame, hover
 // actions, grouped rows).
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
 import { Button } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/button";
-import { SharedTooltipTrigger } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/shared-tooltip";
+import { ListTooltipTrigger } from "~/components/list-tooltip";
 import { TZDate } from "@date-fns/tz";
 import { format } from "date-fns";
 import { validateBoardSearch } from "~/lib/board-search";
@@ -46,7 +48,14 @@ import { PENDING_BODY_CLASS, PendingGutter, PendingStatus } from "./pending-row"
 import { Reactions } from "./reactions";
 import { enteredByScroll, whenScrollSettles } from "./scroll-hover";
 import { useTimelineActions } from "./timeline-actions";
-import { measureToolbarPlace, type ToolbarPlace } from "./toolbar-place";
+import {
+  chooseToolbarPlace,
+  FIRST_ROW_PLACE,
+  measureToolbarPlace,
+  roomAfterScroll,
+  type ToolbarMeasure,
+  type ToolbarPlace,
+} from "./toolbar-place";
 
 /**
  * How long the toolbar stays after one of its popups closes. Long enough for the popup's closing
@@ -71,12 +80,12 @@ function focusSibling(row: HTMLElement, step: number) {
 function EditedMark({ at }: { at: number }) {
   const zone = useTimeZone();
   return (
-    <SharedTooltipTrigger
+    <ListTooltipTrigger
       label={`Edited ${formatFull(at, zone)}`}
       render={<span className="shrink-0 text-xs leading-4 text-muted-foreground" />}
     >
       (edited)
-    </SharedTooltipTrigger>
+    </ListTooltipTrigger>
   );
 }
 
@@ -139,12 +148,13 @@ export function MessageRow({
       setPopupOpen(false);
     }
   }
-  // Where the toolbar floats: measured a frame after it mounts, from the room above the row on
-  // screen, so the topmost reply on screen keeps it in sight (under the context strip, inside the
-  // list). Measured again each time it mounts.
+  // Where the toolbar floats: measured a frame after it mounts, from the room around the row on
+  // screen, so it stays whole in sight (under the context strip, inside the list) and clear of the
+  // row's name line and buttons (toolbar-place.ts). Measured again each time it mounts, and moved
+  // on as the list scrolls while it shows.
   const [measuredPlace, setMeasuredPlace] = useState<ToolbarPlace | null>(null);
   if (!tools && measuredPlace !== null) setMeasuredPlace(null);
-  const place = measuredPlace ?? (first ? "top" : "above");
+  const place = measuredPlace ?? (first ? FIRST_ROW_PLACE : "above");
   const mentioned =
     message.mentions.includes(actions.me.actor) && message.author.actor !== actions.me.actor;
   const author = authorDisplay(message.author.actor, actions.names);
@@ -201,14 +211,25 @@ export function MessageRow({
   }, [editing, actions.coarsePointer]);
   useEffect(() => {
     if (!tools) return;
+    let measured: ToolbarMeasure | null = null;
+    // The list scrolled while the toolbar shows (a tall row stays under the pointer): the toolbar
+    // moves on from the scroll offset alone, so it never slides under the strip or out of sight.
+    const onScroll = () => {
+      if (measured) setMeasuredPlace(chooseToolbarPlace(roomAfterScroll(measured)));
+    };
     // A frame later: focus scrolling (ArrowUp to a row off screen) moves the row after the focus
     // event that showed the toolbar.
     const frame = window.requestAnimationFrame(() => {
       const target = row.current;
-      const measured = target ? measureToolbarPlace(target) : null;
-      if (measured !== null) setMeasuredPlace(measured);
+      measured = target ? measureToolbarPlace(target) : null;
+      if (measured === null) return;
+      setMeasuredPlace(chooseToolbarPlace(measured.room));
+      measured.port.addEventListener("scroll", onScroll, { passive: true });
     });
-    return () => window.cancelAnimationFrame(frame);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      measured?.port.removeEventListener("scroll", onScroll);
+    };
   }, [tools]);
   // Its list item paints past its own box while the toolbar shows (content-visibility clips it),
   // so the "above" toolbar is not cut off. Set on the item here, before paint, instead of a
@@ -285,7 +306,7 @@ export function MessageRow({
   const timestamp = pending ? (
     <PendingStatus />
   ) : (
-    <SharedTooltipTrigger
+    <ListTooltipTrigger
       label={`${formatFull(message.createdAt, zone)} · #${message.id}`}
       render={
         <time
@@ -296,7 +317,7 @@ export function MessageRow({
       }
     >
       {clock}
-    </SharedTooltipTrigger>
+    </ListTooltipTrigger>
   );
   const panelAgent = actions.kind === "thread" && author.via !== null;
 
@@ -370,7 +391,7 @@ export function MessageRow({
       )}
       <div className="@container/message min-w-0 flex-1">
         {grouped || deleted || hideBody ? null : (
-          <div className="flex min-w-0 items-baseline gap-2 leading-tight">
+          <div className="flex min-w-0 items-baseline gap-2 leading-tight" data-row-header="">
             {panelAgent ? (
               // One line: "via …" truncates first. The agent name never shrinks (even a sub-pixel
               // shrink ellipsizes it); a very long one is capped and truncates on its own.
@@ -383,7 +404,7 @@ export function MessageRow({
                 <span aria-hidden className="shrink-0 text-xs leading-4 text-muted-foreground">
                   ·
                 </span>
-                <SharedTooltipTrigger
+                <ListTooltipTrigger
                   label={
                     namesLoading(actions.names)
                       ? `${author.name} (agent)`
@@ -397,7 +418,7 @@ export function MessageRow({
                   }
                 >
                   via {nameText(actions.names, message.author.actor, { part: "via", short: true })}
-                </SharedTooltipTrigger>
+                </ListTooltipTrigger>
                 <span aria-hidden className="shrink-0 text-xs leading-4 text-muted-foreground">
                   ·
                 </span>

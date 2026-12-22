@@ -23,10 +23,9 @@ import { MessageMenu, QUICK_REACTIONS } from "./message-menu";
 import { useTimelineActions } from "./timeline-actions";
 import type { ToolbarPlace } from "./toolbar-place";
 
-/** The class for each named place (toolbar-place.ts); a number is a pixel offset inside the row. */
+/** The class for the named place (toolbar-place.ts); a number is a pixel offset from the row's top. */
 export const TOOLBAR_PLACE_CLASS: Record<Exclude<ToolbarPlace, number>, string> = {
   above: "bottom-[calc(100%-2px)]",
-  top: "-top-3",
 };
 
 const ADD_REACTION_TIP = { render: () => "Add reaction", contentKey: "add-reaction" } as const;

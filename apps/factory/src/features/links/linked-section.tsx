@@ -21,7 +21,7 @@ import {
   MenuSeparator,
   MenuTrigger,
 } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/menu";
-import { SharedTooltipTrigger } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/shared-tooltip";
+import { ListTooltipTrigger } from "~/components/list-tooltip";
 import { Link } from "~/lib/router";
 import {
   CornerDownRightIcon,
@@ -325,7 +325,7 @@ export function LinkedSection({
                 was aimed, and focus goes back to "+" only when a key closed it. Otherwise focus
                 stayed on "+", where Up opened the menu again instead of editing your message. */}
             <Menu modal={false} open={menuOpen} onOpenChange={setMenuOpen}>
-              <SharedTooltipTrigger
+              <ListTooltipTrigger
                 label={`Add link (${shortcut})`}
                 render={
                   <MenuTrigger
@@ -343,7 +343,7 @@ export function LinkedSection({
                 }
               >
                 <PlusIcon aria-hidden />
-              </SharedTooltipTrigger>
+              </ListTooltipTrigger>
               <MenuPopup align="end" finalFocus={(closeType) => closeType === "keyboard"}>
                 {addRelations(isTask, root.status).map((each) => (
                   <MenuItem key={each} onClick={() => openPicker(each)}>
@@ -524,7 +524,7 @@ function LinkRow({
     .join(" · ");
   return (
     <div className="group relative h-8 min-w-0 rounded-lg hover:bg-accent focus-within:bg-accent">
-      <SharedTooltipTrigger
+      <ListTooltipTrigger
         disabled={!truncated}
         label={item.title}
         render={
@@ -587,10 +587,10 @@ function LinkRow({
             <span className="truncate">{meta}</span>
           )}
         </span>
-      </SharedTooltipTrigger>
+      </ListTooltipTrigger>
       {canLink ? (
         <span className="absolute end-1 top-1 flex opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 pointer-coarse:opacity-100">
-          <SharedTooltipTrigger
+          <ListTooltipTrigger
             label={unlinkLabel}
             render={
               <Button
@@ -604,7 +604,7 @@ function LinkRow({
             }
           >
             <XIcon aria-hidden />
-          </SharedTooltipTrigger>
+          </ListTooltipTrigger>
         </span>
       ) : null}
     </div>

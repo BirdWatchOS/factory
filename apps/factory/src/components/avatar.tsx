@@ -5,6 +5,7 @@ import { cn } from "@birdwatch/factory-ui/src/lib/utils";
 import { BotIcon } from "lucide-react";
 import { createContext, type SyntheticEvent, use } from "react";
 
+import { NAMES_LOADING } from "~/features/chat/names-loading";
 import { previewUrl } from "~/features/files/file-urls";
 import { actorParts } from "~/lib/board";
 
@@ -79,6 +80,21 @@ export function avatarShape(kind: ActorKind, _size: AvatarSize): string {
  */
 export const PhotosContext = createContext<Readonly<Record<string, string>>>({});
 
+/**
+ * Display names by actor (useActorNames), so a person's initial is their name's first letter
+ * ("Q" for QA Tester), not their handle's ("E" for e2e-qa). The signed-in shell fills it
+ * (app/(signed-in)/signed-in.tsx); without it an avatar shows the handle's first letter.
+ */
+export const AvatarNamesContext = createContext<ReadonlyMap<string, string> | null>(null);
+
+/** The letter a person's avatar shows: their display name's first, or their handle's. */
+export function avatarInitial(actor: string, names: ReadonlyMap<string, string> | null): string {
+  // While the people load, no letter: a handle's first letter would change into the name's.
+  if (names === NAMES_LOADING) return "";
+  const name = names?.get(actor)?.trim() || actorParts(actor).name.trim();
+  return Array.from(name)[0]?.toUpperCase() ?? "?";
+}
+
 /** The photo a person's avatar shows, or null: agents and services never show one. */
 export function photoOf(
   photos: Readonly<Record<string, string>>,
@@ -122,8 +138,8 @@ export function Avatar({
   className?: string;
 }) {
   const { name } = actorParts(actor);
-  const initial = Array.from(name.trim())[0]?.toUpperCase() ?? "?";
   const bot = kind !== "person";
+  const initial = avatarInitial(actor, use(AvatarNamesContext));
   const photo = photoOf(use(PhotosContext), actor, kind);
   return (
     <span

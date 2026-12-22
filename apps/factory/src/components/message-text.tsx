@@ -8,7 +8,7 @@ import {
   PlainMarkdown,
 } from "@birdwatch/factory-ui/src/components/markdown";
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
-import { SharedTooltipTrigger } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/shared-tooltip";
+import { ListTooltipTrigger } from "~/components/list-tooltip";
 
 import { decodeHtmlEntities } from "@tiptap/core";
 import { MarkdownManager } from "@tiptap/markdown";
@@ -33,7 +33,7 @@ export function appOrigin(): string {
 export function MentionChip({ actor, me }: { actor: string; me?: string | null }) {
   const mine = me != null && actor === me;
   return (
-    <SharedTooltipTrigger
+    <ListTooltipTrigger
       label={<ActorName actor={actor} />}
       render={
         <span
@@ -46,7 +46,7 @@ export function MentionChip({ actor, me }: { actor: string; me?: string | null }
       }
     >
       @{actorParts(actor).name}
-    </SharedTooltipTrigger>
+    </ListTooltipTrigger>
   );
 }
 

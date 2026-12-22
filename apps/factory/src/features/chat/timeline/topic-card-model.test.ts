@@ -486,5 +486,8 @@ describe("topic card files", () => {
     const files = topicFiles(["a", "b", "c", "d", "e"].map(png));
     expect(files.thumbnails.map((f) => f.id)).toEqual(["a", "b", "c"]);
     expect(files.images).toHaveLength(5);
+    // The badge opens the viewer at the first image the thumbnails leave out.
+    expect(files.firstHidden).toBe(3);
+    expect(topicFiles([png("a"), pdf]).firstHidden).toBeNull();
   });
 });

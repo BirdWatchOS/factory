@@ -3,8 +3,8 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { MessageView } from "~/lib/board";
 
-import { MessageToolbar, TOOLBAR_PLACE_CLASS } from "./message-toolbar";
-import type { ToolbarPlace } from "./toolbar-place";
+import { MessageToolbar } from "./message-toolbar";
+import { FIRST_ROW_PLACE, type ToolbarPlace } from "./toolbar-place";
 
 vi.mock("./timeline-actions", () => ({
   useTimelineActions: () => ({
@@ -49,9 +49,8 @@ describe("the hover toolbar's place", () => {
   });
 
   it("stays on the list's top padding for the first row, with no row above", () => {
-    const classes = toolbarClass("top");
-    expect(classes).toContain(TOOLBAR_PLACE_CLASS.top);
-    expect(classes.some((name) => name.startsWith("bottom-"))).toBe(false);
+    expect(toolbarHtml(FIRST_ROW_PLACE)).toContain('style="top:-12px"');
+    expect(toolbarClass(FIRST_ROW_PLACE).some((name) => name.startsWith("bottom-"))).toBe(false);
   });
 
   it("sits inside the row, under the covered band, for the topmost row on screen", () => {

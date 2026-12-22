@@ -4,7 +4,7 @@
 // After t3code@cba2f06 apps/web/src/components/ui/shared-tooltip.tsx usage (cheap tooltips on
 // many rows).
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
-import { SharedTooltipTrigger } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/shared-tooltip";
+import { ListTooltipTrigger } from "~/components/list-tooltip";
 import { SmilePlusIcon } from "lucide-react";
 import { useState } from "react";
 
@@ -92,7 +92,7 @@ export function Reactions({ message, className }: { message: MessageView; classN
         const who = reactorsText(group.actors, me, actions.names);
         const shownName = group.name ? `:${group.name}:` : (group.glyph ?? group.emoji);
         return (
-          <SharedTooltipTrigger
+          <ListTooltipTrigger
             key={group.glyph ?? group.emoji}
             label={
               <span className="flex max-w-60 flex-col items-center gap-1 py-1 text-center">
@@ -131,7 +131,7 @@ export function Reactions({ message, className }: { message: MessageView; classN
             <span aria-hidden="true" className="tabular-nums">
               {count}
             </span>
-          </SharedTooltipTrigger>
+          </ListTooltipTrigger>
         );
       })}
       {canReact ? (

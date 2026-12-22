@@ -1,9 +1,13 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
+import { NAMES_LOADING } from "~/features/chat/names-loading";
+
 import {
   actorKind,
   Avatar,
+  avatarInitial,
+  AvatarNamesContext,
   avatarShape,
   avatarTone,
   AvatarStack,
@@ -82,6 +86,25 @@ describe("Avatar", () => {
     expect(html).toContain("text-3xs");
     expect(html).toContain("leading-none");
     expect(html).toContain("[&amp;_svg]:size-2.5");
+  });
+});
+
+describe("Avatar initials", () => {
+  const names = new Map([["user:e2e-qa", "QA Tester"]]);
+
+  it("takes a person's initial from their display name, not their handle", () => {
+    const html = renderToStaticMarkup(
+      <AvatarNamesContext value={names}>
+        <Avatar actor="user:e2e-qa" />
+      </AvatarNamesContext>,
+    );
+    expect(html).toContain(">Q</span>");
+  });
+
+  it("falls back to the handle without a name, and shows no letter while names load", () => {
+    expect(avatarInitial("user:avery", names)).toBe("A");
+    expect(avatarInitial("user:e2e-qa", null)).toBe("E");
+    expect(avatarInitial("user:e2e-qa", NAMES_LOADING)).toBe("");
   });
 });
 
