@@ -9,6 +9,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { type Picked, takePastedFiles } from "~/features/files/intake";
 
+import { holdTyped } from "./editing-store";
 import { composerExtensions, INPUT_RULES } from "./editor-core";
 import { coarsePointer, type SubmitKeyHandlers } from "./extensions/submit-keys";
 import { looksLikeMarkdown } from "./markdown";
@@ -118,6 +119,10 @@ export function useComposerEditor(config: ComposerEditorConfig): Editor | null {
           }
           return false;
         },
+        // Up just opened your last message for editing, and its editor has not taken focus yet:
+        // what you type goes to that editor (editing-store.ts holdTyping), not into this box.
+        handleTextInput: (_view: EditorView, _from: number, _to: number, text: string) =>
+          config.messageBox === true && holdTyped(text),
         handlePaste: (view: EditorView, event: ClipboardEvent) => {
           const plain = plainPaste;
           plainPaste = false;

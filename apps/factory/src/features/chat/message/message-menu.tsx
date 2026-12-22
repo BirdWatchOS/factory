@@ -21,7 +21,7 @@ import {
   TagIcon,
   Trash2Icon,
 } from "lucide-react";
-import type { ReactElement, RefObject } from "react";
+import { type ReactElement, type RefObject, useRef } from "react";
 
 import { errorText, type MessageView } from "~/lib/board";
 
@@ -61,6 +61,7 @@ export function MessageMenu({
   anchor,
   touch = false,
   onAddReaction,
+  onMarkedUnread,
 }: {
   message: MessageView;
   open: boolean;
@@ -73,6 +74,12 @@ export function MessageMenu({
   touch?: boolean;
   /** Touch only: opens the emoji picker. */
   onAddReaction?: () => void;
+  /**
+   * After "Mark unread from here": the element focus goes to when the menu closes (the row),
+   * instead of the button that opened it, so the row's toolbar does not stay over the new "New"
+   * label.
+   */
+  onMarkedUnread?: () => HTMLElement | null;
 }) {
   const actions = useTimelineActions();
   const canReact = actions.canReact(message);
@@ -81,11 +88,21 @@ export function MessageMenu({
   const canLabel = actions.rights.label && !message.deleted;
   const showReply = actions.kind === "channel" && message.re === null;
   const markUnread = actions.markUnread;
+  // Where focus goes once the menu closes after Mark unread; undefined for every other close.
+  const focusAfter = useRef<HTMLElement | null | undefined>(undefined);
 
   return (
     <Menu onOpenChange={onOpenChange} open={open}>
       <MenuTrigger render={trigger} />
-      <MenuPopup align="end" className="min-w-52">
+      <MenuPopup
+        align="end"
+        className="min-w-52"
+        finalFocus={() => {
+          const target = focusAfter.current;
+          focusAfter.current = undefined;
+          return target ?? true;
+        }}
+      >
         {touch && canReact ? (
           <>
             <div className="flex items-center gap-1 px-1 pb-1">
@@ -146,7 +163,12 @@ export function MessageMenu({
           </MenuItem>
         ) : null}
         {markUnread ? (
-          <MenuItem onClick={() => markUnread(message)}>
+          <MenuItem
+            onClick={() => {
+              markUnread(message);
+              focusAfter.current = onMarkedUnread?.();
+            }}
+          >
             <MailIcon aria-hidden="true" />
             Mark unread from here
           </MenuItem>

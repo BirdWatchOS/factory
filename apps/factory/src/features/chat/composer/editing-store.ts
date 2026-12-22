@@ -21,12 +21,66 @@ interface EditingState {
   stopEditing: () => void;
 }
 
+/** How long text typed after Up waits for the editor before it goes back to the message box. */
+export const HOLD_TYPING_MS = 1500;
+
+interface HeldTyping {
+  id: string;
+  text: string;
+  giveBack: (text: string) => void;
+  timer: ReturnType<typeof setTimeout>;
+}
+
+/**
+ * Text typed into a message box after Up opened message `id` for editing, before its editor took
+ * focus (it mounts and focuses a frame or two later). Typing on at once edits the message, as in
+ * Slack, instead of landing in the message box.
+ */
+let held: HeldTyping | null = null;
+
 export const useEditingStore = create<EditingState>()((set) => ({
   editingId: null,
   reopen: null,
-  startEditing: (id) => set({ editingId: id, reopen: null }),
-  stopEditing: () => set({ editingId: null }),
+  startEditing: (id) => {
+    if (held !== null && held.id !== id) giveBackHeld();
+    set({ editingId: id, reopen: null });
+  },
+  stopEditing: () => {
+    giveBackHeld();
+    set({ editingId: null });
+  },
 }));
+
+/** Up in a message box opened `id`: hold what is typed there until its editor takes focus. */
+export function holdTyping(id: string, giveBack: (text: string) => void) {
+  giveBackHeld();
+  held = { id, text: "", giveBack, timer: setTimeout(giveBackHeld, HOLD_TYPING_MS) };
+}
+
+/** Text typed into a message box: held for the opening editor. Returns whether it was held. */
+export function holdTyped(text: string): boolean {
+  if (held === null) return false;
+  held.text += text;
+  return true;
+}
+
+/** The editor for `id` took focus: it takes the text typed since Up. */
+export function takeHeldTyping(id: string): string {
+  if (held === null || held.id !== id) return "";
+  const { text, timer } = held;
+  clearTimeout(timer);
+  held = null;
+  return text;
+}
+
+/** No editor took the held text: it goes back to the message box it was typed in. */
+function giveBackHeld() {
+  if (held === null) return;
+  const { text, giveBack, timer } = held;
+  clearTimeout(timer);
+  held = null;
+  if (text !== "") giveBack(text);
+}
 
 /** Message ids with an editor on screen -> how many (a root can show in a channel and a thread). */
 const shownEditors = new Map<string, number>();

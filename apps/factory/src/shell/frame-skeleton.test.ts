@@ -22,8 +22,17 @@ function run(url: string, cookies: string, innerWidth = 1440) {
 describe("the frame script", () => {
   it("marks board pages only", () => {
     expect(run("/settings/account", "").dataset).toEqual({});
-    expect(run("/board/main/c/general", "").dataset).toEqual({ frame: "open" });
+    expect(run("/board/main/c/general", "").dataset).toEqual({
+      frame: "open",
+      framePage: "channel",
+    });
     expect(run("/board/main", "factory_sidebar_open=false").dataset).toEqual({ frame: "closed" });
+  });
+
+  it("marks channel pages, so the frame draws the channel's own shapes", () => {
+    expect(run("/board/main/c/qa/sub?thread=3", "").dataset.framePage).toBe("channel");
+    expect(run("/board/main/tasks", "").dataset.framePage).toBeUndefined();
+    expect(run("/board/main/dm/new", "").dataset.framePage).toBeUndefined();
   });
 
   it("sizes the sidebar from its cookie, within its limits", () => {

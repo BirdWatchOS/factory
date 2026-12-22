@@ -156,7 +156,8 @@ export function MemberPicker({
           <PlusIcon aria-hidden />
           {label}
         </ComboboxTrigger>
-        <ComboboxPopup align="start" anchor={anchorRef} className="w-72">
+        {/* The popup holds the search field, so it is a dialog, and a dialog needs a name. */}
+        <ComboboxPopup align="start" anchor={anchorRef} aria-label={searchLabel} className="w-72">
           <ComboboxSearchInput
             aria-label={searchLabel}
             onChange={(event) => setQuery(event.target.value)}

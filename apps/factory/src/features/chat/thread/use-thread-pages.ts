@@ -49,6 +49,17 @@ function pageStates(
   };
 }
 
+/** Two shown ranges of message numbers are the same. */
+function sameRange(
+  a: readonly [number, number] | null,
+  b: readonly [number, number] | null,
+): boolean {
+  // Kept out of the hook: React Compiler 1.0 cannot compile optional chaining in an `||` test, and
+  // skipping the hook rebuilt its values on every scroll step.
+  if (a === null || b === null) return a === b;
+  return a[0] === b[0] && a[1] === b[1];
+}
+
 /** The newest message number in a page: its root or its last stored reply. */
 function newestIn(page: ThreadData): number | null {
   return Math.max(messageNumber(page.root) ?? 0, newestNumber(page.replies) ?? 0) || null;
@@ -157,7 +168,7 @@ export function useThreadPages({
   const idleNow = slots.filter((_, index) => !liveNow[index]).map((slot) => slot.key);
   if (idleNow.join() !== [...idle].join()) setIdle(idleNow.length === 0 ? NONE : new Set(idleNow));
   const showRange = useStableCallback((range: readonly [number, number] | null) => {
-    if (range?.[0] !== visible?.[0] || range?.[1] !== visible?.[1]) setVisible(range);
+    if (!sameRange(range, visible)) setVisible(range);
   });
   // Pages far off screen stop showing once the reader settles (thread-view.tsx keeps the screen
   // still while they go).

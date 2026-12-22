@@ -43,7 +43,7 @@ import {
   useComposerEditor,
   useEditorIsEmpty,
 } from "./editor";
-import { noteEditorShown, reopenEditor, useEditingStore } from "./editing-store";
+import { noteEditorShown, reopenEditor, takeHeldTyping, useEditingStore } from "./editing-store";
 import { focusComposer } from "./focus-registry";
 import { isTooLong, LengthCounter, lengthError } from "./length-counter";
 import { type LinkDraft, linkDraftAt, LinkPopover } from "./link-popover";
@@ -203,7 +203,8 @@ export function MessageEditor({ message, onDone }: MessageEditorProps) {
       setConfirmRemove(dropped);
       return true;
     }
-    baseline.current ??= normalizeMarkdown(editor, message.text);
+    // Not `??=`: React Compiler 1.0 skips a component that uses it.
+    if (baseline.current === null) baseline.current = normalizeMarkdown(editor, message.text);
     const sameText = text === baseline.current || text === tidyMarkdown(message.text);
     if (sameText && !changed) {
       close();
@@ -251,6 +252,11 @@ export function MessageEditor({ message, onDone }: MessageEditorProps) {
       ? normalizeMarkdown(editor, message.text)
       : getComposerMarkdown(editor);
   });
+  // Up in a message box opened this editor: what was typed there since goes in after the text.
+  const onFocus = useStableCallback((editor: Editor) => {
+    const typed = takeHeldTyping(message.id);
+    if (typed !== "") editor.commands.insertContent({ type: "text", text: typed });
+  });
   const placeholder = useStableCallback(() => "Edit message");
 
   const editor = useComposerEditor({
@@ -266,6 +272,7 @@ export function MessageEditor({ message, onDone }: MessageEditorProps) {
     onLink: openLink,
     onChange,
     onCreate,
+    onFocus,
     onFiles: takeFiles,
     onAttach: openPicker,
   });

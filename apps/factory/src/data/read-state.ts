@@ -8,11 +8,13 @@ import {
   channelMarkChanges,
   inboxWithRead,
   type SidebarData,
+  type ThreadData,
   sidebarWithChannelMark,
   sidebarWithMentionsRead,
   threadMarkChanges,
   threadReadThrough,
   threadWithReadMark,
+  timelineWithThreadMark,
 } from "~/data/optimistic";
 import { q } from "~/data/queries";
 import { api } from "~/lib/api";
@@ -119,10 +121,24 @@ export function useMarkThreadRead(): (mark: ThreadMark) => void {
     (store, args) => {
       const root = String(args.root);
       // The open thread shows the mark at once, so repeated calls see the mark in flight.
+      const loaded: ThreadData[] = [];
       for (const { args: key, value } of store.getAllQueries(api.board.thread)) {
         if (!value || key.board !== args.board || value.root.id !== root) continue;
+        loaded.push(value);
         const next = threadWithReadMark(value, Number(args.through), args.unread === true);
         if (next !== value) store.setQuery(api.board.thread, key, next);
+      }
+      // The thread's topic card says how many replies are new, as Slack's cards do.
+      for (const { args: key, value } of store.getAllQueries(api.board.threads)) {
+        if (!value || key.board !== args.board) continue;
+        const next = timelineWithThreadMark(
+          value,
+          root,
+          Number(args.through),
+          args.unread === true,
+          loaded,
+        );
+        if (next !== value) store.setQuery(api.board.threads, key, next);
       }
       if (args.unread) return;
       let cleared = 0;

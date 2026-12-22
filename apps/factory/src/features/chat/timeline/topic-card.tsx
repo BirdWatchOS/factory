@@ -43,6 +43,7 @@ import {
   moreLinksLabel,
   lastReplyText,
   recentRepliers,
+  newRepliesText,
   repliesText,
   previewMarkdown,
   topicFiles,
@@ -77,6 +78,7 @@ export const TopicCard = memo(function TopicCard({
   const moreLabel = moreLinksLabel(more, hidden);
   const hasLinks = chips.length > 0 || more > 0;
   const hasReplies = thread.replies > 0;
+  const fresh = newRepliesText(thread.newReplies);
   const names = useActorNames();
   const files = useMemo(
     () => topicFiles(root.deleted ? [] : root.attachments),
@@ -316,6 +318,20 @@ export const TopicCard = memo(function TopicCard({
                 <span className="shrink-0 whitespace-nowrap text-xs font-medium text-foreground underline-offset-2 group-hover/topic:underline">
                   {repliesText(thread.replies)}
                 </span>
+                {fresh ? (
+                  <>
+                    <span aria-hidden className="text-xs text-muted-foreground tabular-nums">
+                      ·
+                    </span>
+                    {/* Red, as the thread's own "New" line. */}
+                    <span
+                      className="shrink-0 whitespace-nowrap text-xs font-medium text-destructive-foreground tabular-nums"
+                      data-topic-new-replies
+                    >
+                      {fresh}
+                    </span>
+                  </>
+                ) : null}
                 <span aria-hidden className="text-xs text-muted-foreground tabular-nums">
                   ·
                 </span>

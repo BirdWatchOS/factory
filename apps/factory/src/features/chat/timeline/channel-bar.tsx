@@ -21,7 +21,7 @@ import { focusInTaskPanel } from "~/features/tasks/task-keys";
 import { keyboardBusy } from "~/features/tasks/list-keys";
 import { NEW_THREAD_SHORTCUT } from "~/shell/shortcuts";
 
-import { TIMELINE_GUTTER, TIMELINE_LANE } from "./channel-timeline";
+import { TIMELINE_GUTTER, TIMELINE_LANE } from "./lane";
 
 type ChannelBarProps = {
   board: string;

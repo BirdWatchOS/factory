@@ -207,6 +207,14 @@ export interface DirectMode {
   mentions: MentionScope;
 }
 
+/** The newest message number in the thread: its root or its last loaded reply. */
+function newestOf(rootN: number | null, replies: readonly TimelineMessage[]): number | null {
+  // Kept out of ThreadBody: React Compiler 1.0 cannot compile `??` inside a call followed by `||`,
+  // and skipping ThreadBody re-rendered every row on each scroll step.
+  const newest = Math.max(rootN ?? 0, newestNumber(replies) ?? 0);
+  return newest === 0 ? null : newest;
+}
+
 /** The list item for a scroller key, among the list's own children. */
 function itemFor(list: HTMLElement | null, key: string): HTMLElement | undefined {
   if (!list) return undefined;
@@ -486,7 +494,7 @@ function ThreadBody({
   const canLink = rights.post && !root.deleted;
 
   const replies = pages.replies;
-  const newest = Math.max(rootN ?? 0, newestNumber(replies) ?? 0) || null;
+  const newest = newestOf(rootN, replies);
   // The window reaches back to the opening post, and down to the newest reply.
   const showOpening = pages.older === null;
   // Mod+Shift+L works wherever the panel is scrolled: it loads the opening (and the Linked

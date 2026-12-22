@@ -41,6 +41,7 @@ import {
   threadMarkChanges,
   threadReadThrough,
   threadWithReadMark,
+  timelineWithThreadMark,
   toggleReaction,
 } from "~/data/optimistic";
 import { boardQueryKey } from "~/data/board-query";
@@ -901,6 +902,34 @@ describe("thread read marks", () => {
     expect(threadWithReadMark(page, 19, false).unreadOlder).toBe(0);
     expect(threadWithReadMark(page, 30, false).unreadOlder).toBe(0);
     expect(threadWithReadMark({ ...page, readThrough: 25 }, 21, true).unreadOlder).toBe(5);
+  });
+});
+
+describe("a topic card's new replies after a thread mark moves", () => {
+  const root = message("3");
+  const replies = ["4", "5", "6"].map((id) => message(id, { re: "3" }));
+  const card = { ...summary(root, 3), last: replies[2]! };
+  const loaded = [thread(root, replies)];
+  const countOf = (p: TimelinePage) => p.threads[0]?.newReplies;
+
+  it("counts the loaded live replies from the one marked unread", () => {
+    expect(countOf(timelineWithThreadMark(page([card]), "3", 5, true, loaded))).toBe(2);
+    const deleted = [thread(root, [replies[0]!, replies[1]!, { ...replies[2]!, deleted: true }])];
+    expect(countOf(timelineWithThreadMark(page([card]), "3", 5, true, deleted))).toBe(1);
+    // Nothing loaded: the card keeps its count until the server's arrives.
+    const known = page([{ ...card, newReplies: 4 }]);
+    expect(countOf(timelineWithThreadMark(known, "3", 5, true, []))).toBe(4);
+  });
+
+  it("clears once read through the newest reply, and keeps it while replies are left", () => {
+    const known = page([{ ...card, newReplies: 2 }]);
+    expect(countOf(timelineWithThreadMark(known, "3", 6, false, loaded))).toBeUndefined();
+    expect(timelineWithThreadMark(known, "3", 5, false, loaded)).toBe(known);
+  });
+
+  it("leaves pages without the thread alone", () => {
+    const other = page([summary(message("9"))]);
+    expect(timelineWithThreadMark(other, "3", 5, true, loaded)).toBe(other);
   });
 });
 

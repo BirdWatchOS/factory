@@ -67,7 +67,7 @@ import {
   useComposerEditor,
   useEditorIsEmpty,
 } from "./editor";
-import { isEditorShown, useEditingStore } from "./editing-store";
+import { holdTyping, isEditorShown, useEditingStore } from "./editing-store";
 import { noteComposerFocus, registerComposer } from "./focus-registry";
 import { FormattingToolbar } from "./formatting-toolbar";
 import { fetchLastOwnMessage, lastOwnMessageInCache } from "./last-message";
@@ -332,7 +332,13 @@ function LiveComposer({
   });
 
   /** Opens message `id` for editing; goes to it when no row on screen draws the editor. */
-  const editMessage = useStableCallback((id: string) => {
+  const editMessage = useStableCallback((id: string, box: Editor) => {
+    // Letters typed before the editor takes focus edit the message; none are lost to this box.
+    if (!isEditorShown(id)) {
+      holdTyping(id, (text) => {
+        if (!box.isDestroyed) box.chain().focus("end").insertContent({ type: "text", text }).run();
+      });
+    }
     startEditing(id);
     // Rows draw the editor on their next render: look two frames later. A row that is on
     // screen but still loading the editor counts as shown.
@@ -348,15 +354,15 @@ function LiveComposer({
     );
   });
 
-  const editLast = useStableCallback((): boolean => {
+  const editLast = useStableCallback((box: Editor): boolean => {
     const id = newerId(lastOwnMessageInCache(queryClient, target, me.actor), lastSentId(draftKey));
     if (id) {
-      editMessage(id);
+      editMessage(id, box);
       return true;
     }
     fetchLastOwnMessage(queryClient, target, me.actor).then(
       (found) => {
-        if (found) editMessage(found);
+        if (found) editMessage(found, box);
       },
       () => {},
     );

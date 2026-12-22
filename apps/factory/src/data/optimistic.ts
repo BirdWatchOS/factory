@@ -1302,6 +1302,45 @@ export function threadWithReadMark(
 }
 
 /**
+ * A channel timeline page after a thread's mark moves, for its topic card's "N new replies"
+ * (reads.ts newRepliesOf): reading through the newest reply clears the count; marking unread
+ * from message `through` counts the live replies from there among `loaded`, the thread's pages
+ * in the cache. The server's count replaces it once the write answers (data/writes.ts fetches
+ * the board's queries again), so a reply not loaded here is counted then.
+ */
+export function timelineWithThreadMark(
+  page: FunctionReturnType<typeof api.board.threads>,
+  root: string,
+  through: number,
+  unread: boolean,
+  loaded: readonly ThreadData[],
+): FunctionReturnType<typeof api.board.threads> {
+  const index = page.threads.findIndex((thread) => thread.root.id === root);
+  const thread = page.threads[index];
+  if (!thread) return page;
+  let count = thread.newReplies ?? 0;
+  if (unread) {
+    const fresh = new Set<string>();
+    for (const each of loaded) {
+      if (each.root.id !== root) continue;
+      for (const reply of each.replies) {
+        const n = Number(reply.id);
+        if (Number.isInteger(n) && n >= through && !reply.deleted) fresh.add(reply.id);
+      }
+    }
+    count = Math.max(fresh.size, count);
+  } else {
+    const newest = Number(thread.last?.id);
+    if (Number.isInteger(newest) && through >= newest) count = 0;
+  }
+  if (count === (thread.newReplies ?? 0)) return page;
+  const { newReplies: _old, ...rest } = thread;
+  const threads = [...page.threads];
+  threads[index] = count > 0 ? { ...rest, newReplies: count } : rest;
+  return { ...page, threads };
+}
+
+/**
  * The sidebar after a channel mark moves, as the server moves it (ops.markChannelRead):
  * marking read moves the mark forward to `through` only; marking unread from root `through`
  * sets it to just before that root. Unread follows from the channel's newest root, and the

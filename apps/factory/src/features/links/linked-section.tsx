@@ -321,7 +321,10 @@ export function LinkedSection({
         {count ? <span className="tabular-nums">{count}</span> : null}
         {canLink ? (
           <span className="ms-auto flex items-center gap-1">
-            <Menu open={menuOpen} onOpenChange={setMenuOpen}>
+            {/* Not modal: a click outside (in the reply box) closes the menu and lands where it
+                was aimed, and focus goes back to "+" only when a key closed it. Otherwise focus
+                stayed on "+", where Up opened the menu again instead of editing your message. */}
+            <Menu modal={false} open={menuOpen} onOpenChange={setMenuOpen}>
               <SharedTooltipTrigger
                 label={`Add link (${shortcut})`}
                 render={
@@ -341,7 +344,7 @@ export function LinkedSection({
               >
                 <PlusIcon aria-hidden />
               </SharedTooltipTrigger>
-              <MenuPopup align="end">
+              <MenuPopup align="end" finalFocus={(closeType) => closeType === "keyboard"}>
                 {addRelations(isTask, root.status).map((each) => (
                   <MenuItem key={each} onClick={() => openPicker(each)}>
                     {each === "thread" ? (

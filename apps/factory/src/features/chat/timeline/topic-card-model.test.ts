@@ -14,6 +14,7 @@ import {
   moreLinksLabel,
   mergeTimelinePages,
   recentRepliers,
+  newRepliesText,
   repliesText,
   titleCounterVisible,
   topicFiles,
@@ -184,6 +185,12 @@ it("uses singular, plural and no reply label", () => {
   expect(repliesText(0)).toBe("");
   expect(repliesText(1)).toBe("1 reply");
   expect(repliesText(6)).toBe("6 replies");
+});
+it("counts new replies only when there are some", () => {
+  expect(newRepliesText(undefined)).toBe("");
+  expect(newRepliesText(0)).toBe("");
+  expect(newRepliesText(1)).toBe("1 new reply");
+  expect(newRepliesText(3)).toBe("3 new replies");
 });
 it("shows the title counter from 160 through the limit", () => {
   expect(titleCounterVisible(159)).toBe(false);

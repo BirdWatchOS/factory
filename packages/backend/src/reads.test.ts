@@ -263,6 +263,39 @@ test("thread pages carry your first unread reply and the unread counts around th
   expect([anas?.unreadOlder, anas?.unreadNewer]).toEqual([0, 0]);
 });
 
+test("thread lists carry your new replies after your mark, for threads you have read", async () => {
+  // Replies 1-2 are Ana's, 3 yours, 4 Ana's (deleted below).
+  const { t, toan, ana, id, root } = await longThread(4, (i) =>
+    i === 3 ? "user:toan" : "user:ana",
+  );
+  await t.run(async (db) => {
+    await db.exec(sql`update messages set deleted = true where n = ${root + 4}`);
+  });
+  const card = async (who: typeof toan) =>
+    (await who.query(api.board.threads, { board, channel: "general" })).threads.find(
+      (thread) => thread.root.id === id,
+    );
+
+  // Ana never opened the thread: a card with no mark counts nothing.
+  expect((await card(ana))?.newReplies).toBeUndefined();
+
+  await toan.mutation(api.board.markThreadRead, { board, root: id, through: root + 1 });
+  // Reply 2 is new; reply 3 is yours, but after your mark (as after Mark unread); 4 is deleted.
+  expect((await card(toan))?.newReplies).toBe(2);
+
+  await toan.mutation(api.board.markThreadRead, { board, root: id, through: root + 4 });
+  expect((await card(toan))?.newReplies).toBeUndefined();
+
+  // Mark unread from reply 2: the card counts it and every live reply after it.
+  await toan.mutation(api.board.markThreadRead, {
+    board,
+    root: id,
+    through: root + 2,
+    unread: true,
+  });
+  expect((await card(toan))?.newReplies).toBe(2);
+});
+
 test("GET threads/<id> passes the paging arguments through, and agents get no unread facts", async () => {
   const { t, toan, id, root, replies } = await longThread(450, () => "user:ana");
   await toan.mutation(api.board.markThreadRead, { board, root: id, through: root + 100 });

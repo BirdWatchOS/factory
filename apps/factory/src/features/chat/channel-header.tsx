@@ -225,10 +225,15 @@ function ChannelTitleMenu({
         {children}
         {/* Also shown while the menu is open: the picker's own open underline cannot reach the
             title, which sits in an inline-flex crumb label. */}
-        <ChevronDownIcon
-          aria-hidden="true"
-          className="size-3.5 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover/thread-title:opacity-100 group-focus-visible/thread-title:opacity-100 group-data-popup-open/thread-title:opacity-100"
-        />
+        {/* The chevron gives up its room before the name is cut: it is hidden until hover, so on
+            a phone (no hover) the name got "# qa-e…" while the room sat empty, once an upload's
+            ring took a slot in the top bar. */}
+        <span className="flex min-w-0 shrink-[1000] overflow-hidden">
+          <ChevronDownIcon
+            aria-hidden="true"
+            className="size-3.5 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover/thread-title:opacity-100 group-focus-visible/thread-title:opacity-100 group-data-popup-open/thread-title:opacity-100"
+          />
+        </span>
       </SharedTooltipTrigger>
       <MenuPopup align="start" className="min-w-52">
         <MenuItem onClick={() => openChannelSettings(channel)}>
