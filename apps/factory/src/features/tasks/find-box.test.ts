@@ -274,6 +274,68 @@ describe("find box", () => {
     vi.unstubAllGlobals();
   });
 
+  describe("tells Back and Forward by the history entry's key", () => {
+    const entry = { key: "A" };
+    const stub = () =>
+      vi.stubGlobal("window", {
+        location: { pathname: PATH, search: "" },
+        navigation: { currentEntry: entry },
+      });
+
+    it("brings an earlier entry's q back, though the box once wrote it, and writes nothing over it", () => {
+      entry.key = "A";
+      stub();
+      findEntry(BOARD, PATH, undefined);
+      typeFind(BOARD, PATH, "bulk", noWrite);
+      wroteFind(BOARD, "bulk");
+      // Picking All pushes a new entry, which is the box's own.
+      findNavigation(`${PATH}?q=bulk`, `${PATH}?q=bulk&view=all`, true);
+      entry.key = "B";
+      seeFind(BOARD, "bulk");
+      typeFind(BOARD, PATH, "regress", noWrite);
+      wroteFind(BOARD, "regress");
+      expect(findNow(BOARD)!.text).toBe("regress");
+      // Back: Next.js renders entry A (q=bulk) before any popstate listener of ours runs.
+      entry.key = "A";
+      seeFind(BOARD, "bulk");
+      expect(findNow(BOARD)!.text).toBe("bulk");
+      expect(findLost(findNow(BOARD)!, "bulk")).toBe(false);
+      // Forward again.
+      entry.key = "B";
+      seeFind(BOARD, "regress");
+      expect(findNow(BOARD)!.text).toBe("regress");
+      vi.unstubAllGlobals();
+    });
+
+    it("keeps what is typed while a filter's navigation lands on its new entry with an older q", () => {
+      entry.key = "A";
+      stub();
+      findEntry(BOARD, PATH, undefined);
+      typeFind(BOARD, PATH, "b", noWrite);
+      wroteFind(BOARD, "b");
+      typeFind(BOARD, PATH, "bu", noWrite);
+      wroteFind(BOARD, "bu");
+      findNavigation(`${PATH}?q=bu`, `${PATH}?q=bu&status=todo`, true);
+      typeFind(BOARD, PATH, "bul", noWrite);
+      entry.key = "C";
+      seeFind(BOARD, "bu");
+      expect(findNow(BOARD)!.text).toBe("bul");
+      vi.unstubAllGlobals();
+    });
+
+    it("works as before without the Navigation API", () => {
+      vi.stubGlobal("window", { location: { pathname: PATH, search: "" } });
+      findEntry(BOARD, PATH, undefined);
+      typeFind(BOARD, PATH, "b", noWrite);
+      wroteFind(BOARD, "b");
+      typeFind(BOARD, PATH, "bulk", noWrite);
+      // A late render with a q the box wrote is the URL catching up.
+      seeFind(BOARD, "b");
+      expect(findNow(BOARD)!.text).toBe("bulk");
+      vi.unstubAllGlobals();
+    });
+  });
+
   it("ends the typing session when Back leaves the page", () => {
     findEntry(BOARD, PATH, "bug");
     findPopState("/board/main", "");
