@@ -1,7 +1,6 @@
 // The message fast path: plain text renders the same markup with or without the Markdown parser,
 // and the lazy code highlighter matches the real one. No DOM package is installed, so markup is
 // compared with react-dom/server.
-import { MarkdownCodeBlock } from "@birdwatch/factory-ui/src/components/code-block-frame";
 import {
   fileImageHref,
   InlineMarkdown,
@@ -12,14 +11,9 @@ import {
 } from "@birdwatch/factory-ui/src/components/markdown";
 import {
   CODE_LANGUAGES,
-  codeHighlighterReady,
-  fencedLanguages,
-  highlightNow,
   lazyCodeHighlighter,
   loadCodeHighlighter,
-  warmCodeHighlighter,
 } from "@birdwatch/factory-ui/src/components/markdown-code";
-import type { ComponentType } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
@@ -241,117 +235,17 @@ describe("code blocks", () => {
     }
   });
 
-  it("highlights as the real plugin does", async () => {
-    type Result = NonNullable<ReturnType<typeof lazyCodeHighlighter.highlight>>;
-    const real = await loadCodeHighlighter();
-    for (const [code, language] of [
-      ["const answer = 42;\nexport function add(a: number) {\n  return a + 1; // one\n}", "ts"],
-      ["SELECT id FROM tasks WHERE done = false;", "sql"],
-      ["plain words", "no-such-language"],
-    ] as const) {
-      const options = {
-        code,
-        language: language as "ts",
-        themes: lazyCodeHighlighter.getThemes(),
-      };
-      const answer = (plugin: typeof real) =>
-        new Promise<Result>((resolve) => {
-          const now = plugin.highlight(options, resolve);
-          if (now) resolve(now);
-        });
-      const [ours, theirs] = await Promise.all([answer(lazyCodeHighlighter), answer(real)]);
-      expect(ours.tokens).toEqual(theirs.tokens);
-      expect([ours.fg, ours.bg, ours.rootStyle]).toEqual([theirs.fg, theirs.bg, theirs.rootStyle]);
-    }
-  });
-
-  it("highlights at once, once the language and themes have loaded", async () => {
-    const themes = lazyCodeHighlighter.getThemes();
-    const first = { code: "let warmed = 1;", language: "rust" as const, themes };
-    expect(highlightNow(first)).toBeNull();
-    await new Promise((resolve) => {
-      const now = lazyCodeHighlighter.highlight(first, resolve);
-      if (now) resolve(now);
-    });
-    // Other code in the same language, never asked about before, comes back at once.
-    const other = highlightNow({ ...first, code: "fn main() { let x = 2; }" });
-    expect(other?.tokens.flat().length).toBeGreaterThan(3);
-    expect(lazyCodeHighlighter.highlight({ ...first, code: "struct A;" })).not.toBeNull();
-  });
-
-  it("draws a known language in its colours on the first draw", async () => {
-    const text = "Before\n\n```go\nvar first = 1\n```";
-    expect(rich(text)).not.toContain("--sdm-c:#");
-    await new Promise((resolve) => {
-      const now = lazyCodeHighlighter.highlight(
-        { code: "var other = 2", language: "go", themes: lazyCodeHighlighter.getThemes() },
-        resolve,
-      );
-      if (now) resolve(now);
-    });
-    // Code it has never seen, in a language it has loaded: coloured in the first markup.
-    const html = rich(text);
-    expect(html).toContain("--sdm-c:#");
-    expect(html).toContain('data-streamdown="code-block-body"');
-    expect(html).toContain('data-streamdown="code-block-actions"');
-  });
-
-  it("draws a block the highlighter has not loaded as Streamdown does", async () => {
-    // Streamdown as the UI package imports it: the web app has no copy of its own.
-    const { Streamdown } = (await import(
-      /* @vite-ignore */ new URL(
-        "../../../../packages/ui/node_modules/streamdown/dist/index.js",
-        import.meta.url,
-      ).href
-    )) as {
-      Streamdown: ComponentType<{ mode: "static"; plugins?: object; children: string }>;
+  it("hands highlighting to the real plugin and calls back with tokens", async () => {
+    const options = {
+      code: "const answer = 42;",
+      language: "js" as const,
+      themes: lazyCodeHighlighter.getThemes(),
     };
-    for (const text of [
-      "```kotlin\nval a = 1\n\nval b = 2\n```",
-      "```kotlin startLine=5\nval a = 1\n```",
-      "```kotlin noLineNumbers\nval a = 1\n```",
-    ]) {
-      const streamdown = renderToStaticMarkup(<Streamdown mode="static">{text}</Streamdown>);
-      const ours = renderToStaticMarkup(
-        <Streamdown
-          mode="static"
-          plugins={{
-            renderers: [
-              {
-                language: [...CODE_LANGUAGES],
-                component: MarkdownCodeBlock,
-              },
-            ],
-          }}
-        >
-          {text}
-        </Streamdown>,
-      );
-      // Streamdown also passes the metastring on to the body as an attribute of no use.
-      expect(ours).toBe(streamdown.replace(/ metastring="[^"]*"/, ""));
-    }
-  });
-
-  it("draws a warmed language in its colours on the first draw, with no highlight before", async () => {
-    // A language no other test here has loaded.
-    const text = 'Intro\n\n```ruby\nputs "warm"\n```';
-    const languages = fencedLanguages(text);
-    expect(languages).toEqual(["ruby"]);
-    expect(codeHighlighterReady(languages)).toBe(false);
-    expect(rich(text)).not.toContain("--sdm-c:#");
-    const highlight = vi.spyOn(lazyCodeHighlighter, "highlight");
-    await warmCodeHighlighter(languages);
-    expect(codeHighlighterReady(languages)).toBe(true);
-    const html = rich(text);
-    expect(html).toContain("--sdm-c:#");
-    expect(highlight).not.toHaveBeenCalled();
-    highlight.mockRestore();
-  });
-
-  it("finds the languages of a text's code blocks", () => {
-    expect(
-      fencedLanguages("```ts\na\n```\n\n~~~ Python\nb\n~~~\n```\nc\n```\n```nope\n```"),
-    ).toEqual(["ts", "python"]);
+    const tokens = await new Promise<unknown>((resolve) => {
+      const now = lazyCodeHighlighter.highlight(options, resolve);
+      if (now) resolve(now);
+    });
+    expect(tokens).toMatchObject({ tokens: expect.any(Array) });
   });
 });
 

@@ -8,8 +8,8 @@ See the [installed package sources](../design/references.md#web-ui-libraries-and
 | Library            | Version | License    | For                                                                                |
 | ------------------ | ------- | ---------- | ---------------------------------------------------------------------------------- |
 | `streamdown`       | 2.8.1   | Apache-2.0 | Board Markdown and Markdown for the proposed session screens (D58).                |
-| `@streamdown/code` | 2.0.1   | Apache-2.0 | The code highlighting `markdown-code.ts` matches token for token (its tests).      |
-| `shiki`            | 4.6.0   | MIT        | The highlighter itself: `markdown-code.ts` highlights through Shiki's core.        |
+| `@streamdown/code` | 2.0.1   | Apache-2.0 | Code highlighting inside Streamdown, on Shiki.                                     |
+| `shiki`            | 4.6.0   | MIT        | Its language and theme tables, so `markdown-code.ts` loads that code first.        |
 | `rehype-harden`    | 1.1.9   | MIT        | The URL rules in our hardened Streamdown config. Streamdown uses the same version. |
 | `@shadcn/react`    | 0.3.1   | MIT        | The headless Message Scroller under the owned copy.                                |
 | `unified`          | 11.0.5  | MIT        | Types for `markdown.tsx`'s plugin list.                                            |
@@ -122,23 +122,14 @@ Three things keep messages fast:
   links included. A test renders both paths and checks they match. Text without a `<` also skips
   the raw-HTML step.
 - **The code highlighter loads on demand.** `markdown-code.ts` stands in for `@streamdown/code`
-  (the `code` plugin above) and loads Shiki on its first highlight. Streamdown gets it only when
-  the text has a code fence, so Shiki is not in the message chunk. It highlights as the plugin
-  does (Shiki's tokens for two themes, through Shiki's JavaScript regex engine; a test compares
-  the two token for token), but in Shiki's synchronous core: once a language's grammar and the
-  two themes have loaded, new code in that language is highlighted at once. Offline it waits for
-  the network, and a failed load is forgotten, so the next block tries again; the plugin would
-  keep a failed load until a reload. Until then the block shows plain code. It highlights with
-  GitHub's `github-light-high-contrast` and `github-dark-default` themes, whose token colours all
-  reach 4.5:1 on the code block (the plugin's own `github-light` and `github-dark` do not). The
-  task description editor highlights its code blocks through it too (`code-highlight.ts`), and a
-  task's panel starts loading it while the task loads (`shell/right-panel.tsx`).
-- **Code paints in its colours on its first frame.** Streamdown's own code block draws plain code
-  first and asks for the colours after that frame, so a block flashed from one colour to its
-  colours. `markdown.tsx` passes Streamdown a renderer for every language the highlighter knows,
-  `MarkdownCodeBlock` in `code-block-frame.tsx`, which draws Streamdown's markup with the colours
-  in its first frame whenever the highlighter has the language and themes. A test checks that it
-  draws the same markup as Streamdown before then.
+  (the `code` plugin above) and loads it, with Shiki, on its first highlight. Streamdown gets it
+  only when the text has a code fence, so Shiki is not in the message chunk. Before it hands a
+  block to the plugin, it loads that language's and theme's code itself: offline it waits for the
+  network, and a failed load is forgotten, so the next block tries again. The plugin would keep a
+  failed load until a reload. Until then the block shows plain code. It highlights with GitHub's
+  `github-light-high-contrast` and `github-dark-default` themes, whose token colours all reach
+  4.5:1 on the code block (the plugin's own `github-light` and `github-dark` do not). The task
+  description editor highlights its code blocks through it too (`code-highlight.ts`).
 - **Previews never parse.** `MessageText`'s `preview` prop, used by Activity and the inbox,
   drops Markdown symbols and joins lines instead of rendering Markdown.
 
@@ -164,7 +155,7 @@ A single newline in a message shows as a line break (`white-space: pre-line` on 
   under `packages/ui/node_modules/streamdown/dist/` (a link into `node_modules/.pnpm`). Point an
   `@source` at that path from the app's CSS, and at `@streamdown/code/dist/`.
   `apps/factory/src/styles/app.css` does this.
-- `markdown-code.ts` uses Shiki's JavaScript engine, as `@streamdown/code` does. The Turbopack alias in
+- `@streamdown/code` uses Shiki's JavaScript engine. The Turbopack alias in
   `apps/factory/next.config.ts` points `shiki/wasm` at a stand-in that throws
   (`apps/factory/src/lib/shiki-wasm-stub.ts`). This keeps WebAssembly out of the build.
 - Mermaid, math and CJK are separate plugins. The app uses Streamdown without them.

@@ -88,7 +88,6 @@ import { useLinkShortcut } from "~/features/links/link-shortcut";
 import { useRememberOpened } from "~/features/links/recent-roots";
 import { RunCard } from "~/features/tasks/agent-run/run-card";
 import { RunReplyNote } from "~/features/tasks/agent-run/reply-note";
-import { WaitForDescriptionCode } from "~/features/tasks/description/code-wait";
 import { TaskDetails } from "~/features/tasks/task-details";
 import { mergeTaskHistory } from "~/features/tasks/task-history";
 import { TaskHistoryRow } from "~/features/tasks/task-history-row";
@@ -445,41 +444,28 @@ export function ThreadView({
           variant="message"
         />
       ) : (
-        // A task waits a moment for its description's code colours (code-wait.tsx).
-        <WaitForDescriptionCode
-          fallback={
-            <RowSkeleton
-              className={cn(PANEL_INSET_CLASS, "pt-2")}
-              count={3}
-              label="Loading task"
-              variant="message"
-            />
-          }
-          text={data.root.task && !data.root.deleted ? data.root.text : ""}
+        // A jump to other replies starts a fresh list (a new generation). Appended pages follow
+        // the end only once the newest reply is loaded.
+        <MessageScrollerProvider
+          autoScroll={pages.next === null}
+          defaultScrollPosition="start"
+          scrollEdgeThreshold={PANEL_END_PADDING_PX}
+          scrollPreviousItemPeek={0}
+          key={`${data.root.id}:${pages.window.generation}`}
         >
-          {/* A jump to other replies starts a fresh list (a new generation). Appended pages follow
-            the end only once the newest reply is loaded. */}
-          <MessageScrollerProvider
-            autoScroll={pages.next === null}
-            defaultScrollPosition="start"
-            scrollEdgeThreshold={PANEL_END_PADDING_PX}
-            scrollPreviousItemPeek={0}
-            key={`${data.root.id}:${pages.window.generation}`}
-          >
-            <ThreadBody
-              board={board}
-              direct={direct}
-              focusHeading={() => heading.current?.focus({ preventScroll: true })}
-              highlight={highlight}
-              me={me}
-              onClose={onClose}
-              onScrolledChange={setScrolled}
-              onStripChange={setStripShown}
-              pages={pages}
-              thread={data}
-            />
-          </MessageScrollerProvider>
-        </WaitForDescriptionCode>
+          <ThreadBody
+            board={board}
+            direct={direct}
+            focusHeading={() => heading.current?.focus({ preventScroll: true })}
+            highlight={highlight}
+            me={me}
+            onClose={onClose}
+            onScrolledChange={setScrolled}
+            onStripChange={setStripShown}
+            pages={pages}
+            thread={data}
+          />
+        </MessageScrollerProvider>
       )}
     </section>
   );

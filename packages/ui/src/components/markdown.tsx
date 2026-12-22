@@ -24,8 +24,7 @@ import type { Pluggable, PluggableList } from "unified";
 
 import { cn } from "../lib/utils";
 import { CheckboxMark } from "../vendor/t3code/components/ui/checkbox";
-import { MarkdownCodeBlock } from "./code-block-frame";
-import { CODE_LANGUAGES, lazyCodeHighlighter } from "./markdown-code";
+import { lazyCodeHighlighter } from "./markdown-code";
 import { useCodeScrollRegions } from "./scroll-region";
 
 function required(name: string): Pluggable {
@@ -334,13 +333,8 @@ function rehypeFor(origin: string, withRaw: boolean): PluggableList {
   return list;
 }
 
-// Passed only to text with a fenced code block, so other messages never ask for Shiki. A block in
-// a language the highlighter knows is drawn by MarkdownCodeBlock, in its colours from its first
-// frame once the highlighter has them (code-block-frame.tsx).
-const CODE_PLUGINS = {
-  code: lazyCodeHighlighter,
-  renderers: [{ language: [...CODE_LANGUAGES], component: MarkdownCodeBlock }],
-};
+// Passed only to text with a fenced code block, so other messages never ask for Shiki.
+const CODE_PLUGINS = { code: lazyCodeHighlighter };
 const CODE_FENCE = /```|~~~/;
 // Text that can hold a code block: a fence, an indented line or a <pre>.
 const CODE_BLOCK = /```|~~~|<pre|^(?: {4}|\t)/im;
