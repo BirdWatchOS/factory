@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   forgetReach,
   headsFor,
+  keepWhileOnTooltip,
   keepWhileReaching,
   reached,
   REACH_MS,
@@ -110,5 +111,64 @@ describe("keeping the toolbar on the way to it", () => {
     forgetReach(row);
     expect(showAbove).toHaveBeenCalledOnce();
     expect(hide).not.toHaveBeenCalled();
+  });
+});
+
+describe("keeping the toolbar while the pointer is on one of the row's tooltips", () => {
+  let moves: ((event: Partial<PointerEvent>) => void) | null = null;
+  beforeEach(() => {
+    vi.stubGlobal("window", {
+      addEventListener: (_type: string, listener: (event: Partial<PointerEvent>) => void) => {
+        moves = listener;
+      },
+      removeEventListener: () => {
+        moves = null;
+      },
+    });
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const at = (inPopup: boolean) =>
+    ({
+      closest: (selector: string) =>
+        inPopup && selector === '[data-slot="tooltip-popup"]' ? {} : null,
+    }) as unknown as Element;
+  const tooltip = at(true);
+  const text = at(false);
+  const elsewhere = at(false);
+  const row = { contains: (node: unknown) => node === text } as unknown as Element;
+
+  it("keeps it on the tooltip, and has nothing to do when the pointer comes back", () => {
+    const hide = vi.fn();
+    expect(keepWhileOnTooltip(row, tooltip, hide)).toBe(true);
+    moves?.({ pointerType: "mouse", target: tooltip });
+    expect(hide).not.toHaveBeenCalled();
+    moves?.({ pointerType: "mouse", target: text });
+    expect(hide).not.toHaveBeenCalled();
+    expect(moves).toBeNull();
+  });
+
+  it("hides it once the pointer moves from the tooltip to outside the row", () => {
+    const hide = vi.fn();
+    keepWhileOnTooltip(row, tooltip, hide);
+    moves?.({ pointerType: "mouse", target: elsewhere });
+    expect(hide).toHaveBeenCalledOnce();
+  });
+
+  it("does not keep it when the pointer leaves for anything else", () => {
+    const hide = vi.fn();
+    expect(keepWhileOnTooltip(row, elsewhere, hide)).toBe(false);
+    expect(keepWhileOnTooltip(row, null, hide)).toBe(false);
+    expect(hide).not.toHaveBeenCalled();
+  });
+
+  it("lets go when the row unmounts", () => {
+    const hide = vi.fn();
+    keepWhileOnTooltip(row, tooltip, hide);
+    forgetReach(row);
+    expect(hide).not.toHaveBeenCalled();
+    expect(moves).toBeNull();
   });
 });

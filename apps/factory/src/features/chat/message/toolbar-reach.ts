@@ -146,8 +146,55 @@ export function waitForReach(row: Element, show: () => void): boolean {
   return true;
 }
 
-/** A row that unmounts drops its reach, and its wait for another's. */
+// A tooltip opened from inside a row is a popup outside it, and the pointer can move onto it: from
+// the time down toward the text, or up from a mention. The row would lose its hover there, and its
+// toolbar with it, so the toolbar stays while the pointer is on the tooltip, and goes once the
+// pointer moves on anywhere but back to the row.
+
+/** The shared tooltip's popup (vendor/t3code/components/ui/tooltip.tsx). */
+const TOOLTIP_POPUP = '[data-slot="tooltip-popup"]';
+
+let onTooltip: { row: Element; hide: () => void } | null = null;
+
+function inTooltip(target: EventTarget | null): boolean {
+  const element = target as Partial<Element> | null;
+  return typeof element?.closest === "function" && element.closest(TOOLTIP_POPUP) !== null;
+}
+
+function onTooltipMove(event: PointerEvent) {
+  const current = onTooltip;
+  if (!current || event.pointerType === "touch") return;
+  const target = event.target;
+  if (inTooltip(target)) return;
+  // Back on the row, which shows its toolbar on its own; anywhere else, the toolbar goes.
+  leaveTooltip(!current.row.contains(target as Node | null));
+}
+
+function leaveTooltip(hide: boolean) {
+  const current = onTooltip;
+  if (!current) return;
+  onTooltip = null;
+  window.removeEventListener("pointermove", onTooltipMove, { capture: true });
+  if (hide) current.hide();
+}
+
+/**
+ * The pointer left `row` for `next`. When `next` is in a tooltip, the row's toolbar stays until
+ * the pointer moves off the tooltip to somewhere outside the row, and true is returned; `hide`
+ * runs then. Otherwise false. Only the tooltip of the trigger under the pointer is open, so a
+ * tooltip the pointer moves onto straight from the row is one of the row's own.
+ */
+export function keepWhileOnTooltip(row: Element, next: EventTarget | null, hide: () => void) {
+  leaveTooltip(true);
+  if (!inTooltip(next)) return false;
+  onTooltip = { row, hide };
+  window.addEventListener("pointermove", onTooltipMove, { capture: true, passive: true });
+  return true;
+}
+
+/** A row that unmounts drops its reach, its wait for another's, and its tooltip's hold. */
 export function forgetReach(row: Element): void {
   reach?.waiting.delete(row);
   if (reach?.row === row) end("gone");
+  if (onTooltip?.row === row) leaveTooltip(false);
 }

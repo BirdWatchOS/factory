@@ -29,3 +29,18 @@ export function toggledSwitcher(current: SwitcherState): SwitcherState {
 export function closedSwitcher(current: SwitcherState): SwitcherState {
   return current.open ? { ...current, open: false } : current;
 }
+
+/** Marks the switcher's popup (quick-switcher.tsx), so focus inside it is known as its own. */
+export const SWITCHER_ATTRIBUTE = "data-quick-switcher";
+
+/**
+ * Whether Mod+K should remember `active` as the place focus goes back to after the switcher: not
+ * while the switcher is open, and not while focus is still in its box as it closes. A quick
+ * Escape and Mod+K would otherwise remember that box, which the new opening then removes.
+ */
+export function remembersFocusBefore(
+  current: SwitcherState,
+  active: { closest: (selector: string) => unknown } | null,
+): boolean {
+  return !current.open && !active?.closest(`[${SWITCHER_ATTRIBUTE}]`);
+}

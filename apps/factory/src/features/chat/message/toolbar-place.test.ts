@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   chooseToolbarPlace,
   CLEAR_CONTROLS,
-  headerTooltipSide,
+  rowTooltipSide,
   MAX_DROP_PX,
   roomAfterScroll,
   type ToolbarMeasure,
@@ -70,13 +70,18 @@ describe("where the hover toolbar floats", () => {
       nameLine: { top: 4, bottom: 24 },
     };
     expect(chooseToolbarPlace({ ...post, rowTop: 95 })).toBe("above");
-    // Scrolled 5px and 20px: the room above shows, too short for the toolbar. It stays there, and
-    // the list's top edge cuts off the rest of it, instead of dropping onto the first text line.
+    // Scrolled 5px and 15px: the room above shows, too short for the whole toolbar. It stays
+    // there, and the list's top edge cuts off the rest of it, instead of dropping onto the first
+    // text line.
     expect(chooseToolbarPlace({ ...post, rowTop: 90 })).toBe("above");
-    expect(chooseToolbarPlace({ ...post, rowTop: 75 })).toBe("above");
+    expect(chooseToolbarPlace({ ...post, rowTop: 80 })).toBe("above");
+    // Half of it shows, just enough to click its buttons.
+    expect(chooseToolbarPlace({ ...post, rowTop: 76 })).toBe("above");
     // A code block's Download and Copy under the toolbar's span do not move it either.
     const buttons = { top: 55, bottom: 79 };
-    expect(chooseToolbarPlace({ ...post, rowTop: 75, keepClear: [buttons] })).toBe("above");
+    expect(chooseToolbarPlace({ ...post, rowTop: 80, keepClear: [buttons] })).toBe("above");
+    // Scrolled 20px: under half of it would show, a strip too thin to click. Out of sight.
+    expect(chooseToolbarPlace({ ...post, rowTop: 75 })).toBe("hidden");
     // The post's top is under the list's top edge: the toolbar stays on it, out of sight.
     expect(chooseToolbarPlace({ ...post, rowTop: 61 })).toBe("hidden");
     expect(chooseToolbarPlace({ ...post, rowTop: 30 })).toBe("hidden");
@@ -185,13 +190,13 @@ describe("where the hover toolbar floats", () => {
     expect(chooseToolbarPlace(after)).toBe(75);
   });
 
-  it("opens the name line's tooltips away from the toolbar", () => {
-    // Above the row or out of sight: the time's tooltip opens below the time, so moving up from
-    // the time reaches the toolbar's buttons, not the tooltip.
-    expect(headerTooltipSide("above")).toBe("bottom");
-    expect(headerTooltipSide("hidden")).toBe("bottom");
-    expect(headerTooltipSide(-25)).toBe("bottom");
+  it("opens the row's tooltips away from the toolbar", () => {
+    // Above the row or out of sight: the time's or a mention's tooltip opens below it, so moving
+    // up from it reaches the toolbar's buttons, not the tooltip.
+    expect(rowTooltipSide("above")).toBe("bottom");
+    expect(rowTooltipSide("hidden")).toBe("bottom");
+    expect(rowTooltipSide(-25)).toBe("bottom");
     // Moved down past the name line: above it.
-    expect(headerTooltipSide(26)).toBe("top");
+    expect(rowTooltipSide(26)).toBe("top");
   });
 });

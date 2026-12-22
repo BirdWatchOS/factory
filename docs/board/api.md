@@ -928,7 +928,9 @@ canceled task (the task itself or a reply in it), which come after all the other
 tasks never push an open match off a page. Only channels you can read are searched, before the limit: hidden
 messages never take a page's places, and a service key also needs a grant on the channel (task
 hits need one on `~tasks`). `channel` takes one channel, a subtree (`db/`) or `*`. Follow `next`
-until it is `null` to see every match.
+until it is `null` to see every match. A task that is closed or reopened while you page moves its
+hits between open work and the closed tasks after it, so a later page can repeat them or leave them
+out.
 
 Each result has `{ id, root, kind, channel, author, createdAt, excerpt, rootTitle, status? }`.
 `kind` is `"thread"` or `"task"`, including on replies. Task hits have `channel: null` and their

@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import { CLOSED_SWITCHER, closedSwitcher, openedSwitcher, toggledSwitcher } from "./switcher-state";
+import {
+  CLOSED_SWITCHER,
+  closedSwitcher,
+  openedSwitcher,
+  remembersFocusBefore,
+  SWITCHER_ATTRIBUTE,
+  toggledSwitcher,
+} from "./switcher-state";
 
 describe("the quick switcher's open state", () => {
   it("makes every opening a new one, so the box starts empty", () => {
@@ -25,5 +32,19 @@ describe("the quick switcher's open state", () => {
   it("opens with a query as a new opening, even while open", () => {
     const open = toggledSwitcher(CLOSED_SWITCHER);
     expect(openedSwitcher(open, "bug")).toEqual({ open: true, query: "bug", opening: 2 });
+  });
+
+  it("never remembers its own box as the place focus goes back to", () => {
+    const composer = { closest: () => null };
+    const box = {
+      closest: (selector: string) => (selector === `[${SWITCHER_ATTRIBUTE}]` ? {} : null),
+    };
+    expect(remembersFocusBefore(CLOSED_SWITCHER, composer)).toBe(true);
+    expect(remembersFocusBefore(CLOSED_SWITCHER, null)).toBe(true);
+    // Open: what it remembered when it opened stays.
+    expect(remembersFocusBefore(toggledSwitcher(CLOSED_SWITCHER), composer)).toBe(false);
+    // Closing, with focus still in its box: Mod+K keeps what it remembered before.
+    const closing = closedSwitcher(toggledSwitcher(CLOSED_SWITCHER));
+    expect(remembersFocusBefore(closing, box)).toBe(false);
   });
 });

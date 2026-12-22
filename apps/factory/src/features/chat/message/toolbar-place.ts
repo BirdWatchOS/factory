@@ -14,9 +14,9 @@
  *   row.
  * - a number: that many pixels down from the row's top (negative: up, over the gap above it).
  * - "hidden": only a sliver of the row shows under the list's covered top, too short for the
- *   toolbar, and the toolbar would cover the next row's name line and time; or the opening post's
- *   top has scrolled under the list's top edge. It stays mounted but unseen until the row scrolls
- *   back into sight.
+ *   toolbar, and the toolbar would cover the next row's name line and time; or less than half of
+ *   the opening post's toolbar would show above the post. It stays mounted but unseen until the
+ *   row scrolls back into sight.
  */
 export type ToolbarPlace = "above" | "hidden" | number;
 
@@ -89,10 +89,10 @@ export interface ToolbarRoom {
  *
  * The opening post is the exception: below it come its name line, its text and its controls,
  * with no row above to cover instead. So its toolbar stays on its top edge, as in Slack: in the
- * room above it while any of that room shows, with the list's top edge cutting off the rest of
- * the toolbar, and out of sight once the post's top has scrolled under that edge, until it
- * scrolls back. Not while focus is in the toolbar or one of its popups is open: then it stays in
- * sight like any other row's.
+ * room above it while at least half of the toolbar shows there, with the list's top edge cutting
+ * off the rest, and out of sight once less shows (a thin strip of buttons is too short to click),
+ * until the post scrolls back. Not while focus is in the toolbar or one of its popups is open:
+ * then it stays in sight like any other row's.
  */
 export function chooseToolbarPlace({
   rowTop,
@@ -107,7 +107,9 @@ export function chooseToolbarPlace({
   first = false,
 }: ToolbarRoom): ToolbarPlace {
   if (rowTop + ABOVE_OVERLAP_PX - toolbarHeight >= edge) return "above";
-  if (first && !held) return rowTop + ABOVE_OVERLAP_PX > edge ? "above" : "hidden";
+  if (first && !held) {
+    return rowTop + ABOVE_OVERLAP_PX - edge >= toolbarHeight / 2 ? "above" : "hidden";
+  }
   const highest = edge - rowTop + GAP_PX;
   // Only a sliver of the row shows: the toolbar hangs past the row's bottom wherever it goes.
   if (rowHeight - highest < toolbarHeight) {
@@ -133,14 +135,14 @@ export function chooseToolbarPlace({
 }
 
 /**
- * The side the tooltips on a row's name line (its time, "via …", "(edited)", an agent's name)
- * open on: away from the row's hover toolbar, which shows whenever the pointer is on the row. A
- * tooltip is a popup outside the row, so one over the toolbar would take the pointer on its way
- * up there: the row would lose its hover, and its toolbar with it. The toolbar sits above the
- * name line ("above", or a place that starts above the row's top) or out of sight, so they open
- * below it; when it moved down past the name line, they open above it.
+ * The side the tooltips inside a row open on (its time, "via …", "(edited)", a mention, a label):
+ * away from the row's hover toolbar, which shows whenever the pointer is on the row. A tooltip
+ * over the toolbar would stand in the pointer's way up there and cover its buttons. The toolbar
+ * sits on the row's top edge ("above", or a place that starts above the row's top) or out of
+ * sight, so they open below; when it moved down past the name line, they open above, as the
+ * name line's must.
  */
-export function headerTooltipSide(place: ToolbarPlace): "top" | "bottom" {
+export function rowTooltipSide(place: ToolbarPlace): "top" | "bottom" {
   return typeof place === "number" && place > 0 ? "top" : "bottom";
 }
 

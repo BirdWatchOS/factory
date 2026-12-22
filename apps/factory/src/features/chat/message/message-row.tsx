@@ -50,13 +50,19 @@ import { PENDING_BODY_CLASS, PendingGutter, PendingStatus } from "./pending-row"
 import { Reactions } from "./reactions";
 import { enteredByScroll, whenScrollSettles } from "./scroll-hover";
 import { useTimelineActions } from "./timeline-actions";
-import { forgetReach, keepWhileReaching, reached, waitForReach } from "./toolbar-reach";
+import {
+  forgetReach,
+  keepWhileOnTooltip,
+  keepWhileReaching,
+  reached,
+  waitForReach,
+} from "./toolbar-reach";
 import {
   chooseToolbarPlace,
   FIRST_ROW_ROOM_CLASS,
-  headerTooltipSide,
   measureToolbarPlace,
   roomAfterScroll,
+  rowTooltipSide,
   type ToolbarPlace,
 } from "./toolbar-place";
 
@@ -329,12 +335,14 @@ export function MessageRow({
     const focused = document.activeElement;
     const quietRow = quietFocus.current && focused === self;
     if (!quietRow && self.contains(focused)) return;
+    const hide = () => setEngaged(false);
+    // The pointer moved onto one of the row's tooltips: the toolbar stays while it is there.
+    if (keepWhileOnTooltip(self, event.relatedTarget, hide)) return;
     // The pointer left on its way up to the toolbar, over the gap or the row above: the toolbar
     // stays until it arrives or turns away.
     const toolbar = place === "hidden" ? null : self.querySelector(':scope > [role="toolbar"]');
     const from = lastPoint.current;
     const to = { x: event.clientX, y: event.clientY };
-    const hide = () => setEngaged(false);
     if (toolbar && from && keepWhileReaching(self, from, to, toolbar.getBoundingClientRect(), hide))
       return;
     hide();
@@ -442,9 +450,10 @@ export function MessageRow({
           )}
         </div>
       )}
-      <div className="@container/message min-w-0 flex-1">
-        {grouped || deleted || hideBody ? null : (
-          <ListTooltipSide value={headerTooltipSide(place)}>
+      {/* Its tooltips open away from the toolbar (toolbar-place.ts rowTooltipSide). */}
+      <ListTooltipSide value={rowTooltipSide(place)}>
+        <div className="@container/message min-w-0 flex-1">
+          {grouped || deleted || hideBody ? null : (
             <div className="flex min-w-0 items-baseline gap-2 leading-tight" data-row-header="">
               {panelAgent ? (
                 // One line: "via …" truncates first. The agent name never shrinks (even a sub-pixel
@@ -490,47 +499,47 @@ export function MessageRow({
               )}
               {message.editedAt && !editing ? <EditedMark at={message.editedAt} /> : null}
             </div>
-          </ListTooltipSide>
-        )}
-        {deleted ? (
-          <DeletedBody />
-        ) : editing ? (
-          <MessageEditor message={message} onDone={actions.stopEditing} />
-        ) : hideBody ? null : (
-          <div className={cn("text-sm", pending && PENDING_BODY_CLASS)} data-code-place={byline}>
-            {collapsible ? (
-              <CollapsibleBody>
+          )}
+          {deleted ? (
+            <DeletedBody />
+          ) : editing ? (
+            <MessageEditor message={message} onDone={actions.stopEditing} />
+          ) : hideBody ? null : (
+            <div className={cn("text-sm", pending && PENDING_BODY_CLASS)} data-code-place={byline}>
+              {collapsible ? (
+                <CollapsibleBody>
+                  <MessageText
+                    className="chat-markdown text-sm leading-5 text-foreground/90"
+                    me={actions.me.actor}
+                    text={message.text}
+                  />
+                </CollapsibleBody>
+              ) : (
                 <MessageText
                   className="chat-markdown text-sm leading-5 text-foreground/90"
                   me={actions.me.actor}
                   text={message.text}
                 />
-              </CollapsibleBody>
-            ) : (
-              <MessageText
-                className="chat-markdown text-sm leading-5 text-foreground/90"
-                me={actions.me.actor}
-                text={message.text}
-              />
-            )}
-            {grouped && message.editedAt ? <EditedMark at={message.editedAt} /> : null}
-          </div>
-        )}
-        {/* Outside CollapsibleBody, so "Show more" never hides a long opening post's files.
+              )}
+              {grouped && message.editedAt ? <EditedMark at={message.editedAt} /> : null}
+            </div>
+          )}
+          {/* Outside CollapsibleBody, so "Show more" never hides a long opening post's files.
             While the message is edited, its files show as chips in the editor's tray. */}
-        {files.length > 0 && !hideBody && !editing ? (
-          <AttachmentList
-            message={message}
-            messageLink={pending ? undefined : () => actions.linkTo(message)}
-          />
-        ) : null}
-        {!deleted && !hideBody && visibleLabels(message.labels).length > 0 ? (
-          <LabelChips className="mt-1" labels={message.labels} />
-        ) : null}
-        {deleted ? null : (
-          <Reactions className={collapsible ? "mt-1.5" : undefined} message={message} />
-        )}
-      </div>
+          {files.length > 0 && !hideBody && !editing ? (
+            <AttachmentList
+              message={message}
+              messageLink={pending ? undefined : () => actions.linkTo(message)}
+            />
+          ) : null}
+          {!deleted && !hideBody && visibleLabels(message.labels).length > 0 ? (
+            <LabelChips className="mt-1" labels={message.labels} />
+          ) : null}
+          {deleted ? null : (
+            <Reactions className={collapsible ? "mt-1.5" : undefined} message={message} />
+          )}
+        </div>
+      </ListTooltipSide>
       {tools ? (
         <MessageToolbar
           message={message}
