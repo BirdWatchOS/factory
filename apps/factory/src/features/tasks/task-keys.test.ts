@@ -28,6 +28,14 @@ class FakeElement {
   focus() {
     page.active = this;
   }
+  /** False: in a page Next.js keeps hidden (display: none). */
+  shown = true;
+  checkVisibility() {
+    return this.shown;
+  }
+  hasAttribute(_name: string) {
+    return false;
+  }
   scrollIntoView() {}
   /** The keys pressed on this element (sendKeysAfterMenu). */
   sent: string[] = [];
@@ -40,6 +48,24 @@ class FakeElement {
 interface Row {
   target: string;
   link: FakeElement;
+}
+
+/** The empty list's message: it takes focus only while keepRowFocus gives it a tabindex. */
+class FakeFallback extends FakeElement {
+  attributes = new Set(["data-row-focus-fallback"]);
+  blur: (() => void) | null = null;
+  set tabIndex(_value: number) {
+    this.attributes.add("tabindex");
+  }
+  override hasAttribute(name: string) {
+    return this.attributes.has(name);
+  }
+  removeAttribute(name: string) {
+    this.attributes.delete(name);
+  }
+  addEventListener(type: string, fn: () => void) {
+    if (type === "blur") this.blur = fn;
+  }
 }
 
 /** A menu's filter box: a number key picks (the menu takes it), anything else types. */
@@ -94,6 +120,7 @@ const page = {
   menuOpen: false,
   body: new FakeElement("body"),
   listeners: [] as Listener[],
+  fallbacks: [] as FakeFallback[],
 };
 
 const fakeDocument = {
@@ -104,14 +131,22 @@ const fakeDocument = {
     return page.body;
   },
   querySelector(selector: string) {
-    const target = /data-task-target="([^"]*)"/.exec(selector)?.[1];
-    const row = page.rows.find((r) => r.target === target);
-    return row
-      ? { contains: (el: unknown) => el === row.link, querySelector: () => row.link }
-      : null;
+    if (!selector.includes('data-task-target="')) return null;
+    return fakeDocument.querySelectorAll(selector)[0] ?? null;
   },
-  querySelectorAll(selector: string) {
+  querySelectorAll(selector: string): unknown[] {
     if (selector.includes("data-open")) return page.menuOpen ? [{ matches: () => false }] : [];
+    if (selector.includes("data-row-focus-fallback")) return page.fallbacks;
+    const target = /data-task-target="([^"]*)"/.exec(selector)?.[1];
+    if (target !== undefined) {
+      return page.rows
+        .filter((r) => r.target === target)
+        .map((r) => ({
+          checkVisibility: () => r.link.shown,
+          contains: (el: unknown) => el === r.link,
+          querySelector: () => r.link,
+        }));
+    }
     return page.rows.map((r) => r.link);
   },
   addEventListener(type: string, fn: Listener["fn"], options: boolean | { signal: AbortSignal }) {
@@ -164,6 +199,7 @@ beforeEach(() => {
   page.listeners = [];
   page.active = null;
   page.menuOpen = false;
+  page.fallbacks = [];
 });
 
 afterEach(() => {
@@ -211,6 +247,31 @@ describe("keepRowFocus", () => {
     page.rows = [rows[0]!, rows[1]!, rows[3]!];
     vi.advanceTimersByTime(5000);
     expect(page.active).toBeNull();
+  });
+});
+
+describe("keepRowFocus with a page left earlier, kept hidden", () => {
+  it("moves focus only within the page that shows, and to its empty list last", () => {
+    // The Inbox, left earlier and hidden, lists the same task's row first.
+    const hidden = [row(57), row(9)];
+    for (const each of hidden) each.link.shown = false;
+    const shown = row(57);
+    page.rows = [...hidden, shown];
+    page.active = shown.link;
+    keepRowFocus("row:main:57");
+    // The change moves #57 out of the view: no row shows any more.
+    page.rows = [...hidden];
+    page.active = null;
+    const hiddenEmpty = new FakeFallback("hidden empty");
+    hiddenEmpty.shown = false;
+    const empty = new FakeFallback("empty");
+    page.fallbacks = [hiddenEmpty, empty];
+    vi.advanceTimersByTime(100);
+    expect(page.active).toBe(empty);
+    expect(empty.hasAttribute("tabindex")).toBe(true);
+    // Once focus leaves it, a click on it no longer takes focus.
+    empty.blur?.();
+    expect(empty.hasAttribute("tabindex")).toBe(false);
   });
 });
 

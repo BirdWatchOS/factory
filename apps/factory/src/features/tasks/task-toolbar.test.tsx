@@ -2,7 +2,7 @@ import { cloneElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
-import { TaskToolbar } from "./task-toolbar";
+import { chipAfterClear, TaskToolbar } from "./task-toolbar";
 import type { TasksSearch } from "./task-list-model";
 
 vi.mock("@tanstack/react-query", () => ({ useQuery: () => ({ data: undefined }) }));
@@ -68,5 +68,20 @@ describe("task toolbar", () => {
   it("words the assignee filter for me and nobody", () => {
     expect(toolbar({ assignee: "me" })).toContain("Assignee: Me");
     expect(toolbar({ assignee: "none" })).toContain("Assignee: No assignee");
+  });
+
+  it("marks each chip and the Filter button, so focus can go on after a chip is cleared", () => {
+    const html = toolbar({ status: ["todo"], blocked: true });
+    expect(html).toContain('data-filter-chip="status"');
+    expect(html).toContain('data-filter-chip="blocked"');
+    expect(html).toContain("data-filter-trigger");
+  });
+
+  it("moves focus to the next chip, else the one before, else the Filter button", () => {
+    const keys = ["status", "priority", "blocked"];
+    expect(chipAfterClear(keys, 0)).toBe("priority");
+    expect(chipAfterClear(keys, 1)).toBe("blocked");
+    expect(chipAfterClear(keys, 2)).toBe("priority");
+    expect(chipAfterClear(["blocked"], 0)).toBeNull();
   });
 });

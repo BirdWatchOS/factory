@@ -47,7 +47,14 @@ import {
 } from "~/features/tasks/task-list-model";
 import { type FilterActor, TaskToolbar } from "~/features/tasks/task-toolbar";
 import { validateBoardSearch } from "~/lib/board-search";
-import { Link, useNavigate, useBoardParams, type Search, useSearch } from "~/lib/router";
+import {
+  Link,
+  replaceSearch,
+  useNavigate,
+  useBoardParams,
+  type Search,
+  useSearch,
+} from "~/lib/router";
 import { useToastPlace } from "~/lib/toast-place";
 import { useShell } from "~/shell/shell-context";
 
@@ -84,12 +91,13 @@ export function TasksPage() {
   const selectedId =
     (search.task ?? search.thread) === undefined ? null : String(search.task ?? search.thread);
 
-  const change = (patch: Partial<TasksSearch>) =>
-    void navigate({
-      search: (prev) => ({ ...prev, ...urlPatch(patch) }),
-      // Typing in the find box replaces the entry; views and filters are steps you can go Back to.
-      replace: Object.keys(patch).length === 1 && "q" in patch,
-    });
+  const change = (patch: Partial<TasksSearch>) => {
+    const update = (prev: Search) => ({ ...prev, ...urlPatch(patch) });
+    // The find box's text changes only the current entry, without a navigation; views and
+    // filters are steps you can go Back to.
+    if (Object.keys(patch).length === 1 && "q" in patch) replaceSearch(update);
+    else void navigate({ search: update });
+  };
   const newTask = (preset: NewTaskPreset = {}) => setCreating(preset);
   const newInGroup = (group: TaskListGroup) =>
     newTask(group.kind === "status" ? { status: group.key } : { priority: group.key });
@@ -99,15 +107,27 @@ export function TasksPage() {
   useHotkeys("c", () => newTask(), keys);
 
   const kind = emptyKind(search);
+  const searchEverything = (
+    <Button onClick={() => shell.openSwitcher(search.q ?? "")} size="sm" variant="outline">
+      Search everything
+    </Button>
+  );
+  const clearFilters = (
+    <Button onClick={() => change(NO_FILTERS)} size="sm" variant="outline">
+      Clear filters
+    </Button>
+  );
   const emptyAction =
     kind === "find" ? (
-      <Button onClick={() => shell.openSwitcher(search.q ?? "")} size="sm" variant="outline">
-        Search everything
-      </Button>
+      searchEverything
+    ) : kind === "find-filters" ? (
+      // The text and a filter both hide tasks: either can be the one to let go of.
+      <div className="flex flex-wrap justify-center gap-2">
+        {clearFilters}
+        {searchEverything}
+      </div>
     ) : kind === "filters" ? (
-      <Button onClick={() => change(NO_FILTERS)} size="sm" variant="outline">
-        Clear filters
-      </Button>
+      clearFilters
     ) : kind === "mine" ? (
       <Button onClick={() => change({ mine: undefined })} size="sm" variant="outline">
         Show all
@@ -122,7 +142,7 @@ export function TasksPage() {
     <Empty size="compact">
       <EmptyHeader>
         <EmptyMedia variant="icon">
-          {kind === "find" || kind === "filters" ? (
+          {kind === "find" || kind === "find-filters" || kind === "filters" ? (
             <SearchXIcon />
           ) : kind === "mine" ? (
             <UserRoundXIcon />
@@ -202,7 +222,16 @@ export function TasksPage() {
           title="Tasks could not load"
         />
       ) : groups.length === 0 ? (
-        <div className="mt-4">{empty}</div>
+        // When a change moves the last rows out of the view, focus comes here, and only then can
+        // it take focus (task-keys.ts).
+        <div
+          aria-label="Tasks"
+          className="mt-4 rounded-[10px] focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2"
+          data-row-focus-fallback=""
+          role="group"
+        >
+          {empty}
+        </div>
       ) : (
         <TaskList
           board={board}

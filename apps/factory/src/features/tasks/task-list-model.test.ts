@@ -267,12 +267,18 @@ describe("words", () => {
   });
 
   it("picks the empty state that explains why the list is empty", () => {
-    expect(emptyKind({ q: "db", status: ["todo"] })).toBe("find");
+    expect(emptyKind({ q: "db" })).toBe("find");
+    expect(emptyKind({ q: "db", mine: true })).toBe("find");
+    expect(emptyKind({ q: "db", status: ["todo"] })).toBe("find-filters");
+    expect(emptyKind({ q: "regress", blocked: true })).toBe("find-filters");
     expect(emptyKind({ blocked: true, mine: true })).toBe("filters");
     expect(emptyKind({ mine: true })).toBe("mine");
     expect(emptyKind({ view: "backlog" })).toBe("backlog");
     expect(emptyKind({})).toBe("active");
     expect(emptyText("find", "db")).toBe("No tasks match “db”.");
+    expect(emptyText("find-filters", "regress")).toBe(
+      "No tasks match “regress” with these filters.",
+    );
     expect(emptyText("active")).toBe("No active tasks. Press C to create one.");
     expect(emptyText("backlog")).toBe("Nothing in the backlog.");
     expect(emptyText("all")).toBe("No tasks yet. Press C to create the first one.");
