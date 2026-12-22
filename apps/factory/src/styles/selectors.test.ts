@@ -1,12 +1,15 @@
 // Builds app.css the way the web app's build does (Tailwind's compiler and scanner, as
 // @tailwindcss/turbopack runs them) and checks its selectors for one shape that makes Chrome
-// restyle the whole page each time an element is added to or taken out of the body.
+// restyle the whole app each time an element is added to or taken out of the body.
 //
-// That shape is a test of an element's place from the end of its parent (:last-child, :only-child,
-// :last-of-type, :nth-last-child(...)) on an element other than the one the rule styles, such as
-// `.a > :last-child > .b`. Chrome then restyles every child of a parent whose last child changes,
-// with all they hold. That costs most when the changed parent is the body and the app is its last
-// child. A test of the styled element itself (`.a > :last-child`) is fine.
+// That shape is a structural pseudo-class (:first-child, :last-child, :only-child, :nth-*(),
+// :*-of-type) before a combinator: a test of an element's place among its siblings on an element
+// other than the one the rule styles, such as `.a > :last-child > .b`. When such a test can match
+// the app's high containers, a change to their siblings restyles all they hold. The app's root is
+// the body's last child, so adding a tooltip or any other element to the body restyled the whole
+// app: on dev, on a 600-reply thread, 108-143 ms with one of the three composer banner rules that
+// app.css leaves out, 0.2 ms without (docs/webapp/styling.md). A test of the styled element itself
+// (`.a > :last-child`) is fine.
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
@@ -96,15 +99,26 @@ function selectorLists(css: string): string[] {
   return lists;
 }
 
-const FROM_END =
-  /^:(last-child|only-child|last-of-type|only-of-type|nth-last-child\(|nth-last-of-type\()/;
+const STRUCTURAL =
+  /^:(first-child|last-child|only-child|first-of-type|last-of-type|only-of-type|nth-child\(|nth-last-child\(|nth-of-type\(|nth-last-of-type\()/;
 
 /**
- * Whether the selector tests an element's place from the end of its parent on an element that is
- * not the one it styles: a combinator follows that test at its own level or outside it. A :has()
+ * The selectors of that shape that app.css may keep, each checked to match only low in the page,
+ * never a high container, with why.
+ */
+const CHECKED_LOW: Record<string, string> = {
+  ".\\[\\&\\>\\[data-composer-banner-row\\]\\:first-child\\>\\[data-slot\\=composer-banner-actions\\]\\>\\[data-slot\\=button\\]\\:last-child\\]\\:rounded-se-\\(--composer-banner-corner-top\\) > [data-composer-banner-row]:first-child > [data-slot=composer-banner-actions] > [data-slot=button]:last-child":
+    "The copied composer banner's corner: :first-child tests only a banner row (the attribute in the same compound), a child of the banner. With the built CSS, on a 21,700-element test page with the app as the body's last child, adding an element at the body's end or start, or at a list's start, costs the same with it as without (0-0.1 ms).",
+  ".\\[\\&\\>\\:first-child\\>\\[data-composer-banner-row\\]\\:first-child\\>\\[data-slot\\=composer-banner-actions\\]\\>\\[data-slot\\=button\\]\\:last-child\\]\\:rounded-se-\\(--composer-banner-corner-top\\) > :first-child > [data-composer-banner-row]:first-child > [data-slot=composer-banner-actions] > [data-slot=button]:last-child":
+    "The same corner when the banner wraps its rows: :first-child tests the banner's own first child and a banner row under it. Measured with the rule above.",
+};
+
+/**
+ * Whether the selector tests an element's place among its siblings on an element that is not
+ * the one it styles: a combinator follows that test at its own level or outside it. A :has()
  * argument is skipped (Chrome tracks it on its own), and so is a selector list's other entries.
  */
-function testsPlaceFromEndAbove(selector: string): boolean {
+function testsPlaceAbove(selector: string): boolean {
   for (let i = 0; i < selector.length; i++) {
     if (selector[i] === "\\") {
       i++;
@@ -114,7 +128,11 @@ function testsPlaceFromEndAbove(selector: string): boolean {
       i = closingParen(selector, i + 4);
       continue;
     }
-    if (selector[i] === ":" && FROM_END.test(selector.slice(i)) && combinatorFollows(selector, i)) {
+    if (
+      selector[i] === ":" &&
+      STRUCTURAL.test(selector.slice(i)) &&
+      combinatorFollows(selector, i)
+    ) {
       return true;
     }
   }
@@ -162,22 +180,29 @@ function combinatorFollows(selector: string, from: number): boolean {
 }
 
 describe("app.css selectors", () => {
-  it("finds a test of the place from the end only when it is not on the styled element", () => {
-    expect(testsPlaceFromEndAbove(".a > :last-child > .b")).toBe(true);
-    expect(testsPlaceFromEndAbove(".a > [data-row]:only-child > .b:last-child")).toBe(true);
-    expect(testsPlaceFromEndAbove(".b:is(:last-child > *)")).toBe(true);
-    expect(testsPlaceFromEndAbove(":is(.a:nth-last-child(2), .c) .b")).toBe(true);
-    expect(testsPlaceFromEndAbove(".a > :last-child")).toBe(false);
-    expect(testsPlaceFromEndAbove(":where(.space-y-1 > :not(:last-child))")).toBe(false);
-    expect(testsPlaceFromEndAbove(".a:last-child:is(.b .c)::before")).toBe(false);
-    expect(testsPlaceFromEndAbove(":is(.a:last-child, .b > .c)")).toBe(false);
-    expect(testsPlaceFromEndAbove("section:not(:has( > div:last-child:empty)) ~ .b")).toBe(false);
-    expect(testsPlaceFromEndAbove(".\\[\\&\\>\\:last-child\\]\\:mb-0 > :last-child")).toBe(false);
+  it("finds a structural test only when it is not on the styled element", () => {
+    expect(testsPlaceAbove(".a > :last-child > .b")).toBe(true);
+    expect(testsPlaceAbove(".a > [data-row]:only-child > .b:last-child")).toBe(true);
+    expect(testsPlaceAbove(".b:is(:last-child > *)")).toBe(true);
+    expect(testsPlaceAbove(":is(.a:nth-last-child(2), .c) .b")).toBe(true);
+    expect(testsPlaceAbove(".a > :first-child > .b")).toBe(true);
+    expect(testsPlaceAbove(":nth-child(odd) .b")).toBe(true);
+    expect(testsPlaceAbove("li:first-of-type + li")).toBe(true);
+    expect(testsPlaceAbove(".a > :last-child")).toBe(false);
+    expect(testsPlaceAbove(".a > :first-child")).toBe(false);
+    expect(testsPlaceAbove(":where(.space-y-1 > :not(:last-child))")).toBe(false);
+    expect(testsPlaceAbove(".a:last-child:is(.b .c)::before")).toBe(false);
+    expect(testsPlaceAbove(":is(.a:last-child, .b > .c)")).toBe(false);
+    expect(testsPlaceAbove("section:not(:has( > div:last-child:empty)) ~ .b")).toBe(false);
+    expect(testsPlaceAbove(".\\[\\&\\>\\:last-child\\]\\:mb-0 > :last-child")).toBe(false);
   });
 
-  it("never tests the place from the end of an element above the one a rule styles", async () => {
+  it("tests no element's place among its siblings above the one a rule styles, unless checked", async () => {
     const lists = selectorLists(await buildAppCss());
     expect(lists.length).toBeGreaterThan(1000);
-    expect(lists.filter(testsPlaceFromEndAbove)).toEqual([]);
+    const found = lists.filter(testsPlaceAbove);
+    expect(found.filter((selector) => !(selector in CHECKED_LOW))).toEqual([]);
+    // A checked selector that is gone leaves the list.
+    expect(Object.keys(CHECKED_LOW).filter((selector) => !found.includes(selector))).toEqual([]);
   });
 });

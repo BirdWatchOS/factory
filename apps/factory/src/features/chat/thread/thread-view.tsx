@@ -42,6 +42,7 @@ import {
   type KeyboardEvent,
   memo,
   type ReactNode,
+  type RefObject,
   useEffect,
   useId,
   useLayoutEffect,
@@ -116,6 +117,7 @@ import {
   watchEdges,
 } from "./thread-pages-model";
 import { PanelScrollPill } from "./panel-scroll-pill";
+import { gateScrollerSync } from "./scroll-gate";
 import { UnreadAboveBar } from "./unread-above-bar";
 import { type ThreadPages, useThreadPages } from "./use-thread-pages";
 
@@ -281,6 +283,131 @@ function itemFor(list: HTMLElement | null, key: string): HTMLElement | undefined
   if (!list) return undefined;
   return Array.from(list.children).find(
     (node): node is HTMLElement => node instanceof HTMLElement && node.dataset.messageId === key,
+  );
+}
+
+/** Where the reply at the top of the screen sat before far pages were let go. */
+interface KeptPlace {
+  key: string;
+  top: number;
+}
+
+const NO_KEYS: readonly string[] = [];
+
+/**
+ * What the replies on screen drive: the read mark, the pages kept live, letting far pages go, and
+ * the count on the "Scroll to end" pill. The scroller's list of items on screen changes on nearly
+ * every scroll step of a long thread, and the scroller reports it in an animation frame
+ * callback. Only this small part renders again for it there, not the whole thread (ThreadBody).
+ */
+function ScreenWatch({
+  active,
+  anchorArmed,
+  atLiveEnd,
+  byKey,
+  canTrim,
+  caughtUp,
+  contentRef,
+  holdRead,
+  keepAtRef,
+  markSoon,
+  me,
+  newAfter,
+  newReplies,
+  onJump,
+  rootN,
+  showRange,
+  trim,
+  unreadNewer,
+  viewportRef,
+  visibleRef,
+}: {
+  active: boolean;
+  anchorArmed: boolean;
+  atLiveEnd: boolean;
+  byKey: ReadonlyMap<string, TimelineMessage>;
+  canTrim: boolean;
+  caughtUp: boolean;
+  contentRef: RefObject<HTMLDivElement | null>;
+  holdRead: boolean;
+  keepAtRef: RefObject<KeptPlace | null>;
+  markSoon: (through: number) => void;
+  me: string;
+  newAfter: number | null;
+  newReplies: readonly TimelineMessage[];
+  onJump: () => void;
+  rootN: number | null;
+  showRange: (range: readonly [number, number] | null) => void;
+  trim: () => void;
+  unreadNewer: number;
+  viewportRef: RefObject<HTMLDivElement | null>;
+  visibleRef: RefObject<readonly string[]>;
+}) {
+  const visibility = useMessageScrollerVisibility();
+  const visible = visibility.visibleMessageIds;
+  // KeepOnPrepend reads them just before the list changes.
+  useLayoutEffect(() => {
+    visibleRef.current = visible;
+  }, [visible, visibleRef]);
+
+  const highestSeen = highestNumberIn(visible, byKey);
+  const [seenThrough, setSeenThrough] = useState<number | null>(null);
+  if (highestSeen !== null && (seenThrough === null || highestSeen > seenThrough)) {
+    setSeenThrough(highestSeen);
+  }
+  const unseenCount =
+    newAfter === null ? 0 : countNew(newReplies, Math.max(newAfter, seenThrough ?? 0), me);
+
+  // While unread replies sit above the loaded ones, the mark waits: moving it would mark them read.
+  useEffect(() => {
+    if (!anchorArmed && active && !holdRead && caughtUp && highestSeen !== null)
+      markSoon(highestSeen);
+  }, [anchorArmed, active, holdRead, caughtUp, highestSeen, markSoon]);
+
+  // Which replies are on screen, so pages far from it stop refetching. When only the items
+  // above the replies show (the opening post, Linked, the divider), the root's number stands in,
+  // so the first page stays live and the rest go idle.
+  const visibleNumbers = visible
+    .map((key) => {
+      const message = byKey.get(key);
+      return key === "root" || key === "task" || !message ? null : messageNumber(message);
+    })
+    .filter((n) => n !== null);
+  const onlyAbove =
+    visibleNumbers.length === 0 &&
+    visible.some((key) => !key.startsWith("retry-") && !key.startsWith("event:"));
+  if (onlyAbove && rootN !== null) visibleNumbers.push(rootN);
+  const lowestShown = visibleNumbers.length > 0 ? Math.min(...visibleNumbers) : null;
+  const highestShown = visibleNumbers.length > 0 ? Math.max(...visibleNumbers) : null;
+  useEffect(() => {
+    showRange(lowestShown === null || highestShown === null ? null : [lowestShown, highestShown]);
+  }, [lowestShown, highestShown, showRange]);
+
+  // Pages far off screen stop showing once you settle; ThreadBody keeps the reply at the top of
+  // the screen in place while they go. Its place is read in an animation frame, with the frame's
+  // own layout, rather than in the effect right after a commit, where it forced one. A new reply
+  // at the top cancels the frame, so at most one trim is asked for per frame.
+  const firstOnScreen = visible[0];
+  useEffect(() => {
+    if (anchorArmed || !canTrim) return;
+    const frame = requestAnimationFrame(() => {
+      const port = viewportRef.current;
+      const node =
+        firstOnScreen === undefined ? undefined : itemFor(contentRef.current, firstOnScreen);
+      keepAtRef.current =
+        port && node && firstOnScreen !== undefined
+          ? {
+              key: firstOnScreen,
+              top: node.getBoundingClientRect().top - port.getBoundingClientRect().top,
+            }
+          : null;
+      trim();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [anchorArmed, canTrim, trim, firstOnScreen, viewportRef, contentRef, keepAtRef]);
+
+  return (
+    <PanelScrollPill atLiveEnd={atLiveEnd} newCount={unseenCount + unreadNewer} onJump={onJump} />
   );
 }
 
@@ -532,7 +659,8 @@ function ThreadBody({
   const { scrollToEnd, scrollToMessage, scrollToStart } = useMessageScroller();
   const viewport = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
-  const visibility = useMessageScrollerVisibility();
+  // The keys of the items on screen, from the scroller, for KeepOnPrepend (ScreenWatch fills it).
+  const visibleRef = useRef<readonly string[]>(NO_KEYS);
   // True while the newest reply is below the fold, which is exactly when the pill shows.
   const { end: belowFold } = useMessageScrollerScrollable();
   const pillShown = belowFold || pages.next !== null;
@@ -638,13 +766,6 @@ function ThreadBody({
     () => rows.filter((row) => isNewFor(row.message, newAfter, me.actor)).map((row) => row.message),
     [rows, newAfter, me.actor],
   );
-  const highestSeen = highestNumberIn(visibility.visibleMessageIds, byKey);
-  const [seenThrough, setSeenThrough] = useState<number | null>(null);
-  if (highestSeen !== null && (seenThrough === null || highestSeen > seenThrough)) {
-    setSeenThrough(highestSeen);
-  }
-  const unseenCount =
-    newAfter === null ? 0 : countNew(newReplies, Math.max(newAfter, seenThrough ?? 0), me.actor);
 
   const lastKey = rows.at(-1)?.key;
   // Your own send scrolls to the end, even when you had scrolled up.
@@ -693,33 +814,6 @@ function ThreadBody({
     },
     { wait: 500, onUnmount: (debouncer) => debouncer.flush() },
   );
-  // While unread replies sit above the loaded ones, the mark waits: moving it would mark them read.
-  useEffect(() => {
-    if (!anchorArmed && active && !holdRead && caughtUp && highestSeen !== null)
-      markSoon(highestSeen);
-  }, [anchorArmed, active, holdRead, caughtUp, highestSeen, markSoon]);
-
-  // Which replies are on screen, so pages far from it stop refetching. When only the items
-  // above the replies show (the opening post, Linked, the divider), the root's number stands in,
-  // so the first page stays live and the rest go idle.
-  const visibleNumbers = visibility.visibleMessageIds
-    .map((key) => {
-      const message = byKey.get(key);
-      return key === "root" || key === "task" || !message ? null : messageNumber(message);
-    })
-    .filter((n) => n !== null);
-  const onlyAbove =
-    visibleNumbers.length === 0 &&
-    visibility.visibleMessageIds.some(
-      (key) => !key.startsWith("retry-") && !key.startsWith("event:"),
-    );
-  if (onlyAbove && rootN !== null) visibleNumbers.push(rootN);
-  const lowestShown = visibleNumbers.length > 0 ? Math.min(...visibleNumbers) : null;
-  const highestShown = visibleNumbers.length > 0 ? Math.max(...visibleNumbers) : null;
-  const { showRange } = pages;
-  useEffect(() => {
-    showRange(lowestShown === null || highestShown === null ? null : [lowestShown, highestShown]);
-  }, [lowestShown, highestShown, showRange]);
 
   // A linked message: scroll to it, flash it, then drop ?message so a reload does not repeat it.
   const target =
@@ -914,10 +1008,20 @@ function ThreadBody({
     if (load === "older") loadOlder();
     else if (load === "newer") loadNewer();
   };
-  const onListScroll = (port: HTMLElement) => {
+  const onListScroll = useStableCallback((port: HTMLElement) => {
     onScrolledChange(port.scrollTop > 0);
     if (!anchorArmed) checkEdges(port, false);
-  };
+  });
+  // The scroller hears only the scroll events that can change what it tracks (scroll-gate.ts);
+  // this list hears them all.
+  useEffect(() => {
+    const port = viewport.current;
+    if (!port) return;
+    return gateScrollerSync(port, {
+      threshold: PANEL_END_PADDING_PX,
+      onScroll: () => onListScroll(port),
+    });
+  }, [onListScroll]);
   // Room came back (the loading page landed): an approach still waiting loads its page now.
   const settleEdges = useStableCallback(() => {
     const port = viewport.current;
@@ -935,31 +1039,10 @@ function ThreadBody({
     if (failedNewer) edges.current = reopenEdge(edges.current, "newer");
   }, [failedNewer]);
 
-  // Pages far off screen stop showing once you settle. The reply at the top of the screen keeps
-  // its place while the pages above it go: the layout effect runs after every commit and acts only
-  // on the one that let them go.
-  // The reply's place is read in an animation frame, with the frame's own layout, rather than in
-  // the effect right after a commit, where it forced one. A new reply at the top cancels the
-  // frame, so at most one trim is asked for per frame.
-  const keepAt = useRef<{ key: string; top: number } | null>(null);
-  const firstOnScreen = visibility.visibleMessageIds[0];
-  useEffect(() => {
-    if (anchorArmed || !canTrim) return;
-    const frame = requestAnimationFrame(() => {
-      const port = viewport.current;
-      const node =
-        firstOnScreen === undefined ? undefined : itemFor(content.current, firstOnScreen);
-      keepAt.current =
-        port && node && firstOnScreen !== undefined
-          ? {
-              key: firstOnScreen,
-              top: node.getBoundingClientRect().top - port.getBoundingClientRect().top,
-            }
-          : null;
-      trim();
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [anchorArmed, canTrim, trim, firstOnScreen]);
+  // Pages far off screen stop showing once you settle (ScreenWatch asks for that and notes the
+  // reply at the top of the screen here). The reply keeps its place while the pages above it go:
+  // the layout effect runs after every commit and acts only on the one that let them go.
+  const keepAt = useRef<KeptPlace | null>(null);
   // All reads first, then the one write: the edges' sample is worked out from the values read,
   // not read again after the scroll moved.
   useLayoutEffect(() => {
@@ -1141,17 +1224,11 @@ function ThreadBody({
               WebkitMaskImage: scrollMask,
               animation: "none",
             }}
-            onScroll={(event) => onListScroll(event.currentTarget)}
             // KeepOnPrepend holds the screen still when older replies land.
             preserveScrollOnPrepend={false}
             ref={viewport}
           >
-            <KeepOnPrepend
-              head={head}
-              rowFor={rowFor}
-              viewport={viewport}
-              visible={visibility.visibleMessageIds}
-            >
+            <KeepOnPrepend head={head} rowFor={rowFor} viewport={viewport} visible={visibleRef}>
               <MessageScrollerContent
                 aria-busy={loading || undefined}
                 aria-label={direct ? "Direct messages" : "Thread messages"}
@@ -1319,10 +1396,27 @@ function ThreadBody({
               </MessageScrollerContent>
             </KeepOnPrepend>
           </MessageScrollerViewport>
-          <PanelScrollPill
+          <ScreenWatch
+            active={active}
+            anchorArmed={anchorArmed}
             atLiveEnd={atLiveEnd}
-            newCount={unseenCount + pages.unreadNewer}
+            byKey={byKey}
+            canTrim={canTrim}
+            caughtUp={caughtUp}
+            contentRef={content}
+            holdRead={holdRead}
+            keepAtRef={keepAt}
+            markSoon={markSoon}
+            me={me.actor}
+            newAfter={newAfter}
+            newReplies={newReplies}
             onJump={pages.jumpToLatest}
+            rootN={rootN}
+            showRange={pages.showRange}
+            trim={trim}
+            unreadNewer={pages.unreadNewer}
+            viewportRef={viewport}
+            visibleRef={visibleRef}
           />
         </MessageScroller>
         <UnreadAboveBar

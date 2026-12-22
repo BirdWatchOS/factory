@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   chooseToolbarPlace,
+  CLEAR_CONTROLS,
   MAX_DROP_PX,
   roomAfterScroll,
   type ToolbarMeasure,
@@ -12,6 +13,7 @@ describe("where the hover toolbar floats", () => {
     rowHeight: 200,
     toolbarHeight: 30,
     bottom: 900,
+    nameLine: null,
     keepClear: [],
     nextHeader: null,
     held: false,
@@ -48,12 +50,48 @@ describe("where the hover toolbar floats", () => {
     expect(chooseToolbarPlace(sliver)).toBe(36);
   });
 
+  it("rises above the first row of a list, which leaves room above itself for it", () => {
+    // The list's 12px top padding and the first row's room: 32px from the sm breakpoint for a
+    // 30px toolbar, 36px on phones for a 34px one.
+    expect(chooseToolbarPlace({ ...room, rowTop: 132, edge: 100 })).toBe("above");
+    expect(chooseToolbarPlace({ ...room, toolbarHeight: 34, rowTop: 136, edge: 100 })).toBe(
+      "above",
+    );
+  });
+
   it("drops below the row's name line when it would cover the name or the time", () => {
-    // The first row of a thread: 12px of list padding above, the name line 4-24px down.
-    const header = { top: 4, bottom: 24 };
-    expect(chooseToolbarPlace({ ...room, rowTop: 112, edge: 100, keepClear: [header] })).toBe(26);
+    // A row 12px under the list's top, the name line 4-24px down.
+    const nameLine = { top: 4, bottom: 24 };
+    expect(chooseToolbarPlace({ ...room, rowTop: 112, edge: 100, nameLine })).toBe(26);
     // A name line that ends left of the toolbar does not move it.
     expect(chooseToolbarPlace({ ...room, rowTop: 112, edge: 100 })).toBe(-10);
+  });
+
+  it("keeps clear of the name line first when it cannot also clear the controls below it", () => {
+    // An opening post with a code block, 12px under the list's top: past the name line (4-24px)
+    // and the block's Download and Copy (55-79px) it would drop 91px. It clears the name line and
+    // the time, over the top of the buttons, instead of staying over the time.
+    const nameLine = { top: 4, bottom: 24 };
+    const buttons = { top: 55, bottom: 79 };
+    expect(
+      chooseToolbarPlace({ ...room, rowTop: 112, edge: 100, nameLine, keepClear: [buttons] }),
+    ).toBe(26);
+  });
+
+  it("moves past an image's own hover actions", () => {
+    // A top row that starts with an image, 10px under the strip: the image's Copy link to message
+    // sits 8-40px down. The 34px toolbar moves past it, onto the image.
+    const imageActions = { top: 8, bottom: 40 };
+    expect(
+      chooseToolbarPlace({
+        ...room,
+        toolbarHeight: 34,
+        rowHeight: 300,
+        rowTop: 110,
+        edge: 100,
+        keepClear: [imageActions],
+      }),
+    ).toBe(42);
   });
 
   it("moves past a button in its way, unless that would take it out of sight", () => {
@@ -93,6 +131,10 @@ describe("where the hover toolbar floats", () => {
         nextHeader,
       }),
     ).toBe(2);
+  });
+
+  it("measures an image's and a file card's hover actions as controls to keep clear of", () => {
+    expect(CLEAR_CONTROLS).toContain('[data-attachment-actions] :is(button, a, [role="button"])');
   });
 
   it("moves on with the list's scroll offset alone while it shows", () => {

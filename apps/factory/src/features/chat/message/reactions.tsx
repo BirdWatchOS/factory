@@ -137,7 +137,7 @@ export function Reactions({ message, className }: { message: MessageView; classN
       {canReact ? (
         <span
           className={cn(
-            "inline-flex opacity-0 group-hover/timeline-row:opacity-100 group-focus-within/timeline-row:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100",
+            "inline-flex opacity-0 group-pointer-hover/timeline-row:opacity-100 group-focus-within/timeline-row:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100",
             pickerOpen && "opacity-100",
           )}
         >

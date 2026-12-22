@@ -14,6 +14,18 @@
 @custom-variant light (&:not(.dark, .dark *));
 /* Window Controls Overlay: only in a desktop shell. Kept so copied classes stay valid. */
 @custom-variant wco (&:is(.wco, .wco *));
+/* Hovered by any pointer but a finger: the same test as a message row's touch menu (pointer:
+   coarse, timeline-actions.tsx). A message row and what shows on its hover use it, so the row's
+   hover color shows as soon as the pointer is on it, also in a browser that reports no hover
+   ability at all (a headless browser reports pointer: none and hover: none), where Tailwind's
+   hover: (hover: hover) never matches. A phone still keeps no hover color after a tap. */
+@custom-variant pointer-hover {
+  @media not (pointer: coarse) {
+    &:hover {
+      @slot;
+    }
+  }
+}
 /* A secondary hovering pointer reveals hover-only actions on touch-first devices. */
 @custom-variant any-hover {
   @media (any-hover: hover) {

@@ -197,6 +197,15 @@ codes together. See [09](../design/09-webapp.md#timeline-items).
 The owned Message Scroller styles `@shadcn/react/message-scroller`. The package is 0.x and
 uses an exact pin.
 
+On each scroll event the scroller reads the box of every item, then of each item from the top
+until one shows: some 1,200 reads, 5-20 ms, per event with 600 replies loaded. What it learns
+there changes only near the list's ends. So the thread's list passes it a scroll event only near
+an end, when its start or end state changes, while its spacer shows or while a popup is open, and
+one more 120 ms after the last one it held back (`features/chat/thread/scroll-gate.ts`, with a
+test that counts the reads). Its list of the items on screen comes from an IntersectionObserver
+and drives only a small part of the thread (`ScreenWatch` in `thread-view.tsx`): the read mark,
+the pages kept live, letting far pages go and the "Scroll to end" pill's count.
+
 ## Legend List or Message Scroller
 
 **Proposed.** `@legendapp/list` (what T3 uses) is the default

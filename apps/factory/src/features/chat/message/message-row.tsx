@@ -52,7 +52,7 @@ import { enteredByScroll, whenScrollSettles } from "./scroll-hover";
 import { useTimelineActions } from "./timeline-actions";
 import {
   chooseToolbarPlace,
-  FIRST_ROW_PLACE,
+  FIRST_ROW_ROOM_CLASS,
   measureToolbarPlace,
   roomAfterScroll,
   type ToolbarPlace,
@@ -106,8 +106,8 @@ export interface MessageRowProps {
   /** Folds opening posts taller than 320px behind "Show more". */
   collapsible?: boolean;
   /**
-   * The first row of its list: no row above for the hover toolbar to rise over. Where it floats
-   * until the room above the row is measured.
+   * The first row of its list: no row above for the hover toolbar to rise over. The row leaves
+   * room above itself for the toolbar, as Slack does (FIRST_ROW_ROOM_CLASS).
    */
   first?: boolean;
 }
@@ -155,7 +155,7 @@ export function MessageRow({
   // and moved on as the list scrolls while it shows.
   const [measuredPlace, setMeasuredPlace] = useState<ToolbarPlace | null>(null);
   if (!tools && measuredPlace !== null) setMeasuredPlace(null);
-  const place = measuredPlace ?? (first ? FIRST_ROW_PLACE : "above");
+  const place = measuredPlace ?? "above";
   const mentioned =
     message.mentions.includes(actions.me.actor) && message.author.actor !== actions.me.actor;
   const author = authorDisplay(message.author.actor, actions.names);
@@ -214,7 +214,8 @@ export function MessageRow({
     return () => window.cancelAnimationFrame(frame);
   }, [editing, actions.coarsePointer]);
   // Runs when the toolbar mounts, before paint, so it never shows a frame in its first place
-  // (FIRST_ROW_PLACE, over the first row's time) and then jumps. Stable, so it runs once per mount.
+  // ("above", out of sight for the topmost row on screen) and then jumps. Stable, so it runs once
+  // per mount.
   const placeToolbar = useCallback((toolbar: HTMLDivElement | null) => {
     const target = row.current;
     let measured = toolbar && target ? measureToolbarPlace(target) : null;
@@ -224,11 +225,15 @@ export function MessageRow({
     // The list scrolled while the toolbar shows (a tall row stays under the pointer): the toolbar
     // moves on from the scroll offset alone, rendered at once (flushSync) so it moves in the same
     // frame as the scroll and never shows a frame under the strip or out of sight.
-    const onScroll = () => {
+    // Heard in the capture phase on the list's parent, before the list's own listeners: a long
+    // thread holds most scroll events back from its scroller there (thread/scroll-gate.ts).
+    const onScroll = (event: Event) => {
       const current = measured;
-      if (current) flushSync(() => setMeasuredPlace(chooseToolbarPlace(roomAfterScroll(current))));
+      if (event.target !== port || !current) return;
+      flushSync(() => setMeasuredPlace(chooseToolbarPlace(roomAfterScroll(current))));
     };
-    port.addEventListener("scroll", onScroll, { passive: true });
+    const scroller = port.parentElement ?? port;
+    scroller.addEventListener("scroll", onScroll, { capture: true, passive: true });
     // Again a frame later: focus scrolling (ArrowUp to a row off screen) moves the row after the
     // focus event that showed the toolbar.
     const frame = window.requestAnimationFrame(() => {
@@ -237,7 +242,7 @@ export function MessageRow({
     });
     return () => {
       window.cancelAnimationFrame(frame);
-      port.removeEventListener("scroll", onScroll);
+      scroller.removeEventListener("scroll", onScroll, { capture: true });
     };
   }, []);
   // Its list item paints past its own box while the toolbar shows (content-visibility clips it),
@@ -335,14 +340,15 @@ export function MessageRow({
       aria-keyshortcuts={shortcuts || undefined}
       aria-label={label}
       className={cn(
-        "group/timeline-row relative flex gap-2.5 rounded-lg px-2 py-1 outline-none hover:bg-accent hover:[--row-bg:var(--accent)] focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset data-[grouped=true]:py-0.5",
+        "group/timeline-row relative flex gap-2.5 rounded-lg px-2 py-1 outline-none pointer-hover:bg-accent pointer-hover:[--row-bg:var(--accent)] focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset data-[grouped=true]:py-0.5",
         tools && "bg-accent [--row-bg:var(--accent)]",
         mentioned &&
-          "rounded-s-none bg-warning/5 py-1.5 [--row-bg:color-mix(in_oklab,var(--warning)_5%,var(--background))] shadow-[inset_2px_0_0_var(--warning)] hover:bg-warning/5 hover:[--row-bg:color-mix(in_oklab,var(--warning)_5%,var(--background))] rtl:shadow-[inset_-2px_0_0_var(--warning)] data-[grouped=true]:py-1.5 dark:bg-warning/10 dark:[--row-bg:color-mix(in_oklab,var(--warning)_10%,var(--background))] dark:hover:bg-warning/10 dark:hover:[--row-bg:color-mix(in_oklab,var(--warning)_10%,var(--background))]",
+          "rounded-s-none bg-warning/5 py-1.5 [--row-bg:color-mix(in_oklab,var(--warning)_5%,var(--background))] shadow-[inset_2px_0_0_var(--warning)] pointer-hover:bg-warning/5 pointer-hover:[--row-bg:color-mix(in_oklab,var(--warning)_5%,var(--background))] rtl:shadow-[inset_-2px_0_0_var(--warning)] data-[grouped=true]:py-1.5 dark:bg-warning/10 dark:[--row-bg:color-mix(in_oklab,var(--warning)_10%,var(--background))] dark:pointer-hover:bg-warning/10 dark:pointer-hover:[--row-bg:color-mix(in_oklab,var(--warning)_10%,var(--background))]",
         selected &&
           !mentioned &&
-          "rounded-[10px] bg-selection-surface [--row-bg:var(--selection-surface)] hover:bg-selection-surface hover:[--row-bg:var(--selection-surface)]",
+          "rounded-[10px] bg-selection-surface [--row-bg:var(--selection-surface)] pointer-hover:bg-selection-surface pointer-hover:[--row-bg:var(--selection-surface)]",
         hideBody && "py-0 data-[grouped=true]:py-0",
+        first && FIRST_ROW_ROOM_CLASS,
         // In the panel the text ends at the panel's 16px right inset, with the divider and composer.
         actions.kind === "thread" && "pe-0",
         flash && "animate-message-flash",
@@ -384,7 +390,7 @@ export function MessageRow({
               <PendingGutter />
             ) : (
               <time
-                className="pointer-events-none absolute start-2 top-[4.5px] w-8 text-end text-xs leading-4 text-muted-foreground tabular-nums opacity-0 group-hover/timeline-row:opacity-100 group-focus-within/timeline-row:opacity-100"
+                className="pointer-events-none absolute start-2 top-[4.5px] w-8 text-end text-xs leading-4 text-muted-foreground tabular-nums opacity-0 group-pointer-hover/timeline-row:opacity-100 group-focus-within/timeline-row:opacity-100"
                 dateTime={new Date(message.createdAt).toISOString()}
                 suppressHydrationWarning
               >
