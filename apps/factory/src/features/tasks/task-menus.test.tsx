@@ -214,6 +214,14 @@ describe("menu keys", () => {
       standIn: false,
       done: false,
     });
+    // Every row left the view: the empty list's message takes focus, standing in.
+    const empty = { id: "empty" } as unknown as HTMLElement;
+    expect(rowFocusStep(seen({ lost: true, links: [], fallback: empty }))).toEqual({
+      focus: empty,
+      standIn: true,
+      done: false,
+    });
+    expect(rowFocusStep(seen({ lost: true, links: [] }))).toMatchObject({ focus: null });
     // The person moved focus (j, k, a click): stop.
     expect(rowFocusStep(seen({ own: moved! }))).toEqual({
       focus: null,

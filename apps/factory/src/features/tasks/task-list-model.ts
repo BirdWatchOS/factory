@@ -382,11 +382,12 @@ export function taskRowFlag(root: MessageView): string | null {
 }
 
 /** What the empty list says, and what its button does (section 14 of the build design). */
-export type EmptyKind = "find" | "filters" | "mine" | TaskListView;
+export type EmptyKind = "find" | "find-filters" | "filters" | "mine" | TaskListView;
 
 export function emptyKind(search: TasksSearch): EmptyKind {
-  if (search.q) return "find";
-  if (activeFilters(search) > 0) return "filters";
+  const filtered = activeFilters(search) > 0;
+  if (search.q) return filtered ? "find-filters" : "find";
+  if (filtered) return "filters";
   if (search.mine) return "mine";
   return search.view ?? "active";
 }
@@ -395,6 +396,8 @@ export function emptyText(kind: EmptyKind, query?: string): string {
   switch (kind) {
     case "find":
       return `No tasks match “${query ?? ""}”.`;
+    case "find-filters":
+      return `No tasks match “${query ?? ""}” with these filters.`;
     case "filters":
       return "No tasks match these filters.";
     case "mine":

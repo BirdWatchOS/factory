@@ -82,9 +82,17 @@ export function TaskList({
   return (
     <div
       aria-busy={fetching || undefined}
-      className={cn("@container flex flex-col transition-opacity", fetching && "opacity-60")}
+      aria-label="Tasks"
+      className={cn(
+        "@container flex flex-col rounded-[10px] transition-opacity focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2",
+        fetching && "opacity-60",
+      )}
       data-select-list=""
+      // When a change moves every row out of the groups, focus comes here, and only then can
+      // it take focus (task-keys.ts).
+      data-row-focus-fallback=""
       ref={listRef}
+      role="group"
     >
       <SelectAllMatching board={board} search={search} total={total} />
       <div className="mt-4 overflow-clip rounded-[10px] border border-border bg-card">
