@@ -1,6 +1,6 @@
 // The message fast path: plain text renders the same markup with or without the Markdown parser,
-// and the lazy code highlighter matches the real one. No DOM package is installed, so markup is
-// compared with react-dom/server.
+// and the lazy code highlighter matches the real one. Markup is compared with react-dom/server;
+// a code block's Copy is tested in a DOM in markdown-copy.test.tsx.
 import {
   fileImageHref,
   InlineMarkdown,
@@ -468,5 +468,14 @@ describe("images of the app's own files", () => {
     expect(rich("![x](/emoji/smile.png)")).toContain("<img");
     expect(fileImageHref("https://other.test/api/files/att_x", "https://factory.test")).toBe(null);
     expect(fileImageHref("/api/files/att_x?download=1", "")).toBe("/api/files/att_x?download=1");
+  });
+});
+
+describe("a code block's Copy", () => {
+  it("has a polite status line beside the message, there before any copy so it is read out", () => {
+    const html = rich("```ts\nconst a = 1;\n```");
+    expect(html).toContain('<span class="sr-only" data-code-copied="" role="status"></span>');
+    // Text with no code block has none.
+    expect(rich("**bold** text")).not.toContain("data-code-copied");
   });
 });

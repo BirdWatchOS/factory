@@ -684,6 +684,7 @@ describe("a private channel leaks nothing", () => {
       },
       sidebar: (x) => v(x).query(api.board.sidebar, { board }),
       search: (x) => v(x).query(api.board.search, { board, q: SECRET }),
+      searchWithTotal: (x) => v(x).query(api.board.searchWithTotal, { board, q: SECRET }),
       mentionables: (x) => v(x).query(api.board.mentionables, {}),
       markChannelRead: (x) =>
         v(x).mutation(api.board.markChannelRead, { board, channel: "vault", through: x.root.id }),

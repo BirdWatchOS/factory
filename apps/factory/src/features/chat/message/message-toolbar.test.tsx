@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { MessageView } from "~/lib/board";
 
 import { MessageToolbar } from "./message-toolbar";
-import type { ToolbarPlace } from "./toolbar-place";
+import type { ToolbarPlace, ToolbarShape } from "./toolbar-place";
 
 vi.mock("./timeline-actions", () => ({
   useTimelineActions: () => ({
@@ -22,12 +22,13 @@ vi.mock("~/lib/router", () => ({ Link: () => null }));
 
 const message = { id: "22", re: "21" } as MessageView;
 
-function toolbarHtml(place?: ToolbarPlace): string {
+function toolbarHtml(place?: ToolbarPlace, shape?: ToolbarShape): string {
   return renderToStaticMarkup(
     <MessageToolbar
       message={message}
       onPopupChange={() => {}}
       {...(place === undefined ? {} : { place })}
+      {...(shape === undefined ? {} : { shape })}
     />,
   );
 }
@@ -57,5 +58,13 @@ describe("the hover toolbar's place", () => {
     const classes = toolbarClass(22);
     expect(classes.some((name) => /^-?top-|^bottom-/.test(name))).toBe(false);
     expect(toolbarHtml(22)).toContain('style="top:22px"');
+  });
+
+  it("moves to the row's end beside an opening post's name line, and says what it leaves out", () => {
+    const html = toolbarHtml(-6, { end: 0, drop: 1 });
+    expect(html).toContain('style="top:-6px;inset-inline-end:0"');
+    // This viewer cannot react: no quick reactions to leave out.
+    expect(html).toContain('data-reactions="0" data-reactions-left-out="0"');
+    expect(toolbarHtml()).not.toContain("style=");
   });
 });

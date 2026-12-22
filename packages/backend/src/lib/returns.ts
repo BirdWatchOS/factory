@@ -175,6 +175,15 @@ export const returns = {
   sidebar: sidebarV,
   /** The viewer's search: the first page's hits (or the page at `next`), without the cursor. */
   searchResults: z.array(searchResultV),
+  /**
+   * The viewer's search with its total: the messages that match, this page's included, counted
+   * up to 1,000; `totalCapped` is true when more match.
+   */
+  searchWithTotal: z.strictObject({
+    results: z.array(searchResultV),
+    total: z.number(),
+    totalCapped: z.boolean(),
+  }),
   mentionables: z.array(mentionableV),
   mark: z.null(),
 

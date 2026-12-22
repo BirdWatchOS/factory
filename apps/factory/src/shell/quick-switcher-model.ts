@@ -406,6 +406,19 @@ export const SWITCHER_LABEL_HEIGHT = 36;
 export const SWITCHER_ROW_HEIGHT = 32;
 /** Room above each group's top rule, so a list cut after a whole group never shows the next rule. */
 export const SWITCHER_GROUP_GAP = 8;
+/** The line under the list that says the search's hits were cut ("20 of 57 shown"). */
+export const SWITCHER_CUT_HEIGHT = 32;
+
+/**
+ * What the line under the list says when the server found more messages than it sent: the
+ * switcher shows one page, and the app has no full search view to open, so it says how many
+ * matched (the line adds how to narrow them). The server counts up to 1,000; `capped` says more
+ * match ("1,000+"). Null when every match is shown.
+ */
+export function searchCutText(shown: number, total: number, capped = false): string | null {
+  if (shown <= 0 || (total <= shown && !capped)) return null;
+  return `${shown} of ${total.toLocaleString("en-US")}${capped ? "+" : ""} matching messages shown.`;
+}
 
 /**
  * End the initial viewport after a whole group. When whole groups would leave most of the space

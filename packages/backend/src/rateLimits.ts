@@ -36,7 +36,7 @@ export type Charge = "read" | "write" | "search" | "upload";
 export const PEOPLE_IN_SHADOW_MODE = true;
 
 /** Web app functions that also count toward the search limit. */
-const SEARCH_FUNCTIONS = new Set(["board.search"]);
+const SEARCH_FUNCTIONS = new Set(["board.search", "board.searchWithTotal"]);
 /** Web app functions that also count toward the upload limit: the upload starts. */
 const UPLOAD_FUNCTIONS = new Set(["files.startUpload", "people.startPhoto"]);
 

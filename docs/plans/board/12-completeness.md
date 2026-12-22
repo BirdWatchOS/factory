@@ -723,7 +723,12 @@ typing and speed all need them.
   rank and the message number; so nothing is read and thrown away, and the old 200-hit cap is
   gone. `GET /search` and the MCP `search` tool answer `{ results, next }`. The viewer's
   `board.search` keeps answering a plain list, the first page, so tabs on an older build keep
-  working through a deploy, and no screen pages search until the search page (Proposed). Mod+K,
+  working through a deploy, and no screen pages search until the search page (Proposed).
+  Mod+K asks `board.searchWithTotal` instead, which answers `{ results, total, totalCapped }`:
+  the first page and how many messages match in all, so it can say "20 of 57 matching messages
+  shown" (Proposed). A second, cheaper query counts: it reads only which messages match, not
+  their rank or text, and stops at 1,001, so past 1,000 the line says "1,000+". A count in the
+  page's own query would hold every matching message in memory before the first one returned. Mod+K,
   the link picker and the channel search add `*` to the last word while you type, so
   `deploy fai` still finds "deploy failed", and leave out a last word of one letter, so
   `deploy f` keeps what `deploy` found; the HTTP API and MCP match exactly what they are sent.

@@ -9,6 +9,7 @@ import {
   buildSwitcherGroups,
   isMessageCommand,
   pickRecentRoots,
+  searchCutText,
   switcherListHeight,
   threadNumber,
 } from "./quick-switcher-model";
@@ -551,5 +552,21 @@ describe("pickRecentRoots", () => {
         (g) => g.value === "recent",
       ),
     ).toBe(false);
+  });
+});
+
+describe("searchCutText", () => {
+  it("says how many messages matched when the switcher shows only one page of them", () => {
+    expect(searchCutText(20, 57)).toBe("20 of 57 matching messages shown.");
+  });
+
+  it("says the server stopped counting at 1,000", () => {
+    expect(searchCutText(20, 1000, true)).toBe("20 of 1,000+ matching messages shown.");
+  });
+
+  it("says nothing when every match is shown, or none is", () => {
+    expect(searchCutText(20, 20)).toBeNull();
+    expect(searchCutText(3, 3)).toBeNull();
+    expect(searchCutText(0, 0)).toBeNull();
   });
 });
